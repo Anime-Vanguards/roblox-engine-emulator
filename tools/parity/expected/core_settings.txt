@@ -1,0 +1,216 @@
+# engine: Roblox Studio 0.747.0.7471481, a rendered 1280 x 720 playing client running its core scripts (StarterScript; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-28
+ResetButtonCallback start | boolean true
+AvatarContextMenuEnabled start | boolean false
+AvatarContextMenuTarget start | nil nil
+DevConsoleVisible start | boolean false
+ChatActive start | boolean true
+PointsNotificationsActive start | boolean true
+BadgesNotificationsActive start | boolean true
+ChatWindowPosition start | nil nil
+ChatWindowSize start | nil nil
+ChatBarDisabled start | nil nil
+SendNotification start | error GetCore: SendNotification has not been registered by the CoreScripts
+AvatarContextMenuTheme start | error GetCore: AvatarContextMenuTheme has not been registered by the CoreScripts
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback number | true nil | boolean false
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback string | true nil | boolean false
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback table | true nil | boolean false
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback event | true nil | boolean true
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback player | true nil | boolean false
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback nil | true nil | boolean false
+ResetButtonCallback from false | true nil | boolean false
+ResetButtonCallback nothing | true nil | boolean false
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback number | true nil | boolean true
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback string | true nil | boolean true
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback table | true nil | boolean true
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback event | true nil | boolean true
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback player | true nil | boolean true
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback nil | true nil | boolean true
+ResetButtonCallback from true | true nil | boolean true
+ResetButtonCallback nothing | true nil | boolean true
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled number | true nil | boolean true
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled string | true nil | boolean true
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled table | true nil | boolean true
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled event | true nil | boolean true
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled player | true nil | boolean true
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled nil | true nil | boolean false
+AvatarContextMenuEnabled from false | true nil | boolean false
+AvatarContextMenuEnabled nothing | true nil | boolean false
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled number | true nil | boolean true
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled string | true nil | boolean true
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled table | true nil | boolean true
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled event | true nil | boolean true
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled player | true nil | boolean true
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled nil | true nil | boolean false
+AvatarContextMenuEnabled from true | true nil | boolean true
+AvatarContextMenuEnabled nothing | true nil | boolean false
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget number | true nil | nil nil
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget string | true nil | nil nil
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget table | true nil | nil nil
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget event | true nil | nil nil
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget player | true nil | nil nil
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget nil | true nil | nil nil
+AvatarContextMenuTarget from false | true nil | nil nil
+AvatarContextMenuTarget nothing | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget number | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget string | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget table | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget event | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget player | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget nil | true nil | nil nil
+AvatarContextMenuTarget from true | true nil | nil nil
+AvatarContextMenuTarget nothing | true nil | nil nil
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible number | true nil | boolean false
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible string | true nil | boolean false
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible table | true nil | boolean false
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible event | true nil | boolean false
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible player | true nil | boolean false
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible nil | true nil | boolean false
+DevConsoleVisible from false | true nil | boolean false
+DevConsoleVisible nothing | true nil | boolean false
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible number | true nil | boolean true
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible string | true nil | boolean true
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible table | true nil | boolean true
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible event | true nil | boolean true
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible player | true nil | boolean true
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible nil | true nil | boolean true
+DevConsoleVisible from true | true nil | boolean true
+DevConsoleVisible nothing | true nil | boolean true
+ChatActive from false | true nil | boolean false
+ChatActive number | true nil | number 5
+ChatActive from false | true nil | boolean false
+ChatActive string | true nil | string x
+ChatActive from false | true nil | boolean false
+ChatActive table | true nil | table 
+ChatActive from false | true nil | boolean false
+ChatActive event | true nil | BindableEvent "Event" nil
+ChatActive from false | true nil | boolean false
+ChatActive player | true nil | the player
+ChatActive from false | true nil | boolean false
+ChatActive nil | true nil | nil nil
+ChatActive from false | true nil | boolean false
+ChatActive nothing | true nil | nil nil
+ChatActive from true | true nil | boolean true
+ChatActive number | true nil | number 5
+ChatActive from true | true nil | boolean true
+ChatActive string | true nil | string x
+ChatActive from true | true nil | boolean true
+ChatActive table | true nil | table 
+ChatActive from true | true nil | boolean true
+ChatActive event | true nil | BindableEvent "Event" nil
+ChatActive from true | true nil | boolean true
+ChatActive player | true nil | the player
+ChatActive from true | true nil | boolean true
+ChatActive nil | true nil | nil nil
+ChatActive from true | true nil | boolean true
+ChatActive nothing | true nil | nil nil
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive number | true nil | boolean false
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive string | true nil | boolean false
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive table | true nil | boolean false
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive event | true nil | boolean false
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive player | true nil | boolean false
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive nil | true nil | boolean false
+PointsNotificationsActive from false | true nil | boolean false
+PointsNotificationsActive nothing | true nil | boolean false
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive number | true nil | boolean true
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive string | true nil | boolean true
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive table | true nil | boolean true
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive event | true nil | boolean true
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive player | true nil | boolean true
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive nil | true nil | boolean true
+PointsNotificationsActive from true | true nil | boolean true
+PointsNotificationsActive nothing | true nil | boolean true
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive number | true nil | boolean false
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive string | true nil | boolean false
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive table | true nil | boolean false
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive event | true nil | boolean false
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive player | true nil | boolean false
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive nil | true nil | boolean false
+BadgesNotificationsActive from false | true nil | boolean false
+BadgesNotificationsActive nothing | true nil | boolean false
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive number | true nil | boolean true
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive string | true nil | boolean true
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive table | true nil | boolean true
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive event | true nil | boolean true
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive player | true nil | boolean true
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive nil | true nil | boolean true
+BadgesNotificationsActive from true | true nil | boolean true
+BadgesNotificationsActive nothing | true nil | boolean true
+PlayerBlockedEvent | BindableEvent "Event" nil | the same true | another's false | fired 1
+PlayerUnblockedEvent | BindableEvent "Event" nil | the same true | another's false | fired 1
+PlayerMutedEvent | BindableEvent "Event" nil | the same true | another's false | fired 1
+PlayerUnmutedEvent | BindableEvent "Event" nil | the same true | another's false | fired 1
+PlayerFriendedEvent | BindableEvent "Event" nil | the same true | another's false | fired 1
+PlayerUnfriendedEvent | BindableEvent "Event" nil | the same true | another's false | fired 1
