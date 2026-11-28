@@ -307,8 +307,8 @@ fn a_loopback_run_lists_both_sides() {
     assert_eq!(list[1], json!({ "member": "StarterGui.SetCore", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:9" }));
 }
 
-/// Stand-ins for what a client fetches from the web (another account's name, an avatar, a badge) and a setting that is not
-/// kept answer as before and report themselves
+/// Stand-ins for what a client fetches from the web (another account's name, an avatar, a badge) answer as before and report
+/// themselves; a teleport setting is kept
 #[test]
 fn stand_ins_report_themselves() {
     let summary = run_harness(
@@ -326,7 +326,7 @@ end
 "#,
         &[],
     );
-    assert_eq!(other_lines(&summary), ["print: HumanoidDescription true User123456789", "print: nil"], "{summary}");
+    assert_eq!(other_lines(&summary), ["print: HumanoidDescription true User123456789", "print: 1"], "{summary}");
     let at = |line: u32| format!("ReplicatedStorage.RURFixtures.Standins:{line}");
     assert_eq!(
         summary["unemulated"],
@@ -335,7 +335,6 @@ end
             { "member": "Players.CreateHumanoidModelFromUserId", "count": 1, "first": at(4) },
             { "member": "Players.GetHumanoidDescriptionFromUserId", "count": 1, "first": at(3) },
             { "member": "Players.GetNameFromUserIdAsync", "count": 1, "first": at(5) },
-            { "member": "TeleportService.SetTeleportSetting", "count": 1, "first": at(7) },
         ])
     );
 }

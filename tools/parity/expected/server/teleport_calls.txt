@@ -1,0 +1,105 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-28
+no arguments | error Argument 2 missing or nil
+no players | error Argument 2 missing or nil
+place nil | error Argument 1 missing or nil
+place string | error Unable to cast string to int64
+place minus string | error Invalid placeId.
+place spaced string | error Invalid list of players for teleport.
+place hex string | error Unable to cast string to int64
+place fraction string | error Unable to cast string to int64
+place array | error Unable to cast Array to int64
+place dictionary | error Unable to cast Dictionary to int64
+place 0 | error Invalid placeId.
+place -1 | error Invalid placeId.
+place -1.5 | error Invalid placeId.
+place 0.4 | error Invalid placeId.
+place 0.5 | error Invalid list of players for teleport.
+place nan | error Invalid placeId.
+place huge | error Invalid placeId.
+place inf | error Invalid placeId.
+place true | error Invalid list of players for teleport.
+place false | error Invalid placeId.
+place vector | error Unable to cast Vector3 to int64
+place enum | error Unable to cast KeyCode to int64
+place instance | error Unable to cast Instance to int64
+place function | error Unable to cast Function to int64
+players nil | error Argument 2 missing or nil
+players player | error Unable to cast value to Objects
+players string | error Unable to cast value to Objects
+players number | error Unable to cast value to Objects
+players dictionary | error Unable to cast value to Objects
+players numbers | error Unable to cast value to Object
+players strings | error Unable to cast value to Object
+players false | error Unable to cast value to Object
+players folder | error Invalid placeId.
+players folder to a place | error Invalid player for teleport. The invalid instance name is Folder.
+players player and folder | error Invalid placeId.
+players player and folder to a place | error Invalid player for teleport. The invalid instance name is Folder.
+players folder in a mixed table | error Invalid placeId.
+players folder in a mixed table to a place | error Invalid player for teleport. The invalid instance name is Folder.
+players number in a mixed table | error Unable to cast value to Object
+players hole | error Invalid placeId.
+players hole to a place | error TeleportPartyAsync error: A supplied instance is null.
+players hole and folder | error Invalid placeId.
+players hole and folder to a place | error Invalid player for teleport. The invalid instance name is Folder.
+players folder and hole | error Invalid placeId.
+players folder and hole to a place | error Invalid player for teleport. The invalid instance name is Folder.
+a folder's name | error Invalid player for teleport. The invalid instance name is Some Name.
+options number | error Unable to cast value to Object
+options string | error Unable to cast value to Object
+options table | error Unable to cast value to Object
+options false | error Unable to cast value to Object
+options folder | error Invalid list of players for teleport.
+options code and new | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+options code and instance | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+options instance and new | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+options vip and id | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+both, no players | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+both, place -1 | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+both, a folder | error Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.
+both, players nil | error Argument 2 missing or nil
+place -1, a folder | error Invalid placeId.
+place 0, no players | error Invalid placeId.
+no players | error Invalid list of players for teleport.
+no players, folder options | error Invalid list of players for teleport.
+dot call | error Expected ':' not '.' calling member function TeleportAsync
+cannot yield no players | Invalid list of players for teleport.
+cannot yield TeleportAsync | thread is not yieldable
+cannot yield ReserveServer | thread is not yieldable
+cannot yield ReserveServerAsync | thread is not yieldable
+ReserveServer nil | error Argument 1 missing or nil
+ReserveServer string | error Unable to cast string to int64
+ReserveServer array | error Unable to cast Array to int64
+ReserveServer vector | error Unable to cast Vector3 to int64
+ReserveServer fraction string | error Unable to cast string to int64
+ReserveServerAsync nil | error Argument 1 missing or nil
+ReserveServerAsync string | error Unable to cast string to int64
+ReserveServerAsync array | error Unable to cast Array to int64
+ReserveServerAsync vector | error Unable to cast Vector3 to int64
+ReserveServerAsync fraction string | error Unable to cast string to int64
+setting nil | error Argument 2 missing or nil
+setting bool | ok boolean true
+setting number | ok number 5
+setting string | ok string x
+setting vector | ok Vector3 1, 2, 3
+setting instance | ok Instance Workspace
+setting enum | ok EnumItem Enum.KeyCode.A
+setting function | ok function
+setting dictionary | ok {a=number 1,b={c=number 2}}
+setting array | ok {1=number 1,2=number 2,3=number 3}
+setting mixed table | ok {1=number 1}
+setting empty table | ok {}
+setting cframe | ok CFrame 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+setting thread | ok nil nil
+setting nan | ok number nan
+setting buffer | ok buffer
+setting name number | ok string five
+setting name empty | ok number 1
+setting copies | ok number 1, boolean false, boolean false
+setting set to nil | ok boolean false, string Argument 2 missing or nil, number 1
+setting cyclic | error tables cannot be cyclic
+setting name nil | error Argument 1 missing or nil
+setting nothing | error Argument 2 missing or nil
+setting read of nothing | error Argument 1 missing or nil
+setting read of one not set | ok nil nil

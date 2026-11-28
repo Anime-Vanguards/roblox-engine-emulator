@@ -4,9 +4,9 @@
 -- and MessagingService, Player:Kick, and the server side of remotes. A run's stores start empty and
 -- live in its own VM, so no two runs share data.
 --
--- Every async method yields one frame (task.wait) and then acts at once: it reaches its store after
--- the yield, as Roblox's request reaches the service, and an UpdateAsync reads, transforms and writes
--- in one step (its transform function runs once and cannot yield). Values are kept as copies of what
+-- Every async method makes a request (Asked): it yields one frame (task.wait) and then acts at once, reaching its store after
+-- the yield, as Roblox's request reaches the service (a harness's Context.OnRequest can take longer or fail it), and an UpdateAsync
+-- reads, transforms and writes in one step (its transform function runs once and cannot yield). Values are kept as copies of what
 -- a data store can hold (JSON-like data and buffers), so a read never returns the table that was
 -- written. Limits, error codes and the request budgets follow Roblox's data store, memory store and
 -- MessagingService documentation; requests are never throttled, and the error texts are not measured
@@ -46,12 +46,66 @@ end
 
 local At = true
 
+-- A request a server's script makes of Roblox's services. A harness answers for them (Context.OnRequest): its handler is called with
+-- the request on the thread that makes it, once the call's arguments are checked. How long it takes is how long the request takes
+-- (it may yield), and a string it returns is the error the request fails with, raised without a position as Roblox raises one. The
+-- request then takes its frame, as it does with no handler. A handler's own error is the harness's (an error in the Output) and fails
+-- nothing.
+local Handler
+
+R.OnRequest = function(Function)
+	if Function ~= nil and type(Function) ~= "function" then
+		error("Context.OnRequest: a function (or nil, for none) expected", 2)
+	end
+	Handler = Function
+end
+
+-- What the handler answers Request: nil, or the error it fails with
+local function Answer(Request)
+	local Ok, Failure = xpcall(Handler, debug.traceback, Request)
+	if Ok and Failure ~= nil and type(Failure) ~= "string" then
+		Ok, Failure = false, `Context.OnRequest: the handler returns nothing, or the error the request fails with (a string), not {typeof(Failure)}`
+	end
+	if Ok then
+		return Failure
+	end
+	task.spawn(error, Failure, 0)
+	return nil
+end
+
 local function NowMillis()
 	return DateTime.now().UnixTimestampMillis
 end
 
 local function Now()
 	return NowMillis() / 1000
+end
+
+-- A store's or a topic's request: Name, Key and Scope the store's (a thread that cannot yield is refused as the engine refuses it).
+-- The seconds the handler took (0 without one): how much later than usual the request arrives
+local function Asked(Service, Member, Name, Key, Scope)
+	if not coroutine.isyieldable() then
+		error("thread is not yieldable", 0)
+	end
+	local Failure, Took = nil, 0
+	if Handler then
+		local Started = Now()
+		Failure = Answer({ Service = Service, Method = Member, Name = Name, Key = Key, Scope = Scope })
+		Took = Now() - Started
+	end
+	task.wait()
+	if Failure then
+		error(Failure, 0)
+	end
+	return Took
+end
+
+local function StoreAsked(Store, Member, Key)
+	Asked("DataStoreService", Member, Store.Name, Key, Store.Scope)
+end
+
+local function MemoryAsked(Structure, Member, Key)
+	return Asked("MemoryStoreService", Member, Structure.Name, Key)
 end
 
 local function IsEnum(Value, EnumName)
@@ -454,7 +508,7 @@ end
 Method("GlobalDataStore", "GetAsync", function(Self, Key, _Options)
 	local Store = Handle(Self, "GetAsync", At)
 	Key = CheckKey(Key, At)
-	task.wait()
+	StoreAsked(Store, "GetAsync", Key)
 	local Record = Store.Keys[Key]
 	local Version = Current(Record)
 	if not Version then
@@ -477,7 +531,7 @@ Method("GlobalDataStore", "SetAsync", function(Self, Key, Value, UserIds, Option
 	local Copy = Storable(Value, At, 1)
 	UserIds = CheckUserIds(UserIds, At)
 	local Metadata = MetadataOf(Options)
-	task.wait()
+	StoreAsked(Store, "SetAsync", Key)
 	local _, Version = Write(Store, Key, Copy, UserIds, Metadata)
 	if Store.Kind ~= "Ordered" then
 		return Version.Version
@@ -491,7 +545,7 @@ Method("GlobalDataStore", "UpdateAsync", function(Self, Key, Function)
 	if type(Function) ~= "function" then
 		Fail(if Function == nil then "Argument 2 missing or nil" else "Unable to cast value to function", At)
 	end
-	task.wait()
+	StoreAsked(Store, "UpdateAsync", Key)
 	local Ordered = Store.Kind == "Ordered"
 	local Record = Store.Keys[Key]
 	local Version = Current(Record)
@@ -524,7 +578,7 @@ Method("GlobalDataStore", "IncrementAsync", function(Self, Key, Delta, UserIds, 
 	Delta = if Delta < 0 then math.ceil(Delta) else math.floor(Delta)
 	UserIds = CheckUserIds(UserIds, At)
 	local Metadata = MetadataOf(Options)
-	task.wait()
+	StoreAsked(Store, "IncrementAsync", Key)
 	local Version = Current(Store.Keys[Key])
 	local Old = if Version then Version.Value else 0
 	if type(Old) ~= "number" or Old % 1 ~= 0 then
@@ -537,7 +591,7 @@ end)
 Method("GlobalDataStore", "RemoveAsync", function(Self, Key)
 	local Store = Handle(Self, "RemoveAsync", At)
 	Key = CheckKey(Key, At)
-	task.wait()
+	StoreAsked(Store, "RemoveAsync", Key)
 	local Record = Store.Keys[Key]
 	local Version = Current(Record)
 	if not Version then
@@ -590,7 +644,7 @@ Method("GlobalDataStore", "BatchGetAsync", function(Self, Keys, _Options)
 	for Index, Key in Keys do
 		Checked[Index] = CheckKey(Key, At)
 	end
-	task.wait()
+	StoreAsked(Store, "BatchGetAsync")
 	local Found = {}
 	for _, Key in Checked do
 		local Version = Current(Store.Keys[Key])
@@ -611,7 +665,7 @@ Method("DataStore", "GetVersionAsync", function(Self, Key, Version)
 	local Store = Handle(Self, "GetVersionAsync", At)
 	Key = CheckKey(Key, At)
 	CheckVersion(Version, At)
-	task.wait()
+	StoreAsked(Store, "GetVersionAsync", Key)
 	local Record = Store.Keys[Key]
 	for _, Entry in if Record then Record.Versions else {} do
 		if Entry.Version == Version and not Entry.Deleted then
@@ -627,7 +681,7 @@ Method("DataStore", "GetVersionAtTimeAsync", function(Self, Key, Timestamp)
 	if type(Timestamp) ~= "number" or Timestamp < 0 or Timestamp > NowMillis() + 600000 then
 		Fail("Timestamp must be positive and not more than ten minutes in the future.", At)
 	end
-	task.wait()
+	StoreAsked(Store, "GetVersionAtTimeAsync", Key)
 	local Record = Store.Keys[Key]
 	local Found
 	for _, Entry in if Record then Record.Versions else {} do
@@ -645,7 +699,7 @@ Method("DataStore", "RemoveVersionAsync", function(Self, Key, Version)
 	local Store = Handle(Self, "RemoveVersionAsync", At)
 	Key = CheckKey(Key, At)
 	CheckVersion(Version, At)
-	task.wait()
+	StoreAsked(Store, "RemoveVersionAsync", Key)
 	local Record = Store.Keys[Key]
 	for Index, Entry in if Record then Record.Versions else {} do
 		if Entry.Version == Version then
@@ -655,10 +709,10 @@ Method("DataStore", "RemoveVersionAsync", function(Self, Key, Version)
 	end
 end)
 
--- Pages: the items cut into pages up front; IsFinished on the last
+-- Pages: the items cut into pages up front; IsFinished on the last. Advance: the request AdvanceToNextPageAsync makes
 local PageLists = setmetatable({}, { __mode = "k" })
 
-local function NewPages(Class, Items, PageSize, Cursor)
+local function NewPages(Class, Items, PageSize, Advance, Cursor)
 	local Pages = Create(Class)
 	local List = {}
 	for Index = 1, #Items, PageSize do
@@ -667,7 +721,7 @@ local function NewPages(Class, Items, PageSize, Cursor)
 	if #List == 0 then
 		List[1] = {}
 	end
-	PageLists[Pages] = { List = List, Index = 1, Cursor = Cursor }
+	PageLists[Pages] = { List = List, Index = 1, Cursor = Cursor, Advance = Advance }
 	RawSet(Pages, "IsFinished", #List <= 1, true)
 	if Cursor then
 		RawSet(Pages, "Cursor", Cursor(2, List) or "", true)
@@ -693,7 +747,7 @@ for _, Class in { "DataStorePages", "DataStoreVersionPages", "DataStoreKeyPages"
 		if not Pages or Pages.Index >= #Pages.List then
 			Raise("No pages to advance to.")
 		end
-		task.wait()
+		Pages.Advance("AdvanceToNextPageAsync")
 		Pages.Index += 1
 		RawSet(Self, "IsFinished", Pages.Index >= #Pages.List, true)
 		if Pages.Cursor then
@@ -715,7 +769,7 @@ Method("DataStore", "ListVersionsAsync", function(Self, Key, Direction, MinDate,
 	if Direction ~= nil and not IsEnum(Direction, "SortDirection") then
 		Fail("Unable to cast value to Enum.SortDirection", At)
 	end
-	task.wait()
+	StoreAsked(Store, "ListVersionsAsync", Key)
 	local Items = {}
 	local Record = Store.Keys[Key]
 	for _, Entry in if Record then Record.Versions else {} do
@@ -736,14 +790,16 @@ Method("DataStore", "ListVersionsAsync", function(Self, Key, Direction, MinDate,
 		end
 		Items = Reversed
 	end
-	return NewPages("DataStoreVersionPages", Items, PageSize(Size, 1024, 1024))
+	return NewPages("DataStoreVersionPages", Items, PageSize(Size, 1024, 1024), function(Member)
+		StoreAsked(Store, Member, Key)
+	end)
 end)
 
 Method("DataStore", "ListKeysAsync", function(Self, Prefix, Size, Cursor, ExcludeDeleted)
 	local Store = Handle(Self, "ListKeysAsync", At)
 	Prefix = if Prefix == nil then "" else tostring(Prefix)
 	Cursor = if type(Cursor) == "string" then Cursor else ""
-	task.wait()
+	StoreAsked(Store, "ListKeysAsync")
 	local Names = {}
 	for Name, Record in Store.Keys do
 		local Deleted = Current(Record) == nil
@@ -758,7 +814,9 @@ Method("DataStore", "ListKeysAsync", function(Self, Prefix, Size, Cursor, Exclud
 		RawSet(Entry, "KeyName", Name, true)
 		table.insert(Items, Entry)
 	end
-	return NewPages("DataStoreKeyPages", Items, PageSize(Size, 50, 1024), function(Index, List)
+	return NewPages("DataStoreKeyPages", Items, PageSize(Size, 50, 1024), function(Member)
+		StoreAsked(Store, Member)
+	end, function(Index, List)
 		local Page = List[Index]
 		return Page and Page[1] and Page[1].KeyName
 	end)
@@ -770,7 +828,7 @@ end)
 -- its Cursor the next page's first name. The arguments cast as a client's methods cast them.
 Method("DataStoreService", "ListDataStoresAsync", function(_, ...)
 	local Prefix, Size, Cursor = R.CastAll({ { "string", "" }, { "int", 0 }, { "string", "" } }, ...)
-	task.wait()
+	Asked("DataStoreService", "ListDataStoresAsync")
 	local Named = {}
 	for _, Store in StoreList do
 		local Holds = false
@@ -803,7 +861,9 @@ Method("DataStoreService", "ListDataStoresAsync", function(_, ...)
 		RawSet(Info, "UpdatedTime", Named[Name].Updated, true)
 		table.insert(Items, Info)
 	end
-	return NewPages("DataStoreListingPages", Items, if Size > 0 then Size else 32, function(Index, List)
+	return NewPages("DataStoreListingPages", Items, if Size > 0 then Size else 32, function(Member)
+		Asked("DataStoreService", Member)
+	end, function(Index, List)
 		local Page = List[Index]
 		return Page and Page[1] and Page[1].DataStoreName
 	end)
@@ -820,7 +880,7 @@ Method("OrderedDataStore", "GetSortedAsync", function(Self, Ascending, Size, Min
 	elseif MinValue ~= nil and MaxValue ~= nil and MaxValue < MinValue then
 		Fail("107: MaxValue must be greater than or equal to MinValue.", At)
 	end
-	task.wait()
+	StoreAsked(Store, "GetSortedAsync")
 	local Items = {}
 	for Key, Record in Store.Keys do
 		local Version = Current(Record)
@@ -834,7 +894,9 @@ Method("OrderedDataStore", "GetSortedAsync", function(Self, Ascending, Size, Min
 		end
 		return A.key < B.key
 	end)
-	return NewPages("DataStorePages", Items, math.floor(Size))
+	return NewPages("DataStorePages", Items, math.floor(Size), function(Member)
+		StoreAsked(Store, Member)
+	end)
 end)
 
 -- MemoryStoreService: sorted maps, hash maps and queues by name; items expire on the run's clock
@@ -988,7 +1050,7 @@ Method("MemoryStoreSortedMap", "SetAsync", function(Self, Key, Value, Seconds, S
 	local Copy = MemoryValue(Value, At, 1)
 	local Expires = Expiration(Seconds, At)
 	Sort = SortKey(Sort, At)
-	task.wait()
+	Expires += MemoryAsked(Map, "SetAsync", Key)
 	local Existed = Live(Map.Items, Key) ~= nil
 	Map.Items[Key] = { Value = Copy, Sort = Sort, Expires = Expires }
 	return Existed
@@ -996,7 +1058,7 @@ end)
 Method("MemoryStoreSortedMap", "GetAsync", function(Self, Key)
 	local Map = MemoryHandle(Self, "GetAsync", At)
 	Key = MemoryKey(Key, At)
-	task.wait()
+	MemoryAsked(Map, "GetAsync", Key)
 	local Item = Live(Map.Items, Key)
 	if not Item then
 		return nil
@@ -1006,7 +1068,7 @@ end)
 Method("MemoryStoreSortedMap", "RemoveAsync", function(Self, Key)
 	local Map = MemoryHandle(Self, "RemoveAsync", At)
 	Key = MemoryKey(Key, At)
-	task.wait()
+	MemoryAsked(Map, "RemoveAsync", Key)
 	Map.Items[Key] = nil
 end)
 Method("MemoryStoreSortedMap", "UpdateAsync", function(Self, Key, Function, Seconds)
@@ -1016,7 +1078,7 @@ Method("MemoryStoreSortedMap", "UpdateAsync", function(Self, Key, Function, Seco
 		Fail("Argument 2 missing or nil", At)
 	end
 	local Expires = Expiration(Seconds, At)
-	task.wait()
+	Expires += MemoryAsked(Map, "UpdateAsync", Key)
 	local Item = Live(Map.Items, Key)
 	local Results = Transform(Function, "UpdateAsync", if Item then Clone(Item.Value) else nil, if Item then Item.Sort else nil)
 	if Results[1] == nil then
@@ -1035,7 +1097,7 @@ Method("MemoryStoreSortedMap", "GetRangeAsync", function(Self, Direction, Limit,
 	Limit = Count(Limit, At)
 	Lower = Bound(Lower, false, At)
 	Upper = Bound(Upper, true, At)
-	task.wait()
+	MemoryAsked(Map, "GetRangeAsync")
 	local Keys = {}
 	for Key in Map.Items do
 		local Item = Live(Map.Items, Key)
@@ -1057,7 +1119,7 @@ Method("MemoryStoreSortedMap", "GetRangeAsync", function(Self, Direction, Limit,
 end)
 Method("MemoryStoreSortedMap", "GetSizeAsync", function(Self)
 	local Map = MemoryHandle(Self, "GetSizeAsync", true)
-	task.wait()
+	MemoryAsked(Map, "GetSizeAsync")
 	local Size = 0
 	for Key in Map.Items do
 		if Live(Map.Items, Key) then
@@ -1072,21 +1134,21 @@ Method("MemoryStoreHashMap", "SetAsync", function(Self, Key, Value, Seconds)
 	Key = MemoryKey(Key, At)
 	local Copy = MemoryValue(Value, At, 1)
 	local Expires = Expiration(Seconds, At)
-	task.wait()
+	Expires += MemoryAsked(Map, "SetAsync", Key)
 	Map.Items[Key] = { Value = Copy, Expires = Expires }
 	return true
 end)
 Method("MemoryStoreHashMap", "GetAsync", function(Self, Key)
 	local Map = MemoryHandle(Self, "GetAsync", At)
 	Key = MemoryKey(Key, At)
-	task.wait()
+	MemoryAsked(Map, "GetAsync", Key)
 	local Item = Live(Map.Items, Key)
 	return if Item then Clone(Item.Value) else nil
 end)
 Method("MemoryStoreHashMap", "RemoveAsync", function(Self, Key)
 	local Map = MemoryHandle(Self, "RemoveAsync", At)
 	Key = MemoryKey(Key, At)
-	task.wait()
+	MemoryAsked(Map, "RemoveAsync", Key)
 	Map.Items[Key] = nil
 end)
 Method("MemoryStoreHashMap", "UpdateAsync", function(Self, Key, Function, Seconds)
@@ -1096,7 +1158,7 @@ Method("MemoryStoreHashMap", "UpdateAsync", function(Self, Key, Function, Second
 		Fail("Argument 2 missing or nil", At)
 	end
 	local Expires = Expiration(Seconds, At)
-	task.wait()
+	Expires += MemoryAsked(Map, "UpdateAsync", Key)
 	local Item = Live(Map.Items, Key)
 	local Results = Transform(Function, "UpdateAsync", if Item then Clone(Item.Value) else nil)
 	if Results[1] == nil then
@@ -1109,7 +1171,7 @@ end)
 Method("MemoryStoreHashMap", "ListItemsAsync", function(Self, Limit)
 	local Map = MemoryHandle(Self, "ListItemsAsync", At)
 	Limit = Count(Limit, At)
-	task.wait()
+	MemoryAsked(Map, "ListItemsAsync")
 	local Keys = {}
 	for Key in Map.Items do
 		if Live(Map.Items, Key) then
@@ -1121,7 +1183,9 @@ Method("MemoryStoreHashMap", "ListItemsAsync", function(Self, Limit)
 	for _, Key in Keys do
 		table.insert(Items, { key = Key, value = Clone(Map.Items[Key].Value) })
 	end
-	return NewPages("MemoryStoreHashMapPages", Items, Limit)
+	return NewPages("MemoryStoreHashMapPages", Items, Limit, function(Member)
+		MemoryAsked(Map, Member)
+	end)
 end)
 
 -- Queues: higher priority first, then in the order added; a read hides its items for the queue's
@@ -1154,7 +1218,7 @@ Method("MemoryStoreQueue", "AddAsync", function(Self, Value, Seconds, Priority)
 	if Priority ~= nil and type(Priority) ~= "number" then
 		Fail("Unable to cast value to double", At)
 	end
-	task.wait()
+	Expires += MemoryAsked(Queue, "AddAsync")
 	Queue.Serial += 1
 	table.insert(Queue.Items, { Value = Copy, Expires = Expires, Priority = Priority or 0, Serial = Queue.Serial, Hidden = 0 })
 end)
@@ -1163,7 +1227,7 @@ Method("MemoryStoreQueue", "ReadAsync", function(Self, Limit, AllOrNothing, Wait
 	Limit = Count(Limit, At)
 	WaitTimeout = if type(WaitTimeout) == "number" then WaitTimeout else -1
 	local Started = Now()
-	task.wait()
+	MemoryAsked(Queue, "ReadAsync")
 	while true do
 		local Found = Visible(Queue, Now())
 		if #Found >= Limit or (#Found > 0 and not AllOrNothing) then
@@ -1189,7 +1253,7 @@ Method("MemoryStoreQueue", "RemoveAsync", function(Self, Id)
 	if type(Id) ~= "string" then
 		Fail("Argument 1 missing or nil", At)
 	end
-	task.wait()
+	MemoryAsked(Queue, "RemoveAsync")
 	local Taken = Queue.Reads[Id]
 	Queue.Reads[Id] = nil
 	for _, Item in Taken or {} do
@@ -1201,7 +1265,7 @@ Method("MemoryStoreQueue", "RemoveAsync", function(Self, Id)
 end)
 Method("MemoryStoreQueue", "GetSizeAsync", function(Self, ExcludeInvisible)
 	local Queue = MemoryHandle(Self, "GetSizeAsync", true)
-	task.wait()
+	MemoryAsked(Queue, "GetSizeAsync")
 	local Now_ = Now()
 	local Visible_ = Visible(Queue, Now_)
 	return if ExcludeInvisible then #Visible_ else #Queue.Items
@@ -1228,7 +1292,7 @@ Method("MessagingService", "SubscribeAsync", function(_, Name, Callback)
 	if type(Callback) ~= "function" then
 		Fail("Argument 2 missing or nil", At)
 	end
-	task.wait()
+	Asked("MessagingService", "SubscribeAsync", Name)
 	local Event = Topics[Name]
 	if not Event then
 		Event = Create("BindableEvent")
@@ -1244,12 +1308,205 @@ Method("MessagingService", "PublishAsync", function(_, Name, Message)
 	elseif Size > MAX_MESSAGE then
 		Fail("PublishAsync: the message is larger than 1 kB", At)
 	end
-	task.wait()
+	Asked("MessagingService", "PublishAsync", Name)
 	local Event = Topics[Name]
 	if Event then
 		Event:Fire({ Data = Copy, Sent = Now() })
 	end
 end)
+
+-- TeleportService, the server's side: TeleportAsync, ReserveServer and ReserveServerAsync, the arguments cast as services.luau casts
+-- them. The checks, the refusals and what a failed request does are measured in a 0.747 playing server whose session reaches no
+-- network (tools/parity/probes/teleport_calls.luau, teleport_requests.luau, loopback/teleport_failed.luau); a request that succeeds
+-- is never seen there, so its answers are Roblox's documentation's.
+--
+-- TeleportAsync checks its options ("Can only specify one of ..."), the place ("Invalid placeId."), the list ("Invalid list of players
+-- for teleport." when empty, "Invalid player for teleport. The invalid instance name is Folder." for its first instance that is no
+-- Player, then a nil in it). Each player may be asked for five times, a request counting once for each time the list names the
+-- player, the count starting over five seconds after the last answer; a list whose every player has used them up, or has a request
+-- under way, raises "All players in teleport request are already in progress or throttled.", and any other list is asked for whole.
+-- A request that fails raises its error when it comes back; when the options name a reserved server by its access code or id, each
+-- listed player still in the game fires OnTeleport (Failed, the place, "") first, on its client too, and TeleportService fires
+-- TeleportInitFailed (Failure, the error, the place, the options themselves). A thread that cannot yield raises "thread is not
+-- yieldable", its request made all the same. With no handler to answer it (Context.OnRequest) a call reports itself not emulated once
+-- its arguments are checked.
+--
+-- A request that succeeds returns a TeleportAsyncResult when the options name a private server (its PrivateServerId, and its access
+-- code for an access code or a new reserved server), else nothing; the players stay until the harness lets them go (Context.Leave).
+
+local TELEPORT_REQUESTS = 5
+local TELEPORT_REQUESTS_RESET = 5
+local TeleportCounts = setmetatable({}, { __mode = "k" })
+local ReservedServers, ReservedCount = {}, 0
+
+-- A new reserved server's access code and private server id (opaque to a script; the run's own, counted)
+local function NewReservedServer()
+	ReservedCount += 1
+	local Code, Id = `reserved-server-{ReservedCount}`, string.format("00000000-0000-4000-8000-%012x", ReservedCount)
+	ReservedServers[Code] = Id
+	return Code, Id
+end
+
+local function TeleportRefused(Text)
+	R.Charge(R.Cost.TeleportRefusedServer)
+	error(Text, 0)
+end
+
+-- The options' private server fields that are set, by name
+local PRIVATE_SERVER_FIELDS = { "ReservedServerId", "VipServerId", "ReservedServerAccessCode", "ServerInstanceId" }
+local function Destination(Options)
+	if typeof(Options) ~= "Instance" or not Options:IsA("TeleportOptions") then
+		return {}, 0
+	end
+	local Set, Count = {}, 0
+	for _, Field in PRIVATE_SERVER_FIELDS do
+		local Value = R.RawGet(Options, Field)
+		if Value ~= "" then
+			Set[Field] = Value
+			Count += 1
+		end
+	end
+	if R.RawGet(Options, "ShouldReserveServer") then
+		Set.ShouldReserveServer = true
+		Count += 1
+	end
+	return Set, Count
+end
+
+local function TeleportResult(Set)
+	local Id, Code = Set.ReservedServerId or Set.VipServerId, Set.ReservedServerAccessCode
+	if Code then
+		Id = ReservedServers[Code]
+		if not Id then
+			ReservedCount += 1
+			Id = string.format("00000000-0000-4000-8000-%012x", ReservedCount)
+			ReservedServers[Code] = Id
+		end
+	elseif Set.ShouldReserveServer then
+		Code, Id = NewReservedServer()
+	end
+	if not Id then
+		return nil
+	end
+	local Result = Create("TeleportAsyncResult")
+	RawSet(Result, "PrivateServerId", Id, true)
+	RawSet(Result, "ReservedServerAccessCode", Code or "", true)
+	return Result
+end
+
+-- Whether a request of a player is under way (one whose caller was cancelled is over: it never comes back)
+local function UnderWay(Asks)
+	for Thread in Asks.Pending do
+		if coroutine.status(Thread) ~= "dead" then
+			return true
+		end
+		Asks.Pending[Thread] = nil
+		Asks.Ended = Now()
+	end
+	return false
+end
+
+-- The request of a checked call: what comes back
+local function Teleported(Self, PlaceId, List, Options, Set)
+	local Caller = coroutine.running()
+	for _, Player in List do
+		TeleportCounts[Player].Count += 1
+		TeleportCounts[Player].Pending[Caller] = true
+	end
+	local Failure = Answer({ Service = "TeleportService", Method = "TeleportAsync", PlaceId = PlaceId, Players = table.clone(List), Options = Options })
+	task.wait()
+	for _, Player in List do
+		TeleportCounts[Player].Pending[Caller] = nil
+		TeleportCounts[Player].Ended = Now()
+	end
+	if not Failure then
+		return TeleportResult(Set)
+	end
+	if Set.ReservedServerAccessCode or Set.ReservedServerId then
+		for _, Player in List do
+			if Player.Parent == Players then
+				R.FireEvent(Player, "OnTeleport", Enum.TeleportState.Failed, PlaceId, "")
+				R.FireOnClient(Player, "OnTeleport", Enum.TeleportState.Failed, PlaceId, "")
+				R.FireEvent(Self, "TeleportInitFailed", Player, Enum.TeleportResult.Failure, Failure, PlaceId, Options)
+			end
+		end
+	end
+	error(Failure, 0)
+end
+
+Method("TeleportService", "TeleportAsync", function(Self, ...)
+	local PlaceId, Given, Options = R.TeleportArguments(...)
+	local Set, Count = Destination(Options)
+	if Count > 1 then
+		TeleportRefused("Can only specify one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.")
+	elseif PlaceId <= 0 then
+		TeleportRefused("Invalid placeId.")
+	elseif rawlen(Given) == 0 then
+		TeleportRefused("Invalid list of players for teleport.")
+	end
+	local List, Hole = {}, false
+	for Index = 1, rawlen(Given) do
+		local Item = rawget(Given, Index)
+		if Item == nil then
+			Hole = true
+		elseif not Item:IsA("Player") then
+			TeleportRefused(`Invalid player for teleport. The invalid instance name is {Item.Name}.`)
+		else
+			table.insert(List, Item)
+		end
+	end
+	if Hole then
+		TeleportRefused("TeleportPartyAsync error: A supplied instance is null.")
+	elseif not Handler then
+		if not coroutine.isyieldable() then
+			error("thread is not yieldable", 0)
+		end
+		Missing("TeleportService", "TeleportAsync")
+		return nil
+	end
+	local Free = false
+	for _, Player in List do
+		local Asks = TeleportCounts[Player]
+		if not Asks then
+			Asks = { Count = 0, Ended = 0, Pending = {} }
+			TeleportCounts[Player] = Asks
+		end
+		local Busy = UnderWay(Asks)
+		if not Busy and Now() - Asks.Ended >= TELEPORT_REQUESTS_RESET then
+			Asks.Count = 0
+		end
+		Free = Free or (not Busy and Asks.Count < TELEPORT_REQUESTS)
+	end
+	if not Free then
+		R.Charge(R.Cost.TeleportThrottled)
+		error("All players in teleport request are already in progress or throttled.", 0)
+	end
+	R.Charge(R.Cost.TeleportAsked)
+	if not coroutine.isyieldable() then
+		task.spawn(pcall, Teleported, Self, PlaceId, List, Options, Set)
+		error("thread is not yieldable", 0)
+	end
+	return Teleported(Self, PlaceId, List, Options, Set)
+end)
+
+for _, Name in { "ReserveServer", "ReserveServerAsync" } do
+	Method("TeleportService", Name, function(_, ...)
+		local PlaceId = R.PlaceArgument(...)
+		if not coroutine.isyieldable() then
+			error("thread is not yieldable", 0)
+		elseif not Handler then
+			Missing("TeleportService", Name)
+			return nil
+		end
+		R.Charge(R.Cost.ReserveAsked)
+		local Failure = Answer({ Service = "TeleportService", Method = Name, PlaceId = PlaceId })
+		task.wait()
+		if Failure then
+			error(Failure, 0)
+		end
+		return NewReservedServer()
+	end)
+end
 
 -- Player:Kick: the player stays about a second, until the server's timer closes its connection, then leaves (PlayerRemoving, its character's removal) as the engine's own step that no script pays for (services/players.rs kick: 62 frames at 60 Hz, as a 0.747 server whose client ran in a process of its own)
 
@@ -1437,49 +1694,96 @@ end)
 -- The client profile's data (client_profile.rs, R.Profile.data): what a data store or a memory store structure holds when
 -- the run starts, as if written before it: a version each with no user ids or metadata; memory items at the longest
 -- expiration, a queue's at priority 0 in their order. Only a run whose profile has data sets these (R.StoreMade and Memory
--- call them where they make a store), so every other run's stores start empty as before.
-local ProfileData = R.Profile and R.Profile.data
-if ProfileData then
-	-- (a seed's keys in order: the versions they get are numbered in it)
-	local function SortedKeys(Map)
-		local Keys = {}
-		for Key in Map do
-			table.insert(Keys, Key)
-		end
-		table.sort(Keys)
-		return Keys
+-- call them where they make a store), so every other run's stores start empty as before. A harness may change the data while
+-- the run goes on (Context.SetClientProfile, R.DataChanged): what a patch names is written at once to the stores a script has
+-- got, as the profile then has it (a key it no longer has is removed, a queue's items are its list's); a store no script got
+-- yet starts with the profile's data as it is then.
+local function ProfileData()
+	return R.Profile and R.Profile.data or {}
+end
+
+-- A data store's keys and a memory store structure's items in Data, a profile's data section or a patch's (nil: none)
+local function StoreData(Data, Store)
+	if Store.Kind == "Global" then
+		return Data.globalDataStore
 	end
+	local Named = if Store.Kind == "Ordered" then Data.orderedDataStores else Data.dataStores
+	local Scopes = Named and Named[Store.Name]
+	return Scopes and Scopes[Store.Scope]
+end
+local MEMORY_SECTIONS = { HashMap = "hashMaps", SortedMap = "sortedMaps", Queue = "queues" }
+local function MemoryData(Data, Kind, Name)
+	local Named = Data.memoryStores and Data.memoryStores[MEMORY_SECTIONS[Kind]]
+	return Named and Named[Name]
+end
+
+-- (a seed's keys in order: the versions they get are numbered in it)
+local function SortedKeys(Map)
+	local Keys = {}
+	for Key in Map do
+		table.insert(Keys, Key)
+	end
+	table.sort(Keys)
+	return Keys
+end
+
+local function SeedItem(Kind, Structure, Key, Entry)
+	local Expires = Now() + MAX_EXPIRATION
+	if Kind == "Queue" then
+		Structure.Serial += 1
+		table.insert(Structure.Items, { Value = Clone(Entry), Expires = Expires, Priority = 0, Serial = Structure.Serial, Hidden = 0 })
+	elseif Entry == nil then
+		Structure.Items[Key] = nil
+	else
+		Structure.Items[Key] = if Kind == "SortedMap" then { Value = Clone(Entry.value), Sort = Entry.sortKey, Expires = Expires } else { Value = Clone(Entry), Expires = Expires }
+	end
+end
+
+local function SeedStores()
 	R.SeedStore = function(Store)
-		local Seeded
-		if Store.Kind == "Global" then
-			Seeded = ProfileData.globalDataStore
-		else
-			local Named = if Store.Kind == "Ordered" then ProfileData.orderedDataStores else ProfileData.dataStores
-			local Scopes = Named and Named[Store.Name]
-			Seeded = Scopes and Scopes[Store.Scope]
-		end
-		for _, Key in if Seeded then SortedKeys(Seeded) else {} do
+		local Seeded = StoreData(ProfileData(), Store) or {}
+		for _, Key in SortedKeys(Seeded) do
 			Write(Store, Key, Clone(Seeded[Key]))
 		end
 	end
-	local Kinds = { HashMap = "hashMaps", SortedMap = "sortedMaps", Queue = "queues" }
 	R.SeedMemory = function(Kind, Name, Structure)
-		local Memory = ProfileData.memoryStores
-		local Named = Memory and Memory[Kinds[Kind]]
-		local Seeded = Named and Named[Name]
-		if not Seeded then
-			return
+		local Seeded = MemoryData(ProfileData(), Kind, Name) or {}
+		for _, Key in if Kind == "Queue" then Seeded else SortedKeys(Seeded) do
+			SeedItem(Kind, Structure, Key, if Kind == "Queue" then Key else Seeded[Key])
 		end
-		local Expires = Now() + MAX_EXPIRATION
-		if Kind == "Queue" then
-			for _, Value in Seeded do
-				Structure.Serial += 1
-				table.insert(Structure.Items, { Value = Clone(Value), Expires = Expires, Priority = 0, Serial = Structure.Serial, Hidden = 0 })
+	end
+end
+if R.Profile and R.Profile.data then
+	SeedStores()
+end
+
+R.DataChanged = function(Patch)
+	SeedStores()
+	local Data = ProfileData()
+	for _, Store in StoreList do
+		local Held = StoreData(Data, Store) or {}
+		for _, Key in SortedKeys(StoreData(Patch, Store) or {}) do
+			if Held[Key] ~= nil then
+				Write(Store, Key, Clone(Held[Key]))
+			elseif Current(Store.Keys[Key]) and Store.Kind == "Ordered" then
+				Store.Keys[Key] = nil
+			elseif Current(Store.Keys[Key]) then
+				Write(Store, Key, nil, nil, nil, true)
 			end
-		else
-			for _, Key in SortedKeys(Seeded) do
-				local Entry = Seeded[Key]
-				Structure.Items[Key] = if Kind == "SortedMap" then { Value = Clone(Entry.value), Sort = Entry.sortKey, Expires = Expires } else { Value = Clone(Entry), Expires = Expires }
+		end
+	end
+	for Kind, Structures in MemoryStores do
+		for Name, Structure in Structures do
+			local Changed, Held = MemoryData(Patch, Kind, Name), MemoryData(Data, Kind, Name) or {}
+			if Changed and Kind == "Queue" then
+				table.clear(Structure.Items)
+				for _, Entry in Held do
+					SeedItem(Kind, Structure, nil, Entry)
+				end
+			elseif Changed then
+				for Key in Changed do
+					SeedItem(Kind, Structure, Key, Held[Key])
+				end
 			end
 		end
 	end

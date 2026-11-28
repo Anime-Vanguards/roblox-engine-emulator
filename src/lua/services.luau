@@ -1287,15 +1287,15 @@ end)
 Method("TeleportService", "GetLocalPlayerTeleportData", function()
 	return nil
 end)
--- (a setting's name read as a client reads a string parameter, measured: StringParam)
-Method("TeleportService", "GetTeleportSetting", function(_, Setting)
-	StringParam.Read(Setting, 1)
-	return nil
+-- (a setting's name read as a client reads a string parameter, its value copied as an event copies one at the write and at each
+-- read: measured, teleport_calls.luau)
+Method("TeleportService", "GetTeleportSetting", function(Self, Setting) local Kept = Extra(Self)[StringParam.Read(Setting, 1)]
+	return if Kept then R.Copied(Kept[1]) else nil
 end)
-Method("TeleportService", "SetTeleportSetting", function(_, Setting)
-	StringParam.Read(Setting, 1)
-	Missing("TeleportService", "SetTeleportSetting")
-end) -- (not kept: GetTeleportSetting stays nil)
+Method("TeleportService", "SetTeleportSetting", function(Self, Setting, Value)
+	if Value == nil then error("Argument 2 missing or nil", 0) end
+	Extra(Self)[StringParam.Read(Setting, 1)] = Pack(R.Copied(Value))
+end)
 -- UserGameSettings (UserSettings().GameSettings): a client whose settings are as they start
 for _, Name in { "GetOnboardingCompleted", "InFullScreen", "InStudioMode" } do
 	Method("UserGameSettings", Name, function()
@@ -3203,6 +3203,64 @@ R.CollectionHandles = function(Instance)
 		table.insert(Found, Collections[Id])
 	end
 	return Found
+end
+
+-- TeleportService's calls that ask the web (measured in a 0.747 playing client and a server: tools/parity/probes/teleport_calls.luau).
+-- TeleportAsync(placeId, players, options) casts from the last argument to the first: the options nil or an Instance, the players a
+-- list ("Unable to cast value to Objects") of nils and Instances ("Unable to cast value to Object"), the place an int64. A client is
+-- then refused ("TeleportUnknown must be called from a Server"), as ReserveServer and ReserveServerAsync refuse one after their cast.
+-- A server's checks and its requests are server.luau's; an edit run's calls report themselves not emulated.
+do
+	-- (an int64 argument: a number rounded half away from zero, NaN, the infinities and numbers out of its range -2^63; true 1; a
+	-- string only a whole decimal)
+	function Cast.Place(Value, Index)
+		if type(Value) == "boolean" then
+			return if Value then 1 else 0
+		elseif type(Value) == "string" then
+			local Id = tonumber((R.Int64Argument(Value, Index)))
+			if not Id then
+				error("Unable to cast string to int64", 0)
+			end
+			return Id
+		end
+		local Place = Cast.int64(Value, Index)
+		return if Place ~= Place or Place >= 2 ^ 63 or Place < -2 ^ 63 then -2 ^ 63 else Place
+	end
+	function Cast.Objects(Value, Index)
+		if Value == nil then
+			error(`Argument {Index} missing or nil`, 0)
+		elseif type(Value) ~= "table" or (rawlen(Value) == 0 and next(Value) ~= nil) then
+			error("Unable to cast value to Objects", 0)
+		end
+		for Position = 1, rawlen(Value) do
+			Cast.Object(rawget(Value, Position))
+		end
+		return Value
+	end
+	R.TeleportArguments = function(...)
+		return CastAll({ { "Place" }, { "Objects" }, { "Object" } }, ...)
+	end
+	R.PlaceArgument = function(...)
+		return CastAll({ { "Place" } }, ...)
+	end
+	local function Refused(Text)
+		if not game:GetService("RunService"):IsServer() then
+			Charge(Cost.TeleportRefusedClient)
+			error(Text, 0)
+		end
+	end
+	Method("TeleportService", "TeleportAsync", function(_, ...)
+		R.TeleportArguments(...)
+		Refused("TeleportUnknown must be called from a Server")
+		Missing("TeleportService", "TeleportAsync")
+	end)
+	for _, Name in { "ReserveServer", "ReserveServerAsync" } do
+		Method("TeleportService", Name, function(_, ...)
+			R.PlaceArgument(...)
+			Refused("TeleportService:ReserveServer can only be called by the server.")
+			Missing("TeleportService", Name)
+		end)
+	end
 end
 
 return true

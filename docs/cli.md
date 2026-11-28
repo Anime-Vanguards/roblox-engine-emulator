@@ -59,12 +59,13 @@ A harness is a `ModuleScript` mounted at `ReplicatedStorage.RURFixtures.<name>` 
 | `Context.WorkSeconds()` | Returns deterministic script work charged so far in Studio seconds (independent of host CPU speed). |
 | `Context.ReseedRandoms(Seed)` | Reseeds all live `Random` objects deterministically from `Seed` + creation order; returns the count reseeded. |
 | `Context.SetRandomSeed(Seed)` | Reseeds `math.random` and subsequent unseeded `Random.new()` calls. |
-| `Context.FireEvent(Instance, Event, ...)` | Raises an unemulated engine event (e.g., `Humanoid.Running` or `RemoteEvent.OnServerEvent`) with `nil`, boolean, number, string, copied `buffer`, or `Instance` args. |
+| `Context.FireEvent(Instance, Event, ...)` | Raises an unemulated engine event (e.g., `Humanoid.Running`, `RemoteEvent.OnServerEvent` or `TeleportService.TeleportInitFailed`) with `nil`, boolean, number, string, enum item, copied `buffer`, or `Instance` args. |
 | `Context.ClientProfile()` | The run's client profile as it is now: its set fields as tables in the profile's JSON format (see "Client profile"). |
-| `Context.SetClientProfile(Patch)` | Merges `Patch` (a table or JSON text) over the profile for what is read at call time (`policy`, `ownership`, `social`, `localization.countryRegion`) on this side; other fields raise, named. |
+| `Context.SetClientProfile(Patch)` | Merges `Patch` (a table or JSON text) over the profile for what is read at call time (`policy`, `ownership`, `social`, `localization.countryRegion`) on this side, and on a server for its stores' `data` (what the patch names is written at once); other fields raise, named. |
 | `Context.Join(Profile?)` | (Play runs: a client's, a server's, a loopback pair's server) Lets a player in and returns its `Player`; a game script cannot make one. `Profile` (a table or JSON text in the client profile's format, any field unset) describes a new player: `identity`, `localization.localeId` / `countryRegion`, `policy`, `ownership`, `social`, its answers its own; an unset `identity.userId` is the lowest free one. With none it is the run's own player (`--player`, `--client-profile`): the local player, the loopback client (let in at the frame's end after `HoldJoin()`), or on a server one made the first time. It joins as any player does (containers, team, `PlayerAdded`), charged to no script; a user already in the game is refused. |
 | `Context.Leave(Player?)` | (Play runs) The player leaves as its client leaving does, at the next frame's network step (a loopback client at the next frame boundary: it steps no more); none: the run's own player. A client run's own player stays. |
 | `Context.SetJoinData(Player, JoinData)` | (Server runs) Attaches teleport/join data (`TeleportData`, `Members`, ...) to a `Player`, returned as a fresh copy by `Player:GetJoinData()`: right after `Context.Join` returns it (its `PlayerAdded` handlers run later), or to `Context.Player` while a loopback join is held. |
+| `Context.OnRequest(Handler?)` | (Server runs, a loopback pair's server) The harness answers for Roblox's services: `Handler(Request)` is called for each request the server's scripts make of `DataStoreService`, `MemoryStoreService`, `MessagingService` and `TeleportService`, on the thread that makes it. The time it takes (it may yield) is the request's; a string it returns is the error the request fails with; returning nothing lets it through. `Request` holds `Service` and `Method`, a store's, map's, queue's or topic's `Name`, a data store's `Scope` and the `Key`, and a teleport's `PlaceId`, `Players` and `Options` (its `TeleportOptions`). No handler (or `nil`): requests take their frame and teleports report themselves not emulated. See "Requests a harness answers" below. |
 | `Context.TraceWrites(Properties?, Depth?, Root?)` | Returns `Drain()`, listing Luau call stacks (`Chunk:line`, innermost `Depth` frames) for `Parent` writes and watched properties (`"*"` includes all properties and `SetAttribute` with `Kind = "attribute"`). |
 | `Context.Census(Depth?)` | Returns `Take(Collect?)` producing a JSON snapshot of live threads (creation line, suspension point, wake source), connections, handler/thread churn since last call, pending timers/deferred tasks, and live instances by class/parent (`src/census.rs`). |
 | `Context.Holders(Filters, Examples?, Requeue?)` | Explains what keeps unparented instance trees (whose root matches a filter prefix) alive—properties, queued work, pins, or shortest Luau reference path from modules/handlers/threads/globals/registry (`src/lua/holders.rs`). |
@@ -76,6 +77,28 @@ local Owner = Context.Join()                                                    
 local Guest = Context.Join({ identity = { name = "Guest" }, ownership = { gamePasses = { 5 } } })
 Context.Leave(Guest)                                                              -- gone at the next frame's network step
 ```
+
+### Requests a harness answers
+
+A server's own modules (a data wrapper over `DataStoreService`, a lobby that teleports its players) run as they are; the harness stands where Roblox's services do. One handler records, delays and fails what they ask for:
+
+```lua
+local Teleports = {}
+Context.SetClientProfile({ data = { dataStores = { PlayerData = { global = { ["70001"] = { Level = 40 } } } } } })
+Context.OnRequest(function(Request)
+	if Request.Method == "TeleportAsync" then
+		table.insert(Teleports, Request)                             -- recorded: who, where to, with which options
+		task.wait(2)                                                 -- takes two seconds
+		return "HTTP 429 (Too Many Requests)"                        -- and fails, as TeleportAsync raises it
+	elseif Request.Service == "DataStoreService" and Request.Key == "70001" then
+		task.wait(0.5)                                               -- this player's data is slow
+	end
+end)
+```
+
+- **Seeding:** the stores start with the client profile's `data`; `Context.SetClientProfile({ data = ... })` writes more as the run goes on, in the same format (a `Context.Null` removes a key). Neither is a request, so a handler sees and delays nothing of it.
+- **Teleports:** `TeleportAsync` checks, throttles and fails as a server's does ([engine.md](engine.md#server-and-edit-run-contexts-srcluaserverluau-srclualoadingrs)). A failed one whose options name a reserved server also fires `Player.OnTeleport` and `TeleportService.TeleportInitFailed`. One let through returns its `TeleportAsyncResult`, and the players stay until the harness lets them go (`Context.Leave(Player)`, after `task.delay` for a slow one). A teleport that fails after it was taken is `Context.FireEvent(TeleportService, "TeleportInitFailed", Player, Enum.TeleportResult.GameFull, "full", PlaceId, Options)`. `ReserveServer` answers an access code and a private server id of the run's own.
+- **A player without a client** (a `Context.Join(profile)` on a server): what its client would send is `Context.FireEvent(Remote, "OnServerEvent", Player, ...)`; what the server sends it goes nowhere. A loopback pair's own player has a real client.
 
 ## Run contexts and devices
 
@@ -148,7 +171,7 @@ ree run --harness Server.luau --run-context server --mode play --client-profile 
 
 **Whose answers:** ownership, policy, groups, friends and the country are the profile's player's, the `Player` whose `UserId` is the profile's (`identity.userId`, else 1): a client's local player, or on a server the player `Context.Join()` lets in; a player `Context.Join(profile)` lets in answers from its own profile; another player gets the engine's answers. The name lookups (`GetNameFromUserIdAsync`, `GetUserIdFromNameAsync`, `UserService:GetUserInfosByUserIdsAsync`) find the profile's player by its id on a server as on its client. A server run (`--run-context server`) and a loopback pair's server start their data stores and memory stores with `data`; a loopback pair's client is the profile's player and the server's `Player` for it has the same identity.
 
-**In a harness:** `Context.ClientProfile()` returns the profile's set fields as tables (a new copy each call); `Context.SetClientProfile(patch)` (a table or JSON text) merges a patch for what is read at call time (`policy`, `ownership`, `social`, `localization.countryRegion`) on the side it runs on; any other field raises `Context.SetClientProfile: identity is set when the run starts (pass it with --client-profile); ...`, and so does a `null` that would remove one (`{"localization": null}` while `localeId` is set). In a table patch an empty table is an empty object, or an empty list where the format has a list (`{ social = { blocked = {} } }`), and `Context.Null` removes a field as JSON's `null` does (`{ ownership = Context.Null }`: the ownership members answer as with no profile again).
+**In a harness:** `Context.ClientProfile()` returns the profile's set fields as tables (a new copy each call); `Context.SetClientProfile(patch)` (a table or JSON text) merges a patch for what is read at call time (`policy`, `ownership`, `social`, `localization.countryRegion`) on the side it runs on, and for a server's `data`: what the patch names is written to its stores at once (a store no script got yet starts with it), `Context.Null` removing a key; any other field raises `Context.SetClientProfile: identity is set when the run starts (pass it with --client-profile); ...`, and so does a `null` that would remove one (`{"localization": null}` while `localeId` is set). In a table patch an empty table is an empty object, or an empty list where the format has a list (`{ social = { blocked = {} } }`), and `Context.Null` removes a field as JSON's `null` does (`{ ownership = Context.Null }`: the ownership members answer as with no profile again).
 
 **Traced:** a run started with a profile layer (`--client-profile` or `REE_CLIENT_PROFILE`) has `clientProfile` in its summary: `sources` (each layer: a preset's name, a file's path, `inline`), `digest` (16 hex digits over the set fields) and `profile` (the set fields, flags included; the `data` section by its stores' names, scopes and keys only, a queue by its number of items, as a saved player's data can be large). A run with flags alone has none.
 

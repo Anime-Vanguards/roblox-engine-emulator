@@ -1730,9 +1730,10 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     // Context.ClientProfile(): the run's client profile as it is now (client_profile.rs), its set fields as tables in the
     // profile's JSON format, a new copy each call. Context.SetClientProfile(Patch): Patch (a table, or JSON text) merged over
     // it as a JSON Merge Patch for what this side's engine reads at call time from then on: policy, ownership, social and
-    // localization.countryRegion. What the run set up from the profile when it started (the player, the device, the game,
-    // the stores' contents) is refused, naming the field. In a table, an empty table is an empty object (or an empty list
-    // where the format has a list) and Context.Null removes a field, as JSON's null does.
+    // localization.countryRegion, and on a server data: the keys it names are written to their stores (server.luau R.DataChanged).
+    // What the run set up from the profile when it started (the player, the device, the game) is refused, naming the field. In a
+    // table, an empty table is an empty object (or an empty list where the format has a list) and Context.Null removes a field,
+    // as JSON's null does.
     let e = engine.clone();
     context.set(
         "ClientProfile",
@@ -1750,9 +1751,16 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             _ => Err("a table or JSON text expected".into()),
         };
         let current = e.profile();
-        let profile = patch.and_then(|patch| crate::client_profile::live_patch(&patch, &current.to_json())).and_then(|patch| current.patched(&patch));
-        match profile {
-            Ok(profile) => crate::lua::stubs::set_profile(lua, &e, profile).map(|()| None),
+        let patch = patch.and_then(|patch| crate::client_profile::live_patch(&patch, &current.to_json(), e.options.server()));
+        let data = patch.as_ref().ok().and_then(|patch| patch.get("data").cloned());
+        match patch.and_then(|patch| current.patched(&patch)) {
+            Ok(profile) => {
+                crate::lua::stubs::set_profile(lua, &e, profile)?;
+                if let Some(data) = data {
+                    crate::lua::stubs::data_changed(lua, &data)?;
+                }
+                Ok(None)
+            }
             Err(problem) => Ok(Some(format!("Context.SetClientProfile: {problem}"))),
         }
     })?;
@@ -1763,9 +1771,9 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     context.set("SetClientProfile", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(set_profile)?)?;
     context.set("Null", LuaValue::NULL)?;
     // Context.FireEvent(Instance, Event, ...): fires an engine event the emulator does not raise itself, to the
-    // connections made to it (Humanoid.Running while a harness walks a character, which nothing simulates here);
-    // nil, booleans, numbers, strings, instances and buffers, as a remote carries them (a buffer arrives as a copy, as a
-    // remote's does)
+    // connections made to it (Humanoid.Running while a harness walks a character, which nothing simulates here;
+    // TeleportService.TeleportInitFailed of a teleport that failed after it was taken); nil, booleans, numbers, strings,
+    // enum items, instances and buffers, as a remote carries them (a buffer arrives as a copy, as a remote's does)
     let e = engine.clone();
     context.set(
         "FireEvent",
@@ -1781,10 +1789,10 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
                     LuaValue::Number(number) => Value::Number(number),
                     LuaValue::String(text) => Value::String(Str::new(&*text.as_bytes())),
                     LuaValue::Buffer(buffer) => Value::Lua(Box::new(LuaValue::Buffer(lua.create_buffer(buffer.to_vec())?))),
-                    other => Value::Instance(
-                        engine_lua::instance_id(&other)
-                            .ok_or_else(|| LuaError::runtime("Context.FireEvent: arguments are nil, booleans, numbers, strings, buffers or instances"))?,
-                    ),
+                    other => match engine_lua::convert::from_lua(&other) {
+                        value @ (Value::Instance(_) | Value::EnumItem(_)) => value,
+                        _ => return Err(LuaError::runtime("Context.FireEvent: arguments are nil, booleans, numbers, strings, enum items, buffers or instances")),
+                    },
                 });
             }
             core::fire_event(&mut e.state.borrow_mut(), id, name, arguments);
@@ -1796,6 +1804,12 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     // so a game that reads its TeleportData there joins the player as live servers do
     if let Ok(LuaValue::Function(set_join_data)) = lua.named_registry_value::<LuaValue>(crate::lua::stubs::SET_JOIN_DATA) {
         context.set("SetJoinData", set_join_data)?;
+    }
+    // Context.OnRequest(Handler?): a server run's harness answers the requests its scripts make of Roblox's services (data stores,
+    // memory stores, MessagingService, TeleportService). Handler(Request) is called as each is made, on the thread that makes it; the
+    // time it takes (it may yield) is the request's, and a string it returns is the error the request fails with (lua/server.luau)
+    if let Some(on_request) = crate::lua::stubs::on_request(lua) {
+        context.set("OnRequest", on_request)?;
     }
     // Context.ReseedRandoms(Seed): every Random alive now (made with or without a seed, a Prepare's
     // included) restarts from Seed and the order it was made in, so a setup that made them before the

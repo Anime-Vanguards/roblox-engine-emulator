@@ -988,14 +988,22 @@ pub const LIVE_SECTIONS: [&str; 3] = ["policy", "ownership", "social"];
 
 /// `patch` when it changes only what a running harness may change ([`LIVE_SECTIONS`] and localization.countryRegion) of the
 /// profile whose set fields are `current`; else an error naming the first field it may not. A null that would remove a
-/// field set at the start (`"localization": null` while localeId is set) is refused like a value.
-pub fn live_patch(patch: &Json, current: &Json) -> Result<Json, String> {
+/// field set at the start (`"localization": null` while localeId is set) is refused like a value. The data section (the stores'
+/// contents) only where `server` (a server run's stores, which a harness fills as it runs), and a null in it only for a key, which
+/// removes it.
+pub fn live_patch(patch: &Json, current: &Json, server: bool) -> Result<Json, String> {
     let refuse = |field: &str| -> Result<Json, String> {
-        Err(format!("{field} is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social and localization.countryRegion"))
+        Err(format!("{field} is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social, localization.countryRegion and a server's data"))
     };
     let map = object(patch, "the patch")?;
     for (key, value) in map {
         if LIVE_SECTIONS.contains(&key.as_str()) {
+            continue;
+        }
+        if key == "data" && server {
+            if let Some(field) = data_null(value) {
+                return Err(format!("{field}: null removes a key of a store (name the key)"));
+            }
             continue;
         }
         if key != "localization" {
@@ -1012,6 +1020,28 @@ pub fn live_patch(patch: &Json, current: &Json) -> Result<Json, String> {
         }
     }
     Ok(patch.clone())
+}
+
+/// The first null in a patch's data section that is not a key's, by its path
+fn data_null(data: &Json) -> Option<String> {
+    // (how deep a section's keys lie below it)
+    let depth = |section: &str| match section {
+        "globalDataStore" => 0,
+        "dataStores" | "orderedDataStores" | "memoryStores" => 2,
+        _ => 0,
+    };
+    fn find(value: &Json, path: &str, depth: usize) -> Option<String> {
+        match value {
+            Json::Null => Some(path.to_string()),
+            Json::Object(map) if depth > 0 => map.iter().find_map(|(key, value)| find(value, &format!("{path}.{key}"), depth - 1)),
+            _ => None,
+        }
+    }
+    match data {
+        Json::Object(map) => map.iter().find_map(|(section, value)| find(value, &format!("data.{section}"), depth(section))),
+        Json::Null => Some("data".to_string()),
+        _ => None,
+    }
 }
 
 /// A joining player's profile (Context.Join): who the player is and the answers that are its own (identity, localization.localeId
@@ -1036,7 +1066,8 @@ pub fn player_profile(value: &Json) -> Result<ClientProfile, String> {
 }
 
 /// `patch` (a table a harness wrote, read as JSON) with each empty object where the format has a list made an empty list:
-/// ownership's lists, social's, and a policy key's value (a Luau table cannot tell `{}` the list from `{}` the object)
+/// ownership's lists, social's, a policy key's value and a memory store queue's items (a Luau table cannot tell `{}` the list
+/// from `{}` the object)
 pub fn empty_lists(mut patch: Json) -> Json {
     let empty = |value: &mut Json| {
         if value.as_object().is_some_and(Map::is_empty) {
@@ -1054,6 +1085,9 @@ pub fn empty_lists(mut patch: Json) -> Json {
     }
     if let Some(map) = patch.get_mut("policy").and_then(Json::as_object_mut) {
         map.values_mut().for_each(empty);
+    }
+    if let Some(queues) = patch.pointer_mut("/data/memoryStores/queues").and_then(Json::as_object_mut) {
+        queues.values_mut().for_each(empty);
     }
     patch
 }

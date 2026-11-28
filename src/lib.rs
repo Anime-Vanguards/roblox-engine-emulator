@@ -78,6 +78,8 @@ mod engine_thread_tests;
 #[cfg(test)]
 mod client_profile_script_tests;
 #[cfg(test)]
+mod request_tests;
+#[cfg(test)]
 mod loopback_tests;
 #[cfg(test)]
 mod teams_tests;

@@ -171,12 +171,12 @@ fn layers_are_presets_files_or_inline_json() {
 /// What a running harness may change, and the error naming what it may not
 #[test]
 fn a_harness_changes_only_what_is_read_at_call_time() {
-    assert!(live_patch(&json!({ "policy": { "AreAdsAllowed": false }, "ownership": { "gamePasses": [1] }, "social": { "blocked": [] }, "localization": { "countryRegion": "DE" } }), &json!({})).is_ok());
+    assert!(live_patch(&json!({ "policy": { "AreAdsAllowed": false }, "ownership": { "gamePasses": [1] }, "social": { "blocked": [] }, "localization": { "countryRegion": "DE" } }), &json!({}), false).is_ok());
     assert_eq!(
-        live_patch(&json!({ "identity": { "name": "X" } }), &json!({})).unwrap_err(),
-        "identity is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social and localization.countryRegion"
+        live_patch(&json!({ "identity": { "name": "X" } }), &json!({}), false).unwrap_err(),
+        "identity is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social, localization.countryRegion and a server's data"
     );
-    assert!(live_patch(&json!({ "localization": { "localeId": "de-de" } }), &json!({})).unwrap_err().starts_with("localization.localeId is set when the run starts"));
+    assert!(live_patch(&json!({ "localization": { "localeId": "de-de" } }), &json!({}), false).unwrap_err().starts_with("localization.localeId is set when the run starts"));
     let base = profile(json!({ "identity": { "userId": 5 }, "ownership": { "gamePasses": [1] } }));
     let patched = base.patched(&json!({ "ownership": { "gamePasses": [1, 2] }, "policy": { "AreAdsAllowed": false } })).unwrap();
     assert_eq!(patched.to_json(), json!({ "identity": { "userId": 5 }, "ownership": { "gamePasses": [1, 2] }, "policy": { "AreAdsAllowed": false } }));
@@ -229,7 +229,7 @@ fn the_schema_lists_every_field() {
 #[test]
 fn a_null_that_removes_a_start_field_is_refused() {
     let current = json!({ "localization": { "localeId": "de-de", "countryRegion": "DE" }, "ownership": { "gamePasses": [1] } });
-    let refused = |patch: Json| live_patch(&patch, &current).unwrap_err();
+    let refused = |patch: Json| live_patch(&patch, &current, false).unwrap_err();
     assert!(refused(json!({ "localization": null })).starts_with("localization.localeId is set when the run starts"));
     for section in ["identity", "device", "settings", "game", "data"] {
         assert!(refused(json!({ section: null })).starts_with(&format!("{section} is set when the run starts")), "{section}");
@@ -237,8 +237,20 @@ fn a_null_that_removes_a_start_field_is_refused() {
     assert!(refused(json!({ "localization": { "localeId": null } })).starts_with("localization.localeId is set"));
     assert!(refused(json!({ "localization": "x" })).starts_with("localization is set"));
     // (what a harness may change, null included; a null localization where only the country is set)
-    assert!(live_patch(&json!({ "ownership": null, "policy": null, "social": null, "localization": { "countryRegion": null } }), &current).is_ok());
-    assert!(live_patch(&json!({ "localization": null }), &json!({ "localization": { "countryRegion": "DE" } })).is_ok());
+    assert!(live_patch(&json!({ "ownership": null, "policy": null, "social": null, "localization": { "countryRegion": null } }), &current, false).is_ok());
+    assert!(live_patch(&json!({ "localization": null }), &json!({ "localization": { "countryRegion": "DE" } }), false).is_ok());
+    // (a server's data: a null removes a key and nothing above it)
+    let data = json!({ "data": { "dataStores": { "Saves": { "global": { "a": 1, "b": null } } }, "globalDataStore": { "c": null }, "memoryStores": { "queues": { "Jobs": [1] }, "hashMaps": { "Lobby": { "d": null } } } } });
+    assert_eq!(live_patch(&data, &current, true).unwrap(), data);
+    assert!(live_patch(&data, &current, false).unwrap_err().starts_with("data is set when the run starts"));
+    for (patch, field) in [
+        (json!({ "data": null }), "data"),
+        (json!({ "data": { "dataStores": null } }), "data.dataStores"),
+        (json!({ "data": { "dataStores": { "Saves": { "global": null } } } }), "data.dataStores.Saves.global"),
+        (json!({ "data": { "memoryStores": { "queues": { "Jobs": null } } } }), "data.memoryStores.queues.Jobs"),
+    ] {
+        assert_eq!(live_patch(&patch, &current, true).unwrap_err(), format!("{field}: null removes a key of a store (name the key)"));
+    }
 }
 
 /// A spec's parts: presets, files and inline JSON mixed, the JSON's own `;` kept; a service is given the files absolute and

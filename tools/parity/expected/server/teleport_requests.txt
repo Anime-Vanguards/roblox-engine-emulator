@@ -1,0 +1,38 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-28
+access code | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(the player, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, Instance) | the options themselves true, data 5
+reserved server id | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(the player, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, Instance) | the options themselves true, data 6
+new reserved server | false HTTP unknown error (HttpError: ConnectFail) | 
+vip server | false Failed to send teleport authorization request | 
+server instance | false Failed to send teleport authorization request | 
+no server | false Failed to send teleport authorization request | 
+no options | false Failed to send teleport authorization request | 
+another instance as options | false Failed to send teleport authorization request | 
+sixth and on 1 | false All players in teleport request are already in progress or throttled. | 
+sixth and on 2 | false All players in teleport request are already in progress or throttled. | 
+four seconds on | false All players in teleport request are already in progress or throttled. | 
+again 1 | false Failed to send teleport authorization request
+again 2 | false Failed to send teleport authorization request
+again 3 | false Failed to send teleport authorization request
+again 4 | false Failed to send teleport authorization request
+again 5 | false Failed to send teleport authorization request
+again 6 | false All players in teleport request are already in progress or throttled.
+twice in the list | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(the player, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, Instance) ; OnTeleport(Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(the player, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, Instance) | the options themselves true, data nil
+twice 2 | false HTTP unknown error (HttpError: ConnectFail)
+twice 3 | false HTTP unknown error (HttpError: ConnectFail)
+twice 4 | false All players in teleport request are already in progress or throttled.
+three at once | false HTTP unknown error (HttpError: ConnectFail) ; false All players in teleport request are already in progress or throttled. ; false All players in teleport request are already in progress or throttled. | 2 events
+cannot yield | thread is not yieldable | then false All players in teleport request are already in progress or throttled.
+after it | OnTeleport(Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(the player, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, Instance) | false Failed to send teleport authorization request
+ReserveServer 1 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServer 2 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServer 3 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServer 4 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServer 5 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServer 6 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServerAsync 1 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServerAsync 2 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServerAsync 3 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServerAsync 4 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServerAsync 5 | false HTTP unknown error (HttpError: ConnectFail)
+ReserveServerAsync 6 | false HTTP unknown error (HttpError: ConnectFail)

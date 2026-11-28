@@ -1283,6 +1283,10 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             let Some(copy) = live(id) else { return Ok(()) };
             crate::services::physics::apply_model_snapshot(client, copy, snapshot);
         }
+        Msg::Fire { id, name, values } => {
+            let Some(copy) = live(id) else { return Ok(()) };
+            crate::instance::fire_event(&mut client.state.borrow_mut(), copy, name, values);
+        }
         Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => {}
     }
     Ok(())

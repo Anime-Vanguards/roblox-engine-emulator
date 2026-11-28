@@ -42,6 +42,19 @@ pub(crate) static PROFILE: &str = include_str!("profile.luau");
 /// Context.SetJoinData calls to give a player the join data Player:GetJoinData returns
 pub const SET_JOIN_DATA: &str = "ree.setjoindata";
 
+/// server.luau's R.OnRequest (a server run's only): what Context.OnRequest calls to have a harness answer the requests the
+/// server's scripts make of Roblox's services
+pub fn on_request(lua: &Lua) -> Option<LuaFunction> {
+    lua.named_registry_value::<LuaTable>(STUBS).ok()?.raw_get("OnRequest").ok()?
+}
+
+/// The data of a harness's change to the profile (Context.SetClientProfile, after [`set_profile`]), written to the stores a
+/// script has got (server.luau R.DataChanged); the stores answer a server run alone
+pub fn data_changed(lua: &Lua, patch: &serde_json::Value) -> LuaResult<()> {
+    let changed: LuaFunction = lua.named_registry_value::<LuaTable>(STUBS)?.raw_get("DataChanged")?;
+    changed.call(lua.to_value(patch)?)
+}
+
 /// The named registry value holding the stubs' primitives (R): [`set_profile`] gives them a new client profile
 const STUBS: &str = "ree.stubs";
 
@@ -336,6 +349,17 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // (an event of a player that its client fires too: a loopback pair's server sends it there; loopback/remotes.rs fire_on_client)
+    let e = engine.clone();
+    r.set(
+        "FireOnClient",
+        super::lua_fn(lua, move |_, (player, name, values): (LuaValue, String, LuaMultiValue)| {
+            let player = instance_of(&player)?;
+            let Some(name) = e.reflection.name_id(&name) else { return Ok(()) };
+            crate::loopback::remotes::fire_on_client(&e, player, name, values.iter().map(convert::from_lua).collect());
+            Ok(())
+        })?,
+    )?;
     let e = engine.clone();
     r.set(
         "Children",
@@ -402,6 +426,11 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         ("ScalePartLoose", crate::cost::SCALE_PART_LOOSE),
         ("ScaleAttachment", crate::cost::SCALE_ATTACHMENT),
         ("ScaleJoint", crate::cost::SCALE_JOINT),
+        ("TeleportRefusedClient", crate::cost::TELEPORT_REFUSED_CLIENT),
+        ("TeleportRefusedServer", crate::cost::TELEPORT_REFUSED_SERVER),
+        ("TeleportThrottled", crate::cost::TELEPORT_THROTTLED),
+        ("TeleportAsked", crate::cost::TELEPORT_ASKED),
+        ("ReserveAsked", crate::cost::RESERVE_ASKED),
     ] {
         costs.set(name, seconds)?;
     }

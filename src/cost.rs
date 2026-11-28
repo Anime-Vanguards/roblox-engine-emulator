@@ -1360,6 +1360,17 @@ pub const CONVERSION_FAILED: f64 = 4.6e-6;
 /// lua/types.rs), past the call: a headless client 7.24 us, a rendered one 7.61 (a server 13.3), measured as [`SCRIPT_ERROR`]; ree
 /// charged the call (0.05).
 pub const CONNECT_FAILED_LOGGED: f64 = 7.35e-6;
+/// TeleportService:TeleportAsync's checks refusing a call, past the call ([`method`]) and [`RAISED`]: a pcall of one whose place is 0,
+/// whose list is empty or names a Folder, or whose options conflict takes 48.3 to 55.4 us on a server and 21.6 to 24.0 on a client
+/// (refused for its side); a list whose players are all throttled 36.9 to 40.6; a call that is asked for 208 to 227 until it yields,
+/// and ReserveServer's 60 to 73, beside a pcall of FindFirstChild(nil)'s 3.54 to 3.66, whose 3.45 here scales them (two headless
+/// 0.747 play sessions twice, the median of 15 samples of 100 calls; five asked calls)
+pub const TELEPORT_REFUSED_SERVER: f64 = 44e-6;
+pub const TELEPORT_REFUSED_CLIENT: f64 = 16.5e-6;
+pub const TELEPORT_THROTTLED: f64 = 31.5e-6;
+pub const TELEPORT_ASKED: f64 = 205e-6;
+pub const RESERVE_ASKED: f64 = 55e-6;
+
 /// An error a dictionary key's `__tostring` raises while a copy names the key (lua/bindable.rs key_name), beyond the [`RAISED`] the
 /// call charges when it raises it again. A 0.747 playing client and server (roblox-sim, three sessions each; 20 calls a sample, the
 /// median of 15 less an empty loop): `{[key] = 1}` whose key's `__tostring` returns nil took BindableEvent:Fire 5.4 to 9.4 us more
@@ -2882,6 +2893,13 @@ pub fn method(name: &str) -> f64 {
         // the table the name holds 0.42-0.44; ree charged a call the table does not name, 0.08 in all)
         "GetSharedTable" => 0.15,
         "SetSharedTable" => 0.41,
+        // (TeleportService's settings, services.luau: two headless 0.747 clients and servers, 300 calls a sample, scaled as
+        // [`TELEPORT_REFUSED_SERVER`]'s: a write of a number or of a table of two 12.9 to 14.2 us, a read 0.06 to 0.15; an argument
+        // TeleportAsync cannot cast 4.8 to 5.2 whole, ReserveServer's 4.4 to 4.7)
+        "SetTeleportSetting" => 13.3,
+        "GetTeleportSetting" => 0.03,
+        "TeleportAsync" => 1.4,
+        "ReserveServer" | "ReserveServerAsync" => 1.0,
         // the Luau-served model queries add their own MODEL_QUERY
         "GetPivot" | "GetScale" | "GetBoundingBox" | "GetExtentsSize" | "PivotTo" | "ScaleTo" => 0.0,
         // (the part methods of world/parts.rs and gravity.rs: a headless 0.747 client, two sessions, the median of 9 samples of 200 calls
@@ -2937,7 +2955,7 @@ pub fn method_kinds(name: &str) -> u8 {
         | "FindFirstAncestorOfClass" | "FindFirstAncestorWhichIsA" | "GetFullName" | "GetPlayers" | "HasTag" | "GetTags" | "AddTag" | "RemoveTag" | "Emit"
         | "WorldToViewportPoint" | "WorldToScreenPoint" | "ViewportPointToRay" | "ScreenPointToRay" | "GetAttribute" | "Create" | "Raycast"
         | "Blockcast" | "Spherecast" | "GetPartBoundsInBox" | "GetPartBoundsInRadius" | "GetPartsInPart" | "JSONEncode" | "JSONDecode"
-        | "GetValue" | "GetClass" | "GetDecompressedBufferSize" | "GetSharedTable" | "SetSharedTable" | "Fire" | "GetPivot" | "GetScale" | "GetBoundingBox" | "GetExtentsSize" | "PivotTo" | "ScaleTo"
+        | "GetValue" | "GetClass" | "GetDecompressedBufferSize" | "GetSharedTable" | "SetSharedTable" | "SetTeleportSetting" | "GetTeleportSetting" | "TeleportAsync" | "ReserveServer" | "ReserveServerAsync" | "Fire" | "GetPivot" | "GetScale" | "GetBoundingBox" | "GetExtentsSize" | "PivotTo" | "ScaleTo"
         | "FindPartsInRegion3" | "FindPartsInRegion3WithIgnoreList" | "FindPartsInRegion3WithWhiteList"
         | "findPartsInRegion3" | "IsRegion3Empty" | "IsRegion3EmptyWithIgnoreList" | "ArePartsTouchingOthers" | "GetRootPart" | "GetConnectedParts"
         | "GetJoints" | "GetNoCollisionConstraints" | "IsGrounded" | "GetRenderCFrame" | "GetClosestPointOnSurface" | "GetVelocityAtPosition"

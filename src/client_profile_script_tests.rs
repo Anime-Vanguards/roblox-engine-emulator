@@ -380,7 +380,7 @@ fn a_harness_reads_and_changes_the_profile_through_its_context() {
             "before false true",
             "after true false true JP",
             r#"json false {"assets":"all"}"#,
-            "refused false Context.SetClientProfile: identity is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social and localization.countryRegion",
+            "refused false Context.SetClientProfile: identity is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social, localization.countryRegion and a server's data",
             "bad false Context.SetClientProfile: ownership.gamePasses: expected a list of ids or \"all\", got \"some\"",
             "@done",
         ]
@@ -502,7 +502,7 @@ fn a_harness_patch_removes_and_empties_as_json_does() {
     assert_eq!(
         lines,
         [
-            "print null false Context.SetClientProfile: localization.localeId is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social and localization.countryRegion",
+            "print null false Context.SetClientProfile: localization.localeId is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social, localization.countryRegion and a server's data",
             "print owned true true",
             "missing MarketplaceService.PlayerOwnsAssetAsync is not emulated",
             "print removed false nil",

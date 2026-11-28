@@ -217,6 +217,16 @@ fn captured(lua: &Lua, engine: &Engine, args: &Args, skip: usize) -> Result<Box<
     wire::capture_all(lua, engine, &arguments, args.0.len()).or_else(bindable::Refused::raise)
 }
 
+/// A server's player's event that its client fires too (services.luau R.FireOnClient), into the server's stream when the player is
+/// the pair's client's; a client without an engine hears nothing
+pub fn fire_on_client(engine: &Engine, player: InstanceId, name: NameId, values: Vec<Value>) {
+    if let Some(endpoint) = engine.loopback()
+        && is_loopback_player(engine, player)
+    {
+        send(engine, &endpoint, Msg::Fire { id: player, name, values });
+    }
+}
+
 /// FireServer / FireClient / FireAllClients: the arguments as the call left them ([`captured`]), into the side's stream; an
 /// unreliable call over its ceiling is dropped with the sender's warning
 fn send_event(engine: &Rc<Engine>, remote: InstanceId, args: Box<[Wire]>, unreliable: bool) -> Ret {

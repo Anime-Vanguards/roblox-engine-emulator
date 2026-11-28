@@ -1,0 +1,20 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (the probe's the first to join, the others running no job) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-28
+server: both | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc) ; OnTeleport(B, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(B, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc)
+server: A 1 | false Failed to send teleport authorization request | 
+server: A 2 | false Failed to send teleport authorization request | 
+server: A 3 | false Failed to send teleport authorization request | 
+server: A 4 | false Failed to send teleport authorization request | 
+server: A 5 | false Failed to send teleport authorization request | 
+server: A throttled | false All players in teleport request are already in progress or throttled. | 
+server: A throttled, and B | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc) ; OnTeleport(B, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(B, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc)
+server: B, and A throttled | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(B, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(B, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc) ; OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc)
+server: A under way, and B | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; OnTeleport(B, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, first) ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, second) ; TeleportInitFailed(B, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, second)
+server: A under way | false All players in teleport request are already in progress or throttled. | OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, first)
+server: B left nil
+server: departed | false HTTP unknown error (HttpError: ConnectFail) | 
+server: departed, no options | false Failed to send teleport authorization request | 
+server: A and departed | false HTTP unknown error (HttpError: ConnectFail) | OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; TeleportInitFailed(A, Enum.TeleportResult.Failure, HTTP unknown error (HttpError: ConnectFail), 123, abc)
+client: one | OnTeleport(A, Enum.TeleportState.Failed, 123, "")
+client: two | OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; OnTeleport(A, Enum.TeleportState.Failed, 123, "") ; OnTeleport(A, Enum.TeleportState.Failed, 123, "")
+client: three | OnTeleport(A, Enum.TeleportState.Failed, 123, "")

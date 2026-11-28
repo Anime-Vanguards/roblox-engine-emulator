@@ -45,6 +45,8 @@ pub enum Msg {
     Invoke { remote: InstanceId, call: u32, args: Box<[Wire]> },
     /// The answer to an `Invoke`: the callback's results, or its error's text
     Return { call: u32, result: Result<Box<[Wire]>, String> },
+    /// An event of the server's player that its client fires too (Player.OnTeleport), its values the same on both sides
+    Fire { id: InstanceId, name: NameId, values: Vec<Value> },
     /// PhysicsService collision-group registry snapshot (names + collidable masks)
     CollisionGroups(crate::services::physics::Snapshot),
     /// A WorldModel's own collision groups, as a snapshot: in the place of their first change in a frame, or in front of the
