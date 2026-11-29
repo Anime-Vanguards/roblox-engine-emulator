@@ -203,7 +203,6 @@ struct Timing {
 /// Where the check's looks stood at the last safepoint it saw ([`look_due`]): the VM's counters it read (their address) and,
 /// counted from them, the multiples of [`LOOK_STEPS`], [`LOOK_UNITS`] and [`LOOK_ENGINE`] reached, the C and engine calls made
 /// (the size and engine counts are read again only after a call), and the watchdog's armings
-#[derive(Clone, Copy)]
 struct Looked {
     counters: usize,
     steps: u64,
@@ -211,16 +210,32 @@ struct Looked {
     units: u64,
     engine: u64,
     armings: u64,
-    /// Raw pointers into the active VM's `Local::work` / `Local::drained` cells (valid until `detach`, which resets `counters: 0`).
-    work: *const Cell<f64>,
-    drained: *const Cell<f64>,
+    /// That VM's engine call charge cells, read when its counters were first seen: held here, so they live as long as the
+    /// looks read them, whatever removes the VM's entry; `None` without one
+    cells: Option<ChargeCells>,
+}
+
+/// A VM's engine call charge cells, as its [`Local`] holds them: `work` and `drained`
+type ChargeCells = (Rc<Cell<f64>>, Rc<Cell<f64>>);
+
+impl Looked {
+    const NONE: Looked = Looked { counters: 0, steps: 0, calls: 0, units: 0, engine: 0, armings: 0, cells: None };
+
+    /// The next look reads its VM's counters and cells afresh ([`ScriptTimeout::install`], [`ScriptTimeout::detach`])
+    fn forget_vm() {
+        LOOKED.with(|looked| {
+            let mut looked = looked.borrow_mut();
+            looked.counters = 0;
+            looked.cells = None;
+        });
+    }
 }
 
 thread_local! {
     /// Safepoints the check has seen on this thread ([`HOST_LOOK_EVERY`])
     static SAFEPOINTS: Cell<u32> = const { Cell::new(0) };
     static TIMING: Cell<Timing> = const { Cell::new(Timing { serial: 0, epoch: 0, work: 0.0, host: None, cpu: 0.0, raised: false, point: None, by_point: false }) };
-    static LOOKED: Cell<Looked> = const { Cell::new(Looked { counters: 0, steps: 0, calls: 0, units: 0, engine: 0, armings: 0, work: std::ptr::null(), drained: std::ptr::null() }) };
+    static LOOKED: std::cell::RefCell<Looked> = const { std::cell::RefCell::new(Looked::NONE) };
     /// How many VMs on this thread want the check to look at every safepoint (a timeout is due, or a run stops)
     static EAGER_COUNT: Cell<u32> = const { Cell::new(0) };
     /// This thread's VMs with a timeout, for the interrupt (one or two: a service worker holds a prepared run beside the one
@@ -360,7 +375,7 @@ impl ScriptTimeout {
         };
         let start = Start { epoch: 0, engine: 0.0, counters: Default::default(), with_point: false };
         let point = PointStart { epoch: 0, engine: 0.0, counters: Default::default(), priced: None, counted: false };
-        LOOKED.with(|looked| looked.set(Looked { counters: 0, work: std::ptr::null(), drained: std::ptr::null(), ..looked.get() }));
+        Looked::forget_vm();
         WATCHES.with(|watches| {
             let mut watches = watches.borrow_mut();
             watches.retain(|local| local.watch.strong_count() > 0);
@@ -385,7 +400,7 @@ impl ScriptTimeout {
             unsafe { clear_timeout_interrupt(callbacks) };
         }
         WATCHES.with(|watches| watches.borrow_mut().retain(|local| local.callbacks != callbacks as usize));
-        LOOKED.with(|looked| looked.set(Looked { counters: 0, work: std::ptr::null(), drained: std::ptr::null(), ..looked.get() }));
+        Looked::forget_vm();
         set_eager(watch, false);
     }
 
@@ -892,25 +907,26 @@ unsafe fn look_due(state: *mut lua_State) -> Option<bool> {
     let armings = ARMINGS.load(Ordering::Acquire);
     let steps = STEP_OPS.iter().fold(0u64, |sum, &op| sum.wrapping_add(counters.ops[op]).wrapping_add(counters.nativeops[op])) / LOOK_STEPS;
     let calls = counters.ccalls.wrapping_add(counters.tmcalls).wrapping_add(counters.hostcalls);
-    let last = LOOKED.with(Cell::get);
-    let fresh = last.counters != key;
-    let mut look = fresh || last.armings != armings || last.steps != steps;
-    let mut next = Looked { counters: key, steps, calls, armings, ..last };
-    if fresh {
-        let (work, drained) = engine_work_ptrs(state);
-        next.work = work;
-        next.drained = drained;
-    }
-    if fresh || calls != last.calls {
-        next.units = size_units(counters) / LOOK_UNITS;
-        next.engine = if !next.work.is_null() && !next.drained.is_null() {
-            unsafe { (((*next.work).get() + (*next.drained).get()) / LOOK_ENGINE) as u64 }
-        } else {
-            0
-        };
-        look |= next.units != last.units || next.engine != last.engine;
-    }
-    LOOKED.with(|looked| looked.set(next));
+    let look = LOOKED.with(|looked| {
+        let mut looked = looked.borrow_mut();
+        let fresh = looked.counters != key;
+        let mut look = fresh || looked.armings != armings || looked.steps != steps;
+        if fresh {
+            looked.counters = key;
+            looked.cells = engine_cells(state);
+        }
+        if fresh || calls != looked.calls {
+            let units = size_units(counters) / LOOK_UNITS;
+            let engine = looked.cells.as_ref().map_or(0, |(work, drained)| ((work.get() + drained.get()) / LOOK_ENGINE) as u64);
+            look |= units != looked.units || engine != looked.engine;
+            looked.units = units;
+            looked.engine = engine;
+        }
+        looked.steps = steps;
+        looked.calls = calls;
+        looked.armings = armings;
+        look
+    });
     if look {
         Some(true)
     } else {
@@ -929,15 +945,14 @@ fn size_units(c: &crate::cost::VmCounters) -> u64 {
     scalars.iter().chain(special).fold(0u64, |sum, &count| sum.wrapping_add(count))
 }
 
-/// Raw pointers to the engine calls' charge cells for the VM with `state`'s callbacks.
-fn engine_work_ptrs(state: *mut lua_State) -> (*const Cell<f64>, *const Cell<f64>) {
+/// The engine calls' charge cells of the VM with `state`'s callbacks, when it has a timeout on this thread
+fn engine_cells(state: *mut lua_State) -> Option<ChargeCells> {
     let callbacks = unsafe { mlua::ffi::lua_callbacks(state) } as usize;
     WATCHES.with(|watches| {
         let watches = watches.try_borrow().ok()?;
         let local = watches.iter().find(|local| local.callbacks == callbacks)?;
-        Some((Rc::as_ptr(&local.work), Rc::as_ptr(&local.drained)))
+        Some((local.work.clone(), local.drained.clone()))
     })
-    .unwrap_or((std::ptr::null(), std::ptr::null()))
 }
 
 /// Where `state` runs, innermost first: `name chunk:line` for up to 6 Luau frames
@@ -1761,5 +1776,50 @@ mod tests {
         assert!(timed_out(&outcome), "{outcome}");
         timeout_a.detach();
         assert_eq!(super::EAGER_COUNT.with(Cell::get), 0);
+    }
+
+    /// The check's looks hold the engine call charge cells they read from a VM's entry, so the cells stay while a look may read
+    /// them, whatever removes the entry (it was a raw pointer, valid only while each removal also made the looks forget the VM):
+    /// with the entry gone and the scheduler's cells replaced, a later look at the same VM reads the cells it kept, until a
+    /// detach lets them go.
+    #[test]
+    fn the_checks_looks_keep_the_charge_cells_they_read() {
+        use std::cell::Cell;
+        let engine = Engine::new(Options::default()).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        // cells only the scheduler and the watch hold (the VM's API and the profile's work source hold the first ones)
+        let fresh_cells = |engine: &Engine| {
+            let mut state = engine.state.borrow_mut();
+            state.sched.work = Rc::new(Cell::new(0.0));
+            state.sched.work_drained = Rc::new(Cell::new(0.0));
+        };
+        fresh_cells(&engine);
+        let timeout = ScriptTimeout::install_with(&lua, &engine, 10.0, 0, super::HOST_BACKSTOP, f64::INFINITY).expect("a timeout");
+        engine.state.borrow_mut().sched.timeout = Some(timeout.clone());
+        let kept = {
+            let state = engine.state.borrow();
+            (Rc::downgrade(&state.sched.work), Rc::downgrade(&state.sched.work_drained))
+        };
+        let look = || {
+            let mut due = None;
+            unsafe {
+                let _ = lua.exec_raw::<()>((), |state| due = super::look_due(state));
+            }
+            due
+        };
+        assert_eq!(look(), Some(true), "the first look at a VM weighs its work");
+        // the entry goes without the looks forgetting the VM, then the scheduler's hold on the cells
+        super::WATCHES.with(|watches| watches.borrow_mut().clear());
+        fresh_cells(&engine);
+        let (work, drained) = (kept.0.upgrade().expect("the looks keep the work cell"), kept.1.upgrade().expect("the looks keep the drained cell"));
+        work.set(work.get() + 3.0 * super::LOOK_ENGINE);
+        let engine_looks = ((work.get() + drained.get()) / super::LOOK_ENGINE) as u64;
+        drop((work, drained));
+        assert_eq!(call(&lua, &engine, "local _ = game:GetService('Workspace')"), "finished");
+        let _ = look();
+        assert_eq!(super::LOOKED.with(|looked| looked.borrow().engine), engine_looks, "a look after a call reads the cells it kept");
+        timeout.detach();
+        assert!(kept.0.upgrade().is_none() && kept.1.upgrade().is_none(), "a detach lets the cells go");
     }
 }
