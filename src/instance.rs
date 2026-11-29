@@ -1103,6 +1103,7 @@ fn reparent(
     }
     notify_changed_hooks(state, reflection, hooks, id, K::Parent as NameId, None);
     if let Some(old) = old_parent {
+        super::services::context_actions::tool_moved(state, reflection, id, old, false);
         fire_event_measured(state, old, K::ChildRemoved as NameId, vec![Value::Instance(id)], SignalKind::ChildRemoved);
     }
     if let Some(parent) = new_parent {
@@ -1116,6 +1117,7 @@ fn reparent(
         for hook in &hooks.before_child_added {
             hook(state, hooks, id, old_parent, parent);
         }
+        super::services::context_actions::tool_moved(state, reflection, id, parent, true);
         if let Some(signal) = existing_event(state, parent, K::ChildAdded as NameId) {
             fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildAdded);
         }

@@ -1,0 +1,117 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+A B C D | 1:A@2000 2:B@2000 3:C@2000 4:D@2000
+less B | 1:A@2000 2:C@2000 3:D@2000
+A again | 1:C@2000 2:D@2000 3:A@2000
+E F G H I J | 1:J@1 2:F@1000 3:I@1000 4:C@2000 5:D@2000 6:A@2000 7:G@2000 8:H@2000 9:E@3000
+E to 1 | 1:J@1 2:E@1 3:F@1000 4:I@1000 5:C@2000 6:D@2000 7:A@2000 8:G@2000 9:H@2000
+C to 3000 | 1:J@1 2:E@1 3:F@1000 4:I@1000 5:D@2000 6:A@2000 7:G@2000 8:H@2000 9:C@3000
+less J and G, B again | 1:E@1 2:F@1000 3:I@1000 4:D@2000 5:A@2000 6:H@2000 7:B@2000 8:C@3000
+none | 
+unbind
+  a1 3 A Enum.UserInputState.Cancel InputObject "InputObject" #1 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  a1 returns
+unbound
+rebind
+  a2 3 A Enum.UserInputState.Cancel InputObject "InputObject" #2 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  a2 returns
+  a2 3 A Enum.UserInputState.Cancel InputObject "InputObject" #3 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  a2 returns
+rebound
+rebind at a priority
+  a3 3 A Enum.UserInputState.Cancel InputObject "InputObject" #4 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  a3 returns
+  a3 3 A Enum.UserInputState.Cancel InputObject "InputObject" #5 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  a3 returns
+rebound
+rebind to another key
+  a4 3 A Enum.UserInputState.Cancel InputObject "InputObject" #6 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  a4 returns
+rebound
+cover
+  a5 3 A Enum.UserInputState.Cancel InputObject "InputObject" #7 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F2}, priorityLevel=2000, stackOrder=1}
+  a5 returns
+covered
+unbind all
+unbound all
+unbind a handler that yields
+  yields 3 A Enum.UserInputState.Cancel InputObject "InputObject" #8 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+unbound
+  resumed
+  yields returns
+spawned by the handler
+deferred before
+deferred by the handler
+deferred after
+  errs 3 A Enum.UserInputState.Cancel InputObject "InputObject" #9 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+unbind a handler that errors true
+unbind | Error @147: boom | trace true
+unbind | log @147: boom
+unbind | log ContextActionService: Unexpected error while invoking callback: @147: boom
+  errs 3 A Enum.UserInputState.Cancel InputObject "InputObject" #10 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  errs 3 A Enum.UserInputState.Cancel InputObject "InputObject" #11 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+rebind | Error boom | trace true
+rebind | Error boom | trace true
+rebind | log boom
+rebind | log ContextActionService: Unexpected error while invoking callback: boom
+rebind | log boom
+rebind | log ContextActionService: Unexpected error while invoking callback: boom
+after errors | 1:A@2000
+  errs a table 3 A Enum.UserInputState.Cancel InputObject "InputObject" #12 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+a table | Error Error occurred, no output from Luau. | trace true
+a table | log Error occurred, no output from Luau.
+a table | log ContextActionService: Unexpected error while invoking callback: 
+  late 3 A Enum.UserInputState.Cancel InputObject "InputObject" #13 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+late | Error @165: late boom | trace true
+late | log @165: late boom
+unbind a handler that binds its name
+  binds it again 3 A Enum.UserInputState.Cancel InputObject "InputObject" #14 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  binds it again returns
+unbound
+after | 1:A@2000
+rebind a handler that unbinds its name
+  unbinds itself 3 A Enum.UserInputState.Cancel InputObject "InputObject" #15 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  unbinds itself 3 A Enum.UserInputState.Cancel InputObject "InputObject" #16 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  unbinds itself returns
+  unbinds itself returns
+rebound
+after | 1:A@2000
+rebind a handler that binds its name
+  binds its name 3 A Enum.UserInputState.Cancel InputObject "InputObject" #17 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  binds its name 3 A Enum.UserInputState.Cancel InputObject "InputObject" #18 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  binds its name returns
+  binds its name 3 A Enum.UserInputState.Cancel InputObject "InputObject" #19 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  binds its name returns
+  binds its name returns
+  inner 3 A Enum.UserInputState.Cancel InputObject "InputObject" #20 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {}
+  inner returns
+rebound
+after | 1:A@2000
+cover a handler that unbinds all
+  unbinds all 3 A Enum.UserInputState.Cancel InputObject "InputObject" #21 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  unbinds all returns
+covered
+after | 1:B@2000
+a bad key over it
+  a 3 A Enum.UserInputState.Cancel InputObject "InputObject" #22 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  a returns
+bind ContextActionService:BindAction called with an invalid hotkey (should be either Enum.KeyCode, Enum.UserInputType or string)
+its name with a bad key
+  a 3 A Enum.UserInputState.Cancel InputObject "InputObject" #23 nil None Cancel None (0, 0, 0) (0, 0, 0) own thread true another true yieldable true caller nil bound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+  a returns
+bind ContextActionService:BindAction called with an invalid hotkey (should be either Enum.KeyCode, Enum.UserInputType or string)
+an empty name over it
+bind ContextActionService:BindAction called with an empty actionName
+after | 1:A@2000
+a userdata {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+a Enum {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+a thread {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+info {createTouchButton=true, inputTypes={1=Enum.KeyCode.F1, 2=Enum.UserInputType.MouseButton1, 3="x"}, priorityLevel=2000, stackOrder=1}
+texts {createTouchButton=true, description="text", image="image", inputTypes={1=Enum.KeyCode.F1, 2=Enum.UserInputType.MouseButton1, 3="x"}, priorityLevel=2000, stackOrder=1, title="title"}
+two reads false false false
+rebound {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+an empty title {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1}
+a binary title {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1, title="a\x00b\xFFc"}
+a binary name {T={inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=1, title="a\x00b\xFFc"}, a\x00b={inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=2}} {}
+no inputs {priorityLevel=2000, stackOrder=1}
+input types {inputTypes={1=Enum.KeyCode.F1}, priorityLevel=2000, stackOrder=2}

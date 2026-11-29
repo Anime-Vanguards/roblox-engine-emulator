@@ -1073,6 +1073,33 @@ pub const TEXT_FILTER_RESULT: f64 = 1.0e-6;
 pub const TEXT_FILTER_REFUSED: f64 = 1.7e-6;
 pub const TEXT_FILTER_TARGET_REFUSED: f64 = 1.3e-6;
 pub const TEXT_FILTER_FOR_PLAYER: f64 = 22.8e-6;
+/// ContextActionService calls (services/context_actions.rs) beyond their prices in [`method`] (roblox-sim 0.747, a headless playing
+/// client, three sessions of 21-sample medians less an empty loop; IsA 0.036 beside them): BindAction without an input 2.9 to 3.1 us,
+/// whatever is bound ([`ACTION_BOUND`]); with a key 4.1, two more 0.8 each ([`ACTION_INPUT`]), and 31 ns for each bound input it is
+/// compared with (100 others bound to another key 3.1 more, to none nothing: [`ACTION_INPUT_COMPARED`]); UnbindAction of a bound name
+/// 1.9 of no function and 3.3 to 3.9 of a handler ([`ACTION_UNBOUND`], and the Cancel's [`ACTION_CANCELLED`] beside the handler's own
+/// run), of none 0.05; a bind of a bound name 6.0 to 6.6, with its key 9.5 to 9.9; UnbindAllActions 0.035, of 100 36
+/// ([`ACTION_CLEARED`]); GetBoundActionInfo 0.21 of none, 0.9 of one with a key, 0.06 for each more input and 0.12 for each text
+/// ([`ACTION_INFO`] and the next two), GetAllBoundActionInfo 0.18, of 100 89 to 136 ([`ACTION_INFO_LISTED`] more each); SetPosition 0.70
+/// (its name's price is an EditableMesh's: [`ACTION_POSITION`]), of a string 0.89 ([`ACTION_POSITION_TEXT`]); BindActivate 0.08, of a key
+/// 0.7 ([`ACTION_ACTIVATE_KEY`]). Raised: a missing argument 3.5 (as IsA's), an empty name 5.7 to 6.1 and an invalid hotkey 8.0 to 8.2, an
+/// invalid keyCode 4.9 to 5.1 (the three _REFUSED beyond RAISED).
+pub const ACTION_BOUND: f64 = 2.85e-6;
+pub const ACTION_INPUT: f64 = 0.9e-6;
+pub const ACTION_INPUT_COMPARED: f64 = 31e-9;
+pub const ACTION_CANCELLED: f64 = 1.75e-6;
+pub const ACTION_UNBOUND: f64 = 1.85e-6;
+pub const ACTION_CLEARED: f64 = 0.355e-6;
+pub const ACTION_INFO: f64 = 0.63e-6;
+pub const ACTION_INFO_INPUT: f64 = 0.06e-6;
+pub const ACTION_INFO_TEXT: f64 = 0.12e-6;
+pub const ACTION_INFO_LISTED: f64 = 0.23e-6;
+pub const ACTION_POSITION: f64 = 0.55e-6;
+pub const ACTION_POSITION_TEXT: f64 = 0.18e-6;
+pub const ACTION_ACTIVATE_KEY: f64 = 0.62e-6;
+pub const ACTION_EMPTY_NAME_REFUSED: f64 = 2.3e-6;
+pub const ACTION_HOTKEY_REFUSED: f64 = 4.6e-6;
+pub const ACTION_KEY_CODE_REFUSED: f64 = 1.5e-6;
 /// LocalizationTable and Translator calls (services/localization.rs) beyond their prices in [`method`], measured in a headless 0.747
 /// playing client (the median of 15 samples less an empty loop; two sessions, one on a loaded machine): SetEntries of 1, 10 and 100
 /// entries with no values 3.9, 20.7 and 201 us, 295 and 364 with two and four values each (and 3,009 for 1,000 entries with two);
@@ -3003,6 +3030,17 @@ pub fn method(name: &str) -> f64 {
         "FilterStringForBroadcast" => 0.18,
         "GetNonChatStringForBroadcastAsync" => 0.066,
         "GetNonChatStringForUserAsync" | "GetChatForUserAsync" => 0.13,
+        // (ContextActionService: [`ACTION_INPUT`])
+        "BindAction" | "BindActionAtPriority" | "BindActionToInputTypes" => 0.1,
+        "UnbindAction" => 0.05,
+        "UnbindAllActions" | "UnbindActivate" => 0.036,
+        "GetBoundActionInfo" => 0.21,
+        "GetAllBoundActionInfo" => 0.18,
+        "SetTitle" | "SetImage" => 0.69,
+        "SetDescription" => 0.75,
+        "GetButton" => 0.145,
+        "BindActivate" => 0.078,
+        "GetCurrentLocalToolIcon" => 0.07,
         _ => return CALL,
     }
 }
@@ -3025,7 +3063,10 @@ pub fn method_kinds(name: &str) -> u8 {
         | "GetJoints" | "GetNoCollisionConstraints" | "IsGrounded" | "GetRenderCFrame" | "GetClosestPointOnSurface" | "GetVelocityAtPosition"
         | "AngularAccelerationToTorque" | "TorqueToAngularAcceleration" | "CanCollideWith" | "CreatePath" | "GetWaypoints" | "GetPointCoordinates"
         | "CheckOcclusionAsync" | "FilterStringAsync" | "FilterStringForBroadcast" | "GetNonChatStringForBroadcastAsync"
-        | "GetNonChatStringForUserAsync" => 0,
+        | "GetNonChatStringForUserAsync"
+        | "BindAction" | "BindActionAtPriority" | "BindActionToInputTypes" | "UnbindAction" | "UnbindAllActions"
+        | "UnbindActivate" | "GetBoundActionInfo" | "GetAllBoundActionInfo" | "SetTitle" | "SetImage" | "SetDescription"
+        | "GetButton" | "BindActivate" | "GetCurrentLocalToolIcon" => 0,
         "Shapecast" => kind::DEFAULTED,
         "IsDescendantOf" | "IsAncestorOf" | "GetVertexBoneWeights" | "GetVertexBones" | "GetFaceVertices" | "GetFaceColors" | "GetFaceNormals"
         | "GetFaceUVs" | "GetPosition" | "GetNormal" | "GetUV" | "GetBoneName" | "GetColor" | "GetColorAlpha" | "SetColorAlpha" | "SetColor"

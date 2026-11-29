@@ -169,7 +169,7 @@ fn stubs_that_do_nothing_report_themselves() {
 	local StarterGui = game:GetService("StarterGui")
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
-	game:GetService("ContextActionService"):BindAction("Jump", function() end, false, Enum.KeyCode.Space)
+	game:GetService("ContextActionService"):BindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.F)
 	game:GetService("MarketplaceService"):PromptProductPurchase(game:GetService("Players").LocalPlayer, 1)
 end
 "#,
@@ -180,7 +180,7 @@ end
     assert_eq!(
         summary["unemulated"],
         json!([
-            { "member": "ContextActionService.BindAction", "count": 1, "first": at(8) },
+            { "member": "ContextActionService.BindActivate", "count": 1, "first": at(8) },
             { "member": "Humanoid.ApplyDescription", "count": 1, "first": at(4) },
             { "member": "Humanoid.Move", "count": 1, "first": at(3) },
             { "member": "MarketplaceService.PromptProductPurchase", "count": 1, "first": at(9) },

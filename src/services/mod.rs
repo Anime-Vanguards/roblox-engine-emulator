@@ -17,6 +17,9 @@ pub mod encoding;
 pub mod input_actions;
 pub mod json;
 pub mod localization;
+pub mod context_actions;
+#[cfg(test)]
+mod context_actions_tests;
 pub mod pathfinding;
 #[cfg(test)]
 mod pathfinding_tests;
@@ -925,13 +928,15 @@ pub fn install(engine: &Rc<Engine>) {
     pathfinding::install(engine, &mut behaviors);
     // TextService's and Chat's text filter, which filters nothing offline
     text_filter::install(engine, &mut behaviors);
+    // ContextActionService's bindings
+    context_actions::install(engine, &mut behaviors);
 
     install_collection_service(&mut behaviors, &reflection);
     if let (Some(collection), Some(added), Some(removed)) = (class(&reflection, "CollectionService"), name(&reflection, "TagAdded"), name(&reflection, "TagRemoved")) {
         engine.state.borrow_mut().collection.service_events = Some((collection, added, removed));
     }
     install_gui_and_input(&mut behaviors, &reflection, &options);
-    install_starter_actions_debris_sound(&mut behaviors, &reflection, &options);
+    install_starter_debris_sound(&mut behaviors, &reflection, &options);
     install_remotes_and_http(&mut behaviors, &reflection);
     install_read_only_answers(&mut behaviors, &reflection, &options);
     drop(behaviors);
@@ -1913,6 +1918,58 @@ fn enum_param(lua: &Lua, engine: &Engine, value: &LuaValue, index: usize, enum_n
     raise(format!("Unable to cast {} to {enum_name}", cast_name(engine, value)))
 }
 
+/// A method's UDim2 argument at `index`: a UDim2, or a string of four numbers ([`udim2_text`]); nil raises "Argument n missing or nil",
+/// anything else "Unable to cast <value> to UDim2".
+pub(crate) fn udim2_argument(engine: &Engine, value: &LuaValue, index: usize) -> Result<rbx_dom_weak::types::UDim2, Flow> {
+    match convert::from_lua(value) {
+        Value::UDim2(value) => Ok(value),
+        Value::Nil => raise(format!("Argument {index} missing or nil")),
+        _ => {
+            if let LuaValue::String(text) = value
+                && let Some(value) = udim2_text(&text.as_bytes())
+            {
+                return Ok(value);
+            }
+            raise(format!("Unable to cast {} to UDim2", crate::world::camera::cast_name(engine, value)))
+        }
+    }
+}
+
+/// A string cast to a UDim2 (measured, 0.747: ContextActionService:SetPosition and GuiObject:TweenPosition, 44 strings): with a `{`, its
+/// first two `{...}` groups are the two axes, each of two parts or more between commas and semicolons; without one, the whole is four
+/// parts or more. A scale is the number its part starts with, an offset the whole number (neither: 0, "a, b, c, d" is taken).
+pub(crate) fn udim2_text(text: &[u8]) -> Option<rbx_dom_weak::types::UDim2> {
+    use rbx_dom_weak::types::{UDim, UDim2};
+    let parts = |text: &[u8]| -> Vec<Vec<u8>> { text.split(|byte| matches!(byte, b',' | b';')).map(<[u8]>::to_vec).collect() };
+    let mut axes: Vec<Vec<u8>> = Vec::new();
+    let mut rest = text;
+    if rest.contains(&b'{') {
+        for _ in 0..2 {
+            let open = rest.iter().position(|&byte| byte == b'{')? + 1;
+            let close = open + rest[open..].iter().position(|&byte| byte == b'}')?;
+            let group = parts(&rest[open..close]);
+            if group.len() < 2 {
+                return None;
+            }
+            axes.extend(group.into_iter().take(2));
+            rest = &rest[close + 1..];
+        }
+    } else {
+        axes = parts(rest);
+        if axes.len() < 4 {
+            return None;
+        }
+    }
+    let scale = |part: &[u8]| crate::lua::convert::leading_number(part).unwrap_or(0.0) as f32;
+    let offset = |part: &[u8]| {
+        let start = part.iter().position(|byte| !matches!(byte, b' ' | b'\t'..=b'\r')).unwrap_or(part.len());
+        let sign = usize::from(matches!(part.get(start), Some(b'+' | b'-')));
+        let end = start + sign + part[start + sign..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+        std::str::from_utf8(&part[start..end]).ok().and_then(|digits| digits.parse::<i32>().ok()).unwrap_or(0)
+    };
+    Some(UDim2::new(UDim::new(scale(&axes[0]), offset(&axes[1])), UDim::new(scale(&axes[2]), offset(&axes[3]))))
+}
+
 /// A method's bool argument at `index`: a boolean, or a number (true unless 0); nil raises "Argument n missing or nil", anything
 /// else "Unable to cast <value> to bool" (a string too).
 fn bool_param(engine: &Engine, value: &LuaValue, index: usize) -> Result<bool, Flow> {
@@ -1927,8 +1984,8 @@ fn bool_param(engine: &Engine, value: &LuaValue, index: usize) -> Result<bool, F
 }
 
 #[inline(never)]
-fn install_starter_actions_debris_sound(behaviors: &mut Behaviors, reflection: &Reflection, options: &crate::Options) {
-    // StarterGui / ContextActionService / Debris / Sound
+fn install_starter_debris_sound(behaviors: &mut Behaviors, reflection: &Reflection, options: &crate::Options) {
+    // StarterGui / Debris / Sound
     if let Some(starter) = class(reflection, "StarterGui") {
         let server = options.server();
         // (Roblox's own UI is not emulated: SetCore of a name the core scripts register reports itself, but TopbarEnabled, which
@@ -2071,37 +2128,6 @@ fn install_starter_actions_debris_sound(behaviors: &mut Behaviors, reflection: &
                 let on = if engine.reflection.enum_item_info(item).name.as_ref() == "All" { disabled.is_empty() } else { !disabled.contains(&item) };
                 Ok(values([LuaValue::Boolean(on)]))
             }));
-        }
-    }
-    if let Some(actions) = class(reflection, "ContextActionService") {
-        // Without an input layer no binding is kept (GetBoundActionInfo answers none), so a bind and a binding's touch button
-        // settings report themselves, and an unbind has nothing to remove
-        // (an action's name, and a binding's title, image and description, are read as a client reads a string parameter)
-        for (member, params) in [
-            ("BindAction", FIRST),
-            ("BindActionAtPriority", FIRST),
-            ("SetTitle", FIRST_TWO),
-            ("SetImage", FIRST_TWO),
-            ("SetDescription", FIRST_TWO),
-            ("SetPosition", FIRST),
-            ("BindActivate", NONE),
-        ] {
-            if let Some(n) = name(reflection, member) {
-                behaviors.add_method(actions, n, strings(params, unemulated("ContextActionService", member)));
-            }
-        }
-        for (member, params) in [("UnbindAction", FIRST), ("UnbindAllActions", NONE), ("UnbindActivate", NONE)] {
-            if let Some(n) = name(reflection, member) {
-                behaviors.add_method(actions, n, strings(params, method(|_, _, _, _| Ok(none()))));
-            }
-        }
-        if let Some(n) = name(reflection, "GetButton") {
-            behaviors.add_method(actions, n, strings(FIRST, constant(|_| Ok(LuaValue::Nil))));
-        }
-        for (member, params) in [("GetAllBoundActionInfo", NONE), ("GetBoundActionInfo", FIRST)] {
-            if let Some(n) = name(reflection, member) {
-                behaviors.add_method(actions, n, strings(params, constant(|lua| Ok(LuaValue::Table(lua.create_table()?)))));
-            }
         }
     }
     if let (Some(debris), Some(n)) = (class(reflection, "Debris"), name(reflection, "AddItem")) {
@@ -2530,12 +2556,7 @@ pub fn install_gui_behaviors(engine: &Rc<Engine>) {
                 }
                 let mut ends = Vec::with_capacity(fields.len());
                 for index in (0..fields.len()).rev() {
-                    let value = args.get(1 + index);
-                    match convert::from_lua(value) {
-                        end @ Value::UDim2(_) => ends.push(end),
-                        Value::Nil => return raise(format!("Argument {} missing or nil", 1 + index)),
-                        _ => return raise(format!("Unable to cast {} to UDim2", tween::cast_name(engine, value))),
-                    }
+                    ends.push(Value::UDim2(udim2_argument(engine, args.get(1 + index), 1 + index)?));
                 }
                 ends.reverse();
                 if let Some(message) = style.and_then(|style| tween::unsupported_style(engine, style, &format!("GuiObject:{member}"))) {

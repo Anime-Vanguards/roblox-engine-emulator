@@ -1,0 +1,149 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+same key | A1: []  B2: [A1 Cancel]
+other key | A1: []  B2: []
+lower priority | A1: []  B2: [A1 Cancel]
+higher priority | A1: []  B2: [A1 Cancel]
+equal by priority | A1: []  B2: [A1 Cancel]
+three | A1: []  B2: [A1 Cancel]  C3: [B2 Cancel]
+three, middle priority | A1: []  B2: [A1 Cancel]  C3: [B2 Cancel]
+three, lowest priority | A1: []  B2: [A1 Cancel]  C3: [B2 Cancel]
+three, highest | A1: []  B2: [A1 Cancel]  C3: [B2 Cancel]
+one of two keys | A1: []  B2: [A1 Cancel]
+one of two keys, second | A1: []  B2: [A1 Cancel]
+one of two new keys | A1: []  B2: [A1 Cancel]
+both keys | A1: []  B2: [A1 Cancel, A1 Cancel]
+both keys, swapped | A1: []  B2: [A1 Cancel, A1 Cancel]
+one over two | A1: []  B2: []  C3: [A1 Cancel, B2 Cancel]
+one over two, swapped | A1: []  B2: []  C3: [B2 Cancel, A1 Cancel]
+three keys over three | A1: []  B2: []  C3: []  D4: [B2 Cancel, C3 Cancel, A1 Cancel]
+two over two stacks | A1: []  A22: [A1 Cancel]  B3: []  B24: [B3 Cancel]  C5: [A22 Cancel, B24 Cancel]
+key twice | A1: []  B2: [A1 Cancel, A1 Cancel]
+key twice, new | A1: []  B2: [A1 Cancel, A1 Cancel]
+no inputs | A1: []  B2: []
+no inputs over a key | A1: []  B2: []
+a key over no inputs | A1: []  B2: []
+types | A1: []  B2: [A1 Cancel]
+types apart | A1: []  B2: []
+a key over its type | A1: []  B2: [A1 Cancel]
+a type over a key | A1: []  B2: [A1 Cancel]
+mouse key over type | A1: []  B2: []
+gamepad key over type | A1: []  B2: [A1 Cancel]
+strings | A1: []  B2: [A1 Cancel]
+the case of strings | A1: []  B2: []
+string over key | A1: []  B2: []
+key over string | A1: []  B2: []
+player action | A1: []  B2: [A1 Cancel]
+player action, key | A1: []  B2: [A1 Cancel]
+None key | A1: []  B2: [A1 Cancel]
+None type | A1: []  B2: [A1 Cancel]
+None type and key | A1: []  B2: []
+rebind same key | A1: []  A2: [A1 Cancel, A1 Cancel (gone)]
+rebind other key | A1: []  A2: [A1 Cancel (gone)]
+rebind to no key | A1: []  A2: [A1 Cancel (gone)]
+rebind two keys | A1: []  A2: [A1 Cancel, A1 Cancel (gone)]
+rebind both keys | A1: []  A2: [A1 Cancel, A1 Cancel, A1 Cancel (gone)]
+rebind with one above | A1: []  B2: [A1 Cancel]  A3: [B2 Cancel, A1 Cancel (gone)]
+rebind with one above, then | A1: []  B2: [A1 Cancel]  A3: [B2 Cancel, A1 Cancel (gone)]  B4: [A3 Cancel, B2 Cancel (gone)]
+rebind with one above, other key | A1: []  B2: [A1 Cancel]  A3: [A1 Cancel (gone)]
+rebind with one below | A1: []  B2: [A1 Cancel]  B3: [B2 Cancel, B2 Cancel (gone)]
+rebind lower | A1: []  B2: [A1 Cancel]  B3: [B2 Cancel, B2 Cancel (gone)]
+rebind higher | A1: []  B2: [A1 Cancel]  A3: [B2 Cancel, A1 Cancel (gone)]
+unbind the top | A1: []  B2: [A1 Cancel]  -B: [B2 Cancel (gone)]
+unbind the lower | A1: []  B2: [A1 Cancel]  -A: [A1 Cancel (gone)]
+unbind none | A1: []  -Z: []
+after an unbind | A1: []  B2: [A1 Cancel]  -B: [B2 Cancel (gone)]  C3: [A1 Cancel]
+after both | A1: []  B2: [A1 Cancel]  -B: [B2 Cancel (gone)]  -A: [A1 Cancel (gone)]  C3: []
+unbind rebind | A1: []  -A: [A1 Cancel (gone)]  A2: []  B3: [A2 Cancel]
+KeyCode.F1 <- KeyCode.F1 UserInputType.Keyboard
+KeyCode.Space <- KeyCode.Space UserInputType.Keyboard PlayerActions.CharacterJump
+KeyCode.W <- KeyCode.W UserInputType.Keyboard PlayerActions.CharacterForward
+KeyCode.A <- KeyCode.A UserInputType.Keyboard PlayerActions.CharacterLeft
+KeyCode.S <- KeyCode.S UserInputType.Keyboard PlayerActions.CharacterBackward
+KeyCode.D <- KeyCode.D UserInputType.Keyboard PlayerActions.CharacterRight
+KeyCode.Up <- KeyCode.Up UserInputType.Keyboard PlayerActions.CharacterForward
+KeyCode.Down <- KeyCode.Down UserInputType.Keyboard PlayerActions.CharacterBackward
+KeyCode.Left <- KeyCode.Left UserInputType.Keyboard
+KeyCode.Right <- KeyCode.Right UserInputType.Keyboard
+KeyCode.E <- KeyCode.E UserInputType.Keyboard
+KeyCode.LeftShift <- KeyCode.LeftShift UserInputType.Keyboard
+KeyCode.Tab <- KeyCode.Tab UserInputType.Keyboard
+KeyCode.Return <- KeyCode.Return UserInputType.Keyboard
+KeyCode.ButtonA <- KeyCode.ButtonA UserInputType.Gamepad1 UserInputType.Gamepad2 UserInputType.Gamepad3 UserInputType.Gamepad4 UserInputType.Gamepad5 UserInputType.Gamepad6 UserInputType.Gamepad7 UserInputType.Gamepad8
+KeyCode.ButtonR2 <- KeyCode.ButtonR2 UserInputType.Gamepad1 UserInputType.Gamepad2 UserInputType.Gamepad3 UserInputType.Gamepad4 UserInputType.Gamepad5 UserInputType.Gamepad6 UserInputType.Gamepad7 UserInputType.Gamepad8
+KeyCode.ButtonSelect <- KeyCode.ButtonSelect UserInputType.Gamepad1 UserInputType.Gamepad2 UserInputType.Gamepad3 UserInputType.Gamepad4 UserInputType.Gamepad5 UserInputType.Gamepad6 UserInputType.Gamepad7 UserInputType.Gamepad8
+KeyCode.DPadUp <- KeyCode.DPadUp UserInputType.Gamepad1 UserInputType.Gamepad2 UserInputType.Gamepad3 UserInputType.Gamepad4 UserInputType.Gamepad5 UserInputType.Gamepad6 UserInputType.Gamepad7 UserInputType.Gamepad8
+KeyCode.Thumbstick1 <- KeyCode.Thumbstick1 UserInputType.Gamepad1 UserInputType.Gamepad2 UserInputType.Gamepad3 UserInputType.Gamepad4 UserInputType.Gamepad5 UserInputType.Gamepad6 UserInputType.Gamepad7 UserInputType.Gamepad8
+KeyCode.Thumbstick2 <- KeyCode.Thumbstick2 UserInputType.Gamepad1 UserInputType.Gamepad2 UserInputType.Gamepad3 UserInputType.Gamepad4 UserInputType.Gamepad5 UserInputType.Gamepad6 UserInputType.Gamepad7 UserInputType.Gamepad8
+KeyCode.MouseLeftButton <- KeyCode.MouseLeftButton UserInputType.Keyboard
+KeyCode.MouseRightButton <- KeyCode.MouseRightButton UserInputType.Keyboard
+KeyCode.MouseMiddleButton <- KeyCode.MouseMiddleButton UserInputType.Keyboard
+KeyCode.MouseWheel <- KeyCode.MouseWheel UserInputType.Keyboard
+KeyCode.MouseBackButton <- KeyCode.MouseBackButton UserInputType.Keyboard
+KeyCode.MouseNoButton <- KeyCode.MouseNoButton UserInputType.Keyboard
+KeyCode.MouseX <- KeyCode.MouseX UserInputType.Keyboard
+KeyCode.MouseY <- KeyCode.MouseY UserInputType.Keyboard
+KeyCode.None <- KeyCode.None UserInputType.Keyboard
+KeyCode.World0 <- KeyCode.World0 UserInputType.Keyboard
+KeyCode.Menu <- KeyCode.Menu KeyCode.Menu UserInputType.Keyboard
+KeyCode.TouchPosition <- KeyCode.TouchPosition UserInputType.Keyboard
+KeyCode.Thumbstick1Up <- KeyCode.Thumbstick1Up UserInputType.Keyboard
+KeyCode.Menu <- KeyCode.Menu KeyCode.Menu UserInputType.Keyboard
+KeyCode.MouseDelta <- KeyCode.MouseDelta UserInputType.Keyboard
+KeyCode.MousePosition <- KeyCode.MousePosition UserInputType.Keyboard
+UserInputType.MouseButton1 <- UserInputType.MouseButton1
+UserInputType.MouseButton2 <- UserInputType.MouseButton2
+UserInputType.MouseButton3 <- UserInputType.MouseButton3
+UserInputType.MouseWheel <- UserInputType.MouseWheel
+UserInputType.MouseMovement <- UserInputType.MouseMovement
+UserInputType.Touch <- UserInputType.Touch
+UserInputType.Keyboard <- KeyCode.F1 KeyCode.Space KeyCode.W KeyCode.A KeyCode.S KeyCode.D KeyCode.Up KeyCode.Down KeyCode.Left KeyCode.Right KeyCode.E KeyCode.LeftShift KeyCode.Tab KeyCode.Return KeyCode.MouseLeftButton KeyCode.MouseRightButton KeyCode.MouseMiddleButton KeyCode.MouseWheel KeyCode.MouseBackButton KeyCode.MouseNoButton KeyCode.MouseX KeyCode.MouseY KeyCode.None KeyCode.World0 KeyCode.Menu KeyCode.TouchPosition KeyCode.Thumbstick1Up KeyCode.Menu KeyCode.MouseDelta KeyCode.MousePosition UserInputType.Keyboard
+UserInputType.Focus <- UserInputType.Focus
+UserInputType.Accelerometer <- UserInputType.Accelerometer
+UserInputType.Gyro <- UserInputType.Gyro
+UserInputType.Gamepad1 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad1
+UserInputType.Gamepad2 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad2
+UserInputType.Gamepad3 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad3
+UserInputType.Gamepad4 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad4
+UserInputType.Gamepad5 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad5
+UserInputType.Gamepad6 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad6
+UserInputType.Gamepad7 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad7
+UserInputType.Gamepad8 <- KeyCode.ButtonA KeyCode.ButtonR2 KeyCode.ButtonSelect KeyCode.DPadUp KeyCode.Thumbstick1 KeyCode.Thumbstick2 UserInputType.Gamepad8
+UserInputType.TextInput <- UserInputType.TextInput
+UserInputType.InputMethod <- UserInputType.InputMethod
+UserInputType.None <- UserInputType.None
+PlayerActions.CharacterForward <- KeyCode.W KeyCode.Up PlayerActions.CharacterForward
+PlayerActions.CharacterBackward <- KeyCode.S KeyCode.Down PlayerActions.CharacterBackward
+PlayerActions.CharacterLeft <- KeyCode.A PlayerActions.CharacterLeft
+PlayerActions.CharacterRight <- KeyCode.D PlayerActions.CharacterRight
+PlayerActions.CharacterJump <- KeyCode.Space PlayerActions.CharacterJump
+"x" <- "x"
+"X" <- "X"
+"F1" <- "F1"
+"Space" <- "Space"
+" " <- " "
+"Keyboard" <- "Keyboard"
+"5" <- "5"
+"" <- ""
+two keys, Keyboard over | A2
+key, type, key over | A2
+type, key, key over | A2
+type, key, type over | A2
+key, type, type over | A2
+key, mouse, Keyboard over | A1
+type, other key, key over | A1
+key and type in one | A1
+key and type in one, both over | A1 A1
+jump, Space, Space over | A2
+Space, jump, Space over | A2
+empty inputs | 
+Enum.UserInputType.Keyboard 259 | 
+Enum.UserInputType.Gamepad1 24 | ButtonX ButtonY ButtonA ButtonB ButtonR1 ButtonL1 ButtonR2 ButtonL2 ButtonR3 ButtonL3 ButtonStart ButtonSelect DPadLeft DPadRight DPadUp DPadDown Thumbstick1 Thumbstick2 ButtonCenter ButtonBack ButtonUp ButtonDown ButtonLeft ButtonRight
+Enum.UserInputType.MouseButton1 0 | 
+Enum.UserInputType.Touch 0 | 
+Enum.UserInputType.MouseMovement 0 | 
+Enum.PlayerActions.CharacterForward 2 | W Up
+Enum.PlayerActions.CharacterBackward 2 | S Down
+Enum.PlayerActions.CharacterLeft 1 | A
+Enum.PlayerActions.CharacterRight 1 | D
+Enum.PlayerActions.CharacterJump 1 | Space

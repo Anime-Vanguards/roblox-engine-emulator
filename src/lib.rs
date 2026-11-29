@@ -865,6 +865,8 @@ pub struct State {
     pub topbar: services::TopBar,
     /// A client's core GUI switches (services/mod.rs CoreGuiSwitches)
     pub core_gui: services::CoreGuiSwitches,
+    /// ContextActionService's bindings (services/context_actions.rs)
+    pub context_actions: services::context_actions::Actions,
     /// Rigid assemblies: the joint index and pending joint work (world::joints)
     pub joints: world::joints::Joints,
     /// Free fall: the unanchored parts in the Workspace and their velocities (world::gravity)
@@ -997,6 +999,7 @@ impl Engine {
                 collection: Default::default(),
                 topbar: Default::default(),
                 core_gui: Default::default(),
+                context_actions: Default::default(),
                 joints: Default::default(),
                 gravity: Default::default(),
                 cameras: Default::default(),

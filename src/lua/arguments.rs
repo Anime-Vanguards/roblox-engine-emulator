@@ -19,8 +19,9 @@
 //!   table key type used`, a table that holds itself `tables cannot be cyclic`, one nested too deep `Max lua stack size reached`.
 //! - A float and a double take a string that starts with a number as C's strtod reads one ("5 5", "1_000", "0x"), an int one that is
 //!   a number to its end ("0x1p4", "inf", not "0b1"), a yielding method's int, an int64 and a User a whole decimal number alone. A
-//!   Vector2 takes one of two parts or more between commas and semicolons, a Vector3 and a Vector3int16 of three, a UDim2 of four, a
-//!   Color3 of three or six characters after "#" or "0x", a NumberRange and a TweenInfo any but an empty one ([`Text`]).
+//!   Vector2 takes one of two parts or more between commas and semicolons, a Vector3 and a Vector3int16 of three, a UDim2 of four (or
+//!   two in each of two pairs of braces: services/mod.rs udim2_text), a Color3 of three or six characters after "#" or "0x", a
+//!   NumberRange and a TweenInfo any but an empty one ([`Text`]).
 //! - A yielding method's Instance or Object of another class (or null: an Enum, a thread, a newproxy) raises `Argument <n> is invalid:
 //!   expected '<Class>' instance type` ("object type" for an Object); a method that does not yield takes it, as null.
 //! - A string parameter takes any value but nil: a number as its text, and anything else as the text the engine writes for it, after
@@ -48,7 +49,6 @@ pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("AssetService", "LoadAssetAsync"),
     ("BadgeService", "GetBadgeInfoAsync"), ("BadgeService", "UserHasBadgeAsync"),
     ("Chat", "FilterStringAsync"), ("Chat", "FilterStringForBroadcast"), ("Chat", "FilterStringForPlayerAsync"),
-    ("ContextActionService", "BindAction"), ("ContextActionService", "BindActionAtPriority"), ("ContextActionService", "SetPosition"),
     ("GroupService", "GetGroupInfoAsync"), ("GroupService", "GetGroupsAsync"), ("GroupService", "GetRolesInGroupAsync"),
     ("GuiService", "AddSelectionParent"), ("GuiService", "Select"), ("GuiService", "SetEmotesMenuOpen"),
     ("Humanoid", "ApplyDescription"), ("Humanoid", "ApplyDescriptionAsync"), ("Humanoid", "ApplyDescriptionReset"), ("Humanoid", "Move"),
@@ -125,6 +125,8 @@ enum Text {
     Parts(usize),
     /// A Color3: three parts, or six characters after "#" or "0x"
     Color,
+    /// A UDim2 (services/mod.rs udim2_text)
+    UDim2,
     /// Any but an empty one
     Any,
 }
@@ -350,6 +352,7 @@ impl Text {
         match self {
             Self::None => false,
             Self::Parts(least) => parts(least),
+            Self::UDim2 => crate::services::udim2_text(text).is_some(),
             Self::Color => parts(3) || (text.len() == 7 && text[0] == b'#') || (text.len() == 8 && text.starts_with(b"0x")),
             Self::Any => !text.is_empty(),
         }
@@ -376,7 +379,7 @@ const DATATYPES: &[(&str, &str, &str, Text)] = &[
     ("RotationCurveKey", "RotationCurveKey", "RotationCurveKey", Text::None),
     ("SharedTable", "SharedTable", "SharedTable", Text::None),
     ("TweenInfo", "TweenInfo", "TweenInfo", Text::Any),
-    ("UDim2", "UDim2", "UDim2", Text::Parts(4)),
+    ("UDim2", "UDim2", "UDim2", Text::UDim2),
     ("ValueCurveKey", "ValueCurveKey", "ValueCurveKey", Text::None),
     ("Vector2", "Vector2", "Vector2", Text::Parts(2)),
     ("Vector3", "Vector3", "Vector3", Text::Parts(3)),

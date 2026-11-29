@@ -167,6 +167,13 @@ pub(crate) fn set_world(state: &mut State, workspace: InstanceId, local: Option<
     state.collection.departures.local = local;
 }
 
+impl Departures {
+    /// The local player, on a client
+    pub(crate) fn local(&self) -> Option<InstanceId> {
+        self.local
+    }
+}
+
 /// A loopback run's client (loopback::link): its own player leaves as any player when the server's removal reaches it.
 pub(crate) fn set_loopback_client(state: &mut State) {
     state.collection.departures.loopback_client = true;
@@ -277,6 +284,7 @@ pub(crate) fn set_character(state: &mut State, reflection: &Reflection, hooks: &
         respawn_backpack(state, reflection, hooks, player);
     }
     if let Some(added) = added {
+        super::context_actions::character_set(state, player, added);
         core::fire_event(state, player, names.character_added, vec![Value::Instance(added)]);
     }
     if spawning && added.is_some_and(|added| super::in_data_model(state, added)) {

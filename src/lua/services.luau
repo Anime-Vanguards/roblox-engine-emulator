@@ -2254,30 +2254,6 @@ Method("CollectionService", "GetCollections", function(_, ...)
 	return R.CollectionHandles((...))
 end)
 
--- ContextActionService: no tool, so no tool icon; BindActivate binds input, the host's input layer's (it reports itself after its
--- casts); a server refuses BindActivate, UnbindActivate and BindActionToInputTypes (BindAction's message), which a client
--- treats as BindAction.
-Method("ContextActionService", "GetCurrentLocalToolIcon", function()
-	return ""
-end)
-for _, Name in { "BindActivate", "UnbindActivate" } do
-	Method("ContextActionService", Name, function(_, ...)
-		CastAll({ { "UserInputType" } }, ...)
-		if OnServer() then
-			error(`ContextActionService:{Name} can only be called from a local script`, 0)
-		elseif Name == "BindActivate" then
-			Missing("ContextActionService", "BindActivate")
-		end
-	end)
-end
-Method("ContextActionService", "BindActionToInputTypes", function(Self, Name, Function, Touch, ...)
-	CastAll({ { "string" }, { "Function" }, { "bool" } }, Name, Function, Touch)
-	if OnServer() then
-		error("ContextActionService:BindAction can only be called from a local script", 0)
-	end
-	return Self:BindAction(Name, Function, Touch, ...)
-end)
-
 -- LogService: ClearOutput clears a developer console ree has none of; GetLogHistoryAsync asks the web for a user's log (after its
 -- casts it reports itself); GetLogger(name) answers one Logger for each name (typeof "Object", tostring "Logger"), whose Info,
 -- Warn and Error log their message as MessageInfo, MessageWarning and MessageError (Error raises nothing), Log(messageType,

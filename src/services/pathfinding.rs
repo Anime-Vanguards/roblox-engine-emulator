@@ -32,7 +32,7 @@ use super::{Behaviors, method, values};
 use crate::{
     Engine, InstanceId, cost,
     instance as core,
-    lua::{Args, Flow, Ret, bindable, instance_value, none, raise, raise_plain},
+    lua::{Args, Flow, Ret, bindable, convert::leading_number, instance_value, none, raise, raise_plain},
     value::Value,
     world::{self, camera::cast_name},
 };
@@ -148,41 +148,6 @@ fn vector_argument(engine: &Engine, args: &Args, at: usize) -> Result<[f32; 3], 
         }
     }
     raise(format!("Unable to cast {} to Vector3", cast_name(engine, value)))
-}
-
-/// The number `text` starts with, as C's strtod reads it (white space before it, a hexadecimal or an infinity too; what follows is
-/// not read), or None
-fn leading_number(text: &[u8]) -> Option<f64> {
-    let start = text.iter().position(|byte| !matches!(byte, b' ' | b'\t'..=b'\r'))?;
-    let text = &text[start..];
-    let sign = usize::from(matches!(text.first(), Some(b'+' | b'-')));
-    let body = &text[sign..];
-    let starts = |word: &[u8]| body.len() >= word.len() && body[..word.len()].eq_ignore_ascii_case(word);
-    let number = if starts(b"inf") {
-        f64::INFINITY
-    } else if starts(b"nan") {
-        f64::NAN
-    } else if starts(b"0x") && body.get(2).is_some_and(u8::is_ascii_hexdigit) {
-        body[2..].iter().map_while(|byte| (*byte as char).to_digit(16)).fold(0.0, |sum, digit| sum * 16.0 + f64::from(digit))
-    } else {
-        let digits = |from: usize| body[from..].iter().take_while(|byte| byte.is_ascii_digit()).count();
-        let whole = digits(0);
-        let point = usize::from(body.get(whole) == Some(&b'.'));
-        let fraction = if point == 1 { digits(whole + 1) } else { 0 };
-        if whole + fraction == 0 {
-            return None;
-        }
-        let mut end = whole + point + fraction;
-        if matches!(body.get(end), Some(b'e' | b'E')) {
-            let exponent = end + 1 + usize::from(matches!(body.get(end + 1), Some(b'+' | b'-')));
-            let count = if exponent <= body.len() { digits(exponent) } else { 0 };
-            if count > 0 {
-                end = exponent + count;
-            }
-        }
-        std::str::from_utf8(&body[..end]).ok()?.parse().ok()?
-    };
-    Some(if text.first() == Some(&b'-') { -number } else { number })
 }
 
 /// Whether a value is cast to a float, as agent parameters and ComputeRawPathAsync's distance are: "Unable to cast <value> to float"

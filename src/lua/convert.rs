@@ -635,6 +635,41 @@ pub fn warn_string_param(lua: &Lua, engine: &Engine, value: &LuaValue, argument:
     engine.output("warn", message, Some(super::script_traceback(lua)));
 }
 
+/// The number `text` starts with, as C's strtod reads it (white space before it, a hexadecimal or an infinity too; what follows is
+/// not read), or None
+pub(crate) fn leading_number(text: &[u8]) -> Option<f64> {
+    let start = text.iter().position(|byte| !matches!(byte, b' ' | b'\t'..=b'\r'))?;
+    let text = &text[start..];
+    let sign = usize::from(matches!(text.first(), Some(b'+' | b'-')));
+    let body = &text[sign..];
+    let starts = |word: &[u8]| body.len() >= word.len() && body[..word.len()].eq_ignore_ascii_case(word);
+    let number = if starts(b"inf") {
+        f64::INFINITY
+    } else if starts(b"nan") {
+        f64::NAN
+    } else if starts(b"0x") && body.get(2).is_some_and(u8::is_ascii_hexdigit) {
+        body[2..].iter().map_while(|byte| (*byte as char).to_digit(16)).fold(0.0, |sum, digit| sum * 16.0 + f64::from(digit))
+    } else {
+        let digits = |from: usize| body[from..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+        let whole = digits(0);
+        let point = usize::from(body.get(whole) == Some(&b'.'));
+        let fraction = if point == 1 { digits(whole + 1) } else { 0 };
+        if whole + fraction == 0 {
+            return None;
+        }
+        let mut end = whole + point + fraction;
+        if matches!(body.get(end), Some(b'e' | b'E')) {
+            let exponent = end + 1 + usize::from(matches!(body.get(end + 1), Some(b'+' | b'-')));
+            let count = if exponent <= body.len() { digits(exponent) } else { 0 };
+            if count > 0 {
+                end = exponent + count;
+            }
+        }
+        std::str::from_utf8(&body[..end]).ok()?.parse().ok()?
+    };
+    Some(if text.first() == Some(&b'-') { -number } else { number })
+}
+
 /// A method argument's cast to an enum, as a client's methods cast one: an item of the enum, an item's name, or a number cut
 /// toward zero to an item's value (0.5 and -0.99 are the item of 0, 1.99 the item of 1, 2.5 no item of CameraPanMode's;
 /// measured in a 0.747 playing client and a server: tools/parity/probes/camera_units.luau SetCameraPanMode, bulk_move_args.luau

@@ -1,0 +1,948 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+BindAction() | false (1) Argument 3 missing or nil
+BindAction 1 args | false (1) Argument 3 missing or nil
+BindAction 2 args | false (1) Argument 3 missing or nil
+BindAction 3 args | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction 4 args | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction all nil with key | false (1) Argument 3 missing or nil
+BindAction nil name | false (1) Argument 1 missing or nil
+BindAction nil fn | false (1) Argument 2 missing or nil
+BindAction nil touch | false (1) Argument 3 missing or nil
+BindAction nil priority | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction function 5 | false (1) Unable to cast double to Function
+BindAction touch 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction input 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name true | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but boolean was passed
+BindAction function true | false (1) Unable to cast bool to Function
+BindAction touch true | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction input true | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name text | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction function text | false (1) Unable to cast string to Function
+BindAction touch text | false (1) Unable to cast string to bool
+BindAction input text | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name empty | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindAction function empty | false (1) Unable to cast Array to Function
+BindAction touch empty | false (1) Unable to cast Array to bool
+BindAction input empty | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name array | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindAction function array | false (1) Unable to cast Array to Function
+BindAction touch array | false (1) Unable to cast Array to bool
+BindAction input array | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name dict | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindAction function dict | false (1) Unable to cast Dictionary to Function
+BindAction touch dict | false (1) Unable to cast Dictionary to bool
+BindAction input dict | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name fn | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but function was passed
+BindAction function fn | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction touch fn | false (1) Unable to cast Function to bool
+BindAction input fn | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name Part | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Instance was passed
+BindAction function Part | false (1) Unable to cast Instance to Function
+BindAction touch Part | false (1) Unable to cast Instance to bool
+BindAction input Part | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name Vector3 | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Vector3 was passed
+BindAction function Vector3 | false (1) Unable to cast Vector3 to Function
+BindAction touch Vector3 | false (1) Unable to cast Vector3 to bool
+BindAction input Vector3 | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name UDim2 | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but UDim2 was passed
+BindAction function UDim2 | false (1) Unable to cast UDim2 to Function
+BindAction touch UDim2 | false (1) Unable to cast UDim2 to bool
+BindAction input UDim2 | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name item | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but EnumItem was passed
+BindAction function item | false (1) Unable to cast Material to Function
+BindAction touch item | false (1) Unable to cast Material to bool
+BindAction input item | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name proxy | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but userdata was passed
+BindAction function proxy | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction touch proxy | false (1) Unable to cast null to bool
+BindAction input proxy | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name callable | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindAction function callable | false (1) Unable to cast Array to Function
+BindAction touch callable | false (1) Unable to cast Array to bool
+BindAction input callable | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name enum | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Enum was passed
+BindAction function enum | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction touch enum | false (1) Unable to cast null to bool
+BindAction input enum | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name thread | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but thread was passed
+BindAction function thread | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction touch thread | false (1) Unable to cast null to bool
+BindAction input thread | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name buffer | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but buffer was passed
+BindAction function buffer | false (1) Unable to cast buffer to Function
+BindAction touch buffer | false (1) Unable to cast buffer to bool
+BindAction input buffer | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction name CFrame | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but CFrame was passed
+BindAction function CFrame | false (1) Unable to cast CoordinateFrame to Function
+BindAction touch CFrame | false (1) Unable to cast CoordinateFrame to bool
+BindAction input CFrame | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction bad touch, fn | false (1) Unable to cast string to bool
+BindAction bad fn, nil name | false (1) Unable to cast double to Function
+BindAction bad fn, name cast | false (1) Unable to cast double to Function
+BindAction empty name | false (1) ContextActionService:BindAction can only be called from a local script
+BindAction empty name, bad key | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes() | false (1) Argument 3 missing or nil
+BindActionToInputTypes 1 args | false (1) Argument 3 missing or nil
+BindActionToInputTypes 2 args | false (1) Argument 3 missing or nil
+BindActionToInputTypes 3 args | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes 4 args | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes all nil with key | false (1) Argument 3 missing or nil
+BindActionToInputTypes nil name | false (1) Argument 1 missing or nil
+BindActionToInputTypes nil fn | false (1) Argument 2 missing or nil
+BindActionToInputTypes nil touch | false (1) Argument 3 missing or nil
+BindActionToInputTypes nil priority | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes function 5 | false (1) Unable to cast double to Function
+BindActionToInputTypes touch 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes input 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name true | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but boolean was passed
+BindActionToInputTypes function true | false (1) Unable to cast bool to Function
+BindActionToInputTypes touch true | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes input true | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name text | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes function text | false (1) Unable to cast string to Function
+BindActionToInputTypes touch text | false (1) Unable to cast string to bool
+BindActionToInputTypes input text | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name empty | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionToInputTypes function empty | false (1) Unable to cast Array to Function
+BindActionToInputTypes touch empty | false (1) Unable to cast Array to bool
+BindActionToInputTypes input empty | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name array | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionToInputTypes function array | false (1) Unable to cast Array to Function
+BindActionToInputTypes touch array | false (1) Unable to cast Array to bool
+BindActionToInputTypes input array | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name dict | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionToInputTypes function dict | false (1) Unable to cast Dictionary to Function
+BindActionToInputTypes touch dict | false (1) Unable to cast Dictionary to bool
+BindActionToInputTypes input dict | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name fn | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but function was passed
+BindActionToInputTypes function fn | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes touch fn | false (1) Unable to cast Function to bool
+BindActionToInputTypes input fn | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name Part | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Instance was passed
+BindActionToInputTypes function Part | false (1) Unable to cast Instance to Function
+BindActionToInputTypes touch Part | false (1) Unable to cast Instance to bool
+BindActionToInputTypes input Part | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name Vector3 | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Vector3 was passed
+BindActionToInputTypes function Vector3 | false (1) Unable to cast Vector3 to Function
+BindActionToInputTypes touch Vector3 | false (1) Unable to cast Vector3 to bool
+BindActionToInputTypes input Vector3 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name UDim2 | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but UDim2 was passed
+BindActionToInputTypes function UDim2 | false (1) Unable to cast UDim2 to Function
+BindActionToInputTypes touch UDim2 | false (1) Unable to cast UDim2 to bool
+BindActionToInputTypes input UDim2 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name item | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but EnumItem was passed
+BindActionToInputTypes function item | false (1) Unable to cast Material to Function
+BindActionToInputTypes touch item | false (1) Unable to cast Material to bool
+BindActionToInputTypes input item | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name proxy | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but userdata was passed
+BindActionToInputTypes function proxy | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes touch proxy | false (1) Unable to cast null to bool
+BindActionToInputTypes input proxy | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name callable | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionToInputTypes function callable | false (1) Unable to cast Array to Function
+BindActionToInputTypes touch callable | false (1) Unable to cast Array to bool
+BindActionToInputTypes input callable | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name enum | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Enum was passed
+BindActionToInputTypes function enum | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes touch enum | false (1) Unable to cast null to bool
+BindActionToInputTypes input enum | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name thread | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but thread was passed
+BindActionToInputTypes function thread | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes touch thread | false (1) Unable to cast null to bool
+BindActionToInputTypes input thread | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name buffer | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but buffer was passed
+BindActionToInputTypes function buffer | false (1) Unable to cast buffer to Function
+BindActionToInputTypes touch buffer | false (1) Unable to cast buffer to bool
+BindActionToInputTypes input buffer | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes name CFrame | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but CFrame was passed
+BindActionToInputTypes function CFrame | false (1) Unable to cast CoordinateFrame to Function
+BindActionToInputTypes touch CFrame | false (1) Unable to cast CoordinateFrame to bool
+BindActionToInputTypes input CFrame | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes bad touch, fn | false (1) Unable to cast string to bool
+BindActionToInputTypes bad fn, nil name | false (1) Unable to cast double to Function
+BindActionToInputTypes bad fn, name cast | false (1) Unable to cast double to Function
+BindActionToInputTypes empty name | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionToInputTypes empty name, bad key | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority() | false (1) Argument 4 missing or nil
+BindActionAtPriority 1 args | false (1) Argument 4 missing or nil
+BindActionAtPriority 2 args | false (1) Argument 4 missing or nil
+BindActionAtPriority 3 args | false (1) Argument 4 missing or nil
+BindActionAtPriority 4 args | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority all nil with key | false (1) Unable to cast KeyCode to int
+BindActionAtPriority nil name | false (1) Argument 1 missing or nil
+BindActionAtPriority nil fn | false (1) Argument 2 missing or nil
+BindActionAtPriority nil touch | false (1) Argument 3 missing or nil
+BindActionAtPriority nil priority | false (1) Argument 4 missing or nil
+BindActionAtPriority name 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority function 5 | false (1) Unable to cast double to Function
+BindActionAtPriority touch 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority priority 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority input 5 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name true | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but boolean was passed
+BindActionAtPriority function true | false (1) Unable to cast bool to Function
+BindActionAtPriority touch true | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority priority true | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority input true | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name text | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority function text | false (1) Unable to cast string to Function
+BindActionAtPriority touch text | false (1) Unable to cast string to bool
+BindActionAtPriority priority text | false (1) Unable to cast string to int
+BindActionAtPriority input text | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name empty | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionAtPriority function empty | false (1) Unable to cast Array to Function
+BindActionAtPriority touch empty | false (1) Unable to cast Array to bool
+BindActionAtPriority priority empty | false (1) Unable to cast Array to int
+BindActionAtPriority input empty | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name array | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionAtPriority function array | false (1) Unable to cast Array to Function
+BindActionAtPriority touch array | false (1) Unable to cast Array to bool
+BindActionAtPriority priority array | false (1) Unable to cast Array to int
+BindActionAtPriority input array | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name dict | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionAtPriority function dict | false (1) Unable to cast Dictionary to Function
+BindActionAtPriority touch dict | false (1) Unable to cast Dictionary to bool
+BindActionAtPriority priority dict | false (1) Unable to cast Dictionary to int
+BindActionAtPriority input dict | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name fn | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but function was passed
+BindActionAtPriority function fn | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority touch fn | false (1) Unable to cast Function to bool
+BindActionAtPriority priority fn | false (1) Unable to cast Function to int
+BindActionAtPriority input fn | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name Part | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Instance was passed
+BindActionAtPriority function Part | false (1) Unable to cast Instance to Function
+BindActionAtPriority touch Part | false (1) Unable to cast Instance to bool
+BindActionAtPriority priority Part | false (1) Unable to cast Instance to int
+BindActionAtPriority input Part | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name Vector3 | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Vector3 was passed
+BindActionAtPriority function Vector3 | false (1) Unable to cast Vector3 to Function
+BindActionAtPriority touch Vector3 | false (1) Unable to cast Vector3 to bool
+BindActionAtPriority priority Vector3 | false (1) Unable to cast Vector3 to int
+BindActionAtPriority input Vector3 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name UDim2 | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but UDim2 was passed
+BindActionAtPriority function UDim2 | false (1) Unable to cast UDim2 to Function
+BindActionAtPriority touch UDim2 | false (1) Unable to cast UDim2 to bool
+BindActionAtPriority priority UDim2 | false (1) Unable to cast UDim2 to int
+BindActionAtPriority input UDim2 | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name item | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but EnumItem was passed
+BindActionAtPriority function item | false (1) Unable to cast Material to Function
+BindActionAtPriority touch item | false (1) Unable to cast Material to bool
+BindActionAtPriority priority item | false (1) Unable to cast Material to int
+BindActionAtPriority input item | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name proxy | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but userdata was passed
+BindActionAtPriority function proxy | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority touch proxy | false (1) Unable to cast null to bool
+BindActionAtPriority priority proxy | false (1) Unable to cast null to int
+BindActionAtPriority input proxy | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name callable | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but table was passed
+BindActionAtPriority function callable | false (1) Unable to cast Array to Function
+BindActionAtPriority touch callable | false (1) Unable to cast Array to bool
+BindActionAtPriority priority callable | false (1) Unable to cast Array to int
+BindActionAtPriority input callable | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name enum | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but Enum was passed
+BindActionAtPriority function enum | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority touch enum | false (1) Unable to cast null to bool
+BindActionAtPriority priority enum | false (1) Unable to cast null to int
+BindActionAtPriority input enum | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name thread | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but thread was passed
+BindActionAtPriority function thread | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority touch thread | false (1) Unable to cast null to bool
+BindActionAtPriority priority thread | false (1) Unable to cast null to int
+BindActionAtPriority input thread | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name buffer | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but buffer was passed
+BindActionAtPriority function buffer | false (1) Unable to cast buffer to Function
+BindActionAtPriority touch buffer | false (1) Unable to cast buffer to bool
+BindActionAtPriority priority buffer | false (1) Unable to cast buffer to int
+BindActionAtPriority input buffer | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority name CFrame | false (1) ContextActionService:BindAction can only be called from a local script WARN argument #1 expects a string, but CFrame was passed
+BindActionAtPriority function CFrame | false (1) Unable to cast CoordinateFrame to Function
+BindActionAtPriority touch CFrame | false (1) Unable to cast CoordinateFrame to bool
+BindActionAtPriority priority CFrame | false (1) Unable to cast CoordinateFrame to int
+BindActionAtPriority input CFrame | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority bad touch, fn | false (1) Unable to cast string to bool
+BindActionAtPriority bad fn, nil name | false (1) Unable to cast double to Function
+BindActionAtPriority bad fn, name cast | false (1) Unable to cast double to Function
+BindActionAtPriority empty name | false (1) ContextActionService:BindAction can only be called from a local script
+BindActionAtPriority empty name, bad key | false (1) ContextActionService:BindAction can only be called from a local script
+priority number 1.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number -1.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 2.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 0.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number -0.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 1.4999 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 5e-10 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 10000000000 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number -10000000000 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number nan | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number inf | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 2147483648 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number -2147483648 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 2147483647 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 2147483647.4 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number 2147483646.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority number -2147483648.6 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string 5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string 5.5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string  5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string 5  | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string +5 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string 0x10 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string 5a | false (1) Unable to cast string to int
+  nil
+priority string 1e3 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string -7 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string nan | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority string  | false (1) Unable to cast string to int
+  nil
+priority string true | false (1) Unable to cast string to int
+  nil
+priority boolean true | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority boolean false | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+priority EnumItem Enum.ContextActionPriority.High | false (1) Unable to cast ContextActionPriority to int
+  nil
+priority number 3000 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch number 0 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch number 2 | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch number nan | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch string true | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch string True | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch string false | false (1) ContextActionService:BindAction can only be called from a local script
+  nil
+touch string 1 | false (1) Unable to cast string to bool
+  nil
+touch string 0 | false (1) Unable to cast string to bool
+  nil
+touch string  | false (1) Unable to cast string to bool
+  nil
+input none | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input nil | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input nil, key | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input key, nil | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input two | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input same twice | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input type | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input none type | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input unknown key | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input player action | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input state | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input strings | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input number string | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input key, bad | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input bad, key | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input table of keys | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input item number | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+input input action | false (1) ContextActionService:BindAction can only be called from a local script
+  info | true (1) {}
+SetTitle() | false (1) Argument 2 missing or nil
+SetTitle(nil, nil) | false (1) Argument 2 missing or nil
+SetTitle(name) | false (1) Argument 2 missing or nil
+SetTitle(nil, x) | false (1) Argument 1 missing or nil
+SetTitle(5, nil) | false (1) Argument 2 missing or nil
+SetTitle(none, x) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetTitle(none, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(empty, x) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetTitle(5, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, 5) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetTitle(true, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, true) | true (0)  WARN argument #2 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(text, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, text) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetTitle(empty, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, empty) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(array, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, array) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(dict, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, dict) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(fn, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, fn) | true (0)  WARN argument #2 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(Part, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, Part) | true (0)  WARN argument #2 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(Vector3, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, Vector3) | true (0)  WARN argument #2 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(UDim2, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(item, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, item) | true (0)  WARN argument #2 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(proxy, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, proxy) | true (0)  WARN argument #2 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(callable, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, callable) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(enum, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, enum) | true (0)  WARN argument #2 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(thread, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, thread) | true (0)  WARN argument #2 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(buffer, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, buffer) | true (0)  WARN argument #2 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(CFrame, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+SetTitle(S, CFrame) | true (0)  WARN argument #2 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+  info | true (1) {}
+SetTitle dot call | false (1) Expected ':' not '.' calling member function SetTitle
+SetImage() | false (1) Argument 2 missing or nil
+SetImage(nil, nil) | false (1) Argument 2 missing or nil
+SetImage(name) | false (1) Argument 2 missing or nil
+SetImage(nil, x) | false (1) Argument 1 missing or nil
+SetImage(5, nil) | false (1) Argument 2 missing or nil
+SetImage(none, x) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetImage(none, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(empty, x) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetImage(5, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, 5) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetImage(true, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, true) | true (0)  WARN argument #2 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(text, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, text) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetImage(empty, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, empty) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(array, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, array) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(dict, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, dict) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(fn, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, fn) | true (0)  WARN argument #2 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(Part, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, Part) | true (0)  WARN argument #2 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(Vector3, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, Vector3) | true (0)  WARN argument #2 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(UDim2, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(item, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, item) | true (0)  WARN argument #2 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(proxy, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, proxy) | true (0)  WARN argument #2 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(callable, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, callable) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(enum, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, enum) | true (0)  WARN argument #2 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(thread, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, thread) | true (0)  WARN argument #2 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(buffer, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, buffer) | true (0)  WARN argument #2 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(CFrame, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+SetImage(S, CFrame) | true (0)  WARN argument #2 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+  info | true (1) {}
+SetImage dot call | false (1) Expected ':' not '.' calling member function SetImage
+SetDescription() | false (1) Argument 2 missing or nil
+SetDescription(nil, nil) | false (1) Argument 2 missing or nil
+SetDescription(name) | false (1) Argument 2 missing or nil
+SetDescription(nil, x) | false (1) Argument 1 missing or nil
+SetDescription(5, nil) | false (1) Argument 2 missing or nil
+SetDescription(none, x) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetDescription(none, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(empty, x) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetDescription(5, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, 5) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetDescription(true, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, true) | true (0)  WARN argument #2 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(text, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, text) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetDescription(empty, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, empty) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(array, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, array) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(dict, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, dict) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(fn, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, fn) | true (0)  WARN argument #2 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(Part, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, Part) | true (0)  WARN argument #2 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(Vector3, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, Vector3) | true (0)  WARN argument #2 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(UDim2, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(item, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, item) | true (0)  WARN argument #2 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(proxy, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, proxy) | true (0)  WARN argument #2 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(callable, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, callable) | true (0)  WARN argument #2 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(enum, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, enum) | true (0)  WARN argument #2 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(thread, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, thread) | true (0)  WARN argument #2 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(buffer, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, buffer) | true (0)  WARN argument #2 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(CFrame, UDim2) | true (0)  WARN argument #2 expects a string, but UDim2 was passed // argument #1 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+SetDescription(S, CFrame) | true (0)  WARN argument #2 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+  info | true (1) {}
+SetDescription dot call | false (1) Expected ':' not '.' calling member function SetDescription
+SetPosition() | false (1) Argument 2 missing or nil
+SetPosition(nil, nil) | false (1) Argument 2 missing or nil
+SetPosition(name) | false (1) Argument 2 missing or nil
+SetPosition(nil, x) | false (1) Unable to cast string to UDim2
+SetPosition(5, nil) | false (1) Argument 2 missing or nil
+SetPosition(none, x) | false (1) Unable to cast string to UDim2
+SetPosition(none, UDim2) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetPosition(empty, x) | false (1) Unable to cast string to UDim2
+SetPosition(5, UDim2) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, 5) | false (1) Unable to cast double to UDim2
+SetPosition(true, UDim2) | true (0)  WARN argument #1 expects a string, but boolean was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, true) | false (1) Unable to cast bool to UDim2
+SetPosition(text, UDim2) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, text) | false (1) Unable to cast string to UDim2
+SetPosition(empty, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, empty) | false (1) Unable to cast Array to UDim2
+SetPosition(array, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, array) | false (1) Unable to cast Array to UDim2
+SetPosition(dict, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, dict) | false (1) Unable to cast Dictionary to UDim2
+SetPosition(fn, UDim2) | true (0)  WARN argument #1 expects a string, but function was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, fn) | false (1) Unable to cast Function to UDim2
+SetPosition(Part, UDim2) | true (0)  WARN argument #1 expects a string, but Instance was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, Part) | false (1) Unable to cast Instance to UDim2
+SetPosition(Vector3, UDim2) | true (0)  WARN argument #1 expects a string, but Vector3 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, Vector3) | false (1) Unable to cast Vector3 to UDim2
+SetPosition(UDim2, UDim2) | true (0)  WARN argument #1 expects a string, but UDim2 was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, UDim2) | true (0)  WARN ContextActionService could not find the function passed in, doing nothing.
+SetPosition(item, UDim2) | true (0)  WARN argument #1 expects a string, but EnumItem was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, item) | false (1) Unable to cast Material to UDim2
+SetPosition(proxy, UDim2) | true (0)  WARN argument #1 expects a string, but userdata was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, proxy) | false (1) Unable to cast null to UDim2
+SetPosition(callable, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, callable) | false (1) Unable to cast Array to UDim2
+SetPosition(enum, UDim2) | true (0)  WARN argument #1 expects a string, but Enum was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, enum) | false (1) Unable to cast null to UDim2
+SetPosition(thread, UDim2) | true (0)  WARN argument #1 expects a string, but thread was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, thread) | false (1) Unable to cast null to UDim2
+SetPosition(buffer, UDim2) | true (0)  WARN argument #1 expects a string, but buffer was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, buffer) | false (1) Unable to cast buffer to UDim2
+SetPosition(CFrame, UDim2) | true (0)  WARN argument #1 expects a string, but CFrame was passed // ContextActionService could not find the function passed in, doing nothing.
+SetPosition(S, CFrame) | false (1) Unable to cast CoordinateFrame to UDim2
+  info | true (1) {}
+SetPosition dot call | false (1) Expected ':' not '.' calling member function SetPosition
+GetButton() | false (1) Argument 1 missing or nil
+GetButton(nil, nil) | false (1) Argument 1 missing or nil
+GetButton(name) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(nil, x) | false (1) Argument 1 missing or nil
+GetButton(5, nil) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(none, x) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(none, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(empty, x) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(5, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, 5) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(true, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, true) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(text, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, text) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(empty, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, empty) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(array, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, array) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(dict, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, dict) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(fn, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, fn) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(Part, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, Part) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(Vector3, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, Vector3) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(UDim2, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(item, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, item) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(proxy, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, proxy) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(callable, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, callable) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(enum, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, enum) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(thread, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, thread) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(buffer, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, buffer) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(CFrame, UDim2) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+GetButton(S, CFrame) | true (1) nil WARN ContextActionService could not find the function passed in, doing nothing.
+  info | true (1) {}
+GetButton dot call | false (1) Expected ':' not '.' calling member function GetButton
+GetBoundActionInfo() | false (1) Argument 1 missing or nil
+GetBoundActionInfo(nil, nil) | false (1) Argument 1 missing or nil
+GetBoundActionInfo(name) | true (1) {}
+GetBoundActionInfo(nil, x) | false (1) Argument 1 missing or nil
+GetBoundActionInfo(5, nil) | true (1) {}
+GetBoundActionInfo(none, x) | true (1) {}
+GetBoundActionInfo(none, UDim2) | true (1) {}
+GetBoundActionInfo(empty, x) | true (1) {}
+GetBoundActionInfo(5, UDim2) | true (1) {}
+GetBoundActionInfo(S, 5) | true (1) {}
+GetBoundActionInfo(true, UDim2) | true (1) {} WARN argument #1 expects a string, but boolean was passed
+GetBoundActionInfo(S, true) | true (1) {}
+GetBoundActionInfo(text, UDim2) | true (1) {}
+GetBoundActionInfo(S, text) | true (1) {}
+GetBoundActionInfo(empty, UDim2) | true (1) {} WARN argument #1 expects a string, but table was passed
+GetBoundActionInfo(S, empty) | true (1) {}
+GetBoundActionInfo(array, UDim2) | true (1) {} WARN argument #1 expects a string, but table was passed
+GetBoundActionInfo(S, array) | true (1) {}
+GetBoundActionInfo(dict, UDim2) | true (1) {} WARN argument #1 expects a string, but table was passed
+GetBoundActionInfo(S, dict) | true (1) {}
+GetBoundActionInfo(fn, UDim2) | true (1) {} WARN argument #1 expects a string, but function was passed
+GetBoundActionInfo(S, fn) | true (1) {}
+GetBoundActionInfo(Part, UDim2) | true (1) {} WARN argument #1 expects a string, but Instance was passed
+GetBoundActionInfo(S, Part) | true (1) {}
+GetBoundActionInfo(Vector3, UDim2) | true (1) {} WARN argument #1 expects a string, but Vector3 was passed
+GetBoundActionInfo(S, Vector3) | true (1) {}
+GetBoundActionInfo(UDim2, UDim2) | true (1) {} WARN argument #1 expects a string, but UDim2 was passed
+GetBoundActionInfo(S, UDim2) | true (1) {}
+GetBoundActionInfo(item, UDim2) | true (1) {} WARN argument #1 expects a string, but EnumItem was passed
+GetBoundActionInfo(S, item) | true (1) {}
+GetBoundActionInfo(proxy, UDim2) | true (1) {} WARN argument #1 expects a string, but userdata was passed
+GetBoundActionInfo(S, proxy) | true (1) {}
+GetBoundActionInfo(callable, UDim2) | true (1) {} WARN argument #1 expects a string, but table was passed
+GetBoundActionInfo(S, callable) | true (1) {}
+GetBoundActionInfo(enum, UDim2) | true (1) {} WARN argument #1 expects a string, but Enum was passed
+GetBoundActionInfo(S, enum) | true (1) {}
+GetBoundActionInfo(thread, UDim2) | true (1) {} WARN argument #1 expects a string, but thread was passed
+GetBoundActionInfo(S, thread) | true (1) {}
+GetBoundActionInfo(buffer, UDim2) | true (1) {} WARN argument #1 expects a string, but buffer was passed
+GetBoundActionInfo(S, buffer) | true (1) {}
+GetBoundActionInfo(CFrame, UDim2) | true (1) {} WARN argument #1 expects a string, but CFrame was passed
+GetBoundActionInfo(S, CFrame) | true (1) {}
+  info | true (1) {}
+GetBoundActionInfo dot call | false (1) Expected ':' not '.' calling member function GetBoundActionInfo
+GetAllBoundActionInfo() | true (1) {}
+GetAllBoundActionInfo(nil, nil) | true (1) {}
+GetAllBoundActionInfo(name) | true (1) {}
+GetAllBoundActionInfo(nil, x) | true (1) {}
+GetAllBoundActionInfo(5, nil) | true (1) {}
+GetAllBoundActionInfo(none, x) | true (1) {}
+GetAllBoundActionInfo(none, UDim2) | true (1) {}
+GetAllBoundActionInfo(empty, x) | true (1) {}
+GetAllBoundActionInfo(5, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, 5) | true (1) {}
+GetAllBoundActionInfo(true, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, true) | true (1) {}
+GetAllBoundActionInfo(text, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, text) | true (1) {}
+GetAllBoundActionInfo(empty, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, empty) | true (1) {}
+GetAllBoundActionInfo(array, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, array) | true (1) {}
+GetAllBoundActionInfo(dict, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, dict) | true (1) {}
+GetAllBoundActionInfo(fn, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, fn) | true (1) {}
+GetAllBoundActionInfo(Part, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, Part) | true (1) {}
+GetAllBoundActionInfo(Vector3, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, Vector3) | true (1) {}
+GetAllBoundActionInfo(UDim2, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, UDim2) | true (1) {}
+GetAllBoundActionInfo(item, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, item) | true (1) {}
+GetAllBoundActionInfo(proxy, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, proxy) | true (1) {}
+GetAllBoundActionInfo(callable, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, callable) | true (1) {}
+GetAllBoundActionInfo(enum, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, enum) | true (1) {}
+GetAllBoundActionInfo(thread, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, thread) | true (1) {}
+GetAllBoundActionInfo(buffer, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, buffer) | true (1) {}
+GetAllBoundActionInfo(CFrame, UDim2) | true (1) {}
+GetAllBoundActionInfo(S, CFrame) | true (1) {}
+  info | true (1) {}
+GetAllBoundActionInfo dot call | false (1) Expected ':' not '.' calling member function GetAllBoundActionInfo
+GetCurrentLocalToolIcon() | true (1) ""
+GetCurrentLocalToolIcon(nil, nil) | true (1) ""
+GetCurrentLocalToolIcon(name) | true (1) ""
+GetCurrentLocalToolIcon(nil, x) | true (1) ""
+GetCurrentLocalToolIcon(5, nil) | true (1) ""
+GetCurrentLocalToolIcon(none, x) | true (1) ""
+GetCurrentLocalToolIcon(none, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(empty, x) | true (1) ""
+GetCurrentLocalToolIcon(5, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, 5) | true (1) ""
+GetCurrentLocalToolIcon(true, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, true) | true (1) ""
+GetCurrentLocalToolIcon(text, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, text) | true (1) ""
+GetCurrentLocalToolIcon(empty, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, empty) | true (1) ""
+GetCurrentLocalToolIcon(array, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, array) | true (1) ""
+GetCurrentLocalToolIcon(dict, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, dict) | true (1) ""
+GetCurrentLocalToolIcon(fn, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, fn) | true (1) ""
+GetCurrentLocalToolIcon(Part, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, Part) | true (1) ""
+GetCurrentLocalToolIcon(Vector3, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, Vector3) | true (1) ""
+GetCurrentLocalToolIcon(UDim2, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(item, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, item) | true (1) ""
+GetCurrentLocalToolIcon(proxy, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, proxy) | true (1) ""
+GetCurrentLocalToolIcon(callable, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, callable) | true (1) ""
+GetCurrentLocalToolIcon(enum, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, enum) | true (1) ""
+GetCurrentLocalToolIcon(thread, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, thread) | true (1) ""
+GetCurrentLocalToolIcon(buffer, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, buffer) | true (1) ""
+GetCurrentLocalToolIcon(CFrame, UDim2) | true (1) ""
+GetCurrentLocalToolIcon(S, CFrame) | true (1) ""
+  info | true (1) {}
+GetCurrentLocalToolIcon dot call | false (1) Expected ':' not '.' calling member function GetCurrentLocalToolIcon
+UnbindAction() | false (1) Argument 1 missing or nil
+UnbindAction(nil, nil) | false (1) Argument 1 missing or nil
+UnbindAction(name) | true (0) 
+UnbindAction(nil, x) | false (1) Argument 1 missing or nil
+UnbindAction(5, nil) | true (0) 
+UnbindAction(none, x) | true (0) 
+UnbindAction(none, UDim2) | true (0) 
+UnbindAction(empty, x) | true (0) 
+UnbindAction(5, UDim2) | true (0) 
+UnbindAction(S, 5) | true (0) 
+UnbindAction(true, UDim2) | true (0)  WARN argument #1 expects a string, but boolean was passed
+UnbindAction(S, true) | true (0) 
+UnbindAction(text, UDim2) | true (0) 
+UnbindAction(S, text) | true (0) 
+UnbindAction(empty, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed
+UnbindAction(S, empty) | true (0) 
+UnbindAction(array, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed
+UnbindAction(S, array) | true (0) 
+UnbindAction(dict, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed
+UnbindAction(S, dict) | true (0) 
+UnbindAction(fn, UDim2) | true (0)  WARN argument #1 expects a string, but function was passed
+UnbindAction(S, fn) | true (0) 
+UnbindAction(Part, UDim2) | true (0)  WARN argument #1 expects a string, but Instance was passed
+UnbindAction(S, Part) | true (0) 
+UnbindAction(Vector3, UDim2) | true (0)  WARN argument #1 expects a string, but Vector3 was passed
+UnbindAction(S, Vector3) | true (0) 
+UnbindAction(UDim2, UDim2) | true (0)  WARN argument #1 expects a string, but UDim2 was passed
+UnbindAction(S, UDim2) | true (0) 
+UnbindAction(item, UDim2) | true (0)  WARN argument #1 expects a string, but EnumItem was passed
+UnbindAction(S, item) | true (0) 
+UnbindAction(proxy, UDim2) | true (0)  WARN argument #1 expects a string, but userdata was passed
+UnbindAction(S, proxy) | true (0) 
+UnbindAction(callable, UDim2) | true (0)  WARN argument #1 expects a string, but table was passed
+UnbindAction(S, callable) | true (0) 
+UnbindAction(enum, UDim2) | true (0)  WARN argument #1 expects a string, but Enum was passed
+UnbindAction(S, enum) | true (0) 
+UnbindAction(thread, UDim2) | true (0)  WARN argument #1 expects a string, but thread was passed
+UnbindAction(S, thread) | true (0) 
+UnbindAction(buffer, UDim2) | true (0)  WARN argument #1 expects a string, but buffer was passed
+UnbindAction(S, buffer) | true (0) 
+UnbindAction(CFrame, UDim2) | true (0)  WARN argument #1 expects a string, but CFrame was passed
+UnbindAction(S, CFrame) | true (0) 
+  info | true (1) {}
+UnbindAction dot call | false (1) Expected ':' not '.' calling member function UnbindAction
+UnbindAllActions() | true (0) 
+UnbindAllActions(nil, nil) | true (0) 
+UnbindAllActions(name) | true (0) 
+UnbindAllActions(nil, x) | true (0) 
+UnbindAllActions(5, nil) | true (0) 
+UnbindAllActions(none, x) | true (0) 
+UnbindAllActions(none, UDim2) | true (0) 
+UnbindAllActions(empty, x) | true (0) 
+UnbindAllActions(5, UDim2) | true (0) 
+UnbindAllActions(S, 5) | true (0) 
+UnbindAllActions(true, UDim2) | true (0) 
+UnbindAllActions(S, true) | true (0) 
+UnbindAllActions(text, UDim2) | true (0) 
+UnbindAllActions(S, text) | true (0) 
+UnbindAllActions(empty, UDim2) | true (0) 
+UnbindAllActions(S, empty) | true (0) 
+UnbindAllActions(array, UDim2) | true (0) 
+UnbindAllActions(S, array) | true (0) 
+UnbindAllActions(dict, UDim2) | true (0) 
+UnbindAllActions(S, dict) | true (0) 
+UnbindAllActions(fn, UDim2) | true (0) 
+UnbindAllActions(S, fn) | true (0) 
+UnbindAllActions(Part, UDim2) | true (0) 
+UnbindAllActions(S, Part) | true (0) 
+UnbindAllActions(Vector3, UDim2) | true (0) 
+UnbindAllActions(S, Vector3) | true (0) 
+UnbindAllActions(UDim2, UDim2) | true (0) 
+UnbindAllActions(S, UDim2) | true (0) 
+UnbindAllActions(item, UDim2) | true (0) 
+UnbindAllActions(S, item) | true (0) 
+UnbindAllActions(proxy, UDim2) | true (0) 
+UnbindAllActions(S, proxy) | true (0) 
+UnbindAllActions(callable, UDim2) | true (0) 
+UnbindAllActions(S, callable) | true (0) 
+UnbindAllActions(enum, UDim2) | true (0) 
+UnbindAllActions(S, enum) | true (0) 
+UnbindAllActions(thread, UDim2) | true (0) 
+UnbindAllActions(S, thread) | true (0) 
+UnbindAllActions(buffer, UDim2) | true (0) 
+UnbindAllActions(S, buffer) | true (0) 
+UnbindAllActions(CFrame, UDim2) | true (0) 
+UnbindAllActions(S, CFrame) | true (0) 
+  info | true (1) {}
+UnbindAllActions dot call | false (1) Expected ':' not '.' calling member function UnbindAllActions
+BindActivate() | false (1) Argument 1 missing or nil
+BindActivate(5) | false (1) Unable to cast double to UserInputType
+BindActivate(Gamepad1, 5) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, 5) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(true) | false (1) Unable to cast bool to UserInputType
+BindActivate(Gamepad1, true) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, true) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(text) | false (1) Unable to cast string to UserInputType
+BindActivate(Gamepad1, text) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, text) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(empty) | false (1) Unable to cast Array to UserInputType
+BindActivate(Gamepad1, empty) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, empty) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(array) | false (1) Unable to cast Array to UserInputType
+BindActivate(Gamepad1, array) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, array) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(dict) | false (1) Unable to cast Dictionary to UserInputType
+BindActivate(Gamepad1, dict) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, dict) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(fn) | false (1) Unable to cast Function to UserInputType
+BindActivate(Gamepad1, fn) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, fn) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Part) | false (1) Unable to cast Instance to UserInputType
+BindActivate(Gamepad1, Part) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, Part) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Vector3) | false (1) Unable to cast Vector3 to UserInputType
+BindActivate(Gamepad1, Vector3) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, Vector3) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(UDim2) | false (1) Unable to cast UDim2 to UserInputType
+BindActivate(Gamepad1, UDim2) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, UDim2) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(item) | false (1) Unable to cast Material to UserInputType
+BindActivate(Gamepad1, item) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, item) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(proxy) | false (1) Unable to cast null to UserInputType
+BindActivate(Gamepad1, proxy) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, proxy) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(callable) | false (1) Unable to cast Array to UserInputType
+BindActivate(Gamepad1, callable) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, callable) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(enum) | false (1) Unable to cast null to UserInputType
+BindActivate(Gamepad1, enum) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, enum) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(thread) | false (1) Unable to cast null to UserInputType
+BindActivate(Gamepad1, thread) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, thread) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(buffer) | false (1) Unable to cast buffer to UserInputType
+BindActivate(Gamepad1, buffer) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, buffer) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(CFrame) | false (1) Unable to cast CoordinateFrame to UserInputType
+BindActivate(Gamepad1, CFrame) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, CFrame) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(None) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(None, 5) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1 text) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, nil) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Gamepad1, R2, L2) | false (1) ContextActionService:BindActivate can only be called from a local script
+BindActivate(Keyboard, F) | false (1) ContextActionService:BindActivate can only be called from a local script
+UnbindActivate() | false (1) Argument 1 missing or nil
+UnbindActivate(5) | false (1) Unable to cast double to UserInputType
+UnbindActivate(Gamepad1, 5) | false (1) Unable to cast double to KeyCode
+UnbindActivate(Gamepad1, R2, 5) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(true) | false (1) Unable to cast bool to UserInputType
+UnbindActivate(Gamepad1, true) | false (1) Unable to cast bool to KeyCode
+UnbindActivate(Gamepad1, R2, true) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(text) | false (1) Unable to cast string to UserInputType
+UnbindActivate(Gamepad1, text) | false (1) Unable to cast string to KeyCode
+UnbindActivate(Gamepad1, R2, text) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(empty) | false (1) Unable to cast Array to UserInputType
+UnbindActivate(Gamepad1, empty) | false (1) Unable to cast Array to KeyCode
+UnbindActivate(Gamepad1, R2, empty) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(array) | false (1) Unable to cast Array to UserInputType
+UnbindActivate(Gamepad1, array) | false (1) Unable to cast Array to KeyCode
+UnbindActivate(Gamepad1, R2, array) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(dict) | false (1) Unable to cast Dictionary to UserInputType
+UnbindActivate(Gamepad1, dict) | false (1) Unable to cast Dictionary to KeyCode
+UnbindActivate(Gamepad1, R2, dict) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(fn) | false (1) Unable to cast Function to UserInputType
+UnbindActivate(Gamepad1, fn) | false (1) Unable to cast Function to KeyCode
+UnbindActivate(Gamepad1, R2, fn) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(Part) | false (1) Unable to cast Instance to UserInputType
+UnbindActivate(Gamepad1, Part) | false (1) Unable to cast Instance to KeyCode
+UnbindActivate(Gamepad1, R2, Part) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(Vector3) | false (1) Unable to cast Vector3 to UserInputType
+UnbindActivate(Gamepad1, Vector3) | false (1) Unable to cast Vector3 to KeyCode
+UnbindActivate(Gamepad1, R2, Vector3) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(UDim2) | false (1) Unable to cast UDim2 to UserInputType
+UnbindActivate(Gamepad1, UDim2) | false (1) Unable to cast UDim2 to KeyCode
+UnbindActivate(Gamepad1, R2, UDim2) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(item) | false (1) Unable to cast Material to UserInputType
+UnbindActivate(Gamepad1, item) | false (1) Unable to cast Material to KeyCode
+UnbindActivate(Gamepad1, R2, item) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(proxy) | false (1) Unable to cast null to UserInputType
+UnbindActivate(Gamepad1, proxy) | false (1) Unable to cast null to KeyCode
+UnbindActivate(Gamepad1, R2, proxy) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(callable) | false (1) Unable to cast Array to UserInputType
+UnbindActivate(Gamepad1, callable) | false (1) Unable to cast Array to KeyCode
+UnbindActivate(Gamepad1, R2, callable) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(enum) | false (1) Unable to cast null to UserInputType
+UnbindActivate(Gamepad1, enum) | false (1) Unable to cast null to KeyCode
+UnbindActivate(Gamepad1, R2, enum) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(thread) | false (1) Unable to cast null to UserInputType
+UnbindActivate(Gamepad1, thread) | false (1) Unable to cast null to KeyCode
+UnbindActivate(Gamepad1, R2, thread) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(buffer) | false (1) Unable to cast buffer to UserInputType
+UnbindActivate(Gamepad1, buffer) | false (1) Unable to cast buffer to KeyCode
+UnbindActivate(Gamepad1, R2, buffer) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(CFrame) | false (1) Unable to cast CoordinateFrame to UserInputType
+UnbindActivate(Gamepad1, CFrame) | false (1) Unable to cast CoordinateFrame to KeyCode
+UnbindActivate(Gamepad1, R2, CFrame) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(None) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(None, 5) | false (1) Unable to cast double to KeyCode
+UnbindActivate(Gamepad1 text) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(Gamepad1, nil) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(Gamepad1, R2, L2) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+UnbindActivate(Keyboard, F) | false (1) ContextActionService:UnbindActivate can only be called from a local script
+all | true (1) {}
+bindAction | true (1) "function"
+unbindAction | true (1) "function"
+bindActionToInputTypes | true (1) "function"

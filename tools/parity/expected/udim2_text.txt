@@ -1,0 +1,44 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+[{0, 1}, {0, 2}] | 0 1 0 2
+[0, 1, 0, 2] | 0 1 0 2
+[{0.5,1}{0.25,2}] | 0.5 1 0.25 2
+[0,1,0] | Unable to cast string to UDim2
+[0,1] | Unable to cast string to UDim2
+[{1}{2}{3}{4}] | Unable to cast string to UDim2
+[1 2 3 4] | Unable to cast string to UDim2
+[1;2;3;4] | 1 2 3 4
+[,,,] | 0 0 0 0
+[,,] | Unable to cast string to UDim2
+[] | Unable to cast string to UDim2
+[x] | Unable to cast string to UDim2
+[a,b,c,d] | 0 0 0 0
+[a,b,c] | Unable to cast string to UDim2
+[{0,1,2},{0,2}] | 0 1 0 2
+[{a,1},{0,2}] | 0 1 0 2
+[{0,1.7},{0,-2.7}] | 0 1 0 -2
+[1,2,3,4,5] | 1 2 3 4
+[{1,2},{3,4},{5,6}] | 1 2 3 4
+[{1,2},{3}] | Unable to cast string to UDim2
+[{1},{2}] | Unable to cast string to UDim2
+[[1,2],[3,4]] | 0 2 0 4
+[{1,2}] | Unable to cast string to UDim2
+[{ 1 , 2 } , { 3 , 4 }] | 1 2 3 4
+[?1,2,3,4] | 1 2 3 4
+[1,,2,3] | 1 0 2 3
+[{1;2};{3;4}] | 1 2 3 4
+[{}{}{}{}] | Unable to cast string to UDim2
+[{,},{,}] | 0 0 0 0
+[{, 1}, {2, }] | 0 1 2 0
+[1,2,3,x] | 1 2 3 0
+[1,2,3,4x] | 1 2 3 4
+[0x10,2,3,4] | 16 2 3 4
+[nan,inf,3,4] | nan 0 3 4
+[1e1,2,3,1e20] | 10 2 3 1
+[{{1,2},{3,4}}] | 0 2 3 4
+[1,2,3,] | 1 2 3 0
+[}1,2,3,4{] | Unable to cast string to UDim2
+[1.5,2.5,3.5,4.5] | 1.5 2 3.5 4
+[-1,-2.5,-3,-4.5] | -1 -2 -3 -4
+[1,2?3,4] | Unable to cast string to UDim2
+[1,2?,3,4] | 1 2 3 4
