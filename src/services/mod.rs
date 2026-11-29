@@ -28,6 +28,9 @@ pub(crate) mod reflection_data;
 pub mod reflection_service;
 pub mod settings;
 pub mod teams;
+mod text_filter;
+#[cfg(test)]
+mod text_filter_tests;
 pub mod tween;
 
 use std::{cell::RefCell, rc::Rc};
@@ -920,6 +923,8 @@ pub fn install(engine: &Rc<Engine>) {
     encoding::install(engine, &mut behaviors);
     // PathfindingService:CreatePath and the Paths, every one NoPath
     pathfinding::install(engine, &mut behaviors);
+    // TextService's and Chat's text filter, which filters nothing offline
+    text_filter::install(engine, &mut behaviors);
 
     install_collection_service(&mut behaviors, &reflection);
     if let (Some(collection), Some(added), Some(removed)) = (class(&reflection, "CollectionService"), name(&reflection, "TagAdded"), name(&reflection, "TagRemoved")) {

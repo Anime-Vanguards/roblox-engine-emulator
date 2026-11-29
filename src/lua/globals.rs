@@ -1422,7 +1422,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             if let Some(message) = core::new_refusal(&class_name, e.capabilities(lua), !e.options.edit_mode()) {
                 return raise_plain(message);
             }
-            // (nor one of a Path: services/pathfinding.rs)
+            // (nor one of a Path or a TextFilterResult: services/pathfinding.rs, text_filter.rs)
             if core::UNCOPIED.contains(&&*class_name) {
                 return raise_plain(format!("Unable to create an Instance of type \"{class_name}\""));
             }

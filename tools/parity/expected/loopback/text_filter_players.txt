@@ -1,0 +1,26 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (the probe's the first to join, the others running no job) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+server: in PlayerAdded ok TextFilterResult now
+server: in PlayerAdded, for the player ok added now
+server: from the first ok TextFilterResult now
+server: from the second ok TextFilterResult now
+server: first's result broadcast ok kept now
+server: first's result for the sender ok kept now
+server: first's result for the other ok kept now
+server: second's result broadcast ok second's now
+server: second's result for the sender ok second's now
+server: second's result for the other ok second's now
+server: in PlayerRemoving, from it error The sender must be connected to the current server now
+server: in PlayerRemoving, first's result broadcast ok kept now
+server: in PlayerRemoving, first's result for the sender ok kept now
+server: in PlayerRemoving, first's result for the other error The target user must be connected to the current server now
+server: after it left, from it error The sender must be connected to the current server now
+server: after it left, first's result broadcast ok kept now
+server: after it left, first's result for the sender ok kept now
+server: after it left, first's result for the other error The target user must be connected to the current server now
+server: after it left, its result broadcast ok second's now
+server: after it left, its result for the sender error The target user must be connected to the current server now
+server: after it left, its result for the other ok second's now
+server: after it left, its result's chat error Both users must be connected to the current server now
+server: after it left, chat for it error Both users must be connected to the current server now
+client: the client got 2 nil after

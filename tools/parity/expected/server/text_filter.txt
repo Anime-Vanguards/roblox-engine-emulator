@@ -1,0 +1,315 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+none: error Argument 2 missing or nil
+text alone: error Argument 2 missing or nil
+no text: error Argument 1 missing or nil
+no text, other sender: error Argument 1 missing or nil
+all wrong: error Unable to cast Array to TextFilterContext
+text nil, sender wrong: error Unable to cast Array to int64
+sender nil, context wrong: error Unable to cast string to TextFilterContext
+more: ok "a"
+text true: ok "true"
+context true: error Unable to cast bool to TextFilterContext
+text 0.1: ok "0.10000000000000000555"
+sender 0.1: error The sender must be connected to the current server
+context 0.1: error Unable to cast double to TextFilterContext
+text nan: ok "NAN"
+sender nan: error The sender must be connected to the current server
+context nan: error Unable to cast double to TextFilterContext
+text inf: ok "INF"
+sender inf: error The sender must be connected to the current server
+context inf: error Unable to cast double to TextFilterContext
+text 2^63: ok "9223372036854775808"
+sender 2^63: error The sender must be connected to the current server
+context 2^63: error Unable to cast double to TextFilterContext
+text 1e300: ok "1.0000000000000000525e+300"
+sender 1e300: error The sender must be connected to the current server
+context 1e300: error Unable to cast double to TextFilterContext
+text string: ok "x"
+sender string: error Unable to cast string to int64
+context string: error Unable to cast string to TextFilterContext
+text empty string: ok ""
+sender empty string: error Unable to cast string to int64
+context empty string: error Unable to cast string to TextFilterContext
+text whole string: ok "1"
+sender whole string: ok "a"
+context whole string: error Unable to cast string to TextFilterContext
+text spaced string: ok " 1 "
+sender spaced string: ok "a"
+context spaced string: error Unable to cast string to TextFilterContext
+text signed string: ok "+1"
+sender signed string: error Unable to cast string to int64
+context signed string: error Unable to cast string to TextFilterContext
+text fraction string: ok "1.0"
+sender fraction string: error Unable to cast string to int64
+context fraction string: error Unable to cast string to TextFilterContext
+text long string: ok "1x"
+sender long string: error Unable to cast string to int64
+context long string: error Unable to cast string to TextFilterContext
+text table: ok "{}"
+sender table: error Unable to cast Array to int64
+context table: error Unable to cast Array to TextFilterContext
+text array: ok "{}"
+sender array: error Unable to cast Array to int64
+context array: error Unable to cast Array to TextFilterContext
+text dictionary: ok "{}"
+sender dictionary: error Unable to cast Dictionary to int64
+context dictionary: error Unable to cast Dictionary to TextFilterContext
+text function: ok "function"
+sender function: error Unable to cast Function to int64
+context function: error Unable to cast Function to TextFilterContext
+text thread: ok "nil"
+sender thread: error Unable to cast null to int64
+context thread: error Unable to cast null to TextFilterContext
+text newproxy: ok "nil"
+sender newproxy: error Unable to cast null to int64
+context newproxy: error Unable to cast null to TextFilterContext
+text Instance: ok "Instance"
+sender Instance: error Unable to cast Instance to int64
+context Instance: error Unable to cast Instance to TextFilterContext
+text Player: ok "Instance"
+sender Player: error Unable to cast Instance to int64
+context Player: error Unable to cast Instance to TextFilterContext
+text Vector3: ok "0.100000001, 2, 3"
+sender Vector3: error Unable to cast Vector3 to int64
+context Vector3: error Unable to cast Vector3 to TextFilterContext
+text CFrame: ok "0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1"
+sender CFrame: error Unable to cast CoordinateFrame to int64
+context CFrame: error Unable to cast CoordinateFrame to TextFilterContext
+text EnumItem: ok "Arial"
+sender EnumItem: error Unable to cast Font to int64
+context EnumItem: error Unable to cast Font to TextFilterContext
+text Enum: ok "nil"
+sender Enum: error Unable to cast null to int64
+context Enum: error Unable to cast null to TextFilterContext
+text Color3: ok "1, 0, 0"
+sender Color3: error Unable to cast Color3 to int64
+context Color3: error Unable to cast Color3 to TextFilterContext
+text UDim2: ok "{0, 1}, {0, 1}"
+sender UDim2: error Unable to cast UDim2 to int64
+context UDim2: error Unable to cast UDim2 to TextFilterContext
+text context: ok "PublicChat"
+sender context: error Unable to cast TextFilterContext to int64
+context context: ok "a"
+sender -0.6 off: error The sender must be connected to the current server
+sender -0.5 off: ok "a"
+sender -0.4 off: ok "a"
+sender 0 off: ok "a"
+sender 0.4 off: ok "a"
+sender 0.49 off: ok "a"
+sender 0.5 off: error The sender must be connected to the current server
+sender 0.6 off: error The sender must be connected to the current server
+sender 1000 off: error The sender must be connected to the current server
+context 0: error Unable to cast double to TextFilterContext
+context 1: ok "a"
+context 1.5: ok "a"
+context 2: ok "a"
+context 2.5: ok "a"
+context 3: error Unable to cast double to TextFilterContext
+context -1: error Unable to cast double to TextFilterContext
+context PublicChat: ok "a"
+context PrivateChat: ok "a"
+context publicchat: error Unable to cast string to TextFilterContext
+context 1: error Unable to cast string to TextFilterContext
+context Enum.TextFilterContext.PrivateChat: ok "a"
+with a dot: error Expected ':' not '.' calling member function FilterStringAsync
+of another: error Expected ':' not '.' calling member function FilterStringAsync
+of the service: ok TextFilterResult TextFilterResult
+lower case: ok TextFilterResult TextFilterResult
+filter in a sort: ok TextFilterResult TextFilterResult
+no sender in a sort: error The sender must be connected to the current server
+no argument in a sort: error Argument 2 missing or nil
+in a metamethod: ok TextFilterResult TextFilterResult
+order: filtered after
+translate none: error Argument 3 missing or nil
+translate text: error Unable to cast string to Array
+translate no sender: error The sender must be connected to the current server
+each call's own false
+result TextFilterResult TextFilterResult nil true TextFilterResult TextFilterResult 0 true false
+broadcast: ok "hello"
+broadcast, more: ok "hello"
+GetNonChatStringForUserAsync none: error Argument 1 missing or nil
+GetNonChatStringForUserAsync 0.1: error The target user must be connected to the current server
+GetNonChatStringForUserAsync nan: error The target user must be connected to the current server
+GetNonChatStringForUserAsync inf: error The target user must be connected to the current server
+GetNonChatStringForUserAsync 2^63: error The target user must be connected to the current server
+GetNonChatStringForUserAsync 1e300: error The target user must be connected to the current server
+GetNonChatStringForUserAsync string: error Unable to cast string to int64
+GetNonChatStringForUserAsync empty string: error Unable to cast string to int64
+GetNonChatStringForUserAsync whole string: ok "hello"
+GetNonChatStringForUserAsync spaced string: ok "hello"
+GetNonChatStringForUserAsync signed string: error Unable to cast string to int64
+GetNonChatStringForUserAsync fraction string: error Unable to cast string to int64
+GetNonChatStringForUserAsync long string: error Unable to cast string to int64
+GetNonChatStringForUserAsync table: error Unable to cast Array to int64
+GetNonChatStringForUserAsync array: error Unable to cast Array to int64
+GetNonChatStringForUserAsync dictionary: error Unable to cast Dictionary to int64
+GetNonChatStringForUserAsync function: error Unable to cast Function to int64
+GetNonChatStringForUserAsync thread: error Unable to cast null to int64
+GetNonChatStringForUserAsync newproxy: error Unable to cast null to int64
+GetNonChatStringForUserAsync Instance: error Unable to cast Instance to int64
+GetNonChatStringForUserAsync Player: error Unable to cast Instance to int64
+GetNonChatStringForUserAsync Vector3: error Unable to cast Vector3 to int64
+GetNonChatStringForUserAsync CFrame: error Unable to cast CoordinateFrame to int64
+GetNonChatStringForUserAsync EnumItem: error Unable to cast Font to int64
+GetNonChatStringForUserAsync Enum: error Unable to cast null to int64
+GetNonChatStringForUserAsync Color3: error Unable to cast Color3 to int64
+GetNonChatStringForUserAsync UDim2: error Unable to cast UDim2 to int64
+GetNonChatStringForUserAsync context: error Unable to cast TextFilterContext to int64
+GetNonChatStringForUserAsync -0.6 off: error The target user must be connected to the current server
+GetNonChatStringForUserAsync 0.5 off: error The target user must be connected to the current server
+GetNonChatStringForUserAsync 0.6 off: error The target user must be connected to the current server
+GetNonChatStringForUserAsync 1000 off: error The target user must be connected to the current server
+GetNonChatStringForUserAsync of another: error Expected ':' not '.' calling member function GetNonChatStringForUserAsync
+GetNonChatStringForUserAsync of no one in a sort: error The target user must be connected to the current server
+GetChatForUserAsync none: error Argument 1 missing or nil
+GetChatForUserAsync 0.1: error Both users must be connected to the current server
+GetChatForUserAsync nan: error Both users must be connected to the current server
+GetChatForUserAsync inf: error Both users must be connected to the current server
+GetChatForUserAsync 2^63: error Both users must be connected to the current server
+GetChatForUserAsync 1e300: error Both users must be connected to the current server
+GetChatForUserAsync string: error Unable to cast string to int64
+GetChatForUserAsync empty string: error Unable to cast string to int64
+GetChatForUserAsync signed string: error Unable to cast string to int64
+GetChatForUserAsync fraction string: error Unable to cast string to int64
+GetChatForUserAsync long string: error Unable to cast string to int64
+GetChatForUserAsync table: error Unable to cast Array to int64
+GetChatForUserAsync array: error Unable to cast Array to int64
+GetChatForUserAsync dictionary: error Unable to cast Dictionary to int64
+GetChatForUserAsync function: error Unable to cast Function to int64
+GetChatForUserAsync thread: error Unable to cast null to int64
+GetChatForUserAsync newproxy: error Unable to cast null to int64
+GetChatForUserAsync Instance: error Unable to cast Instance to int64
+GetChatForUserAsync Player: error Unable to cast Instance to int64
+GetChatForUserAsync Vector3: error Unable to cast Vector3 to int64
+GetChatForUserAsync CFrame: error Unable to cast CoordinateFrame to int64
+GetChatForUserAsync EnumItem: error Unable to cast Font to int64
+GetChatForUserAsync Enum: error Unable to cast null to int64
+GetChatForUserAsync Color3: error Unable to cast Color3 to int64
+GetChatForUserAsync UDim2: error Unable to cast UDim2 to int64
+GetChatForUserAsync context: error Unable to cast TextFilterContext to int64
+GetChatForUserAsync -0.6 off: error Both users must be connected to the current server
+GetChatForUserAsync 0.5 off: error Both users must be connected to the current server
+GetChatForUserAsync 0.6 off: error Both users must be connected to the current server
+GetChatForUserAsync 1000 off: error Both users must be connected to the current server
+GetChatForUserAsync of another: error Expected ':' not '.' calling member function GetChatForUserAsync
+GetChatForUserAsync of no one in a sort: error Both users must be connected to the current server
+for the sender: ok "hello"
+for the sender, more: ok "hello"
+for the sender, 0.4 off: ok "hello"
+for the sender in a sort: ok "hello"
+broadcast in a sort: ok "hello"
+broadcast of another: error Expected ':' not '.' calling member function GetNonChatStringForBroadcastAsync
+broadcast in lower case: ok "hello"
+read Text: error Text is not a valid member of TextFilterResult "TextFilterResult"
+write Text: error Text is not a valid member of TextFilterResult "TextFilterResult"
+modified Text: error Invalid argument to IsPropertyModified(): Class TextFilterResult has no property named `Text`
+signal of Text: error Text is not a valid property name.
+read UserId: error UserId is not a valid member of TextFilterResult "TextFilterResult"
+write UserId: error UserId is not a valid member of TextFilterResult "TextFilterResult"
+modified UserId: error Invalid argument to IsPropertyModified(): Class TextFilterResult has no property named `UserId`
+signal of UserId: error UserId is not a valid property name.
+read Value: error Value is not a valid member of TextFilterResult "TextFilterResult"
+write Value: error Value is not a valid member of TextFilterResult "TextFilterResult"
+modified Value: error Invalid argument to IsPropertyModified(): Class TextFilterResult has no property named `Value`
+signal of Value: error Value is not a valid property name.
+read GetNonChatStringForBroadcast: error GetNonChatStringForBroadcast is not a valid member of TextFilterResult "TextFilterResult"
+write GetNonChatStringForBroadcast: error GetNonChatStringForBroadcast is not a valid member of TextFilterResult "TextFilterResult"
+modified GetNonChatStringForBroadcast: error Invalid argument to IsPropertyModified(): Class TextFilterResult has no property named `GetNonChatStringForBroadcast`
+signal of GetNonChatStringForBroadcast: error GetNonChatStringForBroadcast is not a valid property name.
+rename: ok "Other"
+unarchivable: ok boolean false
+parent in folder: error Cannot change Parent of type TextFilterResult
+parent in storage: error Cannot change Parent of type TextFilterResult
+parent in workspace: error Cannot change Parent of type TextFilterResult
+parent in itself: error Cannot change Parent of type TextFilterResult
+parent nil: error Cannot change Parent of type TextFilterResult
+child: ok TextFilterResult Other, number 1
+clone: ok nil nil
+fromExisting: error Unable to create an Instance of type "TextFilterResult"
+reset Name: error ResetPropertyToDefault() cannot be used on TextFilterResult instances
+reset Archivable: error ResetPropertyToDefault() cannot be used on TextFilterResult instances
+reset Foo: error Invalid argument to ResetPropertyToDefault(): Class TextFilterResult has no property named `Foo`
+attribute: ok number 1
+tag: ok boolean true
+destroy: ok nil nil, "Other"
+parent of a destroyed one: error Cannot change Parent of type TextFilterResult
+broadcast of a destroyed one: ok "hello"
+for the sender of a destroyed one: ok "hello"
+fired: Name Archivable Archivable Destroying
+kept 0 true
+kept 1 true
+kept 3 true
+kept 2 true
+kept 2 true
+kept 3 true
+kept 7 true
+kept 8 true
+kept 10 true
+kept 1000 true
+kept 200000 true
+answered 400
+Instance.new TextFilterResult: error Unable to create an Instance of type "TextFilterResult"
+Instance.new TextFilterTranslatedResult: error Unable to create an Instance of type "TextFilterTranslatedResult"
+broadcast first: ok "hello"
+broadcast first logged 0
+player to player: ok "hello"
+player to player logged 0
+for player: ok ""
+for player logged 1
+  MessageError Chat:FilterStringForPlayer is deprecated. Move to FilterStringAsync or FilterStringForBroadcast depending on your use case.
+for player again: ok ""
+for player again logged 1
+  MessageError Chat:FilterStringForPlayer is deprecated. Move to FilterStringAsync or FilterStringForBroadcast depending on your use case.
+FilterStringAsync none: error Argument 3 missing or nil
+FilterStringAsync text alone: error Argument 3 missing or nil
+FilterStringAsync two: error Argument 3 missing or nil
+FilterStringAsync no text: error Argument 1 missing or nil
+FilterStringAsync no second: error Argument 2 missing or nil
+FilterStringAsync folder second: error Argument 2 is invalid: expected 'Player' instance type
+FilterStringAsync folder third: error Argument 3 is invalid: expected 'Player' instance type
+FilterStringAsync number second: error Unable to cast value to Object
+FilterStringAsync number third: error Unable to cast value to Object
+FilterStringAsync both wrong: error Unable to cast value to Object
+FilterStringAsync table text: ok "{}"
+FilterStringAsync number text: ok "0.10000000000000000555"
+FilterStringAsync bool text: ok "true"
+FilterStringAsync empty: ok ""
+FilterStringAsync bytes: ok "a\\x00\\xFF"
+FilterStringAsync in a sort: ok "a"
+FilterStringAsync with a dot: error Expected ':' not '.' calling member function FilterStringAsync
+FilterStringForBroadcast none: error Argument 2 missing or nil
+FilterStringForBroadcast text alone: error Argument 2 missing or nil
+FilterStringForBroadcast two: ok "a"
+FilterStringForBroadcast no text: error Argument 1 missing or nil
+FilterStringForBroadcast no second: error Argument 2 missing or nil
+FilterStringForBroadcast folder second: error Argument 2 is invalid: expected 'Player' instance type
+FilterStringForBroadcast folder third: ok "a"
+FilterStringForBroadcast number second: error Unable to cast value to Object
+FilterStringForBroadcast number third: ok "a"
+FilterStringForBroadcast both wrong: error Unable to cast value to Object
+FilterStringForBroadcast table text: ok "{}"
+FilterStringForBroadcast number text: ok "0.10000000000000000555"
+FilterStringForBroadcast bool text: ok "true"
+FilterStringForBroadcast empty: ok ""
+FilterStringForBroadcast bytes: ok "a\\x00\\xFF"
+FilterStringForBroadcast in a sort: ok "a"
+FilterStringForBroadcast with a dot: error Expected ':' not '.' calling member function FilterStringForBroadcast
+FilterStringForPlayerAsync none: error Argument 2 missing or nil
+FilterStringForPlayerAsync text alone: error Argument 2 missing or nil
+FilterStringForPlayerAsync two: passes
+FilterStringForPlayerAsync no text: error Argument 1 missing or nil
+FilterStringForPlayerAsync no second: error Argument 2 missing or nil
+FilterStringForPlayerAsync folder second: error Argument 2 is invalid: expected 'Player' instance type
+FilterStringForPlayerAsync folder third: passes
+FilterStringForPlayerAsync number second: error Unable to cast value to Object
+FilterStringForPlayerAsync number third: passes
+FilterStringForPlayerAsync both wrong: error Unable to cast value to Object
+FilterStringForPlayerAsync table text: passes
+FilterStringForPlayerAsync number text: passes
+FilterStringForPlayerAsync bool text: passes
+FilterStringForPlayerAsync empty: passes
+FilterStringForPlayerAsync bytes: passes
+FilterStringForPlayerAsync in a sort: ok ""
+FilterStringForPlayerAsync with a dot: error Expected ':' not '.' calling member function FilterStringForPlayerAsync
+lower case broadcast: ok "a"

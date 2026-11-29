@@ -1212,9 +1212,9 @@ pub fn clone_instance_mapped(state: &mut State, reflection: &Reflection, root: I
 
 /// Classes whose instances are copied by nothing, as if not Archivable: Clone of one is nil, a clone of what holds one leaves it out,
 /// Instance.fromExisting raises "Unable to create an Instance of type" and ResetPropertyToDefault "cannot be used on" it (measured,
-/// roblox-sim 0.747, a client and a server: tools/parity/probes/pathfinding.luau; a Translator's and an AnimationTrack's
-/// fromExisting and ResetPropertyToDefault raise the same there, which is not followed)
-pub const UNCOPIED: &[&str] = &["Path"];
+/// roblox-sim 0.747, a client and a server: tools/parity/probes/pathfinding.luau, a server's text_filter.luau; a Translator's and an
+/// AnimationTrack's fromExisting and ResetPropertyToDefault raise the same there, which is not followed)
+pub const UNCOPIED: &[&str] = &["Path", "TextFilterResult"];
 
 /// Copies `original`'s subtree, its Archivable instances, each before its children, each copy attached to its parent's copy
 /// once the copy's own subtree is made. A stack of steps in place of recursion: a script can build a chain deeper than any

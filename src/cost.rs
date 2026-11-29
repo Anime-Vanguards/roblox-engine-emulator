@@ -1060,6 +1060,19 @@ pub const PATH_REQUEST: f64 = 28.0e-6;
 pub const PATH_TOO_LONG: f64 = 2.0e-6;
 pub const PATH_FLOAT_REFUSED: f64 = 3.3e-6;
 pub const PATH_BOOL_REFUSED: f64 = 1.6e-6;
+/// The text filter's calls (services/text_filter.rs) beyond their prices in [`method`] (roblox-sim 0.747, a headless playing client and
+/// its server, three sessions of 31-sample medians less an empty loop on a loaded machine: the calm session's figures, IsA 0.035 to
+/// 0.043 beside them and FindFirstChild(nil) 3.86, which the raises are scaled by to its 3.45): TextService:FilterStringAsync of "hello"
+/// 1.25 to 1.38 us ([`TEXT_FILTER_RESULT`] past Chat's method of the name; 600 bytes 1.9 to 2.3 and 12,000 4.2 to 6.1, not followed),
+/// Chat:FilterStringAsync 0.26, FilterStringForBroadcast 0.21, GetNonChatStringForBroadcastAsync 0.09, GetNonChatStringForUserAsync
+/// 0.16 (GetChatForUserAsync, whose answer the sim's player cannot get, alike: unmeasured). A client's call, a sender or both users not
+/// there raise 5.2 to 5.5 ([`TEXT_FILTER_REFUSED`] past [`RAISED`]), a target not there 4.95 ([`TEXT_FILTER_TARGET_REFUSED`]), a client's
+/// FilterStringForPlayerAsync 5.3 with the error it logs; a server's costs 23 before it waits ([`TEXT_FILTER_FOR_PLAYER`]). The casts as
+/// any method's ([`ARGUMENT_REFUSED_YIELDING`]).
+pub const TEXT_FILTER_RESULT: f64 = 1.0e-6;
+pub const TEXT_FILTER_REFUSED: f64 = 1.7e-6;
+pub const TEXT_FILTER_TARGET_REFUSED: f64 = 1.3e-6;
+pub const TEXT_FILTER_FOR_PLAYER: f64 = 22.8e-6;
 /// LocalizationTable and Translator calls (services/localization.rs) beyond their prices in [`method`], measured in a headless 0.747
 /// playing client (the median of 15 samples less an empty loop; two sessions, one on a loaded machine): SetEntries of 1, 10 and 100
 /// entries with no values 3.9, 20.7 and 201 us, 295 and 364 with two and four values each (and 3,009 for 1,000 entries with two);
@@ -2985,6 +2998,11 @@ pub fn method(name: &str) -> f64 {
         "CreatePath" => 0.6,
         "GetWaypoints" | "GetPointCoordinates" => 0.08,
         "CheckOcclusionAsync" => 0.108,
+        // (the text filter, TextService's and Chat's: [`TEXT_FILTER_RESULT`])
+        "FilterStringAsync" => 0.24,
+        "FilterStringForBroadcast" => 0.18,
+        "GetNonChatStringForBroadcastAsync" => 0.066,
+        "GetNonChatStringForUserAsync" | "GetChatForUserAsync" => 0.13,
         _ => return CALL,
     }
 }
@@ -3006,7 +3024,8 @@ pub fn method_kinds(name: &str) -> u8 {
         | "GetState" | "ChangeState" | "SetStateEnabled" | "GetStateEnabled" | "TakeDamage" | "takeDamage"
         | "GetJoints" | "GetNoCollisionConstraints" | "IsGrounded" | "GetRenderCFrame" | "GetClosestPointOnSurface" | "GetVelocityAtPosition"
         | "AngularAccelerationToTorque" | "TorqueToAngularAcceleration" | "CanCollideWith" | "CreatePath" | "GetWaypoints" | "GetPointCoordinates"
-        | "CheckOcclusionAsync" => 0,
+        | "CheckOcclusionAsync" | "FilterStringAsync" | "FilterStringForBroadcast" | "GetNonChatStringForBroadcastAsync"
+        | "GetNonChatStringForUserAsync" => 0,
         "Shapecast" => kind::DEFAULTED,
         "IsDescendantOf" | "IsAncestorOf" | "GetVertexBoneWeights" | "GetVertexBones" | "GetFaceVertices" | "GetFaceColors" | "GetFaceNormals"
         | "GetFaceUVs" | "GetPosition" | "GetNormal" | "GetUV" | "GetBoneName" | "GetColor" | "GetColorAlpha" | "SetColorAlpha" | "SetColor"

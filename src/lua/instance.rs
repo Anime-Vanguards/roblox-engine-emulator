@@ -1480,7 +1480,8 @@ fn property_name_arg(engine: &Engine, id: InstanceId, args: &Args, method: &str)
     match method {
         "IsPropertyModified" if read_only => return is_read_only(),
         "ResetPropertyToDefault" => {
-            // (of any property a Path has, its read-only ones too: services/pathfinding.rs; a name it has no property of raises below)
+            // (of any property a Path or a TextFilterResult has, read-only ones too: services/pathfinding.rs, text_filter.rs; a name it has
+            // no property of raises below)
             if member.is_some_and(|member| matches!(member, Member::Property { .. })) && engine.reflection.class(class).uncopied {
                 return raise(format!("ResetPropertyToDefault() cannot be used on {class_name} instances"));
             }

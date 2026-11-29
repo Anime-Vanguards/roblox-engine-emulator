@@ -1,0 +1,191 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+none: error Argument 2 missing or nil
+text alone: error Argument 2 missing or nil
+no text: error Argument 1 missing or nil
+no text, other sender: error Argument 1 missing or nil
+all wrong: error Unable to cast Array to TextFilterContext
+text nil, sender wrong: error Unable to cast Array to int64
+sender nil, context wrong: error Unable to cast string to TextFilterContext
+more: error Must only be called from server scripts
+text true: error Must only be called from server scripts
+context true: error Unable to cast bool to TextFilterContext
+text 0.1: error Must only be called from server scripts
+sender 0.1: error Must only be called from server scripts
+context 0.1: error Unable to cast double to TextFilterContext
+text nan: error Must only be called from server scripts
+sender nan: error Must only be called from server scripts
+context nan: error Unable to cast double to TextFilterContext
+text inf: error Must only be called from server scripts
+sender inf: error Must only be called from server scripts
+context inf: error Unable to cast double to TextFilterContext
+text 2^63: error Must only be called from server scripts
+sender 2^63: error Must only be called from server scripts
+context 2^63: error Unable to cast double to TextFilterContext
+text 1e300: error Must only be called from server scripts
+sender 1e300: error Must only be called from server scripts
+context 1e300: error Unable to cast double to TextFilterContext
+text string: error Must only be called from server scripts
+sender string: error Unable to cast string to int64
+context string: error Unable to cast string to TextFilterContext
+text empty string: error Must only be called from server scripts
+sender empty string: error Unable to cast string to int64
+context empty string: error Unable to cast string to TextFilterContext
+text whole string: error Must only be called from server scripts
+sender whole string: error Must only be called from server scripts
+context whole string: error Unable to cast string to TextFilterContext
+text spaced string: error Must only be called from server scripts
+sender spaced string: error Must only be called from server scripts
+context spaced string: error Unable to cast string to TextFilterContext
+text signed string: error Must only be called from server scripts
+sender signed string: error Unable to cast string to int64
+context signed string: error Unable to cast string to TextFilterContext
+text fraction string: error Must only be called from server scripts
+sender fraction string: error Unable to cast string to int64
+context fraction string: error Unable to cast string to TextFilterContext
+text long string: error Must only be called from server scripts
+sender long string: error Unable to cast string to int64
+context long string: error Unable to cast string to TextFilterContext
+text table: error Must only be called from server scripts
+sender table: error Unable to cast Array to int64
+context table: error Unable to cast Array to TextFilterContext
+text array: error Must only be called from server scripts
+sender array: error Unable to cast Array to int64
+context array: error Unable to cast Array to TextFilterContext
+text dictionary: error Must only be called from server scripts
+sender dictionary: error Unable to cast Dictionary to int64
+context dictionary: error Unable to cast Dictionary to TextFilterContext
+text function: error Must only be called from server scripts
+sender function: error Unable to cast Function to int64
+context function: error Unable to cast Function to TextFilterContext
+text thread: error Must only be called from server scripts
+sender thread: error Unable to cast null to int64
+context thread: error Unable to cast null to TextFilterContext
+text newproxy: error Must only be called from server scripts
+sender newproxy: error Unable to cast null to int64
+context newproxy: error Unable to cast null to TextFilterContext
+text Instance: error Must only be called from server scripts
+sender Instance: error Unable to cast Instance to int64
+context Instance: error Unable to cast Instance to TextFilterContext
+text Player: error Must only be called from server scripts
+sender Player: error Unable to cast Instance to int64
+context Player: error Unable to cast Instance to TextFilterContext
+text Vector3: error Must only be called from server scripts
+sender Vector3: error Unable to cast Vector3 to int64
+context Vector3: error Unable to cast Vector3 to TextFilterContext
+text CFrame: error Must only be called from server scripts
+sender CFrame: error Unable to cast CoordinateFrame to int64
+context CFrame: error Unable to cast CoordinateFrame to TextFilterContext
+text EnumItem: error Must only be called from server scripts
+sender EnumItem: error Unable to cast Font to int64
+context EnumItem: error Unable to cast Font to TextFilterContext
+text Enum: error Must only be called from server scripts
+sender Enum: error Unable to cast null to int64
+context Enum: error Unable to cast null to TextFilterContext
+text Color3: error Must only be called from server scripts
+sender Color3: error Unable to cast Color3 to int64
+context Color3: error Unable to cast Color3 to TextFilterContext
+text UDim2: error Must only be called from server scripts
+sender UDim2: error Unable to cast UDim2 to int64
+context UDim2: error Unable to cast UDim2 to TextFilterContext
+text context: error Must only be called from server scripts
+sender context: error Unable to cast TextFilterContext to int64
+context context: error Must only be called from server scripts
+sender -0.6 off: error Must only be called from server scripts
+sender -0.5 off: error Must only be called from server scripts
+sender -0.4 off: error Must only be called from server scripts
+sender 0 off: error Must only be called from server scripts
+sender 0.4 off: error Must only be called from server scripts
+sender 0.49 off: error Must only be called from server scripts
+sender 0.5 off: error Must only be called from server scripts
+sender 0.6 off: error Must only be called from server scripts
+sender 1000 off: error Must only be called from server scripts
+context 0: error Unable to cast double to TextFilterContext
+context 1: error Must only be called from server scripts
+context 1.5: error Must only be called from server scripts
+context 2: error Must only be called from server scripts
+context 2.5: error Must only be called from server scripts
+context 3: error Unable to cast double to TextFilterContext
+context -1: error Unable to cast double to TextFilterContext
+context PublicChat: error Must only be called from server scripts
+context PrivateChat: error Must only be called from server scripts
+context publicchat: error Unable to cast string to TextFilterContext
+context 1: error Unable to cast string to TextFilterContext
+context Enum.TextFilterContext.PrivateChat: error Must only be called from server scripts
+with a dot: error Expected ':' not '.' calling member function FilterStringAsync
+of another: error Expected ':' not '.' calling member function FilterStringAsync
+of the service: error Must only be called from server scripts
+lower case: error Must only be called from server scripts
+filter in a sort: error Must only be called from server scripts
+no sender in a sort: error Must only be called from server scripts
+no argument in a sort: error Argument 2 missing or nil
+in a metamethod: error Must only be called from server scripts
+order: filtered after
+translate none: error Argument 3 missing or nil
+translate text: error Unable to cast string to Array
+translate no sender: error Must only be called from server scripts
+Instance.new TextFilterResult: error Unable to create an Instance of type "TextFilterResult"
+Instance.new TextFilterTranslatedResult: error Unable to create an Instance of type "TextFilterTranslatedResult"
+broadcast first: ok "hello"
+broadcast first logged 1
+  MessageWarning Calling Chat:FilterStringAsync or Chat:FilterStringForBroadcast from LocalScripts is deprecated and will be disabled in the future. Text filtering should be done from server-side Scripts. For more info see: https://devforum.roblox.com/t/deprecating-text-filtering-from-localscripts/46403
+player to player: ok "hello"
+player to player logged 0
+for player: error ChatService:FilterString called on a client, only works from server.
+for player logged 1
+  MessageError Chat:FilterStringForPlayer is deprecated. Move to FilterStringAsync or FilterStringForBroadcast depending on your use case.
+for player again: error ChatService:FilterString called on a client, only works from server.
+for player again logged 1
+  MessageError Chat:FilterStringForPlayer is deprecated. Move to FilterStringAsync or FilterStringForBroadcast depending on your use case.
+FilterStringAsync none: error Argument 3 missing or nil
+FilterStringAsync text alone: error Argument 3 missing or nil
+FilterStringAsync two: error Argument 3 missing or nil
+FilterStringAsync no text: error Argument 1 missing or nil
+FilterStringAsync no second: error Argument 2 missing or nil
+FilterStringAsync folder second: error Argument 2 is invalid: expected 'Player' instance type
+FilterStringAsync folder third: error Argument 3 is invalid: expected 'Player' instance type
+FilterStringAsync number second: error Unable to cast value to Object
+FilterStringAsync number third: error Unable to cast value to Object
+FilterStringAsync both wrong: error Unable to cast value to Object
+FilterStringAsync table text: ok "{}"
+FilterStringAsync number text: ok "0.10000000000000000555"
+FilterStringAsync bool text: ok "true"
+FilterStringAsync empty: ok ""
+FilterStringAsync bytes: ok "a\\x00\\xFF"
+FilterStringAsync in a sort: ok "a"
+FilterStringAsync with a dot: error Expected ':' not '.' calling member function FilterStringAsync
+FilterStringForBroadcast none: error Argument 2 missing or nil
+FilterStringForBroadcast text alone: error Argument 2 missing or nil
+FilterStringForBroadcast two: ok "a"
+FilterStringForBroadcast no text: error Argument 1 missing or nil
+FilterStringForBroadcast no second: error Argument 2 missing or nil
+FilterStringForBroadcast folder second: error Argument 2 is invalid: expected 'Player' instance type
+FilterStringForBroadcast folder third: ok "a"
+FilterStringForBroadcast number second: error Unable to cast value to Object
+FilterStringForBroadcast number third: ok "a"
+FilterStringForBroadcast both wrong: error Unable to cast value to Object
+FilterStringForBroadcast table text: ok "{}"
+FilterStringForBroadcast number text: ok "0.10000000000000000555"
+FilterStringForBroadcast bool text: ok "true"
+FilterStringForBroadcast empty: ok ""
+FilterStringForBroadcast bytes: ok "a\\x00\\xFF"
+FilterStringForBroadcast in a sort: ok "a"
+FilterStringForBroadcast with a dot: error Expected ':' not '.' calling member function FilterStringForBroadcast
+FilterStringForPlayerAsync none: error Argument 2 missing or nil
+FilterStringForPlayerAsync text alone: error Argument 2 missing or nil
+FilterStringForPlayerAsync two: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync no text: error Argument 1 missing or nil
+FilterStringForPlayerAsync no second: error Argument 2 missing or nil
+FilterStringForPlayerAsync folder second: error Argument 2 is invalid: expected 'Player' instance type
+FilterStringForPlayerAsync folder third: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync number second: error Unable to cast value to Object
+FilterStringForPlayerAsync number third: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync both wrong: error Unable to cast value to Object
+FilterStringForPlayerAsync table text: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync number text: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync bool text: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync empty: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync bytes: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync in a sort: error ChatService:FilterString called on a client, only works from server.
+FilterStringForPlayerAsync with a dot: error Expected ':' not '.' calling member function FilterStringForPlayerAsync
+lower case broadcast: ok "a"

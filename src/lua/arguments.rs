@@ -47,6 +47,7 @@ pub(crate) const METHOD_ARGUMENTS: &[(&str, &str, &str)] = include!("method_argu
 pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("AssetService", "LoadAssetAsync"),
     ("BadgeService", "GetBadgeInfoAsync"), ("BadgeService", "UserHasBadgeAsync"),
+    ("Chat", "FilterStringAsync"), ("Chat", "FilterStringForBroadcast"), ("Chat", "FilterStringForPlayerAsync"),
     ("ContextActionService", "BindAction"), ("ContextActionService", "BindActionAtPriority"), ("ContextActionService", "SetPosition"),
     ("GroupService", "GetGroupInfoAsync"), ("GroupService", "GetGroupsAsync"), ("GroupService", "GetRolesInGroupAsync"),
     ("GuiService", "AddSelectionParent"), ("GuiService", "Select"), ("GuiService", "SetEmotesMenuOpen"),
@@ -65,6 +66,8 @@ pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("SocialService", "CanSendCallInviteAsync"), ("SocialService", "CanSendGameInviteAsync"),
     ("TextBox", "ReleaseFocus"),
     ("TextChatService", "CanUserChatAsync"), ("TextChatService", "CanUsersChatAsync"), ("TextChatService", "CanUsersDirectChatAsync"),
+    ("TextFilterResult", "GetChatForUserAsync"), ("TextFilterResult", "GetNonChatStringForUserAsync"),
+    ("TextService", "FilterAndTranslateStringAsync"), ("TextService", "FilterStringAsync"),
     ("UserInputService", "GamepadSupports"), ("UserInputService", "GetGamepadConnected"), ("UserInputService", "GetGamepadState"),
     ("UserInputService", "GetImageForKeyCode"), ("UserInputService", "GetStringForKeyCode"), ("UserInputService", "GetSupportedGamepadKeyCodes"),
     ("UserInputService", "IsGamepadButtonDown"), ("UserInputService", "IsKeyDown"), ("UserInputService", "IsMouseButtonPressed"),
