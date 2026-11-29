@@ -871,8 +871,12 @@ mod tests {
         assert!(read.started >= before && read.started <= super::now_ticks(), "the clock is read with the read");
         std::thread::sleep(std::time::Duration::from_millis(60));
         assert!(by_path.settled_at(super::now_ticks()) || !by_path.strict(), "(by now the stamp is older than the settle time)");
-        assert!(!read.settled(), "a pause after the read never settles a stamp that was fresh when the read began");
-        let late = super::StampedRead { bytes: Vec::new(), stamp: Some(by_path), started: by_path.modified.max(by_path.changed) + super::FileStamp::SETTLE + 1 };
+        // (the read above began when it did: this thread may have waited for a processor between the write and the read)
+        assert_eq!(read.settled(), by_path.settled_at(read.started), "a read is judged by when it began");
+        let settles = by_path.modified.max(by_path.changed) + super::FileStamp::SETTLE;
+        let fresh = super::StampedRead { bytes: Vec::new(), stamp: Some(by_path), started: settles };
+        assert!(!fresh.settled(), "a pause after the read never settles a stamp that was fresh when the read began");
+        let late = super::StampedRead { bytes: Vec::new(), stamp: Some(by_path), started: settles + 1 };
         assert!(late.settled(), "a read that began after the settle time answers for the content");
         assert!(!super::StampedRead { stamp: None, ..late }.settled(), "a read whose stamp moved never does");
         #[cfg(windows)]
@@ -914,7 +918,12 @@ mod tests {
         let latest = replaced.modified.max(replaced.changed);
         assert!(replaced.settled_at(latest + super::FileStamp::SETTLE + 1));
         assert!(!replaced.settled_at(latest + super::FileStamp::SETTLE));
-        assert!(!replaced.settled_at(super::now_ticks()), "a file written just now is not settled");
+        // (a few tries: this thread may wait for a processor past the settle time between the write and the look)
+        let fresh = (0..50).any(|_| {
+            std::fs::write(&file, b"return 4").unwrap();
+            super::file_stamp(&file).is_some_and(|stamp| !stamp.settled_at(super::now_ticks()))
+        });
+        assert!(fresh, "a file written just now is not settled");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
