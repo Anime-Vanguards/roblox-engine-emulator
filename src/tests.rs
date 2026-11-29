@@ -22,16 +22,8 @@ fn start_with(options: Options) -> (Lua, Rc<Engine>) {
     let engine = Engine::new(options).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
-    // ModuleScript.Source is not scriptable: tests set sources through the engine
-    let e = engine.clone();
-    let set_source = lua
-        .create_function(move |_, (module, source): (LuaAnyUserData, LuaString)| {
-            let id = engine_lua::raw::instance_of_ud(&module).ok_or_else(|| LuaError::runtime("Instance expected"))?;
-            e.state.borrow_mut().dom.at_mut(id).set_source(Some(Rc::from(&*source.as_bytes())));
-            Ok(())
-        })
-        .unwrap();
-    engine.lua.borrow().shared.as_ref().unwrap().raw_set("__setSource", set_source).unwrap();
+    // (a play run's game script, which a test's Luau is, may not write or read Source: tests make their scripts through the engine)
+    engine_lua::instance::install_test_source_access(&lua, &engine);
     (lua, engine)
 }
 
@@ -7442,6 +7434,8 @@ fn actors_run_their_scripts_in_a_vm_of_their_own_in_studios_order() {
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
+    // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+    engine_lua::instance::install_test_source_access(&lua, &engine);
     // (a game script may not write RunContext, as a client's may not: the worker template takes it through the engine)
     let e = engine.clone();
     let set_run_context = lua
@@ -7470,12 +7464,12 @@ fn actors_run_their_scripts_in_a_vm_of_their_own_in_studios_order() {
         Folder.Parent = workspace
         local Module = Instance.new("ModuleScript")
         Module.Name = "Probe"
-        Module.Source = "local Count = 0 local Actor = script:GetActor() return { Bump = function() Count += 1 return Count end, Actor = if Actor then Actor.Name else 'none' }"
+        __setSource(Module, "local Count = 0 local Actor = script:GetActor() return { Bump = function() Count += 1 return Count end, Actor = if Actor then Actor.Name else 'none' }")
         Module.Parent = Folder
         local Template = Instance.new("Script")
         __setRunContext(Template, Enum.RunContext.Client)
         Template.Enabled = false
-        Template.Source = [==[
+        __setSource(Template, [==[
             local RunService = game:GetService("RunService")
             local Shared = game:GetService("SharedTableRegistry"):GetSharedTable("ActorTest")
             local Actor = script:GetActor()
@@ -7495,7 +7489,7 @@ fn actors_run_their_scripts_in_a_vm_of_their_own_in_studios_order() {
                 Add("desynchronized")
             end)
             RunService.Heartbeat:ConnectParallel(function() Add("heartbeat") end)
-        ]==]
+        ]==])
         Template.Parent = Folder
         RunService.PreSimulation:Connect(function() Add("main first") end)
         for Index = 1, 2 do
@@ -7597,7 +7591,7 @@ fn actor_messages_reach_their_bindings_where_a_client_runs_them() {
         local Folder = Instance.new("Folder")
         Folder.Parent = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerScripts")
         local Worker = Instance.new("LocalScript")
-        Worker.Source = [==[
+        __setSource(Worker, [==[
             local Shared = game:GetService("SharedTableRegistry"):GetSharedTable("MessageTest")
             local Actor = script:GetActor()
             local function Add(Text)
@@ -7632,7 +7626,7 @@ fn actor_messages_reach_their_bindings_where_a_client_runs_them() {
             Add("desynchronizing")
             task.desynchronize()
             Add("desynchronized")
-        ]==]
+        ]==])
         local Actor = Instance.new("Actor")
         Worker.Parent = Actor
         Actor.Parent = Folder
@@ -7774,32 +7768,84 @@ fn a_message_costs_its_copy_as_a_client_pays_it() {
     assert!(lines(&engine).contains(&"print: ok".to_string()), "{:?}", lines(&engine));
 }
 
-/// Script.Source is plugin-writable in Studio and ree has no plugin boundary: a script can set it, and a module's new source is
-/// the one required. Script.RunContext a game script reads but may not write ("The current thread cannot write 'RunContext'
-/// (lacking capability PluginOrOpenCloud)", measured on a 0.747 client and server: tools/parity/probes/loopback/
-/// replicated_properties.luau); a plugin's code, the edit run context, writes it.
+/// A play run's game script is refused Script.Source as a 0.747 client and server refuse it (tools/parity/probes/
+/// capability_properties.luau): a read, a write, a write of a value of the wrong type and a read past a child named Source raise
+/// "The current thread cannot read 'Source' (lacking capability PluginOrOpenCloud)" (or "write"), a LocalScript's too, and
+/// GetPropertyChangedSignal raises the read's error. A refused read reads no file and keeps nothing: the module's text is read
+/// only by an allowed read. Script.RunContext a game script reads but may not write (measured on a 0.747 client and server:
+/// tools/parity/probes/loopback/replicated_properties.luau). A plugin's code, the edit run context, writes both, and a module's
+/// new source is the one required.
 #[test]
-fn script_source_is_writable_and_run_context_in_edit_mode() {
+fn script_source_and_run_context_are_refused_in_play_and_written_in_edit_mode() {
     let (lua, engine) = start_with(Options { mode: "play".into(), ..Options::default() });
-    run(
+    let directory = std::env::temp_dir().join(format!("ree-source-refused-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("Mounted.luau");
+    std::fs::write(&file, "return 'from the file'").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let mounted = {
+        let reflection = &engine.reflection;
+        let hooks = engine.hooks.borrow();
+        let mut state = engine.state.borrow_mut();
+        let storage = state.dom.find_child(engine.world().game, b"ReplicatedStorage").expect("ReplicatedStorage");
+        let module = super::instance::create_named(&mut state, reflection, reflection.class_id("ModuleScript").unwrap(), "Mounted");
+        state.dom.at_mut(module).set_source_path(Some(Rc::from(path.as_str())));
+        super::instance::set_parent(&mut state, reflection, &hooks, module, Some(storage)).unwrap();
+        module
+    };
+    let output = run(
+        &lua,
+        &engine,
+        r#"
+        local function try(F) local Ok, Problem = pcall(F) return if Ok then "ok" else Problem end
+        local Module = Instance.new("ModuleScript")
+        print("read", try(function() return Module.Source end))
+        print("write", try(function() Module.Source = "return 1" end))
+        print("bad value", try(function() Module.Source = 5 end))
+        local Child = Instance.new("Folder")
+        Child.Name = "Source"
+        Child.Parent = Module
+        print("child", try(function() return Module.Source end))
+        print("local", try(function() return Instance.new("LocalScript").Source end), try(function() Instance.new("Script").Source = "" end))
+        print("signal", try(function() return Module:GetPropertyChangedSignal("Source") end))
+        print("mounted", try(function() return game:GetService("ReplicatedStorage").Mounted.Source end))
+        __setSource(Module, "return 41 + 1")
+        assert(require(Module) == 42, "a module's source is the one written")
+        local Worker = Instance.new("Script")
+        print("run context", try(function() Worker.RunContext = Enum.RunContext.Client end), tostring(Worker.RunContext))
+        "#,
+    );
+    let refused = |action: &str| format!("The current thread cannot {action} 'Source' (lacking capability PluginOrOpenCloud)");
+    let wanted = [
+        format!("print: read {}", refused("read")),
+        format!("print: write {}", refused("write")),
+        format!("print: bad value {}", refused("write")),
+        format!("print: child {}", refused("read")),
+        format!("print: local {} {}", refused("read"), refused("write")),
+        format!("print: signal {}", refused("read")),
+        format!("print: mounted {}", refused("read")),
+        "print: run context The current thread cannot write 'RunContext' (lacking capability PluginOrOpenCloud) Enum.RunContext.Legacy".to_string(),
+    ];
+    assert_eq!(output, wanted);
+    // (the refused read touched no file and filled no cache; an allowed read then reads the file)
+    assert!(engine.state.borrow().dom.at(mounted).source().is_none(), "the refused read kept no text");
+    assert!(!engine_lua::modules::read_files(&engine).contains(&path), "the refused read read no file");
+    assert_eq!(engine_lua::modules::read_source(&engine, mounted).ok().flatten().as_deref(), Some(&b"return 'from the file'"[..]));
+    assert!(engine_lua::modules::read_files(&engine).contains(&path));
+    let _ = std::fs::remove_dir_all(&directory);
+    let (lua, engine) = start_with(Options { mode: "edit".into(), run_context: super::RunContext::Edit, ..Options::default() });
+    let output = run(
         &lua,
         &engine,
         r#"
         local Module = Instance.new("ModuleScript")
         Module.Source = "return 41 + 1"
-        assert(require(Module) == 42, "a module's source is the one written")
         local Worker = Instance.new("Script")
-        local Ok, Message = pcall(function() Worker.RunContext = Enum.RunContext.Client end)
-        assert(not Ok and Message == "The current thread cannot write 'RunContext' (lacking capability PluginOrOpenCloud)", Message)
-        assert(Worker.RunContext == Enum.RunContext.Legacy, "RunContext was written")
-        assert(Worker.Enabled == true, "a Script starts enabled")
-        Worker.Enabled = false
-        assert(Worker.Enabled == false)
+        Worker.RunContext = Enum.RunContext.Client
+        print(Module.Source, require(Module), Worker.RunContext)
         "#,
     );
-    let (lua, engine) = start_with(Options { mode: "edit".into(), run_context: super::RunContext::Edit, ..Options::default() });
-    let output = run(&lua, &engine, r#"local Worker = Instance.new("Script") Worker.RunContext = Enum.RunContext.Client print(Worker.RunContext)"#);
-    assert_eq!(output, ["print: Enum.RunContext.Client"]);
+    assert_eq!(output, ["print: return 41 + 1 42 Enum.RunContext.Client"]);
 }
 
 /// The work clock prices datatype operations from Studio's own numbers: the op_cost probe's class

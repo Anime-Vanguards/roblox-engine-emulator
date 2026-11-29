@@ -1081,9 +1081,11 @@ fn a_harness_requires_its_own_modules() {
 }
 
 /// Context.ReadSource(Script) reads a script's text as an allowed Source read does, in a harness's Prepare and Run and in a
-/// one-phase harness alike: a module's file, a Script's and a LocalScript's, a JSON module's generated Luau, "" for a script with
-/// no text, and a refused JSON module's error (the property's, at the harness's line); anything but a script is refused. A
-/// `--context` field named ReadSource does not replace it.
+/// one-phase harness alike, whatever the harness's identity: a module's file, a Script's and a LocalScript's, a JSON module's
+/// generated Luau, "" for a script with no text, and a refused JSON module's error at the harness's line; anything but a script is
+/// refused. At identity 2 the harness is refused the Source property itself (a client's game script is), at `--identity 4` the
+/// property reads what ReadSource reads, error for error. A stand-in made from the text loads as a module of its own, beside the
+/// original. A `--context` field named ReadSource does not replace it.
 #[test]
 fn a_harness_reads_a_scripts_source_through_its_context() {
     let root = std::env::temp_dir().join(format!("ree-read-source-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
@@ -1093,11 +1095,13 @@ fn a_harness_reads_a_scripts_source_through_its_context() {
         std::fs::write(file, text).unwrap();
     };
     let reads = r#"
+        local function Try(F) local Ok, Result = pcall(F) return if Ok then tostring(Result) else Result end
         local Original = script.Original
-        print("module", Context.ReadSource(Original) == Original.Source, Context.ReadSource(Original))
+        print("module", Context.ReadSource(Original))
+        print("property", Try(function() return Original.Source == Context.ReadSource(Original) end))
         Context.StandIn(script.Copy, Context.ReadSource(Original))
-        print("copy", require(script.Copy), Context.ReadSource(script.Copy) == Context.ReadSource(Original))
-        print("json", Context.ReadSource(script.Data) == script.Data.Source, Context.ReadSource(script.Data))
+        print("copy", require(script.Copy).Name, require(script.Copy) ~= require(Original), require(Original).Name)
+        print("json", Context.ReadSource(script.Data))
         print("scripts", Context.ReadSource(script.Starter), Context.ReadSource(script.Viewer))
         print("empty", Context.ReadSource(Instance.new("ModuleScript")) == "")
         local Property, Read = select(2, pcall(function() return script.Bad.Source end)), select(2, pcall(function() return Context.ReadSource(script.Bad) end))
@@ -1108,59 +1112,49 @@ fn a_harness_reads_a_scripts_source_through_its_context() {
     write("Split.luau", &format!("return {{ Prepare = function(Context) {reads} end, Run = function(Context) print('run', Context.ReadSource(script.Starter), Context.Scenario) end }}"));
     write("Whole.luau", &format!("return function(Context) {reads} print('whole', type(Context.ReadSource), Context.Scenario) end"));
     for harness in ["Split", "Whole"] {
-        write(&format!("{harness}/Original.luau"), "return 'original'");
-        write(&format!("{harness}/Copy.luau"), "return 'copy'");
+        write(&format!("{harness}/Original.luau"), "return { Name = 'original' }");
+        write(&format!("{harness}/Copy.luau"), "return { Name = 'copy' }");
         write(&format!("{harness}/Data.json"), r#"{"b": 2, "a": [1]}"#);
         write(&format!("{harness}/Bad.json"), r#"{"a": NaN}"#);
         write(&format!("{harness}/Starter.server.luau"), "print('server')");
         write(&format!("{harness}/Viewer.client.luau"), "print('client')");
     }
+    std::fs::create_dir_all(root.join("none")).unwrap();
     let mut lines = Vec::new();
-    for harness in ["Split", "Whole"] {
-        let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
-        let emulator = crate::Emulator::start(engine, &crate::mount::ProjectSpec::default()).expect("emulator");
-        let args = super::run::RecordArgs {
-            engine: crate::launch::Args::default(),
-            harness: root.join(format!("{harness}.luau")).to_string_lossy().into_owned(),
-            harness_text: None,
-            out: None,
-            seconds: 1.0 / 60.0,
-            fps: 60.0,
-            context: Some(json!({"ReadSource": "a field of the job's", "Scenario": "x"})),
-            model_assets: Default::default(),
-            animations: Vec::new(),
-            frame_times: None,
-            script_timeout: None,
-            script_timeouts: None,
-            max_wall_seconds: None,
-            max_output_bytes: None,
-            timing_check: false,
-            clock_probe: None,
-            latency: None,
-            record_server: false,
-            record_client: None,
-        };
-        let ran = super::run::run(&emulator.lua, &emulator.engine, &args, None).expect("run");
-        assert_eq!(ran.status, "ok", "{harness}: {:?}", ran.failure);
-        lines.extend(emulator.output().iter().map(|line| format!("{harness} {}: {}", line.kind, line.message)));
+    for (harness, identity) in [("Split", "2"), ("Whole", "2"), ("Whole", "4")] {
+        let file = root.join(format!("{harness}.luau")).to_string_lossy().into_owned();
+        let none = root.join("none").to_string_lossy().into_owned();
+        let args: Vec<String> = ["--harness", &file, "--roots", &none, "--seconds", "0.02", "--mode", "play", "--identity", identity, "--context", r#"{"ReadSource":"a field of the job's","Scenario":"x"}"#]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let parsed = super::run::parse(&args, false).expect("arguments");
+        let (done, emulator) = super::run::execute_with(&parsed, &crate::launch::Host::default(), false, false).expect("run");
+        let mut bytes = Vec::new();
+        done.print(&mut bytes).expect("printed");
+        drop(emulator);
+        let summary: Json = serde_json::from_str(&String::from_utf8(bytes).expect("UTF-8")).expect("one line of JSON");
+        assert_eq!(summary["status"], "ok", "{harness} at {identity}: {summary}");
+        lines.extend(summary["output"].as_array().expect("output").iter().map(|line| format!("{harness} {identity} {}: {}", line["kind"].as_str().unwrap_or_default(), line["message"].as_str().unwrap_or_default())));
     }
     let _ = std::fs::remove_dir_all(&root);
     let mut wanted = Vec::new();
-    for harness in ["Split", "Whole"] {
-        let bad = format!("ReplicatedStorage.RURFixtures.{harness}.Bad: invalid JSON module (File contains malformed JSON: JSONC parse error (Unexpected token on line 1 column 7); Rojo refuses the build)");
+    for (harness, identity) in [("Split", "2"), ("Whole", "2"), ("Whole", "4")] {
+        let bad = format!("ReplicatedStorage.RURFixtures.{harness}:11: ReplicatedStorage.RURFixtures.{harness}.Bad: invalid JSON module (File contains malformed JSON: JSONC parse error (Unexpected token on line 1 column 7); Rojo refuses the build)");
+        let at_four = identity == "4";
         wanted.extend([
-            format!("{harness} print: module true return 'original'"),
-            format!("{harness} print: copy original true"),
-            format!("{harness} print: json true return {{\n\ta = {{1}},\n\tb = 2,\n}}"),
-            format!("{harness} print: scripts print('server') print('client')"),
-            format!("{harness} print: empty true"),
-            format!("{harness} print: bad true ReplicatedStorage.RURFixtures.{harness}:9: {bad}"),
-            format!("{harness} print: refused false ReplicatedStorage.RURFixtures.{harness}:11: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
-            format!("{harness} print: refused false ReplicatedStorage.RURFixtures.{harness}:12: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
+            format!("{harness} {identity} print: module return {{ Name = 'original' }}"),
+            if at_four { format!("{harness} {identity} print: property true") } else { format!("{harness} {identity} print: property The current thread cannot read 'Source' (lacking capability PluginOrOpenCloud)") },
+            format!("{harness} {identity} print: copy original true original"),
+            format!("{harness} {identity} print: json return {{\n\ta = {{1}},\n\tb = 2,\n}}"),
+            format!("{harness} {identity} print: scripts print('server') print('client')"),
+            format!("{harness} {identity} print: empty true"),
+            format!("{harness} {identity} print: bad {at_four} {bad}"),
+            format!("{harness} {identity} print: refused false ReplicatedStorage.RURFixtures.{harness}:13: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
+            format!("{harness} {identity} print: refused false ReplicatedStorage.RURFixtures.{harness}:14: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
         ]);
+        wanted.push(if harness == "Split" { format!("{harness} {identity} print: run print('server') x") } else { format!("{harness} {identity} print: whole function x") });
     }
-    wanted.insert(8, "Split print: run print('server') x".into());
-    wanted.push("Whole print: whole function x".into());
     assert_eq!(lines, wanted);
 }
 
@@ -3860,9 +3854,21 @@ fn a_burst_or_a_write_after_the_render_belongs_to_the_next_frame() {
 
 /// `ree run` of `harness` (a server run when `server`) with `extra` arguments: the printed lines
 fn harness_lines(name: &str, harness: &str, server: bool, extra: &[&str]) -> Vec<String> {
+    harness_lines_with(name, harness, &[], server, extra)
+}
+
+/// [`harness_lines`] with files mounted under the harness as its children (`Harness/<file>`: a module, a `.server.luau` Script, a
+/// `.client.luau` LocalScript), the scripts a harness at identity 2 cannot make by writing their Source
+fn harness_lines_with(name: &str, harness: &str, children: &[(&str, &str)], server: bool, extra: &[&str]) -> Vec<String> {
     let root = std::env::temp_dir().join(format!("ree-{name}-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("place")).unwrap();
     std::fs::write(root.join("Harness.luau"), harness).unwrap();
+    if !children.is_empty() {
+        std::fs::create_dir_all(root.join("Harness")).unwrap();
+    }
+    for (file, text) in children {
+        std::fs::write(root.join("Harness").join(file), text).unwrap();
+    }
     let place = root.join("place").to_string_lossy().into_owned();
     let file = root.join("Harness.luau").to_string_lossy().into_owned();
     let mut args: Vec<String> = ["--harness", &file, "--roots", &place, "--seconds", "1", "--mode", "play"].iter().map(|s| s.to_string()).collect();
@@ -3897,7 +3903,8 @@ fn the_harnesses_identity_is_a_run_option() {
 	local S = Instance.new("Script")
 	local Seen = {}
 	S.Changed:Connect(function(Name) table.insert(Seen, Name) end)
-	S:GetPropertyChangedSignal("Source"):Connect(function() table.insert(Seen, "source signal") end)
+	-- (a game script is refused Source's signal, as a client refuses it; identity 4 connects it)
+	pcall(function() S:GetPropertyChangedSignal("Source"):Connect(function() table.insert(Seen, "source signal") end) end)
 	S:GetPropertyChangedSignal("RunContext"):Connect(function() table.insert(Seen, "signal") end)
 	print("write", try(function() S.RunContext = Enum.RunContext.Client S.RunContext = "Client" end), tostring(S.RunContext), try(function() S.RunContext = "Nope" end))
 	local L = Instance.new("LocalScript")
@@ -3910,20 +3917,17 @@ fn the_harnesses_identity_is_a_run_option() {
 	local Bindable = Instance.new("BindableEvent")
 	Bindable.Name = "Bindable"
 	Bindable.Parent = RS
-	local ATTEMPT = 'local function attempt(Label) local Ok = pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end) game:GetService("ReplicatedStorage").Log:SetAttribute(Label, Ok) end\n'
 	local function attempt(Label) local Ok = pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end) Log:SetAttribute(Label, Ok)
 	end
 	attempt("own")
 	task.spawn(function() attempt("spawned") end)
 	task.defer(function() attempt("deferred") end)
 	Bindable.Event:Connect(function(From) attempt("handler_" .. From) end)
-	local Module = Instance.new("ModuleScript")
-	Module.Name = "Module"
-	Module.Source = ATTEMPT .. 'attempt("chunk") return attempt'
+	-- (the module and the game's script are files mounted under the harness, moved into place: a game script cannot write Source)
+	local Module = script.Module
 	Module.Parent = RS
 	require(Module)("function")
-	local Game = Instance.new(if IS_SERVER then "Script" else "LocalScript")
-	Game.Source = ATTEMPT .. 'attempt("script") require(game:GetService("ReplicatedStorage").Module)("script_calls") game:GetService("ReplicatedStorage").Bindable:Fire("script")'
+	local Game = if IS_SERVER then script.GameServer else script.GameClient
 	Game.Parent = if IS_SERVER then game:GetService("ServerScriptService") else game:GetService("ReplicatedFirst")
 	task.wait(0.2)
 	local Names = {}
@@ -3932,14 +3936,19 @@ fn the_harnesses_identity_is_a_run_option() {
 	end
 	table.sort(Names)
 	print("threads", table.concat(Names, " "))
+	print("source", try(function() local Made = Instance.new("ModuleScript") Made.Source = "return 7" assert(require(Made) == 7) end))
 	print("@done")
 end
 "##;
+    let attempt = "local function attempt(Label) local Ok = pcall(function() Instance.new(\"Script\").RunContext = Enum.RunContext.Client end) game:GetService(\"ReplicatedStorage\").Log:SetAttribute(Label, Ok) end\n";
+    let module = format!("{attempt}attempt(\"chunk\") return attempt");
+    let game = format!("{attempt}attempt(\"script\") require(game:GetService(\"ReplicatedStorage\").Module)(\"script_calls\") game:GetService(\"ReplicatedStorage\").Bindable:Fire(\"script\")");
+    let children = [("Module.luau", module.as_str()), ("GameServer.server.luau", game.as_str()), ("GameClient.client.luau", game.as_str())];
     let refused = |member: &str| format!("The current thread cannot write '{member}' (lacking capability PluginOrOpenCloud)");
     for server in [false, true] {
-        let lines = harness_lines("identity", harness, server, &["--identity", "4"]);
+        let lines = harness_lines_with("identity", harness, &children, server, &["--identity", "4"]);
         assert_eq!(
-            lines[..6],
+            lines[..7],
             [
                 "new ok The current thread cannot create 'Player' (lacking capability WritePlayer)".to_string(),
                 "style ok".into(),
@@ -3947,20 +3956,27 @@ end
                 "local ok Enum.RunContext.Legacy".into(),
                 "changed Source source signal RunContext signal".into(),
                 "threads chunk=false deferred=true function=true handler_script=true own=true script=false script_calls=false spawned=true".into(),
+                "source ok".into(),
             ],
             "server {server}: {lines:?}"
         );
-        let lines = harness_lines("game-identity", harness, server, &[]);
+        let lines = harness_lines_with("game-identity", harness, &children, server, &[]);
         assert_eq!(lines[0], "new The current thread cannot create 'PluginAction' (lacking capability Plugin) The current thread cannot create 'Player' (lacking capability WritePlayer)", "{lines:?}");
         assert!(lines[2].starts_with(&format!("write {}", refused("RunContext"))), "{lines:?}");
         assert!(lines[5].starts_with("threads") && !lines[5].contains("=true"), "{lines:?}");
+        assert_eq!(lines[6], format!("source {}", refused("Source")), "{lines:?}");
     }
 }
 
 /// The attributes of the folder `VmLog` a harness printed at its end, one `Name=value` a line in name order (the vm_split tests)
-fn vm_log(name: &str, harness: &str, server: bool, extra: &[&str]) -> Vec<String> {
-    harness_lines(name, harness, server, extra).into_iter().filter(|line| line != "@done").collect()
+fn vm_log(name: &str, harness: &str, game: &str, server: bool, extra: &[&str]) -> Vec<String> {
+    let text = format!("{GAME_PUT}{game}");
+    let children = [("GameServer.server.luau", text.as_str()), ("GameClient.client.luau", text.as_str())];
+    harness_lines_with(name, harness, &children, server, extra).into_iter().filter(|line| line != "@done").collect()
 }
+
+/// What each vm_split test's game script starts with: its `RS`, `Log` and `put`, as the harness's
+const GAME_PUT: &str = "local RS = game:GetService(\"ReplicatedStorage\") local Log = RS.VmLog local function put(Name, ...) local Parts = table.pack(...) for Index = 1, Parts.n do Parts[Index] = (string.gsub(tostring(Parts[Index]), \"^.-:%d+: \", \"\")) end Log:SetAttribute(Name, table.concat(Parts, \" \", 1, Parts.n)) end\n";
 
 /// The Luau the vm_split tests share: a `VmLog` folder, `put(Name, ...)` (values as text, a position taken off an error) and
 /// `finish()` (prints the folder's attributes in name order)
@@ -3992,10 +4008,9 @@ local function waitFor(Name)
 		task.wait()
 	end
 end
-local GAME_PUT = 'local RS = game:GetService("ReplicatedStorage") local Log = RS.VmLog local function put(Name, ...) local Parts = table.pack(...) for Index = 1, Parts.n do Parts[Index] = (string.gsub(tostring(Parts[Index]), "^.-:%d+: ", "")) end Log:SetAttribute(Name, table.concat(Parts, " ", 1, Parts.n)) end\n'
-local function startGame(Source)
-	local Game = Instance.new(if IS_SERVER then "Script" else "LocalScript")
-	Game.Source = GAME_PUT .. Source
+-- (the game's script: the file vm_log mounts under the harness for this side, as a harness at identity 2 may not write Source)
+local function startGame()
+	local Game = script[if IS_SERVER then "GameServer" else "GameClient"]
 	Game.Parent = if IS_SERVER then game:GetService("ServerScriptService") else game:GetService("ReplicatedFirst")
 	return Game
 end
@@ -4008,33 +4023,7 @@ end
 /// option the harness is in the game's VM and shares all of it.
 #[test]
 fn identity_four_runs_the_harness_in_the_studio_vm() {
-    let harness = format!(
-        "return function(Context)\n{VM_LOG}{}",
-        r##"
-	_G.FromHere = function() return "called" end
-	_G.HereValue = "set here"
-	shared.HereShared = "shared here"
-	local Probe = Instance.new("BindableFunction")
-	Probe.Name = "Probe"
-	Probe.OnInvoke = function() return function() return "called" end end
-	Probe.Parent = RS
-	local Module = Instance.new("ModuleScript")
-	Module.Name = "Shared"
-	Module.Source = 'local Log = game:GetService("ReplicatedStorage").VmLog local Loads = (Log:GetAttribute("Loads") or 0) + 1 Log:SetAttribute("Loads", Loads) Log:SetAttribute("ChunkIdentity4_" .. Loads, (pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end))) return { Loads = Loads }'
-	Module.Parent = RS
-	local Fail = Instance.new("ModuleScript")
-	Fail.Name = "Fail"
-	Fail.Source = 'local Log = game:GetService("ReplicatedStorage").VmLog Log:SetAttribute("FailLoads", (Log:GetAttribute("FailLoads") or 0) + 1) error("boom")'
-	Fail.Parent = RS
-	local Slow = Instance.new("ModuleScript")
-	Slow.Name = "Slow"
-	Slow.Source = 'local Log = game:GetService("ReplicatedStorage").VmLog Log:SetAttribute("SlowLoads", (Log:GetAttribute("SlowLoads") or 0) + 1) task.wait(0.1) return {}'
-	Slow.Parent = RS
-	require(Module).Marked = true
-	put("HereFail", pcall(require, Fail))
-	task.spawn(function() require(Slow).ByHere = true end)
-	startGame([[
-put("GameSlow", require(RS.Slow).ByHere == true)
+    let game_script = r##"put("GameSlow", require(RS.Slow).ByHere == true)
 put("GlobalCall", pcall(function() return _G.FromHere() end))
 put("GlobalRead", _G.HereValue, shared.HereShared)
 put("HandedCall", pcall(function() return RS.Probe:Invoke()() end))
@@ -4050,7 +4039,33 @@ GameProbe.Name = "GameProbe"
 GameProbe.OnInvoke = function() return function() return "called" end end
 GameProbe.Parent = RS
 Log:SetAttribute("Done", true)
-]])
+"##;
+    let harness = format!(
+        "return function(Context)\n{VM_LOG}{}",
+        r##"
+	_G.FromHere = function() return "called" end
+	_G.HereValue = "set here"
+	shared.HereShared = "shared here"
+	local Probe = Instance.new("BindableFunction")
+	Probe.Name = "Probe"
+	Probe.OnInvoke = function() return function() return "called" end end
+	Probe.Parent = RS
+	local Module = Instance.new("ModuleScript")
+	Module.Name = "Shared"
+	Context.StandIn(Module, 'local Log = game:GetService("ReplicatedStorage").VmLog local Loads = (Log:GetAttribute("Loads") or 0) + 1 Log:SetAttribute("Loads", Loads) Log:SetAttribute("ChunkIdentity4_" .. Loads, (pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end))) return { Loads = Loads }')
+	Module.Parent = RS
+	local Fail = Instance.new("ModuleScript")
+	Fail.Name = "Fail"
+	Context.StandIn(Fail, 'local Log = game:GetService("ReplicatedStorage").VmLog Log:SetAttribute("FailLoads", (Log:GetAttribute("FailLoads") or 0) + 1) error("boom")')
+	Fail.Parent = RS
+	local Slow = Instance.new("ModuleScript")
+	Slow.Name = "Slow"
+	Context.StandIn(Slow, 'local Log = game:GetService("ReplicatedStorage").VmLog Log:SetAttribute("SlowLoads", (Log:GetAttribute("SlowLoads") or 0) + 1) task.wait(0.1) return {}')
+	Slow.Parent = RS
+	require(Module).Marked = true
+	put("HereFail", pcall(require, Fail))
+	task.spawn(function() require(Slow).ByHere = true end)
+	startGame()
 	waitFor("Done")
 	put("GlobalCallBack", pcall(function() return _G.FromGame() end))
 	put("GlobalReadBack", _G.GameValue, shared.GameShared)
@@ -4063,7 +4078,7 @@ end
     let foreign = "false Attempt to load a function from a different Lua VM";
     let failed = "false Requested module experienced an error while loading";
     for server in [false, true] {
-        let studio = vm_log("vm-modules-studio", &harness, server, &["--identity", "4"]);
+        let studio = vm_log("vm-modules-studio", &harness, game_script, server, &["--identity", "4"]);
         let expected: Vec<String> = [
             "ChunkIdentity4_1=true".to_string(),
             "ChunkIdentity4_2=false".into(),
@@ -4085,7 +4100,7 @@ end
         ]
         .into();
         assert_eq!(studio, expected, "server {server}");
-        let game = vm_log("vm-modules-game", &harness, server, &[]);
+        let game = vm_log("vm-modules-game", &harness, game_script, server, &[]);
         let expected: Vec<String> = [
             "ChunkIdentity4_1=false".to_string(),
             "Done=true".into(),
@@ -4116,6 +4131,18 @@ end
 /// identity whoever invokes it
 #[test]
 fn functions_cross_between_vms_as_functions_that_raise() {
+    let game_script = r##"local Event = RS.Event
+local Own = function() return "called" end
+Event.Event:Connect(function(Tag, F, T)
+	put("GameGot" .. Tag, type(F), rawequal(F, Own), pcall(F), pcall(T.f), pcall(T.inner.g))
+end)
+local F, T, F3 = RS.Probe:Invoke(Own, { f = Own })
+put("Handed", type(F), rawequal(F, F3), rawequal(F, T.f), pcall(F), pcall(T.f), pcall(T.inner.g))
+put("HandedInfo", debug.info(F, "sl"))
+Event:Fire("FromGame", Own, { f = Own, inner = { g = Own } })
+Event:Fire("Back", F, { f = F, inner = { g = F } })
+Log:SetAttribute("GameReady", true)
+"##;
     let harness = format!(
         "return function(Context)\n{VM_LOG}{}",
         r##"
@@ -4147,19 +4174,7 @@ fn functions_cross_between_vms_as_functions_that_raise() {
 	ActorScript.Source = 'local RS = game:GetService("ReplicatedStorage") while not RS.VmLog:GetAttribute("Go") do task.wait() end local function F() return "called" end RS.Event:Fire("FromActor", F, { f = F, inner = { g = F } })'
 	ActorScript.Parent = Actor
 	Actor.Parent = workspace
-	startGame([[
-local Event = RS.Event
-local Own = function() return "called" end
-Event.Event:Connect(function(Tag, F, T)
-	put("GameGot" .. Tag, type(F), rawequal(F, Own), pcall(F), pcall(T.f), pcall(T.inner.g))
-end)
-local F, T, F3 = RS.Probe:Invoke(Own, { f = Own })
-put("Handed", type(F), rawequal(F, F3), rawequal(F, T.f), pcall(F), pcall(T.f), pcall(T.inner.g))
-put("HandedInfo", debug.info(F, "sl"))
-Event:Fire("FromGame", Own, { f = Own, inner = { g = Own } })
-Event:Fire("Back", F, { f = F, inner = { g = F } })
-Log:SetAttribute("GameReady", true)
-]])
+	startGame()
 	waitFor("GameReady")
 	Event:Fire("FromHere", Mine, { f = Mine, inner = { g = Mine } })
 	Log:SetAttribute("Go", true)
@@ -4172,7 +4187,7 @@ end
     let foreign = "false Attempt to load a function from a different Lua VM";
     let thrice = format!("false false {foreign}");
     for server in [false, true] {
-        let lines = vm_log("vm-crossing", &harness, server, &["--identity", "4"]);
+        let lines = vm_log("vm-crossing", &harness, game_script, server, &["--identity", "4"]);
         let expected: Vec<String> = [
             format!("GameGotBack=function false {thrice}"),
             format!("GameGotFromActor=function false {thrice}"),
@@ -4201,6 +4216,22 @@ end
 /// draws what it does; isfrozen, a write and rawset refused)
 #[test]
 fn each_vm_has_its_own_random_stream_and_frozen_libraries() {
+    let game_script = r##"put("GameFirst", math.random(1, 1000000))
+put("GameFrozen", table.isfrozen(math), pcall(function() math.random = nil end))
+math.randomseed(42)
+local C1, C2 = math.random(1, 1000000), math.random(1, 1000000)
+math.randomseed(42)
+local A1 = math.random(1, 1000000)
+local Drawn, HereRandom = RS.Reseed:Invoke()
+local A2 = math.random(1, 1000000)
+math.randomseed(7)
+for _ = 1, 10 do
+	math.random()
+end
+put("Rng", A1 == C1, A2 == C2, Drawn == math.random(1, 1000000))
+put("GameRandom", Random.new():NextInteger(1, 1000000) == HereRandom)
+Log:SetAttribute("Done", true)
+"##;
     let harness = format!(
         "return function(Context)\n{VM_LOG}{}",
         r##"
@@ -4217,23 +4248,7 @@ fn each_vm_has_its_own_random_stream_and_frozen_libraries() {
 	put("HereFrozen", table.isfrozen(math), table.isfrozen(string), table.isfrozen(task), table.isfrozen(Random), table.isfrozen(Vector3), pcall(function() math.Mark = 1 end), pcall(rawset, table, "Mark", 1))
 	Context.SetRandomSeed(5)
 	local First = math.random(1, 1000000)
-	startGame([[
-put("GameFirst", math.random(1, 1000000))
-put("GameFrozen", table.isfrozen(math), pcall(function() math.random = nil end))
-math.randomseed(42)
-local C1, C2 = math.random(1, 1000000), math.random(1, 1000000)
-math.randomseed(42)
-local A1 = math.random(1, 1000000)
-local Drawn, HereRandom = RS.Reseed:Invoke()
-local A2 = math.random(1, 1000000)
-math.randomseed(7)
-for _ = 1, 10 do
-	math.random()
-end
-put("Rng", A1 == C1, A2 == C2, Drawn == math.random(1, 1000000))
-put("GameRandom", Random.new():NextInteger(1, 1000000) == HereRandom)
-Log:SetAttribute("Done", true)
-]])
+	startGame()
 	waitFor("Done")
 	put("SameFirst", tostring(Log:GetAttribute("GameFirst")) == tostring(First))
 	finish()
@@ -4242,7 +4257,7 @@ end
     );
     let frozen = "true true true true true false false attempt to modify a readonly table";
     for server in [false, true] {
-        let lines = vm_log("vm-random-studio", &harness, server, &["--identity", "4"]);
+        let lines = vm_log("vm-random-studio", &harness, game_script, server, &["--identity", "4"]);
         let expected: Vec<String> = [
             "Done=true".to_string(),
             "GameFirst=".into(),
@@ -4256,7 +4271,7 @@ end
         let lines: Vec<String> = lines.into_iter().map(|line| if line.starts_with("GameFirst=") { "GameFirst=".into() } else { line }).collect();
         assert_eq!(lines, expected, "server {server}");
         // (one VM: the harness's draws are the game's stream's)
-        let lines = vm_log("vm-random-game", &harness, server, &[]);
+        let lines = vm_log("vm-random-game", &harness, game_script, server, &[]);
         assert!(lines.contains(&"Rng=true false true".to_string()) && lines.contains(&"SameFirst=false".to_string()) && lines.contains(&format!("HereFrozen={frozen}")), "server {server}: {lines:?}");
     }
 }

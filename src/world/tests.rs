@@ -31,6 +31,8 @@ fn compile(lua: &Lua, engine: &Rc<Engine>, source: &str) -> LuaFunction {
         let class = engine.reflection.class_id("ModuleScript").unwrap();
         crate::instance::create_named(&mut state, &engine.reflection, class, "Test")
     };
+    // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+    engine_lua::instance::install_test_source_access(lua, engine);
     let env = engine_lua::modules::environment(lua, engine, script).expect("environment");
     lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile")
 }
@@ -12260,7 +12262,7 @@ fn requires_cost_what_a_client_spends_loading_a_module() {
         Folder.Parent = game:GetService("ReplicatedStorage")
         local function Make(Source)
             local Module = Instance.new("ModuleScript")
-            Module.Source = Source
+            __setSource(Module, Source)
             Module.Parent = Folder
             return Module
         end

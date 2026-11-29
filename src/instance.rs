@@ -39,19 +39,18 @@ pub enum WriteGate {
 }
 
 /// Properties reflection.rs CAPABILITY_PROPERTIES gates that ree leaves as they were (measured, roblox-sim 0.747, a client and a server):
-/// - a script's Source needs PluginOrOpenCloud to be read or written (a game script's read raises "The current thread cannot read
-///   'Source' (lacking capability PluginOrOpenCloud)"), but ree runs all of a run's code at one identity, and the code that writes
-///   Source in a play run is the command bar's (identity 4: the parity probes captured so) and ree's own tests, which make scripts at
-///   run time;
 /// - GuiService.CoreGuiNavigationEnabled reads and writes for a game script though its Read permit names RobloxScript, and
 ///   VoiceChatInternal.VoiceChatState refuses a read with "VoiceChatInternal API security check failed" and a write as read only: their
 ///   own behaviours say so (reflection.rs PROPERTY_SUPPLEMENT, services/mod.rs install_gui_and_input);
 /// - DoubleSided of the six handle adornments that have it: a 0.748 client (the live one's version) and its server let a game script read
 ///   and write it (a plain bool property, false: tools/parity/probes/capability_0748.luau), where 0.747's needed RobloxScript and the dump,
 ///   ReflectionService's answers too, still says so.
+///
+/// A script's Source is not among them: it is gated as a client gates it. A game script's read and write raise "The current thread
+/// cannot read 'Source' (lacking capability PluginOrOpenCloud)" (and "write"), before a child of the name is looked for, before the
+/// value is cast and before the getter could read a file or fill a cache; a plugin's code (the edit run context) and the harness at
+/// `--identity 4` hold the capability, and a harness at identity 2 reads a script's text with Context.ReadSource (record/run.rs).
 const OPEN_PROPERTIES: &[(&str, &str)] = &[
-    ("Script", "Source"),
-    ("ModuleScript", "Source"),
     ("GuiService", "CoreGuiNavigationEnabled"),
     ("VoiceChatInternal", "VoiceChatState"),
     ("BoxHandleAdornment", "DoubleSided"),

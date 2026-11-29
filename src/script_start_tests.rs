@@ -23,6 +23,8 @@ fn run(options: Options, source: &str) -> (Vec<String>, Vec<String>) {
 
 #[inline(never)]
 fn run_on(lua: &Lua, engine: &Rc<Engine>, source: &str) -> (Vec<String>, Vec<String>) {
+    // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+    engine_lua::instance::install_test_source_access(lua, engine);
     let script = {
         let mut state = engine.state.borrow_mut();
         let class = engine.reflection.class_id("ModuleScript").unwrap();
@@ -68,7 +70,7 @@ const HELPERS: &str = r#"
     local function Make(Class, Name, Source, Parent)
         local Script = Instance.new(Class)
         Script.Name = Name
-        Script.Source = Source
+        __setSource(Script, Source)
         if Parent then
             Script.Parent = Parent
         end
@@ -380,7 +382,7 @@ fn a_write_that_starts_a_script_costs_what_a_client_spends_loading_it() {
         task.wait()
         local function Time(Enabled)
             local s = Instance.new("LocalScript")
-            s.Source = "local x = 1"
+            __setSource(s, "local x = 1")
             s.Enabled = Enabled
             task.wait()
             local a = os.clock()

@@ -1423,16 +1423,6 @@
 			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
 		}
 	],
-	"capability_properties": [
-		{
-			"line": "ModuleScript.Source r=The current thread cannot read 'Source'",
-			"why": "a script's Source reads and writes in a play run: ree runs a run's code at one identity, and the play-run code that writes Source is the identity-4 probes' and ree's tests (instance.rs OPEN_PROPERTIES)"
-		},
-		{
-			"line": "Script.Source r=The current thread cannot read 'Source'",
-			"why": "a script's Source reads and writes in a play run: ree runs a run's code at one identity, and the play-run code that writes Source is the identity-4 probes' and ree's tests (instance.rs OPEN_PROPERTIES)"
-		}
-	],
 	"collection_moves": [
 		{
 			"line": "in, write, out, in OnAdded(A2) OnChanged(A2,Parent) A2.Changed(Parent) OnChanged(A2,Name) A2.Changed(Name) A2.Changed(Parent) OnChanged(A2,Parent) A2.Changed(Parent)",

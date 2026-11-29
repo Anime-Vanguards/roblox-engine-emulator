@@ -35,6 +35,8 @@ impl Run {
         let engine = Engine::new(options).expect("engine");
         let lua = Lua::new();
         engine_lua::start(&lua, &engine).expect("start");
+        // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+        engine_lua::instance::install_test_source_access(&lua, &engine);
         Run { lua, engine }
     }
 
@@ -227,12 +229,12 @@ fn a_destroyed_scripts_handler_is_not_called_and_sinks() {
         CAS:BindAction("low", H("low", Pass), false, Enum.KeyCode.K)
         local S = Instance.new("LocalScript")
         S.Name = "Binder"
-        S.Source = [[
+        __setSource(S, [[
             game:GetService("ContextActionService"):BindAction("A", function(_, State)
                 print("A:" .. State.Name, script.Name)
                 return Enum.ContextActionResult.Pass
             end, false, Enum.KeyCode.K)
-        ]]
+        ]])
         S.Parent = PG
         task.wait(0.1)
         _G.Binder = S

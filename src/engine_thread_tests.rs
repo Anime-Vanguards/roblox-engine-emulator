@@ -22,6 +22,8 @@ fn start(run_context: RunContext) -> (Lua, Rc<Engine>) {
     let engine = Engine::new(options).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
+    // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+    engine_lua::instance::install_test_source_access(&lua, &engine);
     (lua, engine)
 }
 
@@ -61,7 +63,7 @@ Folder.Parent = game:GetService("ReplicatedStorage")
 local function Make(Name, Source)
     local Module = Instance.new("ModuleScript")
     Module.Name = Name
-    Module.Source = Source
+    __setSource(Module, Source)
     Module.Parent = Folder
     return Module
 end

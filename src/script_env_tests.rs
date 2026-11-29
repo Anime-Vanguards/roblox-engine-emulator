@@ -31,6 +31,8 @@ fn run(options: Options, source: &str) -> Ran {
 
 #[inline(never)]
 fn script(lua: &Lua, engine: &Rc<Engine>, source: &str) -> Ran {
+    // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+    engine_lua::instance::install_test_source_access(lua, engine);
     let script = {
         let mut state = engine.state.borrow_mut();
         let class = engine.reflection.class_id("ModuleScript").unwrap();
@@ -72,7 +74,7 @@ const HELPERS: &str = r##"
     local function Make(Name, Source, Parent, Class)
         local Script = Instance.new(Class or "ModuleScript")
         Script.Name = Name
-        Script.Source = Source
+        __setSource(Script, Source)
         Script.Parent = Parent or Folder
         return Script
     end
@@ -242,7 +244,7 @@ fn require_paths_resolve_as_a_clients_do() {
         end
         local Loose = Instance.new("ModuleScript")
         Loose.Name = "Loose"
-        Loose.Source = "local R = require return { call = function(p) return R(p) end } -- env-loose"
+        __setSource(Loose, "local R = require return { call = function(p) return R(p) end } -- env-loose")
         local LooseCall = require(Loose).call
         for _, Path in { "./Sib", "../Sib", "@self/x" } do
             print("parentless [" .. Path .. "] " .. Try(LooseCall, Path))
@@ -296,7 +298,7 @@ fn a_module_that_does_not_compile_logs_its_message_and_fails_every_require() {
         local Bad = Make("BadSyntax", "local x = 1\nlocal = 2 -- env-bad")
         print("syntax " .. Try(require, Bad))
         print("syntax again " .. Try(require, Bad))
-        Bad.Source = "return 'fixed' -- env-fixed"
+        __setSource(Bad, "return 'fixed' -- env-fixed")
         print("syntax fixed " .. Try(require, Bad))
         print("syntax twin " .. Try(require, Make("BadTwin", "local x = 1\nlocal = 2 -- env-bad")))
         task.wait()

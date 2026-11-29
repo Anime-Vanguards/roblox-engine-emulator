@@ -586,9 +586,9 @@ fn start_phases() {
 }
 
 /// Requiring a file-backed ModuleScript pins the first text read on the instance so overwriting the file mid-run never
-/// changes `.Source`, a later `Clone()` require, or an Actor VM's require: they give the text and run the code the first
-/// require loaded, whether its bytecode was compiled then or came from the module store (lua/modules.rs `Text`), and
-/// whether the file is overwritten before the first `.Source` read or after it.
+/// changes its Source (an allowed read: lua/modules.rs read_source), a later `Clone()` require, or an Actor VM's require: they give
+/// the text and run the code the first require loaded, whether its bytecode was compiled then or came from the module store
+/// (lua/modules.rs `Text`), and whether the file is overwritten before the first Source read or after it.
 #[test]
 fn require_pins_first_read_source_for_source_property_clones_and_actors() {
     let folder = std::env::temp_dir().join(format!(
@@ -606,6 +606,8 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
+    // (a play run's game script, which a test's Luau is, may not write or read Source: __setSource and __readSource do)
+    engine_lua::instance::install_test_source_access(&lua, &engine);
     super::project::mount_at(&engine, &super::project::Mount::parse(&format!("ReplicatedStorage/Mounted={}", folder.to_string_lossy()), false).unwrap()).unwrap();
 
     let overwrite_path = config_file.clone();
@@ -628,18 +630,18 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
         local Cloned = Config:Clone()
         Cloned.Parent = RS
         local FromClone = require(Cloned)
-        local SourceProp = Config.Source
+        local SourceProp = __readSource(Config)
         __overwriteConfig("return \"third\"")
-        local SourceAgain = Config.Source
+        local SourceAgain = __readSource(Config)
         local Late = Config:Clone()
         Late.Parent = RS
         local FromLate = require(Late)
         local Actor = Instance.new("Actor")
         local Worker = Instance.new("LocalScript")
-        Worker.Source = [[
+        __setSource(Worker, [[
             local Config = game:GetService("ReplicatedStorage"):FindFirstChild("Config", true)
             print("actor", require(Config))
-        ]]
+        ]])
         Worker.Parent = Actor
         -- (a LocalScript runs in the player's PlayerScripts, as a client runs it: scripts.rs)
         Actor.Parent = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerScripts")

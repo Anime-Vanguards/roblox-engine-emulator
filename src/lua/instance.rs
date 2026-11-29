@@ -795,6 +795,42 @@ fn part_ancestry(engine: &Engine, state: &State, class: ClassId, id: InstanceId)
 }
 
 /// RawSet with notifications (signals queue; hooks run) on an engine handle.
+/// A Source write of code allowed to make one (the setter): the text replaces the source file the instance was mounted from, so the
+/// next require or start reads it, and Source changes as a property does
+fn write_source(engine: &Engine, id: InstanceId, bytes: &[u8]) {
+    {
+        let mut state = engine.state.borrow_mut();
+        let instance = state.dom.at_mut(id);
+        instance.set_source(Some(Rc::from(bytes)));
+        instance.set_source_path(None);
+    }
+    engine.modules.borrow_mut().forget_bytecode(id);
+    set_property(engine, id, K::Source as NameId, Value::String(Str::new(bytes)));
+}
+
+/// For a test that makes its scripts in Luau: `__setSource(Script, Text)` and `__readSource(Script)` in the shared globals, the
+/// Source write and read of code allowed them ([`write_source`], lua/modules.rs read_source), as the code a test runs is a game
+/// script's, which a play run refuses the property. Reads raise what the getter raises.
+#[cfg(test)]
+pub(crate) fn install_test_source_access(lua: &Lua, engine: &Rc<Engine>) {
+    let globals = engine.lua.borrow().shared.clone().expect("shared globals");
+    let script = |value: &LuaValue| instance_id(value).ok_or_else(|| LuaError::runtime("a script expected"));
+    let e = engine.clone();
+    let write = crate::lua::lua_fn(lua, move |_, (target, text): (LuaValue, LuaString)| {
+        write_source(&e, script(&target)?, &text.as_bytes());
+        Ok(())
+    })
+    .expect("__setSource");
+    let e = engine.clone();
+    let read = crate::lua::lua_fn(lua, move |lua, target: LuaValue| match super::modules::read_source(&e, script(&target)?) {
+        Ok(text) => lua.create_string(text.as_deref().unwrap_or_default()),
+        Err(problem) => Err(LuaError::runtime(problem)),
+    })
+    .expect("__readSource");
+    globals.raw_set("__setSource", write).expect("__setSource");
+    globals.raw_set("__readSource", read).expect("__readSource");
+}
+
 pub fn set_property(engine: &Engine, id: InstanceId, name: NameId, value: Value) -> bool {
     let hooks = engine.hooks.borrow();
     let mut state = engine.state.borrow_mut();
@@ -1761,22 +1797,14 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         Ok(())
     });
     behaviors.add_setter(base, K::Parent as NameId, parent_setter);
-    // Script.Source: Studio lets a plugin write it (a game's scripts cannot), and ree has no plugin or game boundary, so a
-    // script may. It replaces the source file the instance was mounted from: the next require or start reads the text.
+    // Script.Source: Studio lets a plugin and the command bar write it, which a play run's game script is refused before this
+    // runs (instance.rs, the capability gate): the edit run context's code and the harness at `--identity 4` reach it.
     if let Some(container) = reflection.class_id("LuaSourceContainer") {
         behaviors.add_setter(container, K::Source as NameId, Rc::new(|_, engine, id, value| {
             let LuaValue::String(text) = &value else {
                 return raise(format!("Unable to assign property Source. string expected, got {}", typeof_value(engine, &value)));
             };
-            let bytes = text.as_bytes().to_vec();
-            {
-                let mut state = engine.state.borrow_mut();
-                let instance = state.dom.at_mut(id);
-                instance.set_source(Some(Rc::from(bytes.as_slice())));
-                instance.set_source_path(None);
-            }
-            engine.modules.borrow_mut().forget_bytecode(id);
-            set_property(engine, id, K::Source as NameId, Value::String(Str::new(&bytes)));
+            write_source(engine, id, &text.as_bytes());
             Ok(())
         }));
     }
@@ -2040,12 +2068,20 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         // PVInstance.Origin, Model.WorldPivotData) "Origin is not a scriptable property.", and any other name, a deprecated lower-case
         // one with no member of its own too, "Nope is not a valid property name."; measured, Studio 0.747, a client and a server:
         // tools/parity/probes/instance_api_texts.luau)
-        if let Some(capability) = capability_property(engine, class, &text) {
+        // (the harness's own code at `--identity 4` reads what identity 4 may: Engine::harness_member, a script's Source say)
+        let name = engine.reflection.name_id_bytes(&text);
+        let member = name.map_or(Member::None, |name| engine.resolve_member(class, name));
+        let (member, granted) = match (member, name) {
+            (Member::Refused { .. }, Some(name)) => match engine.harness_member(lua, class, name) {
+                Some(held @ Member::Property { .. }) => (held, true),
+                _ => (member, false),
+            },
+            _ => (member, false),
+        };
+        if let Some(capability) = capability_property(engine, class, &text).filter(|_| !granted) {
             charge_work(engine, crate::cost::CAPABILITY_READ_REFUSED);
             return raise(format!("The current thread cannot read '{shown}' (lacking capability {capability})"));
         }
-        let name = engine.reflection.name_id_bytes(&text);
-        let member = name.map_or(Member::None, |name| engine.resolve_member(class, name));
         let (Member::Property { .. }, Some(name)) = (member, name) else {
             // (and a property a client hides with no permit at all, Instance.Tags: reflection.rs CAPABILITY_PROPERTIES)
             if name.is_some_and(|name| engine.reflection.class_property(class, name).is_some() || engine.reflection.restriction(class, name).is_some()) {
