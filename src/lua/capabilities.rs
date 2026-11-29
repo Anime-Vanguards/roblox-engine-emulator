@@ -29,7 +29,7 @@ pub(crate) const METHOD_CAPABILITIES: &[(&str, &str, &str)] = include!("method_c
 /// Those the engine emulates for code that may call them; every other one is an unemulated method, past its refusal.
 pub(crate) const EMULATED: &[(&str, &str)] = &[
     ("Animator", "StepAnimations"), ("DataModel", "GetJobsInfo"), ("Instance", "GetDebugId"), ("RenderSettings", "GetMaxQualityLevel"),
-    ("RunService", "IsEdit"),
+    ("RunService", "IsEdit"), ("ScriptEditorService", "GetEditorSource"), ("ScriptEditorService", "UpdateSourceAsync"),
 ];
 
 /// What a call of a method needs that a game script lacks

@@ -1521,9 +1521,10 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     let stub_global: LuaValue = make_stub.call("settings")?;
     let global_settings: std::cell::RefCell<Option<LuaValue>> = std::cell::RefCell::new(None);
     let e = engine.clone();
-    let edit = engine.options.edit_mode();
     let settings = library_function(lua, "settings", move |lua, _| {
-        if !edit {
+        // (refused to code without the Plugin capability, a game script's: an edit run's code and the harness's at `--identity 4`
+        // or `5` call it, as the command bar's code in a playing client does: settings.rs)
+        if !e.plugin_code(lua) {
             return raise_plain("The current thread cannot call 'settings' (lacking capability Plugin)");
         }
         if let Some(existing) = global_settings.borrow().as_ref() {
@@ -1571,9 +1572,11 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     shared.raw_set("stats", named(lua, "stats", Library, stats.clone())?)?;
     shared.raw_set("Stats", named(lua, "Stats", Library, stats)?)?;
     shared.raw_set("shared", lua.create_table()?)?;
-    // (refused to a game script as settings() is: a playing client and a server, tools/parity/probes/user_values.luau)
-    shared.raw_set("PluginManager", library_function(lua, "PluginManager", move |_, _| {
-        if !edit {
+    // (refused to a game script as settings() is: a playing client and a server, tools/parity/probes/user_values.luau; by the caller's
+    // Plugin capability, which the harness at `--identity 4` or `5` holds)
+    let e = engine.clone();
+    shared.raw_set("PluginManager", library_function(lua, "PluginManager", move |lua, _| {
+        if !e.plugin_code(lua) {
             return raise_plain("The current thread cannot call 'PluginManager' (lacking capability Plugin)");
         }
         Ok(values([LuaValue::Nil]))
@@ -1584,7 +1587,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     if engine.options.studio {
         let e = engine.clone();
         shared.raw_set("DebuggerManager", library_function(lua, "DebuggerManager", move |lua, _| {
-            if !edit {
+            if !e.plugin_code(lua) {
                 return raise_plain("The current thread cannot call 'DebuggerManager' (lacking capability Plugin)");
             }
             e.missing(Some(lua), "Global", "DebuggerManager");

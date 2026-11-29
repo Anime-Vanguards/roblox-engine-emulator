@@ -145,10 +145,11 @@ pub struct Options {
     /// RunService:IsStudio(): true for a Studio session (the default), false for a live game's
     /// server or client (`--studio false`), whose scripts then take their live branches
     pub studio: bool,
-    /// The script identity the harness's own code runs at (`--identity`): 2, a game script's (the default), or 4, the command
-    /// bar's, whose capabilities the harness's threads then hold (services/reflection_data.rs IDENTITY_4_CAPS, scripts.rs HARNESS).
-    /// In a play run 4 also puts the harness in the DataModel's Studio VM (lua/vms.rs): its own `_G`, `shared` and module copies,
-    /// the modules it requires loading at its identity; a script it starts runs as the game's code does.
+    /// The script identity the harness's own code runs at (`--identity`): 2, a game script's (the default), 4, the command bar's,
+    /// or 5, a plugin's, whose capabilities the harness's threads then hold (services/reflection_data.rs IDENTITY_4_CAPS and
+    /// PLUGIN_CAPS, scripts.rs HARNESS) with the services Studio keeps for that code (services/studio_view.rs). In a play run 4 and
+    /// 5 also put the harness in the DataModel's Studio VM (lua/vms.rs): its own `_G`, `shared` and module copies, the modules it
+    /// requires loading at its identity; a script it starts runs as the game's code does.
     pub identity: u8,
     /// `debug.loadmodule` works (`--load-module`), as where Roblox's FFlagEnableLoadModule is on (a Studio whose
     /// ClientAppSettings.json sets it); off, as in a live client and a plain Studio, it raises "debug.loadmodule is not enabled."
@@ -981,6 +982,10 @@ pub struct Engine {
     /// The players a harness let in with a client profile of their own (Context.Join), by UserId: their answers
     /// ([`Engine::profile_of`])
     joined_profiles: RefCell<Vec<(f64, Rc<client_profile::ClientProfile>)>>,
+    /// The DataModel's services made for Studio's own code (`--identity 4` or `5`) that a game script does not see, and whether there
+    /// are any (services/studio_view.rs)
+    pub(crate) studio_services: RefCell<Vec<InstanceId>>,
+    pub(crate) studio_made: Cell<bool>,
 }
 
 impl Engine {
@@ -1040,6 +1045,8 @@ impl Engine {
             loopback: RefCell::new(None),
             peer: RefCell::new(None),
             physics: OnceCell::new(),
+            studio_services: RefCell::new(Vec::new()),
+            studio_made: Cell::new(false),
         }))
     }
 

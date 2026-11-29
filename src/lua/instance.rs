@@ -381,13 +381,17 @@ pub(super) fn reached(engine: &Engine, child: InstanceId) -> InstanceId {
 /// The first child of `id` (made: [`materialize`] first) that `matches`, each bundle placeholder
 /// among them made its bundle's instance before it is tested (a class or value test sees the
 /// instance the game has there).
-pub fn find_child_where(engine: &Engine, id: InstanceId, matches: impl Fn(&State, InstanceId) -> bool) -> Option<InstanceId> {
+/// `hidden`: the services the searching code does not see (services/studio_view.rs), skipped.
+pub fn find_child_where(engine: &Engine, id: InstanceId, hidden: Option<&[InstanceId]>, matches: impl Fn(&State, InstanceId) -> bool) -> Option<InstanceId> {
     let mut from = 0;
     loop {
         let (index, placeholder) = {
             let state = engine.state.borrow();
             let mut found = None;
             for (index, &child) in state.dom.at(id).children.iter().enumerate().skip(from) {
+                if hidden.is_some_and(|hidden| hidden.contains(&child)) {
+                    continue;
+                }
                 if state.dom.at(child).has(flags::BUNDLE_ROOT) {
                     found = Some((index, child));
                     break;
@@ -461,6 +465,9 @@ pub fn get(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue) -> Re
     }
     materialize_named(engine, id);
     let child = engine.state.borrow().dom.find_child(id, &key_bytes);
+    // (a service Studio's own code made, which game code does not see: services/studio_view.rs)
+    let hidden = crate::services::studio_view::hidden_for(lua, engine);
+    let child = child.filter(|child| hidden.as_ref().is_none_or(|hidden| !hidden.contains(child)));
     if let Some(child) = child {
         reached(engine, child);
         return Ok(instance_value(lua, engine, child)?);
@@ -477,7 +484,7 @@ pub fn get(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue) -> Re
         return value;
     }
     // (the DataModel's services a client holds from the start, made now, and the hidden ones it reads as nil: services/mod.rs)
-    if let Some(found) = crate::services::data_model_child(engine, id, key_bytes)? {
+    if let Some(found) = crate::services::data_model_child(engine, id, key_bytes, hidden.as_deref())? {
         return Ok(match found {
             Some(service) => instance_value(lua, engine, service)?,
             None => LuaValue::Nil,
@@ -794,10 +801,10 @@ fn part_ancestry(engine: &Engine, state: &State, class: ClassId, id: InstanceId)
     Some((above, state.dom.is_descendant_of_home(id, engine.world().workspace)))
 }
 
-/// RawSet with notifications (signals queue; hooks run) on an engine handle.
-/// A Source write of code allowed to make one (the setter): the text replaces the source file the instance was mounted from, so the
-/// next require or start reads it, and Source changes as a property does
-fn write_source(engine: &Engine, id: InstanceId, bytes: &[u8]) {
+/// A script's Source written by code allowed to write it, as the property's setter and ScriptEditorService:UpdateSourceAsync write it: the text
+/// replaces the file the script was mounted from (the next start, and the next require of a VM that has not loaded it, read it), and
+/// Changed and the property's signal fire.
+pub fn write_source(engine: &Engine, id: InstanceId, bytes: &[u8]) {
     {
         let mut state = engine.state.borrow_mut();
         let instance = state.dom.at_mut(id);
@@ -831,6 +838,7 @@ pub(crate) fn install_test_source_access(lua: &Lua, engine: &Rc<Engine>) {
     globals.raw_set("__readSource", read).expect("__readSource");
 }
 
+/// RawSet with notifications (signals queue; hooks run) on an engine handle.
 pub fn set_property(engine: &Engine, id: InstanceId, name: NameId, value: Value) -> bool {
     let hooks = engine.hooks.borrow();
     let mut state = engine.state.borrow_mut();
@@ -1383,11 +1391,12 @@ fn name_arg(value: &LuaValue) -> Option<LuaString> {
 
 /// FindFirstChild (recursive: each child's subtree in turn, after the direct children).
 pub fn find_first_child(engine: &Engine, id: InstanceId, name: Option<&[u8]>, recursive: bool) -> Option<InstanceId> {
-    find_first_child_counting(engine, id, name, recursive, &mut 0)
+    find_first_child_counting(engine, id, name, recursive, &mut 0, None)
 }
 
-/// [`find_first_child`], adding to `looked` the instances whose names it compared (a script's find pays for them: [`charge_find`])
-pub fn find_first_child_counting(engine: &Engine, id: InstanceId, name: Option<&[u8]>, recursive: bool, looked: &mut usize) -> Option<InstanceId> {
+/// [`find_first_child`], adding to `looked` the instances whose names it compared (a script's find pays for them: [`charge_find`]),
+/// for code that does not see the services `hidden` lists (services/studio_view.rs)
+pub fn find_first_child_counting(engine: &Engine, id: InstanceId, name: Option<&[u8]>, recursive: bool, looked: &mut usize, hidden: Option<&[InstanceId]>) -> Option<InstanceId> {
     // (the instances whose children are still to be searched, the next on top: a stack in place of recursion, since a script can
     // build a chain deeper than any thread's stack holds frames for)
     let mut stack = vec![id];
@@ -1413,7 +1422,12 @@ pub fn find_first_child_counting(engine: &Engine, id: InstanceId, name: Option<&
                 None => (None, state.dom.at(id).children.len()),
             };
             *looked += compared;
-            found
+            match (found, hidden, name) {
+                (Some(child), Some(hidden), Some(name)) if hidden.contains(&child) => {
+                    state.dom.at(id).children.iter().copied().find(|child| !hidden.contains(child) && state.dom.at(*child).name.as_bytes() == name)
+                }
+                _ => found,
+            }
         };
         if let Some(child) = found {
             return Some(reached(engine, child));
@@ -1422,7 +1436,12 @@ pub fn find_first_child_counting(engine: &Engine, id: InstanceId, name: Option<&
             return Some(made);
         }
         if recursive {
-            stack.extend(engine.state.borrow().dom.at(id).children.iter().rev());
+            let state = engine.state.borrow();
+            let children = state.dom.at(id).children.iter().rev();
+            match hidden {
+                Some(hidden) => stack.extend(children.filter(|child| !hidden.contains(child))),
+                None => stack.extend(children),
+            }
         }
     }
     None
@@ -1445,8 +1464,9 @@ fn class_is_a(engine: &Engine, class: ClassId, name: Option<&[u8]>) -> bool {
     }
 }
 
-/// FindFirstChildWhichIsA (recursive: each child's subtree in turn, after the direct children, as [`find_first_child`] searches)
-pub fn find_first_child_which_is_a(engine: &Engine, id: InstanceId, name: Option<&[u8]>, recursive: bool) -> Option<InstanceId> {
+/// FindFirstChildWhichIsA (recursive: each child's subtree in turn, after the direct children, as [`find_first_child`] searches), for
+/// code that does not see the services `hidden` lists (services/studio_view.rs)
+pub fn find_first_child_which_is_a(engine: &Engine, id: InstanceId, name: Option<&[u8]>, recursive: bool, hidden: Option<&[InstanceId]>) -> Option<InstanceId> {
     let mut stack = vec![id];
     while let Some(id) = stack.pop() {
         if recursive {
@@ -1459,12 +1479,17 @@ pub fn find_first_child_which_is_a(engine: &Engine, id: InstanceId, name: Option
             }
         }
         materialize(engine, id);
-        let found = find_child_where(engine, id, |state, child| class_is_a(engine, state.dom.at(child).class, name));
+        let found = find_child_where(engine, id, hidden, |state, child| class_is_a(engine, state.dom.at(child).class, name));
         if found.is_some() {
             return found;
         }
         if recursive {
-            stack.extend(engine.state.borrow().dom.at(id).children.iter().rev());
+            let state = engine.state.borrow();
+            let children = state.dom.at(id).children.iter().rev();
+            match hidden {
+                Some(hidden) => stack.extend(children.filter(|child| !hidden.contains(child))),
+                None => stack.extend(children),
+            }
         }
     }
     None
@@ -1853,7 +1878,11 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     // reaches this)
     let get_children = method(|lua, engine, id, _| {
         materialize(engine, id);
-        let children = engine.state.borrow().dom.at(id).children.to_vec();
+        let mut children = engine.state.borrow().dom.at(id).children.to_vec();
+        // (the services Studio's own code made, which game code does not list: services/studio_view.rs)
+        if let Some(hidden) = crate::services::studio_view::hidden_for(lua, engine) {
+            children.retain(|child| !hidden.contains(child));
+        }
         charge_work(engine, children.len() as f64 * crate::cost::LISTED);
         instance_list(lua, engine, &children)
     });
@@ -1862,7 +1891,10 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     behaviors.add_method(base, K::getChildren as NameId, get_children);
     behaviors.add_method(base, K::GetDescendants as NameId, method(|lua, engine, id, _| {
         project::materialize_deep(engine, id);
-        let descendants = engine.state.borrow().dom.descendants(id);
+        let mut descendants = engine.state.borrow().dom.descendants(id);
+        if let Some(hidden) = crate::services::studio_view::hidden_for(lua, engine) {
+            crate::services::studio_view::without(engine, &mut descendants, &hidden);
+        }
         // (the frame's first GetDescendants runs its code cold: cost.rs Path::Descendants)
         {
             let state = engine.state.borrow();
@@ -1884,7 +1916,8 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     let find_first_child_method = strings(NAME, method(|lua, engine, id, args| {
         let name = name_arg(args.get(1));
         let (recursive, mut looked) = (args.boolean(2), 0);
-        let found = find_first_child_counting(engine, id, name.as_ref().map(|s| s.as_bytes()).as_deref(), recursive, &mut looked);
+        let hidden = crate::services::studio_view::hidden_for(lua, engine);
+        let found = find_first_child_counting(engine, id, name.as_ref().map(|s| s.as_bytes()).as_deref(), recursive, &mut looked, hidden.as_deref());
         charge_find(engine, looked, recursive);
         optional_instance(lua, engine, found)
     }));
@@ -1893,12 +1926,14 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     behaviors.add_method(base, K::FindFirstChildOfClass as NameId, strings(NAME, method(|lua, engine, id, args| {
         materialize(engine, id);
         let wanted = args.string(1).map(|s| s.to_string_lossy());
-        let found = find_child_where(engine, id, |state, child| wanted.as_deref() == Some(&*engine.reflection.class(state.dom.at(child).class).name));
+        let hidden = crate::services::studio_view::hidden_for(lua, engine);
+        let found = find_child_where(engine, id, hidden.as_deref(), |state, child| wanted.as_deref() == Some(&*engine.reflection.class(state.dom.at(child).class).name));
         optional_instance(lua, engine, found)
     })));
     behaviors.add_method(base, K::FindFirstChildWhichIsA as NameId, strings(NAME, method(|lua, engine, id, args| {
         let name = name_arg(args.get(1));
-        let found = find_first_child_which_is_a(engine, id, name.as_ref().map(|s| s.as_bytes()).as_deref(), args.boolean(2));
+        let hidden = crate::services::studio_view::hidden_for(lua, engine);
+        let found = find_first_child_which_is_a(engine, id, name.as_ref().map(|s| s.as_bytes()).as_deref(), args.boolean(2), hidden.as_deref());
         optional_instance(lua, engine, found)
     })));
     // (not enabled in Roblox: measured likewise, `FindFirstDescendant is not enabled`, once its name is read)

@@ -1,0 +1,53 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+service Instance
+get ok return 1
+update ok n=0 | calls 1 | yielded false | callback,returned
+update given 1 string return 1
+update after source ok return 7 | editor ok return 7 | require ok 7
+update signals changed Source | source 1
+nil ok n=0 | calls 1 | yielded false | callback,returned | ok return 2
+none error ScriptEditorService: Unexpected error (Incorrect number of return values.) while invoking UpdateSourceAsync | calls 1 | yielded false | callback,returned | ok return 2
+error error ScriptEditorService: Unexpected error (Unexpected error (@86: bad callback) while invoking callback) while invoking UpdateSourceAsync | calls 1 | yielded false | callback,returned | ok return 2
+error-table error ScriptEditorService: Unexpected error (Unexpected error () while invoking callback) while invoking UpdateSourceAsync | calls 1 | yielded false | callback,returned | ok return 2
+yield error ScriptEditorService: Unexpected error (Incorrect number of return values.) while invoking UpdateSourceAsync | calls 1 | yielded false | callback,returned | ok return 2
+number ok n=0 | calls 1 | yielded false | callback,returned | ok 5
+table ok n=0 | calls 1 | yielded false | callback,returned | ok {}
+array ok n=0 | calls 1 | yielded false | callback,returned | ok {}
+dictionary ok n=0 | calls 1 | yielded false | callback,returned | ok {}
+boolean ok n=0 | calls 1 | yielded false | callback,returned | ok true
+vector ok n=0 | calls 1 | yielded false | callback,returned | ok 1, 2, 3
+instance ok n=0 | calls 1 | yielded false | callback,returned | ok Instance
+function ok n=0 | calls 1 | yielded false | callback,returned | ok function
+float ok n=0 | calls 1 | yielded false | callback,returned | ok 0.10000000000000000555
+two error ScriptEditorService: Unexpected error (Incorrect number of return values.) while invoking UpdateSourceAsync | calls 1 | yielded false | callback,returned | ok 0.10000000000000000555
+empty ok n=0 | calls 1 | yielded false | callback,returned | ok 
+same ok n=0 | calls 1 | yielded false | callback,returned | ok 
+required before ok 1
+required update ok n=0 | calls 1 | yielded false | callback,returned | ok return { v = 2 }
+required again ok 1
+required property again ok 1
+inner ok n=0 | calls 1 | yielded false | callback,returned | ok return 'outer'
+property then editor ok return 66
+script get ok local x = 1 | update ok n=0 | calls 1 | yielded false | callback,returned | ok local x = 2
+localscript get ok local y = 1 | update ok n=0 | calls 1 | yielded false | callback,returned | ok local y = 2
+args update nil error Argument 1 missing or nil
+args update part error Argument 1 is invalid: expected 'LuaSourceContainer' instance type
+args update string error Unable to cast value to Object
+args update nofn error Argument 2 missing or nil
+args update textfn error Unable to cast string to Function
+args update self error Expected ':' not '.' calling member function UpdateSourceAsync
+args get nil error Attempt to get editor source of nil script
+args get part error Attempt to get editor source of nil script
+args get none error Argument 1 missing or nil
+args get self error Expected ':' not '.' calling member function GetEditorSource
+after args ok return 7
+game-update ok n=0 | calls 1 | yielded false | callback,returned
+game-update first ok n=0 | calls 1 | yielded false | callback,returned
+game GameM4 ok new
+game GameM7a ok first
+game GameM7b ok first
+game GameRef nil
+game GameUpdate nil
+game GameEditor nil
+game after ok return 'eight' | tooling require ok second

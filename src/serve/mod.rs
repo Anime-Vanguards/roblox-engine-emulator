@@ -1258,6 +1258,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A prepared run serves only the jobs at its harness identity (`--identity` is in its key): a job at a game script's 2 never
+    /// takes a run prepared at a plugin's 5, and each reads the services of its own identity
+    #[test]
+    fn a_prepared_run_serves_only_its_identity() {
+        modules::reuse_compiled_modules();
+        let root = std::env::temp_dir().join(format!("ree-serve-identity-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        let harness = root.join("Who.luau");
+        std::fs::write(&harness, "return function(Context) Context.Checkpoint() print('editor', typeof(game:GetService('ScriptEditorService'))) end").unwrap();
+        let arguments = |identity: &str| -> Vec<String> {
+            ["--harness", &harness.to_string_lossy(), "--roots", &root.join("empty").to_string_lossy(), "--mode", "play", "--seconds", "0.1", "--identity", identity].iter().map(|s| s.to_string()).collect()
+        };
+        let counts = PreparedCounts::default();
+        let run = |identity: &str, parked: &mut Option<prepare::Prepared>| {
+            let (reply, emulator, _) = run_job("run", &arguments(identity), parked, &counts);
+            drop(emulator);
+            assert_eq!(reply["code"], 0, "{reply}");
+            let summary: serde_json::Value = serde_json::from_str(reply["stdout"].as_str().unwrap().trim()).unwrap();
+            summary["output"][0]["message"].as_str().unwrap().to_string()
+        };
+        let prepared = |identity: &str| Some(prepare::prepare(&arguments(identity), &launch::Host::default(), false).unwrap());
+        let used = |counts: &PreparedCounts| counts.used.load(Ordering::SeqCst);
+        assert_eq!(run("5", &mut prepared("5")), "editor Instance");
+        assert_eq!(used(&counts), 1);
+        let mut parked = prepared("5");
+        assert_eq!(run("2", &mut parked), "editor nil");
+        assert_eq!(used(&counts), 1);
+        let mut parked = prepared("2");
+        assert_eq!(run("2", &mut parked), "editor nil");
+        assert_eq!(used(&counts), 2);
+        assert_eq!(run("5", &mut prepared("2")), "editor Instance");
+        assert_eq!(used(&counts), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A harness with Prepare: its Prepare gets a Context without the command's fields, Seconds and Fps,
     /// its Run gets them, and a run prepared up to Prepare's end serves jobs with other `--context`,
     /// `--seconds` and `--fps` (what each mounts with Context.Mount too), recording what each records

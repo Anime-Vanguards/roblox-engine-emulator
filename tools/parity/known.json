@@ -1446,5 +1446,15 @@
 			"line": "fromId alone error User: universe ID is not set",
 			"why": "no place was set for roblox-sim's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
 		}
+	],
+	"plugin_services": [
+		{
+			"line": "sweep get 15 ",
+			"why": "Studio's own code (identity 4) gets six Studio services ree has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in ree"
+		},
+		{
+			"line": "sweep nil 184 ",
+			"why": "Studio's own code (identity 4) gets six Studio services ree has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in ree"
+		}
 	]
 }

@@ -143,36 +143,54 @@ impl Engine {
         if self.options.edit_mode() { crate::services::reflection_data::PLUGIN_CAPS } else { crate::services::reflection_data::SCRIPT_CAPS }
     }
 
-    /// The capabilities of the code the thread `state` runs: [`Engine::script_capabilities`], or the command bar's identity 4's for
-    /// the harness's own code in a run at `--identity 4` (scripts.rs HARNESS)
+    /// The capabilities the harness's own code holds at the run's harness identity: the command bar's identity 4's at
+    /// `--identity 4`, a plugin's at `--identity 5` (Studio 0.748, a playtest's server and client: a local plugin writes Source and
+    /// RunContext and calls ScriptEditorService:UpdateSourceAsync, which need PluginOrOpenCloud and Plugin; it lacks LocalUser, as
+    /// measured in edit mode); None at a game script's
+    pub fn harness_capabilities(&self) -> Option<u64> {
+        match self.options.identity {
+            4 => Some(crate::services::reflection_data::IDENTITY_4_CAPS),
+            5 => Some(crate::services::reflection_data::PLUGIN_CAPS),
+            _ => None,
+        }
+    }
+
+    /// The capabilities of the code the thread `state` runs: [`Engine::script_capabilities`], or the harness identity's
+    /// ([`Engine::harness_capabilities`]) for the harness's own code in a run at `--identity 4` or `5` (scripts.rs HARNESS)
     ///
     /// # Safety
     /// `state` must be a live thread of the running VM.
     pub unsafe fn capabilities_of(&self, state: *mut mlua::ffi::lua_State) -> u64 {
         // SAFETY: the caller's
-        if self.options.identity == 4 && unsafe { crate::scripts::harness_identity(state) } {
-            crate::services::reflection_data::IDENTITY_4_CAPS
-        } else {
-            self.script_capabilities()
+        match self.harness_capabilities() {
+            Some(held) if unsafe { crate::scripts::harness_identity(state) } => held,
+            _ => self.script_capabilities(),
         }
+    }
+
+    /// Whether the code running on `lua`'s thread holds the Plugin capability: a plugin's or the command bar's (an edit run's code,
+    /// the harness's at `--identity 4` or `5`), which `settings()` and the settings services answer (services/settings.rs)
+    pub fn plugin_code(&self, lua: &mlua::Lua) -> bool {
+        self.capabilities(lua) & 1 != 0
     }
 
     /// [`Engine::capabilities_of`] the running thread of `lua`
     pub fn capabilities(&self, lua: &mlua::Lua) -> u64 {
         // SAFETY: the running thread of `lua`
-        if self.options.identity == 4 { unsafe { self.capabilities_of(lua.current_thread().state()) } } else { self.script_capabilities() }
+        if self.harness_capabilities().is_some() { unsafe { self.capabilities_of(lua.current_thread().state()) } } else { self.script_capabilities() }
     }
 
-    /// `name` of `class` as the harness's own code at `--identity 4` sees it where a game script's view ([`Engine::resolve_member`])
-    /// refuses it for a capability (a read or a write): resolved anew for identity 4's capabilities (not kept); None for any other
-    /// code, or where identity 4 lacks the capability too
+    /// `name` of `class` as the harness's own code at `--identity 4` or `5` sees it where a game script's view
+    /// ([`Engine::resolve_member`]) refuses it for a capability (a read or a write): resolved anew for the harness identity's
+    /// capabilities (not kept); None for any other code, or where that identity lacks the capability too
     pub fn harness_member(&self, lua: &mlua::Lua, class: ClassId, name: NameId) -> Option<Member> {
+        let held = self.harness_capabilities()?;
         // SAFETY: the running thread of `lua`
-        if self.options.identity != 4 || !unsafe { crate::scripts::harness_identity(lua.current_thread().state()) } {
+        if !unsafe { crate::scripts::harness_identity(lua.current_thread().state()) } {
             return None;
         }
         let name = self.reflection.property_alias(class, name).unwrap_or(name);
-        Some(self.gated_for(class, name, self.ungated_member(class, name), crate::services::reflection_data::IDENTITY_4_CAPS))
+        Some(self.gated_for(class, name, self.ungated_member(class, name), held))
     }
 
     /// `member` as the capabilities `held` (the running code's) leave it (reflection.rs CAPABILITY_PROPERTIES): refused when the

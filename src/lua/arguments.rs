@@ -546,7 +546,7 @@ fn whole(engine: &Engine, value: &LuaValue, name: &str) -> Result<(), Flow> {
 }
 
 /// A value's name in "Unable to cast <value> to <type>"
-pub(super) fn cast_name(engine: &Engine, value: &LuaValue) -> String {
+pub(crate) fn cast_name(engine: &Engine, value: &LuaValue) -> String {
     let name = crate::world::camera::cast_name(engine, value);
     if name == "InstanceHandle" { "InstanceRef".into() } else { name }
 }

@@ -59,3 +59,26 @@ fn batch_jobs_keep_their_own_client_profiles() {
     assert!(report["results"][3]["summary"].get("clientProfile").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The jobs of one batch keep their own harness identity: a game script's 2, the command bar's 4 and a plugin's 5 each get the
+/// services of their own (ScriptEditorService at 4 and 5; StudioService held from the start at 5 alone)
+#[test]
+fn batch_jobs_keep_their_own_harness_identity() {
+    let root = scratch("identity");
+    let harness = root.join("Studio.luau");
+    std::fs::write(&harness, "return function() print(typeof(game:FindService('StudioService')), typeof(game:GetService('ScriptEditorService'))) end").unwrap();
+    let spec = serde_json::json!({ "workers": 3, "jobs": [
+        job(&root, &harness, "game", &[]),
+        job(&root, &harness, "bar", &["--identity", "4"]),
+        job(&root, &harness, "plugin", &["--identity", "5"]),
+        job(&root, &harness, "game-again", &["--identity", "2"]),
+    ] });
+    let file = root.join("jobs.json");
+    std::fs::write(&file, spec.to_string()).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ree")).args(["run", "--batch"]).arg(&file).current_dir(&root).env("RUR_STATE_DIR", root.join("state")).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let line = |index: usize| report["results"][index]["summary"]["output"][0]["message"].as_str().unwrap_or_default().to_string();
+    assert_eq!([line(0), line(1), line(2), line(3)], ["nil nil", "nil Instance", "Instance Instance", "nil nil"], "{report}");
+    let _ = std::fs::remove_dir_all(&root);
+}

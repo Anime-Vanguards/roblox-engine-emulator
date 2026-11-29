@@ -5,8 +5,8 @@
 //! - `settings()` is refused to a game script (script identity 2, a playing client's and a server's): "The current thread
 //!   cannot call 'settings' (lacking capability Plugin)", whatever it is called with, without a position (lua/globals.rs). A
 //!   plugin's code has the Plugin capability (the probes run at identity 4, the command bar's): there it is one GlobalSettings
-//!   object, "Global Settings", the same at every call, which ree makes on the first call in edit mode (its run context for a
-//!   plugin's code), with its eight settings services in a client's order and names ([`GLOBAL_SERVICES`]): a run that never
+//!   object, "Global Settings", the same at every call, which ree makes on the first call by code that holds Plugin (an edit run's,
+//!   the harness's at `--identity 4` or `5`: Engine::plugin_code), with its eight settings services in a client's order and names ([`GLOBAL_SERVICES`]): a run that never
 //!   calls it numbers its instances as before. GlobalSettings is one object a process: a server's identity 4 reads the same.
 //! - Each settings service holds its measured values ([`VALUES`]); a live reading of the process or the machine (instance and
 //!   player counts, free memory, the thread pool) is not emulated: a read reports itself (Output `missing`) and answers the
@@ -243,7 +243,7 @@ fn get_service(lua: &Lua, engine: &Rc<Engine>, root: InstanceId, name: &str) -> 
     if let Some(service) = made {
         return Ok(values([instance_value(lua, engine, service)?]));
     }
-    let plugin = engine.options.edit_mode();
+    let plugin = engine.plugin_code(lua);
     if GLOBAL_SERVICES.iter().any(|&(service, _)| service == name) || USER_SERVICES.contains(&name) {
         if !plugin && PLUGIN_SETTINGS.contains(&name) {
             return Ok(none());
@@ -262,14 +262,14 @@ fn get_service(lua: &Lua, engine: &Rc<Engine>, root: InstanceId, name: &str) -> 
 /// The DataModel's GetService of a settings service or a settings root's class: Some(Ok) answers nil, Some(Err) refuses; None for
 /// any other name. Measured with the place's name in the text ("Invalid parent for Service. LuaSettings cannot be parented to
 /// <place> ."): at identity 2 the plugin's settings services are nil, at identity 4 every one is refused.
-pub fn data_model_service(engine: &Engine, game: InstanceId, name: &str) -> Option<Result<(), Flow>> {
+pub fn data_model_service(lua: &Lua, engine: &Engine, game: InstanceId, name: &str) -> Option<Result<(), Flow>> {
     if ROOT_CLASSES.contains(&name) {
         return Some(Ok(()));
     }
     if !GLOBAL_SERVICES.iter().any(|&(service, _)| service == name) && !USER_SERVICES.contains(&name) {
         return None;
     }
-    if !engine.options.edit_mode() && PLUGIN_SETTINGS.contains(&name) {
+    if !engine.plugin_code(lua) && PLUGIN_SETTINGS.contains(&name) {
         return Some(Ok(()));
     }
     let place = engine.state.borrow().dom.at(game).name.to_str_lossy().into_owned();

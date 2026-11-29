@@ -32,8 +32,10 @@ pub mod query;
 pub(crate) mod collections;
 pub(crate) mod reflection_data;
 pub mod reflection_service;
+mod script_editor;
 pub mod settings;
 pub mod starting;
+pub mod studio_view;
 #[cfg(test)]
 mod starting_tests;
 pub mod teams;
@@ -556,7 +558,8 @@ pub const ROBLOX_ONLY_SERVICES: &[&str] = &[
 /// tools/parity/probes/service_access.luau): the services Roblox keeps for its own scripts, Studio and plugins, whatever their
 /// permits say, CoreGui among them. A client also answers nil for ClusterPacketCache, a server's. Sorted (binary search). The edit
 /// run context (a plugin's code) keeps what it had: [`ROBLOX_ONLY_SERVICES`] nil, the rest made (CoreGui too: rur mounts an
-/// edit run's stories there, and a play run's in the local player's PlayerGui).
+/// edit run's stories there, and a play run's in the local player's PlayerGui). Studio's own code in a play run (`--identity 4` or `5`) gets
+/// some of them, which game code then still does not see: studio_view.rs.
 pub const HIDDEN_SERVICES: &[&str] = &[
     "AccountService", "AchievementService", "ActivityHistoryEventService", "AnimatedImageService",
     "AnimationFromVideoCreatorStudioService", "AnnotationsService", "AppAgeSignalsService", "AppLifecycleObserverService",
@@ -642,13 +645,20 @@ fn starting_service(engine: &Engine, name: &str) -> bool {
 /// An index of the DataModel `game` by `name` that names no member or child: nil for a hidden service the client holds
 /// ([`HIDDEN_CHILDREN`]), a starting service made and answered ([`starting_service`]; one whose instance name is its class's), else
 /// None (the index raises).
-pub fn data_model_child(engine: &Engine, game: InstanceId, name: &[u8]) -> Result<Option<Option<InstanceId>>, Flow> {
+pub fn data_model_child(engine: &Engine, game: InstanceId, name: &[u8], hidden: Option<&[InstanceId]>) -> Result<Option<Option<InstanceId>>, Flow> {
     if engine.options.edit_mode() || Some(engine.state.borrow().dom.at(game).class) != engine.reflection.class_id("DataModel") {
         return Ok(None);
     }
     let Ok(name) = std::str::from_utf8(name) else { return Ok(None) };
     if HIDDEN_CHILDREN.binary_search(&name).is_ok() || (engine.options.server() && name == "InternalMessagingService") {
         return Ok(Some(None));
+    }
+    // (one Studio's own code made, which the running code does not see: nil, as a client answers a game script: studio_view.rs)
+    if let Some(hidden) = hidden {
+        let state = engine.state.borrow();
+        if hidden.iter().any(|&service| state.dom.at(service).name.as_bytes() == name.as_bytes()) {
+            return Ok(Some(None));
+        }
     }
     if starting_service(engine, name) && !matches!(name, "RunService" | "ScriptContext" | "TeleportService") {
         return Ok(Some(Some(get_service(engine, game, name)?)));
@@ -659,18 +669,17 @@ pub fn data_model_child(engine: &Engine, game: InstanceId, name: &[u8]) -> Resul
 /// GetService: the existing service child, or a new one (named, parented without events and
 /// parent-locked).
 pub fn get_service(engine: &Engine, game: InstanceId, service_name: &str) -> Result<InstanceId, Flow> {
-    let reflection = &engine.reflection;
-    let mut state = engine.state.borrow_mut();
-    let found = state
-        .dom
-        .at(game)
-        .children
-        .iter()
-        .copied()
-        .find(|&child| &*reflection.class(state.dom.at(child).class).name == service_name);
-    if let Some(found) = found {
+    if let Some(found) = find_service(engine, game, service_name) {
         return Ok(found);
     }
+    make_service(engine, game, service_name, true)
+}
+
+/// A new service of the DataModel (named, parented without events and parent-locked), firing the DataModel's ServiceAdded when
+/// `announce` and the side does not hold it from the start
+pub(crate) fn make_service(engine: &Engine, game: InstanceId, service_name: &str, announce: bool) -> Result<InstanceId, Flow> {
+    let reflection = &engine.reflection;
+    let mut state = engine.state.borrow_mut();
     let Some(class) = reflection.class_id(service_name).filter(|&c| reflection.class(c).service) else {
         return raise(format!("'{service_name}' is not a valid Service name"));
     };
@@ -678,7 +687,8 @@ pub fn get_service(engine: &Engine, game: InstanceId, service_name: &str) -> Res
     place_service(&mut state, reflection, game, service, service_name);
     // (the DataModel's ServiceAdded for a service a client or a server makes when a script first gets it, not for those it holds
     // from the start: starting.rs)
-    if Some(state.dom.at(game).class) == reflection.class_id("DataModel")
+    if announce
+        && Some(state.dom.at(game).class) == reflection.class_id("DataModel")
         && !starting::holds_service(service_name, engine.options.server())
         && let Some(added) = reflection.name_id("ServiceAdded")
     {
@@ -911,6 +921,8 @@ pub fn install(engine: &Rc<Engine>) {
     pathfinding::install(engine, &mut behaviors);
     // TextService's and Chat's text filter, which filters nothing offline
     text_filter::install(engine, &mut behaviors);
+    // ScriptEditorService's calls for a script no editor has open (Studio's own code: --identity 4 and 5, edit runs)
+    script_editor::install(engine, &mut behaviors);
     // ContextActionService's bindings
     context_actions::install(engine, &mut behaviors);
 
@@ -934,6 +946,11 @@ fn install_data_model(behaviors: &mut Behaviors, reflection: &Reflection, option
         let get = method(|lua, engine, id, args| {
             let service_name = service_param(lua, engine, args)?;
             if hidden_service(engine, &service_name) {
+                // (Studio's own code gets some of them: studio_view.rs)
+                if studio_view::sees(lua, engine, &service_name) {
+                    let service = studio_view::get(engine, id, &service_name)?;
+                    return Ok(values([instance_value(lua, engine, service)?]));
+                }
                 return Ok(values([LuaValue::Nil]));
             }
             if let Some(refused) = refused_service(engine, &service_name) {
@@ -949,7 +966,7 @@ fn install_data_model(behaviors: &mut Behaviors, reflection: &Reflection, option
                 return Ok(values([LuaValue::Nil]));
             }
             // (the settings services belong to settings() and UserSettings(): settings.rs)
-            if let Some(answer) = settings::data_model_service(engine, id, &service_name) {
+            if let Some(answer) = settings::data_model_service(lua, engine, id, &service_name) {
                 answer?;
                 return Ok(values([LuaValue::Nil]));
             }
@@ -961,6 +978,12 @@ fn install_data_model(behaviors: &mut Behaviors, reflection: &Reflection, option
         behaviors.add_method(data_model, K::FindService as NameId, method(|lua, engine, id, args| {
             let service_name = service_param(lua, engine, args)?;
             if names_no_service(engine, &service_name) || hidden_service(engine, &service_name) {
+                // (Studio's own code finds those it gets once they are made: studio_view.rs)
+                if studio_view::sees(lua, engine, &service_name)
+                    && let Some(service) = find_service(engine, id, &service_name)
+                {
+                    return Ok(values([instance_value(lua, engine, service)?]));
+                }
                 return Ok(values([LuaValue::Nil]));
             }
             if starting_service(engine, &service_name) && Some(engine.state.borrow().dom.at(id).class) == engine.reflection.class_id("DataModel") {

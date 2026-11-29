@@ -1419,6 +1419,8 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
     // (the VM the harness runs in and the context its thread carries, from before its module is required: at `--identity 4` in
     // play the Studio VM and identity 4 from the chunk's first line, as the command bar runs its code; lua/vms.rs)
     let owner = crate::lua::vms::harness_owner(engine);
+    // (Studio's own code finds what a playtest's DataModel holds for it from the start: services/studio_view.rs)
+    crate::services::studio_view::make_start(engine);
     let vm = crate::lua::vms::to_lua(crate::lua::vms::harness_vm(engine));
     let arm = {
         let checkpoint = checkpoint.clone();

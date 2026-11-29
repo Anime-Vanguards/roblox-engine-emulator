@@ -61,24 +61,31 @@ pub fn vm_key(actor: InstanceId) -> u64 {
     (u64::from(actor.generation) << 32) | u64::from(actor.index)
 }
 
-/// Owner tag bit: the thread runs at the run's harness identity (`--identity 4`: the command bar's), whatever its VM. No script's
-/// run has it, so such threads never stop with a script (scripts.rs)
+/// Owner tag bit: the thread runs at the run's harness identity (`--identity 4`: the command bar's; 5: a plugin's), whatever its
+/// VM. No script's run has it, so such threads never stop with a script (scripts.rs)
 pub const HARNESS: u32 = 1 << 31;
 /// Owner tag bit: the thread runs in its DataModel's Studio VM
 pub const STUDIO: u32 = 1 << 30;
 /// The owner tag's context bits; the rest is the script run's tag (scripts.rs keeps its tags below [`STUDIO`])
 pub const CONTEXT: u32 = HARNESS | STUDIO;
 
-/// The VM a run's harness runs in: the Studio VM in a play run at `--identity 4` (the command bar's code runs there), else the
-/// game's (the default identity 2; an edit run, where no game script runs).
-pub fn harness_vm(engine: &Engine) -> Vm {
-    if engine.options.identity == 4 && !engine.options.edit_mode() { Vm::Studio } else { Vm::Game }
+/// Whether the run gives its harness's own code an identity of Studio's own code: the command bar's 4 or a plugin's 5
+/// (`--identity`; Options::identity)
+pub fn studio_identity(engine: &Engine) -> bool {
+    matches!(engine.options.identity, 4 | 5)
 }
 
-/// The owner tag the harness's own threads carry ([`HARNESS`] at `--identity 4`, [`STUDIO`] in the Studio VM), set before its
-/// module is first required (record/run.rs), so its chunk, what it makes and the handlers and callbacks it sets run so too
+/// The VM a run's harness runs in: the Studio VM in a play run at `--identity 4` or `5` (the command bar's code and a plugin's run
+/// there, and share it: measured in a Studio 0.748 playtest, a plugin's and StudioMCP's code one `_G`, one copy of each module, a
+/// chunk at its first requirer's identity), else the game's (the default identity 2; an edit run, where no game script runs).
+pub fn harness_vm(engine: &Engine) -> Vm {
+    if studio_identity(engine) && !engine.options.edit_mode() { Vm::Studio } else { Vm::Game }
+}
+
+/// The owner tag the harness's own threads carry ([`HARNESS`] at `--identity 4` or `5`, [`STUDIO`] in the Studio VM), set before
+/// its module is first required (record/run.rs), so its chunk, what it makes and the handlers and callbacks it sets run so too
 pub fn harness_owner(engine: &Engine) -> u32 {
-    let identity = if engine.options.identity == 4 { HARNESS } else { 0 };
+    let identity = if studio_identity(engine) { HARNESS } else { 0 };
     let studio = if harness_vm(engine) == Vm::Studio {
         STUDIO_MADE.store(true, std::sync::atomic::Ordering::Relaxed);
         STUDIO

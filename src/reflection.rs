@@ -634,8 +634,9 @@ fn default_supplement() -> [(&'static str, &'static str, Variant); 6] {
 }
 
 // Methods of classes only rbx-dom describes (it lists properties alone): UserGameSettings's, which
-// Roblox's PlayerModule calls (behaviours in lua/services.luau), and settings()' (services/settings.rs: GetMaxQualityLevel
-// answers; GetFFlag and GetFVariable are not emulated, since ree knows no flag values)
+// Roblox's PlayerModule calls (behaviours in lua/services.luau), settings()' (services/settings.rs: GetMaxQualityLevel
+// answers; GetFFlag and GetFVariable are not emulated, since ree knows no flag values), and ScriptEditorService's, which Studio's own
+// code calls (data/reflection-security.json's; services/script_editor.rs emulates GetEditorSource and UpdateSourceAsync)
 const METHOD_SUPPLEMENT: &[(&str, &[&str])] = &[
     (
         "UserGameSettings",
@@ -651,6 +652,31 @@ const METHOD_SUPPLEMENT: &[(&str, &[&str])] = &[
     ),
     ("GlobalSettings", &["GetFFlag", "GetFVariable"]),
     ("RenderSettings", &["GetMaxQualityLevel"]),
+    (
+        "ScriptEditorService",
+        &[
+            "ClearUriScript",
+            "DeregisterAutocompleteCallback",
+            "DeregisterScriptAnalysisCallback",
+            "EditSourceAsyncWithRanges",
+            "FindScriptDocument",
+            "ForceReloadSource",
+            "GetActiveScriptDocument",
+            "GetEditorSource",
+            "GetScriptDocuments",
+            "IsAutocompleteCallbackRegistered",
+            "IsScriptAnalysisCallbackRegistered",
+            "OpenScriptDocumentAsync",
+            "OpenStringValueDocumentAsync",
+            "OpenTemporaryDocumentAsync",
+            "OpenTextDocumentAsync",
+            "RegisterAutocompleteCallback",
+            "RegisterScriptAnalysisCallback",
+            "SetUriScript",
+            "StripComments",
+            "UpdateSourceAsync",
+        ],
+    ),
 ];
 
 // Properties the dump leaves out: (class, name, script type, engine type or enum, scriptable, serialized). Path2D keeps its

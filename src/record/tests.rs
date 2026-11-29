@@ -4336,6 +4336,127 @@ return { Server = side("Server"), Client = side("Client") }
     assert_eq!(lines, ["Client nil nil", "Client own Client true", "Server nil nil", "Server own Server true"], "{lines:?}");
 }
 
+/// Issue 78: `--identity 5` runs the harness as a plugin's code in a play run (measured in a Studio 0.748 playtest, a local plugin in
+/// its server and client, two playtests: tools/parity/probes/plugin_services.luau, script_editor.luau, vm_split.luau): it holds a
+/// plugin's capabilities (Plugin and PluginOrOpenCloud, not LocalUser), gets CoreGui, StudioService and ScriptEditorService (the
+/// DataModel holds the last two for it from the start), edits a module no editor has open and requires the new text, and the modules
+/// it requires get the services at their top level, a nested one too. The callback runs as its caller (identity and VM). A game script
+/// it starts afterwards gets nil for each service by every route, its own `_G`, and the edited module's new text.
+#[test]
+fn identity_five_runs_the_harness_as_plugin_code() {
+    let harness = r##"return function(Context)
+	local RS = game:GetService("ReplicatedStorage")
+	local IS_SERVER = game:GetService("RunService"):IsServer()
+	local function try(F) local Ok, Problem = pcall(F) return if Ok then "ok" else (string.gsub(tostring(Problem), "^.-:%d+: ", "")) end
+	print("held", typeof(game:FindService("StudioService")), typeof(game:FindFirstChild("ScriptEditorService")), typeof(game:FindFirstChildOfClass("CoreGui")))
+	local SES = game:GetService("ScriptEditorService")
+	print("services", typeof(SES), typeof(game:GetService("CoreGui")), typeof(game:GetService("StudioService")))
+	print("caps", try(function() Instance.new("PluginAction") end), try(function() Instance.new("DebuggerWatch") end))
+	print("settings", typeof(settings()), typeof(settings():GetService("RenderSettings")))
+	local Main = Instance.new("ModuleScript")
+	Main.Name = "PluginMain"
+	Main.Source = "return 1"
+	Main.Parent = RS
+	SES:UpdateSourceAsync(Main, function(Old) return "return 7" end)
+	print("edited", require(Main), Main.Source, SES:GetEditorSource(Main))
+	local Lib = Instance.new("ModuleScript")
+	Lib.Name = "Lib"
+	Lib.Source = 'local Inner = require(script.Inner) return { top = typeof(game:GetService("ScriptEditorService")), inner = Inner }'
+	local Inner = Instance.new("ModuleScript")
+	Inner.Name = "Inner"
+	Inner.Source = 'return typeof(game:GetService("CoreGui"))'
+	Inner.Parent = Lib
+	Lib.Parent = RS
+	local Got = require(Lib)
+	print("modules", Got.top, Got.inner)
+	_G.PluginMark = "plugin"
+	SES:UpdateSourceAsync(Main, function() print("callback", try(function() Instance.new("PluginAction") end), _G.PluginMark) return nil end)
+	local Game = Instance.new(if IS_SERVER then "Script" else "LocalScript")
+	Game.Source = [[
+print("game", game:GetService("ScriptEditorService"), game:FindService("CoreGui"), game:FindFirstChild("StudioService"), game:FindFirstChildOfClass("ScriptEditorService"), _G.PluginMark)
+local Listed = 0
+for _, Child in game:GetChildren() do
+	if Child.ClassName == "ScriptEditorService" or Child.ClassName == "CoreGui" or Child.ClassName == "StudioService" then
+		Listed += 1
+	end
+end
+print("game listed", Listed, pcall(function() return game.StudioService end))
+print("game requires", require(game:GetService("ReplicatedStorage").PluginMain))
+print("game settings", pcall(settings))
+]]
+	Game.Parent = if IS_SERVER then game:GetService("ServerScriptService") else game:GetService("ReplicatedFirst")
+	task.wait(0.2)
+end
+"##;
+    for server in [false, true] {
+        let lines = harness_lines("plugin-identity", harness, server, &["--identity", "5"]);
+        assert_eq!(
+            lines,
+            [
+                "held Instance Instance Instance",
+                "services Instance Instance Instance",
+                "caps ok The current thread cannot create 'DebuggerWatch' (lacking capability LocalUser)",
+                "settings Instance Instance",
+                "edited 7 return 7 return 7",
+                "modules Instance Instance",
+                "callback ok plugin",
+                "game nil nil nil nil nil",
+                "game listed 0 true nil",
+                "game requires 7",
+                "game settings false The current thread cannot call 'settings' (lacking capability Plugin)",
+            ],
+            "server {server}"
+        );
+    }
+    // (a game script's identity 2: none of the three)
+    let lines = harness_lines("plugin-identity-game", "return function() print(game:GetService('ScriptEditorService'), game:GetService('StudioService'), game:GetService('CoreGui')) end", false, &[]);
+    assert_eq!(lines, ["nil nil nil"]);
+}
+
+/// Which of the services a game script gets nil for Studio's own code gets, by its identity and side (measured: identity 4 on
+/// roblox-sim 0.747, 5 in a Studio 0.748 playtest; services/studio_view.rs SEEN), and which the DataModel holds for it from the start
+/// (CoreGui at both; StudioService and ScriptEditorService at 5)
+#[test]
+fn studio_code_gets_the_services_of_its_identity() {
+    let harness = r##"return function(Context)
+	local Held = {}
+	for _, Name in { "CoreGui", "StudioService", "ScriptEditorService" } do
+		table.insert(Held, typeof(game:FindService(Name)))
+	end
+	local Got = {}
+	for _, Name in { "VersionControlService", "SpawnerService", "LuaWebService", "RemoteDebuggerServer", "AccountService" } do
+		table.insert(Got, typeof(game:GetService(Name)))
+	end
+	print(table.concat(Held, " ") .. " | " .. table.concat(Got, " "))
+end
+"##;
+    let answers = |identity: &str, server: bool| harness_lines(&format!("studio-services-{identity}"), harness, server, &["--identity", identity]);
+    assert_eq!(answers("4", false), ["Instance nil nil | Instance nil nil nil nil"]);
+    assert_eq!(answers("4", true), ["Instance nil nil | Instance Instance nil nil nil"]);
+    assert_eq!(answers("5", false), ["Instance Instance Instance | nil nil Instance Instance nil"]);
+    assert_eq!(answers("5", true), ["Instance Instance Instance | nil Instance Instance Instance nil"]);
+    assert_eq!(answers("2", false), ["nil nil nil | nil nil nil nil nil"]);
+}
+
+/// In a loopback run `--identity 5` makes each side's harness a plugin's code on that side
+#[test]
+fn each_loopback_side_runs_plugin_code() {
+    let harness = r##"local function side(Name)
+	return function(Context)
+		local SES = game:GetService("ScriptEditorService")
+		local Module = Instance.new("ModuleScript")
+		Module.Source = "return 1"
+		SES:UpdateSourceAsync(Module, function() return "return '" .. Name .. "'" end)
+		print(Name, typeof(SES), require(Module))
+	end
+end
+return { Server = side("Server"), Client = side("Client") }
+"##;
+    let mut lines = harness_lines("plugin-loopback", harness, false, &["--run-context", "loopback", "--identity", "5"]);
+    lines.sort();
+    assert_eq!(lines, ["Client Instance Client", "Server Instance Server"], "{lines:?}");
+}
+
 #[test]
 fn reduce_motion_falls_back_on_subnormal_slopes() {
     let mut c0 = [0.0f64; 12];

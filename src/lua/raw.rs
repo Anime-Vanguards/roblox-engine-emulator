@@ -1244,7 +1244,9 @@ unsafe fn push_value(state: *mut ffi::lua_State, api: &Api, dom_state: &State, _
                 }
             }
             Some(Value::Instance(target)) => {
-                if dom_state.dom.get(*target).is_some() {
+                // (a property holding a service Studio's own code made reads nil for game code, as a client's does:
+                // services/studio_view.rs)
+                if dom_state.dom.get(*target).is_some() && !crate::services::studio_view::hides(api.engine(), state, *target) {
                     push_instance(state, api, Some(dom_state), *target);
                 } else {
                     ffi::lua_pushnil(state);
@@ -1344,6 +1346,11 @@ unsafe fn index_fast(state: *mut ffi::lua_State) -> Out {
             let bytes = arg_bytes(state, 2).unwrap_or_default();
             materialize_named(engine, id);
             child = engine.state.borrow().dom.find_child(id, bytes);
+            // (a service Studio's own code made, which game code does not see: the slow path reads it as the client does,
+            // services/studio_view.rs)
+            if child.is_some_and(|found| crate::services::studio_view::hides(engine, state, found)) {
+                return Out::Slow;
+            }
             if child.is_none()
                 && let Some(target) = engine.reflection.upper_first_id(bytes)
             {
@@ -1981,7 +1988,8 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
                     Err(out) => return out,
                 };
                 let (recursive, mut looked) = (ffi::lua_toboolean(state, 3) != 0, 0);
-                let found = linstance::find_first_child_counting(engine, id, Some(&name), recursive, &mut looked);
+                let hidden = crate::services::studio_view::hidden_from(engine, state);
+                let found = linstance::find_first_child_counting(engine, id, Some(&name), recursive, &mut looked, hidden.as_deref());
                 linstance::charge_find(engine, looked, recursive);
                 push_optional_instance(state, api, engine, found)
             }
@@ -1995,6 +2003,14 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
             }
             Base::GetChildren => {
                 materialize(engine, id);
+                // (the services Studio's own code made, which game code does not list: services/studio_view.rs; not kept)
+                if let Some(hidden) = crate::services::studio_view::hidden_from(engine, state) {
+                    let dom_state = engine.state.borrow();
+                    let children: Vec<InstanceId> = dom_state.dom.at(id).children.iter().copied().filter(|child| !hidden.contains(child)).collect();
+                    api.charge(children.len() as f64 * crate::cost::LISTED);
+                    crate::boundary::add_cost(children.len() as f64 * crate::cost::LISTED);
+                    return push_instance_list(state, api, &dom_state, &children);
+                }
                 let dom_state = engine.state.borrow();
                 let instance = dom_state.dom.at(id);
                 let key = (id, CHILDREN_KEY);
@@ -2025,8 +2041,11 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
             }
             Base::GetDescendants => {
                 crate::project::materialize_deep(engine, id);
+                let mut descendants = engine.state.borrow().dom.descendants(id);
+                if let Some(hidden) = crate::services::studio_view::hidden_from(engine, state) {
+                    crate::services::studio_view::without(engine, &mut descendants, &hidden);
+                }
                 let dom_state = engine.state.borrow();
-                let descendants = dom_state.dom.descendants(id);
                 // (the frame's first GetDescendants runs its code cold: cost.rs Path::Descendants)
                 let first = {
                     let mut touched = api.touched.borrow_mut();
@@ -2046,7 +2065,8 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
                 };
                 let wanted = Some(&*wanted);
                 materialize(engine, id);
-                let found = linstance::find_child_where(engine, id, |dom_state, child| class_name_is(engine, dom_state.dom.at(child).class, wanted));
+                let hidden = crate::services::studio_view::hidden_from(engine, state);
+                let found = linstance::find_child_where(engine, id, hidden.as_deref(), |dom_state, child| class_name_is(engine, dom_state.dom.at(child).class, wanted));
                 push_optional_instance(state, api, engine, found)
             }
             Base::FindFirstChildWhichIsA => {
@@ -2054,7 +2074,8 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
                     Ok(wanted) => wanted,
                     Err(out) => return out,
                 };
-                let found = find_first_child_which_is_a(engine, id, Some(&wanted), ffi::lua_toboolean(state, 3) != 0);
+                let hidden = crate::services::studio_view::hidden_from(engine, state);
+                let found = find_first_child_which_is_a(engine, id, Some(&wanted), ffi::lua_toboolean(state, 3) != 0, hidden.as_deref());
                 push_optional_instance(state, api, engine, found)
             }
             Base::FindFirstAncestor => {
