@@ -861,6 +861,8 @@ pub struct State {
     pub project: project::ProjectState,
     /// Engine-wide instance signals by (instance, event) are in the dom; these are services'
     pub collection: services::CollectionState,
+    /// What a session holds from the start and is not made yet (services/starting.rs)
+    pub starting: services::starting::Starting,
     /// Roblox's top bar on a playing client that has one (services/mod.rs TopBar)
     pub topbar: services::TopBar,
     /// A client's core GUI switches (services/mod.rs CoreGuiSwitches)
@@ -997,6 +999,7 @@ impl Engine {
                 log_history: Default::default(),
                 project: Default::default(),
                 collection: Default::default(),
+                starting: Default::default(),
                 topbar: Default::default(),
                 core_gui: Default::default(),
                 context_actions: Default::default(),

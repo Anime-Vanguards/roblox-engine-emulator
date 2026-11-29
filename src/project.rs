@@ -819,6 +819,13 @@ pub fn bundle_waits(state: &State, id: InstanceId) -> bool {
     false
 }
 
+impl ProjectState {
+    /// Whether the run has a place's hierarchy snapshot
+    pub fn has_studio(&self) -> bool {
+        self.studio.is_some()
+    }
+}
+
 /// MaterializeDeep: materializes a whole subtree (Clone, GetDescendants).
 pub fn materialize_deep(engine: &Engine, id: InstanceId) {
     let mut stack = vec![id];

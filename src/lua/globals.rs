@@ -1014,8 +1014,15 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let options = engine.options.clone();
     let class = |name: &str| reflection.class_id(name).unwrap_or_else(|| panic!("class {name}"));
 
-    let game = core::create_named(&mut engine.state.borrow_mut(), &reflection, class("DataModel"), &options.place_name);
-    engine.state.borrow_mut().collection.game = Some(game);
+    // (a server's DataModel is named Game, a client's as the place: measured, a Studio 0.748 playtest's server and client)
+    let name = if options.server() { "Game" } else { &options.place_name };
+    let game = core::create_named(&mut engine.state.borrow_mut(), &reflection, class("DataModel"), name);
+    {
+        let mut state = engine.state.borrow_mut();
+        state.collection.game = Some(game);
+        state.starting.begin(!options.edit_mode(), options.server());
+        state.starting.note(game, "DataModel");
+    }
     // A provisional world so services can be reached while the rest is built
     engine.set_world(World { game, workspace: game, camera: game, local_player: None });
     let workspace = services::get_service(engine, game, "Workspace").map_err(flow_error)?;
@@ -1054,6 +1061,7 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             let child = core::create_named(&mut state, &reflection, class(name), name);
             core::set_parent(&mut state, &reflection, &hooks, child, Some(player)).map_err(|e| LuaError::runtime(e.message))?;
         }
+        state.starting.note(player, "Player");
         core::set_parent(&mut state, &reflection, &hooks, player, Some(players)).map_err(|e| LuaError::runtime(e.message))?;
         local_player = Some(player);
     }
@@ -1418,12 +1426,14 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             let Some(existing) = args.instance(0) else { return raise_plain("Instance expected") };
             // (a copy is made as Instance.new makes one: a client refuses a game script's copy of a Player, "The current thread cannot
             // create 'Player' (lacking capability WritePlayer)", measured, roblox-sim 0.747, tools/parity/probes/player_new.luau)
-            let class_name = e.reflection.class(e.state.borrow().dom.at(existing).class).name.clone();
+            let class = e.state.borrow().dom.at(existing).class;
+            let class_name = e.reflection.class(class).name.clone();
             if let Some(message) = core::new_refusal(&class_name, e.capabilities(lua), !e.options.edit_mode()) {
                 return raise_plain(message);
             }
-            // (nor one of a Path or a TextFilterResult: services/pathfinding.rs, text_filter.rs)
-            if core::UNCOPIED.contains(&&*class_name) {
+            // (nor one of a class it makes none of: a service, the Terrain, a PlayerGui, a Path: measured likewise, a client and a
+            // server, every service the DataModel lists: tools/parity/probes/starting_tree.luau)
+            if !core::makes(&e.reflection, class) {
                 return raise_plain(format!("Unable to create an Instance of type \"{class_name}\""));
             }
             let Some(copy) = instance::clone(&e, existing) else { return Ok(values([LuaValue::Nil])) };

@@ -1,0 +1,106 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+services Workspace Run Service GuiService Stats TimerService SoundService VideoCaptureService LogService MicroProfilerService ContentProvider
+services KeyframeSequenceProvider AnimationClipProvider Chat Players Script Context MarketplaceService PointsService NotificationService ReplicatedFirst HttpRbxApiService
+services TweenService MaterialService TextChatService TextService PermissionsService SharedTableRegistry StarterPlayer StarterPack StarterGui LocalizationService
+services PolicyService Teleport Service JointsService CollectionService PhysicsService BadgeService FriendService InsertService GamePassService Debris
+services CookiesService Selection UserInputService KeyboardService MouseService VRService ContextActionService ScriptService AssetService TouchInputService
+services BrowserService CaptureService AnalyticsService SlimContentProvider Packages GuidRegistryService Lighting ServerScriptService DataStoreService MemoryStoreService
+services MessagingService HttpService NetworkServer ClusterPacketCache Teams FeatureRestrictionManager CommerceService RecommendationService ReplicatedStorage TestService
+services AdService SocialService ProximityPromptService VoiceChatService AvatarCreationService AvatarEditorService GenerationService ScriptProfilerService HeapProfilerService ModerationService
+services VideoService
+GuiService {ScreenshotHud:ScreenshotHud}
+NetworkClient {none}
+terrain Terrain true true true true
+Stats {PerformanceStats, RenderBreakdown, Workspace, Sound, Luau, Network}
+Stats/PerformanceStats {Memory, MaxMemory, CPU, MaxCPU, GPU, MaxGPU, Ping, MaxPing, NetworkReceived, MaxNetworkReceived, NetworkSent, MaxNetworkSent}
+Stats/PerformanceStats/Memory {CoreMemory, PlaceMemory, UntrackedMemory, PlaceScriptMemory, CoreScriptMemory}
+Stats/PerformanceStats/Memory/PlaceMemory {HttpCache, Instances, Signals, LuaHeap, Script, PhysicsCollision, BaseParts, GraphicsSolidModels, GraphicsHSR, GraphicsMeshParts, GraphicsParticles, GraphicsParts, GraphicsSpatialHash, GraphicsTerrain, GraphicsTexture, GraphicsTextureCharacter, Sounds, TerrainVoxels, TerrainPhysics, Gui, Animation, Navigation, GeometryCSG, GraphicsSlimModels}
+Stats/PerformanceStats/Memory/PlaceScriptMemory {MemoryCategory_0, MemoryCategory_1, ..., MemoryCategory_255, 256}
+Stats/PerformanceStats/Memory/CoreScriptMemory {MemoryCategory_0, MemoryCategory_1, ..., MemoryCategory_255, 256}
+Stats/RenderBreakdown {Undefined, Opaque, Transparent, Terrain, Grass, UI, Decal, Cloud, GenericPostProcess, SSAO, DOF, Particles, Sky}
+Stats/Workspace {FPS, Heartbeat, Environment Speed %, World, Contacts, Kernel, File Operations}
+Stats/Workspace/World {Primitives, Joints, Contacts, Non-Anchored Assemblies, Sleeping Assemblies, Sleep Checking Assemblies, Awake Assemblies}
+Stats/Workspace/Contacts {CtctStageCtcts, SteppingCtcts}
+Stats/Workspace/Kernel {Constraints}
+Stats/Workspace/File Operations {Total Load Time, SyncHttpGet Time, XML Load Time, Join All Time}
+Stats/Sound {CPU, ChannelsPlaying, Current, Max, # Sounds, # Unused}
+Stats/Sound/CPU {Dsp, Stream, Geometry, Update}
+Stats/Luau {disabled, threads, AverageGcTime}
+Stats/Network {Packets Thread}
+Stats/Network/Packets Thread {Rate, Activity, Physics Senders, Send Buffer Health}
+whichisa StatsItem Stats.PerformanceStats
+whichisa ScreenshotHud GuiService.ScreenshotHud
+whichisa NetworkPeer NetworkServer
+GuiService.ScreenshotHud true
+  new false Unable to create an Instance of type "ScreenshotHud"
+  fromExisting false Unable to create an Instance of type "ScreenshotHud"
+  clone true nil
+  its parent false Cannot change Parent of type ScreenshotHud
+  another false Cannot change Parent of type ScreenshotHud
+  nil false Cannot change Parent of type ScreenshotHud
+  back false Cannot change Parent of type ScreenshotHud
+  name true Other Same
+  child true true
+  value false GetValue is not a valid member of ScreenshotHud "GuiService.Same"
+  value string false GetValueString is not a valid member of ScreenshotHud "GuiService.Same"
+  display name false DisplayName is not a valid member of ScreenshotHud "GuiService.Same"
+  destroy true nil
+  left true false
+Stats.Network.Packets Thread true
+  new false Unable to create an Instance of type "StatsItem"
+  fromExisting false Unable to create an Instance of type "StatsItem"
+  clone false Stats.Network.Packets Thread cannot be cloned
+  its parent true true
+  another true Workspace
+  nil true nil
+  back true true
+  name true Other Same
+  child true true
+  value false The current thread cannot call 'GetValue' (lacking capability Plugin)
+  value string false The current thread cannot call 'GetValueString' (lacking capability Plugin)
+  display name false The current thread cannot read 'DisplayName' (lacking capability Plugin)
+  destroy true nil
+  left true false
+Stats.Workspace.World true
+  new false Unable to create an Instance of type "StatsItem"
+  fromExisting false Unable to create an Instance of type "StatsItem"
+  clone false Stats.Workspace.World cannot be cloned
+  its parent true true
+  another true Workspace
+  nil true nil
+  back true true
+  name true Other Same
+  child true true
+  value false The current thread cannot call 'GetValue' (lacking capability Plugin)
+  value string false The current thread cannot call 'GetValueString' (lacking capability Plugin)
+  display name false The current thread cannot read 'DisplayName' (lacking capability Plugin)
+  destroy true nil
+  left true false
+Workspace.Terrain true
+  new false Unable to create an Instance of type "Terrain"
+  fromExisting false Unable to create an Instance of type "Terrain"
+  clone false Cannot Clone() Terrain
+  its parent false Cannot change Parent of type Terrain
+  another false Cannot change Parent of type Terrain
+  nil false Cannot change Parent of type Terrain
+  back false Cannot change Parent of type Terrain
+  name true Terrain Terrain
+  child true true
+  value false GetValue is not a valid member of Terrain "Workspace.Terrain"
+  value string false GetValueString is not a valid member of Terrain "Workspace.Terrain"
+  display name false DisplayName is not a valid member of Terrain "Workspace.Terrain"
+  destroy false Cannot Destroy() Terrain
+  left true true
+copies refused refused true {Workspace TimerService SoundService VideoCaptureService Chat Players ReplicatedFirst TweenService MaterialService TextChatService PermissionsService StarterPlayer StarterPack StarterGui LocalizationService Teleport Service CollectionService PhysicsService InsertService GamePassService Debris CookiesService Selection VRService ContextActionService ScriptService AssetService TouchInputService Packages GuidRegistryService Lighting ServerScriptService DataStoreService HttpService Teams ReplicatedStorage VoiceChatService VideoService}
+copies nil refused true {Run Service GuiService Stats LogService MicroProfilerService ContentProvider KeyframeSequenceProvider AnimationClipProvider Script Context MarketplaceService PointsService NotificationService HttpRbxApiService TextService SharedTableRegistry PolicyService BadgeService FriendService UserInputService KeyboardService MouseService BrowserService CaptureService AnalyticsService SlimContentProvider MessagingService NetworkServer ClusterPacketCache FeatureRestrictionManager CommerceService RecommendationService AdService SocialService AvatarCreationService AvatarEditorService GenerationService ScriptProfilerService HeapProfilerService ModerationService}
+copies nil refused false {JointsService}
+copies copied copied true {MemoryStoreService TestService ProximityPromptService}
+  clone PathfindingService true false
+  clone HapticService true false
+  clone GroupService true false
+  clone ReflectionService true false
+  clone EncodingService true false
+  clone VirtualInputManager true true
+  clone OpenCloudService false OpenCloudService cannot be cloned
+clone DataModel <game> cannot be cloned

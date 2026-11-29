@@ -35,7 +35,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
     Flow, instance as linstance,
-    instance::{find_first_child, find_first_child_which_is_a, materialize},
+    instance::{find_first_child, find_first_child_which_is_a, materialize, materialize_named},
 };
 use crate::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,
@@ -1342,7 +1342,7 @@ unsafe fn index_fast(state: *mut ffi::lua_State) -> Out {
         let mut lower_first = 0.0;
         if matches!(read.read, Read::Child) {
             let bytes = arg_bytes(state, 2).unwrap_or_default();
-            materialize(engine, id);
+            materialize_named(engine, id);
             child = engine.state.borrow().dom.find_child(id, bytes);
             if child.is_none()
                 && let Some(target) = engine.reflection.upper_first_id(bytes)

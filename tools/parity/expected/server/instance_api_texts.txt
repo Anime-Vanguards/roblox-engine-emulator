@@ -1,5 +1,5 @@
-# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-26
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-29
 pivot part nil error Argument 1 missing or nil
 pivot model nil error Argument 1 missing or nil
 pivot part string error Unable to cast string to CoordinateFrame
@@ -155,9 +155,11 @@ tostring property Signal NameChanged
 tostring changed Signal Changed
 clone Terrain error Cannot Clone() Terrain
 archivable Terrain true
-starter StarterPlayerScripts false
+starter StarterPlayerScripts true
+clone StarterPlayerScripts error StarterPlayer.StarterPlayerScripts cannot be cloned
 clone loose StarterPlayerScripts error Unable to create an Instance of type "StarterPlayerScripts"
-starter StarterCharacterScripts false
+starter StarterCharacterScripts true
+clone StarterCharacterScripts error StarterPlayer.StarterCharacterScripts cannot be cloned
 clone loose StarterCharacterScripts error Unable to create an Instance of type "StarterCharacterScripts"
 clone player none
 params clone ok nil

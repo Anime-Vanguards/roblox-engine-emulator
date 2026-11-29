@@ -288,3 +288,4 @@ for _, Key in { 1e-6, 1.5e-6, -1e-6, 1e-5, 9.99e20, 1.5e21, 123e-9, 5e-324, 1.79
 end
 Part:Destroy()
 Model:Destroy()
+-- parity: place=studio

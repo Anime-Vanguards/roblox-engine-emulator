@@ -280,6 +280,22 @@ pub fn materialize(engine: &Engine, id: InstanceId) {
     if let Some(before) = before {
         crate::loopback::lazy::materialized(engine, id, before);
     }
+    make_starting(engine, id);
+}
+
+/// What a session holds in `id` from the start is made (services/starting.rs)
+fn make_starting(engine: &Engine, id: InstanceId) {
+    if engine.state.borrow().starting.waits(id) {
+        crate::services::starting::make(engine, id);
+    }
+}
+
+/// [`materialize`] before a child is looked up by an index: the DataModel's starting services stay unmade, as
+/// services::data_model_child makes the one the index names
+pub(super) fn materialize_named(engine: &Engine, id: InstanceId) {
+    if engine.world().game != id {
+        materialize(engine, id);
+    }
 }
 
 /// A manifest bundle's placeholder ([`flags::BUNDLE_ROOT`]) a script is about to find, test or touch
@@ -411,7 +427,7 @@ pub fn get(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue) -> Re
     {
         return value;
     }
-    materialize(engine, id);
+    materialize_named(engine, id);
     let child = engine.state.borrow().dom.find_child(id, &key_bytes);
     if let Some(child) = child {
         reached(engine, child);
@@ -1920,14 +1936,21 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         Ok(values([LuaValue::String(lua.create_string(full_name(engine, id))?)]))
     }));
     let clone_method = method(|lua, engine, id, _| {
-        // A service cannot be cloned (measured likewise: `Lighting cannot be cloned`, `Players cannot be cloned`), nor a settings
-        // root (`Global Settings cannot be cloned`, `GlobalBasicSettings cannot be cloned`: services/settings.rs)
+        // A service cannot be cloned (`Lighting cannot be cloned`, `Players cannot be cloned`), but Instance.new's, and one a place
+        // does not save answers nil (RunService, Stats, NetworkClient, PathfindingService: measured, roblox-sim 0.747, a client and a
+        // server, every service the DataModel lists and 15 others, the class's `serialized` telling the two apart in each:
+        // tools/parity/probes/starting_tree.luau); nor can the DataModel, nor a settings root (`Global Settings cannot be cloned`,
+        // `GlobalBasicSettings cannot be cloned`: services/settings.rs)
         let (class, name) = {
             let state = engine.state.borrow();
             let instance = state.dom.at(id);
             (instance.class, instance.name.to_str_lossy().into_owned())
         };
-        if engine.reflection.class(class).service || crate::services::settings::is_root(&engine.reflection, class) {
+        let info = engine.reflection.class(class);
+        if info.service && !info.serialized && engine.state.borrow().dom.parent_of(id) == Some(engine.world().game) {
+            return Ok(values([LuaValue::Nil]));
+        }
+        if (info.service && !core::makes(&engine.reflection, class)) || &*info.name == "DataModel" || crate::services::settings::is_root(&engine.reflection, class) {
             return raise(format!("{name} cannot be cloned"));
         }
         // nor the PlayerMouse while it is Archivable (measured, Studio 0.748: "Instance cannot be cloned"; nil once it is not)
@@ -1941,8 +1964,12 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         // tools/parity/probes/instance_api_texts.luau; the script folders on a place copy holding them: parent_locks.luau's log)
         match &*engine.reflection.class(class).name {
             "Terrain" => return raise("Cannot Clone() Terrain"),
-            "StarterPlayerScripts" | "StarterCharacterScripts" => return raise(format!("{} cannot be cloned", full_name(engine, id))),
-            "PlayerGui" | "PlayerScripts" | "GetTextBoundsParams" => return Ok(values([LuaValue::Nil])),
+            // (TextChatService's configurations and the Stats' items likewise; the ScreenshotHud and a connection's replicators
+            // nil: tools/parity/probes/starting_tree.luau)
+            "StarterPlayerScripts" | "StarterCharacterScripts" | "BubbleChatConfiguration" | "ChannelTabsConfiguration" | "ChatInputBarConfiguration"
+            | "ChatWindowConfiguration" => return raise(format!("{} cannot be cloned", full_name(engine, id))),
+            _ if engine.reflection.is_a(class, "StatsItem") => return raise(format!("{} cannot be cloned", full_name(engine, id))),
+            "PlayerGui" | "PlayerScripts" | "GetTextBoundsParams" | "ScreenshotHud" | "ClientReplicator" | "ServerReplicator" => return Ok(values([LuaValue::Nil])),
             _ => {}
         }
         optional_instance(lua, engine, clone(engine, id))
@@ -1963,6 +1990,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     behaviors.add_method(base, K::remove as NameId, remove);
     behaviors.add_method(base, K::ClearAllChildren as NameId, method(|lua, engine, id, _| {
         // Last child first (measured in a playing client, Studio 0.744: tools/parity/probes/hierarchy.luau)
+        make_starting(engine, id);
         let children = engine.state.borrow().dom.at(id).children.to_vec();
         for child in children.into_iter().rev() {
             destroy(lua, engine, child)?;

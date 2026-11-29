@@ -995,7 +995,9 @@ fn registering_a_clip_makes_nothing_a_script_sees() {
         "#,
         0.1,
     );
-    // (what running a script that does nothing makes: the script's own instance)
+    // (what running a script that does nothing makes: the script's own instance; the Workspace's Terrain is made by the first look at
+    // its children)
+    run(&lua, &engine, "local _ = workspace.Registered", 0.1);
     let before = counts(&engine);
     run(&lua, &engine, "local _ = workspace.Registered", 0.1);
     let idle = counts(&engine);

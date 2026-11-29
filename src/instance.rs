@@ -220,6 +220,12 @@ pub fn create(state: &mut State, reflection: &Reflection, class: ClassId) -> Ins
     state.dom.create(reflection, class)
 }
 
+/// An unparented instance a session holds from its start, made as something looks for it (services/starting.rs)
+pub fn create_starting(state: &mut State, reflection: &Reflection, class: ClassId) -> InstanceId {
+    state.joints.note_created(class);
+    state.dom.create_starting(reflection, class)
+}
+
 /// Creates an instance with a stored Name (RawSet silent), as the engine builds services.
 pub fn create_named(state: &mut State, reflection: &Reflection, class: ClassId, name: &str) -> InstanceId {
     state.sched.note_build_work();
@@ -295,6 +301,13 @@ pub fn new_refusal(class_name: &str, held: u64, play: bool) -> Option<String> {
     Some(format!("The current thread cannot create '{class_name}' (lacking capability {capability})"))
 }
 
+/// Whether `Instance.new` makes instances of `class`, capabilities aside ([`new_refusal`]); it and `Instance.fromExisting` raise "Unable to
+/// create an Instance of type" of any other
+pub fn makes(reflection: &Reflection, class: ClassId) -> bool {
+    let class = reflection.class(class);
+    class.creatable || MADE_SERVICES.contains(&&*class.name)
+}
+
 /// InstanceModule.New: `Instance.new(ClassName, Parent)`.
 pub fn new_instance(
     state: &mut State,
@@ -305,7 +318,7 @@ pub fn new_instance(
 ) -> ScriptResult<InstanceId> {
     let class = reflection
         .class_id(class_name)
-        .filter(|&class| reflection.class(class).creatable || MADE_SERVICES.contains(&class_name))
+        .filter(|&class| makes(reflection, class))
         .ok_or_else(|| ScriptError::plain(format!("Unable to create an Instance of type \"{class_name}\"")))?;
     let id = create(state, reflection, class);
     state.dom.at_mut(id).set_flag(flags::SCRIPT_CREATED, true);
@@ -932,6 +945,11 @@ pub fn set_parent(
     reparent(state, reflection, hooks, id, new_parent)
 }
 
+/// [`set_parent`] without the instance's own locks: the engine's own move of what refuses a script's
+pub(crate) fn set_parent_unlocked(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, new_parent: Option<InstanceId>) -> ScriptResult<()> {
+    reparent(state, reflection, hooks, id, new_parent)
+}
+
 /// The ancestors among `leaving` (those a move takes `id` away from) whose PrimaryPart is `id` or one of its descendants, with
 /// PrimaryPart's name: none when no ancestor is left behind.
 fn released_primaries(state: &State, reflection: &Reflection, leaving: &[InstanceId], id: InstanceId) -> Option<(NameId, Vec<InstanceId>)> {
@@ -1489,7 +1507,10 @@ pub fn begin_destroy(
     if parent_lock(state, reflection, id) == Some(Lock::Class) {
         match &*reflection.class(state.dom.at(id).class).name {
             "Terrain" => return Err(ScriptError::plain("Cannot Destroy() Terrain")),
-            "StarterPlayerScripts" | "StarterCharacterScripts" => {
+            // (and TextChatService's configurations and a connection's replicators likewise; a ScreenshotHud and a
+            // BubbleChatConfiguration are destroyed, as a PlayerGui is: tools/parity/probes/starting_tree.luau, starting_place.luau)
+            "StarterPlayerScripts" | "StarterCharacterScripts" | "ChannelTabsConfiguration" | "ChatInputBarConfiguration" | "ChatWindowConfiguration"
+            | "ClientReplicator" | "ServerReplicator" => {
                 return Err(ScriptError::plain(format!("The Parent property of {} is locked", named(state, reflection, id))));
             }
             _ => {}

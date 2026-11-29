@@ -1,0 +1,70 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+Name = Other true Terrain 0.639216, 0.635294, 0.647059 {}
+Archivable = false true true 0.639216, 0.635294, 0.647059 {}
+Anchored = false true true 0.639216, 0.635294, 0.647059 {}
+Locked = false true true 0.639216, 0.635294, 0.647059 {}
+Transparency = 0.5 true 0 0.639216, 0.635294, 0.647059 {}
+Size = 1, 2, 3 true 2044, 252, 2044 0.639216, 0.635294, 0.647059 {}
+CFrame = 1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 true 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 0.639216, 0.635294, 0.647059 {}
+Position = 1, 2, 3 true 0, 0, 0 0.639216, 0.635294, 0.647059 {}
+Orientation = 1, 2, 3 true 0, 0, 0 0.639216, 0.635294, 0.647059 {}
+Rotation = 10, 20, 30 true 0, 0, 0 0.639216, 0.635294, 0.647059 {}
+CanCollide = false true true 0.639216, 0.635294, 0.647059 {}
+Material = Enum.Material.Neon true Enum.Material.Plastic 0.639216, 0.635294, 0.647059 {}
+Reflectance = 0.5 true 0 0.639216, 0.635294, 0.647059 {}
+Velocity = 1, 2, 3 true 0, 0, 0 0.639216, 0.635294, 0.647059 {}
+RotVelocity = 1, 2, 3 true 0, 0, 0 0.639216, 0.635294, 0.647059 {}
+BrickColor = Bright blue true Medium stone grey 0.639216, 0.635294, 0.647059 {}
+brickColor = Bright blue true Medium stone grey 0.639216, 0.635294, 0.647059 {}
+Color = 0, 0, 1 true 0, 0, 1 0, 0, 1 {BrickColor Color}
+BrickColor = Bright red true Medium stone grey 0.639216, 0.635294, 0.647059 {BrickColor Color}
+CanQuery = false true false 0.639216, 0.635294, 0.647059 {CanQuery}
+CanTouch = false true false 0.639216, 0.635294, 0.647059 {CanTouch}
+CastShadow = false true false 0.639216, 0.635294, 0.647059 {CastShadow}
+name = Other false name is not a valid member of Terrain "Workspace.Terrain" {}
+anchored = false false anchored is not a valid member of Terrain "Workspace.Terrain" {}
+position = 1, 1, 1 false position is not a valid member of Terrain "Workspace.Terrain" {}
+PivotTo true 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 {}
+table Name false Unable to assign property Name. string expected, got table {}
+instance Name false Unable to assign property Name. string expected, got Instance {}
+nil Name false Unable to assign property Name. string expected, got nil {}
+table Archivable true {}
+instance Archivable true {}
+nil Archivable true {}
+table Anchored true {}
+instance Anchored true {}
+nil Anchored true {}
+table Locked true {}
+instance Locked true {}
+nil Locked true {}
+table Transparency true {}
+instance Transparency true {}
+nil Transparency true {}
+table Size false Unable to assign property Size. Vector3 expected, got table {}
+instance Size false Unable to assign property Size. Vector3 expected, got Instance {}
+nil Size false Unable to assign property Size. Vector3 expected, got nil {}
+table CFrame false Unable to assign property CFrame. CoordinateFrame expected, got table {}
+instance CFrame false Unable to assign property CFrame. CoordinateFrame expected, got Instance {}
+nil CFrame false Unable to assign property CFrame. CoordinateFrame expected, got nil {}
+table Position false Unable to assign property Position. Vector3 expected, got table {}
+instance Position false Unable to assign property Position. Vector3 expected, got Instance {}
+nil Position false Unable to assign property Position. Vector3 expected, got nil {}
+table CanCollide true {}
+instance CanCollide true {}
+nil CanCollide true {}
+table Material false Unable to assign property Material. EnumItem, number, or string expected, got table {}
+instance Material false Unable to assign property Material. EnumItem, number, or string expected, got Instance {}
+nil Material false Unable to assign property Material. EnumItem, number, or string expected, got nil {}
+table Reflectance true {}
+instance Reflectance true {}
+nil Reflectance true {}
+table Orientation false Unable to assign property Orientation. Vector3 expected, got table {}
+instance Orientation false Unable to assign property Orientation. Vector3 expected, got Instance {}
+nil Orientation false Unable to assign property Orientation. Vector3 expected, got nil {}
+table Velocity false Unable to assign property Velocity. Vector3 expected, got table {}
+instance Velocity false Unable to assign property Velocity. Vector3 expected, got Instance {}
+nil Velocity false Unable to assign property Velocity. Vector3 expected, got nil {}
+table BrickColor false Unable to assign property BrickColor. BrickColor expected, got table {}
+instance BrickColor false Unable to assign property BrickColor. BrickColor expected, got Instance {}
+nil BrickColor false Unable to assign property BrickColor. BrickColor expected, got nil {}

@@ -1,4 +1,4 @@
--- parity: loopback
+-- parity: loopback place=studio
 -- T5: which services' children reach the client: the server puts a marker Folder into every service it can parent to,
 -- one before the player joins and one after, and the client lists the services where each arrived. Also what the client
 -- sees of the services that never replicate (GetService, FindService, their children).

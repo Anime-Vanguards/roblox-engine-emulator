@@ -428,6 +428,7 @@ pub(crate) fn player_removing(state: &mut State, player: InstanceId, players: In
         return;
     }
     state.dom.at_mut(player).set_flag(flags::PARENT_LOCKED, true);
+    super::starting::left(state, player);
     if !destroy_disabled(state, names) && !state.dom.at(player).has(flags::DESTROYED) {
         let at = state.sched.now + PLAYER_LIFETIME;
         state.dom.pin(player);
@@ -516,6 +517,13 @@ pub(crate) fn leave_soon(state: &mut State, player: InstanceId) -> bool {
 /// passed closes its player's connection (a loopback run's client hears nothing the server sends from now on:
 /// loopback::connection_closed). A kicked player that left meanwhile is forgotten. Nothing kicked: one compare.
 pub(crate) fn network_step(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+    close_connections(lua, engine)?;
+    // (the connections of the players that left: their ServerReplicators go after the leave's own events)
+    super::starting::end_connections(&mut engine.state.borrow_mut(), &engine.reflection, &engine.hooks.borrow());
+    Ok(())
+}
+
+fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let (leaving, closing) = {
         let mut state = engine.state.borrow_mut();
         if state.collection.departures.kicks.is_empty() {

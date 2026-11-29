@@ -33,6 +33,9 @@ pub(crate) mod collections;
 pub(crate) mod reflection_data;
 pub mod reflection_service;
 pub mod settings;
+pub mod starting;
+#[cfg(test)]
+mod starting_tests;
 pub mod teams;
 mod text_filter;
 #[cfg(test)]
@@ -613,19 +616,11 @@ fn refused_service(engine: &Engine, name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether the DataModel of a play run holds `name` from the start: a client's [`STARTING_SERVICES`] and NetworkClient, a server's
-/// and its [`SERVER_STARTING_SERVICES`] and NetworkServer (but SpawnerService, which a game script may not get). ree makes each the
-/// first time a script asks: FindService and an index find them as a client does (measured likewise: FindService before any
-/// GetService answers each).
+/// Whether the DataModel of a play run holds `name` from the start (starting.rs's lists). ree makes each the first time a script
+/// asks, or all of them when one lists or searches the DataModel's children: FindService and an index find them as a client does
+/// (measured likewise: FindService before any GetService answers each).
 fn starting_service(engine: &Engine, name: &str) -> bool {
-    if engine.options.edit_mode() {
-        return false;
-    }
-    if engine.options.server() {
-        (STARTING_SERVICES.contains(&name) && name != "NetworkClient") || matches!(name, "ClusterPacketCache" | "ServerStorage" | "NetworkServer")
-    } else {
-        STARTING_SERVICES.contains(&name) || name == "NetworkClient"
-    }
+    !engine.options.edit_mode() && starting::side_holds_service(name, engine.options.server())
 }
 
 /// An index of the DataModel `game` by `name` that names no member or child: nil for a hidden service the client holds
@@ -663,11 +658,25 @@ pub fn get_service(engine: &Engine, game: InstanceId, service_name: &str) -> Res
     let Some(class) = reflection.class_id(service_name).filter(|&c| reflection.class(c).service) else {
         return raise(format!("'{service_name}' is not a valid Service name"));
     };
-    // Roblox's names that are not the class's: scripts index `game["Run Service"]` and
-    // `UserSettings().GameSettings` (Studio 0.748: Run Service, Script Context and Teleport Service are the DataModel's
-    // services there from the start named otherwise; a playing client and a server name the PathfindingService GetService makes
-    // "Instance", measured, 0.747, tools/parity/probes/events_fired.luau)
-    let instance_name = match service_name {
+    let service = core::create_named(&mut state, reflection, class, service_instance_name(service_name));
+    place_service(&mut state, reflection, game, service, service_name);
+    // (the DataModel's ServiceAdded for a service a client or a server makes when a script first gets it, not for those it holds
+    // from the start: starting.rs)
+    if Some(state.dom.at(game).class) == reflection.class_id("DataModel")
+        && !starting::holds_service(service_name, engine.options.server())
+        && let Some(added) = reflection.name_id("ServiceAdded")
+    {
+        core::fire_event(&mut state, game, added, vec![Value::Instance(service)]);
+    }
+    Ok(service)
+}
+
+/// The name a service's instance has: Roblox's names that are not the class's, which scripts index (`game["Run Service"]`,
+/// `UserSettings().GameSettings`; Studio 0.748: Run Service, Script Context and Teleport Service are the DataModel's services there
+/// from the start named otherwise; a playing client and a server name the PathfindingService GetService makes "Instance", measured,
+/// 0.747, tools/parity/probes/events_fired.luau)
+fn service_instance_name(service_name: &str) -> &str {
+    match service_name {
         "RunService" => "Run Service",
         "ScriptContext" => "Script Context",
         "TeleportService" => "Teleport Service",
@@ -677,57 +686,29 @@ pub fn get_service(engine: &Engine, game: InstanceId, service_name: &str) -> Res
         | "IntegrityService" | "PackageService" | "PublishService" | "ServiceVisibilityService" | "StartupMessageService" | "StudioTestService"
         | "TraceRouteService" | "VideoScreenCaptureService" | "VirtualUser" | "VisibilityCheckDispatcher" => "Instance",
         other => other,
-    };
-    let service = core::create_named(&mut state, reflection, class, instance_name);
+    }
+}
+
+/// A service just made goes into its root: its starting values, its place and lock, and what it holds from the start (starting.rs)
+fn place_service(state: &mut crate::State, reflection: &Reflection, game: InstanceId, service: InstanceId, service_name: &str) {
     for &(class_name, property, value) in SERVICE_VALUES {
-        if class_name == service_name {
-            if let Some(name) = reflection.name_id(property) {
-                core::raw_set_silent(&mut state, reflection, service, name, Value::Number(value));
-            }
+        if class_name == service_name
+            && let Some(name) = reflection.name_id(property)
+        {
+            core::raw_set_silent(state, reflection, service, name, Value::Number(value));
         }
     }
     for &(class_name, property, value) in SERVICE_FLAGS {
-        if class_name == service_name {
-            if let Some(name) = reflection.name_id(property) {
-                core::raw_set_silent(&mut state, reflection, service, name, Value::Bool(value));
-            }
+        if class_name == service_name
+            && let Some(name) = reflection.name_id(property)
+        {
+            core::raw_set_silent(state, reflection, service, name, Value::Bool(value));
         }
     }
     state.dom.attach(service, game);
     state.dom.at_mut(service).set_flag(flags::PARENT_LOCKED, true);
-    // (the DataModel's ServiceAdded for a service a client or a server makes when a script first gets it, not for those it holds
-    // from the start: STARTING_SERVICES)
-    if Some(state.dom.at(game).class) == reflection.class_id("DataModel")
-        && !STARTING_SERVICES.contains(&service_name)
-        && !(engine.options.server() && SERVER_STARTING_SERVICES.contains(&service_name))
-        && let Some(added) = reflection.name_id("ServiceAdded")
-    {
-        core::fire_event(&mut state, game, added, vec![Value::Instance(service)]);
-    }
-    Ok(service)
+    state.starting.note(service, service_name);
 }
-
-/// The services a playing client holds once a game's scripts run (FindService finds them without a GetService first): GetService
-/// of any other makes it and fires the DataModel's ServiceAdded (measured, 0.747, a playing client and a server: every service
-/// class looked up with FindService, tools/parity/probes/service_names.luau's sweep; ServiceAdded for PathfindingService and
-/// HapticService, none for ProximityPromptService, Debris, TweenService, PhysicsService and TextService, events_fired.luau).
-const STARTING_SERVICES: &[&str] = &[
-    "AdService", "AnalyticsService", "AnimationClipProvider", "AssetService", "AvatarCreationService", "AvatarEditorService", "BadgeService",
-    "BrowserService", "CaptureService", "Chat", "CollectionService", "CommerceService", "ContentProvider", "ContextActionService",
-    "CookiesService", "DataStoreService", "Debris", "FeatureRestrictionManager", "FriendService", "GamePassService", "GenerationService",
-    "GuiService", "GuidRegistryService", "HeapProfilerService", "HttpRbxApiService", "HttpService", "InsertService", "JointsService",
-    "KeyboardService", "KeyframeSequenceProvider", "Lighting", "LocalizationService", "LogService", "MarketplaceService", "MaterialService",
-    "MemoryStoreService", "MessagingService", "MicroProfilerService", "ModerationService", "MouseService", "NotificationService", "Packages",
-    "PermissionsService", "PhysicsService", "Players", "PointsService", "PolicyService", "ProximityPromptService", "RecommendationService",
-    "ReplicatedFirst", "ReplicatedStorage", "RunService", "ScriptContext", "ScriptProfilerService", "ScriptService", "Selection",
-    "ServerScriptService", "SharedTableRegistry", "SlimContentProvider", "SocialService", "SoundService", "StarterGui", "StarterPack",
-    "StarterPlayer", "Stats", "Teams", "TeleportService", "TestService", "TextChatService", "TextService", "TimerService", "TouchInputService",
-    "TweenService", "UserInputService", "VRService", "VideoCaptureService", "VideoService", "VoiceChatService", "Workspace",
-    // (a client's; a server has none)
-    "NetworkClient",
-];
-/// [`STARTING_SERVICES`]' server has these too
-const SERVER_STARTING_SERVICES: &[&str] = &["ClusterPacketCache", "NetworkServer", "ServerStorage", "SpawnerService"];
 
 /// What a playing client's services hold from the start where neither the dump nor rbx-dom gives a default (a service
 /// has none, and rbx-dom leaves UserGameSettings' numbers out, so they read 0): the mouse and gamepad sensitivities read 1
@@ -740,7 +721,11 @@ const SERVICE_VALUES: &[(&str, &str, f64)] = &[
 /// [`SERVICE_VALUES`]' flags: GuiService.TouchControlsEnabled reads true on a 0.747 playing client (headless, touch and rendered
 /// desktop alike) and its server, where the dump's default is false; a write takes a value's truth (0 and "" are true, nil false)
 /// and fires Changed and its signal only when it changes it (tools/parity/probes/gui_screen.luau).
-const SERVICE_FLAGS: &[(&str, &str, bool)] = &[("GuiService", "TouchControlsEnabled", true)];
+const SERVICE_FLAGS: &[(&str, &str, bool)] = &[
+    ("GuiService", "TouchControlsEnabled", true),
+    // (the one service that is not Archivable: starting.rs's measurements)
+    ("JointsService", "Archivable", false),
+];
 
 /// A UserSettings object (outside the DataModel, as in Roblox): `UserSettings()` makes it on its first
 /// call and returns it from then on. None when the reflection has no UserSettings class.
@@ -950,6 +935,7 @@ pub fn install(engine: &Rc<Engine>) {
     install_starter_debris_sound(&mut behaviors, &reflection, &options);
     install_remotes_and_http(&mut behaviors, &reflection);
     install_read_only_answers(&mut behaviors, &reflection, &options);
+    starting::install(&mut behaviors, &reflection);
     drop(behaviors);
     engine.clear_member_cache();
 }
@@ -1207,6 +1193,7 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
                 }
                 let was_in_players = old.is_some_and(|parent| state.dom.at(parent).class == players);
                 if server && !was_in_players {
+                    starting::connect(state, &reflection_for_enter, hooks, engine.world().game, id);
                     for name in JOINED_PLAYER_CONTAINERS {
                         if state.dom.find_child(id, name.as_bytes()).is_some() {
                             continue;

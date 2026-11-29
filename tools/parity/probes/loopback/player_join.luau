@@ -28,7 +28,6 @@ local Tool = Instance.new("Tool")
 Tool.Name = "JoinTool"
 Tool.Parent = game:GetService("StarterPack")
 local Scripts = game:GetService("StarterPlayer"):FindFirstChild("StarterPlayerScripts")
-print("starter player scripts " .. tostring(Scripts ~= nil))
 if Scripts then
 	local Folder = Instance.new("Folder")
 	Folder.Name = "JoinScripts"

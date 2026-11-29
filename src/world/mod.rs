@@ -830,18 +830,7 @@ pub(crate) fn placement(dom: &crate::dom::Dom, reflection: &super::Reflection, w
     (placed, levels)
 }
 
-/// The Workspace's Terrain (Studio's Workspace always holds one; scripts adorn and parent to it, and
-/// it draws nothing and holds no voxels here), made the first time `Workspace.Terrain` is read: an
-/// engine that made it at start would number every later instance differently.
+/// The Workspace's Terrain, made when it is missing (services/starting.rs)
 pub fn terrain(engine: &Engine, workspace: InstanceId) -> Option<InstanceId> {
-    let class = engine.reflection.class_id("Terrain")?;
-    if let Some(found) = engine.state.borrow().dom.find_child_of_class(workspace, class) {
-        return Some(found);
-    }
-    let hooks = engine.hooks.borrow();
-    let mut state = engine.state.borrow_mut();
-    let id = core::create_named(&mut state, &engine.reflection, class, "Terrain");
-    core::set_parent(&mut state, &engine.reflection, &hooks, id, Some(workspace)).ok()?;
-    state.dom.at_mut(id).set_flag(super::dom::flags::PARENT_LOCKED, true);
-    Some(id)
+    crate::services::starting::terrain(engine, workspace)
 }

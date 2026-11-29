@@ -308,6 +308,8 @@ pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc
     let _ = (server_lua, client_lua);
     let filter = Rc::new(Filter::new(&server.reflection));
     let excluded = excluded(server);
+    // (what both sides hold from the start and the server sends, as it has it now: services/starting.rs)
+    crate::services::starting::share(server, client);
     // the client's services, made where it has none (with no state borrowed: services run code as they are made)
     let mut pairs = Vec::new();
     for (name, service) in containers(server) {
@@ -345,6 +347,12 @@ pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc
             // the loopback player is the client's local one; its containers the client's of their class
             let paired = if node == server_player {
                 Some(client_player)
+            } else if instance.serial >= crate::dom::STARTING_SERIALS {
+                // (what the client made of its own before the join, of what both sides hold from the start)
+                client_state.dom.at(parent).children.iter().copied().find(|&child| {
+                    let held = client_state.dom.at(child);
+                    held.class == class && held.serial >= crate::dom::STARTING_SERIALS && ids.to_server.get(child).is_none()
+                })
             } else if parent_of_node == Some(server_player) {
                 client_state.dom.at(client_player).children.iter().copied().find(|&child| client_state.dom.at(child).class == class && ids.to_server.get(child).is_none())
             } else {
@@ -353,8 +361,12 @@ pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc
             let made = match paired {
                 Some(existing) => existing,
                 None => {
-                    created += 1;
-                    let made = core::create(&mut client_state, reflection, class);
+                    let made = if instance.serial >= crate::dom::STARTING_SERIALS {
+                        core::create_starting(&mut client_state, reflection, class)
+                    } else {
+                        created += 1;
+                        core::create(&mut client_state, reflection, class)
+                    };
                     client_state.dom.attach(made, parent);
                     made
                 }

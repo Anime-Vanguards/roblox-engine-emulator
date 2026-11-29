@@ -2206,7 +2206,8 @@ fn a_tree_kept_by_a_property_is_freed_when_the_property_clears() {
         engine_lua::raw::collect(&lua, &engine).unwrap();
         engine.state.borrow().dom.live_count()
     };
-    let empty = live("");
+    // (the Workspace's Terrain is made by the first look at its children)
+    let empty = live("local _ = workspace:FindFirstChild('Pointer')");
     // 1 + 20 instances in a tree no script holds, one ObjectValue in the Workspace naming its root (and the
     // two trees' roots, a second tree it names through the first)
     let built = live(
@@ -14289,7 +14290,7 @@ fn a_collision_group_change_looks_at_the_workspaces_parts_alone() {
         print(#workspace:GetDescendants())
         "#,
     );
-    assert_eq!(output.last().map(String::as_str), Some("print: 100012"), "the Workspace's instances");
+    assert_eq!(output.last().map(String::as_str), Some("print: 100013"), "the Workspace's instances");
     assert_eq!(LOOKED_AT.with(|looked| looked.get()), 100 * 10, "the 10 parts, 100 times");
     assert_eq!(WORKSPACE_WALKS.with(|walks| walks.get()), 0, "no walk of the Workspace");
     assert_eq!(SYNC_VISITS.with(|visits| visits.get()), 0, "nothing moved");
@@ -14397,7 +14398,7 @@ fn a_collision_group_change_fires_its_parts_changes_in_the_workspaces_order() {
         end)
         "#,
     );
-    let order = "P7 P10 P8 P1 P3 P6 P2 P4 P11 Terrain";
+    let order = "Terrain P7 P10 P8 P1 P3 P6 P2 P4 P11";
     assert_eq!(
         output,
         [

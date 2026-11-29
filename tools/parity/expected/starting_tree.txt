@@ -1,0 +1,194 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+services Workspace Run Service GuiService Stats TimerService SoundService VideoCaptureService LogService MicroProfilerService ContentProvider
+services KeyframeSequenceProvider AnimationClipProvider Chat MarketplaceService Players PointsService NotificationService ReplicatedFirst HttpRbxApiService TweenService
+services MaterialService TextChatService TextService PermissionsService SharedTableRegistry StarterPlayer StarterPack StarterGui LocalizationService PolicyService
+services Teleport Service JointsService CollectionService PhysicsService BadgeService FriendService InsertService GamePassService Debris CookiesService
+services Selection UserInputService KeyboardService MouseService VRService ContextActionService ScriptService AssetService TouchInputService BrowserService
+services CaptureService AnalyticsService SlimContentProvider Packages GuidRegistryService Script Context ServerScriptService DataStoreService MemoryStoreService MessagingService
+services HttpService NetworkClient ReplicatedStorage Lighting Teams FeatureRestrictionManager CommerceService RecommendationService TestService AdService
+services SocialService ProximityPromptService VoiceChatService AvatarCreationService AvatarEditorService GenerationService ScriptProfilerService HeapProfilerService ModerationService VideoService
+GuiService {ScreenshotHud:ScreenshotHud}
+NetworkClient {ClientReplicator:ClientReplicator}
+player {PlayerScripts:PlayerScripts PlayerGui:PlayerGui StarterGear:StarterGear Backpack:Backpack}
+replicator true
+terrain Terrain true true true true
+Stats {PerformanceStats, RenderBreakdown, Workspace, Sound, Luau, Network}
+Stats/PerformanceStats {Memory, MaxMemory, CPU, MaxCPU, GPU, MaxGPU, Ping, MaxPing, NetworkReceived, MaxNetworkReceived, NetworkSent, MaxNetworkSent}
+Stats/PerformanceStats/Memory {CoreMemory, PlaceMemory, UntrackedMemory, PlaceScriptMemory, CoreScriptMemory}
+Stats/PerformanceStats/Memory/PlaceMemory {HttpCache, Instances, Signals, LuaHeap, Script, PhysicsCollision, BaseParts, GraphicsSolidModels, GraphicsHSR, GraphicsMeshParts, GraphicsParticles, GraphicsParts, GraphicsSpatialHash, GraphicsTerrain, GraphicsTexture, GraphicsTextureCharacter, Sounds, TerrainVoxels, TerrainPhysics, Gui, Animation, Navigation, GeometryCSG, GraphicsSlimModels}
+Stats/PerformanceStats/Memory/PlaceScriptMemory {MemoryCategory_0, MemoryCategory_1, ..., MemoryCategory_255, 256}
+Stats/PerformanceStats/Memory/CoreScriptMemory {MemoryCategory_0, MemoryCategory_1, ..., MemoryCategory_255, 256}
+Stats/RenderBreakdown {Undefined, Opaque, Transparent, Terrain, Grass, UI, Decal, Cloud, GenericPostProcess, SSAO, DOF, Particles, Sky}
+Stats/Workspace {FPS, Heartbeat, Environment Speed %, World, Contacts, Kernel, File Operations}
+Stats/Workspace/World {Primitives, Joints, Contacts, Non-Anchored Assemblies, Sleeping Assemblies, Sleep Checking Assemblies, Awake Assemblies}
+Stats/Workspace/Contacts {CtctStageCtcts, SteppingCtcts}
+Stats/Workspace/Kernel {Constraints}
+Stats/Workspace/File Operations {Total Load Time, SyncHttpGet Time, XML Load Time, Join All Time}
+Stats/Sound {CPU, ChannelsPlaying, Current, Max, # Sounds, # Unused}
+Stats/Sound/CPU {Dsp, Stream, Geometry, Update}
+Stats/Luau {disabled, threads, AverageGcTime}
+Stats/Network {Packets Thread, ServerStatsItem}
+Stats/Network/Packets Thread {Rate, Activity, Physics Senders, Send Buffer Health}
+Stats/Network/ServerStatsItem {Network Ping, i:Data Ping, StreamingEnabled, Compression, Stats, Send kBps, Send Buffer Health, BandwidthExceeded, CongestionControlExceeded, Receive kBps, Packet Queue, Sent Data Packets, OutPhysicsDetails, InPhysicsDetails, DataPingDetails, Send Data Types, Received Data Types, Sent Physics Packets, SentTouchPackets, Received Packets, Received Data Packets, Received ISR Packets, Received LR Packets, Received Physics Packets, Sent ISR Packets, In ISR Physics Details, Out ISR Physics Details, Sent Cluster Packets, Received Cluster Packets, Received Touch Packets, ElapsedTime, MaxPacketLoss, TotalInDataBW, TotalOutDataBW, TotalRakIn, TotalRakOut, OutBufferHealth, PropSync, Received Stream Data, Lr Data}
+Stats/Network/ServerStatsItem/Send kBps {MtuSize}
+Stats/Network/ServerStatsItem/Sent Data Packets {i:Size, Throttle, Queue Size, Time In Queue, t:New Items Per Sec, t:Items Sent Per Sec}
+Stats/Network/ServerStatsItem/OutPhysicsDetails {t:CFrameOnly, t:Mechanism, t:Translation, t:Rotation, t:Velocity}
+Stats/Network/ServerStatsItem/OutPhysicsDetails/CFrameOnly {i:Size}
+Stats/Network/ServerStatsItem/OutPhysicsDetails/Mechanism {i:Size}
+Stats/Network/ServerStatsItem/OutPhysicsDetails/Translation {i:Size}
+Stats/Network/ServerStatsItem/OutPhysicsDetails/Rotation {i:Size}
+Stats/Network/ServerStatsItem/OutPhysicsDetails/Velocity {i:Size}
+Stats/Network/ServerStatsItem/InPhysicsDetails {t:CFrameOnly, t:Mechanism, t:Translation, t:Rotation, t:Velocity}
+Stats/Network/ServerStatsItem/InPhysicsDetails/CFrameOnly {i:Size}
+Stats/Network/ServerStatsItem/InPhysicsDetails/Mechanism {i:Size}
+Stats/Network/ServerStatsItem/InPhysicsDetails/Translation {i:Size}
+Stats/Network/ServerStatsItem/InPhysicsDetails/Rotation {i:Size}
+Stats/Network/ServerStatsItem/InPhysicsDetails/Velocity {i:Size}
+Stats/Network/ServerStatsItem/DataPingDetails {LQToS, LBcsQ, RakPing, RRakRecvToAppPop, RAppPopToDeserialize, RDeserializeToPBQ, RQToS, RBscQ, LRakRecvToAppPop, LAppPopToSerialize, LDeserializeToProcess, EstTotal, MeasuredTotal, unrelLQToS, unrelLBcsQ, unrelRakPing, unrelRRakRecvToAppPop, unrelRAppPopToDeserialize, unrelRDeserializeToPBQ, unrelRQToS, unrelRBscQ, unrelLRakRecvToAppPop, unrelLAppPopToSerialize, unrelLDeserializeToProcess, unrelEstTotal, unrelMeasuredTotal}
+Stats/Network/ServerStatsItem/Send Data Types {t:InstanceNew, t:InstanceDelete, t:Ping, t:Data, t:Behavior, t:State, t:Appearance, t:Team, t:Video, t:Control, t:Events, t:InstanceDestroy, t:PureObjectDelete}
+Stats/Network/ServerStatsItem/Send Data Types/InstanceNew {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/InstanceDelete {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Ping {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Data {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Behavior {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/State {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Appearance {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Team {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Video {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Control {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/Events {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/InstanceDestroy {i:Size}
+Stats/Network/ServerStatsItem/Send Data Types/PureObjectDelete {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types {t:InstanceNew, t:InstanceDelete, t:Ping, t:Data, t:Behavior, t:State, t:Appearance, t:Team, t:Video, t:Control, t:Events, t:InstanceDestroy, t:PureObjectDelete}
+Stats/Network/ServerStatsItem/Received Data Types/InstanceNew {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/InstanceDelete {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Ping {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Data {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Behavior {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/State {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Appearance {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Team {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Video {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Control {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/Events {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/InstanceDestroy {i:Size}
+Stats/Network/ServerStatsItem/Received Data Types/PureObjectDelete {i:Size}
+Stats/Network/ServerStatsItem/Sent Physics Packets {i:Size, Throttle, Smoothed, i:Items Per Packet}
+Stats/Network/ServerStatsItem/SentTouchPackets {i:Size, i:WaitingTouches}
+Stats/Network/ServerStatsItem/Received Data Packets {Queue Size, Instance Size, Waiting Refs, Size}
+Stats/Network/ServerStatsItem/Received ISR Packets {Size}
+Stats/Network/ServerStatsItem/Received LR Packets {Size}
+Stats/Network/ServerStatsItem/Received Physics Packets {Average Lag, Average Buffer Seek, Max Buffer Seek, Wrong Order, Size}
+Stats/Network/ServerStatsItem/Sent ISR Packets {Size}
+Stats/Network/ServerStatsItem/In ISR Physics Details {Mechanism, CFrameOnly, Translation, Rotation, Velocity}
+Stats/Network/ServerStatsItem/In ISR Physics Details/Mechanism {Size}
+Stats/Network/ServerStatsItem/In ISR Physics Details/CFrameOnly {Size}
+Stats/Network/ServerStatsItem/In ISR Physics Details/Translation {Size}
+Stats/Network/ServerStatsItem/In ISR Physics Details/Rotation {Size}
+Stats/Network/ServerStatsItem/In ISR Physics Details/Velocity {Size}
+Stats/Network/ServerStatsItem/Out ISR Physics Details {Mechanism, CFrameOnly, Translation, Rotation, Velocity}
+Stats/Network/ServerStatsItem/Out ISR Physics Details/Mechanism {Size}
+Stats/Network/ServerStatsItem/Out ISR Physics Details/CFrameOnly {Size}
+Stats/Network/ServerStatsItem/Out ISR Physics Details/Translation {Size}
+Stats/Network/ServerStatsItem/Out ISR Physics Details/Rotation {Size}
+Stats/Network/ServerStatsItem/Out ISR Physics Details/Velocity {Size}
+Stats/Network/ServerStatsItem/Sent Cluster Packets {i:Size}
+Stats/Network/ServerStatsItem/Received Cluster Packets {Size}
+Stats/Network/ServerStatsItem/Received Touch Packets {Size}
+Stats/Network/ServerStatsItem/PropSync {ItemCount, AckCount}
+Stats/Network/ServerStatsItem/Received Stream Data {d:AvgReadTimePerItem, d:AvgInstancesPerItem, i:RequestedInstanceAvg, PendingRequestCount, GCDistance, NumRegions, CurrentRadius, NumReplicationFoci, NumPrefetches, PlayerPosition, PlayerRegion, LastKnownServerStreamCenter}
+Stats/Network/ServerStatsItem/Received Stream Data/PlayerPosition {X, Y, Z}
+Stats/Network/ServerStatsItem/Received Stream Data/PlayerRegion {X, Y, Z}
+Stats/Network/ServerStatsItem/Received Stream Data/LastKnownServerStreamCenter {X, Y, Z}
+Stats/Network/ServerStatsItem/Lr Data {LrBytesRecv, LrSegmentsRecv, LrEstimatedRawRecv, LrEstimatedOptimizedRecv, LrActualPreCompressRecv, LrActualPostCompressRecv, LrAssetsRecv, LrAssetsByDeltaRecv, LrDeltasRecv, LrCancelRecv, LrRemoveRecv, LrCompleteRecv, LrInlineRecv, LrIgnoreRecv, LrHashFail, LrHashCheck, LrMemCountRecv, LrMemEstBytesRecv}
+whichisa StatsItem Stats.PerformanceStats
+whichisa ScreenshotHud GuiService.ScreenshotHud
+whichisa NetworkPeer NetworkClient
+GuiService.ScreenshotHud true
+  new false Unable to create an Instance of type "ScreenshotHud"
+  fromExisting false Unable to create an Instance of type "ScreenshotHud"
+  clone true nil
+  its parent false Cannot change Parent of type ScreenshotHud
+  another false Cannot change Parent of type ScreenshotHud
+  nil false Cannot change Parent of type ScreenshotHud
+  back false Cannot change Parent of type ScreenshotHud
+  name true Other Same
+  child true true
+  value false GetValue is not a valid member of ScreenshotHud "GuiService.Same"
+  value string false GetValueString is not a valid member of ScreenshotHud "GuiService.Same"
+  display name false DisplayName is not a valid member of ScreenshotHud "GuiService.Same"
+  destroy true nil
+  left true false
+NetworkClient.ClientReplicator true
+  new false Unable to create an Instance of type "ClientReplicator"
+  fromExisting false Unable to create an Instance of type "ClientReplicator"
+  clone true nil
+  its parent false Cannot change Parent of type ClientReplicator
+  another false Cannot change Parent of type ClientReplicator
+  nil false Cannot change Parent of type ClientReplicator
+  back false Cannot change Parent of type ClientReplicator
+  name true Other Same
+  child true true
+  value false GetValue is not a valid member of ClientReplicator "NetworkClient.Same"
+  value string false GetValueString is not a valid member of ClientReplicator "NetworkClient.Same"
+  display name false DisplayName is not a valid member of ClientReplicator "NetworkClient.Same"
+  destroy false The Parent property of NetworkClient.Same is locked
+  left true true
+Stats.Network.Packets Thread true
+  new false Unable to create an Instance of type "StatsItem"
+  fromExisting false Unable to create an Instance of type "StatsItem"
+  clone false Stats.Network.Packets Thread cannot be cloned
+  its parent true true
+  another true Workspace
+  nil true nil
+  back true true
+  name true Other Same
+  child true true
+  value false The current thread cannot call 'GetValue' (lacking capability Plugin)
+  value string false The current thread cannot call 'GetValueString' (lacking capability Plugin)
+  display name false The current thread cannot read 'DisplayName' (lacking capability Plugin)
+  destroy true nil
+  left true false
+Stats.Workspace.World true
+  new false Unable to create an Instance of type "StatsItem"
+  fromExisting false Unable to create an Instance of type "StatsItem"
+  clone false Stats.Workspace.World cannot be cloned
+  its parent true true
+  another true Workspace
+  nil true nil
+  back true true
+  name true Other Same
+  child true true
+  value false The current thread cannot call 'GetValue' (lacking capability Plugin)
+  value string false The current thread cannot call 'GetValueString' (lacking capability Plugin)
+  display name false The current thread cannot read 'DisplayName' (lacking capability Plugin)
+  destroy true nil
+  left true false
+Workspace.Terrain true
+  new false Unable to create an Instance of type "Terrain"
+  fromExisting false Unable to create an Instance of type "Terrain"
+  clone false Cannot Clone() Terrain
+  its parent false Cannot change Parent of type Terrain
+  another false Cannot change Parent of type Terrain
+  nil false Cannot change Parent of type Terrain
+  back false Cannot change Parent of type Terrain
+  name true Terrain Terrain
+  child true true
+  value false GetValue is not a valid member of Terrain "Workspace.Terrain"
+  value string false GetValueString is not a valid member of Terrain "Workspace.Terrain"
+  display name false DisplayName is not a valid member of Terrain "Workspace.Terrain"
+  destroy false Cannot Destroy() Terrain
+  left true true
+copies refused refused true {Workspace TimerService SoundService VideoCaptureService Chat Players ReplicatedFirst TweenService MaterialService TextChatService PermissionsService StarterPlayer StarterPack StarterGui LocalizationService Teleport Service CollectionService PhysicsService InsertService GamePassService Debris CookiesService Selection VRService ContextActionService ScriptService AssetService TouchInputService Packages GuidRegistryService ServerScriptService DataStoreService HttpService ReplicatedStorage Lighting Teams VoiceChatService VideoService}
+copies nil refused true {Run Service GuiService Stats LogService MicroProfilerService ContentProvider KeyframeSequenceProvider AnimationClipProvider MarketplaceService PointsService NotificationService HttpRbxApiService TextService SharedTableRegistry PolicyService BadgeService FriendService UserInputService KeyboardService MouseService BrowserService CaptureService AnalyticsService SlimContentProvider Script Context MessagingService NetworkClient FeatureRestrictionManager CommerceService RecommendationService AdService SocialService AvatarCreationService AvatarEditorService GenerationService ScriptProfilerService HeapProfilerService ModerationService}
+copies nil refused false {JointsService}
+copies copied copied true {MemoryStoreService TestService ProximityPromptService}
+  clone PathfindingService true false
+  clone HapticService true false
+  clone GroupService true false
+  clone ReflectionService true false
+  clone EncodingService true false
+  clone VirtualInputManager true true
+  clone OpenCloudService false OpenCloudService cannot be cloned
+clone DataModel <game> cannot be cloned

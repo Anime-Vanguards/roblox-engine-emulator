@@ -1,0 +1,71 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-29
+TextChatService {BubbleChatConfiguration:BubbleChatConfiguration ChannelTabsConfiguration:ChannelTabsConfiguration ChatInputBarConfiguration:ChatInputBarConfiguration ChatWindowConfiguration:ChatWindowConfiguration}
+ChatWindowConfiguration true true true
+  new false Unable to create an Instance of type "ChatWindowConfiguration"
+  fromExisting false Unable to create an Instance of type "ChatWindowConfiguration"
+  clone false TextChatService.ChatWindowConfiguration cannot be cloned
+  its parent false Cannot change Parent of type ChatWindowConfiguration
+  another false Cannot change Parent of type ChatWindowConfiguration
+  nil false Cannot change Parent of type ChatWindowConfiguration
+  name true Other
+  child true true
+  destroy false The Parent property of TextChatService.ChatWindowConfiguration is locked
+  left true true
+ChatInputBarConfiguration true true true
+  new false Unable to create an Instance of type "ChatInputBarConfiguration"
+  fromExisting false Unable to create an Instance of type "ChatInputBarConfiguration"
+  clone false TextChatService.ChatInputBarConfiguration cannot be cloned
+  its parent false Cannot change Parent of type ChatInputBarConfiguration
+  another false Cannot change Parent of type ChatInputBarConfiguration
+  nil false Cannot change Parent of type ChatInputBarConfiguration
+  name true Other
+  child true true
+  destroy false The Parent property of TextChatService.ChatInputBarConfiguration is locked
+  left true true
+BubbleChatConfiguration true true true
+  new false Unable to create an Instance of type "BubbleChatConfiguration"
+  fromExisting false Unable to create an Instance of type "BubbleChatConfiguration"
+  clone false TextChatService.BubbleChatConfiguration cannot be cloned
+  its parent false Cannot change Parent of type BubbleChatConfiguration
+  another false Cannot change Parent of type BubbleChatConfiguration
+  nil false Cannot change Parent of type BubbleChatConfiguration
+  name true Other
+  child true true
+  destroy true
+  left true false
+ChannelTabsConfiguration true true true
+  new false Unable to create an Instance of type "ChannelTabsConfiguration"
+  fromExisting false Unable to create an Instance of type "ChannelTabsConfiguration"
+  clone false TextChatService.ChannelTabsConfiguration cannot be cloned
+  its parent false Cannot change Parent of type ChannelTabsConfiguration
+  another false Cannot change Parent of type ChannelTabsConfiguration
+  nil false Cannot change Parent of type ChannelTabsConfiguration
+  name true Other
+  child true true
+  destroy false The Parent property of TextChatService.ChannelTabsConfiguration is locked
+  left true true
+StarterPlayer {StarterCharacterScripts:StarterCharacterScripts StarterPlayerScripts:StarterPlayerScripts}
+StarterPlayerScripts true true true
+  new false Unable to create an Instance of type "StarterPlayerScripts"
+  fromExisting false Unable to create an Instance of type "StarterPlayerScripts"
+  clone false StarterPlayer.StarterPlayerScripts cannot be cloned
+  its parent false Cannot change Parent of type StarterPlayerScripts
+  another false Cannot change Parent of type StarterPlayerScripts
+  nil false Cannot change Parent of type StarterPlayerScripts
+  name true Other
+  child true true
+  destroy false The Parent property of StarterPlayer.StarterPlayerScripts is locked
+  left true true
+StarterCharacterScripts true true true
+  new false Unable to create an Instance of type "StarterCharacterScripts"
+  fromExisting false Unable to create an Instance of type "StarterCharacterScripts"
+  clone false StarterPlayer.StarterCharacterScripts cannot be cloned
+  its parent false Cannot change Parent of type StarterCharacterScripts
+  another false Cannot change Parent of type StarterCharacterScripts
+  nil false Cannot change Parent of type StarterCharacterScripts
+  name true Other
+  child true true
+  destroy false The Parent property of StarterPlayer.StarterCharacterScripts is locked
+  left true true
+whichisa StarterCharacterScripts true TextChatService

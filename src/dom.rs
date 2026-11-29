@@ -21,6 +21,9 @@ pub struct InstanceId {
     pub generation: u32,
 }
 
+/// The serials of the instances [`Dom::create_starting`] makes start here, past any the run's own numbering reaches.
+pub const STARTING_SERIALS: u32 = 1 << 31;
+
 pub mod flags {
     pub const DESTROYED: u16 = 1;
     pub const PARENT_LOCKED: u16 = 1 << 1;
@@ -1000,6 +1003,8 @@ pub struct Dom {
     /// nothing else signals that a tween ended on an instance already outside the DataModel)
     unpinned: Vec<InstanceId>,
     next_serial: u32,
+    /// How many instances [`Dom::create_starting`] made
+    starting: u32,
     pub defaults: Defaults,
     /// Bumped on every parent change anywhere (structure version)
     pub structure_version: u64,
@@ -1410,6 +1415,15 @@ impl Dom {
         let first = self.next_serial + 1;
         self.next_serial += count;
         first
+    }
+
+    /// Creates an unparented instance of `class` that a session holds from its start but that is made when something looks for it
+    /// (services/starting.rs): its serial is outside the run's numbering ([`STARTING_SERIALS`]), so no instance made later has
+    /// another serial for it.
+    pub fn create_starting(&mut self, reflection: &Reflection, class: ClassId) -> InstanceId {
+        let serial = STARTING_SERIALS + self.starting;
+        self.starting += 1;
+        self.create_with_serial(reflection, class, serial)
     }
 
     /// Creates an unparented instance of `class` with a serial [`Dom::reserve_serials`] reserved.
@@ -2145,6 +2159,20 @@ impl Dom {
             self.at_mut(child).place = place as u32;
         }
         self.at_mut(parent).children = children;
+    }
+
+    /// Puts `first` (children of `parent`) before its other children, in this order; the others keep theirs.
+    pub fn lead_children(&mut self, parent: InstanceId, first: &[InstanceId]) {
+        let children = self.at(parent).children.slice();
+        if children.starts_with(first) {
+            return;
+        }
+        let mut order = first.to_vec();
+        order.extend(children.iter().filter(|child| !first.contains(child)));
+        self.reorder_children(parent, &order);
+        let instance = self.at_mut(parent);
+        instance.child_version = instance.child_version.wrapping_add(1);
+        self.structure_version += 1;
     }
 
     /// Replaces `old` by `new` in the same child slot of `parent` (project EnsureChild).

@@ -324,7 +324,10 @@ pub const INSTANCE_LOCKED_SERVICES: &[&str] = &[
 
 /// The classes other than services that refuse every Parent write by class (measured in a 0.747 client and server:
 /// "Cannot change Parent of type Terrain"); a player's Backpack and StarterGear, the Camera and the Player have no lock.
-pub const CLASS_LOCKED: &[&str] = &["PlayerGui", "PlayerScripts", "StarterCharacterScripts", "StarterPlayerScripts", "Terrain", "TextFilterResult", "Translator"];
+pub const CLASS_LOCKED: &[&str] = &[
+    "BubbleChatConfiguration", "ChannelTabsConfiguration", "ChatInputBarConfiguration", "ChatWindowConfiguration", "ClientReplicator", "PlayerGui",
+    "PlayerScripts", "ScreenshotHud", "ServerReplicator", "StarterCharacterScripts", "StarterPlayerScripts", "Terrain", "TextFilterResult", "Translator",
+];
 
 /// A class: the dump's (ReflectedClass) merged over rbx-dom's ([`ClassInfo::reflected`] tells them apart).
 #[derive(Debug)]
@@ -827,6 +830,8 @@ pub const CAPABILITY_CALLS: &[(&str, &str, &str)] = &[
     ("Selection", "AddFocusCallback", "RobloxScript"),
     ("Selection", "ClearTerrainSelectionHack", "RobloxScript"),
     ("Selection", "SetTerrainSelectionHack", "RobloxScript"),
+    ("StatsItem", "GetValue", "Plugin"),
+    ("StatsItem", "GetValueString", "Plugin"),
     // The animation classes' (measured the same on a 0.747 playing client and server, called with no arguments:
     // tools/parity/probes/animation_members.luau)
     ("KeyframeSequenceProvider", "GetKeyframeSequence", "Plugin"),
