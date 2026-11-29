@@ -151,6 +151,10 @@ pub struct Options {
     /// 5 also put the harness in the DataModel's Studio VM (lua/vms.rs): its own `_G`, `shared` and module copies, the modules it
     /// requires loading at its identity; a script it starts runs as the game's code does.
     pub identity: u8,
+    /// Whether the run was given its identity (`--identity` on the command line): in an edit run an explicit 2 is a game script's
+    /// (its capabilities, the services a game script gets), where an edit run's code is otherwise a plugin's
+    /// ([`Options::edit_plugin`]). False for a host that sets [`Options::identity`] alone: an edit run keeps a plugin's code.
+    pub explicit_identity: bool,
     /// `debug.loadmodule` works (`--load-module`), as where Roblox's FFlagEnableLoadModule is on (a Studio whose
     /// ClientAppSettings.json sets it); off, as in a live client and a plain Studio, it raises "debug.loadmodule is not enabled."
     pub load_module: bool,
@@ -200,6 +204,7 @@ impl Default for Options {
             run_context: RunContext::Client,
             studio: true,
             identity: 2,
+            explicit_identity: false,
             load_module: false,
             load_string: false,
             native: false,
@@ -220,6 +225,12 @@ impl Default for Options {
 impl Options {
     pub fn edit_mode(&self) -> bool {
         self.mode == "edit"
+    }
+
+    /// Whether an edit run's code is a plugin's (its capabilities and the services a plugin gets): unless the command line gave
+    /// `--identity 2` ([`Options::explicit_identity`]), which makes it a game script's. False in a play run.
+    pub fn edit_plugin(&self) -> bool {
+        self.edit_mode() && !(self.explicit_identity && self.identity == 2)
     }
 
     pub fn server(&self) -> bool {

@@ -138,9 +138,10 @@ impl Engine {
     }
 
     /// The capabilities the running code holds: a game script's in a play run (a client's and a server's alike), a plugin's in the
-    /// edit run context (services/reflection_data.rs)
+    /// edit run context (services/reflection_data.rs), a game script's there too when the command line gave `--identity 2`
+    /// (Options::edit_plugin)
     pub fn script_capabilities(&self) -> u64 {
-        if self.options.edit_mode() { crate::services::reflection_data::PLUGIN_CAPS } else { crate::services::reflection_data::SCRIPT_CAPS }
+        if self.options.edit_plugin() { crate::services::reflection_data::PLUGIN_CAPS } else { crate::services::reflection_data::SCRIPT_CAPS }
     }
 
     /// The capabilities the harness's own code holds at the run's harness identity: the command bar's identity 4's at

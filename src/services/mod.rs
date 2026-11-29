@@ -613,13 +613,14 @@ const HIDDEN_CHILDREN: &[&str] = &[
     "SlimReplicationService", "StudioData",
 ];
 
-/// Whether a game script's GetService or FindService of `name` answers nil in this run: [`HIDDEN_SERVICES`] in a play run, and in
-/// any run a name of them ree knows no class of (the client knows every one; ree would raise "is not a valid Service name").
+/// Whether a game script's GetService or FindService of `name` answers nil in this run: [`HIDDEN_SERVICES`] in a play run and in an
+/// edit run given `--identity 2` (a game script's code: Options::edit_plugin), and in any run a name of them ree knows no class of
+/// (the client knows every one; ree would raise "is not a valid Service name").
 fn hidden_service(engine: &Engine, name: &str) -> bool {
     if HIDDEN_SERVICES.binary_search(&name).is_err() {
         return !engine.options.edit_mode() && !engine.options.server() && name == "ClusterPacketCache";
     }
-    !engine.options.edit_mode() || engine.reflection.class_id(name).is_none()
+    !engine.options.edit_plugin() || engine.reflection.class_id(name).is_none()
 }
 
 /// What a game script's GetService raises in a play run for a service its side lacks and may not make (measured likewise): a client's

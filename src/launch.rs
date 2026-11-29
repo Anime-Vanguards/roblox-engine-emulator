@@ -371,6 +371,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         run_context,
         studio: args.studio.unwrap_or(true),
         identity: args.identity.unwrap_or(2),
+        explicit_identity: args.identity.is_some(),
         load_module: args.load_module,
         load_string: args.load_string,
         native: args.native,
@@ -624,6 +625,12 @@ mod tests {
         assert_eq!(live.options.identity, 2);
         assert_eq!(prepare(&args(&["--mode", "play", "--identity", "4"]), Path::new("C:/somewhere")).unwrap().options.identity, 4);
         assert_eq!(prepare(&args(&["--mode", "play", "--identity", "5"]), Path::new("C:/somewhere")).unwrap().options.identity, 5);
+        // (an edit run's code is a plugin's unless the command line gives 2: omitted and given are told apart)
+        let edit = |words: &[&str]| prepare(&args(words), Path::new("C:/somewhere")).unwrap().options;
+        assert!(edit(&["--mode", "edit"]).edit_plugin() && !edit(&["--mode", "edit"]).explicit_identity);
+        assert!(!edit(&["--mode", "edit", "--identity", "2"]).edit_plugin() && edit(&["--mode", "edit", "--identity", "2"]).explicit_identity);
+        assert!(edit(&["--mode", "edit", "--identity", "4"]).edit_plugin() && edit(&["--mode", "edit", "--identity", "5"]).edit_plugin());
+        assert!(!edit(&["--mode", "play", "--identity", "5"]).edit_plugin() && !crate::Options::default().explicit_identity);
         assert!(parse(&["--identity".to_string(), "8".to_string()]).unwrap_err().contains("2 (a game script's, the default), 4 (the command bar's) or 5"));
         let refused = |words: &[&str]| prepare(&args(words), Path::new("C:/somewhere")).err().unwrap_or_default();
         assert!(refused(&["--run-context", "server"]).contains("needs --mode play"));

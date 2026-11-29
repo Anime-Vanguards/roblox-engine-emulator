@@ -4438,6 +4438,31 @@ end
     assert_eq!(answers("2", false), ["nil nil nil | nil nil nil nil nil"]);
 }
 
+/// An edit run's code is a plugin's unless the command line gives `--identity 2`, which makes it a game script's (its capabilities
+/// and the services a game script gets), with the edit run's clocks and RunService answers; `--identity 4` is the command bar's
+/// (LocalUser too), `5` a plugin's as the default
+#[test]
+fn an_explicit_identity_two_makes_an_edit_runs_code_a_game_scripts() {
+    let harness = r##"return function(Context)
+	local function try(F) local Ok, Problem = pcall(F) return if Ok then "ok" else (string.gsub(tostring(Problem), "^.-:%d+: ", "")) end
+	print(try(function() Instance.new("PluginAction") end), try(function() Instance.new("DebuggerWatch") end), try(settings), typeof(game:GetService("CoreGui")), game:GetService("RunService"):IsRunning())
+end
+"##;
+    let edit = |extra: &[&str]| {
+        let mut args = vec!["--mode", "edit", "--run-context", "edit"];
+        args.extend_from_slice(extra);
+        harness_lines(&format!("edit-identity-{}", extra.join("")), harness, false, &args)
+    };
+    let plugin = "ok The current thread cannot create 'DebuggerWatch' (lacking capability LocalUser) ok Instance false";
+    assert_eq!(edit(&[]), [plugin]);
+    assert_eq!(edit(&["--identity", "5"]), [plugin]);
+    assert_eq!(edit(&["--identity", "4"]), ["ok ok ok Instance false"]);
+    assert_eq!(
+        edit(&["--identity", "2"]),
+        ["The current thread cannot create 'PluginAction' (lacking capability Plugin) The current thread cannot create 'DebuggerWatch' (lacking capability LocalUser) The current thread cannot call 'settings' (lacking capability Plugin) nil false"]
+    );
+}
+
 /// In a loopback run `--identity 5` makes each side's harness a plugin's code on that side
 #[test]
 fn each_loopback_side_runs_plugin_code() {
