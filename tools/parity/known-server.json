@@ -87,6 +87,10 @@
 		{
 			"line": "error require-number | Downloading asset failed for asset id 5.  Is the asset id correct and is the asset type \"Model\"?",
 			"why": "require(assetId) on a server downloads the asset and names it when that fails (Downloading asset failed for asset id 5 ...); ree runs offline and refuses with its own message"
+		},
+		{
+			"line": "globals shared=table _G=table _VERSION=string workspace=userdata Workspace=userdata game=userdata Game=userdata script=userdata plugin=nil settings=function UserSettings=function tick=function time=function elapsedTime=function wait=function delay=function spawn=function ypcall=function printidentity=function stats=function version=function PluginManager=function LoadLibrary=nil collectgarbage=function gcinfo=function require=function unpack=function Stats=function warn=function DebuggerManager=nil utf8=table buffer=table vector=table task=table bit32=table",
+			"why": "roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
 		}
 	],
 	"events_fired": [

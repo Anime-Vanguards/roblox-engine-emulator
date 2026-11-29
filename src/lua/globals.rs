@@ -1563,7 +1563,26 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     shared.raw_set("stats", named(lua, "stats", Library, stats.clone())?)?;
     shared.raw_set("Stats", named(lua, "Stats", Library, stats)?)?;
     shared.raw_set("shared", lua.create_table()?)?;
-    shared.raw_set("PluginManager", named(lua, "PluginManager", Library, super::create_boxed_unit(lua, Box::new(|_| Ok(LuaValue::Nil)))?)?)?;
+    // (refused to a game script as settings() is: a playing client and a server)
+    shared.raw_set("PluginManager", library_function(lua, "PluginManager", move |_, _| {
+        if !edit {
+            return raise_plain("The current thread cannot call 'PluginManager' (lacking capability Plugin)");
+        }
+        Ok(values([LuaValue::Nil]))
+    })?)?;
+    // DebuggerManager() is Studio's own: a playtest's client and server have it and refuse a game script (Studio 0.748, a solo playtest,
+    // any arguments); a session without Studio's editor has none, at any script identity (roblox-sim 0.747 and 0.748, a client and a
+    // server), nor has a run that answers as a live game (--studio false). A plugin's is not emulated.
+    if engine.options.studio {
+        let e = engine.clone();
+        shared.raw_set("DebuggerManager", library_function(lua, "DebuggerManager", move |lua, _| {
+            if !edit {
+                return raise_plain("The current thread cannot call 'DebuggerManager' (lacking capability Plugin)");
+            }
+            e.missing(Some(lua), "Global", "DebuggerManager");
+            Ok(values([LuaValue::Nil]))
+        })?)?;
+    }
     let print: LuaFunction = exports.get("Print")?;
     shared.raw_set(
         "printidentity",

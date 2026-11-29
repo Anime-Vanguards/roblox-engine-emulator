@@ -190,7 +190,7 @@
 		},
 		{
 			"line": "globals shared=table _G=table _VERSION=string workspace=userdata Workspace=userdata game=userdata Game=userdata script=nil plugin=nil settings=function UserSettings=function tick=function time=function elapsedTime=function wait=function delay=function spawn=function ypcall=function printidentity=function stats=function version=function PluginManager=function LoadLibrary=nil collectgarbage=function gcinfo=function require=function unpack=function Stats=function warn=function DebuggerManager=nil utf8=table buffer=table vector=table task=table bit32=table",
-			"why": "the capture's job environment has no script global (a LocalScript's has one); ree's harness has one"
+			"why": "the capture's job environment has no script global (a LocalScript's has one); ree's harness has one; roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
 		}
 	],
 	"events_fired": [

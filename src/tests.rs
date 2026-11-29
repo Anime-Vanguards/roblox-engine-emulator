@@ -15522,6 +15522,14 @@ fn a_frames_collision_group_changes_log_one_snapshot_on_a_loopback_server() {
     assert_eq!(logged(&engine), 1, "the next frame's change");
 }
 
+/// A run that answers as a live game has no DebuggerManager, as a client and a server outside Studio's editor have none
+#[test]
+fn a_live_game_has_no_debugger_manager() {
+    let (lua, engine) = start_with(Options { mode: "play".into(), studio: false, ..Options::default() });
+    let output = run(&lua, &engine, r#"assert(DebuggerManager == nil and type(PluginManager) == "function") print("ok")"#);
+    assert_eq!(output, vec!["print: ok"]);
+}
+
 /// settings() is refused to a game script, which a play run's scripts are, and the settings services are no children of the
 /// DataModel's or of UserSettings()' (measured in a 0.747 client and server: tools/parity/probes/global_settings.luau). It was a
 /// table of tables, and GetService made a settings service, or any other, under either.
@@ -15535,6 +15543,10 @@ fn settings_is_refused_to_a_game_script_and_no_other_provider_holds_a_settings_s
         local Ok, Problem = pcall(settings)
         assert(not Ok and Problem == "The current thread cannot call 'settings' (lacking capability Plugin)", tostring(Problem))
         assert(select(2, pcall(settings, 1, "x")) == Problem)
+        for _, Name in { "PluginManager", "DebuggerManager" } do
+            local Message = `The current thread cannot call '{Name}' (lacking capability Plugin)`
+            assert(select(2, pcall(getfenv(0)[Name])) == Message and select(2, pcall(getfenv(0)[Name], 1, "x")) == Message)
+        end
         -- the DataModel: a settings service a game script may not have is nil, another refused
         assert(game:GetService("RenderSettings") == nil and game:FindService("RenderSettings") == nil)
         assert(select(2, pcall(game.GetService, game, "TaskScheduler")) == "Invalid parent for Service. TaskScheduler cannot be parented to " .. game.Name .. " .")
