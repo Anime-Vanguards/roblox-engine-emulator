@@ -229,6 +229,49 @@ fn a_root_project_combines_a_datamodel_project_and_a_workspace_project() {
     assert!(!lines.iter().any(|line| line.starts_with("warn:") || line.starts_with("error:")), "{lines:?}");
 }
 
+/// A tree's StarterPlayerScripts, StarterCharacterScripts and Terrain that name no class take their own, as Rojo builds them (`rojo build`
+/// 7.6.1 of this tree, the nodes with a `$path` and those without), and stand for those a session starts with
+#[test]
+fn a_rojo_tree_names_the_places_own_instances_without_a_class() {
+    let root = scratch("own");
+    write(
+        &root,
+        &[
+            (
+                "place.project.json",
+                r#"{"name": "Own", "tree": {"$className": "DataModel",
+                    "StarterPlayer": {"StarterPlayerScripts": {"Client": {"$path": "src"}}, "StarterCharacterScripts": {"$path": "src"}},
+                    "Workspace": {"Terrain": {"Marker": {"$path": "src"}}}}}"#,
+            ),
+            ("src/Value.luau", "return 7"),
+            (
+                "harness.luau",
+                "return function()
+                 for _, Parent in { game.StarterPlayer, workspace } do
+                     for _, Child in Parent:GetChildren() do
+                         print(Parent, Child.ClassName, Child.Name, #Child:GetChildren())
+                     end
+                 end
+                 print(workspace.Terrain:FindFirstChild('Marker') ~= nil)
+                 end",
+            ),
+        ],
+    );
+    let (project, harness) = (root.join("place.project.json").to_string_lossy().into_owned(), root.join("harness.luau").to_string_lossy().into_owned());
+    let (_, lines) = run_words(&["--rojo", &project, "--harness", &harness, "--seconds", "0.2", "--mode", "play"]);
+    let _ = std::fs::remove_dir_all(&root);
+    for wanted in [
+        "print: StarterPlayer StarterPlayerScripts StarterPlayerScripts 1",
+        "print: StarterPlayer StarterCharacterScripts StarterCharacterScripts 1",
+        "print: Workspace Terrain Terrain 1",
+        "print: true",
+    ] {
+        assert_eq!(lines.iter().filter(|line| line.ends_with(wanted)).count(), 1, "{wanted}: {lines:?}");
+    }
+    assert_eq!(lines.iter().filter(|line| line.contains("print: StarterPlayer ")).count(), 2, "{lines:?}");
+    assert_eq!(lines.iter().filter(|line| line.contains("Terrain")).count(), 1, "{lines:?}");
+}
+
 /// A loopback run with no harness boots the place a Rojo project describes as a play session does: the server runs the
 /// Script mapped into ServerScriptService, the client the LocalScript mapped into StarterPlayerScripts (copied into its
 /// PlayerScripts), each requiring a module mapped into ReplicatedStorage

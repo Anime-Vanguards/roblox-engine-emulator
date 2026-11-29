@@ -2549,6 +2549,7 @@ fn mount_plain_directory_as(
     let known = match relative {
         "StarterPlayer/StarterPlayerScripts" => Some("StarterPlayerScripts"),
         "StarterPlayer/StarterCharacterScripts" => Some("StarterCharacterScripts"),
+        "Workspace/Terrain" => Some("Terrain"),
         _ => None,
     };
     let explicit_class = init.as_ref().map(|&(_, c)| c).or(table.as_ref().map(|_| "LocalizationTable")).or(meta_class).or(known);
@@ -3032,6 +3033,17 @@ impl Mount {
     }
 }
 
+/// The class of a place's own instance that a project's tree names without one, by the class it is in: Rojo's rule (`rojo build` 7.6.1:
+/// a node with neither `$className` nor `$path` is one of these, or a service, or refused)
+fn place_class(parent_class: &str, name: &str) -> Option<&'static str> {
+    match (parent_class, name) {
+        ("StarterPlayer", "StarterPlayerScripts") => Some("StarterPlayerScripts"),
+        ("StarterPlayer", "StarterCharacterScripts") => Some("StarterCharacterScripts"),
+        ("Workspace", "Terrain") => Some("Terrain"),
+        _ => None,
+    }
+}
+
 /// Applies one [`Mount`]: the service, Folders for missing intermediate instances, then the
 /// directory / file / class instance at the last segment. A directory mounted at a service
 /// merges its contents into the service.
@@ -3048,7 +3060,8 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
     let mut parent = service;
     for segment in middle {
         let mut state = engine.state.borrow_mut();
-        parent = ensure_child(&mut state, reflection, parent, segment, "Folder", &mut mount);
+        let class = place_class(&reflection.class(state.dom.at(parent).class).name, segment).unwrap_or("Folder");
+        parent = ensure_child(&mut state, reflection, parent, segment, class, &mut mount);
     }
     let relative = spec.segments.join("/");
     match &spec.target {
