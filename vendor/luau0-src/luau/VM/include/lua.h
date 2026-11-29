@@ -289,6 +289,8 @@ LUA_API int lua_getthreadglobals(lua_State* L, lua_State* thread);
 LUA_API const void* lua_threadglobalspointer(lua_State* thread);
 LUA_API void lua_setthreadowner(lua_State* thread, unsigned int owner);
 LUA_API unsigned int lua_getthreadowner(lua_State* thread);
+// Pushes an independent math.random / math.randomseed pair backed by its own 64-bit PCG32 state (upvalue userdata)
+LUA_API void lua_pushrandomstream(lua_State* L);
 LUA_API int lua_costatus(lua_State* L, lua_State* co);
 LUA_API int lua_hasfinalizers(lua_State* L);
 LUA_API void lua_pushfinalizerfunction(lua_State* L, lua_State* co, int toclose);

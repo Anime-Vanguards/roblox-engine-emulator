@@ -42,6 +42,7 @@ unsafe extern "C" {
     fn lua_getthreadglobals(state: *mut ffi::lua_State, thread: *mut ffi::lua_State) -> c_int;
     fn lua_getthreadowner(thread: *mut ffi::lua_State) -> c_uint;
     fn lua_threadglobalspointer(thread: *mut ffi::lua_State) -> *const c_void;
+    fn lua_pushrandomstream(state: *mut ffi::lua_State);
 }
 
 /// The VM code runs in, within its DataModel
@@ -477,89 +478,13 @@ pub fn invoke_across(lua: &Lua, from: Vm, to: Vm, args: LuaMultiValue, finished:
 // The Studio VM's own libraries: its `math` (its own random stream) and `Random` (its own unseeded sequence), frozen copies of
 // the game VM's with those members replaced; every other global its environments read through to the shared globals.
 
-/// lmathlib.cpp's PCG32_INC
-const PCG32_INC: u64 = 105;
-
-/// Luau's PCG32 step (VM/src/lmathlib.cpp pcg32_random), the generator math.random draws from in every VM
-fn pcg32_random(state: &mut u64) -> u32 {
-    let old = *state;
-    *state = old.wrapping_mul(6364136223846793005).wrapping_add(PCG32_INC | 1);
-    let shifted = (((old >> 18) ^ old) >> 27) as u32;
-    let rotation = (old >> 59) as u32;
-    shifted.rotate_right(rotation)
-}
-
-/// Luau's pcg32_seed (math.randomseed)
-fn pcg32_seed(state: &mut u64, seed: u64) {
-    *state = 0;
-    pcg32_random(state);
-    *state = state.wrapping_add(seed);
-    pcg32_random(state);
-}
-
-/// The Studio VM's math.random: Luau's own (lmathlib.cpp math_random: the same draws, arguments and errors) on the VM's state,
-/// the closure's userdata upvalue
-unsafe extern "C-unwind" fn studio_random(state: *mut ffi::lua_State) -> c_int {
-    // SAFETY: a C function's own state; its first upvalue is the 8-byte userdata studio_math made
-    unsafe {
-        let rng = &mut *(ffi::lua_touserdata(state, ffi::lua_upvalueindex(1)) as *mut u64);
-        match ffi::lua_gettop(state) {
-            0 => {
-                let low = pcg32_random(rng);
-                let high = pcg32_random(rng);
-                let bits = u64::from(low) | (u64::from(high) << 32);
-                ffi::lua_pushnumber(state, bits as f64 * 2f64.powi(-64));
-            }
-            1 => {
-                let upper = ffi::luaL_checkinteger_(state, 1);
-                if upper < 1 {
-                    ffi::luaL_argerror(state, 1, c"interval is empty".as_ptr());
-                }
-                let x = u64::from(upper as u32) * u64::from(pcg32_random(rng));
-                ffi::lua_pushinteger_(state, (1 + (x >> 32)) as c_int);
-            }
-            2 => {
-                let lower = ffi::luaL_checkinteger_(state, 1);
-                let upper = ffi::luaL_checkinteger_(state, 2);
-                if lower > upper {
-                    ffi::luaL_argerror(state, 2, c"interval is empty".as_ptr());
-                }
-                let span = (upper as u32).wrapping_sub(lower as u32);
-                if span == u32::MAX {
-                    ffi::luaL_argerror(state, 2, c"interval is too large".as_ptr());
-                }
-                let x = u64::from(span + 1) * u64::from(pcg32_random(rng));
-                ffi::lua_pushinteger_(state, lower.wrapping_add((x >> 32) as c_int));
-            }
-            _ => ffi::luaL_error(state, c"wrong number of arguments".as_ptr()),
-        }
-        1
-    }
-}
-
-/// The Studio VM's math.randomseed (lmathlib.cpp math_randomseed) on the same state
-unsafe extern "C-unwind" fn studio_randomseed(state: *mut ffi::lua_State) -> c_int {
-    // SAFETY: as studio_random's
-    unsafe {
-        let seed = ffi::luaL_checkinteger_(state, 1);
-        let rng = &mut *(ffi::lua_touserdata(state, ffi::lua_upvalueindex(1)) as *mut u64);
-        pcg32_seed(rng, seed as i64 as u64);
-        0
-    }
-}
-
-/// The Studio VM's `math.random` and `math.randomseed`, sharing one state of their own
+/// The Studio VM's `math.random` and `math.randomseed`, sharing one 64-bit PCG32 state of their own inside Luau
+/// (patches/luau/32-random-stream.patch)
 fn studio_math_functions(lua: &Lua) -> LuaResult<(LuaFunction, LuaFunction)> {
-    // SAFETY: a new 8-byte userdata (the state, zeroed until seeded) is the one upvalue of both closures, which are left as the two
-    // results
+    // SAFETY: `lua_pushrandomstream` pushes the `(random, randomseed)` pair backed by a fresh 8-byte upvalue userdata.
     unsafe {
         lua.exec_raw::<(LuaFunction, LuaFunction)>((), |state| {
-            let rng = ffi::lua_newuserdata(state, 8) as *mut u64;
-            rng.write_unaligned(0);
-            ffi::lua_pushvalue(state, -1);
-            ffi::lua_pushcclosurek(state, studio_random, c"random".as_ptr(), 1, None);
-            ffi::lua_insert(state, -2);
-            ffi::lua_pushcclosurek(state, studio_randomseed, c"randomseed".as_ptr(), 1, None);
+            lua_pushrandomstream(state);
         })
     }
 }
