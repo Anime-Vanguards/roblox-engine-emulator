@@ -58,7 +58,7 @@ fn other_lines(summary: &Json) -> Vec<String> {
     summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] != "missing").map(|line| format!("{}: {}", line["kind"].as_str().unwrap(), line["message"].as_str().unwrap())).collect()
 }
 
-/// A reflected method nothing implements (Humanoid:UnequipTools) still answers nil and changes nothing, and now says so: its
+/// A reflected method nothing implements that returns nothing (Humanoid:UnequipTools) changes nothing and says so: its
 /// first call writes a `missing` line naming the script's line, and the summary lists it with every call counted and the
 /// first call's position
 #[test]
@@ -80,6 +80,149 @@ end
     assert_eq!(missing_lines(&summary), ["Humanoid.UnequipTools is not emulated @ ReplicatedStorage.RURFixtures.UnequipTools:3"]);
     assert_eq!(other_lines(&summary), ["print: 0 100"]);
     assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.UnequipTools", "count": 3, "first": "ReplicatedStorage.RURFixtures.UnequipTools:3" }]));
+}
+
+/// An unemulated method answers a value of the type the reflection says it returns, a new one each call, and reports itself as before;
+/// one value, nil, where the type fixes none, and no value for a Tuple and for nothing (measured: tools/parity/probes/stand_ins.luau).
+#[test]
+fn an_unemulated_method_answers_a_value_of_its_type() {
+    let summary = run_harness(
+        "Types",
+        r##"return function(Context)
+	local function Is(Expected, ...)
+		local Values = {}
+		for Index = 1, select("#", ...) do
+			local Value = select(Index, ...)
+			table.insert(Values, `{typeof(Value)} {if type(Value) == "table" then #Value else tostring(Value)}`)
+		end
+		assert(table.concat(Values, ", ") == Expected, `{table.concat(Values, ", ")}, not {Expected}`)
+	end
+	local Humanoid, Fader, Terrain = Instance.new("Humanoid"), Instance.new("AudioFader"), workspace.Terrain
+	Is("boolean false", Humanoid:HasStatus(Enum.Status.Poison))
+	Is("number 0", workspace:GetNumAwakeParts())
+	Is("string ", game:GetService("ModerationService"):CreateReviewableContentKey("x"))
+	Is("table 0", Fader:GetInputPins())
+	Is("table 0", Fader:GetConnectedWires("Input"))
+	Is("EnumItem Enum.AccessoryType.Unknown", game:GetService("AvatarEditorService"):GetAccessoryType(Enum.AvatarAssetType.Hat))
+	Is("Vector3 0, 0, 0", Humanoid:GetMoveVelocity())
+	Is("Vector2 0, 0", Instance.new("ScrollingFrame"):GetScrollVelocity())
+	Is("UDim2 {0, 0}, {0, 0}", Instance.new("UIDragDetector"):GetReferencePosition())
+	Is("CFrame 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1", game:GetService("VRService"):GetUserCFrame(Enum.UserCFrame.Head))
+	Is("Color3 0, 0, 0", Terrain:GetMaterialColor(Enum.Material.Grass))
+	assert(Instance.new("AudioRecorder"):GetTemporaryContent().SourceType == Enum.ContentSourceType.None)
+	-- a class a script can make: new, named as it, without a parent; each call's own
+	local Region = Region3int16.new(Vector3int16.new(), Vector3int16.new(1, 1, 1))
+	local First, Second = Terrain:CopyRegion(Region), Terrain:CopyRegion(Region)
+	assert(First.ClassName == "TerrainRegion" and First.Name == "TerrainRegion" and First.Parent == nil and First ~= Second)
+	First.Parent = workspace
+	assert(Fader:GetInputPins() ~= Fader:GetInputPins())
+	-- a connection nothing fires
+	local Drag = Instance.new("DragDetector")
+	local One, Two = Drag:AddConstraintFunction(1, function() error("fired") end), Drag:AddConstraintFunction(1, function() end)
+	Is("RBXScriptConnection Connection", One)
+	assert(One ~= Two and One.Connected and Two.Connected)
+	One:Disconnect()
+	assert(not One.Connected and Two.Connected)
+	-- nothing the type fixes: one nil; a Tuple and nothing: no value
+	Is("nil nil", Instance.new("StyleRule"):GetProperty("x"))
+	Is("nil nil", game:GetService("TeleportService"):GetArrivingTeleportGui())
+	Is("nil nil", game:GetService("UserInputService"):GetDeviceGravity())
+	Is("nil nil", Instance.new("TextChannel"):DisplaySystemMessage("x"))
+	Is("", Terrain:GetWaterCell(1, 1, 1))
+	Is("", Humanoid:UnequipTools())
+	-- switched off in Roblox: no script has its value
+	Is("", Instance.new("AudioStreamReader"):Read(1))
+	Is("", game:GetService("AssetService"):CreateTextureAsync({}))
+end
+"##,
+        &[],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+    assert_eq!(summary["errors"], 0, "{summary}");
+    assert!(other_lines(&summary).is_empty(), "{summary}");
+    let counts: std::collections::HashMap<&str, u64> =
+        summary["unemulated"].as_array().unwrap().iter().map(|entry| (entry["member"].as_str().unwrap(), entry["count"].as_u64().unwrap())).collect();
+    assert_eq!(counts.len(), 22, "{summary}");
+    assert_eq!((counts["AudioFader.GetInputPins"], counts["DragDetector.AddConstraintFunction"], counts["Terrain.CopyRegion"]), (3, 2, 2));
+    assert_eq!(counts["AssetService.CreateTextureAsync"], 1);
+}
+
+/// An unemulated method that waits answers at the next frame's start, after the render step and before wait()'s threads, where time() is
+/// the last frame's still (measured in a 0.747 client), called with `:` and through pcall, and in the order of the calls; a thread that
+/// cannot yield is refused and the call reports nothing; the exceptions answer at once.
+#[test]
+fn an_unemulated_async_method_answers_a_frame_later() {
+    let summary = run_harness(
+        "Waits",
+        r##"return function(Context)
+	local RunService, Avatars, Badges = game:GetService("RunService"), game:GetService("AvatarEditorService"), game:GetService("BadgeService")
+	local Frame, Place = 0, "start"
+	for _, Name in { "PreRender", "PreAnimation", "Heartbeat" } do
+		RunService[Name]:Connect(function()
+			Place = Name
+			if Name == "Heartbeat" then
+				Frame += 1
+			end
+		end)
+	end
+	task.wait()
+	-- from task.wait's resumptions: the next frame's start
+	local Order = {}
+	for Index = 1, 3 do
+		task.spawn(function()
+			local Began, At = Frame, time()
+			local Rules = Avatars:GetAvatarRulesAsync()
+			assert(typeof(Rules) == "table" and Frame == Began + 1 and Place == "PreRender" and time() == At, `{Frame - Began} {Place} {time() - At}`)
+			table.insert(Order, Index)
+		end)
+	end
+	RunService.Heartbeat:Wait()
+	assert(#Order == 0)
+	task.wait()
+	assert(table.concat(Order) == "123", table.concat(Order))
+	-- every kind of answer, nothing included
+	local function Waits(Expected, Method, ...)
+		local Began = Frame
+		local Results = table.pack(pcall(Method, ...))
+		assert(Results[1] and Results.n == 2 and typeof(Results[2]) == Expected and Frame > Began, `{Results.n} {typeof(Results[2])} {Frame - Began} {tostring(Results[2])}`)
+	end
+	Waits("Instance", Avatars.ConformToAvatarRulesAsync, Avatars, Instance.new("HumanoidDescription"))
+	Waits("Instance", Avatars.ConformToAvatarRules, Avatars, Instance.new("HumanoidDescription"))
+	Waits("boolean", game:GetService("MarketplaceService").PlayerOwnsBundleAsync, game:GetService("MarketplaceService"), game:GetService("Players").LocalPlayer, 1)
+	Waits("nil", game:GetService("GroupService").GetAlliesAsync, game:GetService("GroupService"), 1)
+	Waits("EnumItem", Instance.new("VideoPlayer").LoadAsync, Instance.new("VideoPlayer"))
+	local Began = Frame
+	assert(select("#", game:GetService("SocialService"):PromptFeedbackSubmissionAsync()) == 0 and Frame > Began)
+	-- a thread that is cancelled meanwhile stays so
+	local Cancelled = task.spawn(function()
+		Avatars:GetAvatarRulesAsync()
+		error("resumed")
+	end)
+	task.cancel(Cancelled)
+	-- a thread that cannot yield
+	local Held = setmetatable({}, { __index = function(_, Name)
+		return table.pack(pcall(game:GetService("InsertService")[Name], game:GetService("InsertService"), "x", 0))
+	end })
+	local Refused = Held.GetFreeModelsAsync
+	assert(not Refused[1] and Refused[2] == "thread is not yieldable", tostring(Refused[2]))
+	-- what a client answers in the call
+	local At = Frame
+	local Once = setmetatable({}, { __index = function()
+		return { Badges:IsLegal(1), game:GetService("PointsService"):GetPointBalance(1), game:GetService("Chat"):CanUserChatAsync(1), typeof(game:GetService("SceneAnalysisService"):GetAudioMemoryAsync()) }
+	end })
+	local Answers = Once.x
+	assert(Answers[1] == false and Answers[2] == 0 and Answers[3] == false and Answers[4] == "table" and Frame == At)
+	task.wait()
+end
+"##,
+        &[],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+    assert_eq!(summary["errors"], 0, "{summary}");
+    assert!(other_lines(&summary).is_empty(), "{summary}");
+    let members: Vec<&str> = summary["unemulated"].as_array().unwrap().iter().map(|entry| entry["member"].as_str().unwrap()).collect();
+    assert!(members.contains(&"AvatarEditorService.GetAvatarRulesAsync") && !members.contains(&"InsertService.GetFreeModelsAsync"), "{members:?}");
+    assert_eq!(summary["unemulated"][0], json!({ "member": "AvatarEditorService.GetAvatarRulesAsync", "count": 4, "first": "ReplicatedStorage.RURFixtures.Waits:18" }));
 }
 
 /// What a Humanoid does that only physics decides reports itself, in a read, a request and a walk (world/humanoid.rs): health,

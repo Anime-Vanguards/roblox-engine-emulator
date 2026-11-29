@@ -410,7 +410,7 @@ mod tests {
             assert!((pair[0].0, pair[0].1) < (pair[1].0, pair[1].1), "{}.{} is out of order", pair[1].0, pair[1].1);
         }
         for &(class, method, rules) in REFUSALS {
-            let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, _)| (a, b).cmp(&(class, method))).unwrap_or_else(|_| panic!("{class}.{method} is no method a script may call"));
+            let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, ..)| (a, b).cmp(&(class, method))).unwrap_or_else(|_| panic!("{class}.{method} is no method a script may call"));
             let count = METHOD_ARGUMENTS[at].2.split_whitespace().filter(|&word| word != "yields").count();
             for (_, when, _) in rules {
                 let last = match *when {

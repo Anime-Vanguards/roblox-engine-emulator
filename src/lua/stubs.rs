@@ -506,6 +506,15 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // (a method nothing emulates: `R.Unemulated(class, name)`, its function; a stub that answers only part of its calls ends with it)
+    let e = engine.clone();
+    r.set(
+        "Unemulated",
+        super::lua_fn(lua, move |lua, (class_name, member): (String, String)| match (e.reflection.class_id(&class_name), e.reflection.name_id(&member)) {
+            (Some(class), Some(name)) => super::instance::unimplemented_function(lua, &e, class, name),
+            _ => Ok(LuaValue::Nil),
+        })?,
+    )?;
     let e = engine.clone();
     r.set("LogHistory", super::lua_fn(lua, move |lua, ()| {
         let state = e.state.borrow();

@@ -89,7 +89,8 @@ fn assert_lines(lines: &[String], expected: &[&str]) {
 const CLIENT_READS: &str = include_str!("client_profile_tests/reads.luau");
 
 /// What the base commit (main 056dc98, before client profiles) printed for CLIENT_READS, but for GuiService.PreferredTransparency
-/// (1, not 0) and the policy table (all twelve keys, no external links), which follow a 0.747 client since (measured 2026-11-26)
+/// (1, not 0) and the policy table (all twelve keys, no external links), which follow a 0.747 client since (measured 2026-11-26), and the
+/// three unemulated ownership methods, which answer a value of their type since (lua/stand_ins.rs)
 const DEFAULT_LINES: [&str; 29] = [
     r#"print player Player Player 1 0 Enum.MembershipType.None false  0"#,
     r#"print inputs true true false false false false false"#,
@@ -103,12 +104,12 @@ const DEFAULT_LINES: [&str; 29] = [
     r#"print policy {"AllowedExternalLinkReferences":0,"AreAdsAllowed":true,"ArePaidRandomItemsRestricted":false,"IsContentSharingAllowed":true,"IsEligibleToPurchaseCommerceProduct":false,"IsEligibleToPurchaseSubscription":true,"IsEndlessContentAutoplayAllowed":true,"IsEndlessContentLoadAllowed":true,"IsPaidItemTradingAllowed":true,"IsPhotoToAvatarAllowed":false,"IsSubjectToChinaPolicies":false,"IsThirdPartyAccountLinkingAllowed":true}"#,
     r#"print owns false false false false false"#,
     r#"missing MarketplaceService.PlayerOwnsAssetAsync is not emulated"#,
-    r#"print owns async nil"#,
+    r#"print owns async false"#,
     r#"missing MarketplaceService.GetUserSubscriptionStatusAsync is not emulated"#,
-    r#"print subscription null"#,
+    r#"print subscription []"#,
     r#"print badges false false"#,
     r#"missing BadgeService.CheckUserBadgesAsync is not emulated"#,
-    r#"print badge list null"#,
+    r#"print badge list []"#,
     r#"print groups false 0 Guest false 0 Guest"#,
     r#"print group list []"#,
     r#"print friends false false"#,
@@ -560,7 +561,7 @@ fn a_harness_patch_removes_and_empties_as_json_does() {
             "print null false Context.SetClientProfile: localization.localeId is set when the run starts (pass it with --client-profile); a harness changes policy, ownership, social, localization.countryRegion and a server's data",
             "print owned true true",
             "missing MarketplaceService.PlayerOwnsAssetAsync is not emulated",
-            "print removed false nil",
+            "print removed false false",
             // (an empty policy sets nothing: the profile has none)
             "print empty true [] null",
             "print listed true 0 []",

@@ -230,7 +230,7 @@ fn checked(signature: &Option<Rc<arguments::Signature>>, lua: &Lua, engine: &Eng
 }
 
 /// A reflected method no behaviour implements: checks its self and its arguments as a client's method does (lua/arguments.rs), then
-/// records the call and returns nil.
+/// records the call and answers a value of the type it returns (lua/stand_ins.rs).
 pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameId) -> LuaResult<LuaValue> {
     if let Some(existing) = engine.lua.borrow().unimplemented.get(&(class, name)) {
         return Ok(LuaValue::Function(existing.clone()));
@@ -241,6 +241,7 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
     let label = member.clone();
     let signature = arguments::signature(engine, class, name);
     let declaring = engine.reflection.declaring_class(class, name);
+    let stand_in = super::stand_ins::StandIn::new(engine, class, name, signature.as_deref());
     let function = super::library_function(lua, &label, move |lua, args| {
         if let Some(signature) = &signature {
             let args = Args::new(args);
@@ -258,8 +259,9 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
                 return answer;
             }
         }
+        stand_in.check(lua)?;
         e.missing(Some(lua), &class_label, &member);
-        Ok(super::none())
+        stand_in.answer(lua, &e)
     })?;
     engine.lua.borrow_mut().unimplemented.insert((class, name), function.clone());
     Ok(LuaValue::Function(function))

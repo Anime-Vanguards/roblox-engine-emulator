@@ -1,0 +1,213 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+AudioAnalyzer.GetConnectedWires: 1 table
+AudioAnalyzer.GetInputPins: 1 table
+AudioAnalyzer.GetOutputPins: 1 table
+AudioAnalyzer.GetSpectrum: 1 table
+AudioChannelMixer.GetConnectedWires: 1 table
+AudioChannelMixer.GetInputPins: 1 table
+AudioChannelMixer.GetOutputPins: 1 table
+AudioChannelSplitter.GetConnectedWires: 1 table
+AudioChannelSplitter.GetInputPins: 1 table
+AudioChannelSplitter.GetOutputPins: 1 table
+AudioChorus.GetConnectedWires: 1 table
+AudioChorus.GetInputPins: 1 table
+AudioChorus.GetOutputPins: 1 table
+AudioCompressor.GetConnectedWires: 1 table
+AudioCompressor.GetInputPins: 1 table
+AudioCompressor.GetOutputPins: 1 table
+AudioDeviceInput.GetConnectedWires: 1 table
+AudioDeviceInput.GetInputPins: 1 table
+AudioDeviceInput.GetOutputPins: 1 table
+AudioDeviceInput.GetUserIdAccessList: 1 table
+AudioDeviceOutput.GetConnectedWires: 1 table
+AudioDeviceOutput.GetInputPins: 1 table
+AudioDeviceOutput.GetOutputPins: 1 table
+AudioDistortion.GetConnectedWires: 1 table
+AudioDistortion.GetInputPins: 1 table
+AudioDistortion.GetOutputPins: 1 table
+AudioEcho.GetConnectedWires: 1 table
+AudioEcho.GetInputPins: 1 table
+AudioEcho.GetOutputPins: 1 table
+AudioEmitter.GetAngleAttenuation: 1 table
+AudioEmitter.GetConnectedWires: 1 table
+AudioEmitter.GetDistanceAttenuation: 1 table
+AudioEmitter.GetInputPins: 1 table
+AudioEmitter.GetInteractingListeners: 1 table
+AudioEmitter.GetOutputPins: 1 table
+AudioEqualizer.GetConnectedWires: 1 table
+AudioEqualizer.GetInputPins: 1 table
+AudioEqualizer.GetOutputPins: 1 table
+AudioFader.GetConnectedWires: 1 table
+AudioFader.GetInputPins: 1 table
+AudioFader.GetOutputPins: 1 table
+AudioFilter.GetConnectedWires: 1 table
+AudioFilter.GetGainAt: 1 number
+AudioFilter.GetInputPins: 1 table
+AudioFilter.GetOutputPins: 1 table
+AudioFlanger.GetConnectedWires: 1 table
+AudioFlanger.GetInputPins: 1 table
+AudioFlanger.GetOutputPins: 1 table
+AudioGate.GetConnectedWires: 1 table
+AudioGate.GetInputPins: 1 table
+AudioGate.GetOutputPins: 1 table
+AudioLimiter.GetConnectedWires: 1 table
+AudioLimiter.GetInputPins: 1 table
+AudioLimiter.GetOutputPins: 1 table
+AudioListener.GetAngleAttenuation: 1 table
+AudioListener.GetConnectedWires: 1 table
+AudioListener.GetDistanceAttenuation: 1 table
+AudioListener.GetInputPins: 1 table
+AudioListener.GetInteractingEmitters: 1 table
+AudioListener.GetOutputPins: 1 table
+AudioPitchShifter.GetConnectedWires: 1 table
+AudioPitchShifter.GetInputPins: 1 table
+AudioPitchShifter.GetOutputPins: 1 table
+AudioPlayer.Cancel: 1 boolean
+AudioPlayer.GetConnectedWires: 1 table
+AudioPlayer.GetInputPins: 1 table
+AudioPlayer.GetOutputPins: 1 table
+AudioRecorder.GetConnectedWires: 1 table
+AudioRecorder.GetInputPins: 1 table
+AudioRecorder.GetOutputPins: 1 table
+AudioRecorder.GetTemporaryContent: 1 Content
+AudioReverb.GetConnectedWires: 1 table
+AudioReverb.GetInputPins: 1 table
+AudioReverb.GetOutputPins: 1 table
+AudioSpeechToText.GetConnectedWires: 1 table
+AudioSpeechToText.GetInputPins: 1 table
+AudioSpeechToText.GetOutputPins: 1 table
+AudioStreamReader.GetConnectedWires: 1 table
+AudioStreamReader.GetInputPins: 1 table
+AudioStreamReader.GetOutputPins: 1 table
+AudioStreamWriter.GetConnectedWires: 1 table
+AudioStreamWriter.GetInputPins: 1 table
+AudioStreamWriter.GetOutputPins: 1 table
+AudioTextToSpeech.GetConnectedWires: 1 table
+AudioTextToSpeech.GetInputPins: 1 table
+AudioTextToSpeech.GetOutputPins: 1 table
+AudioTremolo.GetConnectedWires: 1 table
+AudioTremolo.GetInputPins: 1 table
+AudioTremolo.GetOutputPins: 1 table
+AudioWindSynthesizer.GetConnectedWires: 1 table
+AudioWindSynthesizer.GetInputPins: 1 table
+AudioWindSynthesizer.GetOutputPins: 1 table
+AvatarCreationService.GetValidationRules: 1 table
+AvatarEditorService.GetAccessoryType: 1 AccessoryType
+BadgeService.GetUserBadgesAsync: 1 table
+BadgeService.IsDisabled: 1 boolean
+BadgeService.IsLegal: 1 boolean
+BasePart.GetTouchingParts: 1 table
+BodyPosition.GetLastForce: 1 Vector3
+BodyPosition.lastForce: 1 Vector3
+BodyVelocity.GetLastForce: 1 Vector3
+BodyVelocity.lastForce: 1 Vector3
+ControlState.GetChangedState: 1 table
+ControlState.GetReplicationWeight: 1 number
+ControlState.GetState: 1 table
+DragDetector.AddConstraintFunction: 1 RBXScriptConnection
+DragDetector.GetReferenceFrame: 1 CFrame
+HapticService.GetMotor: 0 
+HapticService.IsMotorSupported: 1 boolean
+HapticService.IsVibrationSupported: 1 boolean
+Humanoid.AddCustomStatus: 1 boolean
+Humanoid.AddStatus: 1 boolean
+Humanoid.GetMoveVelocity: 1 Vector3
+Humanoid.GetRelativeVelocityAtFloor: 1 Vector3
+Humanoid.GetStatuses: 1 table
+Humanoid.HasCustomStatus: 1 boolean
+Humanoid.HasStatus: 1 boolean
+Humanoid.RemoveCustomStatus: 1 boolean
+Humanoid.RemoveStatus: 1 boolean
+Humanoid.ReplaceBodyPartR15: 1 boolean
+PointsService.GetAwardablePoints: 1 number
+PointsService.GetGamePointBalance: 1 number
+PointsService.GetPointBalance: 1 number
+ProceduralModel.ForceGeneration: 1 boolean
+RunService.GetPredictionStatus: 1 PredictionStatus
+SceneAnalysisService.GetAnimationMemoryAsync: 1 table
+SceneAnalysisService.GetAudioMemoryAsync: 1 table
+SceneAnalysisService.GetCollisionGeometryMemoryAsync: 1 table
+SceneAnalysisService.GetInstanceCompositionAsync: 1 table
+SceneAnalysisService.GetScriptMemoryAsync: 1 table later
+SceneAnalysisService.GetTriangleCompositionAsync: 1 table
+SceneAnalysisService.GetUnparentedInstancesAsync: 1 table
+ScrollingFrame.GetScrollVelocity: 1 Vector2
+SocialService.PromptFeedbackSubmissionAsync: 0  later
+SoundService.GetMixerTime: 1 number
+StudioTestService.GetTestArgs: 1 nil
+StyleBase.GetStyleRules: 1 table
+StyleQuery.GetCondition: 1 nil
+StyleQuery.GetConditions: 1 table
+StyleRule.GetDefaultPropertyTransition: 1 nil
+StyleRule.GetProperties: 1 table
+StyleRule.GetProperty: 1 nil
+StyleRule.GetPropertyTransitions: 1 table
+StyleSheet.GetDerives: 1 table
+TeleportService.GetArrivingTeleportGui: 1 nil
+Terrain.AutowedgeCell: 1 boolean
+Terrain.CellCenterToWorld: 1 Vector3
+Terrain.CellCornerToWorld: 1 Vector3
+Terrain.CopyRegion: 1 TerrainRegion TerrainRegion nil
+Terrain.WorldToCell: 1 Vector3
+Terrain.WorldToCellPreferEmpty: 1 Vector3
+Terrain.WorldToCellPreferSolid: 1 Vector3
+TextService.GetTextSizeOffsetAsync: 1 number
+UIDragDetector.AddConstraintFunction: 1 RBXScriptConnection
+UIDragDetector.GetReferencePosition: 1 UDim2
+UIDragDetector.GetReferenceRotation: 1 number
+UserInputService.GetUserCFrame: 1 CFrame
+UserInputService.IsNavigationGamepad: 1 boolean
+VRService.GetTouchpadMode: 1 VRTouchpadMode
+VRService.GetUserCFrame: 1 CFrame
+VRService.GetUserCFrameEnabled: 1 boolean
+VideoDisplay.GetConnectedWires: 1 table
+VideoDisplay.GetInputPins: 1 table
+VideoDisplay.GetOutputPins: 1 table
+VideoPlayer.GetConnectedWires: 1 table
+VideoPlayer.GetInputPins: 1 table
+VideoPlayer.GetOutputPins: 1 table
+Workspace.GetNumAwakeParts: 1 number
+AssetService.GetAssetIdsForPackage held: raises thread is not yieldable
+AssetService.GetAssetIdsForPackageAsync held: raises thread is not yieldable
+AssetService.GetAudioMetadataAsync held: raises thread is not yieldable
+AssetService.GetBundleDetailsAsync held: raises thread is not yieldable
+AssetService.GetGamePlacesAsync held: raises thread is not yieldable
+AssetService.GetLatestVersionUriAsync held: raises thread is not yieldable
+AudioTextToSpeech.LoadAsync held: raises thread is not yieldable
+AvatarEditorService.GetAvatarRules held: raises thread is not yieldable
+AvatarEditorService.GetAvatarRulesAsync held: raises thread is not yieldable
+AvatarEditorService.GetBatchItemDetails held: raises thread is not yieldable
+AvatarEditorService.GetBatchItemDetailsAsync held: raises thread is not yieldable
+AvatarEditorService.GetBundlesByAssetIdAsync held: raises thread is not yieldable
+AvatarEditorService.GetHeadShapesAsync held: raises thread is not yieldable
+AvatarEditorService.GetItemDetails held: raises thread is not yieldable
+AvatarEditorService.GetItemDetailsAsync held: raises thread is not yieldable
+AvatarEditorService.GetOutfitDetails held: raises thread is not yieldable
+AvatarEditorService.GetOutfitDetailsAsync held: raises thread is not yieldable
+AvatarEditorService.GetRecommendedAssets held: raises thread is not yieldable
+AvatarEditorService.GetRecommendedAssetsAsync held: raises thread is not yieldable
+AvatarEditorService.GetRecommendedBundles held: raises thread is not yieldable
+AvatarEditorService.GetRecommendedBundlesAsync held: raises thread is not yieldable
+AvatarEditorService.SearchCatalog held: raises thread is not yieldable
+AvatarEditorService.SearchCatalogAsync held: raises thread is not yieldable
+BadgeService.CheckUserBadgesAsync held: raises thread is not yieldable
+BadgeService.UserHasBadge held: raises thread is not yieldable
+CaptureService.CheckUploadCaptureStatusAsync held: raises thread is not yieldable
+CaptureService.StartVideoCaptureAsync held: raises thread is not yieldable
+GroupService.GetAlliesAsync held: raises thread is not yieldable
+GroupService.GetEnemiesAsync held: raises thread is not yieldable
+InsertService.GetFreeDecals held: raises thread is not yieldable
+InsertService.GetFreeDecalsAsync held: raises thread is not yieldable
+InsertService.GetFreeModels held: raises thread is not yieldable
+InsertService.GetFreeModelsAsync held: raises thread is not yieldable
+InsertService.GetLatestAssetVersionAsync held: raises thread is not yieldable
+MarketplaceService.PlayerOwnsAssetAsync held: raises thread is not yieldable
+RecommendationService.RemoveItemAsync held: raises thread is not yieldable
+SceneAnalysisService.GetScriptMemoryAsync held: raises thread is not yieldable
+SocialService.PromptFeedbackSubmissionAsync held: raises thread is not yieldable
+VideoService.CreateVideoSamplerAsync held: raises thread is not yieldable
+connections false true true
+disconnected false true
+tables false 0
+instances false TerrainRegion TerrainRegion nil

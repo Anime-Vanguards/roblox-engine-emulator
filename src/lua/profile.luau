@@ -197,7 +197,7 @@ end)
 
 -- Members the stubs leave unemulated that answer once a profile gives what they read: each is added the first time a profile
 -- (the run's, or a joined player's) sets its field (now, after Context.SetClientProfile or after Context.Join: R.ProfileMethods).
--- Without its field in any (before, or after a patch removed it) a call reports itself and returns nothing, as with no profile.
+-- Without its field in any (before, or after a patch removed it) a call is an unemulated method's, as with no profile.
 local Added = {}
 -- Whether the run's profile or a joined player's gives ownership Kind
 local function Gives(Kind)
@@ -213,10 +213,10 @@ local function Gives(Kind)
 	return false
 end
 local function Answering(Class, Name, Kind, Answer)
+	local Unemulated = R.Unemulated(Class, Name)
 	Method(Class, Name, function(...)
 		if not Gives(Kind) then
-			R.Missing(Class, Name)
-			return
+			return Unemulated(...)
 		end
 		return Answer(...)
 	end)

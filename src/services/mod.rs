@@ -1351,7 +1351,8 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                     });
                 }
                 engine.missing(Some(lua), "RunService", member);
-                Ok(none())
+                let signal = crate::lua::types::new_signal(engine, member);
+                Ok(values([crate::lua::stand_ins::connection(lua, engine, signal)?]))
             }));
         }
         // (no prediction resimulates here: measured false on a playing client)

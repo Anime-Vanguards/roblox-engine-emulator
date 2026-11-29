@@ -325,6 +325,8 @@ pub struct Scheduler {
     timer_sequence: u64,
     /// Threads waiting for a path, in the order they asked (services/pathfinding.rs)
     pub(crate) pathfinding: Vec<crate::services::pathfinding::Request>,
+    /// Calls of unemulated methods a frame's start answers, in the order they were made (lua/stand_ins.rs)
+    pub(crate) stand_ins: Vec<crate::lua::stand_ins::Waiting>,
     /// Cancelled threads task.cancel could not close (the running thread and the ones it resumed), held so their
     /// address is not reused by a new thread while it is listed (a closed thread is dead: [`resume`] skips it).
     cancelled: FxHashMap<usize, LuaThread>,
@@ -473,6 +475,7 @@ impl Scheduler {
             timers: BinaryHeap::new(),
             legacy_timers: BinaryHeap::new(),
             pathfinding: Vec::new(),
+            stand_ins: Vec::new(),
             timer_sequence: 0,
             cancelled: FxHashMap::default(),
             task_states: FxHashMap::default(),
@@ -909,7 +912,8 @@ impl Scheduler {
     }
 
     /// The threads the scheduler will resume, with what holds each ("timer" for task.wait, "delay", "legacy"
-    /// for wait / spawn / delay, "deferred", "path" for a pathfinding call) and when it is due (diagnostics: census.rs).
+    /// for wait / spawn / delay, "deferred", "path" for a pathfinding call, "answer" for an
+    /// unemulated method's) and when it is due (diagnostics: census.rs).
     pub fn visit_waiting(&self, visit: &mut dyn FnMut(&LuaThread, &'static str, f64)) {
         for (heap, legacy) in [(&self.timers, false), (&self.legacy_timers, true)] {
             for timer in heap.iter().filter(|timer| !self.is_cancelled(&timer.thread)) {
@@ -928,6 +932,9 @@ impl Scheduler {
         }
         for request in self.pathfinding.iter().filter(|request| !self.is_cancelled(&request.thread)) {
             visit(&request.thread, "path", request.due.unwrap_or(self.now));
+        }
+        for waiting in self.stand_ins.iter().filter(|waiting| !self.is_cancelled(&waiting.thread)) {
+            visit(&waiting.thread, "answer", self.now);
         }
     }
 
@@ -2176,6 +2183,8 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
         crate::services::players::network_step(lua, engine)?;
         // (the paths computed since: services/pathfinding.rs)
         crate::services::pathfinding::answer(lua, engine)?;
+        // (the unemulated methods' calls since the last frame: lua/stand_ins.rs)
+        crate::lua::stand_ins::answer(lua, engine)?;
         if !edit_mode {
             // A playing client (measured, Studio 0.744: tools/parity/probes/deferred_points.luau and a wait / spawn
             // chain probe) resumes wait / delay / spawn threads after the render step's PreRender handlers and before

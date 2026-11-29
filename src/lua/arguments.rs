@@ -38,9 +38,9 @@ use super::{
 };
 use crate::{ClassId, Engine, NameId};
 
-/// Every method data/reflection.json lets a game script call: the class that declares it, its name and what its parameters take,
-/// sorted by the two names (tools/method-arguments.mjs).
-pub(crate) const METHOD_ARGUMENTS: &[(&str, &str, &str)] = include!("method_arguments.rs");
+/// Every method data/reflection.json lets a game script call: the class that declares it, its name, what its parameters take and what
+/// it returns (lua/stand_ins.rs), sorted by the two names (tools/method-arguments.mjs).
+pub(crate) const METHOD_ARGUMENTS: &[(&str, &str, &str, &str)] = include!("method_arguments.rs");
 
 /// The stand-ins of the engine's own Rust and Luau, which answer without looking at what they are given, or at less of it than a client
 /// does: their calls are checked as an unemulated method's are. A host's layer that replaces one takes its calls as they come
@@ -142,7 +142,9 @@ struct Parameter {
 
 /// A method's parameters as a client casts them
 pub(crate) struct Signature {
-    yields: bool,
+    pub(super) yields: bool,
+    /// What it returns, a word of the table
+    pub(super) returns: &'static str,
     parameters: Box<[Parameter]>,
     /// The last parameter stands for any number of arguments
     tuple: bool,
@@ -155,9 +157,10 @@ pub(crate) fn signature(engine: &Engine, class: ClassId, name: NameId) -> Option
     let reflection = &engine.reflection;
     let owner = &*reflection.class(reflection.declaring_class(class, name)).name;
     let method = reflection.name(name);
-    let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, _)| (a, b).cmp(&(owner, method))).ok()?;
-    let signature = Signature::parse(engine, METHOD_ARGUMENTS[at].2)?;
-    Some(Rc::new(Signature { refused: sides::refused(engine, owner, method), ..signature }))
+    let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, ..)| (a, b).cmp(&(owner, method))).ok()?;
+    let (.., text, returns) = METHOD_ARGUMENTS[at];
+    let signature = Signature::parse(engine, text)?;
+    Some(Rc::new(Signature { returns, refused: sides::refused(engine, owner, method), ..signature }))
 }
 
 impl Signature {
@@ -177,7 +180,7 @@ impl Signature {
                 Some(Parameter { kind: Kind::parse(engine, word)?, optional: optional || tuple })
             })
             .collect::<Option<_>>()?;
-        Some(Self { yields, parameters, tuple, refused: None })
+        Some(Self { yields, returns: "", parameters, tuple, refused: None })
     }
 
     /// Raises what a client raises for `args` (self first), the side's refusal last (lua/sides.rs), or answers when it runs the method
@@ -562,10 +565,20 @@ mod tests {
     use super::*;
 
     /// src/lua/method_arguments.rs lists every method of data/reflection.json a game script may call, each parameter with the type the
-    /// dump gives it and optional where the dump says so (tools/method-arguments.mjs), every word one the check knows.
+    /// dump gives it and optional where the dump says so (tools/method-arguments.mjs), every word one the check knows, and the type it
+    /// returns.
     #[test]
     fn method_arguments_are_what_the_dump_lists() {
         let dump: serde_json::Value = serde_json::from_slice(crate::data::REFLECTION).unwrap();
+        let word = |of: &serde_json::Value| {
+            let engine = of["engine"].as_str().unwrap();
+            match (of["enum"].as_str(), of["instance"].as_str()) {
+                (Some(item), _) => format!("Enum.{item}"),
+                (None, Some(class)) if class != "Instance" && class != "Object" => format!("{engine}:{class}"),
+                _ => engine.to_string(),
+            }
+        };
+        let optional = |of: &serde_json::Value| of["script"].as_str().is_some_and(|text| text.ends_with('?'));
         let mut made = Vec::new();
         for class in dump["classes"].as_array().unwrap() {
             for method in class["methods"].as_array().unwrap() {
@@ -576,25 +589,21 @@ mod tests {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .map(|parameter| {
-                        let of = &parameter["type"];
-                        let engine = of["engine"].as_str().unwrap();
-                        let word = match (of["enum"].as_str(), of["instance"].as_str()) {
-                            (Some(item), _) => format!("Enum.{item}"),
-                            (None, Some(class)) if class != "Instance" && class != "Object" => format!("{engine}:{class}"),
-                            _ => engine.to_string(),
-                        };
-                        (word, parameter.get("default").is_some() || of["script"].as_str().is_some_and(|text| text.ends_with('?')))
-                    })
+                    .map(|parameter| (word(&parameter["type"]), parameter.get("default").is_some() || optional(&parameter["type"])))
                     .collect();
-                made.push((class["name"].as_str().unwrap().to_string(), method["name"].as_str().unwrap().to_string(), words));
+                let of = &method["returns"];
+                let returns = match word(of).as_str() {
+                    "Void" => String::new(),
+                    word => format!("{word}{}", if optional(of) { "?" } else { "" }),
+                };
+                made.push((class["name"].as_str().unwrap().to_string(), method["name"].as_str().unwrap().to_string(), words, returns));
             }
         }
         made.sort();
         assert_eq!(METHOD_ARGUMENTS.len(), made.len(), "src/lua/method_arguments.rs is stale: run node tools/method-arguments.mjs");
         let engine = crate::Engine::new(crate::Options::default()).unwrap();
-        for (&(class, method, text), (owner, name, words)) in METHOD_ARGUMENTS.iter().zip(&made) {
-            assert_eq!((class, method), (owner.as_str(), name.as_str()), "src/lua/method_arguments.rs is stale: run node tools/method-arguments.mjs");
+        for (&(class, method, text, returned), (owner, name, words, returns)) in METHOD_ARGUMENTS.iter().zip(&made) {
+            assert_eq!((class, method, returned), (owner.as_str(), name.as_str(), returns.as_str()), "src/lua/method_arguments.rs is stale: run node tools/method-arguments.mjs");
             let signature = Signature::parse(&engine, text).unwrap_or_else(|| panic!("{class}.{method}: {text} has a type src/lua/arguments.rs does not know"));
             let listed: Vec<&str> = text.split_whitespace().filter(|&word| word != "yields").collect();
             if listed.is_empty() {
@@ -612,7 +621,7 @@ mod tests {
     #[test]
     fn checked_stand_ins_have_parameters() {
         for &(class, method) in CHECKED_STAND_INS {
-            let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, _)| (a, b).cmp(&(class, method))).unwrap_or_else(|_| panic!("{class}.{method} is not listed"));
+            let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, ..)| (a, b).cmp(&(class, method))).unwrap_or_else(|_| panic!("{class}.{method} is not listed"));
             assert!(METHOD_ARGUMENTS[at].2.split_whitespace().any(|word| word != "yields"), "{class}.{method}");
         }
     }
