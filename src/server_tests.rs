@@ -491,8 +491,7 @@ fn messages_reach_subscribers_and_remotes_reach_no_client() {
     }
 }
 
-/// A client keeps what it had: its local player and no data stores (their members are not emulated there, Output
-/// `missing`).
+/// A client keeps what it had: its local player, and no data stores and memory stores, which it is refused.
 #[test]
 fn a_client_keeps_its_stubs() {
     let lines = run(
@@ -500,16 +499,21 @@ fn a_client_keeps_its_stubs() {
         r#"
         local RunService = game:GetService("RunService")
         local DataStoreService = game:GetService("DataStoreService")
-        local Store = DataStoreService:GetDataStore("X")
-        print("client", RunService:IsClient(), RunService:IsServer(), game.Players.LocalPlayer.Name, Store.ClassName, Store.Parent == DataStoreService)
+        print("client", RunService:IsClient(), RunService:IsServer(), game.Players.LocalPlayer.Name)
+        print("data", pcall(function() return DataStoreService:GetDataStore("X") end))
         print("memory", pcall(function() return game:GetService("MemoryStoreService"):GetSortedMap("m") end))
-        print("get", select('#', Store:GetAsync("k")))
+        print("children", #DataStoreService:GetChildren())
         "#,
         0.1,
     );
-    // (a client makes the stores as a server does and is refused its memory stores; the stores' network members report themselves
-    // not emulated on a client: measured, a 0.747 client, tools/parity/probes/stores_sync.luau)
-    for wanted in ["print: client true false Player DataStore true", "print: memory false MemoryStoreService must be called from a Server.", "print: get 0"] {
+    // (measured, a 0.747 client whose stores are the engine's own; the parity captures' client, whose sessions keep stores of their own,
+    // makes a data store: tools/parity/probes/stores_sync.luau)
+    for wanted in [
+        "print: client true false Player",
+        "print: data false DataStore can't be accessed from client",
+        "print: memory false MemoryStoreService must be called from a Server.",
+        "print: children 0",
+    ] {
         assert!(has(&lines, wanted), "{wanted}: {lines:?}");
     }
 }

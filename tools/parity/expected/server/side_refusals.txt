@@ -1,0 +1,85 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+AdService.GetAdAvailabilityNowAsync: Local player is not available
+AdService.GetCampaignEligibilityAsync: GetCampaignEligibilityAsync must be called with a valid player on the server
+AdService.GetCampaignEligibilityAsync: Campaign ID should not be longer than 36 characters
+AdService.RegisterAdOpportunityAsync: RegisterAdOpportunityAsync can only be called from the client.
+AdService.RegisterDisclosureButton: RegisterDisclosureButton may only be called on the client
+AdService.RegisterImpressionSource: RegisterImpressionSource may only be called on the client
+AudioPlayer.Play: AudioPlayer:Play(atTime) cannot be used on the server
+AudioPlayer.Stop: AudioPlayer:Stop(atTime) cannot be used on the server
+AvatarCreationService.LoadAvatar2DPreviewAsync: AvatarCreationService:LoadAvatarPreviewImageAsync should only be called on the client.
+AvatarEditorService.GetFavorite: This method can only be called on the client
+AvatarEditorService.GetFavoriteAsync: This method can only be called on the client
+AvatarEditorService.GetInventory: This method can only be called on the client
+AvatarEditorService.GetInventoryAsync: This method can only be called on the client
+AvatarEditorService.GetOutfits: This method can only be called on the client
+AvatarEditorService.GetOutfitsAsync: This method can only be called on the client
+AvatarEditorService.PromptAllowInventoryReadAccess: PromptAllowInventoryReadAccess can only be called on the client
+AvatarEditorService.PromptCreateOutfit: PromptCreateOutfit can only be called on the client
+AvatarEditorService.PromptDeleteOutfit: PromptDeleteOutfit can only be called on the client
+AvatarEditorService.PromptRenameOutfit: PromptRenameOutfit can only be called on the client
+AvatarEditorService.PromptSaveAvatar: PromptSaveAvatar can only be called on the client
+AvatarEditorService.PromptSetFavorite: PromptSetFavorite can only be called on the client
+AvatarEditorService.PromptUpdateOutfit: PromptUpdateOutfit can only be called on the client
+CaptureService.CaptureScreenshot: CaptureScreenshot can only be called on the client
+CaptureService.PromptCaptureGalleryPermissionAsync: PromptCaptureGalleryPermissionAsync can only be called on the client
+CaptureService.PromptSaveCapturesToGallery: PromptSaveCapturesToGallery can only be called on the client
+CaptureService.PromptShareCapture: PromptShareCapture can only be called on the client
+CaptureService.TakeScreenshotCaptureAsync: TakeScreenshotCaptureAsync can only be called on the client
+Chat.CanUserChatAsync: The user must be connected to the current server
+Chat.CanUsersChatAsync: Both users must be connected to the current server
+Chat.RegisterChatCallback: Chat client callbacks can only be set from a local script.
+Chat.RegisterChatCallback: Chat client callbacks can only be set from a local script.
+Chat.RegisterChatCallback: Chat client callbacks can only be set from a local script.
+Chat.SetBubbleChatSettings: SetBubbleChatSettings can only be called from the client
+ExperienceNotificationService.CanPromptOptInAsync: ExperienceNotificationService:CanPromptOptInAsync can only be executed by a local script
+ExperienceNotificationService.PromptOptIn: ExperienceNotificationService:PromptOptIn can only be executed by a local script
+GenerationService.LoadGeneratedMeshAsync: loadGeneratedMeshAsync can currently only be called from the client
+GroupService.PromptJoinAsync: GroupService:PromptJoinAsync: Must be called on the client.
+MarketplaceService.GetSubscriptionProductInfoAsync: Can only call GetSubscriptionProductInfoAsync from Script with RunContext = Client
+MarketplaceService.RecommendTopProductsAsync: MarketplaceService:RecommendTopProductsAsync() Cannot be called from the Server.
+PlayerViewService.GetDeviceCameraCFrame: GetDeviceCameraCFrame must be called from the client
+RecommendationService.LogActionEvent: LogImpressionEvent should only be called with Client Run Context
+RecommendationService.LogImpressionEvent: LogImpressionEvent should only be called with Client Run Context
+SocialService.CanSendGameInviteAsync: SocialService:CanSendGameInviteAsync Must be called from a local script.
+SocialService.CanSendGameInviteAsync: SocialService:CanSendGameInviteAsync Must be called from a local script.
+SocialService.GetUpcomingExperienceEventsAsync: SocialService:GetUpcomingExperienceEventsAsync must be called on the client.
+SoundService.PlayLocalSound: SoundService:PlayLocalSound only works on a client.
+SoundService.PlayLocalSound: SoundService:PlayLocalSound only works on a client.
+StudioTestService.AddPlayers: AddPlayers: can only be called from the server DataModel of a running Studio test session
+StudioTestService.CanLeaveTest: CanLeaveTest/LeaveTest: can only be called from the client DataModel of a running Studio test session
+StudioTestService.LeaveTest: CanLeaveTest/LeaveTest: can only be called from the client DataModel of a running Studio test session
+TextChatService.CanUserChatAsync: The user must be connected to the current server
+TextChatService.CanUsersChatAsync: Both users must be connected to the current server
+TextChatService.CanUsersDirectChatAsync: At least one user ID must be provided
+TextChatService.CanUsersDirectChatAsync: Requester must be in the server
+TextChatService.CanUsersDirectChatAsync: Requester must be in the server
+TextChatService.CanUsersDirectChatAsync: The number of provided user IDs exceeds the maximum allowed
+UserInputService.GetDeviceAcceleration: GetDeviceAcceleration data can only be used from local scripts
+UserInputService.GetDeviceGravity: GetDeviceGravity data can only be used from local scripts
+UserInputService.GetDeviceRotation: GetDeviceRotation data can only be used from local scripts
+missing: Argument 2 missing or nil
+cast: Unable to cast Array to int64
+self: Expected ':' not '.' calling member function GetOutfitsAsync
+no self: Expected ':' not '.' calling member function GetOutfitsAsync
+description nil: HumanoidDescription must not be nil
+description Folder: HumanoidDescription must not be nil
+description nil: HumanoidDescription must not be nil
+description nil: HumanoidDescription must not be nil
+description and type: PromptCreateOutfit: outfitOptions and outfitType arguments are not supported yet.
+nil and type: HumanoidDescription must not be nil
+type alone: PromptCreateOutfit: outfitOptions and outfitType arguments are not supported yet.
+options alone: PromptCreateOutfit: outfitOptions and outfitType arguments are not supported yet.
+group 0: GroupService:PromptJoinAsync: argument is not a valid groupId
+group -1: GroupService:PromptJoinAsync: argument is not a valid groupId
+group text: GroupService:PromptJoinAsync: Must be called on the client.
+sound nil: SoundService:PlayLocalSound only works on a client.
+sound 5: Unable to cast value to Object
+no sound: Argument 1 missing or nil
+player Folder: Argument 1 is invalid: expected 'Player' instance type
+Play at text: AudioPlayer:Play(atTime) cannot be used on the server
+Play cast: Unable to cast Array to double
+Stop at text: AudioPlayer:Stop(atTime) cannot be used on the server
+Stop cast: Unable to cast Array to double
+false This method can only be called on the client

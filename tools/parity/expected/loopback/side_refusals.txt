@@ -1,0 +1,27 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+server: Chat another: The user must be connected to the current server
+server: Chat another as text: The user must be connected to the current server
+server: Chat own, another: Both users must be connected to the current server
+server: Chat another, own: Both users must be connected to the current server
+server: TextChatService another: The user must be connected to the current server
+server: TextChatService another as text: The user must be connected to the current server
+server: TextChatService own, another: Both users must be connected to the current server
+server: TextChatService another, own: Both users must be connected to the current server
+server: another, own: Requester must be in the server
+server: own, nobody: At least one user ID must be provided
+server: details: TeleportService::PromptExperienceDetailsAsync can only be called on the client
+server: invite: SocialService:CanSendGameInviteAsync Must be called from a local script.
+server: campaign nil: GetCampaignEligibilityAsync must be called with a valid player on the server
+server: campaign long: Campaign ID should not be longer than 36 characters
+server: transfer receiver: receiverUserId must be a positive integer
+server: transfer amount: amount must be a positive integer
+server: GetTopbarTransparency false PlayerGui:GetTopbarTransparency should only be accessed from a local script.
+server: SetTopbarTransparency false PlayerGui:SetTopbarTransparency can only be set from a local script.
+server: HasVerifiedBadge true false The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)
+server: HasVerifiedBadge false true
+server: HasVerifiedBadge nil true
+server: HasVerifiedBadge 'x' false The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)
+server: HasVerifiedBadge {} false The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)
+server: false
+client: client

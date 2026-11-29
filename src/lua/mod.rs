@@ -25,6 +25,7 @@ pub mod normalize;
 pub mod raw;
 pub mod refs;
 pub mod shared_table;
+pub(crate) mod sides;
 pub mod stubs;
 pub mod types;
 pub mod vector_methods;

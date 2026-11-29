@@ -32,9 +32,9 @@ use std::rc::Rc;
 use mlua::prelude::*;
 
 use super::{
-    Args, Flow,
+    Args, Flow, Ret,
     bindable::{Key, Sent, Tally},
-    convert, raise, typeof_value,
+    convert, raise, sides, typeof_value,
 };
 use crate::{ClassId, Engine, NameId};
 
@@ -74,15 +74,18 @@ pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("UserService", "GetUserInfosByUserIdsAsync"),
 ];
 
-pub(crate) fn is_checked_stand_in(class: &str, method: &str) -> bool {
-    CHECKED_STAND_INS.contains(&(class, method))
+/// Whether the calls of a behaviour for `method` are checked for it: one of [`CHECKED_STAND_INS`], or a method the run's side refuses
+/// (lua/sides.rs)
+pub(crate) fn is_checked_stand_in(engine: &Engine, class: &str, method: &str) -> bool {
+    CHECKED_STAND_INS.contains(&(class, method)) || sides::refused(engine, class, method).is_some()
 }
 
-/// Marks the core's Rust stand-ins among [`CHECKED_STAND_INS`] (before a host's layers, whose behaviours check their own); its Luau's
-/// are marked as they are made (lua/stubs.rs).
+/// Marks the core's Rust behaviours whose calls are checked for them ([`is_checked_stand_in`]), before a host's layers, whose
+/// behaviours check their own; its Luau's are marked as they are made (lua/stubs.rs).
 pub(crate) fn check_stand_ins(engine: &Engine) {
     let mut behaviors = engine.behaviors.borrow_mut();
-    for &(class, method) in CHECKED_STAND_INS {
+    let refused = sides::methods().filter(|&(class, method)| sides::refused(engine, class, method).is_some());
+    for (class, method) in CHECKED_STAND_INS.iter().copied().chain(refused) {
         if let (Some(class), Some(method)) = (engine.class_id(class), engine.reflection.name_id(method)) {
             behaviors.check_arguments(class, method);
         }
@@ -138,12 +141,13 @@ struct Parameter {
 }
 
 /// A method's parameters as a client casts them
-#[derive(Debug)]
 pub(crate) struct Signature {
     yields: bool,
     parameters: Box<[Parameter]>,
     /// The last parameter stands for any number of arguments
     tuple: bool,
+    /// What the run's side does with the calls that pass
+    refused: Option<sides::Refused>,
 }
 
 /// The parameters of method `name` of `class`, declared there or in a superclass; None for a method a game script may not call.
@@ -152,7 +156,8 @@ pub(crate) fn signature(engine: &Engine, class: ClassId, name: NameId) -> Option
     let owner = &*reflection.class(reflection.declaring_class(class, name)).name;
     let method = reflection.name(name);
     let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, _)| (a, b).cmp(&(owner, method))).ok()?;
-    Signature::parse(engine, METHOD_ARGUMENTS[at].2).map(Rc::new)
+    let signature = Signature::parse(engine, METHOD_ARGUMENTS[at].2)?;
+    Some(Rc::new(Signature { refused: sides::refused(engine, owner, method), ..signature }))
 }
 
 impl Signature {
@@ -172,11 +177,11 @@ impl Signature {
                 Some(Parameter { kind: Kind::parse(engine, word)?, optional: optional || tuple })
             })
             .collect::<Option<_>>()?;
-        Some(Self { yields, parameters, tuple })
+        Some(Self { yields, parameters, tuple, refused: None })
     }
 
-    /// Raises what a client raises for `args` (self first), or answers when it runs the method with them: the arguments with each
-    /// string parameter's other value replaced by its text (None when there is none).
+    /// Raises what a client raises for `args` (self first), the side's refusal last (lua/sides.rs), or answers when it runs the method
+    /// with them: the arguments with each string parameter's other value replaced by its text (None when there is none).
     pub(crate) fn check(&self, lua: &Lua, engine: &Engine, args: &Args) -> Result<Option<Args>, Flow> {
         let last = self.parameters.len();
         let mut copy = Copy { height: args.len(), tally: Tally::default() };
@@ -219,7 +224,15 @@ impl Signature {
                 return Err(refused);
             }
         }
+        if let Some(refused) = &self.refused {
+            refused.check(lua, engine, texts.as_ref().unwrap_or(args), self.yields)?;
+        }
         Ok(texts)
+    }
+
+    /// What the run's side answers a call that passed [`Self::check`] instead of running the method, if it does (lua/sides.rs)
+    pub(crate) fn answer(&self, lua: &Lua, engine: &Engine, args: &Args) -> Option<Ret> {
+        self.refused.as_ref()?.answer(lua, engine, args)
     }
 
     /// Argument `index`'s value, which is not nil, cast to `kind`, which is no string

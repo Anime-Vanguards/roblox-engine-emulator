@@ -420,8 +420,8 @@ fn an_unemulated_method_refuses_the_arguments_a_client_refuses() {
 	-- what a client runs
 	Humanoid:EquipTool(nil)
 	Humanoid.EquipTool(Humanoid, Instance.new("Folder"))
-	Badges:AwardBadgeAsync("1", "1")
-	Badges:AwardBadgeAsync(true, 1.5, {})
+	Badges:IsLegal("1")
+	Badges:IsLegal(1.5, {})
 	game:GetService("AnalyticsService"):FireCustomEvent(nil, 5)
 	Humanoid:AddCustomStatus({})
 end
@@ -430,7 +430,7 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
-    assert_eq!(missing, ["Humanoid.EquipTool", "BadgeService.AwardBadgeAsync", "AnalyticsService.FireCustomEvent", "Humanoid.AddCustomStatus"]);
+    assert_eq!(missing, ["Humanoid.EquipTool", "BadgeService.IsLegal", "AnalyticsService.FireCustomEvent", "Humanoid.AddCustomStatus"]);
     assert_eq!(summary["unemulated"][0]["count"], 2, "{summary}");
     assert_eq!(summary["unemulated"][1]["count"], 2);
     assert_eq!(other_lines(&summary), ["warn: argument #1 expects a string, but table was passed"]);
@@ -502,6 +502,179 @@ fn a_refused_argument_costs_what_a_client_spends() {
 end
 "##,
         &[],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+}
+
+/// A server's methods on a client (lua/sides.rs): each raises its own words once its arguments pass, in a thread that cannot yield too, and
+/// reports nothing. The data stores' constructors look at their names first (measured on a 0.747 and a 0.748 client whose stores are the
+/// engine's own, of an unpublished place and of a published one: the captures' sessions answer those calls themselves, so no probe
+/// holds them).
+#[test]
+fn a_client_is_refused_a_servers_methods() {
+    let summary = run_harness(
+        "ClientSide",
+        r##"return function(Context)
+	local function Is(Expected, Service, Name, ...)
+		local Object = if typeof(Service) == "string" then game:GetService(Service) else Service
+		local Arguments = table.pack(...)
+		local function Check(How)
+			local Ok, Message = pcall(Object[Name], Object, table.unpack(Arguments, 1, Arguments.n))
+			assert(not Ok and Message == Expected, `{Name} {How}: {Ok} {Message}, not {Expected}`)
+		end
+		Check("called")
+		table.sort({ 1, 2 }, function()
+			Check("unyielding")
+			return false
+		end)
+	end
+	local Stores, Folder = "DataStore can't be accessed from client", Instance.new("Folder")
+	Is(Stores, "DataStoreService", "GetDataStore", "x")
+	Is(Stores, "DataStoreService", "GetDataStore", {})
+	Is(Stores, "DataStoreService", "GetDataStore", "x", "s", Instance.new("DataStoreOptions"))
+	Is("Argument 1 missing or nil", "DataStoreService", "GetDataStore")
+	Is("DataStore name can't be empty string", "DataStoreService", "GetDataStore", "")
+	Is("DataStore scope can't be empty string", "DataStoreService", "GetDataStore", "x", "")
+	Is("510: Options instance not of type DataStoreOptions", "DataStoreService", "GetDataStore", "x", "s", Folder)
+	Is(Stores, "DataStoreService", "GetGlobalDataStore")
+	Is(Stores, "DataStoreService", "GetOrderedDataStore", "x")
+	Is("DataStore name can't be empty string", "DataStoreService", "GetOrderedDataStore", "")
+	Is(Stores, "DataStoreService", "ListDataStoresAsync")
+	Is(Stores, "DataStoreService", "ListDataStoresAsync", "x", -5)
+	Is("Unable to cast Array to int", "DataStoreService", "ListDataStoresAsync", "x", {})
+	assert(#game:GetService("DataStoreService"):GetChildren() == 0)
+	local Messaging = "MessagingService can only be executed by game server"
+	Is(Messaging, "MessagingService", "PublishAsync", "topic", "message")
+	Is(Messaging, "MessagingService", "PublishAsync", "topic")
+	Is(Messaging, "MessagingService", "PublishAsync", "", {})
+	Is("Argument 1 missing or nil", "MessagingService", "PublishAsync")
+	Is(Messaging, "MessagingService", "SubscribeAsync", "topic", print)
+	Is("Argument 2 missing or nil", "MessagingService", "SubscribeAsync", "topic")
+	Is("Unable to cast double to Function", "MessagingService", "SubscribeAsync", "topic", 5)
+	Is("BindToClose can only be called on the server.", game, "BindToClose", print)
+	Is("Argument 1 missing or nil", game, "BindToClose")
+	Is("InsertService cannot be used to load assets from the client", "InsertService", "LoadAsset", 1)
+	local Player = game:GetService("Players").LocalPlayer
+	Is("SocialService:CanSendGameInviteAsync Must prompt the LocalPlayer when called from a local script.", "SocialService", "CanSendGameInviteAsync", Folder)
+	assert(game:GetService("SocialService"):CanSendGameInviteAsync(Player) == false)
+	Is("Must only be called for the local user from local scripts", "TextChatService", "CanUserChatAsync", Player.UserId + 1)
+	assert(game:GetService("TextChatService"):CanUserChatAsync(Player.UserId))
+	local Ok, Message = pcall(function() game:GetService("ConfigService"):GetConfigAsync() end)
+	assert(not Ok and Message == "ConfigService is only available in the game server.", Message)
+	Ok, Message = pcall(function() Player.HasVerifiedBadge = true end)
+	assert(not Ok and Message == "setHasVerifiedBadge can only be called by the backend server", Message)
+	Player.HasVerifiedBadge = false
+	assert(game:GetService("BadgeService"):AwardBadgeAsync(Player.UserId, 1) == false)
+	assert(select("#", game:GetService("ConfigService"):SetTestingValue("x", 5)) == 0)
+	-- a client's own still runs
+	assert(game:GetService("AvatarEditorService"):GetOutfitsAsync() == nil)
+end
+"##,
+        &["--mode", "play"],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+    let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
+    assert_eq!(missing, ["AvatarEditorService.GetOutfitsAsync"]);
+    assert_eq!(other_lines(&summary), [
+        "warn: argument #1 expects a string, but table was passed",
+        "warn: argument #1 expects a string, but table was passed",
+        "warn: Sorry, badges can only be awarded by Roblox game servers",
+        "error: ConfigService: Set testing value can only be called from the server.",
+    ]);
+}
+
+/// A client's methods on a server likewise, where a server's own run
+#[test]
+fn a_server_is_refused_a_clients_methods() {
+    let summary = run_harness(
+        "ServerSide",
+        r##"return function(Context)
+	local Player = Context.Join()
+	local function Is(Expected, Service, Name, ...)
+		local Object = if typeof(Service) == "string" then game:GetService(Service) else Service
+		local Ok, Message = pcall(Object[Name], Object, ...)
+		assert(not Ok and Message == Expected, `{Name}: {Ok} {Message}, not {Expected}`)
+	end
+	Is("This method can only be called on the client", "AvatarEditorService", "GetOutfitsAsync")
+	Is("SoundService:PlayLocalSound only works on a client.", "SoundService", "PlayLocalSound", Instance.new("Sound"))
+	Is("Unable to cast value to Object", "SoundService", "PlayLocalSound", 5)
+	Is("HumanoidDescription must not be nil", "AvatarEditorService", "PromptSaveAvatar", Instance.new("Folder"), Enum.HumanoidRigType.R15)
+	Is("PromptSaveAvatar can only be called on the client", "AvatarEditorService", "PromptSaveAvatar", Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+	Is("TeleportService::PromptExperienceDetailsAsync can only be called on the client", "TeleportService", "PromptExperienceDetailsAsync", Player, 5)
+	Is("GetDeviceRotation data can only be used from local scripts", "UserInputService", "GetDeviceRotation")
+	Is("SocialService:GetUpcomingExperienceEventsAsync must be called on the client.", "SocialService", "GetUpcomingExperienceEventsAsync")
+	Is("PlayerGui:SetTopbarTransparency can only be set from a local script.", Player.PlayerGui, "SetTopbarTransparency", 0.5)
+	Is("AudioPlayer:Play(atTime) cannot be used on the server", Instance.new("AudioPlayer"), "Play", 5)
+	Is("The user must be connected to the current server", "TextChatService", "CanUserChatAsync", Player.UserId + 1)
+	Is("Both users must be connected to the current server", "TextChatService", "CanUsersChatAsync", Player.UserId, Player.UserId + 1)
+	assert(game:GetService("TextChatService"):CanUsersChatAsync(Player.UserId, Player.UserId))
+	assert(game:GetService("DataStoreService"):GetDataStore("x").Name == "x")
+	game:BindToClose(function() end)
+	local Ok, Message = pcall(function() Player.HasVerifiedBadge = true end)
+	assert(not Ok and Message == "The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)", Message)
+	Instance.new("AudioPlayer"):Play()
+end
+"##,
+        &["--mode", "play", "--run-context", "server"],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+    let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
+    assert_eq!(missing, ["AudioPlayer.Play"]);
+    assert_eq!(other_lines(&summary), [""; 0]);
+}
+
+/// Studio's edit DataModel is both sides: an edit run takes every call as before
+#[test]
+fn an_edit_run_is_refused_no_side() {
+    for extra in [&["--mode", "edit"][..], &["--mode", "edit", "--run-context", "edit"]] {
+        let summary = run_harness(
+            "EditSide",
+            r##"return function(Context)
+	assert(game:GetService("DataStoreService"):GetDataStore("x").Name == "x")
+	game:BindToClose(function() end)
+	game:GetService("AvatarEditorService"):GetOutfitsAsync()
+	game:GetService("ConfigService"):GetConfigAsync()
+	assert(game:GetService("TextChatService"):CanUsersChatAsync(5, 6))
+end
+"##,
+            extra,
+        );
+        assert_eq!(summary["status"], "ok", "{summary}");
+        let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
+        assert_eq!(missing[..2], ["AvatarEditorService.GetOutfitsAsync", "ConfigService.GetConfigAsync"]);
+    }
+}
+
+/// A refusal costs what a client spends (cost.rs SIDE_REFUSED_YIELDING, lua/sides.rs): a plain method's, a yielding one's, one the engine
+/// throws and a data store's constructor's
+#[test]
+fn a_sides_refusal_costs_what_a_client_spends() {
+    let summary = run_harness(
+        "SidePrices",
+        r##"return function(Context)
+	task.wait()
+	local function Costs(Low, High, Service, Name, ...)
+		local Object = if typeof(Service) == "string" then game:GetService(Service) else Service
+		local Method = Object[Name]
+		pcall(Method, Object, ...)
+		local Start = os.clock()
+		for _ = 1, 100 do
+			pcall(Method, Object, ...)
+		end
+		local Cost = (os.clock() - Start) / 100 * 1e6
+		assert(Cost >= Low and Cost <= High, `{Name}: {Cost} us`)
+	end
+	Costs(3.2, 3.7, game, "BindToClose", print)
+	Costs(3.2, 4.1, "SocialService", "GetPlayersByPartyId", "x")
+	Costs(3.3, 4.3, "DataStoreService", "GetDataStore", "x")
+	Costs(4.5, 5.0, "InsertService", "LoadAsset", 1)
+	Costs(4.5, 5.4, "SocialService", "GetPartyAsync", "x")
+	Costs(4.5, 5.4, "TeleportService", "ReserveServerAsync", 5)
+	Costs(19, 21.5, "Players", "BanAsync", {})
+	Costs(62, 67, "TextChatService", "CanUsersChatAsync", 5, 6)
+end
+"##,
+        &["--mode", "play"],
     );
     assert_eq!(summary["status"], "ok", "{summary}");
 }

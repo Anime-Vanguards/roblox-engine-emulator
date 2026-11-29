@@ -196,7 +196,7 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             };
             let mut behaviors = e.behaviors.borrow_mut();
             behaviors.add_lua_method(class, name, function);
-            if super::arguments::is_checked_stand_in(&e.reflection.class(class).name, e.reflection.name(name)) {
+            if super::arguments::is_checked_stand_in(&e, &e.reflection.class(class).name, e.reflection.name(name)) {
                 behaviors.check_arguments(class, name);
             }
             Ok(())
@@ -441,6 +441,8 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         costs.set(name, seconds)?;
     }
     r.set("Cost", costs)?;
+    // the side the scripts play on, "client" or "server"; nil in an edit run, which is both (lua/sides.rs)
+    r.set("Side", super::sides::side(engine).map(super::sides::Side::name))?;
     let e = engine.clone();
     r.set(
         "Charge",

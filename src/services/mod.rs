@@ -382,7 +382,7 @@ fn name(reflection: &Reflection, name: &str) -> Option<NameId> {
 
 /// Players:GetPlayers: the local player, then every other Player a harness parented to Players (ree has one
 /// joined player of its own; a lobby harness adds the others), in child order.
-fn joined_players(engine: &Rc<Engine>, players: InstanceId) -> Vec<InstanceId> {
+fn joined_players(engine: &Engine, players: InstanceId) -> Vec<InstanceId> {
     let local = engine.world().local_player;
     let state = engine.state.borrow();
     // (a loopback client's own player its server took out is no longer one: measured, a client counts the others only)
@@ -394,6 +394,14 @@ fn joined_players(engine: &Rc<Engine>, players: InstanceId) -> Vec<InstanceId> {
         .copied()
         .filter(|&child| Some(child) != local && engine.reflection.is_a(state.dom.at(child).class, "Player"));
     listed.into_iter().chain(others).collect()
+}
+
+/// Whether the player of that user id is in Players
+pub(crate) fn connected(engine: &Engine, user: f64) -> bool {
+    let Some(players) = engine.world.get().and_then(|world| find_service(engine, world.game, "Players")) else { return false };
+    let joined = joined_players(engine, players);
+    let state = engine.state.borrow();
+    joined.into_iter().any(|player| state.dom.number(player, K::UserId as NameId) == Some(user))
 }
 
 /// A behaviour method from a closure (a layer's behaviours: [`Behaviors::add_method`]).
@@ -2550,6 +2558,19 @@ pub fn install_gui_behaviors(engine: &Rc<Engine>) {
                 capability_write(lua, engine, id, name, value)
             }));
         }
+    }
+    // Player.HasVerifiedBadge: a script may only write what it holds (any value is cast as a condition is, `5` and `{}` true);
+    // another raises, each side its own words (measured, a 0.747 playing client and its server: tools/parity/probes/side_refusals.luau)
+    if let (Some(player), Some(badge), Some(side)) = (class(&reflection, "Player"), n("HasVerifiedBadge"), crate::lua::sides::side(engine)) {
+        let refused = match side {
+            crate::lua::sides::Side::Client => "setHasVerifiedBadge can only be called by the backend server",
+            crate::lua::sides::Side::Server => "The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)",
+        };
+        behaviors.add_setter(player, badge, Rc::new(move |_, engine, id, value| {
+            let on = !matches!(value, LuaValue::Nil | LuaValue::Boolean(false));
+            let held = matches!(engine.state.borrow().dom.raw_get(id, badge), Some(Value::Bool(true)));
+            if on == held { Ok(()) } else { raise(refused) }
+        }));
     }
     // UIPageLayout.EasingStyle keeps its value when Spring or Bezier is assigned (Studio 0.747: by item, name or value;
     // no error and no Changed)

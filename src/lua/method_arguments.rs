@@ -914,7 +914,7 @@
     ("MemoryStoreSortedMap", "UpdateAsync", "yields string WeakFunctionRef int64"),
     ("MeshPart", "ApplyMesh", "Instance"),
     ("MeshPart", "GetSurfaceSlotsAsync", "yields"),
-    ("MessagingService", "PublishAsync", "yields string Variant"),
+    ("MessagingService", "PublishAsync", "yields string Variant?"),
     ("MessagingService", "SubscribeAsync", "yields string WeakFunctionRef"),
     ("MicroProfilerService", "GetDataInRange", ""),
     ("MicroProfilerService", "GetDataSize", "int"),

@@ -25,7 +25,7 @@ use std::{cell::Cell, rc::Rc};
 
 use mlua::prelude::*;
 
-use super::{Behaviors, find_service, joined_players, method, values};
+use super::{Behaviors, connected, method, values};
 use crate::{
     Engine, InstanceId, K, NameId, RunContext, cost, instance as core,
     lua::{Args, Flow, Ret, convert, instance_value, raise},
@@ -48,14 +48,6 @@ const SENDER: NameId = K::UserId as NameId;
 /// A playing client's script, which is refused
 fn on_a_client(engine: &Engine) -> bool {
     engine.options.run_context == RunContext::Client && !engine.options.edit_mode()
-}
-
-/// Whether the player of that user id is in Players
-fn connected(engine: &Rc<Engine>, user: f64) -> bool {
-    let Some(players) = engine.world.get().and_then(|world| find_service(engine, world.game, "Players")) else { return false };
-    let joined = joined_players(engine, players);
-    let state = engine.state.borrow();
-    joined.into_iter().any(|player| state.dom.number(player, K::UserId as NameId) == Some(user))
 }
 
 /// Charges `seconds` of a call's work beyond its price (cost.rs method)

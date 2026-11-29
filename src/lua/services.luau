@@ -2734,9 +2734,11 @@ Method("HumanoidDescription", "SetAccessories", function(Self, List, Include)
 end)
 
 
--- The data stores' and memory stores' synchronous members, a playing client's and a server's alike (Studio 0.747 through roblox-sim,
--- whose stores' network members answer from its own Luau while their constructors and argument casts are the engine's:
--- tools/parity/probes/stores_sync.luau). A store's name and scope are string parameters (StringParam: 5 "5", true "true", a table
+-- The data stores' and memory stores' synchronous members, a playing client's and a server's arguments alike (Studio 0.747 through
+-- roblox-sim, whose stores' network members answer from its own Luau while their constructors and argument casts are the engine's:
+-- tools/parity/probes/stores_sync.luau). Once its arguments pass, a client raises "DataStore can't be accessed from client" (measured with
+-- the sim's own stores off, of an unpublished place and of a published one; with them on the sim's client makes a store). A store's name
+-- and scope are string parameters (StringParam: 5 "5", true "true", a table
 -- "{}", a Vector3 "1, 2, 3", an Instance "Instance", an enum item its name, the engine's warning before a value that is no number):
 -- no name raises "Argument 1 missing or nil" and no scope is "global", "" raises "DataStore name can't be empty string" ("DataStore
 -- scope can't be empty string") and more than 50 bytes "DataStore name is too long" ("DataStore scope is too long"), all without a
@@ -2751,8 +2753,8 @@ end)
 -- documentation: it overrides the default). MemoryStoreService's GetSortedMap, GetHashMap and GetQueue cast their arguments (no name
 -- "Argument 1 missing or nil", a timeout that is no number "Unable to cast string to int") and then refuse a client: "MemoryStoreService
 -- must be called from a Server." (a server's structures are server.luau's); GetDistributedCounter raises "MemoryStoreDistributedCounter
--- is not enabled." on both sides once its name is cast. The stores' network members and MessagingService's report themselves not
--- emulated on a client: roblox-sim answers them from its own Luau, so what a client raises is not measured.
+-- is not enabled." on both sides once its name is cast. ListDataStoresAsync and MessagingService's methods refuse a client likewise
+-- (lua/sides.rs), so a client's script reaches no store's network members.
 -- (a store's or a memory structure's name: server.luau's memory stores read theirs the same way)
 local function StoreText(Value, Argument)
 	return StringParam.Read(Value, Argument)
@@ -2790,6 +2792,11 @@ local function StoreInstance(Kind, Class, Name, Scope)
 	end
 	return Made
 end
+local function StoreSide()
+	if R.Side == "client" then
+		error("DataStore can't be accessed from client", 0)
+	end
+end
 Method("DataStoreService", "GetDataStore", function(_, Name, Scope, Options)
 	if Options ~= nil and typeof(Options) ~= "Instance" then
 		error("Unable to cast value to Object", 0)
@@ -2799,17 +2806,20 @@ Method("DataStoreService", "GetDataStore", function(_, Name, Scope, Options)
 	if Options ~= nil and not Options:IsA("DataStoreOptions") then
 		error("510: Options instance not of type DataStoreOptions", 0)
 	end
+	StoreSide()
 	if Options ~= nil and Options.AllScopes then
 		R.Missing("DataStoreOptions", "AllScopes")
 	end
 	return StoreInstance("Standard", "DataStore", Name, Scope)
 end)
 Method("DataStoreService", "GetGlobalDataStore", function()
+	StoreSide()
 	return StoreInstance("Global", "DataStore", "", "global")
 end)
 Method("DataStoreService", "GetOrderedDataStore", function(_, Name, Scope)
 	Scope = StoreName(Scope, "scope", "global", 2)
 	Name = StoreName(Name, "name", nil, 1)
+	StoreSide()
 	return StoreInstance("Ordered", "OrderedDataStore", Name, Scope)
 end)
 -- The budget a minute as Roblox's documentation gives it ({base, per player}): the legacy request types' table and the Standard /
@@ -3219,15 +3229,18 @@ do
 	R.PlaceArgument = function(...)
 		return CastAll({ { "Place" } }, ...)
 	end
-	local function Refused(Text)
+	-- (ReserveServer's refusal costs a client 4.9 us in all, what this cast and error cost)
+	local function Refused(Text, Price)
 		if not game:GetService("RunService"):IsServer() then
-			Charge(Cost.TeleportRefusedClient)
+			if Price then
+				Charge(Price)
+			end
 			error(Text, 0)
 		end
 	end
 	Method("TeleportService", "TeleportAsync", function(_, ...)
 		R.TeleportArguments(...)
-		Refused("TeleportUnknown must be called from a Server")
+		Refused("TeleportUnknown must be called from a Server", Cost.TeleportRefusedClient)
 		Missing("TeleportService", "TeleportAsync")
 	end)
 	for _, Name in { "ReserveServer", "ReserveServerAsync" } do

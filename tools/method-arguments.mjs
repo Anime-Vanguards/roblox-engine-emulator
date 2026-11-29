@@ -32,7 +32,7 @@ const OPTIONAL = {
 	"FeatureMatchingService.CreateTable": [3, 4], "GamepadService.EnableGamepadCursor": [1], "GenerationService.GenerateModelAsync": [3],
 	"GenerationService.SegmentMeshAsync": [3], "GuiObject.TweenPosition": [6], "GuiObject.TweenSize": [6], "GuiObject.TweenSizeAndPosition": [7],
 	"Humanoid.MoveTo": [2], "Humanoid.ApplyAvatarRulesAsync": [1], "Instance.GetStyled": [2], "Instance.SetAttribute": [2],
-	"LocalizationService.GetTableEntries": [1], "MarketplaceService.BindReceiptHandler": [3], "Model.AddPersistentPlayer": [1],
+	"LocalizationService.GetTableEntries": [1], "MarketplaceService.BindReceiptHandler": [3], "MessagingService.PublishAsync": [2], "Model.AddPersistentPlayer": [1],
 	"Model.RemovePersistentPlayer": [1], "PlayerViewService.GetDeviceCameraCFrame": [1], "SocialService.PromptGameInvite": [2],
 	"SocialService.PromptFeedbackSubmissionAsync": [1], "StarterGui.SetCore": [2], "StyleBase.InsertStyleRule": [2], "StyleQuery.SetCondition": [2],
 	"StyleRule.SetDefaultPropertyTransition": [1], "StyleRule.SetProperty": [2], "StyleRule.SetPropertyTransition": [2],

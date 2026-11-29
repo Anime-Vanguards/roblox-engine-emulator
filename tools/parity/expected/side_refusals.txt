@@ -1,0 +1,100 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+AdService.GetCampaignEligibilityAsync: Campaign ID should not be longer than 36 characters
+AnalyticsService.GetPlayerSegmentsAsync: AnalyticsService:GetPlayerSegmentsAsync can only be called on the server
+AssetService.CreatePlaceAsync: CreatePlaceAsync can only be called from a server script, aborting create function
+AssetService.LoadAssetAsync: LoadAssetAsync cannot be used to load assets from the client
+AssetService.PromptCreatePlatformContentAsync: AssetService::PromptCreatePlatformContentAsync can only be called from a server script.
+AvatarCreationService.AutoSetupAvatarAsync: AvatarCreationService::AutoSetupAvatarAsync can only be called on the server
+AvatarCreationService.PromptCreateAvatarAssetAsync: AvatarCreationService::PromptCreateAvatarAssetAsync - Can Only be Called on the Server.
+AvatarCreationService.PromptCreateAvatarAsync: AvatarCreationService::PromptCreateAvatarAsync - Can Only be Called on the Server.
+AvatarCreationService.PromptCreateMakeupAsync: AvatarCreationService::PromptCreateMakeupAsync - Can Only be Called on the Server.
+AvatarCreationService.PromptSelectAvatarGenerationImageAsync: ServerOnly: Method can only be called on the server
+AvatarCreationService.ValidateUGCAccessoryAsync: AvatarCreationService::ValidateUGCAccessoryAsync - Can Only be Called on the Server.
+AvatarCreationService.ValidateUGCBodyPartAsync: AvatarCreationService::ValidateUGCBodyPartAsync - Can Only be Called on the Server.
+AvatarCreationService.ValidateUGCFullBodyAsync: AvatarCreationService::ValidateUGCFullBodyAsync - Can Only be Called on the Server.
+BadgeService.AwardBadge: ok false [MessageWarning: Sorry, badges can only be awarded by Roblox game servers]
+BadgeService.AwardBadgeAsync: ok false [MessageWarning: Sorry, badges can only be awarded by Roblox game servers / MessageWarning: Sorry, badges can only be awarded by Roblox game servers / MessageWarning: Sorry, badges can only be awarded by Roblox game servers]
+BadgeService.IsDisabled: ok true [MessageWarning: Sorry, badges can only be awarded by Roblox game servers / MessageWarning: Sorry, badges can only be awarded by Roblox game servers / MessageWarning: Sorry, badges can only be tested if they are disabled on Roblox game servers]
+Chat.CanUserChatAsync: Must only be called for the local user from local scripts [MessageWarning: Sorry, badges can only be tested if they are disabled on Roblox game servers / MessageWarning: Sorry, badges can only be tested if they are disabled on Roblox game servers]
+Chat.CanUsersChatAsync: Must only be called from server scripts
+Chat.RegisterChatCallback: Chat server callbacks can only be set from a server script.
+ConfigService.ClearTestingValue: ok nil [MessageError: ConfigService: Clear testing value can only be called from the server.]
+ConfigService.GetConfigAsync: ConfigService is only available in the game server. [MessageError: ConfigService: Clear testing value can only be called from the server. / MessageError: ConfigService: Clear testing value can only be called from the server.]
+ConfigService.GetConfigForPlayerAsync: ConfigService is only available in the game server.
+ConfigService.SetTestingValue: ok nil [MessageError: ConfigService: Set testing value can only be called from the server.]
+DataModel.BindToClose: BindToClose can only be called on the server. [MessageError: ConfigService: Set testing value can only be called from the server. / MessageError: ConfigService: Set testing value can only be called from the server.]
+GenerationService.GenerateMeshAsync: Mesh generation should only be called from the server.
+GenerationService.GenerateModelAsync: Model generation should only be called from the server.
+InsertService.LoadAsset: InsertService cannot be used to load assets from the client
+InsertService.LoadAssetVersion: InsertService cannot be used to load assets from the client
+InsertService.loadAsset: InsertService cannot be used to load assets from the client
+MarketplaceService.BindReceiptHandler: BindReceiptHandler can only be called from the server
+MarketplaceService.GetRobloxSubscriptionDetailsAsync: Can only call GetRobloxSubscriptionDetailsAsync from Script with RunContext = Server
+MarketplaceService.PromptRobuxTransferAsync: Can only call PromptRobuxTransferAsync from Script with RunContext = Server
+ModerationService.BindReviewableContentEventProcessor: BindReviewableContentEventProcessor() may only be called on the server
+ModerationService.CreateReviewableContentAsync: CreateReviewableContentAsync() can only be called on the server
+OpenCloudService.InvokeAsync: InvokeAsync should only be called from the server.
+Players.BanAsync: BanAsync() can only be called on the server
+Players.GetBanHistoryAsync: GetBanHistoryAsync() can only be called on the server
+Players.UnbanAsync: UnbanAsync() can only be called on the server
+PolicyService.CanViewBrandProjectAsync: PolicyService:CanViewBrandProjectAsync can only be called on the server
+RecommendationService.GetRecommendationItemAsync: GetRecommendationItemAsync must run as Server Script.
+RecommendationService.RegisterItemAsync: RegisterItemAsync must run as Server Script.
+RecommendationService.UpdateItemAsync: UpdateItemAsync must run as Server Script.
+SocialService.CanSendCallInviteAsync: SocialService:CanSendCallInviteAsync Must prompt the LocalPlayer when called from a local script.
+SocialService.CanSendGameInviteAsync: SocialService:CanSendGameInviteAsync Must prompt the LocalPlayer when called from a local script.
+SocialService.GetPartyAsync: SocialService:GetPartyAsync Must be called from a server script.
+SocialService.GetPlayersByPartyId: SocialService:GetPlayersByPartyId Must be called from a server script.
+SocialService.PromptLinkSharing: SocialService:PromptLinkSharing can only be called from script with Server RunContext
+SocialService.PromptLinkSharingAsync: SocialService:PromptLinkSharing can only be called from script with Server RunContext
+StudioTestService.AddPlayers: AddPlayers: can only be called from the server DataModel of a running Studio test session
+StudioTestService.LeaveTest: CanLeaveTest/LeaveTest: can only be called from the client DataModel of a running Studio test session
+TeleportService.GetPlayerPlaceInstanceAsync: TeleportService::GetPlayerPlaceInstanceAsync can only be called from the server.
+TeleportService.ReserveServer: TeleportService:ReserveServer can only be called by the server.
+TeleportService.ReserveServerAsync: TeleportService:ReserveServer can only be called by the server.
+TeleportService.TeleportAsync: TeleportUnknown must be called from a Server
+TeleportService.TeleportPartyAsync: TeleportPartyAsync must be called from a Server
+TeleportService.TeleportToPrivateServer: TeleportToPrivateServer can only be called from the server [MessageError: TeleportService::TeleportToPrivateServer can only be called from the server]
+TextChatService.CanUserChatAsync: Must only be called for the local user from local scripts [MessageError: TeleportService::TeleportToPrivateServer can only be called from the server / MessageError: TeleportService::TeleportToPrivateServer can only be called from the server]
+TextChatService.CanUsersChatAsync: Must only be called from server scripts
+TextChatService.CanUsersDirectChatAsync: At least one user ID must be provided
+TextChatService.CanUsersDirectChatAsync: This method can only be called on the server
+TextChatService.CanUsersDirectChatAsync: This method can only be called on the server
+TextChatService.CanUsersDirectChatAsync: The number of provided user IDs exceeds the maximum allowed
+UserService.GetUserFromGlobalUserIdAsync: Unable to cast string to int64
+missing: Argument 1 missing or nil
+table for a string (yields): SocialService:GetPartyAsync Must be called from a server script.
+table for a string: SocialService:GetPlayersByPartyId Must be called from a server script. [MessageWarning: argument #1 expects a string, but table was passed]
+self: Expected ':' not '.' calling member function GetPartyAsync
+player Folder: Argument 1 is invalid: expected 'Player' instance type
+missing: Argument 2 missing or nil
+list: Unable to cast value to Object
+place 0: TeleportPartyAsync must be called from a Server
+missing: Argument 3 missing or nil
+table for a string: TeleportToPrivateServer can only be called from the server [MessageWarning: argument #2 expects a string, but table was passed / MessageError: TeleportService::TeleportToPrivateServer can only be called from the server]
+receiver 0: receiverUserId must be a positive integer
+amount 0: amount must be a positive integer
+receiver and amount 0: receiverUserId must be a positive integer
+receiver -1: receiverUserId must be a positive integer
+type cast: Unable to cast Array to ReceiptType
+missing: Argument 2 missing or nil
+missing: Argument 2 missing or nil
+BindToClose nil: Argument 1 missing or nil
+BindToClose 5: Unable to cast double to Function
+BindToClose(): Argument 1 missing or nil
+ChatCallbackType cast: Unable to cast string to ChatCallbackType
+server callback by name: Chat server callbacks can only be set from a server script.
+groups 0: GroupService:PromptJoinAsync: argument is not a valid groupId
+description nil: HumanoidDescription must not be nil
+description Folder: HumanoidDescription must not be nil
+description nil: HumanoidDescription must not be nil
+false ConfigService is only available in the game server.
+HasVerifiedBadge true false setHasVerifiedBadge can only be called by the backend server
+HasVerifiedBadge false true
+HasVerifiedBadge nil true
+HasVerifiedBadge 'x' false setHasVerifiedBadge can only be called by the backend server
+HasVerifiedBadge 5 false setHasVerifiedBadge can only be called by the backend server
+HasVerifiedBadge {} false setHasVerifiedBadge can only be called by the backend server
+HasVerifiedBadge Folder false setHasVerifiedBadge can only be called by the backend server
+false

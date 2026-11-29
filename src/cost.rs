@@ -1427,6 +1427,12 @@ pub const CAPABILITY_CALL_REFUSED: f64 = 0.8e-6;
 /// charged RAISED (3.4).
 pub const ARGUMENT_REFUSED: f64 = 0.4e-6;
 pub const ARGUMENT_REFUSED_YIELDING: f64 = 1.0e-6;
+/// A method the other side alone may call (`This method can only be called on the client`, lua/sides.rs), past [`RAISED`], for one that
+/// yields: 4.5 to 5.6 us in all past an empty pcall for most (two client and two server sessions, each row the median of 41 samples
+/// between two of FindFirstChild(nil)'s, 3.45 calm), where a plain method's costs any error's price (2.7 to 4.4). Those whose engine
+/// throws an error of its own cost more (14 to 77 us), each its own (lua/sides.rs REFUSALS). What is left over is the arguments' casts,
+/// which ree does not price one by one.
+pub const SIDE_REFUSED_YIELDING: f64 = 1.3e-6;
 /// A table given to a method, whatever its parameter takes: a client copies it before it casts it (measured likewise, an argument
 /// refused after the copy: an empty one 0.19 us more than a Vector3, 10 numbers 0.38, 100 1.37 to 1.47, 1,000 11.96 to 12.06, 100
 /// string keys 7.56 to 7.66).

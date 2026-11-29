@@ -254,6 +254,9 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
                 raw::charge_value_call(&e, id, name);
             }
             signature.check(lua, &e, &args)?;
+            if let Some(answer) = signature.answer(lua, &e, &args) {
+                return answer;
+            }
         }
         e.missing(Some(lua), &class_label, &member);
         Ok(super::none())
