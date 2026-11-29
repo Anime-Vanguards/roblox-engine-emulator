@@ -4463,6 +4463,53 @@ end
     );
 }
 
+/// printidentity prints the calling thread's identity (measured: roblox-sim 0.747 at 4 and 2, a Studio 0.748 playtest's local plugin
+/// at 5, in edit too: tools/parity/probes/print_identity.luau): the harness's threads, what they spawn and the modules they require at
+/// its identity, a game script it starts at 2, a plugin's line followed by "Current asset id is -2"; an edit run's code at a plugin's
+/// 5, at 2 when the command line gives `--identity 2`; the prefix the last argument's text, "(null)" for one that is neither a string
+/// nor a number
+#[test]
+fn printidentity_prints_the_calling_threads_identity() {
+    let harness = r##"return function(Context)
+	printidentity()
+	printidentity("root")
+	task.spawn(function() printidentity("spawn") end)
+	printidentity("a", 7)
+	printidentity({})
+	local Module = Instance.new("ModuleScript")
+	Context.StandIn(Module, 'printidentity("chunk") return 1')
+	require(Module)
+	-- (a game script it starts, where it may write Source: at 4 and 5)
+	local Game = Instance.new(if game:GetService("RunService"):IsServer() then "Script" else "LocalScript")
+	if game:GetService("RunService"):IsRunning() and pcall(function() Game.Source = 'printidentity("game")' end) then
+		Game.Parent = if game:GetService("RunService"):IsServer() then game:GetService("ServerScriptService") else game:GetService("ReplicatedFirst")
+		task.wait(0.1)
+	end
+end
+"##;
+    let run = |args: &[&str]| harness_lines(&format!("printidentity-{}", args.join("")), harness, false, args);
+    let lines = |identity: &str, game: bool| {
+        let plugin = identity == "5";
+        let mut lines = Vec::new();
+        for prefix in ["Current identity is", "root", "spawn", "7", "(null)", "chunk"] {
+            lines.push(format!("{prefix} {identity}"));
+            if plugin {
+                lines.push("Current asset id is -2".to_string());
+            }
+        }
+        if game {
+            lines.push("game 2".to_string());
+        }
+        lines
+    };
+    assert_eq!(run(&[]), lines("2", false));
+    assert_eq!(run(&["--identity", "4"]), lines("4", true));
+    assert_eq!(run(&["--identity", "5"]), lines("5", true));
+    assert_eq!(run(&["--mode", "edit", "--run-context", "edit"]), lines("5", false));
+    assert_eq!(run(&["--mode", "edit", "--run-context", "edit", "--identity", "2"]), lines("2", false));
+    assert_eq!(run(&["--mode", "edit", "--run-context", "edit", "--identity", "4"]), lines("4", false));
+}
+
 /// In a loopback run `--identity 5` makes each side's harness a plugin's code on that side
 #[test]
 fn each_loopback_side_runs_plugin_code() {

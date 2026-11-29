@@ -1923,12 +1923,6 @@ fn typed_lua_callbacks_keep_bad_argument_prefix() {
         end)
         assert(not Ok1, "expected FromName('Plastic') to fail")
         assert(string.find(tostring(Err1), "bad argument #1: error converting Lua string to userdata", 1, true), tostring(Err1))
-
-        local Ok2, Err2 = pcall(function()
-            return (printidentity :: any)({})
-        end)
-        assert(not Ok2, "expected printidentity({}) to fail")
-        assert(string.find(tostring(Err2), "bad argument #1: error converting Lua table to String", 1, true), tostring(Err2))
         "#,
     );
 }

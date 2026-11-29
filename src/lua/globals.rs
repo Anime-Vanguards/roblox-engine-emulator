@@ -1594,11 +1594,33 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             Ok(values([LuaValue::Nil]))
         })?)?;
     }
+    // printidentity(prefix?) prints the calling thread's identity after the prefix, "Current identity is" with no argument, and returns
+    // nothing (measured: roblox-sim 0.747, a client's and a server's job at 4 and the game scripts it starts at 2; a Studio 0.748
+    // playtest's local plugin at 5, in edit and play: tools/parity/probes/print_identity.luau). The prefix is the last argument as
+    // C's lua_tostring reads it: a number its text, anything else but a string "(null)"; nothing raises. A plugin's call also prints
+    // "Current asset id is -2" (a local plugin's), which ree prints for identity 5.
     let print: LuaFunction = exports.get("Print")?;
+    let e = engine.clone();
     shared.raw_set(
         "printidentity",
-        named(lua, "printidentity", Library, super::lua_fn(lua, move |_, prefix: Option<String>| {
-            print.call::<()>(format!("{} 2", prefix.unwrap_or_else(|| "Current identity is".into())))
+        named(lua, "printidentity", Library, super::lua_fn(lua, move |lua, args: LuaMultiValue| {
+            let identity = super::vms::thread_identity(lua, &e);
+            let prefix = match args.into_iter().last() {
+                None => "Current identity is".to_string(),
+                Some(value) => match lua.coerce_string(value)? {
+                    Some(text) => {
+                        let bytes = text.as_bytes();
+                        let end = bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len());
+                        String::from_utf8_lossy(&bytes[..end]).into_owned()
+                    }
+                    None => "(null)".to_string(),
+                },
+            };
+            print.call::<()>(format!("{prefix} {identity}"))?;
+            if identity == 5 {
+                print.call::<()>("Current asset id is -2")?;
+            }
+            Ok(())
         })?)?,
     )?;
     let e = engine.clone();

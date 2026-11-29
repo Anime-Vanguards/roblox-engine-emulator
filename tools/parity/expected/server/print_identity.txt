@@ -1,0 +1,47 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+none ok 
+prefix ok 
+empty ok 
+number ok 
+boolean ok 
+table ok 
+nil ok 
+extra ok 
+nil-then ok 
+same ok 
+same ok 
+returns 0
+form none: Current identity is 4 [Enum.MessageType.MessageOutput]
+form prefix: pi-form prefix 4 [Enum.MessageType.MessageOutput]
+form empty:  4 [Enum.MessageType.MessageOutput]
+form number: 7 4 [Enum.MessageType.MessageOutput]
+form boolean: (null) 4 [Enum.MessageType.MessageOutput]
+form table: (null) 4 [Enum.MessageType.MessageOutput]
+form nil: (null) 4 [Enum.MessageType.MessageOutput]
+form extra: more 4 [Enum.MessageType.MessageOutput]
+form nil-then: after 4 [Enum.MessageType.MessageOutput]
+form same: pi-form same 4 [Enum.MessageType.MessageOutput]
+form same: pi-form same 4 [Enum.MessageType.MessageOutput]
+form returns: pi-form returns 4 [Enum.MessageType.MessageOutput]
+pi create 4 [Enum.MessageType.MessageOutput]
+pi defer 4 [Enum.MessageType.MessageOutput]
+pi delay 4 [Enum.MessageType.MessageOutput]
+pi game 2 [Enum.MessageType.MessageOutput]
+pi gamedefer 2 [Enum.MessageType.MessageOutput]
+pi gamehandler tooling 2 [Enum.MessageType.MessageOutput]
+pi gamemodfn game 2 [Enum.MessageType.MessageOutput]
+pi gamemodtop 2 [Enum.MessageType.MessageOutput]
+pi handler game 4 [Enum.MessageType.MessageOutput]
+pi handler tooling 4 [Enum.MessageType.MessageOutput]
+pi heartbeat 4 [Enum.MessageType.MessageOutput]
+pi invoke game 4 [Enum.MessageType.MessageOutput]
+pi modfn tooling 4 [Enum.MessageType.MessageOutput]
+pi modtop 4 [Enum.MessageType.MessageOutput]
+pi pcall 4 [Enum.MessageType.MessageOutput]
+pi root 4 [Enum.MessageType.MessageOutput]
+pi sharedtop 2 [Enum.MessageType.MessageOutput]
+pi sharedtop 4 [Enum.MessageType.MessageOutput]
+pi spawn 4 [Enum.MessageType.MessageOutput]
+pi wrap 4 [Enum.MessageType.MessageOutput]
+pi xpcall-handler 4 [Enum.MessageType.MessageOutput]

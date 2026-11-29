@@ -95,6 +95,19 @@ pub fn harness_owner(engine: &Engine) -> u32 {
     identity | studio
 }
 
+/// The script identity the running thread of `lua` runs at, which printidentity prints: the run's harness identity (4 or 5) for
+/// the harness's own threads ([`HARNESS`]), else a plugin's 5 in an edit run (unless the command line gave `--identity 2`:
+/// Options::edit_plugin) and a game script's 2 in a play run
+pub fn thread_identity(lua: &Lua, engine: &Engine) -> u8 {
+    if engine.harness_capabilities().is_some() && running_owner(lua) & HARNESS != 0 {
+        engine.options.identity
+    } else if engine.options.edit_plugin() {
+        5
+    } else {
+        2
+    }
+}
+
 /// The owner tag of a module's chunk's thread required by a thread of tag `requirer`: the requirer's context and no script run
 /// (measured: a chunk required at identity 4 writes RunContext, the game's copy of the module refuses it; what the chunk starts
 /// goes on when the requiring script stops)
