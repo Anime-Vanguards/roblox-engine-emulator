@@ -51,6 +51,7 @@ pub mod scripts;
 pub mod serve;
 pub mod services;
 pub mod signal;
+pub mod sound_length;
 pub(crate) mod sort;
 pub mod text_measure;
 pub mod timing;

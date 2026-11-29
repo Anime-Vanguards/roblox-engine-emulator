@@ -87,6 +87,9 @@ ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer
 jsonc-parser = { version = "=0.27.0", features = ["serde"] }
 toml = "=0.5.11"
 yaml-rust2 = "=0.10.3"
+# A Sound's TimeLength (src/sound_length.rs): the Ogg reader alone, which walks a stream's pages and packets without decoding
+# them; Roblox delivers sounds as Ogg Vorbis (docs/engine.md "Sounds")
+symphonia = { version = "=0.6.1", default-features = false, features = ["ogg"] }
 # EncodingService (src/services/encoding.rs): the versions rbx_binary and its dependencies build already
 zstd = "=0.13.3"
 base64 = "=0.13.1"
