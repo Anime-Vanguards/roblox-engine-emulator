@@ -61,13 +61,9 @@ fn charge_fn(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaFunction> {
     })
 }
 
-/// The VM a prelude call names: nil for the main VM, else an Actor's key (modules::vm_key).
+/// The VM a prelude call names (lua/vms.rs to_lua: nil for the game VM, true for the Studio VM, an Actor's key).
 fn vm_of(value: &LuaValue) -> modules::Vm {
-    match value {
-        LuaValue::Integer(key) => Some(*key as u64),
-        LuaValue::Number(key) => Some(*key as u64),
-        _ => None,
-    }
+    super::vms::from_lua(value)
 }
 
 /// A thread's memory category (debug.setmemorycategory), kept by thread in a table with weak keys: none for a thread that never
@@ -1122,6 +1118,8 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
 
     // Scheduler.Configure: math.random starts from the run's seed
     randomseed(engine)?;
+    // (every VM's library tables are frozen, as a client's and a server's are: lua/vms.rs)
+    super::vms::freeze_libraries(&shared)?;
     Ok(())
 }
 
@@ -1134,14 +1132,14 @@ fn flow_error(flow: Flow) -> LuaError {
     }
 }
 
-/// math.randomseed(Scheduler.RandomSeed)
+/// math.randomseed(Scheduler.RandomSeed), the game VM's and the Studio VM's (each its own stream: lua/vms.rs)
 pub fn randomseed(engine: &Engine) -> LuaResult<()> {
     let seed = engine.state.borrow().sched.random_seed;
     let function = engine.lua.borrow().randomseed.clone();
     if let Some(function) = function {
         function.call::<()>(seed)?;
     }
-    Ok(())
+    super::vms::reseed(engine)
 }
 
 /// Gives `player` the profile's identity (client_profile.rs): its DisplayName and UserId, and the properties the profile

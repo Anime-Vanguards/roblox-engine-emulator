@@ -153,7 +153,7 @@ pub fn loadmodule(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue) -> Ret {
     // A JSON module (Rojo `.json`, which Studio holds as a ModuleScript returning the table): each call returns a fresh
     // Luau table built from the cached compact binary JSON, as running that module's source would build the table again
     if let (true, Some(path)) = (json, &path) {
-        match modules::load_json_loadmodule(lua, engine, module, path)? {
+        match modules::load_json_loadmodule(lua, engine, module, path, super::vms::running_vm(lua))? {
             Ok((function, cleanup)) => {
                 return Ok(values([LuaValue::Function(function), LuaValue::Nil, LuaValue::Function(cleanup)]));
             }
@@ -172,7 +172,7 @@ pub fn loadmodule(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue) -> Ret {
         }
         None => modules::SourceText::Local(Rc::from(&[][..])),
     };
-    match modules::compile_for_loadmodule(lua, engine, module, &source) {
+    match modules::compile_for_loadmodule(lua, engine, module, &source, super::vms::running_vm(lua)) {
         Ok(function) => {
             let cleanup = modules::noop_cleanup(lua, engine)?;
             Ok(values([LuaValue::Function(function), LuaValue::Nil, LuaValue::Function(cleanup)]))

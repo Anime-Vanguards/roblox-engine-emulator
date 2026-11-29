@@ -32,6 +32,7 @@ pub mod stubs;
 pub mod types;
 pub mod users;
 pub mod vector_methods;
+pub mod vms;
 
 #[cfg(test)]
 mod datatype_tests;
@@ -200,8 +201,11 @@ pub struct LuaRefs {
     pub require_run: Option<LuaFunction>,
     /// The metatable of the main VM's script environments (modules.rs environment_in)
     pub env_meta: Option<LuaTable>,
-    /// An Actor's VM by its key (modules.rs vm_key): its `_G`, its `shared` and its script environments' metatable
-    pub vm_envs: FxHashMap<u64, (LuaTable, LuaTable, LuaTable)>,
+    /// A VM other than the game's (lua/vms.rs: the Studio VM, an Actor's by its key): its `_G`, its `shared` and its script
+    /// environments' metatable
+    pub vm_envs: FxHashMap<vms::Vm, (LuaTable, LuaTable, LuaTable)>,
+    /// The Studio VM's math.randomseed, once the VM is made (lua/vms.rs studio_globals: reseeded with the game VM's)
+    pub studio_randomseed: Option<LuaFunction>,
     /// The first chunk compiled from each source text that its VM still has, by slot (modules.rs ChunkNames): a table with weak
     /// values, so a chunk no longer referenced is gone from it at the next collection, as from a client's
     pub chunk_firsts: Option<LuaTable>,

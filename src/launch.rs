@@ -161,7 +161,8 @@ pub struct Args {
     pub mode: Option<String>,
     pub run_context: Option<String>,
     pub studio: Option<bool>,
-    /// `--identity <2|4>`: the script identity the harness's own code runs at ([`Options::identity`])
+    /// `--identity <2|4>`: the script identity the harness's own code runs at, and in a play run at 4 its VM, the Studio VM
+    /// ([`Options::identity`])
     pub identity: Option<u8>,
     pub load_module: bool,
     pub load_string: bool,

@@ -1,0 +1,486 @@
+//! The VMs of one DataModel, and what a thread runs as (issue 77). One place for both: which VM code runs in and the identity a
+//! thread runs at, how the harness picks them, and what crosses from one VM to another.
+//!
+//! A DataModel runs the game's scripts in one Luau VM and Studio's own code (the command bar, plugins, StudioMCP) in another, and
+//! each Actor's scripts in one of its own. Measured on roblox-sim 0.747, a playing client and a server alike, a job at identity 4
+//! (which the sim runs in a VM of its own) against a game script it made, three captures each
+//! (tools/parity/probes/vm_split.luau), as Studio 0.748 did for issue 77's reporter:
+//! - each VM has its own `_G` and `shared`, and its own copy of every module it requires (a module loads once in each VM that
+//!   requires it, a failure and a load that yields included: a game script's require does not wait for the other VM's load);
+//! - a function crosses as a new function that raises `Attempt to load a function from a different Lua VM` (no position) when
+//!   called: at top level or anywhere in a table, BindableEvent:Fire and BindableFunction:Invoke alike (arguments and results), to
+//!   a handler, a waiting thread or a callback, from an Actor's VM too; each crossing makes a new one (one function sent twice, or
+//!   twice in a table, arrives as two that are not rawequal), and one sent back is another such function, not the original.
+//!   `debug.info` reads it as a C function (`[C]`, line -1, no name, vararg), `setfenv` refuses it, `getfenv` answers the caller's
+//!   globals. Within one VM a function passes as it is;
+//! - Instances, their properties and attributes cross (one DataModel), as do SharedTables (their data is the engine's);
+//! - every library table is frozen (string, table, math, task, debug, os, Instance, the datatype constructors ...: isfrozen,
+//!   a write and rawset all refused, "attempt to modify a readonly table"), so no VM can change another's;
+//! - `math.random` is each VM's own stream, of the same generator: a job that reseeds and draws between two of a game
+//!   script's draws (in one frame) leaves the game's second draw as it was, and a job seeded as the game was draws what it does;
+//! - each VM has its own heap (`gcinfo()`: a job holding 47 MB left a game script's reading at 0.3 MB). ree's VMs share one Luau
+//!   state, so `gcinfo()` and the collector's timing are the whole state's: the documented limit of this emulation;
+//! - code at identity 4 and what it makes run at identity 4, a module's chunk it requires too (the game's copy of that module,
+//!   loaded by a game script, runs at 2); a callback it sets (OnInvoke) runs in its VM at its identity whoever invokes it.
+//!
+//! ree keeps one Luau state. A VM is a key ([`Vm`]): its script environments carry it (their metatable's
+//! [`super::builtins::VM_FIELD`]) and it keys the module records and chunk names (lua/modules.rs), each VM's `_G` and `shared`
+//! (LuaRefs::vm_envs). A thread's trusted context is in its owner tag (patches/luau/30-thread-script-globals.patch), which every
+//! thread made from it inherits, a handler's thread from its connector, a callback's from its setter: the low bits are the script
+//! run it belongs to (scripts.rs), the high bits [`HARNESS`] (the run's harness identity) and [`STUDIO`] (the Studio VM). A
+//! thread's VM is [`STUDIO`] when it has it, else the VM its script globals carry (an Actor's), else the game's: a `setfenv` of a
+//! Studio function's environment moves no require and no crossing to the game's VM.
+
+use std::os::raw::{c_int, c_uint, c_void};
+use std::rc::Rc;
+
+use mlua::{ffi, prelude::*};
+
+use crate::{Engine, InstanceId, value::Value};
+
+unsafe extern "C" {
+    fn lua_getthreadglobals(state: *mut ffi::lua_State, thread: *mut ffi::lua_State) -> c_int;
+    fn lua_getthreadowner(thread: *mut ffi::lua_State) -> c_uint;
+    fn lua_threadglobalspointer(thread: *mut ffi::lua_State) -> *const c_void;
+}
+
+/// The VM code runs in, within its DataModel
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Vm {
+    /// The game's scripts and the modules they require; a harness at identity 2 (ree's default) and an edit run's
+    #[default]
+    Game,
+    /// Studio's own code: a play run's harness at `--identity 4` (the command bar's), what it makes and the modules it requires
+    Studio,
+    /// An Actor's scripts and the modules they require, by the Actor's key ([`vm_key`])
+    Actor(u64),
+}
+
+/// An Actor VM's key: its instance id as a number (what the environments' metatable holds)
+pub fn vm_key(actor: InstanceId) -> u64 {
+    (u64::from(actor.generation) << 32) | u64::from(actor.index)
+}
+
+/// Owner tag bit: the thread runs at the run's harness identity (`--identity 4`: the command bar's), whatever its VM. No script's
+/// run has it, so such threads never stop with a script (scripts.rs)
+pub const HARNESS: u32 = 1 << 31;
+/// Owner tag bit: the thread runs in its DataModel's Studio VM
+pub const STUDIO: u32 = 1 << 30;
+/// The owner tag's context bits; the rest is the script run's tag (scripts.rs keeps its tags below [`STUDIO`])
+pub const CONTEXT: u32 = HARNESS | STUDIO;
+
+/// The VM a run's harness runs in: the Studio VM in a play run at `--identity 4` (the command bar's code runs there), else the
+/// game's (the default identity 2; an edit run, where no game script runs).
+pub fn harness_vm(engine: &Engine) -> Vm {
+    if engine.options.identity == 4 && !engine.options.edit_mode() { Vm::Studio } else { Vm::Game }
+}
+
+/// The owner tag the harness's own threads carry ([`HARNESS`] at `--identity 4`, [`STUDIO`] in the Studio VM), set before its
+/// module is first required (record/run.rs), so its chunk, what it makes and the handlers and callbacks it sets run so too
+pub fn harness_owner(engine: &Engine) -> u32 {
+    let identity = if engine.options.identity == 4 { HARNESS } else { 0 };
+    let studio = if harness_vm(engine) == Vm::Studio {
+        STUDIO_MADE.store(true, std::sync::atomic::Ordering::Relaxed);
+        STUDIO
+    } else {
+        0
+    };
+    identity | studio
+}
+
+/// The owner tag of a module's chunk's thread required by a thread of tag `requirer`: the requirer's context and no script run
+/// (measured: a chunk required at identity 4 writes RunContext, the game's copy of the module refuses it; what the chunk starts
+/// goes on when the requiring script stops)
+pub fn chunk_owner(requirer: u32) -> u32 {
+    requirer & CONTEXT
+}
+
+/// Whether any engine of this process made a Studio VM yet (until then no thread is one's, and require reads no owner tag)
+static STUDIO_MADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the thread `state` runs in the Studio VM ([`STUDIO`] in its owner tag)
+///
+/// # Safety
+/// `state` must be a live thread of the running VM.
+pub unsafe fn studio_thread(state: *mut ffi::lua_State) -> bool {
+    // SAFETY: the caller's
+    STUDIO_MADE.load(std::sync::atomic::Ordering::Relaxed) && unsafe { lua_getthreadowner(state) & STUDIO != 0 }
+}
+
+/// The running thread's owner tag
+pub fn running_owner(lua: &Lua) -> u32 {
+    // SAFETY: the running thread of `lua`
+    unsafe { lua_getthreadowner(lua.current_thread().state()) }
+}
+
+/// A VM key as a Luau value (an environment metatable's [`super::builtins::VM_FIELD`], prelude.luau Require's `Vm`): nil for the
+/// game's, true for Studio's, a number for an Actor's
+pub fn to_lua(vm: Vm) -> LuaValue {
+    match vm {
+        Vm::Game => LuaValue::Nil,
+        Vm::Studio => LuaValue::Boolean(true),
+        Vm::Actor(key) => LuaValue::Number(key as f64),
+    }
+}
+
+/// [`to_lua`]'s inverse
+pub fn from_lua(value: &LuaValue) -> Vm {
+    match value {
+        LuaValue::Boolean(true) => Vm::Studio,
+        LuaValue::Integer(key) => Vm::Actor(*key as u64),
+        LuaValue::Number(key) => Vm::Actor(*key as u64),
+        _ => Vm::Game,
+    }
+}
+
+/// The VM `thread` runs in: [`STUDIO`] in its owner tag, else the VM its script globals' metatable names (an Actor's script, a
+/// module an Actor's script required), else the game's
+pub fn thread_vm(lua: &Lua, thread: &LuaThread) -> Vm {
+    let target = thread.state();
+    // SAFETY: a live thread of the VM
+    if unsafe { lua_getthreadowner(target) } & STUDIO != 0 {
+        return Vm::Studio;
+    }
+    // SAFETY: as above; a null pointer is a thread without script globals
+    if unsafe { lua_threadglobalspointer(target) }.is_null() {
+        return Vm::Game;
+    }
+    // SAFETY: the running state; the thread's globals, their metatable and its key are pushed and popped again, nothing left (as
+    // actors.rs caller_vm reads an environment's)
+    unsafe {
+        let state = lua.state();
+        ffi::luaL_checkstack(state, 3, c"vm".as_ptr());
+        lua_getthreadglobals(state, target);
+        let mut vm = Vm::Game;
+        if ffi::lua_type(state, -1) == ffi::LUA_TTABLE && ffi::lua_getmetatable(state, -1) != 0 {
+            ffi::lua_rawgetfield(state, -1, super::builtins::VM_FIELD.as_ptr());
+            vm = match ffi::lua_type(state, -1) {
+                ffi::LUA_TNUMBER => Vm::Actor(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64),
+                ffi::LUA_TBOOLEAN => Vm::Studio,
+                _ => Vm::Game,
+            };
+            ffi::lua_pop(state, 2);
+        }
+        ffi::lua_pop(state, 1);
+        vm
+    }
+}
+
+/// The VM of the running thread ([`thread_vm`])
+pub fn running_vm(lua: &Lua) -> Vm {
+    thread_vm(lua, &lua.current_thread())
+}
+
+/// Whether this DataModel runs code in more than its game VM yet (a Studio or an Actor environment was made): until then nothing
+/// crosses, and the crossing checks cost nothing
+pub fn split(engine: &Engine) -> bool {
+    engine.lua.try_borrow().is_ok_and(|refs| !refs.vm_envs.is_empty())
+}
+
+/// What a client raises when code calls a function another VM sent (measured: no position)
+pub const FOREIGN: &str = "Attempt to load a function from a different Lua VM";
+
+/// A function another VM sent, as the receiving VM gets it: a new C function each time (each crossing makes one) that raises
+/// [`FOREIGN`] when called, read by `debug.info` as a C function with no name.
+pub fn foreign(lua: &Lua) -> LuaResult<LuaFunction> {
+    unsafe extern "C-unwind" fn refuse(state: *mut ffi::lua_State) -> c_int {
+        // SAFETY: a C function's own state; lua_error raises the message on top
+        unsafe {
+            ffi::lua_pushstring(state, c"Attempt to load a function from a different Lua VM".as_ptr());
+            ffi::lua_error(state)
+        }
+    }
+    // SAFETY: `refuse` touches only its own stack
+    unsafe { lua.create_c_function(refuse) }
+}
+
+/// A value the receiving VM owns (a copy made for it: a new table, never one the sender holds) as it arrives from another VM:
+/// each function in it, at top level or in its tables, a [`foreign`] one, replaced in place
+pub fn cross(lua: &Lua, value: LuaValue) -> LuaResult<LuaValue> {
+    fn walk(lua: &Lua, table: &LuaTable, seen: &mut Vec<*const c_void>) -> LuaResult<()> {
+        if seen.contains(&table.to_pointer()) {
+            return Ok(());
+        }
+        seen.push(table.to_pointer());
+        let mut functions = Vec::new();
+        for pair in table.pairs::<LuaValue, LuaValue>() {
+            let (key, value) = pair?;
+            match value {
+                LuaValue::Function(_) => functions.push(key),
+                LuaValue::Table(inner) => walk(lua, &inner, seen)?,
+                _ => {}
+            }
+        }
+        for key in functions {
+            table.raw_set(key, foreign(lua)?)?;
+        }
+        Ok(())
+    }
+    match value {
+        LuaValue::Function(_) => Ok(LuaValue::Function(foreign(lua)?)),
+        LuaValue::Table(table) => {
+            walk(lua, &table, &mut Vec::new())?;
+            Ok(LuaValue::Table(table))
+        }
+        other => Ok(other),
+    }
+}
+
+/// A BindableEvent:Fire argument that holds a function, sent from the VM `from`: each receiver converts it for its own VM
+/// ([`received`]). Only a DataModel that runs more than one VM ([`split`]) wraps one.
+pub struct FromVm {
+    pub from: Vm,
+    pub value: Value,
+}
+
+impl LuaUserData for FromVm {}
+
+/// Whether an engine value of a sent argument holds a function (at top level, or in a table Fire copied)
+fn holds_function(value: &Value) -> bool {
+    let Value::Lua(held) = value else { return false };
+    match &**held {
+        LuaValue::Function(_) => true,
+        LuaValue::UserData(userdata) => userdata.borrow::<super::bindable::Copied>().is_ok_and(|copied| holds_function_sent(&copied.0)),
+        _ => false,
+    }
+}
+
+fn holds_function_sent(sent: &super::bindable::Sent) -> bool {
+    match sent {
+        super::bindable::Sent::Value(value) => matches!(value, LuaValue::Function(_)),
+        super::bindable::Sent::Buffer(_) => false,
+        super::bindable::Sent::Table(entries) => entries.iter().any(|(_, item)| holds_function_sent(item)),
+    }
+}
+
+/// BindableEvent:Fire's arguments, marked with the sending VM where they hold a function and the DataModel runs more than one VM
+/// (each receiver then gets them as its VM does: [`received`])
+pub fn mark_sent(lua: &Lua, engine: &Engine, arguments: &mut [Value]) -> LuaResult<()> {
+    if !split(engine) || !arguments.iter().any(holds_function) {
+        return Ok(());
+    }
+    let from = running_vm(lua);
+    for argument in arguments.iter_mut() {
+        if holds_function(argument) {
+            let value = std::mem::replace(argument, Value::Nil);
+            let userdata = lua.create_userdata(FromVm { from, value })?;
+            *argument = Value::Lua(Box::new(LuaValue::UserData(userdata)));
+        }
+    }
+    Ok(())
+}
+
+/// A sent argument as a receiver in the VM `receiver` gets it: a [`FromVm`] as it was sent in its own VM, crossed in another
+/// (None: no such argument, converted as usual)
+pub fn received(lua: &Lua, engine: &Engine, value: &Value, receiver: &dyn Fn() -> Vm) -> LuaResult<Option<LuaValue>> {
+    let Value::Lua(held) = value else { return Ok(None) };
+    let LuaValue::UserData(userdata) = &**held else { return Ok(None) };
+    let Ok(sent) = userdata.borrow::<FromVm>() else { return Ok(None) };
+    if receiver() == sent.from {
+        return super::convert::to_lua(lua, engine, &sent.value).map(Some);
+    }
+    let Value::Lua(inner) = &sent.value else { return super::convert::to_lua(lua, engine, &sent.value).map(Some) };
+    match &**inner {
+        LuaValue::Function(_) => Ok(Some(LuaValue::Function(foreign(lua)?))),
+        LuaValue::UserData(copied) => match copied.borrow::<super::bindable::Copied>() {
+            Ok(copied) => super::bindable::rebuild_crossed(lua, &copied.0).map(Some),
+            Err(_) => Ok(Some(LuaValue::UserData(copied.clone()))),
+        },
+        other => Ok(Some(other.clone())),
+    }
+}
+
+/// The VM a connection's handlers run in: its connecting thread's (kept for a script's thread: scripts.rs), else the game's
+pub fn connection_vm(lua: &Lua, engine: &Engine, connection: crate::signal::ConnectionId) -> Vm {
+    let connector = engine.state.borrow().signals.connector(connection);
+    connector.map_or(Vm::Game, |thread| thread_vm(lua, &thread))
+}
+
+thread_local! {
+    /// The next copy of an Invoke's results crosses VMs: set by the invoker's Answer for an outcome of a callback of another VM
+    /// (services.luau, `Outcome.Crossed`: lua/bindable.rs run_own) and taken by the copy that follows it at once (R.InvokeCopied)
+    static CROSS_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// R.CrossNext: the next copy of an Invoke's results crosses VMs
+pub fn cross_next() {
+    CROSS_NEXT.with(|next| next.set(true));
+}
+
+/// Whether this copy of an Invoke's results crosses VMs ([`cross_next`]), which it uses up
+pub fn take_cross_next() -> bool {
+    CROSS_NEXT.with(|next| next.replace(false))
+}
+
+/// What a BindableFunction's callback of the VM `to` gets from an invoker of the VM `from`, and how its outcome goes back: `args`
+/// (Invoke's copies, new tables) crossed in place, and `finished` given outcomes marked `Crossed` (a successful one: its
+/// results' copy crosses, [`cross_next`]). As they are when both are one VM's.
+pub fn invoke_across(lua: &Lua, from: Vm, to: Vm, args: LuaMultiValue, finished: LuaFunction) -> LuaResult<(LuaMultiValue, LuaFunction)> {
+    if from == to {
+        return Ok((args, finished));
+    }
+    let args = args.into_iter().map(|value| cross(lua, value)).collect::<LuaResult<LuaMultiValue>>()?;
+    let finished = lua.create_function(move |_, outcome: LuaTable| {
+        if outcome.raw_get::<bool>(1)? {
+            outcome.raw_set("Crossed", true)?;
+        }
+        finished.call::<()>(outcome)
+    })?;
+    Ok((args, finished))
+}
+
+// The Studio VM's own libraries: its `math` (its own random stream) and `Random` (its own unseeded sequence), frozen copies of
+// the game VM's with those members replaced; every other global its environments read through to the shared globals.
+
+/// lmathlib.cpp's PCG32_INC
+const PCG32_INC: u64 = 105;
+
+/// Luau's PCG32 step (VM/src/lmathlib.cpp pcg32_random), the generator math.random draws from in every VM
+fn pcg32_random(state: &mut u64) -> u32 {
+    let old = *state;
+    *state = old.wrapping_mul(6364136223846793005).wrapping_add(PCG32_INC | 1);
+    let shifted = (((old >> 18) ^ old) >> 27) as u32;
+    let rotation = (old >> 59) as u32;
+    shifted.rotate_right(rotation)
+}
+
+/// Luau's pcg32_seed (math.randomseed)
+fn pcg32_seed(state: &mut u64, seed: u64) {
+    *state = 0;
+    pcg32_random(state);
+    *state = state.wrapping_add(seed);
+    pcg32_random(state);
+}
+
+/// The Studio VM's math.random: Luau's own (lmathlib.cpp math_random: the same draws, arguments and errors) on the VM's state,
+/// the closure's userdata upvalue
+unsafe extern "C-unwind" fn studio_random(state: *mut ffi::lua_State) -> c_int {
+    // SAFETY: a C function's own state; its first upvalue is the 8-byte userdata studio_math made
+    unsafe {
+        let rng = &mut *(ffi::lua_touserdata(state, ffi::lua_upvalueindex(1)) as *mut u64);
+        match ffi::lua_gettop(state) {
+            0 => {
+                let low = pcg32_random(rng);
+                let high = pcg32_random(rng);
+                let bits = u64::from(low) | (u64::from(high) << 32);
+                ffi::lua_pushnumber(state, bits as f64 * 2f64.powi(-64));
+            }
+            1 => {
+                let upper = ffi::luaL_checkinteger_(state, 1);
+                if upper < 1 {
+                    ffi::luaL_argerror(state, 1, c"interval is empty".as_ptr());
+                }
+                let x = u64::from(upper as u32) * u64::from(pcg32_random(rng));
+                ffi::lua_pushinteger_(state, (1 + (x >> 32)) as c_int);
+            }
+            2 => {
+                let lower = ffi::luaL_checkinteger_(state, 1);
+                let upper = ffi::luaL_checkinteger_(state, 2);
+                if lower > upper {
+                    ffi::luaL_argerror(state, 2, c"interval is empty".as_ptr());
+                }
+                let span = (upper as u32).wrapping_sub(lower as u32);
+                if span == u32::MAX {
+                    ffi::luaL_argerror(state, 2, c"interval is too large".as_ptr());
+                }
+                let x = u64::from(span + 1) * u64::from(pcg32_random(rng));
+                ffi::lua_pushinteger_(state, lower.wrapping_add((x >> 32) as c_int));
+            }
+            _ => ffi::luaL_error(state, c"wrong number of arguments".as_ptr()),
+        }
+        1
+    }
+}
+
+/// The Studio VM's math.randomseed (lmathlib.cpp math_randomseed) on the same state
+unsafe extern "C-unwind" fn studio_randomseed(state: *mut ffi::lua_State) -> c_int {
+    // SAFETY: as studio_random's
+    unsafe {
+        let seed = ffi::luaL_checkinteger_(state, 1);
+        let rng = &mut *(ffi::lua_touserdata(state, ffi::lua_upvalueindex(1)) as *mut u64);
+        pcg32_seed(rng, seed as i64 as u64);
+        0
+    }
+}
+
+/// The Studio VM's `math.random` and `math.randomseed`, sharing one state of their own
+fn studio_math_functions(lua: &Lua) -> LuaResult<(LuaFunction, LuaFunction)> {
+    // SAFETY: a new 8-byte userdata (the state, zeroed until seeded) is the one upvalue of both closures, which are left as the two
+    // results
+    unsafe {
+        lua.exec_raw::<(LuaFunction, LuaFunction)>((), |state| {
+            let rng = ffi::lua_newuserdata(state, 8) as *mut u64;
+            rng.write_unaligned(0);
+            ffi::lua_pushvalue(state, -1);
+            ffi::lua_pushcclosurek(state, studio_random, c"random".as_ptr(), 1, None);
+            ffi::lua_insert(state, -2);
+            ffi::lua_pushcclosurek(state, studio_randomseed, c"randomseed".as_ptr(), 1, None);
+        })
+    }
+}
+
+/// A frozen copy of `library` with `replaced` set over its members
+fn library_copy(lua: &Lua, library: &LuaTable, replaced: &[(&str, LuaValue)]) -> LuaResult<LuaTable> {
+    let copy = lua.create_table()?;
+    for pair in library.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair?;
+        copy.raw_set(key, value)?;
+    }
+    for (name, value) in replaced {
+        copy.raw_set(*name, value.clone())?;
+    }
+    copy.set_readonly(true);
+    Ok(copy)
+}
+
+/// What the Studio VM's environments read through (their metatable's `__index`): the shared globals as they are when the VM is
+/// made, copied (a global read takes one table, as the game VM's), with its own `math` and `Random`; what a host adds to the
+/// shared globals later is read through to them. Made with the VM's first environment; its random stream starts from the run's
+/// seed, as the game VM's does ([`reseed`]).
+pub fn studio_globals(lua: &Lua, engine: &Rc<Engine>, shared: &LuaTable) -> LuaResult<LuaTable> {
+    let (random, randomseed) = studio_math_functions(lua)?;
+    let math: LuaTable = shared.raw_get("math")?;
+    let math = library_copy(lua, &math, &[("random", LuaValue::Function(random)), ("randomseed", LuaValue::Function(randomseed.clone()))])?;
+    let globals = lua.create_table_with_capacity(0, 128)?;
+    for pair in shared.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair?;
+        globals.raw_set(key, value)?;
+    }
+    globals.raw_set("math", math)?;
+    if let LuaValue::Table(library) = shared.raw_get::<LuaValue>("Random")? {
+        let new = super::types::random_constructor(lua, engine, true)?;
+        globals.raw_set("Random", library_copy(lua, &library, &[("new", LuaValue::Function(new))])?)?;
+    }
+    let meta = lua.create_table_with_capacity(0, 1)?;
+    meta.raw_set("__index", shared)?;
+    globals.set_metatable(Some(meta))?;
+    globals.set_readonly(true);
+    engine.lua.borrow_mut().studio_randomseed = Some(randomseed);
+    reseed(engine)?;
+    Ok(globals)
+}
+
+/// The Studio VM's math.random from the run's seed, as the game VM's is reseeded (lua/globals.rs randomseed)
+pub fn reseed(engine: &Engine) -> LuaResult<()> {
+    let function = engine.lua.borrow().studio_randomseed.clone();
+    if let Some(function) = function {
+        let seed = engine.state.borrow().sched.random_seed;
+        function.call::<()>(seed)?;
+    }
+    Ok(())
+}
+
+/// Freezes the library tables of the shared globals, as every VM's are (measured, see the module's notes): each table a global
+/// name holds but `_G`, `shared` and the engine's own (`__` names)
+pub fn freeze_libraries(shared: &LuaTable) -> LuaResult<()> {
+    for pair in shared.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair?;
+        let (LuaValue::String(name), LuaValue::Table(library)) = (&key, &value) else { continue };
+        let name = name.as_bytes();
+        if &*name == b"_G" || &*name == b"shared" || name.starts_with(b"__") {
+            continue;
+        }
+        library.set_readonly(true);
+    }
+    Ok(())
+}

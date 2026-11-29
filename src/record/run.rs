@@ -1327,9 +1327,9 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
     // fields until Prepare has returned and the checkpoint passed, when Fill gives it them)
     let runner: LuaFunction = lua
         .load(
-            "local Require, Module, MakeContext, Fill, Arm, Side, Adopt = ... \
+            "local Require, Module, MakeContext, Fill, Arm, Side, Adopt, Vm = ... \
              Arm() \
-             local Harness = Require(Module) \
+             local Harness = Require(Module, nil, Vm) \
              Adopt(Harness) \
              if Side ~= nil then \
              assert(type(Harness) == 'table' and (Harness.Server ~= nil or Harness.Client ~= nil), 'a loopback harness returns { Server = function(Context) or { Prepare, Run }, Client = function(Context) or { Prepare, Run } } (either may be left out)') \
@@ -1367,10 +1367,18 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
     };
     let require: LuaFunction = engine.prelude().exports.get("Require").map_err(lua_error)?;
     let module_value = instance_value(lua, engine, module).map_err(lua_error)?;
+    // (the VM the harness runs in and the context its thread carries, from before its module is required: at `--identity 4` in
+    // play the Studio VM and identity 4 from the chunk's first line, as the command bar runs its code; lua/vms.rs)
+    let owner = crate::lua::vms::harness_owner(engine);
+    let vm = crate::lua::vms::to_lua(crate::lua::vms::harness_vm(engine));
     let arm = {
         let checkpoint = checkpoint.clone();
         crate::lua::lua_fn(lua, move |lua, ()| {
-            *checkpoint.harness.borrow_mut() = Some(lua.current_thread());
+            let thread = lua.current_thread();
+            if owner != 0 {
+                crate::scripts::set_thread(lua, &thread, None, owner);
+            }
+            *checkpoint.harness.borrow_mut() = Some(thread);
             Ok(())
         })
         .map_err(lua_error)?
@@ -1383,8 +1391,8 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
         None => LuaValue::Nil,
     };
     // (the harness's thread reads the harness module's environment as its globals, as a client's job reads its own: scripts.rs; at
-    // `--identity 4` it carries the harness's owner tag, so it and what it makes hold identity 4's capabilities: scripts.rs HARNESS)
-    let owner = if engine.options.identity == 4 { crate::scripts::HARNESS } else { 0 };
+    // `--identity 4` it carries the harness's owner tag, so it and what it makes hold identity 4's capabilities: scripts.rs HARNESS,
+    // in a play run in the Studio VM: lua/vms.rs)
     let adopt = crate::lua::lua_fn(lua, move |lua, harness: LuaValue| {
         let function = match &harness {
             LuaValue::Function(function) => Some(function.clone()),
@@ -1409,6 +1417,7 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
         LuaValue::Function(arm),
         side_value,
         LuaValue::Function(adopt),
+        vm,
     ]);
     let harness_call = call_then(lua, engine, runner, arguments, || !parked.parked.get()).map_err(lua_error)?;
     if !checkpoint.parked.get() {
@@ -1910,6 +1919,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
                 let mut state = e.state.borrow_mut();
                 state.sched.random_seed = seed;
                 state.sched.unseeded_random = None;
+                state.sched.studio_unseeded_random = None;
             }
             crate::lua::globals::randomseed(&e)
         })?,

@@ -51,18 +51,18 @@ local At = true
 -- (it may yield), and a string it returns is the error the request fails with, raised without a position as Roblox raises one. The
 -- request then takes its frame, as it does with no handler. A handler's own error is the harness's (an error in the Output) and fails
 -- nothing.
-local Handler
+local Handler, Registrar -- (Registrar: the Studio VM's thread that set it, lua/vms.rs; R.AnswerIn at the end)
 
 R.OnRequest = function(Function)
 	if Function ~= nil and type(Function) ~= "function" then
 		error("Context.OnRequest: a function (or nil, for none) expected", 2)
 	end
-	Handler = Function
+	Handler, Registrar = Function, R.StudioThread()
 end
 
 -- What the handler answers Request: nil, or the error it fails with
 local function Answer(Request)
-	local Ok, Failure = xpcall(Handler, debug.traceback, Request)
+	local Ok, Failure if Registrar and not R.StudioThread() then Ok, Failure = R.AnswerIn(Registrar, Handler, Request) else Ok, Failure = xpcall(Handler, debug.traceback, Request) end
 	if Ok and Failure ~= nil and type(Failure) ~= "string" then
 		Ok, Failure = false, `Context.OnRequest: the handler returns nothing, or the error the request fails with (a string), not {typeof(Failure)}`
 	end
@@ -1787,6 +1787,28 @@ R.DataChanged = function(Patch)
 			end
 		end
 	end
+end
+
+-- Context.OnRequest's handler, set by the harness in the Studio VM (`--identity 4`, lua/vms.rs), for a request of the game's code:
+-- it runs in its own VM at its identity (the context of the thread that set it), on a thread of its own, and the request waits
+-- for it to end (resumed at the next deferred point, as a BindableFunction's caller is); what it returns or raises is answered as
+-- a handler on the requesting thread's is. (A cancel of the requesting thread leaves it running.)
+R.AnswerIn = function(Registrar, Handler, Request)
+	local Caller = coroutine.running()
+	local Outcome, Waiting
+	R.RunAs(Registrar, function(Ended)
+		Outcome = Ended
+		if Waiting then
+			R.Defer(Caller)
+		end
+	end, function()
+		return xpcall(Handler, debug.traceback, Request)
+	end)
+	if not Outcome then
+		Waiting = true
+		coroutine.yield()
+	end
+	return table.unpack(Outcome, 2, Outcome.n)
 end
 
 return true

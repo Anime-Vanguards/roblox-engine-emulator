@@ -1547,7 +1547,7 @@ end))
 -- the stubs above keep their line numbers.)
 local RunOwn = R.RunOwn
 local function Answer(Outcome)
-	if Outcome[1] then
+	if Outcome[1] then if Outcome.Crossed then R.CrossNext() end -- (a callback of another VM: the results' copy crosses, lua/vms.rs)
 		return table.unpack(Outcome, 2, Outcome.n)
 	end
 	error(if type(Outcome[2]) == "string" then Outcome[2] else "", 0)

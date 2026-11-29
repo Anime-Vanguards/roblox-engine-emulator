@@ -51,14 +51,9 @@ impl Record {
     }
 }
 
-/// The VM a script runs in: None for the main VM, else the key of its Actor ([`vm_key`]). An Actor runs its scripts in a VM of its own in
-/// Studio: its own `_G` and its own copy of every module it requires.
-pub type Vm = Option<u64>;
-
-/// What the prelude passes for an Actor's VM: its instance id as a number.
-pub fn vm_key(actor: InstanceId) -> u64 {
-    (u64::from(actor.generation) << 32) | u64::from(actor.index)
-}
+/// The VM a script runs in (lua/vms.rs): the game's, the Studio VM, or an Actor's ([`vm_key`]). Each has its own `_G` and its own
+/// copy of every module it requires.
+pub use super::vms::{Vm, vm_key};
 
 #[derive(Default)]
 pub struct ModuleRecords {
@@ -1477,7 +1472,7 @@ pub fn deterministic_source<'a>(chunk_name: &str, source: &'a [u8]) -> std::borr
 
 /// The environment a script of the main VM runs in ([`environment_in`]).
 pub fn environment(lua: &Lua, engine: &Rc<Engine>, script: InstanceId) -> LuaResult<LuaTable> {
-    environment_in(lua, engine, script, None)
+    environment_in(lua, engine, script, Vm::Game)
 }
 
 /// Clones a loaded top-level chunk template into a fresh closure bound to `env`, reusing the
@@ -1502,14 +1497,14 @@ fn clone_with_env(lua: &Lua, template: &LuaFunction, env: &LuaTable) -> LuaResul
 /// tools/parity/probes/script_env.luau)
 pub const LOCKED_METATABLE: &str = "The metatable is locked";
 
-/// A metatable for the script environments of a VM: `__index` the globals, locked, and for an Actor's VM its key
-/// ([`super::builtins::VM_FIELD`]), read only.
+/// A metatable for the script environments of a VM: `__index` the globals (`shared`: the Studio VM's own, lua/vms.rs
+/// studio_globals), locked, and for another VM than the game's its key ([`super::builtins::VM_FIELD`]: lua/vms.rs to_lua), read only.
 pub fn environment_metatable(lua: &Lua, shared: &LuaTable, vm: Vm) -> LuaResult<LuaTable> {
     let meta = lua.create_table_with_capacity(0, 3)?;
     meta.raw_set("__index", shared)?;
     meta.raw_set("__metatable", LOCKED_METATABLE)?;
-    if let Some(key) = vm {
-        meta.raw_set(super::builtins::VM_FIELD.to_str().expect("ascii"), key as f64)?;
+    if vm != Vm::Game {
+        meta.raw_set(super::builtins::VM_FIELD.to_str().expect("ascii"), super::vms::to_lua(vm))?;
     }
     meta.set_readonly(true);
     Ok(meta)
@@ -1519,8 +1514,9 @@ pub fn environment_metatable(lua: &Lua, shared: &LuaTable, vm: Vm) -> LuaResult<
 /// tools/parity/probes/script_env.luau): a table of its own holding `_G`, `script` and `shared` (`next` visits them in that order),
 /// under a metatable the VM's environments share, whose `__index` is the globals (one `require` there for every script, which finds
 /// the calling script: lua/builtins.rs require_function) and whose `__metatable` locks it: getmetatable answers "The metatable is
-/// locked" and setmetatable raises "cannot change a protected metatable". An Actor's VM has a `_G` and a `shared` of its own (a
-/// value one sets, the main VM's scripts do not see, nor it theirs).
+/// locked" and setmetatable raises "cannot change a protected metatable". An Actor's VM and the Studio VM have a `_G` and a `shared`
+/// of their own (a value one sets, the game's scripts do not see, nor it theirs); the Studio VM's environments read its own `math`
+/// and `Random` first (lua/vms.rs studio_globals).
 pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm) -> LuaResult<LuaTable> {
     // An interpreted script's environment is safe, as Roblox makes every script's: builtins take the VM's
     // fast calls and ipairs / pairs loops run inline (getfenv / setfenv end it, as there). Native code would
@@ -1531,25 +1527,26 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
     let (globals, meta, shared) = {
         let shared_globals = engine.lua.borrow().shared.clone().expect("shared globals");
         match vm {
-            None => {
+            Vm::Game => {
                 let meta = engine.lua.borrow().env_meta.clone();
                 let meta = match meta {
                     Some(meta) => meta,
                     None => {
-                        let meta = environment_metatable(lua, &shared_globals, None)?;
+                        let meta = environment_metatable(lua, &shared_globals, Vm::Game)?;
                         engine.lua.borrow_mut().env_meta = Some(meta.clone());
                         meta
                     }
                 };
                 (shared_globals.raw_get::<LuaValue>("_G")?, meta, shared_globals.raw_get::<LuaValue>("shared")?)
             }
-            Some(key) => {
-                let found = engine.lua.borrow().vm_envs.get(&key).cloned();
+            vm => {
+                let found = engine.lua.borrow().vm_envs.get(&vm).cloned();
                 let (globals, shared, meta) = match found {
                     Some(found) => found,
                     None => {
-                        let made = (lua.create_table()?, lua.create_table()?, environment_metatable(lua, &shared_globals, vm)?);
-                        engine.lua.borrow_mut().vm_envs.insert(key, made.clone());
+                        let read = if vm == Vm::Studio { super::vms::studio_globals(lua, engine, &shared_globals)? } else { shared_globals.clone() };
+                        let made = (lua.create_table()?, lua.create_table()?, environment_metatable(lua, &read, vm)?);
+                        engine.lua.borrow_mut().vm_envs.insert(vm, made.clone());
                         made
                     }
                 };
@@ -1585,7 +1582,7 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
 
 /// Modules.Compile: the chunk of a script's source in its own environment, named by its full name.
 pub fn compile(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, source: &[u8]) -> LuaResult<LuaFunction> {
-    compile_in(lua, engine, script, source, None)
+    compile_in(lua, engine, script, source, Vm::Game)
 }
 
 /// Pure straight-line data modules (no functions, loops, or `--!native`) execute every bytecode
@@ -1603,11 +1600,14 @@ fn should_jit_chunk(source: &[u8]) -> bool {
 /// ([`compile_in`]), as before: a shared template resolves its imports once, against an environment without the
 /// script's `script` and `require`, so each of their reads became a run-time lookup the work clock charges
 /// ([`crate::cost::LUAU_SLOW_IMPORT`]: 20,000 `script` reads cost a loaded module 214 us against a required one's 56).
-pub fn compile_for_loadmodule(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, source: &[u8]) -> LuaResult<LuaFunction> {
-    if !engine.options.native {
-        return compile_in_with(lua, engine, script, ChunkText::Bytes(source), None, None, None, false);
+///
+/// `vm` is the calling code's (lua/vms.rs): the function's environment is that VM's. Only the game VM's loads share a template (a
+/// template's imports are the shared globals', and the Studio VM reads its own `math` and `Random`).
+pub fn compile_for_loadmodule(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, source: &[u8], vm: Vm) -> LuaResult<LuaFunction> {
+    if !engine.options.native || vm != Vm::Game {
+        return compile_in_with(lua, engine, script, ChunkText::Bytes(source), None, None, vm, false);
     }
-    let env = environment_in(lua, engine, script, None)?;
+    let env = environment_in(lua, engine, script, Vm::Game)?;
     let name = engine.state.borrow().dom.full_name(&engine.reflection, script);
     if crate::profiler::active() {
         let path = engine.state.borrow().dom.at(script).source_path().map(|path| path.to_string());
@@ -2476,6 +2476,7 @@ pub(crate) fn load_json_loadmodule(
     engine: &Rc<Engine>,
     module: InstanceId,
     path: &Rc<str>,
+    vm: Vm,
 ) -> LuaResult<Result<(LuaFunction, LuaFunction), String>> {
     let name = engine.state.borrow().dom.full_name(&engine.reflection, module);
     let bjson = match parse_bjson(engine, path) {
@@ -2485,7 +2486,7 @@ pub(crate) fn load_json_loadmodule(
                 Ok(source) => source,
                 Err(message) => return Ok(Err(invalid_json_module(&name, &message))),
             };
-            return Ok(match compile_for_loadmodule(lua, engine, module, &source) {
+            return Ok(match compile_for_loadmodule(lua, engine, module, &source, vm) {
                 Ok(function) => Ok((function, noop_cleanup(lua, engine)?)),
                 Err(error) => Err(crate::scheduler::error_message(&error)),
             });
@@ -2501,7 +2502,7 @@ pub(crate) fn load_json_loadmodule(
         .and_then(|(cached_path, cached_name, cached_ptr, template)| {
             (cached_path == path && cached_name == &name && *cached_ptr == bjson_ptr).then(|| template.clone())
         });
-    let env = environment(lua, engine, module)?;
+    let env = environment_in(lua, engine, module, vm)?;
     let function = match cached_template {
         Some(template) => clone_with_env(lua, &template, &env)?,
         None => {
@@ -2927,10 +2928,12 @@ pub fn require_run(lua: &Lua, engine: &Rc<Engine>, (chunk, module, vm): (LuaFunc
     let LuaValue::UserData(ud) = module else { return Err(LuaError::runtime("RequireRun: module expected")) };
     let module = instance_of_ud(&ud).ok_or_else(|| LuaError::runtime("RequireRun: module expected"))?;
     let globals = chunk.environment();
+    let owner = super::vms::chunk_owner(super::vms::running_owner(lua));
     let thread = lua.create_thread(chunk)?;
     // (the chunk's thread reads the module's environment as its globals and belongs to no script's run: a 0.747 client's module
-    // chunk reads getfenv(0) as its own, and what it starts goes on when the requiring script stops: scripts.rs)
-    crate::scripts::set_thread(lua, &thread, globals.as_ref(), 0);
+    // chunk reads getfenv(0) as its own, and what it starts goes on when the requiring script stops: scripts.rs; it runs at its
+    // requirer's identity and in its VM: lua/vms.rs chunk_owner)
+    crate::scripts::set_thread(lua, &thread, globals.as_ref(), owner);
     {
         let mut refs = engine.modules.borrow_mut();
         if let Some(record) = refs.records.get_mut(&(vm, module)) {
@@ -2993,7 +2996,7 @@ pub fn require(lua: &Lua, engine: &Engine, module: InstanceId) -> LuaResult<LuaV
 /// Each module's result, for the modules that returned (diagnostics: `lua::holders`).
 impl ModuleRecords {
     pub fn results(&self) -> Vec<(InstanceId, LuaValue)> {
-        self.records.iter().filter(|((vm, _), _)| vm.is_none()).filter_map(|(&(_, module), record)| Some((module, record.result.clone()?))).collect()
+        self.records.iter().filter(|((vm, _), _)| *vm == Vm::Game).filter_map(|(&(_, module), record)| Some((module, record.result.clone()?))).collect()
     }
 }
 
@@ -3069,15 +3072,15 @@ mod tests {
         assert_eq!(*file.digest(), store::sha256(&source));
         let again = read_file_hashed(&engine, &path, true, false).unwrap();
         assert!(matches!(&again.text, Text::File(kept) if kept.digest() == file.digest()) && again.hash == Some(hash), "the kept file and its hash");
-        let wanted: ChunkKey = (None, source.len(), hash);
-        assert_eq!(chunk_key(&engine, script, None, &source, Some(hash)), wanted, "with the read's hash");
-        assert_eq!(chunk_key(&engine, script, None, &source, None), wanted, "the kept text, without it");
-        assert_eq!(chunk_key(&engine, script, None, &source.to_vec(), None), wanted, "equal bytes of the same file");
+        let wanted: ChunkKey = (Vm::Game, source.len(), hash);
+        assert_eq!(chunk_key(&engine, script, Vm::Game, &source, Some(hash)), wanted, "with the read's hash");
+        assert_eq!(chunk_key(&engine, script, Vm::Game, &source, None), wanted, "the kept text, without it");
+        assert_eq!(chunk_key(&engine, script, Vm::Game, &source.to_vec(), None), wanted, "equal bytes of the same file");
         assert_eq!(hashes(), before, "the read's hash was the store key's, and nothing hashed the text again");
         // (a text that is not the file's: one byte changed, the same length)
         let mut other = source.to_vec();
         *other.last_mut().unwrap() ^= 1;
-        let other_key = chunk_key(&engine, script, None, &other, None);
+        let other_key = chunk_key(&engine, script, Vm::Game, &other, None);
         assert_eq!((other_key.1, other_key.2), (source.len(), digest_hash(&store::sha256(&other))));
         assert_ne!(other_key.2, hash);
         assert_eq!(hashes(), before + 1, "a text no read hashed is hashed for its key");
@@ -3085,9 +3088,9 @@ mod tests {
         let raw_read = read_file_hashed(&engine, &raw_path, false, true).unwrap();
         assert!(raw_read.bytecode.is_none() && raw_read.hash.is_none());
         let Text::Held(raw) = raw_read.text else { panic!("a text read without compiling is held") };
-        let raw_key = chunk_key(&engine, raw_script, None, &raw, None);
+        let raw_key = chunk_key(&engine, raw_script, Vm::Game, &raw, None);
         assert_eq!(raw_key.2, digest_hash(&store::sha256(&raw)));
-        assert_eq!(chunk_key(&engine, raw_script, None, &raw, None), raw_key);
+        assert_eq!(chunk_key(&engine, raw_script, Vm::Game, &raw, None), raw_key);
         assert_eq!(read_file_hashed(&engine, &raw_path, false, true).unwrap().hash, Some(raw_key.2), "kept with the text from then on");
         assert_eq!(hashes(), before + 2);
         let _ = std::fs::remove_dir_all(&directory);
@@ -3298,7 +3301,7 @@ mod tests {
             other => panic!("the module's value: {other:?}"),
         }
         // and a compile that needs the text (its bytecode gone) fails instead of compiling the other text
-        let compiled = compile_named(&lua, &engine, module, ChunkText::File(&pinned), None, None, "Pinned", None, "=Pinned");
+        let compiled = compile_named(&lua, &engine, module, ChunkText::File(&pinned), None, Vm::Game, "Pinned", None, "=Pinned");
         assert!(compiled.is_err_and(|error| error.to_string().contains("was written after it was required")));
         let _ = std::fs::remove_dir_all(&directory);
     }

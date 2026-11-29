@@ -144,8 +144,9 @@ pub struct Options {
     /// server or client (`--studio false`), whose scripts then take their live branches
     pub studio: bool,
     /// The script identity the harness's own code runs at (`--identity`): 2, a game script's (the default), or 4, the command
-    /// bar's in a playing game, whose capabilities the harness's threads then hold (services/reflection_data.rs IDENTITY_4_CAPS,
-    /// scripts.rs HARNESS). What the harness starts or requires (a script, a module's chunk) runs as the game's code does.
+    /// bar's, whose capabilities the harness's threads then hold (services/reflection_data.rs IDENTITY_4_CAPS, scripts.rs HARNESS).
+    /// In a play run 4 also puts the harness in the DataModel's Studio VM (lua/vms.rs): its own `_G`, `shared` and module copies,
+    /// the modules it requires loading at its identity; a script it starts runs as the game's code does.
     pub identity: u8,
     /// `debug.loadmodule` works (`--load-module`), as where Roblox's FFlagEnableLoadModule is on (a Studio whose
     /// ClientAppSettings.json sets it); off, as in a live client and a plain Studio, it raises "debug.loadmodule is not enabled."

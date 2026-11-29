@@ -3875,8 +3875,9 @@ fn harness_lines(name: &str, harness: &str, server: bool, extra: &[&str]) -> Vec
 /// `--identity 4` runs the harness's own code at the command bar's identity (scripts.rs HARNESS; measured, roblox-sim 0.747, a client
 /// and a server: tools/parity/probes/identity_four.luau): it writes RunContext (a change fires Source's Changed and signal, then
 /// RunContext's; a LocalScript keeps its own), makes a PluginAction but no Player, writes Lighting.LightingStyle, and what it spawns,
-/// defers and connects keeps the identity, whoever fires the handler; a module's chunk and a script it starts run at a game script's,
-/// a module's function at its caller's. Without the option the harness is a game script.
+/// defers and connects keeps the identity, whoever fires the handler; a script it starts runs at a game script's, a module's function
+/// at its caller's, a module's chunk at its requirer's (the harness's copy in the Studio VM at 4, then the game script's own at 2:
+/// `chunk=false` is the last load's). Without the option the harness is a game script.
 #[test]
 fn the_harnesses_identity_is_a_run_option() {
     let harness = r##"return function(Context)
@@ -3946,6 +3947,370 @@ end
         assert!(lines[2].starts_with(&format!("write {}", refused("RunContext"))), "{lines:?}");
         assert!(lines[5].starts_with("threads") && !lines[5].contains("=true"), "{lines:?}");
     }
+}
+
+/// The attributes of the folder `VmLog` a harness printed at its end, one `Name=value` a line in name order (the vm_split tests)
+fn vm_log(name: &str, harness: &str, server: bool, extra: &[&str]) -> Vec<String> {
+    harness_lines(name, harness, server, extra).into_iter().filter(|line| line != "@done").collect()
+}
+
+/// The Luau the vm_split tests share: a `VmLog` folder, `put(Name, ...)` (values as text, a position taken off an error) and
+/// `finish()` (prints the folder's attributes in name order)
+const VM_LOG: &str = r##"local RS = game:GetService("ReplicatedStorage")
+local IS_SERVER = game:GetService("RunService"):IsServer()
+local Log = Instance.new("Folder")
+Log.Name = "VmLog"
+Log.Parent = RS
+local function put(Name, ...)
+	local Parts = table.pack(...)
+	for Index = 1, Parts.n do
+		Parts[Index] = (string.gsub(tostring(Parts[Index]), "^.-:%d+: ", ""))
+	end
+	Log:SetAttribute(Name, table.concat(Parts, " ", 1, Parts.n))
+end
+local function finish()
+	local Names = {}
+	for Name, Value in Log:GetAttributes() do
+		table.insert(Names, Name .. "=" .. tostring(Value))
+	end
+	table.sort(Names)
+	for _, Line in Names do
+		print(Line)
+	end
+	print("@done")
+end
+local function waitFor(Name)
+	while not Log:GetAttribute(Name) do
+		task.wait()
+	end
+end
+local GAME_PUT = 'local RS = game:GetService("ReplicatedStorage") local Log = RS.VmLog local function put(Name, ...) local Parts = table.pack(...) for Index = 1, Parts.n do Parts[Index] = (string.gsub(tostring(Parts[Index]), "^.-:%d+: ", "")) end Log:SetAttribute(Name, table.concat(Parts, " ", 1, Parts.n)) end\n'
+local function startGame(Source)
+	local Game = Instance.new(if IS_SERVER then "Script" else "LocalScript")
+	Game.Source = GAME_PUT .. Source
+	Game.Parent = if IS_SERVER then game:GetService("ServerScriptService") else game:GetService("ReplicatedFirst")
+	return Game
+end
+"##;
+
+/// Issue 77: in a play run `--identity 4` runs the harness in the DataModel's Studio VM, a game script in the game's (measured,
+/// roblox-sim 0.747, a client and a server alike, three captures: tools/parity/probes/vm_split.luau): `_G` and `shared` are each
+/// VM's, a function crosses as one that raises `Attempt to load a function from a different Lua VM`, and each VM loads its own copy
+/// of a module (its chunk at its requirer's identity: 4 for the harness's), a failing one and one that yields too. Without the
+/// option the harness is in the game's VM and shares all of it.
+#[test]
+fn identity_four_runs_the_harness_in_the_studio_vm() {
+    let harness = format!(
+        "return function(Context)\n{VM_LOG}{}",
+        r##"
+	_G.FromHere = function() return "called" end
+	_G.HereValue = "set here"
+	shared.HereShared = "shared here"
+	local Probe = Instance.new("BindableFunction")
+	Probe.Name = "Probe"
+	Probe.OnInvoke = function() return function() return "called" end end
+	Probe.Parent = RS
+	local Module = Instance.new("ModuleScript")
+	Module.Name = "Shared"
+	Module.Source = 'local Log = game:GetService("ReplicatedStorage").VmLog local Loads = (Log:GetAttribute("Loads") or 0) + 1 Log:SetAttribute("Loads", Loads) Log:SetAttribute("ChunkIdentity4_" .. Loads, (pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end))) return { Loads = Loads }'
+	Module.Parent = RS
+	local Fail = Instance.new("ModuleScript")
+	Fail.Name = "Fail"
+	Fail.Source = 'local Log = game:GetService("ReplicatedStorage").VmLog Log:SetAttribute("FailLoads", (Log:GetAttribute("FailLoads") or 0) + 1) error("boom")'
+	Fail.Parent = RS
+	local Slow = Instance.new("ModuleScript")
+	Slow.Name = "Slow"
+	Slow.Source = 'local Log = game:GetService("ReplicatedStorage").VmLog Log:SetAttribute("SlowLoads", (Log:GetAttribute("SlowLoads") or 0) + 1) task.wait(0.1) return {}'
+	Slow.Parent = RS
+	require(Module).Marked = true
+	put("HereFail", pcall(require, Fail))
+	task.spawn(function() require(Slow).ByHere = true end)
+	startGame([[
+put("GameSlow", require(RS.Slow).ByHere == true)
+put("GlobalCall", pcall(function() return _G.FromHere() end))
+put("GlobalRead", _G.HereValue, shared.HereShared)
+put("HandedCall", pcall(function() return RS.Probe:Invoke()() end))
+local Mine = require(RS.Shared)
+put("SameTable", Mine.Marked == true)
+Mine.ByGame = true
+put("GameFail", pcall(require, RS.Fail))
+_G.FromGame = function() return "called" end
+_G.GameValue = "set by game"
+shared.GameShared = "game shared"
+local GameProbe = Instance.new("BindableFunction")
+GameProbe.Name = "GameProbe"
+GameProbe.OnInvoke = function() return function() return "called" end end
+GameProbe.Parent = RS
+Log:SetAttribute("Done", true)
+]])
+	waitFor("Done")
+	put("GlobalCallBack", pcall(function() return _G.FromGame() end))
+	put("GlobalReadBack", _G.GameValue, shared.GameShared)
+	put("HandedCallBack", pcall(function() return RS.GameProbe:Invoke()() end))
+	put("SameTableBack", require(RS.Shared).Marked == true, require(RS.Shared).ByGame == true)
+	finish()
+end
+"##
+    );
+    let foreign = "false Attempt to load a function from a different Lua VM";
+    let failed = "false Requested module experienced an error while loading";
+    for server in [false, true] {
+        let studio = vm_log("vm-modules-studio", &harness, server, &["--identity", "4"]);
+        let expected: Vec<String> = [
+            "ChunkIdentity4_1=true".to_string(),
+            "ChunkIdentity4_2=false".into(),
+            "Done=true".into(),
+            "FailLoads=2".into(),
+            format!("GameFail={failed}"),
+            "GameSlow=false".into(),
+            "GlobalCall=false attempt to call a nil value".into(),
+            "GlobalCallBack=false attempt to call a nil value".into(),
+            "GlobalRead=nil nil".into(),
+            "GlobalReadBack=nil nil".into(),
+            format!("HandedCall={foreign}"),
+            format!("HandedCallBack={foreign}"),
+            format!("HereFail={failed}"),
+            "Loads=2".into(),
+            "SameTable=false".into(),
+            "SameTableBack=true false".into(),
+            "SlowLoads=2".into(),
+        ]
+        .into();
+        assert_eq!(studio, expected, "server {server}");
+        let game = vm_log("vm-modules-game", &harness, server, &[]);
+        let expected: Vec<String> = [
+            "ChunkIdentity4_1=false".to_string(),
+            "Done=true".into(),
+            "FailLoads=1".into(),
+            format!("GameFail={failed}"),
+            "GameSlow=true".into(),
+            "GlobalCall=true called".into(),
+            "GlobalCallBack=true called".into(),
+            "GlobalRead=set here shared here".into(),
+            "GlobalReadBack=set by game game shared".into(),
+            "HandedCall=true called".into(),
+            "HandedCallBack=true called".into(),
+            format!("HereFail={failed}"),
+            "Loads=1".into(),
+            "SameTable=true".into(),
+            "SameTableBack=true true".into(),
+            "SlowLoads=1".into(),
+        ]
+        .into();
+        assert_eq!(game, expected, "server {server}");
+    }
+}
+
+/// What crosses between the Studio VM, the game's and an Actor's (measured as above): a function sent through a BindableEvent
+/// reaches a handler or a waiting thread of its own VM as it is and one of another VM as a function that raises, in a table too,
+/// from an Actor's script too; an Invoke's arguments and results so too (each crossing a new function: not rawequal, read by
+/// `debug.info` as a C function), a foreign function sent back is not the original, and a callback the harness set runs at its
+/// identity whoever invokes it
+#[test]
+fn functions_cross_between_vms_as_functions_that_raise() {
+    let harness = format!(
+        "return function(Context)\n{VM_LOG}{}",
+        r##"
+	local Mine = function() return "called" end
+	local Event = Instance.new("BindableEvent")
+	Event.Name = "Event"
+	Event.Parent = RS
+	Event.Event:Connect(function(Tag, F, T)
+		put("HereGot" .. Tag, type(F), rawequal(F, Mine), pcall(F), pcall(T.f), pcall(T.inner.g))
+	end)
+	task.spawn(function()
+		local Tag, F, T = Event.Event:Wait()
+		put("HereWaited" .. Tag, pcall(F), pcall(T.f))
+	end)
+	local Probe = Instance.new("BindableFunction")
+	Probe.Name = "Probe"
+	Probe.OnInvoke = function(Arg, T)
+		put("InvokeArg", type(Arg), pcall(Arg), pcall(T.f))
+		put("InvokeIdentity4", (pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end)))
+		task.wait()
+		return Mine, { f = Mine, inner = { g = Mine } }, Mine
+	end
+	Probe.Parent = RS
+	local Actor = Instance.new("Actor")
+	local ActorScript = Instance.new("Script")
+	if not IS_SERVER then
+		ActorScript.RunContext = Enum.RunContext.Client
+	end
+	ActorScript.Source = 'local RS = game:GetService("ReplicatedStorage") while not RS.VmLog:GetAttribute("Go") do task.wait() end local function F() return "called" end RS.Event:Fire("FromActor", F, { f = F, inner = { g = F } })'
+	ActorScript.Parent = Actor
+	Actor.Parent = workspace
+	startGame([[
+local Event = RS.Event
+local Own = function() return "called" end
+Event.Event:Connect(function(Tag, F, T)
+	put("GameGot" .. Tag, type(F), rawequal(F, Own), pcall(F), pcall(T.f), pcall(T.inner.g))
+end)
+local F, T, F3 = RS.Probe:Invoke(Own, { f = Own })
+put("Handed", type(F), rawequal(F, F3), rawequal(F, T.f), pcall(F), pcall(T.f), pcall(T.inner.g))
+put("HandedInfo", debug.info(F, "sl"))
+Event:Fire("FromGame", Own, { f = Own, inner = { g = Own } })
+Event:Fire("Back", F, { f = F, inner = { g = F } })
+Log:SetAttribute("GameReady", true)
+]])
+	waitFor("GameReady")
+	Event:Fire("FromHere", Mine, { f = Mine, inner = { g = Mine } })
+	Log:SetAttribute("Go", true)
+	task.wait(0.2)
+	finish()
+end
+"##
+    );
+    // (a call's results but the last argument's are its first: `pcall(F), pcall(T.f)` puts `false false <message>`)
+    let foreign = "false Attempt to load a function from a different Lua VM";
+    let thrice = format!("false false {foreign}");
+    for server in [false, true] {
+        let lines = vm_log("vm-crossing", &harness, server, &["--identity", "4"]);
+        let expected: Vec<String> = [
+            format!("GameGotBack=function false {thrice}"),
+            format!("GameGotFromActor=function false {thrice}"),
+            "GameGotFromGame=function true true true true called".into(),
+            format!("GameGotFromHere=function false {thrice}"),
+            "GameReady=true".into(),
+            "Go=true".into(),
+            format!("Handed=function false false {thrice}"),
+            "HandedInfo=[C] -1".into(),
+            format!("HereGotBack=function false {thrice}"),
+            format!("HereGotFromActor=function false {thrice}"),
+            format!("HereGotFromGame=function false {thrice}"),
+            "HereGotFromHere=function true true true true called".into(),
+            format!("HereWaitedFromGame=false {foreign}"),
+            format!("InvokeArg=function false {foreign}"),
+            "InvokeIdentity4=true".into(),
+        ]
+        .into();
+        assert_eq!(lines, expected, "server {server}");
+    }
+}
+
+/// Each VM draws its own math.random stream of the same generator and its own unseeded Random.new() sequence, both from the run's
+/// seed (Context.SetRandomSeed restarts both), and every library table is frozen in each (measured as above: a job's reseed and
+/// draws between two of a game script's draws in one frame leave the game's second as it was, and a job seeded as the game was
+/// draws what it does; isfrozen, a write and rawset refused)
+#[test]
+fn each_vm_has_its_own_random_stream_and_frozen_libraries() {
+    let harness = format!(
+        "return function(Context)\n{VM_LOG}{}",
+        r##"
+	local Reseed = Instance.new("BindableFunction")
+	Reseed.Name = "Reseed"
+	Reseed.OnInvoke = function()
+		math.randomseed(7)
+		for _ = 1, 10 do
+			math.random()
+		end
+		return math.random(1, 1000000), Random.new():NextInteger(1, 1000000)
+	end
+	Reseed.Parent = RS
+	put("HereFrozen", table.isfrozen(math), table.isfrozen(string), table.isfrozen(task), table.isfrozen(Random), table.isfrozen(Vector3), pcall(function() math.Mark = 1 end), pcall(rawset, table, "Mark", 1))
+	Context.SetRandomSeed(5)
+	local First = math.random(1, 1000000)
+	startGame([[
+put("GameFirst", math.random(1, 1000000))
+put("GameFrozen", table.isfrozen(math), pcall(function() math.random = nil end))
+math.randomseed(42)
+local C1, C2 = math.random(1, 1000000), math.random(1, 1000000)
+math.randomseed(42)
+local A1 = math.random(1, 1000000)
+local Drawn, HereRandom = RS.Reseed:Invoke()
+local A2 = math.random(1, 1000000)
+math.randomseed(7)
+for _ = 1, 10 do
+	math.random()
+end
+put("Rng", A1 == C1, A2 == C2, Drawn == math.random(1, 1000000))
+put("GameRandom", Random.new():NextInteger(1, 1000000) == HereRandom)
+Log:SetAttribute("Done", true)
+]])
+	waitFor("Done")
+	put("SameFirst", tostring(Log:GetAttribute("GameFirst")) == tostring(First))
+	finish()
+end
+"##
+    );
+    let frozen = "true true true true true false false attempt to modify a readonly table";
+    for server in [false, true] {
+        let lines = vm_log("vm-random-studio", &harness, server, &["--identity", "4"]);
+        let expected: Vec<String> = [
+            "Done=true".to_string(),
+            "GameFirst=".into(),
+            "GameFrozen=true false attempt to modify a readonly table".into(),
+            "GameRandom=true".into(),
+            format!("HereFrozen={frozen}"),
+            "Rng=true true true".into(),
+            "SameFirst=true".into(),
+        ]
+        .into();
+        let lines: Vec<String> = lines.into_iter().map(|line| if line.starts_with("GameFirst=") { "GameFirst=".into() } else { line }).collect();
+        assert_eq!(lines, expected, "server {server}");
+        // (one VM: the harness's draws are the game's stream's)
+        let lines = vm_log("vm-random-game", &harness, server, &[]);
+        assert!(lines.contains(&"Rng=true false true".to_string()) && lines.contains(&"SameFirst=false".to_string()) && lines.contains(&format!("HereFrozen={frozen}")), "server {server}: {lines:?}");
+    }
+}
+
+/// Context.OnRequest's handler set by a harness in the Studio VM runs in its own VM at identity 4 when a game script's request asks
+/// it, the request waiting for it (a yield) and failing with the string it returns; the game's code keeps its own `_G`
+#[test]
+fn a_studio_harness_answers_the_games_requests_in_its_own_context() {
+    let harness = r##"return function(Context)
+	_G.HarnessMark = "studio"
+	Context.OnRequest(function(Request)
+		local Identity4 = pcall(function() Instance.new("Script").RunContext = Enum.RunContext.Client end)
+		print("handler", Request.Method, Request.Key, Identity4, _G.HarnessMark)
+		task.wait(0.2)
+		if Request.Key == "bad" then
+			return "denied"
+		end
+		return nil
+	end)
+	local Game = Instance.new("Script")
+	Game.Source = [[
+local Store = game:GetService("DataStoreService"):GetDataStore("S")
+local Started = os.clock()
+print("get", pcall(Store.GetAsync, Store, "k"))
+print("waited", os.clock() - Started >= 0.2)
+print("bad", pcall(Store.GetAsync, Store, "bad"))
+print("mark", _G.HarnessMark)
+print("@done")
+]]
+	Game.Parent = game:GetService("ServerScriptService")
+	task.wait(2)
+end
+"##;
+    let lines = harness_lines("vm-requests", harness, true, &["--identity", "4"]);
+    assert_eq!(lines, ["handler GetAsync k true studio", "get true nil", "waited true", "handler GetAsync bad true studio", "bad false denied", "mark nil", "@done"], "{lines:?}");
+}
+
+/// In a loopback run `--identity 4` puts each side's harness in that side's Studio VM: a game script on either side keeps its own
+/// `_G` and its own copy of a module the harness required
+#[test]
+fn each_loopback_side_has_a_studio_vm_of_its_own() {
+    let harness = r##"local function side(Name)
+	return function(Context)
+		local RS = game:GetService("ReplicatedStorage")
+		_G.Mark = Name
+		local Module = Instance.new("ModuleScript")
+		Module.Name = "Shared" .. Name
+		Module.Source = "return {}"
+		Module.Parent = RS
+		require(Module).Marked = true
+		local Game = Instance.new(if Name == "Server" then "Script" else "LocalScript")
+		Game.Source = 'print("' .. Name .. '", _G.Mark, require(game:GetService("ReplicatedStorage").Shared' .. Name .. ').Marked)'
+		Game.Parent = if Name == "Server" then game:GetService("ServerScriptService") else game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		task.wait(0.5)
+		print(Name .. " own", _G.Mark, require(Module).Marked)
+	end
+end
+return { Server = side("Server"), Client = side("Client") }
+"##;
+    let mut lines = harness_lines("vm-loopback", harness, false, &["--run-context", "loopback", "--identity", "4"]);
+    lines.sort();
+    assert_eq!(lines, ["Client nil nil", "Client own Client true", "Server nil nil", "Server own Server true"], "{lines:?}");
 }
 
 #[test]

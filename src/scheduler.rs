@@ -386,6 +386,8 @@ pub struct Scheduler {
     /// The seed the last unseeded Random.new() took (the next one follows from it; None: the next
     /// starts from `random_seed`)
     pub unseeded_random: Option<f64>,
+    /// [`Self::unseeded_random`] of the Studio VM's sequence (lua/vms.rs: its own, which starts as the game VM's does)
+    pub studio_unseeded_random: Option<f64>,
     /// Every Random made so far, in the order made, while it lives (Context.ReseedRandoms)
     pub randoms: crate::lua::types::RandomRegistry,
 
@@ -523,6 +525,7 @@ impl Scheduler {
             handlers_pending: false,
             reseed_pending: false,
             unseeded_random: None,
+            studio_unseeded_random: None,
             randoms: Default::default(),
             display_interval_index: None,
             display_beat_clock: None,
@@ -1605,7 +1608,7 @@ pub(crate) enum Report {
 pub(crate) enum ThreadEnd {
     /// A module's chunk (lua/modules.rs require_run): its outcome finishes the module and wakes its requirers; an error is reported
     /// as an uncaught one
-    Module { vm: super::lua::modules::Vm, module: InstanceId },
+    Module { vm: super::lua::vms::Vm, module: InstanceId },
     /// A BindableFunction's callback that yielded (lua/bindable.rs run_own): its outcome, packed as `table.pack(xpcall(...))` packs
     /// one, goes to the function; an error is not reported (measured, a 0.747 client and server: tools/parity/probes/
     /// engine_threads.luau)
@@ -1814,10 +1817,29 @@ fn report_uncaught(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, err: Resu
     }
 }
 
-fn job_args(lua: &Lua, engine: &Rc<Engine>, args: &[Value]) -> LuaResult<LuaMultiValue> {
+/// A job's arguments as Luau values for the receiver whose VM `receiver` names (asked only for an argument another VM may have sent:
+/// lua/vms.rs received)
+fn job_args(lua: &Lua, engine: &Rc<Engine>, args: &[Value], receiver: &dyn Fn() -> super::lua::vms::Vm) -> LuaResult<LuaMultiValue> {
     let mut values = LuaMultiValue::with_capacity(args.len());
+    // (a DataModel of one VM has nothing that crossed: lua/vms.rs split)
+    if args.is_empty() || !super::lua::vms::split(engine) {
+        for value in args {
+            values.push_back(super::lua::convert::to_lua(lua, engine, value)?);
+        }
+        return Ok(values);
+    }
+    let known = std::cell::Cell::new(None);
+    let once = || known.get().unwrap_or_else(|| {
+        let vm = receiver();
+        known.set(Some(vm));
+        vm
+    });
     for value in args {
-        values.push_back(super::lua::convert::to_lua(lua, engine, value)?);
+        let converted = match super::lua::vms::received(lua, engine, value, &once)? {
+            Some(converted) => converted,
+            None => super::lua::convert::to_lua(lua, engine, value)?,
+        };
+        values.push_back(converted);
     }
     Ok(values)
 }
@@ -1926,7 +1948,7 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
         JobTarget::Handler { connection, .. } if engine.state.borrow().signals.is_parallel(connection) => {
             let begun = engine.state.borrow_mut().signals.begin_handler(connection);
             if let Some((callback, _)) = begun {
-                let args = job_args(lua, engine, &job.args)?;
+                let args = job_args(lua, engine, &job.args, &|| super::lua::vms::connection_vm(lua, engine, connection))?;
                 super::lua::actors::defer_parallel(engine, lua.create_thread(callback)?, args);
             }
         }
@@ -1945,7 +1967,7 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
             if !crate::scripts::may_resume(&engine.state.borrow(), &thread) {
                 return Ok(());
             }
-            let args = job_args(lua, engine, &job.args)?;
+            let args = job_args(lua, engine, &job.args, &|| super::lua::vms::thread_vm(lua, &thread))?;
             let _scope = crate::microprofile::scope("Resume thread");
             // (a thread a signal's Wait parked: its resumption is booked to its wait)
             charge_dispatch_to(lua, engine, &thread, job.resume_cost, 0);
@@ -1966,7 +1988,8 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
             let maker = crate::scripts::maker(engine, connection);
             let callback = engine.state.borrow_mut().signals.begin_handler(connection);
             if let Some((callback, signal)) = callback {
-                let args = job_args(lua, engine, &job.args)?;
+                let receiver = || maker.as_ref().or(connector.as_ref()).map_or(super::lua::vms::Vm::Game, |thread| super::lua::vms::thread_vm(lua, thread));
+                let args = job_args(lua, engine, &job.args, &receiver)?;
                 let sample = sample_handler(engine, signal, &callback);
                 let _scope = crate::microprofile::enabled()
                     .then(|| crate::microprofile::scope(handler_label(engine, signal, &callback)));
@@ -2195,7 +2218,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             }
             TimerKind::Delay => {
                 engine.state.borrow_mut().sched.clear_task_state(&timer.thread);
-                job_args(lua, engine, &timer.args)?
+                job_args(lua, engine, &timer.args, &|| super::lua::vms::thread_vm(lua, &timer.thread))?
             }
         };
         if resumable {

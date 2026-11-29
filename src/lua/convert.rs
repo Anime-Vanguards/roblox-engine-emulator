@@ -59,6 +59,11 @@ pub fn to_lua(lua: &Lua, engine: &Engine, value: &Value) -> LuaResult<LuaValue> 
                 if let Ok(copied) = userdata.borrow::<super::bindable::Copied>() {
                     return super::bindable::rebuild(lua, &copied.0);
                 }
+                // (a function another VM may have sent: as the running thread's VM gets it, where no receiver says another,
+                // lua/vms.rs received)
+                if userdata.is::<super::vms::FromVm>() {
+                    return Ok(super::vms::received(lua, engine, &Value::Lua(value.clone()), &|| super::vms::running_vm(lua))?.unwrap_or(LuaValue::Nil));
+                }
                 // (a loopback run's received table or buffer: each handler rebuilds its own, loopback/copier.rs)
                 if let Ok(delivered) = userdata.borrow::<crate::loopback::wire::Delivered>() {
                     return match &*delivered.0 {

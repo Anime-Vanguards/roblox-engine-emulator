@@ -63,14 +63,25 @@ pub fn require_function(lua: &Lua, begin: LuaFunction, run: LuaFunction) -> LuaR
     cfunction::raw(lua, "require", Kind::Library, require_body, Some(require_resume), extras)
 }
 
-/// The field of a script environment's metatable that holds its VM's key (an Actor's: lua/modules.rs vm_key), absent for the main
-/// VM's. Scripts never see it: the metatable is locked.
+/// The field of a script environment's metatable that holds its VM's key (lua/vms.rs to_lua: true for the Studio VM, an Actor's
+/// key), absent for the game VM's. Scripts never see it: the metatable is locked.
 pub const VM_FIELD: &std::ffi::CStr = c"ree.vm";
 
 /// Pushes the requiring script and its VM's key (see [`require_function`]): the environment's own `script` of the nearest Luau
-/// function up the stack that is no engine Luau, and the key its environment's metatable holds (nil for the main VM); `false` and
-/// nil when no such function is on the stack.
+/// function up the stack that is no engine Luau, and the key its environment's metatable holds (nil for the game VM); `false` and
+/// nil when no such function is on the stack. A thread of the Studio VM requires from it whatever the function's environment
+/// (lua/vms.rs: its trusted context, which a `setfenv` does not move).
 unsafe fn push_caller(state: *mut ffi::lua_State) {
+    unsafe {
+        push_requirer(state);
+        if super::vms::studio_thread(state) {
+            ffi::lua_pop(state, 1);
+            ffi::lua_pushboolean(state, 1);
+        }
+    }
+}
+
+unsafe fn push_requirer(state: *mut ffi::lua_State) {
     unsafe {
         ffi::luaL_checkstack(state, 5, c"require".as_ptr());
         let mut debug: ffi::lua_Debug = std::mem::zeroed();

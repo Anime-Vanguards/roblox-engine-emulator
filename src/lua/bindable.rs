@@ -420,7 +420,17 @@ fn integer_of(number: f64) -> i64 {
 /// (measured, Studio 0.748, a playing client: Fire, and Invoke's arguments and results, deliver one `==` to the one sent but not
 /// rawequal, its tostring different; lua/shared_table.rs `handle`).
 pub fn rebuild(lua: &Lua, sent: &Sent) -> LuaResult<LuaValue> {
+    rebuild_with(lua, sent, false)
+}
+
+/// [`rebuild`] for a receiver in another VM than the sender's (lua/vms.rs): each function in it a new one that raises when called
+pub fn rebuild_crossed(lua: &Lua, sent: &Sent) -> LuaResult<LuaValue> {
+    rebuild_with(lua, sent, true)
+}
+
+fn rebuild_with(lua: &Lua, sent: &Sent, crossed: bool) -> LuaResult<LuaValue> {
     Ok(match sent {
+        Sent::Value(LuaValue::Function(_)) if crossed => LuaValue::Function(super::vms::foreign(lua)?),
         Sent::Value(LuaValue::UserData(held)) if held.is::<super::shared_table::LSharedTable>() => {
             LuaValue::UserData(super::shared_table::fresh_handle(lua, held)?)
         }
@@ -434,7 +444,7 @@ pub fn rebuild(lua: &Lua, sent: &Sent) -> LuaResult<LuaValue> {
             let indexed = entries.iter().filter(|(key, _)| matches!(key, Key::Index(_))).count();
             let table = lua.create_table_with_capacity(indexed, entries.len() - indexed)?;
             for (key, item) in entries {
-                let item = rebuild(lua, item)?;
+                let item = rebuild_with(lua, item, crossed)?;
                 match key {
                     Key::Index(index) => table.raw_set(*index, item)?,
                     Key::Name(name) => table.raw_set(lua.create_string(name)?, item)?,
@@ -475,6 +485,11 @@ pub fn sent_value(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, t
 /// value's tables sitting at `height` (the call's frame: [`capture`]). With `priced`, charged what a client's copy into the engine
 /// and back out costs (Invoke's: [`copy_price`] twice, the copy at the call and the receiver's).
 pub fn copied(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usize, priced: bool) -> Ret {
+    copied_for(lua, engine, values, height, priced, false)
+}
+
+/// [`copied`], for a receiver in another VM than the sender's when `crossed` (lua/vms.rs: each function a new one that raises)
+pub fn copied_for(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usize, priced: bool, crossed: bool) -> Ret {
     let mut out = LuaMultiValue::with_capacity(values.len());
     let mut tally = Tally::default();
     let (mut price, mut tables) = (0.0, 0);
@@ -486,7 +501,7 @@ pub fn copied(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usize, 
         if priced {
             price += copy_price(&sent, true, &mut tables);
         }
-        out.push_back(rebuild(lua, &sent)?);
+        out.push_back(rebuild_with(lua, &sent, crossed)?);
     }
     if tables > 0 {
         price += super::actors::MESSAGE_FIRST_TABLE;
@@ -632,6 +647,12 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
         }
     };
     super::globals::memory_category_from(lua, &thread, setter.as_ref());
+    // (an Invoke from a script whose callback runs in another VM: what crosses, lua/vms.rs; remotes' calls carry no functions)
+    let (args, finished) = if nested && super::vms::split(engine) {
+        super::vms::invoke_across(lua, super::vms::running_vm(lua), super::vms::thread_vm(lua, &thread), args, finished)?
+    } else {
+        (args, finished)
+    };
     let ran = if nested { crate::scheduler::resume_own(lua, engine, &thread, args, crate::scheduler::Report::Callback) } else { crate::scheduler::resume_apart(lua, engine, &thread, args, crate::scheduler::Report::Callback) };
     match ran {
         crate::scheduler::Ran::Yielded => {

@@ -1,0 +1,76 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+DeepCall false Attempt to load a function from a different Lua VM
+Done true
+FailLoads 2
+ForeignCallAfterSetfenv false Attempt to load a function from a different Lua VM
+ForeignGetfenv true table true nil nil
+ForeignInfoL true -1
+ForeignInfoNA true  0 true
+ForeignInfoS true [C]
+ForeignLoadstring true nil nil
+ForeignSetfenv false 'setfenv' cannot change environment of given object
+ForeignSpawn true thread: ADDR
+ForeignTostring function false
+ForeignTrace false Attempt to load a function from a different Lua VM || ServerScriptService.VmGame:39 | ServerScriptService.VmGame:39 | 
+ForeignWrap false Attempt to load a function from a different Lua VM
+GameChunkB ReplicatedStorage.VmChunkB
+GameFail false Requested module experienced an error while loading
+GameGotBack function false false Attempt to load a function from a different Lua VM
+GameGotFromActor function false false Attempt to load a function from a different Lua VM
+GameGotFromGame function true true called
+GameGotFromJob function false false Attempt to load a function from a different Lua VM
+GameGotTableBack function false Attempt to load a function from a different Lua VM
+GameGotTableFromActor function false Attempt to load a function from a different Lua VM
+GameGotTableFromGame function true called
+GameGotTableFromJob function false Attempt to load a function from a different Lua VM
+GameLibs string:true:nil:nil table:true:nil:nil math:true:nil:nil bit32:true:nil:nil buffer:true:nil:nil vector:true:nil:nil coroutine:true:nil:nil utf8:true:nil:nil os:true:nil:nil debug:true:nil:nil task:true:nil:nil Instance:true:nil:nil Vector3:true:nil:nil CFrame:true:nil:nil Color3:true:nil:nil UDim2:true:nil:nil Random:true:nil:nil TweenInfo:true:nil:nil Enum:-:err:- SharedTable:true:nil:nil
+GameRngSync true true true
+GameSlow nil
+GameStringMark false ServerScriptService.VmGame:57: attempt to index nil with 'VmMark3'
+GameStringMeta true The metatable is locked
+GameUpper X X
+GlobalCall false ServerScriptService.VmGame:25: attempt to call a nil value
+GlobalCallBack false @298: attempt to call a nil value
+GlobalRead nil nil
+GlobalReadBack nil nil
+HandedCall false Attempt to load a function from a different Lua VM
+HandedCallBack false Attempt to load a function from a different Lua VM
+HandedTypes function table function table function false false false
+InvokeArg1 nil nil
+InvokeArg2 function false
+InvokeArg3 nil nil
+InvokeIdentity4 true
+InvokeSeesJobG set by job
+JobAfterGameUpper X
+JobChunkA ReplicatedStorage.VmChunkA
+JobFail false Requested module experienced an error while loading
+JobGotBack function false false Attempt to load a function from a different Lua VM
+JobGotBackInfo [C]
+JobGotFromActor function false false Attempt to load a function from a different Lua VM
+JobGotFromGame function false false Attempt to load a function from a different Lua VM
+JobGotFromJob function true true called
+JobGotTableBack function false Attempt to load a function from a different Lua VM
+JobGotTableFromActor function false Attempt to load a function from a different Lua VM
+JobGotTableFromGame function false Attempt to load a function from a different Lua VM
+JobGotTableFromJob function true called
+JobLibs string:table:true:false:false table:table:true:false:false math:table:true:false:false bit32:table:true:false:false buffer:table:true:false:false vector:table:true:false:false coroutine:table:true:false:false utf8:table:true:false:false os:table:true:false:false debug:table:true:false:false task:table:true:false:false Instance:table:true:false:false Vector3:table:true:false:false CFrame:table:true:false:false Color3:table:true:false:false UDim2:table:true:false:false Random:table:true:false:false TweenInfo:table:true:false:false Enum:userdata:-:false:false SharedTable:table:true:false:false
+JobPatchUpper false @101: attempt to modify a readonly table
+JobRngSync true true
+JobSlowDone true
+JobStringMeta true The metatable is locked
+JobStringMetaWrite false @103: attempt to index nil with 'VmMark3'
+JobWaitGot FromGame function false Attempt to load a function from a different Lua VM
+JobWaitGotTable table false
+NestedCall false Attempt to load a function from a different Lua VM
+Phase1 true
+Phase2 true
+SameTable false
+SameTableBack false
+SharedChunkIdentity4_1 true
+SharedChunkIdentity4_2 false
+SharedChunkSeesJobG_1 set by job
+SharedChunkSeesJobG_2 nil
+SharedLoads 2
+SlowLoads 2
+chunk held true

@@ -621,6 +621,34 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // The running thread when it runs in the Studio VM (lua/vms.rs), else nil: server.luau's OnRequest keeps the thread that set a
+    // handler of the Studio VM's harness, whose context the handler runs in for the game's requests
+    r.set(
+        "StudioThread",
+        super::lua_fn(lua, |lua, ()| {
+            let thread = lua.current_thread();
+            // SAFETY: the running thread
+            Ok(unsafe { super::vms::studio_thread(thread.state()) }.then_some(thread))
+        })?,
+    )?;
+    // R.RunAs(From, Finished, Body): Body run on a thread of its own in the context of the thread From (its VM, identity and
+    // globals: scripts.rs adopt), its outcome handed to Finished as RunOwn hands one (server.luau R.AnswerIn)
+    let e = engine.clone();
+    r.set(
+        "RunAs",
+        super::lua_fn(lua, move |lua, (from, finished, body): (LuaThread, LuaFunction, LuaFunction)| {
+            let thread = lua.create_thread(body)?;
+            crate::scripts::adopt(lua, &thread, Some(&from));
+            super::globals::memory_category_from(lua, &thread, Some(&from));
+            match crate::scheduler::resume_own(lua, &e, &thread, LuaMultiValue::new(), crate::scheduler::Report::Callback) {
+                crate::scheduler::Ran::Yielded => {
+                    e.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke(finished));
+                    Ok(())
+                }
+                outcome => finished.call(crate::scheduler::pack_outcome(lua, outcome)?),
+            }
+        })?,
+    )?;
     // A BindableFunction's callback run on a thread of its own, its outcome handed to Finished (lua/bindable.rs run_own), priced
     // as a client's Invoke: cost.rs BINDABLE_INVOKE
     let e = engine.clone();
@@ -639,11 +667,16 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let height = values.len();
         super::bindable::copied(lua, &e, values, height, false)
     })?)?;
-    // (Invoke's copy of its callback's results, charged as a client's: lua/bindable.rs copy_price; named as R.Copied is)
+    // (Invoke's copy of its callback's results, charged as a client's: lua/bindable.rs copy_price; named as R.Copied is; crossed
+    // when they come from a callback of another VM: lua/vms.rs)
     let e = engine.clone();
     r.set("InvokeCopied", super::wrapped(lua, engine, "Copied", move |lua, values| {
         let height = values.len();
-        super::bindable::copied(lua, &e, values, height, true)
+        super::bindable::copied_for(lua, &e, values, height, true, super::vms::take_cross_next())
+    })?)?;
+    r.set("CrossNext", super::lua_fn(lua, |_, ()| {
+        super::vms::cross_next();
+        Ok(())
     })?)?;
     // A remote call's arguments after `Height`, converted as the network takes them, their tables' copy above the call's frame of
     // `Height` values: what cannot be sent raises (`tables cannot be cyclic`), before any other check of the call

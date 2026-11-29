@@ -115,7 +115,8 @@ pub struct Scripts {
 
 impl Scripts {
     fn tag(&mut self) -> u32 {
-        self.next += 1;
+        // (a run's tag stays below the owner tag's context bits: lua/vms.rs CONTEXT)
+        self.next = ((self.next + 1) & !crate::lua::vms::CONTEXT).max(1);
         self.next
     }
 
@@ -482,12 +483,12 @@ pub fn handler_may_run(state: &mut State, connection: ConnectionId) -> bool {
     }
 }
 
-/// The owner tag of the harness's threads in a run that gives the harness's own code an identity of its own (`--identity 4`,
-/// Options::identity; record/run.rs). No script's run has it, so they never stop; the threads they make and the handlers they
-/// connect take it as a run's do (measured: what code at identity 4 spawns, defers, delays and wraps, and its handlers whoever
-/// fires them, keep identity 4). A module's chunk and a script's run take theirs (a game script's identity, measured likewise:
-/// tools/parity/probes/identity_four.luau).
-pub const HARNESS: u32 = 1 << 31;
+/// The owner tag bit of the harness's threads in a run that gives the harness's own code an identity of its own (`--identity 4`,
+/// Options::identity; record/run.rs; lua/vms.rs keeps the tag's context bits). No script's run has it, so they never stop; the
+/// threads they make and the handlers they connect take it as a run's do (measured: what code at identity 4 spawns, defers, delays
+/// and wraps, and its handlers whoever fires them, keep identity 4), and so does a module's chunk they require (lua/vms.rs
+/// chunk_owner). A script's run takes its own (a game script's identity, measured likewise: tools/parity/probes/identity_four.luau).
+pub use crate::lua::vms::HARNESS;
 
 /// Whether the running thread `state` is the harness's own code at the run's harness identity ([`HARNESS`])
 ///
@@ -495,7 +496,7 @@ pub const HARNESS: u32 = 1 << 31;
 /// `state` must be a live thread of the running VM.
 pub unsafe fn harness_identity(state: *mut mlua::ffi::lua_State) -> bool {
     // SAFETY: the caller's
-    tagged() && unsafe { lua_getthreadowner(state) } == HARNESS
+    tagged() && unsafe { lua_getthreadowner(state) } & HARNESS != 0
 }
 
 /// Whether the engine gave any thread an owner tag or script globals yet (until then no thread has one to pass on)
@@ -627,7 +628,7 @@ pub fn run_start(lua: &Lua, engine: &Rc<Engine>, key: u32) -> LuaResult<()> {
             None => return Ok(()),
         },
     };
-    let vm = crate::lua::actors::actor_of(engine, script).map(crate::lua::modules::vm_key);
+    let vm = crate::lua::actors::actor_of(engine, script).map_or(crate::lua::vms::Vm::Game, |actor| crate::lua::vms::Vm::Actor(crate::lua::vms::vm_key(actor)));
     match crate::lua::modules::compile_in(lua, engine, script, &source, vm) {
         Ok(chunk) => {
             let globals = chunk.environment();

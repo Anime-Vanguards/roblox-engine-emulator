@@ -50,7 +50,8 @@ use std::rc::Rc;
 use mlua::prelude::*;
 use rustc_hash::FxHashMap;
 
-use super::{Args, Flow, Ret, modules::vm_key, none, raise, values};
+use super::{Args, Flow, Ret, none, raise, values};
+use super::vms::{Vm, vm_key};
 use crate::signal::{ConnectionId, SignalId};
 use crate::value::{Str, Value};
 use crate::{Engine, InstanceId};
@@ -88,8 +89,6 @@ pub struct Parallel {
     phases: Vec<Phase>,
     /// What the next parallel point runs, in the order it came
     pending: Vec<Work>,
-    /// What a function sent to another VM arrives as ([`foreign_function`])
-    foreign: Option<LuaFunction>,
 }
 
 #[derive(Default)]
@@ -247,10 +246,10 @@ fn parallel_phase(lua: &Lua, engine: &Rc<Engine>, threads: Vec<(LuaThread, LuaMu
     }
 }
 
-/// The VM the running thread's innermost script frame runs in (C functions and the engine's own Luau skipped): its environment's
-/// metatable holds an Actor VM's key (modules.rs `environment_in`, builtins.rs `VM_FIELD`), Some(None) for the main VM's scripts,
-/// None when no script frame runs.
-fn caller_vm(lua: &Lua) -> Option<Option<u64>> {
+/// The VM the running thread's innermost script frame runs in (C functions and the engine's own Luau skipped): the Studio VM for a
+/// thread of it (lua/vms.rs), else the one its environment's metatable names (an Actor VM's key: modules.rs `environment_in`,
+/// builtins.rs `VM_FIELD`), the game's for the game's scripts; None when no script frame runs.
+fn caller_vm(lua: &Lua) -> Option<Vm> {
     use mlua::ffi;
     // SAFETY: the running thread's state, valid while the callback runs; each frame's function is pushed and popped again
     unsafe {
@@ -269,15 +268,20 @@ fn caller_vm(lua: &Lua) -> Option<Option<u64>> {
                 continue;
             }
             ffi::lua_getfenv(state, -1);
-            let mut vm = None;
+            let mut vm = Vm::Game;
             if ffi::lua_type(state, -1) == ffi::LUA_TTABLE && ffi::lua_getmetatable(state, -1) != 0 {
                 ffi::lua_rawgetfield(state, -1, super::builtins::VM_FIELD.as_ptr());
-                if ffi::lua_type(state, -1) == ffi::LUA_TNUMBER {
-                    vm = Some(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64);
-                }
+                vm = match ffi::lua_type(state, -1) {
+                    ffi::LUA_TNUMBER => Vm::Actor(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64),
+                    ffi::LUA_TBOOLEAN => Vm::Studio,
+                    _ => Vm::Game,
+                };
                 ffi::lua_pop(state, 2);
             }
             ffi::lua_pop(state, 2);
+            if super::vms::studio_thread(state) {
+                vm = Vm::Studio;
+            }
             return Some(vm);
         }
         None
@@ -288,25 +292,13 @@ fn caller_vm(lua: &Lua) -> Option<Option<u64>> {
 /// environments' metatable holds its key (modules.rs `environment_in`): the calling script is one under an Actor, or a module such a
 /// script required.
 pub fn caller_in_actor(lua: &Lua) -> bool {
-    matches!(caller_vm(lua), Some(Some(_)))
+    matches!(caller_vm(lua), Some(Vm::Actor(_)))
 }
 
-/// What a client raises when code calls a function another VM sent (measured, a 0.747 playing client: a function sent from a
-/// game script to an Actor's script arrives as a function, and calling it raises this, without a position)
-const FOREIGN: &str = "Attempt to load a function from a different Lua VM";
-
-/// The function a function sent to another VM arrives as: one that raises [`FOREIGN`] when called.
-fn foreign_function(lua: &Lua, engine: &Engine) -> LuaResult<LuaFunction> {
-    if let Some(function) = engine.modules.borrow().parallel.foreign.clone() {
-        return Ok(function);
-    }
-    let function = super::library_function(lua, "function", |_, _| super::raise_plain(FOREIGN))?;
-    engine.modules.borrow_mut().parallel.foreign = Some(function.clone());
-    Ok(function)
-}
-
-/// A sent value as another VM receives it: each function in it, at top level or in its tables, the [`foreign_function`].
-fn across(lua: &Lua, engine: &Engine, value: Value) -> LuaResult<Value> {
+/// A sent value as another VM receives it: each function in it, at top level or in its tables, a new function that raises
+/// "Attempt to load a function from a different Lua VM" when called (lua/vms.rs foreign; measured, a 0.747 playing client: a
+/// function sent from a game script to an Actor's script arrives so, called without a position).
+fn across(lua: &Lua, value: Value) -> LuaResult<Value> {
     use super::bindable::{Copied, Sent};
     fn has_function(sent: &Sent) -> bool {
         match sent {
@@ -315,27 +307,34 @@ fn across(lua: &Lua, engine: &Engine, value: Value) -> LuaResult<Value> {
             Sent::Table(entries) => entries.iter().any(|(_, item)| has_function(item)),
         }
     }
-    fn replaced(sent: &Sent, foreign: &LuaFunction) -> Sent {
-        match sent {
-            Sent::Value(LuaValue::Function(_)) => Sent::Value(LuaValue::Function(foreign.clone())),
+    fn replaced(lua: &Lua, sent: &Sent) -> LuaResult<Sent> {
+        Ok(match sent {
+            Sent::Value(LuaValue::Function(_)) => Sent::Value(LuaValue::Function(super::vms::foreign(lua)?)),
             Sent::Value(value) => Sent::Value(value.clone()),
             Sent::Buffer(bytes) => Sent::Buffer(bytes.clone()),
-            Sent::Table(entries) => Sent::Table(entries.iter().map(|(key, item)| (match key {
-                super::bindable::Key::Index(index) => super::bindable::Key::Index(*index),
-                super::bindable::Key::Name(name) => super::bindable::Key::Name(name.clone()),
-            }, replaced(item, foreign))).collect()),
-        }
+            Sent::Table(entries) => Sent::Table(
+                entries
+                    .iter()
+                    .map(|(key, item)| {
+                        let key = match key {
+                            super::bindable::Key::Index(index) => super::bindable::Key::Index(*index),
+                            super::bindable::Key::Name(name) => super::bindable::Key::Name(name.clone()),
+                        };
+                        Ok((key, replaced(lua, item)?))
+                    })
+                    .collect::<LuaResult<_>>()?,
+            ),
+        })
     }
     let Value::Lua(held) = &value else { return Ok(value) };
     match &**held {
-        LuaValue::Function(_) => Ok(Value::Lua(Box::new(LuaValue::Function(foreign_function(lua, engine)?)))),
+        LuaValue::Function(_) => Ok(Value::Lua(Box::new(LuaValue::Function(super::vms::foreign(lua)?)))),
         LuaValue::UserData(userdata) => {
             let sent = match userdata.borrow::<Copied>() {
                 Ok(copied) if has_function(&copied.0) => copied.0.clone(),
                 _ => return Ok(value),
             };
-            let foreign = foreign_function(lua, engine)?;
-            let userdata = lua.create_userdata(Copied(Rc::new(replaced(&sent, &foreign))))?;
+            let userdata = lua.create_userdata(Copied(Rc::new(replaced(lua, &sent)?)))?;
             Ok(Value::Lua(Box::new(LuaValue::UserData(userdata))))
         }
         _ => Ok(value),
@@ -419,7 +418,7 @@ fn bind(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args, member: &st
         LuaValue::Nil => return raise("Argument 1 missing or nil"),
         value => super::convert::string_param(lua, engine, value, 1, true)?,
     };
-    if caller_vm(lua).flatten() != Some(vm_key(id)) {
+    if caller_vm(lua) != Some(Vm::Actor(vm_key(id))) {
         return raise(format!("Calling {member} on an Actor is only allowed in scripts that are a descendent of that Actor"));
     }
     let signal = topic_signal(engine, id, &topic, true).expect("a topic signal");
@@ -534,8 +533,8 @@ fn send_message(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> 
         crate::boundary::add_cost(price);
     }
     // (sent from another VM, its functions arrive as ones that raise when called: [`across`])
-    if caller_vm(lua).flatten() != Some(vm_key(id)) {
-        sent = sent.into_iter().map(|value| across(lua, engine, value)).collect::<LuaResult<_>>()?;
+    if caller_vm(lua) != Some(Vm::Actor(vm_key(id))) {
+        sent = sent.into_iter().map(|value| across(lua, value)).collect::<LuaResult<_>>()?;
     }
     post(lua, engine, id, &topic, sent);
     Ok(none())

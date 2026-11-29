@@ -2218,6 +2218,8 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
                 engine.state.borrow().sched.charge(price);
                 crate::boundary::add_cost(price);
             }
+            // (a function reaches a receiver in another VM as one that raises: lua/vms.rs)
+            super::lua::vms::mark_sent(lua, engine, &mut arguments)?;
             core::fire_event_measured(&mut engine.state.borrow_mut(), id, K::Event as NameId, arguments, crate::cost::SignalKind::Bindable);
             Ok(none())
         }));
