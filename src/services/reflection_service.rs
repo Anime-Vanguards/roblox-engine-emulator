@@ -167,8 +167,9 @@ fn type_table(lua: &Lua, ty: &Type) -> LuaResult<LuaTable> {
 }
 
 /// A parameter's DefaultValue, a new value each call: what the dump encodes (crate::value::decode_default), a new frozen table
-/// for a table, a new RaycastParams or OverlapParams of the defaults, and for a type ree has no value of (a User) a value that
-/// is typeof that type and prints the dump's text (prelude OpaqueValue)
+/// for a table, a new RaycastParams or OverlapParams of the defaults, a User (SocialService:CanSendGameInviteAsync's recipientId:
+/// tools/parity/probes/reflection_members.luau), and for a type ree has no value of a value that is typeof that type and prints the
+/// dump's text (prelude OpaqueValue)
 fn default_value(lua: &Lua, engine: &Engine, encoded: &serde_json::Value) -> LuaResult<LuaValue> {
     use serde_json::Value as J;
     if let J::Object(map) = encoded {
@@ -196,6 +197,11 @@ fn default_value(lua: &Lua, engine: &Engine, encoded: &serde_json::Value) -> Lua
                     return crate::lua::convert::to_lua(lua, engine, &value);
                 }
                 let text = map.get("s").and_then(J::as_str).unwrap_or("");
+                if kind == "User"
+                    && let Ok(user) = crate::lua::users::parse(text.as_bytes())
+                {
+                    return crate::lua::users::value(lua, user);
+                }
                 return exports.raw_get::<LuaFunction>("OpaqueValue")?.call((kind, text));
             }
             None => {}

@@ -1646,9 +1646,8 @@ local function CapabilitiesOfMask(Mask)
 	end
 	return Capabilities(Set)
 end
--- A DefaultValue of a type ree has no values of (SocialService:CanSendGameInviteAsync's recipientId, a User), as a 0.747 client
--- gives it: typeof the type, tostring the text, a new value each call that equals another of the same text, and any member read
--- raises "<key> is not a valid member of <type>" (tools/parity/probes/reflection_members.luau)
+-- A DefaultValue of a type ree has no values of: typeof the type, tostring the text, a new value each call that equals another of the
+-- same text, and any member read raises "<key> is not a valid member of <type>"
 local OpaqueTexts = setmetatable({}, { __mode = "k" })
 local function OpaqueEqual(Left, Right)
 	return OpaqueTexts[Left] ~= nil and OpaqueTexts[Left] == OpaqueTexts[Right]

@@ -1,0 +1,239 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+global DebuggerManager nil error @35: attempt to call a nil value
+global PluginManager function error The current thread cannot call 'PluginManager' (lacking capability Plugin)
+global User table error @35: attempt to call a table value
+library table true fromId=function ok [C] fromId -1 0 true | fromString=function ok [C] fromString -1 0 true
+library write error @43: attempt to modify a readonly table ok nil ok nil
+fromId 0 ok U1.AwAAAAAAAAAHAAAAAAAAAAA 0 7 3 ok U1.AwAAAAAAAAAAAAAAAAAAAAU 5 0 3 error Invalid value for enum 'DomainType'
+fromId 1 ok U1.AwAAAAAAAAAHAAAAAAAAAAE 1 7 3 ok U1.AwAAAAAAAAABAAAAAAAAAAU 5 1 3 error Invalid value for enum 'DomainType'
+fromId 156 ok U1.AwAAAAAAAAAHAAAAAAAAAJw 156 7 3 ok U1.AwAAAAAAAACcAAAAAAAAAAU 5 156 3 error Invalid value for enum 'DomainType'
+fromId -1 ok U1.AwAAAAAAAAAH__________8 -1 7 3 ok U1.A___________AAAAAAAAAAU 5 -1 3 error Invalid value for enum 'DomainType'
+fromId -5 ok U1.AwAAAAAAAAAH__________s -5 7 3 ok U1.A__________7AAAAAAAAAAU 5 -5 3 error Invalid value for enum 'DomainType'
+fromId 1.5 ok U1.AwAAAAAAAAAHAAAAAAAAAAE 1 7 3 ok U1.AwAAAAAAAAABAAAAAAAAAAU 5 1 3 error Invalid value for enum 'DomainType'
+fromId 0.5 ok U1.AwAAAAAAAAAHAAAAAAAAAAA 0 7 3 ok U1.AwAAAAAAAAAAAAAAAAAAAAU 5 0 3 error Invalid value for enum 'DomainType'
+fromId -0.5 ok U1.AwAAAAAAAAAHAAAAAAAAAAA 0 7 3 ok U1.AwAAAAAAAAAAAAAAAAAAAAU 5 0 3 error Invalid value for enum 'DomainType'
+fromId -1.5 ok U1.AwAAAAAAAAAH__________8 -1 7 3 ok U1.A___________AAAAAAAAAAU 5 -1 3 error Invalid value for enum 'DomainType'
+fromId nan ok U1.AwAAAAAAAAAHgAAAAAAAAAA -9.2233720368547758e+18 7 3 ok U1.A4AAAAAAAAAAAAAAAAAAAAU 5 -9.2233720368547758e+18 3 error Invalid value for enum 'DomainType'
+fromId inf ok U1.AwAAAAAAAAAHgAAAAAAAAAA -9.2233720368547758e+18 7 3 ok U1.A4AAAAAAAAAAAAAAAAAAAAU 5 -9.2233720368547758e+18 3 error Invalid value for enum 'DomainType'
+fromId -inf ok U1.AwAAAAAAAAAHgAAAAAAAAAA -9.2233720368547758e+18 7 3 ok U1.A4AAAAAAAAAAAAAAAAAAAAU 5 -9.2233720368547758e+18 3 error Invalid value for enum 'DomainType'
+fromId 2^31 ok U1.AwAAAAAAAAAHAAAAAIAAAAA 2147483648 7 3 ok U1.AwAAAACAAAAAAAAAAAAAAAU 5 2147483648 3 error Invalid value for enum 'DomainType'
+fromId 2^32+1 ok U1.AwAAAAAAAAAHAAAAAQAAAAE 4294967297 7 3 ok U1.AwAAAAEAAAABAAAAAAAAAAU 5 4294967297 3 error Invalid value for enum 'DomainType'
+fromId 2^53 ok U1.AwAAAAAAAAAHACAAAAAAAAA 9007199254740992 7 3 ok U1.AwAgAAAAAAAAAAAAAAAAAAU 5 9007199254740992 3 error Invalid value for enum 'DomainType'
+fromId 2^62 ok U1.AwAAAAAAAAAHQAAAAAAAAAA 4.6116860184273879e+18 7 3 ok U1.A0AAAAAAAAAAAAAAAAAAAAU 5 4.6116860184273879e+18 3 error Invalid value for enum 'DomainType'
+fromId 2^63 ok U1.AwAAAAAAAAAHgAAAAAAAAAA -9.2233720368547758e+18 7 3 ok U1.A4AAAAAAAAAAAAAAAAAAAAU 5 -9.2233720368547758e+18 3 error Invalid value for enum 'DomainType'
+fromId -2^63 ok U1.AwAAAAAAAAAHgAAAAAAAAAA -9.2233720368547758e+18 7 3 ok U1.A4AAAAAAAAAAAAAAAAAAAAU 5 -9.2233720368547758e+18 3 error Invalid value for enum 'DomainType'
+fromId 1e20 ok U1.AwAAAAAAAAAHgAAAAAAAAAA -9.2233720368547758e+18 7 3 ok U1.A4AAAAAAAAAAAAAAAAAAAAU 5 -9.2233720368547758e+18 3 error Invalid value for enum 'DomainType'
+fromId true error @55: invalid argument #1 to 'fromId' (number expected, got boolean) error @55: invalid argument #3 to 'fromId' (number expected, got boolean) error Invalid value for enum 'DomainType'
+fromId false error @55: invalid argument #1 to 'fromId' (number expected, got boolean) error @55: invalid argument #3 to 'fromId' (number expected, got boolean) error Invalid value for enum 'DomainType'
+fromId text 5 ok U1.AwAAAAAAAAAHAAAAAAAAAAU 5 7 3 ok U1.AwAAAAAAAAAFAAAAAAAAAAU 5 5 3 error Invalid value for enum 'DomainType'
+fromId text x error @55: invalid argument #1 to 'fromId' (number expected, got string) error @55: invalid argument #3 to 'fromId' (number expected, got string) error Invalid value for enum 'DomainType'
+fromId text empty error @55: invalid argument #1 to 'fromId' (number expected, got string) error @55: invalid argument #3 to 'fromId' (number expected, got string) error Invalid value for enum 'DomainType'
+fromId text spaces ok U1.AwAAAAAAAAAHAAAAAAAAAAU 5 7 3 ok U1.AwAAAAAAAAAFAAAAAAAAAAU 5 5 3 error Invalid value for enum 'DomainType'
+fromId text 5.5 ok U1.AwAAAAAAAAAHAAAAAAAAAAU 5 7 3 ok U1.AwAAAAAAAAAFAAAAAAAAAAU 5 5 3 error Invalid value for enum 'DomainType'
+fromId text 0x10 ok U1.AwAAAAAAAAAHAAAAAAAAABA 16 7 3 ok U1.AwAAAAAAAAAQAAAAAAAAAAU 5 16 3 error Invalid value for enum 'DomainType'
+fromId text 1e2 ok U1.AwAAAAAAAAAHAAAAAAAAAGQ 100 7 3 ok U1.AwAAAAAAAABkAAAAAAAAAAU 5 100 3 error Invalid value for enum 'DomainType'
+fromId text -7 ok U1.AwAAAAAAAAAH__________k -7 7 3 ok U1.A__________5AAAAAAAAAAU 5 -7 3 error Invalid value for enum 'DomainType'
+fromId table error @55: invalid argument #1 to 'fromId' (number expected, got table) error @55: invalid argument #3 to 'fromId' (number expected, got table) error Invalid value for enum 'DomainType'
+fromId dictionary error @55: invalid argument #1 to 'fromId' (number expected, got table) error @55: invalid argument #3 to 'fromId' (number expected, got table) error Invalid value for enum 'DomainType'
+fromId function error @55: invalid argument #1 to 'fromId' (number expected, got function) error @55: invalid argument #3 to 'fromId' (number expected, got function) error Invalid value for enum 'DomainType'
+fromId Instance error @55: invalid argument #1 to 'fromId' (number expected, got Instance) error @55: invalid argument #3 to 'fromId' (number expected, got Instance) error Invalid value for enum 'DomainType'
+fromId EnumItem error @55: invalid argument #1 to 'fromId' (number expected, got EnumItem) error @55: invalid argument #3 to 'fromId' (number expected, got EnumItem) ok U1.AwAAAAAAAAAHAAAAAAAAAAU 5 7 3
+fromId Enum error @55: invalid argument #1 to 'fromId' (number expected, got Enum) error @55: invalid argument #3 to 'fromId' (number expected, got Enum) error Invalid value for enum 'DomainType'
+fromId Vector3 error @55: invalid argument #1 to 'fromId' (number expected, got Vector3) error @55: invalid argument #3 to 'fromId' (number expected, got Vector3) error Invalid value for enum 'DomainType'
+fromId CFrame error @55: invalid argument #1 to 'fromId' (number expected, got CFrame) error @55: invalid argument #3 to 'fromId' (number expected, got CFrame) error Invalid value for enum 'DomainType'
+fromId buffer error @55: invalid argument #1 to 'fromId' (number expected, got buffer) error @55: invalid argument #3 to 'fromId' (number expected, got buffer) error Invalid value for enum 'DomainType'
+fromId newproxy error @55: invalid argument #1 to 'fromId' (number expected, got userdata) error @55: invalid argument #3 to 'fromId' (number expected, got userdata) error Invalid value for enum 'DomainType'
+fromId thread error @55: invalid argument #1 to 'fromId' (number expected, got thread) error @55: invalid argument #3 to 'fromId' (number expected, got thread) error Invalid value for enum 'DomainType'
+fromId nil error @55: invalid argument #1 to 'fromId' (number expected, got nil) error @55: invalid argument #3 to 'fromId' (number expected, got nil) error Invalid value for enum 'DomainType'
+fromId alone error User: universe ID is not set
+fromId alone refused error @59: invalid argument #1 to 'fromId' (number expected, got string) error @59: invalid argument #1 to 'fromId' (number expected, got table) error @59: invalid argument #1 to 'fromId' (number expected, got nil)
+fromId counts error Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId). error Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId). error Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId). error Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId). error Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId).
+fromId order error @61: invalid argument #1 to 'fromId' (number expected, got string) error Invalid value for enum 'DomainType' error @61: invalid argument #3 to 'fromId' (number expected, got string) error @61: invalid argument #1 to 'fromId' (number expected, got nil)
+fromId domain EXPERIENCE error Invalid value for enum 'DomainType'
+fromId domain OAUTH error Invalid value for enum 'DomainType'
+fromId domain 1 error Invalid value for enum 'DomainType'
+fromId domain 1 error Invalid value for enum 'DomainType'
+fromId domain 3 error Invalid value for enum 'DomainType'
+fromId domain 2 error Invalid value for enum 'DomainType'
+fromId domain Enum.Material.Plastic error Invalid type 'Material' for enum 'DomainType'
+fromId domain DomainType error Invalid value for enum 'DomainType'
+fromId domain true error Invalid value for enum 'DomainType'
+fromId pcall error invalid argument #1 to 'fromId' (number expected, got string) error Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId). error invalid argument #1 to 'fromString' (string expected, got table) error User string is missing required prefix
+member Id ok number 156 error @70: attempt to call a number value
+member DomainId ok number 5 error @70: attempt to call a number value
+member DomainType ok EnumItem Enum.DomainType.OAUTH error @70: attempt to call a EnumItem value
+member ToString ok function  ok U1.AwAAAAAAAAAFAAAAAAAAAJw
+member id error id is not a valid member of User error id is not a valid member of User
+member Domain error Domain is not a valid member of User error Domain is not a valid member of User
+member UserId error UserId is not a valid member of User error UserId is not a valid member of User
+member Name error Name is not a valid member of User error Name is not a valid member of User
+member toString error toString is not a valid member of User error toString is not a valid member of User
+member __index error __index is not a valid member of User error __index is not a valid member of User
+member  error  is not a valid member of User error  is not a valid member of User
+member 1 error 1 is not a valid member of User error 1 is not a valid member of User
+key number error @73: invalid argument #2 (string expected, got number) error 1 is not a valid member of User
+key boolean error @73: invalid argument #2 (string expected, got boolean) error @73: invalid argument #2 (string expected, got boolean)
+key table error @73: invalid argument #2 (string expected, got table) error @73: invalid argument #2 (string expected, got table)
+key Vector3 error @73: invalid argument #2 (string expected, got Vector3) error @73: invalid argument #2 (string expected, got Vector3)
+key nil error @75: invalid argument #2 (string expected, got nil) error @75: invalid argument #2 (string expected, got nil) error 1.5 is not a valid member of User
+write Id error Id member of User is read-only and cannot be assigned to
+write DomainId error DomainId member of User is read-only and cannot be assigned to
+write DomainType error DomainType member of User is read-only and cannot be assigned to
+write ToString error ToString is not a valid member of User
+write X error X is not a valid member of User
+ToString ok U1.AwAAAAAAAAAFAAAAAAAAAJw ok U1.AwAAAAAAAAAFAAAAAAAAAJw ok U1.AwAAAAAAAAAFAAAAAAAAAJw error @79: missing argument #1 to 'ToString' (User expected) error @79: invalid argument #1 to 'ToString' (User expected, got number) error @79: invalid argument #1 to 'ToString' (User expected, got Instance)
+ToString function ok [C] ToString -1 0 true false
+methods error Id is not a valid member of User error Foo is not a valid member of User error IsA is not a valid member of User
+type userdata User U1.AwAAAAAAAAAFAAAAAAAAAJw U1.AwAAAAAAAAAFAAAAAAAAAJw U1.AwAAAAAAAAAFAAAAAAAAAJw ok The metatable is locked
+equal true false false false false false false false
+as a key ok 1 nil 1
+operator < error @86: attempt to compare User < User
+operator <= error @86: attempt to compare User <= User
+operator .. error @86: attempt to concatenate User with string
+operator + error @86: attempt to perform arithmetic (add) on User and number
+operator - error @86: attempt to perform arithmetic (unm) on User
+operator # error @86: attempt to get length of a User value
+operator () error @87: attempt to call a User value
+operator for error @87: attempt to iterate over a User value
+operator rawget error @87: invalid argument #1 to 'rawget' (table expected, got User)
+operator setmetatable error @87: invalid argument #1 to 'setmetatable' (table expected, got User)
+operator %s error @87: invalid argument #2 to 'format' (string expected, got User)
+operator %d error @88: invalid argument #2 to 'format' (number expected, got User)
+operator tonumber ok nil
+operator table.concat error @88: invalid value (User) at index 1 in table for 'concat'
+operator clone error @88: invalid argument #1 to 'clone' (table expected, got User)
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AQAAAAAAAAAFAAAAAAAAAJw" ok U1.AQAAAAAAAAAFAAAAAAAAAJw 156 5 1
+fromString "U1.AAAAAAAAAAAFAAAAAAAAAJw" error User string has invalid domain type
+fromString "U1.AgAAAAAAAAAFAAAAAAAAAJw" error User string has invalid domain type
+fromString "U1.BAAAAAAAAAAFAAAAAAAAAJw" error User string has invalid domain type
+fromString "U1._wAAAAAAAAAFAAAAAAAAAJw" error User string has invalid domain type
+fromString "u1.AwAAAAAAAAAFAAAAAAAAAJw" error User string is missing required prefix
+fromString "U2.AwAAAAAAAAAFAAAAAAAAAJw" error User string is missing required prefix
+fromString "" error User string is missing required prefix
+fromString "U" error User string is missing required prefix
+fromString "U1" error User string is missing required prefix
+fromString "U1." error User string is missing required prefix
+fromString "U1.A" error User string has invalid payload length
+fromString "U1.AA" error User string has invalid payload length
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJ" error User string has invalid payload length
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJwA" error User string has invalid payload length
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw=" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw====" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw=A!" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJx" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJz" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString " U1.AwAAAAAAAAAFAAAAAAAAAJw" error User string is missing required prefix
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw " error User string has invalid payload length
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw\000" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAAJw\000A" ok U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAA+w" ok U1.AwAAAAAAAAAFAAAAAAAAA-w 1004 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAA/w" ok U1.AwAAAAAAAAAFAAAAAAAAA_w 1020 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAA-w" ok U1.AwAAAAAAAAAFAAAAAAAAA-w 1004 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAA_w" ok U1.AwAAAAAAAAAFAAAAAAAAA_w 1020 5 3
+fromString "U1.AwAAAAAAAAAFAAAAAAAAA!w" error User string has invalid payload length
+fromString "U1.AwAAAAAAAAAF=AAAAAAAAAJw" error User string has invalid payload length
+fromString "U1.AwAAAAAAAAAF\000AAAAAAAAAJw" error User string has invalid payload length
+fromString "U1.=" error User string has invalid payload length
+fromString "U1.\000" error User string is missing required prefix
+fromString "U1.Af__________AAAAAAAAAJw" ok U1.Af__________AAAAAAAAAJw 156 -1 1
+fromString "U1.AQAAAAAAAAAFgAAAAAAAAAA" ok U1.AQAAAAAAAAAFgAAAAAAAAAA -9.2233720368547758e+18 5 1
+fromString "U1.AQAAAAAAAAAF__________8" ok U1.AQAAAAAAAAAF__________8 -1 5 1
+fromString "U1.AQAAAAAAAAAAAAAAAAAAAAA" ok U1.AQAAAAAAAAAAAAAAAAAAAAA 0 0 1
+fromString "156" error User string is missing required prefix
+skipped at 0 read read refused read read read read read read read refused read read read read read read read refused read
+skipped at 1 read read refused read read read read read read read refused read read read read read read read refused read
+skipped at 4 read read refused read read read read read read read refused read read read read read read read refused read
+skipped at 12 read read refused read read read read read read read refused read read read read read read read refused read
+skipped at 22 read read refused read read read read read read read refused read read read read read read read refused read
+skipped at 23 read read refused read read read read read read read refused read read read read read read read refused read
+digits 18 error User string has invalid payload length
+digits 19 error User string has invalid payload length
+digits 20 error User string has invalid payload length
+digits 21 error User string has invalid payload length
+digits 22 error User string has invalid payload length
+digits 23 ok U1.AwECAwQFBgcICQoLDA0ODxA 6.5134524249499622e+17 72623859790382848 3
+digits 24 error User string has invalid payload length
+digits 25 error User string has invalid payload length
+digits 26 error User string has invalid payload length
+digits 27 error User string has invalid payload length
+digits 28 error User string has invalid payload length
+fromString of number error User string is missing required prefix
+fromString of boolean error @119: invalid argument #1 to 'fromString' (string expected, got boolean)
+fromString of table error @119: invalid argument #1 to 'fromString' (string expected, got table)
+fromString of function error @119: invalid argument #1 to 'fromString' (string expected, got function)
+fromString of Instance error @119: invalid argument #1 to 'fromString' (string expected, got Instance)
+fromString of EnumItem error @119: invalid argument #1 to 'fromString' (string expected, got EnumItem)
+fromString of User error @119: invalid argument #1 to 'fromString' (string expected, got User)
+fromString none error User string is missing required prefix error User string is missing required prefix ok U1.AwECAwQFBgcICQoLDA0ODxA 6.5134524249499622e+17 72623859790382848 3
+taken ok 5 ok -5 ok 556755813887 ok 0 ok 0 ok 0
+found ok found ok found ok none ok none
+found number ok found ok found ok none ok found ok found ok found ok found error Unable to cast string to User error Unable to cast string to User
+Player.User U1.AQAAAAAAAAAAAAAAAAAAAAA 0 0 1 U1.AQAAAAAAAAAAAAAAAAAAAAA true true ok 0 ok none ok none
+friends ok false ok false ok false
+User argument number ok 987654 ok none
+User argument half ok 987654 ok none
+User argument nan ok -9223372036854775808 ok none
+User argument text ok 987654 ok none
+User argument text spaces ok 987654 ok none
+User argument false ok 0 ok none
+User argument text x error Unable to cast string to User error Unable to cast string to User
+friends text x error Unable to cast string to User error Unable to cast string to User
+User argument text 1.0 error Unable to cast string to User error Unable to cast string to User
+User argument table error Unable to cast Array to User error Unable to cast Array to User
+friends table error Unable to cast Array to User error Unable to cast Array to User
+User argument list error Unable to cast Array to User error Unable to cast Array to User
+friends list error Unable to cast Array to User error Unable to cast Array to User
+User argument dictionary error Unable to cast Dictionary to User error Unable to cast Dictionary to User
+friends dictionary error Unable to cast Dictionary to User error Unable to cast Dictionary to User
+User argument function error Unable to cast Function to User error Unable to cast Function to User
+friends function error Unable to cast Function to User error Unable to cast Function to User
+User argument thread error Unable to cast null to User error Unable to cast null to User
+friends thread error Unable to cast null to User error Unable to cast null to User
+User argument newproxy error Unable to cast null to User error Unable to cast null to User
+friends newproxy error Unable to cast null to User error Unable to cast null to User
+User argument buffer error Unable to cast buffer to User error Unable to cast buffer to User
+friends buffer error Unable to cast buffer to User error Unable to cast buffer to User
+User argument Instance error Unable to cast Instance to User error Unable to cast Instance to User
+friends Instance error Unable to cast Instance to User error Unable to cast Instance to User
+User argument Player error Unable to cast Instance to User error Unable to cast Instance to User
+friends Player error Unable to cast Instance to User error Unable to cast Instance to User
+User argument EnumItem error Unable to cast DomainType to User error Unable to cast DomainType to User
+friends EnumItem error Unable to cast DomainType to User error Unable to cast DomainType to User
+User argument Enum error Unable to cast null to User error Unable to cast null to User
+friends Enum error Unable to cast null to User error Unable to cast null to User
+User argument Enums error Unable to cast null to User error Unable to cast null to User
+friends Enums error Unable to cast null to User error Unable to cast null to User
+User argument Vector3 error Unable to cast Vector3 to User error Unable to cast Vector3 to User
+friends Vector3 error Unable to cast Vector3 to User error Unable to cast Vector3 to User
+User argument CFrame error Unable to cast CoordinateFrame to User error Unable to cast CoordinateFrame to User
+friends CFrame error Unable to cast CoordinateFrame to User error Unable to cast CoordinateFrame to User
+User argument Rect error Unable to cast Rect2D to User error Unable to cast Rect2D to User
+friends Rect error Unable to cast Rect2D to User error Unable to cast Rect2D to User
+User argument BrickColor error Unable to cast BrickColor to User error Unable to cast BrickColor to User
+friends BrickColor error Unable to cast BrickColor to User error Unable to cast BrickColor to User
+User argument signal error Unable to cast EventInstance to User error Unable to cast EventInstance to User
+friends signal error Unable to cast EventInstance to User error Unable to cast EventInstance to User
+User argument InstanceHandle error Unable to cast InstanceRef to User error Unable to cast InstanceRef to User
+friends InstanceHandle error Unable to cast InstanceRef to User error Unable to cast InstanceRef to User
+User argument DateTime error Unable to cast DateTime to User error Unable to cast DateTime to User
+friends DateTime error Unable to cast DateTime to User error Unable to cast DateTime to User
+User argument nil error Argument 1 missing or nil error Argument 1 missing or nil
+friends nil error Argument 1 missing or nil error Argument 1 missing or nil
+other arguments ok [null] error Unable to cast User to Vector3 error @144: invalid argument #2 to 'new' (Instance expected, got User) error Unable to cast User to int64 error @144: invalid argument #1 to 'wait' (number expected, got User) error @144: invalid argument #1 to 'new' (number expected, got User)
+bindable U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3 true false U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3 false ok 156 ok <User> (U1.AwAAAAAAAAAFAAAAAAAAAJw) 1
+event U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3 false U1.AwAAAAAAAAAFAAAAAAAAAJw 156 5 3 false
+shared table error Users can not be stored in a SharedTable
+attribute error User is not a supported attribute type
+property Part Position error Unable to assign property Position. Vector3 expected, got User
+property Part Material error Unable to assign property Material. EnumItem, number, or string expected, got User
+property Part Color error Unable to assign property Color. Color3 expected, got User
+property Folder Name error Unable to assign property Name. string expected, got User
+property StringValue Value error Unable to assign property Value. string expected, got User
+property ObjectValue Value error Unable to assign property Value. Instance expected, got User
+property Decal Texture error Unable to assign property Texture. ContentId expected, got User
+property ImageLabel ImageContent error Unable to assign property ImageContent. Content expected, got User
+property Frame Size error Unable to assign property Size. UDim2 expected, got User
+property Player.User error The current thread cannot write 'User' (lacking capability RobloxEngine)
+property number ok 0 ok true

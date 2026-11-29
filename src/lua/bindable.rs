@@ -425,7 +425,10 @@ pub fn rebuild(lua: &Lua, sent: &Sent) -> LuaResult<LuaValue> {
             LuaValue::UserData(super::shared_table::fresh_handle(lua, held)?)
         }
         Sent::Value(LuaValue::UserData(held)) if held.is::<super::types::LInstanceHandle>() => super::types::copy_instance_handle(lua, held)?,
-        Sent::Value(value) => value.clone(),
+        Sent::Value(value) => match super::users::of(value) {
+            Some(user) => super::users::value(lua, user)?,
+            None => value.clone(),
+        },
         Sent::Buffer(bytes) => LuaValue::Buffer(lua.create_buffer(&bytes[..])?),
         Sent::Table(entries) => {
             let indexed = entries.iter().filter(|(key, _)| matches!(key, Key::Index(_))).count();
@@ -458,7 +461,7 @@ pub fn sent_value(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, t
             let userdata = lua.create_userdata(Copied(Rc::new(Sent::Value(value.clone())))).map_err(|error| error.to_string())?;
             Ok(Value::Lua(Box::new(LuaValue::UserData(userdata))))
         }
-        LuaValue::UserData(held) if held.is::<super::types::LInstanceHandle>() => {
+        LuaValue::UserData(held) if held.is::<super::types::LInstanceHandle>() || held.is::<super::users::LUser>() => {
             let userdata = lua.create_userdata(Copied(Rc::new(Sent::Value(value.clone())))).map_err(|error| error.to_string())?;
             Ok(Value::Lua(Box::new(LuaValue::UserData(userdata))))
         }

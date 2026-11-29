@@ -7745,6 +7745,16 @@ fn the_work_clock_prices_datatype_operations_as_the_studio_bench_measured() {
         Within("InstanceHandle ==", Per(function(N) for _ = 1, N do local _ = Handle == Same end end), 19, 33)
         Within("InstanceHandle.new", Per(function(N) for _ = 1, N do local _ = InstanceHandle.new(workspace) end end), 35, 70)
         Within("InstanceHandle.new(nil)", Per(function(N) for _ = 1, N do local _ = InstanceHandle.new(nil) end end), 18, 36)
+        -- User (cost.rs USER_*): headless 0.747 clients and servers, four calm sessions each
+        local Third = Enum.DomainType:FromValue(3)
+        local UserA, UserB, UserText = User.fromId(5, Third, 7), User.fromId(5, Third, 7), tostring(User.fromId(5, Third, 7))
+        Within("User.fromId", Per(function(N) for _ = 1, N do local _ = User.fromId(5, Third, 7) end end), 18, 40)
+        Within("User.fromString", Per(function(N) for _ = 1, N do local _ = User.fromString(UserText) end end), 360, 600)
+        Within("User:ToString", Per(function(N) for _ = 1, N do local _ = UserA:ToString() end end), 300, 520)
+        Within("tostring of a User", Per(function(N) for _ = 1, N do local _ = tostring(UserA) end end), 360, 600)
+        Within("User.Id", Per(function(N) for _ = 1, N do local _ = UserA.Id end end), 11, 23)
+        Within("User.DomainType", Per(function(N) for _ = 1, N do local _ = UserA.DomainType end end), 28, 48)
+        Within("User ==", Per(function(N) for _ = 1, N do local _ = UserA == UserB end end), 11, 20)
         print("ok")
         "#,
     );

@@ -28,6 +28,7 @@ pub mod shared_table;
 pub(crate) mod sides;
 pub mod stubs;
 pub mod types;
+pub mod users;
 pub mod vector_methods;
 
 #[cfg(test)]

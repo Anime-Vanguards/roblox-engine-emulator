@@ -765,6 +765,17 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             })
         })?,
     )?;
+    // The user id a "User" argument is taken for by a method that yields, else nil and the cast's error (lua/users.rs)
+    let e = engine.clone();
+    r.set(
+        "UserArgument",
+        super::lua_fn(lua, move |_, (value, index): (LuaValue, usize)| {
+            Ok(match super::users::argument(&e, &value, index, true) {
+                Ok(id) => (Some(id as f64), None),
+                Err(message) => (None, Some(message)),
+            })
+        })?,
+    )?;
     // HttpService JSON: Lune's serde (sorted keys, empty tables as `{}`, integral numbers as integers)
     r.set(
         "JsonEncode",

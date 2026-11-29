@@ -798,6 +798,56 @@ return {
     assert!(has(&lines, "client print: client later Own=none Shared=Shared"), "{lines:?}");
 }
 
+/// A User crosses a remote as one of the same text that a method takes for the same user, alone and in a table, a key named `<User>
+/// (text)`, and the server's Player.User carries the player's user id where the client's in a place with no GameId does not
+/// (tools/parity/probes/loopback/user_remotes.luau). On main a User (Player.User) arrived as nil.
+#[test]
+fn users_cross_remotes() {
+    let summary = run_pair(
+        "user-remotes",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local function Show(Value)
+	return if typeof(Value) == "User" then `{Value} {Players:GetPlayerByUserId(Value) ~= nil}` else typeof(Value)
+end
+local function Shows(Own, Made, Read, List, Keyed)
+	return `{Show(Own)} | {Show(Made)} | {Show(Read)} | {Show(List[1])} | {next(Keyed)}`
+end
+local function Sent(Player)
+	local Made = User.fromId(Player.UserId, Enum.DomainType:FromValue(3), 7)
+	return Player.User, Made, User.fromString(Made:ToString()), { Made }, { [Made] = 1 }
+end
+return {
+	Server = function(Context)
+		local Remote = Instance.new("RemoteEvent")
+		Remote.Name = "Users"
+		Remote.Parent = Storage
+		Remote.OnServerEvent:Connect(function(Player, ...)
+			print("server got", Shows(...))
+			Remote:FireClient(Player, Sent(Player))
+		end)
+	end,
+	Client = function(Context)
+		local Remote = Storage:WaitForChild("Users")
+		Remote.OnClientEvent:Connect(function(...)
+			print("client got", Shows(...))
+			print("@done")
+		end)
+		Remote:FireServer(Sent(Players.LocalPlayer))
+	end,
+}
+"##,
+        None,
+        &[],
+    );
+    let lines = lines(&summary);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    let rest = "U1.AwAAAAAAAAAHAAAAAAAAAAE true | U1.AwAAAAAAAAAHAAAAAAAAAAE false | U1.AwAAAAAAAAAHAAAAAAAAAAE true | <User> (U1.AwAAAAAAAAAHAAAAAAAAAAE)";
+    assert!(has(&lines, &format!("server print: server got U1.AQAAAAAAAAAAAAAAAAAAAAA false | {rest}")), "{lines:?}");
+    assert!(has(&lines, &format!("client print: client got U1.AQAAAAAAAAAAAAAAAAAAAAA true | {rest}")), "{lines:?}");
+}
+
 /// A remote copies a table once for each place it appears, as Roblox does (a 0.747 session carried one table of 1,000
 /// numbers held 1,000 times each way, and an UnreliableRemoteEvent's warning counted every byte of it), and ree stops a copy
 /// past its guard (lua/bindable.rs `COPY_VALUES`) at the sender with its own error. The big table holds 200 references to a

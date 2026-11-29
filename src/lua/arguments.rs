@@ -532,9 +532,10 @@ fn number_length(text: &[u8]) -> usize {
     }
 }
 
-/// [`convert::int64_argument`]'s cast, named `name`
+/// [`convert::int64_argument`]'s cast, named `name`; a User parameter takes a User too (lua/users.rs)
 fn whole(engine: &Engine, value: &LuaValue, name: &str) -> Result<(), Flow> {
     match value {
+        LuaValue::UserData(_) if name == "User" && super::users::of(value).is_some() => Ok(()),
         LuaValue::Number(_) | LuaValue::Integer(_) | LuaValue::Boolean(_) => Ok(()),
         LuaValue::String(_) if convert::int64_argument(engine, value, 0).is_ok() => Ok(()),
         _ => raise(format!("Unable to cast {} to {name}", cast_name(engine, value))),
@@ -542,7 +543,7 @@ fn whole(engine: &Engine, value: &LuaValue, name: &str) -> Result<(), Flow> {
 }
 
 /// A value's name in "Unable to cast <value> to <type>"
-fn cast_name(engine: &Engine, value: &LuaValue) -> String {
+pub(super) fn cast_name(engine: &Engine, value: &LuaValue) -> String {
     let name = crate::world::camera::cast_name(engine, value);
     if name == "InstanceHandle" { "InstanceRef".into() } else { name }
 }

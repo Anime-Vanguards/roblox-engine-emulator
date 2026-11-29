@@ -3967,6 +3967,16 @@ pub const VECTOR_FUZZY_EQ: f64 = 16.5e-9;
 /// call's price as it is: 45.7 ns of an instance (ree 55.6) and, held out, 27.6 of none (ree 22.3).
 pub const HANDLE_GET: f64 = 15.0e-9;
 pub const HANDLE_EQ: f64 = 24.0e-9;
+/// A User (lua/users.rs) beyond what its calls count: its text (`ToString`, tostring), the text `fromString` reads (a refused one
+/// too, past its prefix), `==` and DomainType. Measured in headless 0.747 clients and servers (four sessions each of a calm
+/// machine, the median of 41 samples of 300 calls less an empty loop; FindFirstChild(nil) 3.66-3.94 us beside them): ToString 385-429
+/// ns (ree counted 11), tostring 445-533 (32), fromString 449-495 (33), `==` 14-17 (2), DomainType 28-43 (18), and as they count
+/// fromId(id, type, domain) 24-26 (34), fromId(id) 32-37 (33), Id and DomainId 13-18 (18), a read of ToString 37-43 (44),
+/// Player.User 54-59 (49), Players:GetPlayerByUserId of a User 66-71 (73); a payload fromString refuses 4.02-4.51 us.
+pub const USER_TEXT: f64 = 0.41e-6;
+pub const USER_READ: f64 = 0.435e-6;
+pub const USER_EQ: f64 = 13.0e-9;
+pub const USER_DOMAIN_TYPE: f64 = 19.0e-9;
 /// What Humanoid:TakeDamage spends on a change of Health beyond the call, outside the Workspace and in it, and Humanoid:MoveTo on its
 /// target (measured in two headless 0.747 client sessions, the median of 15 samples of 300 calls less an empty loop, scaled by a
 /// Part:GetMass call beside them, 0.087 us there and 0.069 here: TakeDamage 0.155 us loose and 0.47 placed, 0.09 and 0.12 when it

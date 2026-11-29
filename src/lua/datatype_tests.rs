@@ -1368,6 +1368,75 @@ fn raycast_results_and_dock_widget_infos_print_and_compare_as_a_client_does() {
     );
 }
 
+/// The User library and its values as a 0.747 playing client and server have them in a place with no GameId
+/// (tools/parity/probes/user_values.luau; a game's, client_profile_script_tests users_follow_the_games_id). ree had no User.
+#[test]
+fn users_follow_a_client() {
+    assert_script(
+        r#"
+        local Experience, OAuth = Enum.DomainType:FromValue(1), Enum.DomainType:FromValue(3)
+        local function Fails(Text, Function, ...)
+            local Ok, Message = pcall(Function, ...)
+            assert(not Ok and Message == Text, tostring(Message))
+        end
+        local function FailsAt(Pattern, Function)
+            local Ok, Message = pcall(Function)
+            assert(not Ok and string.find(tostring(Message), "^Test:%d+: " .. Pattern .. "$"), tostring(Message))
+        end
+        assert(type(User) == "table" and table.isfrozen(User) and User.new == nil)
+        local Made = User.fromId(156, OAuth, 5)
+        assert(typeof(Made) == "User" and type(Made) == "userdata" and tostring(Made) == "U1.AwAAAAAAAAAFAAAAAAAAAJw" and `{Made}` == Made:ToString())
+        assert(Made.Id == 156 and Made.DomainId == 5 and Made.DomainType == OAuth and User.fromId(1, Experience, 2).DomainType == Experience)
+        assert(Made == User.fromId(156, OAuth, 5) and not rawequal(Made, User.fromId(156, OAuth, 5)) and Made ~= User.fromId(156, Experience, 5) and Made ~= User.fromId(156, OAuth, 6) and Made ~= User.fromId(155, OAuth, 5) and Made ~= 156)
+        assert(User.fromId(-1.5, OAuth, "0x10") == User.fromId(-1, OAuth, 16) and User.fromId(0 / 0, OAuth, 1e20).Id == -2 ^ 63 and User.fromId(0, OAuth, 1e20).DomainId == -2 ^ 63)
+        assert(tostring(User.fromId(156, Experience, -1)) == "U1.Af__________AAAAAAAAAJw" and tostring(User.fromId(-5, OAuth, 7)) == "U1.AwAAAAAAAAAH__________s")
+        assert(User.fromString(tostring(Made)) == Made and User.fromString("U1.AwAAAAAAAAAFAAAAAAAAAJw=ignored") == Made and User.fromString("U1.!!AwAAAAAAAAAFAAAAAAAAAJw") == Made)
+        local Counts = "Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId)."
+        Fails(Counts, User.fromId)
+        Fails(Counts, User.fromId, "x", "y")
+        Fails(Counts, User.fromId, 5, OAuth, 5, 5)
+        assert(User.fromId(5) == User.fromId(5, Experience, 0) and tostring(User.fromId(5)) == "U1.AQAAAAAAAAAAAAAAAAAAAAU")
+        FailsAt("invalid argument #1 to 'fromId' %(number expected, got string%)", function() User.fromId("x", "y", "z") end)
+        Fails("Invalid value for enum 'DomainType'", User.fromId, 5, 3, "z")
+        Fails("Invalid type 'Material' for enum 'DomainType'", User.fromId, 5, Enum.Material.Plastic, 5)
+        FailsAt("invalid argument #3 to 'fromId' %(number expected, got nil%)", function() User.fromId(5, OAuth, nil) end)
+        Fails("User string is missing required prefix", User.fromString)
+        Fails("User string is missing required prefix", User.fromString, 5)
+        Fails("User string has invalid payload length", User.fromString, "U1.A")
+        Fails("User string has invalid domain type", User.fromString, "U1.AgAAAAAAAAAFAAAAAAAAAJw")
+        FailsAt("invalid argument #1 to 'fromString' %(string expected, got table%)", function() User.fromString({}) end)
+        Fails("UserId is not a valid member of User", function() return Made.UserId end)
+        Fails("Id is not a valid member of User", function() return Made:Id() end)
+        Fails("Id member of User is read-only and cannot be assigned to", function() Made.Id = 5 end)
+        Fails("ToString is not a valid member of User", function() Made.ToString = 5 end)
+        FailsAt("invalid argument #2 %(string expected, got number%)", function() return Made[1] end)
+        FailsAt("missing argument #1 to 'ToString' %(User expected%)", function() return Made.ToString() end)
+        FailsAt("invalid argument #1 to 'ToString' %(User expected, got Instance%)", function() return Made.ToString(workspace) end)
+        FailsAt("attempt to compare User < User", function() return Made < Made end)
+        assert(Made.ToString ~= Made.ToString and debug.info(Made.ToString, "n") == "ToString" and debug.info(Made.ToString, "s") == "[C]")
+        assert(getmetatable(Made) == "The metatable is locked" and game:GetService("HttpService"):JSONEncode({ Made }) == "[null]")
+        Fails("User is not a supported attribute type", function() workspace:SetAttribute("User", Made) end)
+        Fails("Users can not be stored in a SharedTable", function() SharedTable.new().User = Made end)
+        Fails("Unable to assign property Position. Vector3 expected, got User", function() Instance.new("Part").Position = Made end)
+        local Bindable = Instance.new("BindableFunction")
+        Bindable.OnInvoke = function(...)
+            return ...
+        end
+        local Copy, Table = Bindable:Invoke(Made), Bindable:Invoke({ Made })
+        assert(Copy == Made and not rawequal(Copy, Made) and Table[1] == Made and not rawequal(Table[1], Made) and next(Bindable:Invoke({ [Made] = 1 })) == "<User> (U1.AwAAAAAAAAAFAAAAAAAAAJw)")
+        local Players = game:GetService("Players")
+        local function Taken(Value)
+            return string.match(Players:GetUserThumbnailAsync(Value, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48), "id=(%-?%d+)")
+        end
+        assert(Taken(Made) == "156" and Taken(Bindable:Invoke(Made)) == "156" and Taken(User.fromString(tostring(Made))) == "0" and Taken(User.fromId(556755813888, OAuth, 1)) == "0" and Taken(-5.5) == "-5" and Taken(true) == "1" and Taken(" 7 ") == "7")
+        for Name, Value in { double = "x", null = newproxy(), CoordinateFrame = CFrame.identity, Rect2D = Rect.new(), InstanceRef = InstanceHandle.new(), Array = {}, Dictionary = { a = 1 }, Instance = workspace, DomainType = OAuth, EventInstance = workspace.Changed } do
+            Fails(`Unable to cast {if Name == "double" then "string" else Name} to User`, function() return Players:GetPlayerByUserId(Value) end)
+            Fails(`Unable to cast {if Name == "double" then "string" else Name} to User`, function() return Taken(Value) end)
+        end
+        "#,
+    );
+}
+
 /// SecurityCapabilities and ValueCurveKey are emulated as a 0.747 playing client and server have them
 /// (tools/parity/probes/proxy_values.luau): a capability set in the client's own order, its methods and errors; a curve key's
 /// members, writes, copies of a table value and equality.

@@ -370,8 +370,11 @@ impl When {
     }
 }
 
-/// An argument that was cast to a whole number
+/// An argument that was cast to a whole number, or the user id a User is taken for
 fn whole(engine: &Engine, args: &Args, index: usize) -> Option<f64> {
+    if let Some(user) = super::users::of(args.get(index)) {
+        return Some(user.user_id() as f64);
+    }
     convert::int64_argument(engine, args.get(index), index).ok().map(|number| number as f64)
 }
 

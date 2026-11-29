@@ -1563,7 +1563,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     shared.raw_set("stats", named(lua, "stats", Library, stats.clone())?)?;
     shared.raw_set("Stats", named(lua, "Stats", Library, stats)?)?;
     shared.raw_set("shared", lua.create_table()?)?;
-    // (refused to a game script as settings() is: a playing client and a server)
+    // (refused to a game script as settings() is: a playing client and a server, tools/parity/probes/user_values.luau)
     shared.raw_set("PluginManager", library_function(lua, "PluginManager", move |_, _| {
         if !edit {
             return raise_plain("The current thread cannot call 'PluginManager' (lacking capability Plugin)");
@@ -1601,7 +1601,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     }
 
     // Datatypes: engine types, prelude proxies, then Lune-backed script libraries
-    for name in ["Content", "DateTime", "FloatCurveKey", "Font", "InstanceHandle", "Random", "RotationCurveKey", "SharedTable", "TweenInfo"] {
+    for name in ["Content", "DateTime", "FloatCurveKey", "Font", "InstanceHandle", "Random", "RotationCurveKey", "SharedTable", "TweenInfo", "User"] {
         let library = engine.lua.borrow().libraries.get(name).cloned().expect("library");
         shared.raw_set(name, library)?;
     }

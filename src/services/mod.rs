@@ -1136,16 +1136,16 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
             }
             Ok(values([LuaValue::Table(table)]))
         }));
-        // (the id is cast as an int64 argument is, the type named "User": "5" is 5, true 1, "x" raises "Unable to cast string to
-        // User", a table "Unable to cast Array to User", an enum item "Unable to cast Material to User", nil "Argument 1 missing or
-        // nil"; measured, 0.747, a playing client and a server: tools/parity/probes/service_answers.luau)
+        // (the id is cast as a "User": a User's user id, else a number as an int64 argument is, "5" 5 and true 1; "x" raises "Unable to
+        // cast string to User", a table "Unable to cast Array to User", an enum item "Unable to cast Material to User", nil "Argument 1
+        // missing or nil"; measured, 0.747, a playing client and a server: tools/parity/probes/service_answers.luau, user_values.luau)
         behaviors.add_method(players, K::GetPlayerByUserId as NameId, method(|lua, engine, this, args| {
-            let wanted = match convert::int64_argument(engine, args.get(1), 1) {
+            let wanted = match crate::lua::users::argument(engine, args.get(1), 1, false) {
                 Ok(id) => Some(id as f64),
-                Err(message) => return raise(match message.strip_suffix(" to int64") {
-                    Some(cast) => format!("{cast} to User"),
-                    None => message,
-                }),
+                Err(message) => {
+                    crate::lua::cfunction::charge_error_work(engine, crate::cost::ARGUMENT_REFUSED);
+                    return raise(message);
+                }
             };
             for player in joined_players(engine, this) {
                 let user_id = engine.state.borrow().dom.number(player, K::UserId as NameId);
@@ -1222,6 +1222,9 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
                 core::fire_event(state, new, added, vec![Value::Instance(id)]);
             }));
         }
+    }
+    if let (Some(player), Some(user)) = (class(reflection, "Player"), name(reflection, "User")) {
+        behaviors.add_getter(player, user, getter(|lua, engine, id| Ok(crate::lua::users::player_user(lua, engine, id)?)));
     }
     // Player methods and the other script-data stubs are Luau (lua/services.luau)
 }

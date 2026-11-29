@@ -15,7 +15,8 @@
 //!   equal, a CFrame with its rotation as the network carries it (an orientation id or a 15-bit quaternion:
 //!   project::received::replicated; tools/parity/probes/loopback/cframe_wire.luau), and Region3, Region3int16, Vector2int16, Vector3int16, Content, ColorSequenceKeypoint, NumberSequenceKeypoint, Axes,
 //!   Faces, PathWaypoint and SecurityCapabilities with the same text (remote_keys.luau, alone and in a table); the last four
-//!   are the prelude's proxies, sent as their fields ([`Wire::Proxy`]).
+//!   are the prelude's proxies, sent as their fields ([`Wire::Proxy`]). A User arrives as a User of the same text and user id
+//!   (lua/users.rs; user_remotes.luau).
 //! - An Instance arrives as the receiver's own when it has it (mapped at delivery, after the batch's earlier creations), else
 //!   as nil: a server-only instance, a parentless one, a client-made one. An InstanceHandle arrives as a new handle of the
 //!   receiver's own, else as a handle of none, as one of none does: over a RemoteEvent, an UnreliableRemoteEvent and a
@@ -56,6 +57,7 @@ pub enum Wire {
     Random(crate::lua::types::RandomState),
     TweenInfo { time: f64, style: crate::reflection::EnumItemId, direction: crate::reflection::EnumItemId, repeats: f64, reverses: bool, delay: f64 },
     DateTime(f64),
+    User(crate::lua::users::LUser),
     ColorKeypoint(lune::ColorSequenceKeypoint),
     NumberKeypoint(lune::NumberSequenceKeypoint),
     /// A prelude proxy datatype (Faces, Axes, PathWaypoint, SecurityCapabilities) as its typeof and fields, which the receiver's
@@ -217,6 +219,9 @@ fn capture_userdata(userdata: &LuaAnyUserData) -> Wire {
     }
     if let Ok(time) = userdata.borrow::<LDateTime>() {
         return Wire::DateTime(time.0);
+    }
+    if let Ok(user) = userdata.borrow::<crate::lua::users::LUser>() {
+        return Wire::User(*user);
     }
     if let Ok(keypoint) = userdata.borrow::<lune::ColorSequenceKeypoint>() {
         return Wire::ColorKeypoint(*keypoint);
@@ -411,7 +416,7 @@ pub fn delivered(lua: &Lua, engine: &Engine, wire: Wire, map: &dyn Fn(InstanceId
             map_instances(&mut kept, map);
             Value::Lua(Box::new(LuaValue::UserData(lua.create_userdata(Delivered(Rc::new(kept)))?)))
         }
-        wire @ (Wire::Random(_) | Wire::TweenInfo { .. } | Wire::DateTime(_) | Wire::ColorKeypoint(_) | Wire::NumberKeypoint(_) | Wire::Proxy { .. }) => {
+        wire @ (Wire::Random(_) | Wire::TweenInfo { .. } | Wire::DateTime(_) | Wire::User(_) | Wire::ColorKeypoint(_) | Wire::NumberKeypoint(_) | Wire::Proxy { .. }) => {
             Value::Lua(Box::new(object(lua, engine, &wire)?))
         }
     })
@@ -434,7 +439,7 @@ pub fn rebuilt(lua: &Lua, engine: &Engine, wire: &Wire, map: &dyn Fn(InstanceId)
     }
 }
 
-/// A Random, TweenInfo, DateTime, keypoint or prelude proxy made in the receiver's VM (a value of its own: no handler shares
+/// A Random, TweenInfo, DateTime, User, keypoint or prelude proxy made in the receiver's VM (a value of its own: no handler shares
 /// another's)
 fn object(lua: &Lua, engine: &Engine, wire: &Wire) -> LuaResult<LuaValue> {
     use crate::lua::types::{LDateTime, LTweenInfo};
@@ -449,6 +454,7 @@ fn object(lua: &Lua, engine: &Engine, wire: &Wire) -> LuaResult<LuaValue> {
             delay_time: LuaValue::Number(*delay),
         })?),
         Wire::DateTime(millis) => LuaValue::UserData(lua.create_any_userdata(LDateTime(*millis))?),
+        Wire::User(user) => crate::lua::users::value(lua, *user)?,
         Wire::ColorKeypoint(keypoint) => LuaValue::UserData(lune_roblox::datatypes::create::color_sequence_keypoint(lua, *keypoint)?),
         Wire::NumberKeypoint(keypoint) => LuaValue::UserData(lune_roblox::datatypes::create::number_sequence_keypoint(lua, *keypoint)?),
         Wire::Proxy { kind, fields } => {
@@ -494,6 +500,10 @@ pub fn buffer_size(bytes: &[u8]) -> usize {
 pub const UNRELIABLE_LIMIT: usize = 1000;
 
 fn varint(value: usize) -> usize {
+    varint_wide(value as u64)
+}
+
+fn varint_wide(value: u64) -> usize {
     let mut bytes = 1;
     let mut rest = value >> 7;
     while rest > 0 {
@@ -518,6 +528,8 @@ fn size_of(wire: &Wire, compress: bool) -> usize {
         Wire::Random(_) => 17,
         Wire::TweenInfo { .. } => 1 + 8 * 4 + 3,
         Wire::DateTime(_) => 9,
+        // (measured, user_remotes.luau: the domain type a byte, its id, the user's and the user id varints, a negative one's as short)
+        Wire::User(user) => 2 + user.sent().iter().map(|&number| varint_wide(((number << 1) ^ (number >> 63)) as u64)).sum::<usize>(),
         // (not measured: their floats, as a datatype's; a proxy's fields)
         Wire::ColorKeypoint(_) => 1 + 4 * 5,
         Wire::NumberKeypoint(_) => 1 + 4 * 3,

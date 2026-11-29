@@ -1,0 +1,39 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+server: own User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 1 found ok true
+server: server got 1 User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 0 found ok false
+server: server got 2 User U1.AwAAAAAAAAAHAAAAAAAAAAU id 5 taken ok 5 found ok false
+server: server got 3 User U1.AQAAAAAAAAAHAAAAAAAAAAY id 6 taken ok 0 found ok false
+server: server got 4 1 User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 0 found ok false
+server: server got 4 2 number 5
+server: server got 5 k User U1.AQAAAAAAAAABAAAAAAAAAAk id 9 taken ok 9 found ok false
+server: server got 6 <User> (U1.AwAAAAAAAAAHAAAAAAAAAAU) number 1
+server: server got 7 User U1.AQAAAAAAAAAHAAAAAAAAAAE id 1 taken ok 1 found ok true
+server: server got 8 User U1.Af_________5__________s id -5 taken ok -5 found ok false
+client: own User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 0 found ok false
+client: client got 1 User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 1 found ok true
+client: client got 2 User U1.AwAAAAAAAAAHAAAAAAAAAAU id 5 taken ok 5 found ok false
+client: client got 3 User U1.AQAAAAAAAAAHAAAAAAAAAAY id 6 taken ok 0 found ok false
+client: client got 4 1 User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 1 found ok true
+client: client got 4 2 number 5
+client: client got 5 k User U1.AQAAAAAAAAABAAAAAAAAAAk id 9 taken ok 9 found ok false
+client: client got 6 <User> (U1.AwAAAAAAAAAHAAAAAAAAAAU) number 1
+client: client got 7 User U1.AQAAAAAAAAAHAAAAAAAAAAE id 1 taken ok 1 found ok true
+client: client got 8 User U1.Af_________5__________s id -5 taken ok -5 found ok false
+client: invoked 1 User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 0 found ok false
+client: invoked 2 User U1.AwAAAAAAAAAHAAAAAAAAAAU id 5 taken ok 5 found ok false
+client: invoked 3 User U1.AQAAAAAAAAAHAAAAAAAAAAY id 6 taken ok 0 found ok false
+client: invoked 4 1 User U1.AQAAAAAAAAAAAAAAAAAAAAA id 0 taken ok 0 found ok false
+client: invoked 4 2 number 5
+client: invoked 5 k User U1.AQAAAAAAAAABAAAAAAAAAAk id 9 taken ok 9 found ok false
+client: invoked 6 <User> (U1.AwAAAAAAAAAHAAAAAAAAAAU) number 1
+client: invoked 7 User U1.AQAAAAAAAAAHAAAAAAAAAAE id 1 taken ok 1 found ok true
+client: invoked 8 User U1.Af_________5__________s id -5 taken ok -5 found ok false
+client: over by text alone 203
+client: over by a User 208
+client: over by two Users 218
+client: over by a User of big ids 222
+client: over by a User of negative ids 208
+client: over by Player.User 208
+client: over by fromString 208
+client: over by in a table 210

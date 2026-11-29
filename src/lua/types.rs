@@ -226,7 +226,7 @@ fn key_text(key: &LuaValue) -> String {
 /// position, or, for TweenInfo and Font, `'Nope' is not a valid member of TweenInfo`, the key quoted and a number key too
 /// (`'1'`); any other key (a number for the first kind) is `invalid argument #2 (string expected, got number)` from the
 /// calling line. (The same rules as Lune's datatypes: lune-roblox datatypes::script_error::UnknownMembers.)
-fn unknown_member<T>(engine: &Engine, key: &LuaValue, type_name: &str, quoted: bool) -> Result<T, Flow> {
+pub(super) fn unknown_member<T>(engine: &Engine, key: &LuaValue, type_name: &str, quoted: bool) -> Result<T, Flow> {
     match key {
         LuaValue::String(text) if !quoted => raise(format!("{} is not a valid member of {type_name}", text.to_string_lossy())),
         LuaValue::String(text) => raise(format!("'{}' is not a valid member of {type_name}", text.to_string_lossy())),
@@ -258,7 +258,7 @@ fn assign_member<T>(engine: &Engine, key: &LuaValue, type_name: &str, properties
 }
 
 /// The `__newindex` of a read-only datatype of the engine's own ([`assign_member`]).
-fn read_only_members(lua: &Lua, engine: &Rc<Engine>, type_name: &'static str, properties: &'static [&'static str]) -> LuaResult<LuaFunction> {
+pub(super) fn read_only_members(lua: &Lua, engine: &Rc<Engine>, type_name: &'static str, properties: &'static [&'static str]) -> LuaResult<LuaFunction> {
     let e = engine.clone();
     wrapped(lua, engine, "__newindex", move |_, args| assign_member(&e, Args::new(args).get(1), type_name, properties))
 }
@@ -296,6 +296,7 @@ pub fn register(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     register_date_time(lua, engine)?;
     register_instance_handle(lua, engine)?;
     super::curve_keys::register(lua, engine)?;
+    super::users::register(lua, engine)?;
     super::shared_table::register(lua, engine)?;
     Ok(())
 }
@@ -345,8 +346,8 @@ pub fn instance_handle_of(value: &LuaValue) -> Option<Option<crate::InstanceId>>
     }
 }
 
-/// Charges the work clock `seconds` for a handle's operation, and the profiler's account of the call (as `R.Charge` does)
-fn charge_handle(engine: &Engine, seconds: f64) {
+/// Charges the work clock `seconds` for a datatype's operation, and the profiler's account of the call (as `R.Charge` does)
+pub(super) fn charge_handle(engine: &Engine, seconds: f64) {
     let state = engine.state.borrow();
     state.sched.charge(seconds);
     if !state.sched.is_muted() {

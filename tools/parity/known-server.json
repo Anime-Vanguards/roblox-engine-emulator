@@ -840,5 +840,15 @@
 			"line": "destroy now OnRemoved(A3) OnRemoved(O)",
 			"why": "the order of Destroy's OnRemoved calls is the client's own (neither the order the members joined nor tree order); ree calls them in the order they joined"
 		}
+	],
+	"user_values": [
+		{
+			"line": "global DebuggerManager nil error @35: attempt to call a nil value",
+			"why": "roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+		},
+		{
+			"line": "fromId alone error User: universe ID is not set",
+			"why": "no place was set for roblox-sim's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
+		}
 	]
 }

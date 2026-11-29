@@ -1,6 +1,6 @@
 //! The wire's copier on Luau's C API (wire.rs's rules, without mlua's typed values per entry): a captured table is walked
 //! with `lua_rawgeti` / `lua_next` in one protected call, and a rebuilt one is made presized with `lua_createtable` and
-//! filled with raw sets. Only the values mlua must make (instances, datatypes, a Random, a TweenInfo, a DateTime) cross
+//! filled with raw sets. Only the values mlua must make (instances, datatypes, a Random, a TweenInfo, a DateTime, a User) cross
 //! through it: a capture keeps their stack slots in a side table and converts them after; a rebuild makes them first and
 //! pushes them from a sequence. The results are the typed copier's (tools/parity/probes/loopback/remote_values.luau and
 //! remote_tables.luau, run by tests/parity.rs; loopback_tests).
@@ -297,7 +297,7 @@ fn collect_objects(lua: &Lua, engine: &Engine, wire: &Wire, map: &dyn Fn(Instanc
             Some(mapped) if engine.state.borrow().dom.get(mapped).is_some() => crate::lua::instance_value(lua, engine, mapped)?,
             _ => LuaValue::Boolean(false),
         }),
-        Wire::Value(_) | Wire::Random(_) | Wire::TweenInfo { .. } | Wire::DateTime(_) | Wire::Handle(_) | Wire::ColorKeypoint(_) | Wire::NumberKeypoint(_) | Wire::Proxy { .. } => {
+        Wire::Value(_) | Wire::Random(_) | Wire::TweenInfo { .. } | Wire::DateTime(_) | Wire::User(_) | Wire::Handle(_) | Wire::ColorKeypoint(_) | Wire::NumberKeypoint(_) | Wire::Proxy { .. } => {
             out.push(super::wire::rebuilt(lua, engine, wire, map)?)
         }
         _ => {}
@@ -348,6 +348,7 @@ unsafe fn push_wire(state: *mut ffi::lua_State, wire: &Wire, next: &mut i64) {
             | Wire::Random(_)
             | Wire::TweenInfo { .. }
             | Wire::DateTime(_)
+            | Wire::User(_)
             | Wire::Handle(_)
             | Wire::ColorKeypoint(_)
             | Wire::NumberKeypoint(_)

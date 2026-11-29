@@ -200,6 +200,61 @@ fn each_field_changes_what_scripts_read() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A User in a game (game.GameId set): fromId(id) is one of the game's, Player.User is of the game and carries the player's user id, and
+/// a method that takes a user takes either (measured, roblox-sim 0.747 with a universe id; in a place with none a client's Player.User
+/// carries no user id, tools/parity/probes/loopback/user_remotes.luau)
+#[test]
+fn users_follow_the_games_id() {
+    let harness = r#"return function(Context)
+	local Players = game:GetService("Players")
+	local Player = Players.LocalPlayer
+	local OAuth = Enum.DomainType:FromValue(3)
+	print("made", pcall(function()
+		local Made = User.fromId(156)
+		return tostring(Made), Made.Id, Made.DomainId, Made.DomainType.Value, Made == User.fromId(156, Enum.DomainType:FromValue(1), 777)
+	end))
+	print("player", tostring(Player.User), Player.User.Id, Player.User.DomainId, rawequal(Players:GetPlayerByUserId(Player.User), Player), Players:GetPlayerByUserId(User.fromString(tostring(Player.User))))
+	print("name", pcall(Players.GetNameFromUserIdAsync, Players, Player.User))
+	print("found", rawequal(Players:GetPlayerByUserId(User.fromId(5, OAuth, 1)), Player), rawequal(Players:GetPlayerByUserId(5.4), Player), Players:GetPlayerByUserId(User.fromId(6, OAuth, 1)))
+	print("friends", Player:IsFriendsWithAsync(User.fromId(2, OAuth, 1)), Player:IsFriendsWithAsync(User.fromId(3, OAuth, 1)), Player:IsFriendsWithAsync("2"))
+	print("owns", game:GetService("MarketplaceService"):UserOwnsGamePassAsync(Player.User, 11))
+	local Chat = game:GetService("TextChatService")
+	print("chat", pcall(Chat.CanUserChatAsync, Chat, Player.User))
+	print("chat of another", pcall(Chat.CanUserChatAsync, Chat, User.fromId(6, OAuth, 1)))
+end"#;
+    let run = |game: &str| {
+        let profile = format!(r#"{{"identity":{{"userId":5,"name":"Ada"}},"ownership":{{"gamePasses":[11]}},"social":{{"friends":[{{"userId":2,"name":"Bo"}}]}}{game}}}"#);
+        printed(&run_harness("users", harness, &["--client-profile", &profile]))
+    };
+    assert_eq!(
+        run(r#","game":{"gameId":777}"#),
+        [
+            "made true U1.AQAAAAAAAAMJAAAAAAAAAJw 156 777 1 true",
+            "player U1.AQAAAAAAAAMJAAAAAAAAAAA 0 777 true nil",
+            "name true Ada",
+            "found true true nil",
+            "friends true false true",
+            "owns true",
+            "chat true true",
+            "chat of another false Must only be called for the local user from local scripts",
+        ]
+    );
+    assert_eq!(
+        run(""),
+        [
+            "made true U1.AQAAAAAAAAAAAAAAAAAAAJw 156 0 1 false",
+            "player U1.AQAAAAAAAAAAAAAAAAAAAAA 0 0 false nil",
+            // (no user: the name's stand-in, for the id 0)
+            "name true User0",
+            "found true true nil",
+            "friends true false true",
+            "owns false",
+            "chat false Must only be called for the local user from local scripts",
+            "chat of another false Must only be called for the local user from local scripts",
+        ]
+    );
+}
+
 /// The friends methods answer from the profile's friends for its player: IsFriendsWithAsync as IsFriendsWith (the id cast as a
 /// client casts it), GetFriendsOnlineAsync as GetFriendsOnline (at most maxFriends entries), GetFriendsInServerAsync the
 /// friends among the server's players (not the player), GetFriendsInUniverseAsync the online friends whose universeId is the

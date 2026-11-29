@@ -17,7 +17,7 @@ local RawGet = R.RawGet
 
 -- The profile of the player whose UserId is UserId: the one a harness let it in with, else the run's when it is its player's
 local function ProfileOfUser(UserId)
-	local Id = tonumber(UserId)
+	local Id = R.UserArgument(UserId, 1)
 	local Joined = R.Joined and R.Joined[Id]
 	if Joined then
 		return Joined
@@ -58,8 +58,9 @@ end
 
 -- The friend whose UserId is UserId of Profile's player (the run's player's when no profile is given)
 local function Friend(UserId, Profile)
+	local Id = R.UserArgument(UserId, 1)
 	for _, Found in Field(Profile or R.Profile, "social", "friends") or {} do
-		if Found.userId == tonumber(UserId) then
+		if Found.userId == Id then
 			return Found
 		end
 	end

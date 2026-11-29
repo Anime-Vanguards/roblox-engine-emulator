@@ -97,7 +97,7 @@ Method("Players", "GetUserThumbnailAsync", function(_, UserId, ThumbnailType, Th
 	local SizeName = if ThumbnailSize then ThumbnailSize.Name else "Size420x420"
 	local Width, Height = string.match(SizeName, "(%d+)x(%d+)")
 	local Kind = if TypeName == "AvatarBust" then "AvatarBust" elseif TypeName == "AvatarThumbnail" then "Avatar" else "AvatarHeadShot"
-	return `rbxthumb://type={Kind}&id={UserId}&w={Width or 420}&h={Height or 420}`, true
+	return `rbxthumb://type={Kind}&id={string.format("%.0f", R.UserArgument(UserId, 1))}&w={Width or 420}&h={Height or 420}`, true
 end)
 
 -- Measured in Studio (edit mode) for the user ids the project's stories use: the accounts' names,
@@ -109,8 +109,8 @@ local KnownUserNames = {
 	[200] = "pjjexpert", [261] = "Shedletsky",
 }
 local UnknownUserIds = { [4] = true, [5] = true, [7] = true, [9] = true, [10] = true, [11] = true, [12] = true }
-Method("Players", "GetNameFromUserIdAsync", function(_, UserId)
-	local Player = LocalPlayer()
+Method("Players", "GetNameFromUserIdAsync", function(_, User)
+	local Player, UserId = LocalPlayer(), R.UserArgument(User, 1)
 	if Player and RawGet(Player, "UserId") == UserId then
 		return RawGet(Player, "Name")
 	end
@@ -2118,28 +2118,18 @@ Method("MarketplaceService", "PromptSubscriptionPurchase", function(_, ...)
 end)
 
 -- KeyframeSequenceProvider's and AnimationClipProvider's GetAnimationsAsync(userId) and the deprecated GetAnimations (measured,
--- a 0.747 playing client and server: tools/parity/probes/animation_members.luau): the id is cast as a "User" (an int64: a number,
--- a boolean or a string of a number; nil "Argument 1 missing or nil", other values "Unable to cast string to User", "... Array to
--- User", "... Material to User"), then a thread that cannot yield gets "thread is not yieldable", then the web answers "HTTP 403"
--- after a wait (WebAnswerWait: the time the requests took there). AnimationClipProvider:GetClipEvaluatorAsync casts its ContentId
--- and raises "AnimationClipProvider:GetClipEvaluatorAsync is not currently enabled" at once, also where the thread cannot yield.
+-- a 0.747 playing client and server: tools/parity/probes/animation_members.luau): the id is cast as a "User" (UserArg), then a
+-- thread that cannot yield gets "thread is not yieldable", then the web answers "HTTP 403" after a wait (WebAnswerWait: the time the
+-- requests took there). AnimationClipProvider:GetClipEvaluatorAsync casts its ContentId and raises
+-- "AnimationClipProvider:GetClipEvaluatorAsync is not currently enabled" at once, also where the thread cannot yield.
 local WebAnswerWait = 0.2
+-- A "User" argument: the user id it is taken for (lua/users.rs argument)
 local function UserArg(Value)
-	local Kind = type(Value)
-	if Value == nil then
-		error("Argument 1 missing or nil", 0)
-	elseif Kind == "number" or Kind == "boolean" or (Kind == "string" and tonumber(Value)) then
-		return Value
-	elseif Kind == "table" then
-		Kind = if #Value > 0 or next(Value) == nil then "Array" else "Dictionary"
-	elseif Kind == "function" then
-		Kind = "Function"
-	elseif typeof(Value) == "EnumItem" then
-		Kind = tostring(Value.EnumType)
-	else
-		Kind = typeof(Value)
+	local Id, Problem = R.UserArgument(Value, 1)
+	if not Id then
+		error(Problem, 0)
 	end
-	error(`Unable to cast {Kind} to User`, 0)
+	return Id
 end
 for _, Provider in { "KeyframeSequenceProvider", "AnimationClipProvider" } do
 	for _, Name in { "GetAnimationsAsync", "GetAnimations" } do
@@ -2896,7 +2886,7 @@ end)
 -- Player's friends (measured in a 0.747 playing client and server: tools/parity/probes/loopback/player_friends.luau and
 -- player_friends_refused.luau, captured five and three times, alike). IsFriendsWith and IsFriendsWithAsync(userId), GetFriendsOnline and
 -- GetFriendsOnlineAsync(maxFriends = 200), GetFriendsInServerAsync() and GetFriendsInUniverseAsync() (which take no argument)
--- check self first, then cast their argument (FriendUser, FriendCount). A count over 200 warns "GetFriendsOnline only returns
+-- check self first, then cast their argument (UserArg, FriendCount). A count over 200 warns "GetFriendsOnline only returns
 -- a maximum of 200 friends", on a server too, and no more than 200 come back (Roblox's documentation). GetFriendsOnline and
 -- GetFriendsInUniverseAsync are the local player's alone: on a server, or for another player, they raise after the cast and
 -- the warning, and only then is a negative count refused. A negative user id answers false at once. Everything else is a
@@ -2906,27 +2896,6 @@ end)
 local FriendsOnlineCap = 200
 local function FriendCastName(Value)
 	return if type(Value) == "thread" then "null" else CastName(Value)
-end
--- A "User" argument (a user id): a number cut toward zero, NaN, the infinities and numbers out of int64's range -2^63; true 1,
--- false 0; a string only a whole decimal with an optional "-" and spaces around it (R.Int64Argument's text)
-local function FriendUser(Value)
-	local Kind = type(Value)
-	if Value == nil then
-		error("Argument 1 missing or nil", 0)
-	elseif Kind == "boolean" then
-		return if Value then 1 else 0
-	elseif Kind == "number" then
-		if Value ~= Value or Value >= 2 ^ 63 or Value < -2 ^ 63 then
-			return -2 ^ 63
-		end
-		return if Value < 0 then math.ceil(Value) else math.floor(Value)
-	elseif Kind == "string" then
-		local Id = R.Int64Argument(Value, 1)
-		if Id then
-			return tonumber(Id)
-		end
-	end
-	error(`Unable to cast {FriendCastName(Value)} to User`, 0)
 end
 -- An "int" count: nil the default, a number rounded half away from zero, NaN, the infinities and numbers out of int's range
 -- -2^31; true 1, false 0; a string only a whole decimal in int's range
@@ -2983,7 +2952,7 @@ end
 for _, Name in { "IsFriendsWith", "IsFriendsWithAsync" } do
 	Method("Player", Name, function(Self, UserId)
 		FriendSelf(Self, Name)
-		if FriendUser(UserId) < 0 then
+		if UserArg(UserId) < 0 then
 			return false
 		end
 		FriendQuestion(Self, "friends")
@@ -3020,7 +2989,7 @@ Method("Player", "GetFriendsInUniverseAsync", function(Self)
 	return {}
 end)
 -- (profile.luau reads the cast arguments as these do)
-R.FriendUser = FriendUser
+R.FriendUser = UserArg
 R.FriendCount = function(Value)
 	return math.min(FriendCount(Value), FriendsOnlineCap)
 end
@@ -3066,33 +3035,6 @@ InsetArea = function(Insets)
 	end
 	return Rect.new(0, if Name == "CoreUISafeInsets" then 0 else -Inset, Width, Height - Inset)
 end
-
--- Player.User: what a client signed in to no account reads for every player, its own and the others' (typeof User, its text below,
--- Id 0, any other key "X is not a valid member of User"; each read a value of its own, equal to every other: measured, roblox-sim
--- 0.747, a client and a server, tools/parity/probes/player_members.luau, loopback/player_user.luau). A signed-in client's is that
--- account's, not measured.
-local function UserIndex(_, Key)
-	if Key == "Id" then
-		return 0
-	end
-	error(`{tostring(Key)} is not a valid member of User`, 0)
-end
-local function UserText()
-	return "U1.AQAAAAAAAAAAAAAAAAAAAAA"
-end
-local function UserEqual()
-	return true
-end
-Getter("Player", "User", function()
-	local User = newproxy(true)
-	local Meta = getmetatable(User)
-	Meta.__index = UserIndex
-	Meta.__tostring = UserText
-	Meta.__eq = UserEqual
-	Meta.__metatable = "The metatable is locked"
-	R.Register(User, "User")
-	return User
-end)
 
 -- CollectionService:CreateCollection(query, root): a CollectionHandle over a QueryDescendants query below root (the Workspace when
 -- root is nil or left out), whose members services/collections.rs keeps. The handle reads typeof CollectionHandle and tostring

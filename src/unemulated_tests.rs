@@ -458,7 +458,7 @@ fn a_stand_in_refuses_the_arguments_a_client_refuses() {
 	Market:PromptPurchase(Players.LocalPlayer, 1)
 	assert(Input:IsKeyDown(Enum.KeyCode.A) == false and Input:IsKeyDown("A") == false)
 	assert(Players:GetNameFromUserIdAsync(156) == "builderman")
-	assert(Players:GetNameFromUserIdAsync("156") ~= nil)
+	assert(Players:GetNameFromUserIdAsync("156") == "builderman" and Players:GetNameFromUserIdAsync("987654") ~= nil)
 end
 "##,
         &[],
