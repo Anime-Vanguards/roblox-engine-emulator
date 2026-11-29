@@ -1941,11 +1941,14 @@ fn listed_now(path: String) -> std::sync::Arc<ScanNode> {
     std::sync::Arc::new(scan(path))
 }
 
-/// Listings kept while Windows reports no change below them and their path names the same directory.
+/// Listings kept while Windows reports no change below them and their path names the same directory. A kept listing is
+/// answered only when nothing below changed before it was asked for: a change whose writer's call has returned is always
+/// seen ([`Watch`]).
 #[cfg(windows)]
 mod kept_listing {
     use super::{FxHashMap, ScanNode, scan};
     use std::ffi::c_void;
+    use std::fs::File;
     use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
     use std::sync::{Arc, Mutex, OnceLock};
 
@@ -1963,83 +1966,171 @@ mod kept_listing {
         index_low: u32,
     }
 
+    /// Windows' OVERLAPPED
+    #[repr(C)]
+    #[derive(Default)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: [u32; 2],
+        event: usize,
+    }
+
     unsafe extern "system" {
-        fn FindFirstChangeNotificationW(path: *const u16, subtree: i32, filter: u32) -> *mut c_void;
-        fn FindCloseChangeNotification(handle: *mut c_void) -> i32;
-        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+        fn CreateIoCompletionPort(file: *mut c_void, port: *mut c_void, key: usize, threads: u32) -> *mut c_void;
+        fn ReadDirectoryChangesW(directory: *mut c_void, buffer: *mut c_void, length: u32, subtree: i32, filter: u32, returned: *mut u32, request: *mut Overlapped, routine: *mut c_void) -> i32;
+        fn GetQueuedCompletionStatus(port: *mut c_void, bytes: *mut u32, key: *mut usize, request: *mut *mut Overlapped, milliseconds: u32) -> i32;
+        fn GetLastError() -> u32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetDriveTypeW(root: *const u16) -> u32;
         fn GetFileInformationByHandle(file: *mut c_void, information: *mut FileInformation) -> i32;
     }
 
     const WAIT_TIMEOUT: u32 = 0x102;
     const DRIVE_FIXED: u32 = 3;
-    // File and directory names, attributes, sizes and last-write times anywhere below
+    const FILE_LIST_DIRECTORY: u32 = 0x1;
+    /// Opens a directory
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+    /// File and directory names, attributes, sizes and last-write times anywhere below
     const CHANGES: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10;
+    /// A port gives out no packet while as many threads as its limit looked at it and run on, so it has none: with a
+    /// limit a change is not seen by one thread for as long as the others work (with 0, the processors, measured with a
+    /// few threads more than them)
+    const NO_THREAD_LIMIT: u32 = i32::MAX as u32;
+
+    /// A watch on a directory's tree: whether anything below changed since it was opened.
+    ///
+    /// The file system reports a change within the call that makes it (a write as its file is closed), and a completion
+    /// port takes the report there, so the next look finds it, on whatever thread. A `FindFirstChangeNotificationW` handle
+    /// does not give that: the system signals it on the thread that opened it, when that thread next runs. A look from
+    /// another thread then found nothing for a while after the change (measured: up to 20 ms on a PC with processors to
+    /// spare, 622 ms on a loaded one, 2.5 s with that thread kept from running), and a mount missed a file added before it.
+    struct Watch {
+        /// None once Drop closed it
+        directory: Option<File>,
+        port: *mut c_void,
+        /// The request for changes (a box's), the system's until its packet was taken from the port; null from then on
+        request: *mut Overlapped,
+        changed: bool,
+    }
+
+    // SAFETY: the handles and the request belong to the process, not to a thread, and are used only through `&mut Watch`
+    unsafe impl Send for Watch {}
+
+    impl Watch {
+        /// Of `path`'s tree, on a local fixed drive only (a share may not report changes, and reports them late).
+        fn open(path: &str) -> Option<Watch> {
+            let absolute = std::path::absolute(path).ok()?;
+            let absolute = absolute.to_str()?;
+            let drive = absolute.as_bytes();
+            if absolute.len() > 240 || drive.len() < 3 || drive[1] != b':' || !matches!(drive[2], b'\\' | b'/') {
+                return None;
+            }
+            let root: Vec<u16> = std::ffi::OsStr::new(&format!("{}:\\", drive[0] as char)).encode_wide().chain([0]).collect();
+            if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+                return None;
+            }
+            let directory = std::fs::OpenOptions::new().access_mode(FILE_LIST_DIRECTORY).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).open(absolute).ok()?;
+            let handle = directory.as_raw_handle().cast();
+            let port = unsafe { CreateIoCompletionPort(handle, std::ptr::null_mut(), 0, NO_THREAD_LIMIT) };
+            if port.is_null() {
+                return None;
+            }
+            let mut watch = Watch { directory: Some(directory), port, request: std::ptr::null_mut(), changed: false };
+            let request = Box::into_raw(crate::alloc::long_lived(Box::<Overlapped>::default));
+            // SAFETY: the request is let go of only once its packet was taken ([`Watch::ended`]). It has no buffer: only
+            // whether something changed is asked, not what
+            if unsafe { ReadDirectoryChangesW(handle, std::ptr::null_mut(), 0, 1, CHANGES, std::ptr::null_mut(), request, std::ptr::null_mut()) } == 0 {
+                // SAFETY: refused, so it is not the system's, and no packet comes
+                drop(unsafe { Box::from_raw(request) });
+                return None;
+            }
+            watch.request = request;
+            Some(watch)
+        }
+
+        /// Whether the request ended: its packet is on the port, or comes within `milliseconds`.
+        fn ended(&mut self, milliseconds: u32) -> bool {
+            if self.request.is_null() {
+                return true;
+            }
+            let (mut bytes, mut key, mut taken) = (0, 0, std::ptr::null_mut());
+            let status = unsafe { GetQueuedCompletionStatus(self.port, &mut bytes, &mut key, &mut taken, milliseconds) };
+            if taken.is_null() {
+                // (nothing has come; a port that cannot be read tells nothing: its listing is not answered again)
+                self.changed |= status == 0 && unsafe { GetLastError() } != WAIT_TIMEOUT;
+                return false;
+            }
+            self.changed = true;
+            // SAFETY: its packet was taken: the system is done with it
+            drop(unsafe { Box::from_raw(std::mem::replace(&mut self.request, std::ptr::null_mut())) });
+            true
+        }
+
+        /// Whether anything below the directory changed since the watch was opened (from then on).
+        fn changed(&mut self) -> bool {
+            self.ended(0);
+            self.changed
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            // (closing the directory ends the request: its packet is on the port then. Should it not end, its memory stays
+            // the system's)
+            self.directory = None;
+            self.ended(1000);
+            unsafe { CloseHandle(self.port) };
+        }
+    }
 
     struct Kept {
-        watch: *mut c_void,
+        watch: Watch,
         id: (u32, u64),
         node: Arc<ScanNode>,
     }
 
-    // SAFETY: a watch handle is waited on and closed only under the map's lock
-    unsafe impl Send for Kept {}
-
     static KEPT: OnceLock<Mutex<FxHashMap<String, Kept>>> = OnceLock::new();
 
-    fn wide(text: &str) -> Vec<u16> {
-        std::ffi::OsStr::new(text).encode_wide().chain([0]).collect()
-    }
-
-    /// The volume and file index of the directory `path` names now.
-    fn directory_id(path: &str) -> Option<(u32, u64)> {
-        // FILE_FLAG_BACKUP_SEMANTICS opens a directory; no access asked, every share allowed
-        let file = std::fs::OpenOptions::new().access_mode(0).share_mode(7).custom_flags(0x0200_0000).open(path).ok()?;
+    /// The volume and file index of an open directory.
+    fn id(directory: &File) -> Option<(u32, u64)> {
         let mut information = FileInformation::default();
-        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut information) } == 0 || information.attributes & 0x10 == 0 {
+        if unsafe { GetFileInformationByHandle(directory.as_raw_handle().cast(), &mut information) } == 0 || information.attributes & 0x10 == 0 {
             return None;
         }
         Some((information.volume, (u64::from(information.index_high) << 32) | u64::from(information.index_low)))
     }
 
-    /// A change notification on `path`'s tree, on a local fixed drive only (a share may not report changes).
-    fn watch(path: &str) -> Option<*mut c_void> {
-        let absolute = std::path::absolute(path).ok()?;
-        let absolute = absolute.to_str()?;
-        let drive = absolute.as_bytes();
-        if absolute.len() > 240 || drive.len() < 3 || drive[1] != b':' || !matches!(drive[2], b'\\' | b'/') {
-            return None;
-        }
-        if unsafe { GetDriveTypeW(wide(&format!("{}:\\", drive[0] as char)).as_ptr()) } != DRIVE_FIXED {
-            return None;
-        }
-        let handle = unsafe { FindFirstChangeNotificationW(wide(absolute).as_ptr(), 1, CHANGES) };
-        (!handle.is_null() && handle as isize != -1).then_some(handle)
+    /// The volume and file index of the directory `path` names now.
+    fn directory_id(path: &str) -> Option<(u32, u64)> {
+        // (no access asked, every share allowed)
+        id(&std::fs::OpenOptions::new().access_mode(0).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path).ok()?)
     }
 
     pub(super) fn listed(path: String) -> Arc<ScanNode> {
         let Some(id) = directory_id(&path) else { return Arc::new(scan(path)) };
         let kept = KEPT.get_or_init(|| crate::alloc::long_lived(Default::default));
-        if let Ok(map) = kept.lock() {
-            if let Some(entry) = map.get(&path).filter(|entry| entry.id == id && unsafe { WaitForSingleObject(entry.watch, 0) } == WAIT_TIMEOUT) {
-                return entry.node.clone();
+        if let Ok(mut map) = kept.lock() {
+            if let Some(entry) = map.get_mut(&path).filter(|entry| entry.id == id) {
+                if !entry.watch.changed() {
+                    return entry.node.clone();
+                }
             }
         }
         // The watch starts before the listing, so a change made while it lists shows next time
-        let Some(watch) = watch(&path) else { return Arc::new(scan(path)) };
+        let Some(watch) = Watch::open(&path) else { return Arc::new(scan(path)) };
         let node = scan(path.clone());
         if node.linked {
-            unsafe { FindCloseChangeNotification(watch) };
             return Arc::new(node);
         }
         let shared = crate::alloc::long_lived(|| Arc::new(node.clone()));
-        if let Ok(mut map) = kept.lock() {
-            if let Some(old) = crate::alloc::long_lived(|| map.insert(path, Kept { watch, id, node: shared.clone() })) {
-                unsafe { FindCloseChangeNotification(old.watch) };
-            }
-        } else {
-            unsafe { FindCloseChangeNotification(watch) };
-        }
+        let replaced = match kept.lock() {
+            Ok(mut map) => crate::alloc::long_lived(|| map.insert(path, Kept { watch, id, node: shared.clone() })),
+            Err(_) => None,
+        };
+        // (its watch is closed with the map let go of)
+        drop(replaced);
         shared
     }
 
@@ -2063,6 +2154,156 @@ mod kept_listing {
         assert!(names(&listed(path.clone())).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
         std::fs::remove_dir_all(root.with_extension("old")).unwrap();
+    }
+
+    #[cfg(test)]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut c_void;
+        fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
+    }
+    #[cfg(test)]
+    const PRIORITY_IDLE: i32 = -15;
+    #[cfg(test)]
+    const PRIORITY_NORMAL: i32 = 0;
+    #[cfg(test)]
+    const PRIORITY_HIGHEST: i32 = 2;
+
+    /// A folder of its own for a test, `Folder/a.luau` in it: its path and the one listed
+    #[cfg(test)]
+    fn folder(tag: &str) -> (std::path::PathBuf, String) {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ree-kept-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(root.join("Folder")).unwrap();
+        std::fs::write(root.join("Folder/a.luau"), "return 1").unwrap();
+        let path = root.to_string_lossy().replace('\\', "/");
+        (root, path)
+    }
+
+    /// The folder's listing, listed until it is kept: the first listing of a folder just written closes directories whose
+    /// times the file system then reports, and that listing's watch is done with
+    #[cfg(test)]
+    fn kept(path: &str) -> Arc<ScanNode> {
+        let mut node = listed(path.to_string());
+        for _ in 0..100 {
+            let again = listed(path.to_string());
+            if Arc::ptr_eq(&node, &again) {
+                break;
+            }
+            node = again;
+        }
+        node
+    }
+
+    /// A change is seen at the first look after it, whatever the thread that listed the directory does. Here that thread
+    /// is kept from running from before the change until after the look: at idle priority on one processor, where a
+    /// thread far above it never waits. (A `FindFirstChangeNotificationW` watch, which the thread that opened it signals,
+    /// saw nothing: `left: ["a.luau"]`.)
+    #[test]
+    fn a_kept_listing_sees_a_change_while_the_thread_that_listed_does_not_run() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn GetProcessAffinityMask(process: *mut c_void, process_mask: *mut usize, system_mask: *mut usize) -> i32;
+            fn SetThreadAffinityMask(thread: *mut c_void, mask: usize) -> usize;
+        }
+        let (mut processors, mut system) = (0usize, 0usize);
+        assert_ne!(unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut processors, &mut system) }, 0);
+        if processors.count_ones() < 2 {
+            return; // (the thread that never waits would keep this one from running too)
+        }
+        let processor = 1usize << processors.ilog2();
+        let (root, path) = folder("starved");
+        let names = |node: &ScanNode| node.dirs["Folder"].entries.to_vec();
+        let (listed_send, listed_now) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let lister = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                unsafe { SetThreadAffinityMask(GetCurrentThread(), processor) };
+                listed_send.send(kept(&path)).unwrap();
+                let _ = ended.recv();
+            })
+        };
+        assert_eq!(names(&listed_now.recv().unwrap()), ["a.luau"]);
+        unsafe { SetThreadPriority(lister.as_raw_handle().cast(), PRIORITY_IDLE) };
+        let (spinning, stop) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let spinner = {
+            let (spinning, stop) = (spinning.clone(), stop.clone());
+            std::thread::spawn(move || {
+                unsafe { SetThreadAffinityMask(GetCurrentThread(), processor) };
+                unsafe { SetThreadPriority(GetCurrentThread(), PRIORITY_HIGHEST) };
+                spinning.store(true, Ordering::SeqCst);
+                while !stop.load(Ordering::SeqCst) {
+                    std::hint::spin_loop();
+                }
+            })
+        };
+        while !spinning.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        std::fs::write(root.join("Folder/b.luau"), "return 2").unwrap();
+        let seen = names(&listed(path));
+        stop.store(true, Ordering::SeqCst);
+        spinner.join().unwrap();
+        unsafe { SetThreadPriority(lister.as_raw_handle().cast(), PRIORITY_NORMAL) };
+        end.send(()).unwrap();
+        lister.join().unwrap();
+        assert_eq!(seen, ["a.luau", "b.luau"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A change is seen at the first look after it, however many threads looked before it and run on: more than there are
+    /// processors here. (A port with a thread limit, the default one included, saw nothing: `left: ["a.luau"]`.)
+    #[test]
+    fn a_kept_listing_sees_a_change_while_the_threads_that_looked_run_on() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let (root, path) = folder("running");
+        let names = |node: &ScanNode| node.dirs["Folder"].entries.to_vec();
+        kept(&path);
+        let threads = std::thread::available_parallelism().map_or(1, |count| count.get()) + 4;
+        let (looked, stop) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+        let lookers: Vec<_> = (0..threads)
+            .map(|_| {
+                let (path, looked, stop) = (path.clone(), looked.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    listed(path);
+                    looked.fetch_add(1, Ordering::SeqCst);
+                    // (it runs on, or is ready to, and takes no processor from anything else)
+                    unsafe { SetThreadPriority(GetCurrentThread(), PRIORITY_IDLE) };
+                    while !stop.load(Ordering::SeqCst) {
+                        std::hint::spin_loop();
+                    }
+                })
+            })
+            .collect();
+        while looked.load(Ordering::SeqCst) < threads {
+            std::thread::yield_now();
+        }
+        std::fs::write(root.join("Folder/b.luau"), "return 2").unwrap();
+        let seen = names(&listed(path));
+        stop.store(true, Ordering::SeqCst);
+        for looker in lookers {
+            unsafe { SetThreadPriority(looker.as_raw_handle().cast(), PRIORITY_NORMAL) };
+            looker.join().unwrap();
+        }
+        assert_eq!(seen, ["a.luau", "b.luau"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A listing is kept past the end of the thread that made it (a service's job runs on a thread of its own), and
+    /// follows the changes made after it.
+    #[test]
+    fn a_kept_listing_outlives_the_thread_that_listed() {
+        let (root, path) = folder("ended");
+        let on_a_thread = || {
+            let path = path.clone();
+            std::thread::spawn(move || listed(path)).join().unwrap()
+        };
+        // (a few tries: anything else on the machine that touches the folder has it listed again)
+        assert!((0..20).any(|_| Arc::ptr_eq(&on_a_thread(), &on_a_thread())), "a listing made by a thread that ended is answered again");
+        std::fs::rename(root.join("Folder/a.luau"), root.join("Folder/c.luau")).unwrap();
+        assert_eq!(on_a_thread().dirs["Folder"].entries.to_vec(), ["c.luau"]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
 
