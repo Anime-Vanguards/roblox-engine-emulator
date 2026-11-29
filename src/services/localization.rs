@@ -1634,8 +1634,10 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         })));
     }
     // SourceLocaleId keeps its locale lower case with `-`; DevelopmentLanguage reads and writes it (measured)
-    if let Some(info) = reflection.class_property(table, names.source_locale).cloned() {
-        let set_locale: super::SetterFn = Rc::new(move |lua, engine, id, value| {
+    // (each refuses a value by its own name: "Unable to assign property DevelopmentLanguage. string expected, got table", measured,
+    // roblox-sim 0.747, a client and a server: property_types.luau)
+    let set_locale = |info: crate::reflection::PropertyInfo| -> super::SetterFn {
+        Rc::new(move |lua, engine, id, value| {
             let coerced = crate::lua::convert::coerce(lua, engine, &info, &value)?;
             let coerced = match coerced {
                 Value::String(text) => Value::String(Str::new(&locale(text.as_bytes()))),
@@ -1643,10 +1645,12 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             };
             crate::lua::instance::set_property(engine, id, names.source_locale, coerced);
             Ok(())
-        });
-        behaviors.add_setter(table, names.source_locale, set_locale.clone());
-        if let Some(development) = member("DevelopmentLanguage") {
-            behaviors.add_setter(table, development, set_locale);
+        })
+    };
+    if let Some(info) = reflection.class_property(table, names.source_locale).cloned() {
+        behaviors.add_setter(table, names.source_locale, set_locale(info));
+        if let Some((development, info)) = member("DevelopmentLanguage").and_then(|name| Some((name, reflection.class_property(table, name)?.clone()))) {
+            behaviors.add_setter(table, development, set_locale(info));
             behaviors.add_getter(table, development, super::getter(move |lua, engine, id| string(lua, &string_of(&engine.state.borrow(), id, names.source_locale)).map_err(Flow::from)));
         }
     }

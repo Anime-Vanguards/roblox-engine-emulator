@@ -257,12 +257,30 @@ pub struct PropertyInfo {
     /// The class an Instance-typed property names (`InstanceType`: Model.PrimaryPart's is BasePart, Instance.Parent's
     /// Instance)
     pub instance_type: Option<Box<str>>,
+    /// The class an Instance written to it must be of ([`Self::instance_type`]'s); None for a property any Instance may be written to
+    pub(crate) instance_class: Option<ClassId>,
     /// The dump's display data, as [`ClassInfo::display`] ([`DisplayData`]): every property of the dump has a Category, and a
     /// deprecated one a DeprecationMessage ([`Self::category`], [`Self::deprecation_message`]); none for the others
     pub display: DisplayData,
     /// `Read`, `Write` and `ReadParallel`, with their capabilities ([`Permits`]); none for a property the dump does not list
     pub permits: Permits,
     pub origin: MemberOrigin,
+}
+
+impl PropertyInfo {
+    /// The type a client names when it refuses a value for the property ("Unable to assign property Attachment0. Attachment
+    /// expected, got table"): the engine's own type, an Instance-typed property's class. Measured, roblox-sim 0.747, two
+    /// sessions of a client and two of a server: every property a game script reaches whose write can be refused for its type,
+    /// 834 of them, each written 46 kinds of value (an Instance, content or datatype property) or 7 (the others).
+    pub(crate) fn cast_type(&self) -> &str {
+        match self.script_type {
+            ScriptType::Instance => self.instance_type.as_deref().unwrap_or("Instance"),
+            ScriptType::CFrame => "CoordinateFrame",
+            ScriptType::Rect => "Rect2D",
+            ScriptType::String if self.engine_type == EngineType::ContentId => "ContentId",
+            _ => &self.script_type_name,
+        }
+    }
 }
 
 /// A default as recorded: the dump's JSON encoding, an rbx-dom value (Lune supplement), or an
@@ -670,6 +688,14 @@ const PROPERTY_SUPPLEMENT: &[(&str, &str, &str, &str, bool, bool)] = &[
 /// Of [`PROPERTY_SUPPLEMENT`], the read-only ones (no Write permit: "Unable to assign property DeviceTrustLevel. Property is read
 /// only", after the value's cast)
 const READ_ONLY_SUPPLEMENT: &[(&str, &str)] = &[("Player", "DeviceTrustLevel"), ("VoiceChatInternal", "VoiceChatState")];
+
+/// The classes the Instance properties of a class only rbx-dom describes take ([`PropertyInfo::instance_type`]: rbx-dom names
+/// none), as data/reflection-security.json lists them, those a game script may write: (class, property, the class)
+const INSTANCE_TYPE_SUPPLEMENT: &[(&str, &str, &str)] = &[
+    ("Player", "Character", "Model"),
+    ("Player", "RespawnLocation", "SpawnLocation"),
+    ("Player", "Team", "Team"),
+];
 
 /// Properties a game script may neither read nor write: (class, name, the capability it lacks). A playing client and a
 /// server's game script (script identity 2, Studio 0.746) raise "The current thread cannot read 'StreamingMinRadius' (lacking
@@ -1301,6 +1327,16 @@ impl Reflection {
             }
         }
 
+        for &(class, name, instance_type) in INSTANCE_TYPE_SUPPLEMENT {
+            let own = self.class_ids.get(class).map_or(&[][..], |&id| &self.classes[id as usize].own_properties);
+            if let Some(&index) = own.iter().find(|&&index| &*self.names[self.properties[index as usize].name as usize] == name) {
+                self.properties[index as usize].instance_type.get_or_insert_with(|| instance_type.into());
+            }
+        }
+        for property in &mut self.properties {
+            property.instance_class = property.instance_type.as_deref().filter(|&class| class != "Instance").and_then(|class| self.class_ids.get(class).copied());
+        }
+
         for (index, superclass) in superclass_names.iter().enumerate() {
             self.classes[index].superclass =
                 superclass.as_ref().and_then(|name| self.class_ids.get(name.as_str()).copied());
@@ -1513,6 +1549,7 @@ impl Reflection {
             serialized,
             owner,
             instance_type: None,
+            instance_class: None,
             display: Box::new([]),
             permits: Permits::default(),
             origin,
@@ -1933,6 +1970,36 @@ mod tests {
         assert!(!font.items.iter().any(|&item| &*reflection.enum_item_info(item).name == "GothamSemibold"));
         assert_eq!(reflection.enum_item_path(semibold), "Enum.Font.GothamMedium");
         assert!(reflection.font_enum_faces.contains_key("Gotham"));
+    }
+
+    /// INSTANCE_TYPE_SUPPLEMENT is what data/reflection-security.json says of the Instance properties rbx-dom alone describes that a
+    /// game script may write, and every Instance property has the class it names (where the database has it: not SlimAnimationDataEntity).
+    #[test]
+    fn instance_properties_have_their_class() {
+        use crate::services::reflection_data::{SCRIPT_CAPS, caps_of, holds};
+        let reflection = Reflection::shared().unwrap();
+        let security: serde_json::Value = serde_json::from_slice(crate::data::REFLECTION_SECURITY).unwrap();
+        let mut typed = Vec::new();
+        for class in security["classes"].as_array().unwrap() {
+            let Some(id) = class["name"].as_str().and_then(|name| reflection.class_id(name)) else { continue };
+            for property in class["properties"].as_array().into_iter().flatten() {
+                let Some(instance) = property["type"]["instance"].as_str().filter(|&instance| instance != "Instance") else { continue };
+                if property["permits"]["Write"].as_str().is_none_or(|write| !holds(SCRIPT_CAPS, caps_of(write))) {
+                    continue;
+                }
+                let Some(info) = property["name"].as_str().and_then(|name| reflection.name_id(name)).and_then(|name| reflection.class_property(id, name)) else { continue };
+                assert_eq!(info.instance_type.as_deref(), Some(instance), "{}.{}", class["name"], property["name"]);
+                typed.push((class["name"].as_str().unwrap(), property["name"].as_str().unwrap(), instance));
+            }
+        }
+        typed.sort();
+        let mut supplement = INSTANCE_TYPE_SUPPLEMENT.to_vec();
+        supplement.sort();
+        assert_eq!(typed, supplement);
+        for property in &reflection.properties {
+            let class = property.instance_type.as_deref().filter(|&class| class != "Instance");
+            assert_eq!(class.and_then(|class| reflection.class_id(class)), property.instance_class, "{}: {class:?}", reflection.name(property.name));
+        }
     }
 
     /// data/capability-properties.rs is what data/reflection-security.json and data/reflection.json make (tools/capability-properties.mjs,

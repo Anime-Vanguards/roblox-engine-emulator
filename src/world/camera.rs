@@ -349,24 +349,6 @@ fn make_current(engine: &Engine, camera: Option<InstanceId>) {
     }
 }
 
-/// A script's write of Workspace.CurrentCamera: nil or a Camera (anywhere, destroyed too); the errors a client raises otherwise.
-fn write_current(engine: &Engine, value: &LuaValue) -> Result<(), Flow> {
-    let camera = match value {
-        LuaValue::Nil => None,
-        value => match instance_id(value) {
-            Some(id) => {
-                let class = engine.state.borrow().dom.at(id).class;
-                if !engine.reflection.is_a(class, "Camera") {
-                    return raise(format!("Expected Camera got {} for Workspace.CurrentCamera.", engine.reflection.class(class).name));
-                }
-                Some(id)
-            }
-            None => return raise(format!("Unable to assign property CurrentCamera. Camera expected, got {}", typeof_value(engine, value))),
-        },
-    };
-    make_current(engine, camera);
-    Ok(())
-}
 
 /// After the PostSimulation handlers: a CurrentCamera that is nil or not in the Workspace gives way to the Workspace's first
 /// Camera child, or else to a new Camera named "Camera" put in the Workspace, which has the window for its viewport at once.
@@ -660,7 +642,11 @@ pub fn install(engine: &Rc<Engine>) {
         );
     }
     if let Some(workspace) = engine.reflection.class_id("Workspace") {
-        behaviors.add_setter(workspace, K::CurrentCamera as NameId, Rc::new(|_, engine, _, value| write_current(engine, &value)));
+        // (a script's write: nil or a Camera, anywhere, destroyed too; the cast is before this, convert.rs cast_instance)
+        behaviors.add_setter(workspace, K::CurrentCamera as NameId, Rc::new(|_, engine, _, value| {
+            make_current(engine, instance_id(&value));
+            Ok(())
+        }));
     }
     drop(behaviors);
     super::camera_moves::install_aliases(engine);

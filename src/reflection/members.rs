@@ -643,6 +643,7 @@ impl Members {
                     serialized,
                     owner: class.id,
                     instance_type: None,
+                    instance_class: None,
                     display: Box::new([]),
                     permits: Permits::default(),
                     origin: MemberOrigin::Engine,

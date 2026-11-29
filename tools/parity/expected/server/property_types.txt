@@ -1,0 +1,331 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+AccessoryDescription.Instance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+AccessoryDescription.Position | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+AccessoryDescription.Rotation | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+AccessoryDescription.Scale | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+Accoutrement.AttachmentPoint | CoordinateFrame <- table number string boolean function Vector3 Content EnumItem Folder Part nil | taken <- CFrame
+AdGui.Adornee | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+AdGui.FallbackImage | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+AdGui.FallbackImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+AdGui.RootLocalizationTable | LocalizationTable <- table number string boolean function Vector3 CFrame Content EnumItem | Expected LocalizationTable got Folder for AdGui.RootLocalizationTable. <- Folder | Expected LocalizationTable got Part for AdGui.RootLocalizationTable. <- Part | taken <- nil
+AdPlacement.ActivationInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+AdPlacement.RewardId | string <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | Unable to assign property RewardId. Property is read only <- number string
+AdPlacement.RewardImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | Unable to assign property RewardImageContent. Property is read only <- Content
+AdPlacement.RewardName | string <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | Unable to assign property RewardName. Property is read only <- number string
+AlignOrientation.Attachment0 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for AlignOrientation.Attachment0. <- Folder | Expected Attachment got Part for AlignOrientation.Attachment0. <- Part | taken <- nil
+AlignOrientation.Attachment1 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for AlignOrientation.Attachment1. <- Folder | Expected Attachment got Part for AlignOrientation.Attachment1. <- Part | taken <- nil
+AlignOrientation.CFrame | CoordinateFrame <- table number string boolean function Vector3 Content EnumItem Folder Part nil | taken <- CFrame
+Animation.AnimationContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Animation.AnimationId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+AnimationConstraint.C0 | CoordinateFrame <- table number string boolean function Vector3 Content EnumItem Folder Part nil | Unable to assign property C0. Property is read only <- CFrame
+AnimationConstraint.Part0 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for AnimationConstraint.Part0. <- Folder | Unable to assign property Part0. Property is read only <- Part nil
+AnimationConstraint.Part1 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for AnimationConstraint.Part1. <- Folder | Unable to assign property Part1. Property is read only <- Part nil
+AnimationNodeDefinition.NodeId | string <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ArcHandles.Adornee | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for ArcHandles.Adornee. <- Folder | taken <- Part nil
+ArcHandles.Axes | Axes <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Atmosphere.Color | Color3 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Atmosphere.Decay | Color3 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Attachment.WorldAxis | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+Attachment.WorldCFrame | CoordinateFrame <- table number string boolean function Vector3 Content EnumItem Folder Part nil | taken <- CFrame
+Attachment.WorldOrientation | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+Attachment.WorldPosition | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+Attachment.WorldSecondaryAxis | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+AudioDeviceInput.Player | Player <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Player got Folder for AudioDeviceInput.Player. <- Folder | Expected Player got Part for AudioDeviceInput.Player. <- Part | taken <- nil
+AudioDeviceOutput.Player | Player <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Player got Folder for AudioDeviceOutput.Player. <- Folder | Expected Player got Part for AudioDeviceOutput.Player. <- Part | taken <- nil
+AudioEmitter.DistanceAttenuationBounds | NumberRange <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+AudioEmitter.PositionInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+AudioEqualizer.MidRange | NumberRange <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+AudioGate.Threshold | NumberRange <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+AudioListener.PositionInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+AudioPlayer.Asset | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+AudioPlayer.AudioContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+AudioWindSynthesizer.PositionInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+Beam.Attachment0 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for Beam.Attachment0. <- Folder | Expected Attachment got Part for Beam.Attachment0. <- Part | taken <- nil
+Beam.Attachment1 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for Beam.Attachment1. <- Folder | Expected Attachment got Part for Beam.Attachment1. <- Part | taken <- nil
+Beam.Color | ColorSequence <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Beam.Texture | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Beam.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Beam.Transparency | NumberSequence <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+BillboardGui.Adornee | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+BillboardGui.PlayerToHideFrom | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+BillboardGui.Size | UDim2 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+BillboardGui.SizeOffset | Vector2 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+BodyAngularVelocity.maxTorque | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+BodyColors.HeadColor | BrickColor <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+BodyColors.LeftArmColor | BrickColor <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+BodyForce.force | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+BodyGyro.maxTorque | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+BodyPartDescription.Instance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+BodyPosition.maxForce | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+BodyThrust.force | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+BodyVelocity.maxForce | Vector3 <- table number string boolean function CFrame Content EnumItem Folder Part nil | taken <- Vector3
+BoxHandleAdornment.Adornee | PVInstance <- table number string boolean function Vector3 CFrame Content EnumItem | Expected PVInstance got Folder for BoxHandleAdornment.Adornee. <- Folder | taken <- Part nil
+BubbleChatMessageProperties.FontFace | Font <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Camera.CameraSubject | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+Camera.ViewportSize | Vector2 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Camera.focus | CoordinateFrame <- table number string boolean function Vector3 Content EnumItem Folder Part nil | taken <- CFrame
+CanvasGroup.NextSelectionDown | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for CanvasGroup.NextSelectionDown. <- Folder | Expected GuiObject got Part for CanvasGroup.NextSelectionDown. <- Part | taken <- nil
+CanvasGroup.NextSelectionLeft | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for CanvasGroup.NextSelectionLeft. <- Folder | Expected GuiObject got Part for CanvasGroup.NextSelectionLeft. <- Part | taken <- nil
+CanvasGroup.NextSelectionRight | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for CanvasGroup.NextSelectionRight. <- Folder | Expected GuiObject got Part for CanvasGroup.NextSelectionRight. <- Part | taken <- nil
+CanvasGroup.NextSelectionUp | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for CanvasGroup.NextSelectionUp. <- Folder | Expected GuiObject got Part for CanvasGroup.NextSelectionUp. <- Part | taken <- nil
+CanvasGroup.Position | UDim2 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+CanvasGroup.SelectionImageObject | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for CanvasGroup.SelectionImageObject. <- Folder | Expected GuiObject got Part for CanvasGroup.SelectionImageObject. <- Part | taken <- nil
+CanvasGroup.Size | UDim2 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+CharacterMesh.BaseTextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+CharacterMesh.MeshContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+CharacterMesh.OverlayTextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ClickDetector.CursorIcon | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ClickDetector.CursorIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+CompressorSoundEffect.SideChain | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+ControlState.Owner | Player <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Player got Folder for ControlState.Owner. <- Folder | Expected Player got Part for ControlState.Owner. <- Part | taken <- nil
+ControllerManager.ActiveController | ControllerBase <- table number string boolean function Vector3 CFrame Content EnumItem | Expected ControllerBase got Folder for ControllerManager.ActiveController. <- Folder | Expected ControllerBase got Part for ControllerManager.ActiveController. <- Part | taken <- nil
+ControllerManager.ClimbSensor | ControllerSensor <- table number string boolean function Vector3 CFrame Content EnumItem | Expected ControllerSensor got Folder for ControllerManager.ClimbSensor. <- Folder | Expected ControllerSensor got Part for ControllerManager.ClimbSensor. <- Part | taken <- nil
+ControllerManager.GroundSensor | ControllerSensor <- table number string boolean function Vector3 CFrame Content EnumItem | Expected ControllerSensor got Folder for ControllerManager.GroundSensor. <- Folder | Expected ControllerSensor got Part for ControllerManager.GroundSensor. <- Part | taken <- nil
+ControllerManager.RootPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for ControllerManager.RootPart. <- Folder | taken <- Part nil
+ControllerPartSensor.SensedPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for ControllerPartSensor.SensedPart. <- Folder | taken <- Part nil
+CoreGuiConfiguration.CapturesViewConfiguration | CapturesViewConfiguration <- table number string boolean function Vector3 CFrame Content EnumItem | Expected CapturesViewConfiguration got Folder for CoreGuiConfiguration.CapturesViewConfiguration. <- Folder | Expected CapturesViewConfiguration got Part for CoreGuiConfiguration.CapturesViewConfiguration. <- Part | taken <- nil
+CoreGuiConfiguration.PlayerListConfiguration | PlayerListConfiguration <- table number string boolean function Vector3 CFrame Content EnumItem | Expected PlayerListConfiguration got Folder for CoreGuiConfiguration.PlayerListConfiguration. <- Folder | Expected PlayerListConfiguration got Part for CoreGuiConfiguration.PlayerListConfiguration. <- Part | taken <- nil
+CoreGuiConfiguration.SelfViewConfiguration | SelfViewConfiguration <- table number string boolean function Vector3 CFrame Content EnumItem | Expected SelfViewConfiguration got Folder for CoreGuiConfiguration.SelfViewConfiguration. <- Folder | Expected SelfViewConfiguration got Part for CoreGuiConfiguration.SelfViewConfiguration. <- Part | taken <- nil
+CornerWedgePart.AssemblyRootPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for CornerWedgePart.AssemblyRootPart. <- Folder | Unable to assign property AssemblyRootPart. Property is read only <- Part nil
+CornerWedgePart.BrickColor | BrickColor <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+CornerWedgePart.Color | Color3 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+CornerWedgePart.CurrentPhysicalProperties | PhysicalProperties <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part | Unable to assign property CurrentPhysicalProperties. Property is read only <- nil
+CornerWedgePart.CustomPhysicalProperties | PhysicalProperties <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part | taken <- nil
+CornerWedgePart.ResizeableFaces | Faces <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+CornerWedgePart.brickColor | BrickColor <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+CustomEventReceiver.Source | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+DataModel.RunService | RunService <- table number string boolean function Vector3 CFrame Content EnumItem | Expected RunService got Folder for DataModel.RunService. <- Folder | Expected RunService got Part for DataModel.RunService. <- Part | Unable to assign property RunService. Property is read only <- nil
+DataModel.Workspace | Workspace <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Workspace got Folder for DataModel.Workspace. <- Folder | Expected Workspace got Part for DataModel.Workspace. <- Part | Unable to assign property Workspace. Property is read only <- nil
+DataModel.lighting | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | Unable to assign property lighting. Property is read only <- Folder Part nil
+DataModel.workspace | Workspace <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Workspace got Folder for DataModel.workspace. <- Folder | Expected Workspace got Part for DataModel.workspace. <- Part | Unable to assign property workspace. Property is read only <- nil
+Decal.ColorMap | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Decal.ColorMapContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Decal.EmissiveMaskContent | The current thread cannot write 'EmissiveMaskContent' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Decal.MetalnessMapContent | The current thread cannot write 'MetalnessMapContent' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Decal.NormalMapContent | The current thread cannot write 'NormalMapContent' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Decal.RoughnessMapContent | The current thread cannot write 'RoughnessMapContent' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Decal.Texture | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Decal.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Decal.UVOffset | Vector2 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+DigitsRigDescription.Index1 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Index2 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Index3 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Middle1 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Middle2 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Middle3 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Pinky1 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Pinky2 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Pinky3 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Ring1 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Ring2 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Ring3 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Thumb1 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Thumb2 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DigitsRigDescription.Thumb3 | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+DragDetector.ActivatedCursorIcon | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+DragDetector.ActivatedCursorIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+DragDetector.ReferenceInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+FileMesh.MeshContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+FileMesh.MeshId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+FileMesh.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+FileMesh.TextureId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Flag.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Flag.TextureId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+FlagStand.formFactor | EnumItem, number, or string <- table boolean function Vector3 CFrame Content Folder Part nil | Unable to assign property formFactor. Invalid value 5 for enum FormFactor <- number | Unable to assign property formFactor. Invalid value "x" for enum FormFactor <- string | Unable to assign property formFactor. EnumItem of type FormFactor expected, got an EnumItem of type Material <- EnumItem
+FloorWire.From | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for FloorWire.From. <- Folder | taken <- Part nil
+FloorWire.Texture | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+FloorWire.To | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for FloorWire.To. <- Folder | taken <- Part nil
+Folder.Capabilities | SecurityCapabilities <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Folder.ExplorerIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+GetTextBoundsParams.Font | Font <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Glue.Part0 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Glue.Part0. <- Folder | taken <- Part nil
+Glue.Part1 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Glue.Part1. <- Folder | taken <- Part nil
+Glue.part1 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Glue.part1. <- Folder | taken <- Part nil
+GuiService.SelectedObject | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for GuiService.SelectedObject. <- Folder | Expected GuiObject got Part for GuiService.SelectedObject. <- Part | taken <- nil
+GuiService.TopbarInset | Rect2D <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Handles.Faces | Faces <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Highlight.Adornee | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+Humanoid.LeftLeg | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem
+Humanoid.RightLeg | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem
+Humanoid.RootPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Humanoid.RootPart. <- Folder | Unable to assign property RootPart. Property is read only <- Part nil
+Humanoid.SeatPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Humanoid.SeatPart. <- Folder | Unable to assign property SeatPart. Property is read only <- Part nil
+Humanoid.Torso | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem
+Humanoid.WalkToPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Humanoid.WalkToPart. <- Folder | taken <- Part nil
+HumanoidRigDescription.Chest | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.HeadBase | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftAnkle | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftClavicle | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftElbow | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftHip | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftKnee | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftShoulder | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftToeBase | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.LeftWrist | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.Neck | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightAnkle | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightClavicle | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightElbow | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightHip | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightKnee | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightShoulder | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightToeBase | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.RightWrist | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.Root | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.Spine | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+HumanoidRigDescription.Waist | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+IKControl.ChainRoot | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+IKControl.EndEffector | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+IKControl.Pole | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+IKControl.Target | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+ImageButton.HoverHapticEffect | HapticEffect <- table number string boolean function Vector3 CFrame Content EnumItem | Expected HapticEffect got Folder for ImageButton.HoverHapticEffect. <- Folder | Expected HapticEffect got Part for ImageButton.HoverHapticEffect. <- Part | taken <- nil
+ImageButton.HoverImage | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ImageButton.HoverImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ImageButton.Image | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ImageButton.ImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ImageButton.PressHapticEffect | HapticEffect <- table number string boolean function Vector3 CFrame Content EnumItem | Expected HapticEffect got Folder for ImageButton.PressHapticEffect. <- Folder | Expected HapticEffect got Part for ImageButton.PressHapticEffect. <- Part | taken <- nil
+ImageButton.PressedImage | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ImageButton.PressedImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ImageButton.SliceCenter | Rect2D <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+ImageHandleAdornment.Image | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ImageHandleAdornment.ImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ImageLabel.Image | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ImageLabel.ImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ImageLabel.SliceCenter | Rect2D <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+InputAction.PreferredBinding | InputBinding <- table number string boolean function Vector3 CFrame Content EnumItem | Expected InputBinding got Folder for InputAction.PreferredBinding. <- Folder | Expected InputBinding got Part for InputAction.PreferredBinding. <- Part | Unable to assign property PreferredBinding. Property is read only <- nil
+InputActionLabel.FontFace | Font <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+InputActionLabel.InputAction | InputAction <- table number string boolean function Vector3 CFrame Content EnumItem | Expected InputAction got Folder for InputActionLabel.InputAction. <- Folder | Expected InputAction got Part for InputActionLabel.InputAction. <- Part | taken <- nil
+InputActionLabel.ResolvedImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | Unable to assign property ResolvedImageContent. Property is read only <- Content
+InputBinding.DisplayImage | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+InputBinding.UIButton | GuiButton <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiButton got Folder for InputBinding.UIButton. <- Folder | Expected GuiButton got Part for InputBinding.UIButton. <- Part | taken <- nil
+InputBinding.UIModifier | GuiButton <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiButton got Folder for InputBinding.UIModifier. <- Folder | Expected GuiButton got Part for InputBinding.UIModifier. <- Part | taken <- nil
+LocalScript.LinkedSource | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+LocalizationTable.DevelopmentLanguage | string <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+LocalizationTable.Root | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+MakeupDescription.Instance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+MaterialVariant.CustomPhysicalProperties | PhysicalProperties <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part | taken <- nil
+MeshPart.HasJointOffset | The current thread cannot write 'HasJointOffset' (lacking capability NotAccessible) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+MeshPart.HasSkinnedMesh | The current thread cannot write 'HasSkinnedMesh' (lacking capability NotAccessible) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+MeshPart.JointOffset | The current thread cannot write 'JointOffset' (lacking capability NotAccessible) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+MeshPart.MeshContent | The current thread cannot write 'MeshContent' (lacking capability NotAccessible) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+MeshPart.MeshId | The current thread cannot write 'MeshId' (lacking capability NotAccessible) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+MeshPart.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+MeshPart.TextureID | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Model.ExplorerIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Model.PrimaryPart | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for Model.PrimaryPart. <- Folder | taken <- Part nil
+ModuleScript.LinkedSource | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+NoCollisionConstraint.Part0 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for NoCollisionConstraint.Part0. <- Folder | taken <- Part nil
+NoCollisionConstraint.Part1 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for NoCollisionConstraint.Part1. <- Folder | taken <- Part nil
+ObjectValue.Value | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+Pants.PantsTemplate | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Pants.PantsTemplateContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ParticleEmitter.Color | ColorSequence <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+ParticleEmitter.Size | NumberSequence <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+ParticleEmitter.Squash | NumberSequence <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+ParticleEmitter.Texture | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ParticleEmitter.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ParticleEmitter2D.Color | ColorSequence <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+ParticleEmitter2D.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+PathfindingLink.Attachment0 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for PathfindingLink.Attachment0. <- Folder | Expected Attachment got Part for PathfindingLink.Attachment0. <- Part | taken <- nil
+PathfindingLink.Attachment1 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for PathfindingLink.Attachment1. <- Folder | Expected Attachment got Part for PathfindingLink.Attachment1. <- Part | taken <- nil
+Players.LocalPlayer | Player <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Player got Folder for Players.LocalPlayer. <- Folder | Expected Player got Part for Players.LocalPlayer. <- Part | Unable to assign property LocalPlayer. Property is read only <- nil
+Players.localPlayer | Player <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Player got Folder for Players.localPlayer. <- Folder | Expected Player got Part for Players.localPlayer. <- Part | Unable to assign property localPlayer. Property is read only <- nil
+ProceduralModel.Generator | ModuleScript <- table number string boolean function Vector3 CFrame Content EnumItem | Expected ModuleScript got Folder for ProceduralModel.Generator. <- Folder | Expected ModuleScript got Part for ProceduralModel.Generator. <- Part | taken <- nil
+ProximityPrompt.RootLocalizationTable | LocalizationTable <- table number string boolean function Vector3 CFrame Content EnumItem | Expected LocalizationTable got Folder for ProximityPrompt.RootLocalizationTable. <- Folder | Expected LocalizationTable got Part for ProximityPrompt.RootLocalizationTable. <- Part | taken <- nil
+RayValue.Value | Ray <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+RocketPropulsion.Target | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for RocketPropulsion.Target. <- Folder | taken <- Part nil
+ScrollingFrame.BottomImage | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ScrollingFrame.BottomImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ScrollingFrame.MidImage | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ScrollingFrame.MidImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ScrollingFrame.TopImage | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ScrollingFrame.TopImageContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Seat.Occupant | Humanoid <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Humanoid got Folder for Seat.Occupant. <- Folder | Expected Humanoid got Part for Seat.Occupant. <- Part | Unable to assign property Occupant. Property is read only <- nil
+SelectionBox.Adornee | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+SelectionPartLasso.Humanoid | Humanoid <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Humanoid got Folder for SelectionPartLasso.Humanoid. <- Folder | Expected Humanoid got Part for SelectionPartLasso.Humanoid. <- Part | taken <- nil
+SelectionPartLasso.Part | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for SelectionPartLasso.Part. <- Folder | taken <- Part nil
+Shirt.ShirtTemplate | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Shirt.ShirtTemplateContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ShirtGraphic.Graphic | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+ShirtGraphic.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+SkateboardPlatform.Controller | SkateboardController <- table number string boolean function Vector3 CFrame Content EnumItem | Expected SkateboardController got Folder for SkateboardPlatform.Controller. <- Folder | Expected SkateboardController got Part for SkateboardPlatform.Controller. <- Part | Unable to assign property Controller. Property is read only <- nil
+SkateboardPlatform.ControllingHumanoid | Humanoid <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Humanoid got Folder for SkateboardPlatform.ControllingHumanoid. <- Folder | Expected Humanoid got Part for SkateboardPlatform.ControllingHumanoid. <- Part | Unable to assign property ControllingHumanoid. Property is read only <- nil
+Sky.MoonTextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.MoonTextureId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxBackContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SkyboxBk | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxDn | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxDownContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SkyboxFrontContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SkyboxFt | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxLeftContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SkyboxLf | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxRightContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SkyboxRt | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxUp | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sky.SkyboxUpContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SunTextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sky.SunTextureId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Sound.AudioContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Sound.SoundGroup | SoundGroup <- table number string boolean function Vector3 CFrame Content EnumItem | Expected SoundGroup got Folder for Sound.SoundGroup. <- Folder | Expected SoundGroup got Part for Sound.SoundGroup. <- Part | taken <- nil
+Sound.SoundId | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+SoundService.ListenerObject | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+StarterPlayer.PlaceAvatarRules | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+StateMachineTransitionDefinition.From | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+StateMachineTransitionDefinition.To | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | taken <- Folder Part nil
+StyleDerive.StyleSheet | StyleSheet <- table number string boolean function Vector3 CFrame Content EnumItem | Expected StyleSheet got Folder for StyleDerive.StyleSheet. <- Folder | Expected StyleSheet got Part for StyleDerive.StyleSheet. <- Part | taken <- nil
+StyleLink.StyleSheet | StyleSheet <- table number string boolean function Vector3 CFrame Content EnumItem | Expected StyleSheet got Folder for StyleLink.StyleSheet. <- Folder | Expected StyleSheet got Part for StyleLink.StyleSheet. <- Part | taken <- nil
+SurfaceAppearance.ColorMapContent | The current thread cannot write 'ColorMapContent' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+SurfaceAppearance.EmissiveMaskContent | The current thread cannot write 'EmissiveMaskContent' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+SurfaceAppearance.MetalnessMapContent | The current thread cannot write 'MetalnessMapContent' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+SurfaceAppearance.NormalMapContent | The current thread cannot write 'NormalMapContent' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+SurfaceAppearance.RoughnessMapContent | The current thread cannot write 'RoughnessMapContent' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+Terrain.MaxExtents | Unable to set property MaxExtents, type Region3int16 <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+TextChannel.DirectChatRequester | Player <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Player got Folder for TextChannel.DirectChatRequester. <- Folder | Expected Player got Part for TextChannel.DirectChatRequester. <- Part | Unable to assign property DirectChatRequester. Property is read only <- nil
+TextChannelWindow.Target | TextChannel <- table number string boolean function Vector3 CFrame Content EnumItem | Expected TextChannel got Folder for TextChannelWindow.Target. <- Folder | Expected TextChannel got Part for TextChannelWindow.Target. <- Part | taken <- nil
+Trail.Attachment0 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for Trail.Attachment0. <- Folder | Expected Attachment got Part for Trail.Attachment0. <- Part | taken <- nil
+Trail.Attachment1 | Attachment <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Attachment got Folder for Trail.Attachment1. <- Folder | Expected Attachment got Part for Trail.Attachment1. <- Part | taken <- nil
+Trail.Texture | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+Trail.TextureContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Tween.Instance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem | Unable to assign property Instance. Property is read only <- Folder Part nil
+Tween.TweenInfo | TweenInfo <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+UICorner.BottomLeftRadius | UDim <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+UICorner.BottomRightRadius | UDim <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+UICorner.CornerRadius | UDim <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+UIDragDetector.ActivatedCursorIcon | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+UIDragDetector.ActivatedCursorIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+UIDragDetector.BoundingUI | GuiBase2d <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiBase2d got Folder for UIDragDetector.BoundingUI. <- Folder | Expected GuiBase2d got Part for UIDragDetector.BoundingUI. <- Part | taken <- nil
+UIDragDetector.CursorIcon | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+UIDragDetector.CursorIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+UIDragDetector.ReferenceUIInstance | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for UIDragDetector.ReferenceUIInstance. <- Folder | Expected GuiObject got Part for UIDragDetector.ReferenceUIInstance. <- Part | taken <- nil
+UIPageLayout.CurrentPage | GuiObject <- table number string boolean function Vector3 CFrame Content EnumItem | Expected GuiObject got Folder for UIPageLayout.CurrentPage. <- Folder | Expected GuiObject got Part for UIPageLayout.CurrentPage. <- Part | Unable to assign property CurrentPage. Property is read only <- nil
+UserInputService.MouseIcon | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+UserInputService.MouseIconContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+VehicleSeat.Occupant | Humanoid <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Humanoid got Folder for VehicleSeat.Occupant. <- Folder | Expected Humanoid got Part for VehicleSeat.Occupant. <- Part | Unable to assign property Occupant. Property is read only <- nil
+VelocityMotor.Hole | Hole <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Hole got Folder for VelocityMotor.Hole. <- Folder | Expected Hole got Part for VelocityMotor.Hole. <- Part | taken <- nil
+VideoFrame.Video | ContentId <- table boolean function Vector3 CFrame Content EnumItem Folder Part nil | taken <- number string
+VideoFrame.VideoContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+VideoPlayer.VideoContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+ViewportFrame.CurrentCamera | Camera <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Camera got Folder for ViewportFrame.CurrentCamera. <- Folder | Expected Camera got Part for ViewportFrame.CurrentCamera. <- Part | taken <- nil
+WeldConstraint.Part0 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for WeldConstraint.Part0. <- Folder | taken <- Part nil
+WeldConstraint.Part1 | BasePart <- table number string boolean function Vector3 CFrame Content EnumItem | Expected BasePart got Folder for WeldConstraint.Part1. <- Folder | taken <- Part nil
+Wire.SourceInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+Wire.TargetInstance | Instance <- table number string boolean function Vector3 CFrame Content EnumItem
+Workspace.CurrentCamera | Camera <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Camera got Folder for Workspace.CurrentCamera. <- Folder | Expected Camera got Part for Workspace.CurrentCamera. <- Part | taken <- nil
+Workspace.Terrain | Terrain <- table number string boolean function Vector3 CFrame Content EnumItem | Expected Terrain got Folder for Workspace.Terrain. <- Folder | Expected Terrain got Part for Workspace.Terrain. <- Part | Unable to assign property Terrain. Property is read only <- nil
+WrapDeformer.CageMeshContent | The current thread cannot write 'CageMeshContent' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+WrapDeformer.CageMeshId | The current thread cannot write 'CageMeshId' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+WrapLayer.ReferenceMeshContent | The current thread cannot write 'ReferenceMeshContent' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+WrapLayer.ReferenceMeshId | The current thread cannot write 'ReferenceMeshId' (lacking capability PluginOrOpenCloud) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+WrapLayer.RotateScaleDeformationMap | The current thread cannot write 'RotateScaleDeformationMap' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+WrapLayer.ScaleOnlyDeformationMap | The current thread cannot write 'ScaleOnlyDeformationMap' (lacking capability Plugin) <- table number string boolean function Vector3 CFrame Content EnumItem Folder Part nil
+WrapTextureTransfer.ReferenceCageMeshContent | Content <- table number string boolean function Vector3 CFrame EnumItem Folder Part nil | taken <- Content
+Attachment0 Folder error Expected Attachment got Folder for Beam.Attachment0.
+Attachment0 table error Unable to assign property Attachment0. Attachment expected, got table
+Attachment0 DataModel error Expected Attachment got DataModel for Beam.Attachment0.
+Texture Content error Unable to assign property Texture. ContentId expected, got Content
+TextureContent string error Unable to assign property TextureContent. Content expected, got string
+TextureContent nil error Unable to assign property TextureContent. Content expected, got nil
+after true rbxassetid://5 rbxassetid://5 fired 
+derived class ok  true destroyed error Expected Attachment got Folder for Beam.Attachment1. ok  true
+image error Unable to assign property Image. ContentId expected, got table error Unable to assign property ImageContent. Content expected, got string error Unable to assign property Image. ContentId expected, got Content true

@@ -558,15 +558,14 @@ fn world_member(engine: &Rc<Engine>, member: &str, read: fn(&Affine3A) -> Value,
     let mut behaviors = engine.behaviors.borrow_mut();
     behaviors.add_getter(class, name, getter);
     let Some(write) = write else { return };
-    let setter: SetterFn = Rc::new(move |_, engine, id, value| {
-        let assigned = convert::from_lua(&value);
+    let Some(info) = engine.reflection.class_property(class, name).cloned() else { return };
+    let setter: SetterFn = Rc::new(move |lua, engine, id, value| {
+        let assigned = convert::coerce(lua, engine, &info, &value)?;
         let (world, parent) = {
             let state = engine.state.borrow();
             (world_cframe(&state, engine, id), hung_from(&state, engine, id))
         };
-        let Some(next) = write(&world, &assigned) else {
-            return raise(format!("Unable to assign property {}", engine.reflection.name(name)));
-        };
+        let Some(next) = write(&world, &assigned) else { return Ok(()) };
         // (a write the attachment refuses leaves it as it was, without the float steps of going through its parent)
         if next == world {
             return Ok(());

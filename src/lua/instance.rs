@@ -481,6 +481,36 @@ pub fn copied_datatype(lua: &Lua, value: &LuaValue) -> LuaResult<Option<LuaValue
 
 /// `instance[key] = value` (InstanceMeta.__newindex).
 pub fn assign(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue, value: &LuaValue) -> Result<(), Flow> {
+    assign_member(lua, engine, id, key, value).map_err(|flow| alias_refused(engine, id, key, flow))
+}
+
+/// A refused write's error, naming a deprecated lower-case property as the script wrote it, which the cast names by the property it
+/// stands for ("Unable to assign property maxTorque. Vector3 expected, got table", "Expected BasePart got Folder for Glue.part1.":
+/// measured, roblox-sim 0.747, a client and a server, every such property a game script reaches, 13 of them: property_types.luau).
+fn alias_refused(engine: &Engine, id: InstanceId, key: &LuaValue, flow: Flow) -> Flow {
+    let Flow::Error(mut error) = flow else { return flow };
+    let LuaValue::String(written) = key else { return Flow::Error(error) };
+    let class = engine.state.borrow().dom.at(id).class;
+    let twin = engine.reflection.name_id_bytes(&written.as_bytes()).and_then(|name| engine.reflection.property_alias(class, name));
+    if let Some(twin) = twin {
+        let (twin, written) = (engine.reflection.name(twin), written.to_string_lossy());
+        let (cast, instance) = (format!("Unable to assign property {twin}. "), format!(".{twin}."));
+        if let Some(reason) = error.message.strip_prefix(&cast) {
+            error.message = format!("Unable to assign property {written}. {reason}");
+        } else if let Some(start) = error.message.strip_suffix(&instance).filter(|start| start.starts_with("Expected ")) {
+            error.message = format!("{start}.{written}.");
+        }
+    }
+    Flow::Error(error)
+}
+
+/// Whether `target` is of `class`, or of one that derives from it
+#[inline]
+pub fn is_of(engine: &Engine, target: InstanceId, class: ClassId) -> bool {
+    engine.state.borrow().dom.get(target).is_none_or(|instance| engine.reflection.class(instance.class).is_a(class))
+}
+
+fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue, value: &LuaValue) -> Result<(), Flow> {
     if engine.state.borrow().dom.at(id).has(flags::BUNDLE_ROOT) {
         reveal_bundle(engine, id);
     }
@@ -526,6 +556,10 @@ pub fn assign(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue, va
             return Ok(());
         }
         Member::Property { property, setter, write, .. } => {
+            // (an Instance's cast comes before the property's own setter and its being read only)
+            if let Some(property) = property {
+                convert::cast_instance(engine, engine.reflection.property(property), class, value)?;
+            }
             if setter {
                 let setter = engine.behaviors.borrow().find_setter(&engine.reflection, class, name).cloned();
                 if let Some(setter) = setter {

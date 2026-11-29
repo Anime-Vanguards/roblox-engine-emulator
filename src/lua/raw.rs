@@ -1518,8 +1518,9 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                     (ScriptType::String, ffi::LUA_TSTRING) => Value::String(Str::new(arg_bytes(state, 3).unwrap_or_default())),
                     (ScriptType::Instance, ffi::LUA_TNIL) => Value::Nil,
                     (ScriptType::Instance, ffi::LUA_TUSERDATA) => match arg_instance(state, 3) {
-                        Some(target) => Value::Instance(target),
-                        None => return Out::Slow,
+                        // (an Instance of a class the property does not take: the fallback raises, convert.rs cast_instance)
+                        Some(target) if info.instance_class.is_none_or(|class| linstance::is_of(engine, target, class)) => Value::Instance(target),
+                        _ => return Out::Slow,
                     },
                     (ScriptType::EnumItem, ffi::LUA_TUSERDATA) if info.enum_name.is_some() => {
                         ffi::lua_rawgeti_(state, REGISTRY, api.refs.enum_ids);
@@ -1631,8 +1632,9 @@ unsafe fn newindex_slow(state: *mut ffi::lua_State) {
 /// What a client spends on a property write it refuses past the error's own price (lua/cfunction.rs charge_raised), told by the
 /// error's words (measured, Studio 0.747, a playing client and a server: cost.rs WRITE_REFUSED, WRITE_CAST_REFUSED): a value of the
 /// wrong type for a property that is no enum ("Unable to assign property Size. Vector3 expected, got string"), and the other
-/// refusals (read only, an enum's unknown item or a value an enum cannot take, a locked Parent, a circular one). An error raised at
-/// the script's line (a Parent written a number) and a member that is not (an unknown member's write) cost the error alone.
+/// refusals (read only, an enum's unknown item or a value an enum cannot take, an Instance of a class the property does not take, a
+/// locked Parent, a circular one). An error raised at the script's line (a Parent written a number) and a member that is not (an
+/// unknown member's write) cost the error alone.
 fn write_refused_price(message: &[u8], level: c_int) -> f64 {
     let contains = |text: &[u8], needle: &[u8]| text.windows(needle.len()).any(|window| window == needle);
     if level != 0 {
@@ -1645,7 +1647,8 @@ fn write_refused_price(message: &[u8], level: c_int) -> f64 {
         let enum_or_rule = reason.starts_with(b"EnumItem") || reason.starts_with(b"Invalid value") || !contains(reason, b" expected, got ");
         return if enum_or_rule { crate::cost::WRITE_REFUSED } else { crate::cost::WRITE_CAST_REFUSED };
     }
-    if message.starts_with(b"The Parent property of ") || contains(message, b" would result in circular reference") {
+    let class = message.starts_with(b"Expected ") && contains(message, b" got ") && message.ends_with(b".");
+    if class || message.starts_with(b"The Parent property of ") || contains(message, b" would result in circular reference") {
         crate::cost::WRITE_REFUSED
     } else {
         0.0

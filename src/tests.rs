@@ -16775,6 +16775,73 @@ fn hidden_properties_refuse_a_game_script_as_a_client_does() {
     );
 }
 
+/// A refused property write names the property's own type (an Instance property's class, ContentId, Rect2D), an Instance of another
+/// class raises in the cast's own words, before the property's own setter and its being read only, and a lower-case property is named
+/// as it was written (measured, roblox-sim 0.747, a client and a server: tools/parity/probes/property_types.luau).
+#[test]
+fn a_refused_write_names_the_propertys_own_type() {
+    let (lua, engine) = start_with(Options { mode: "play".into(), ..Options::default() });
+    run(
+        &lua,
+        &engine,
+        r##"
+        local function problem(f) local ok, message = pcall(f) return if ok then "no error" else message end
+        local function same(object, property, value, expected)
+            local got = problem(function() object[property] = value end)
+            assert(got == expected, `{object}.{property}: {got}`)
+        end
+        local Beam, Label, Folder = Instance.new("Beam"), Instance.new("ImageLabel"), Instance.new("Folder")
+        same(Beam, "Attachment0", {}, "Unable to assign property Attachment0. Attachment expected, got table")
+        same(Beam, "Attachment0", 5, "Unable to assign property Attachment0. Attachment expected, got number")
+        same(Beam, "Attachment0", CFrame.identity, "Unable to assign property Attachment0. Attachment expected, got CFrame")
+        same(Beam, "Attachment0", Enum.Material.Wood, "Unable to assign property Attachment0. Attachment expected, got EnumItem")
+        same(Instance.new("ObjectValue"), "Value", 5, "Unable to assign property Value. Instance expected, got number")
+        same(Beam, "Texture", {}, "Unable to assign property Texture. ContentId expected, got table")
+        same(Beam, "Texture", nil, "Unable to assign property Texture. ContentId expected, got nil")
+        same(Beam, "Texture", Content.fromUri("rbxassetid://1"), "Unable to assign property Texture. ContentId expected, got Content")
+        same(Beam, "TextureContent", "rbxassetid://1", "Unable to assign property TextureContent. Content expected, got string")
+        same(Beam, "TextureContent", nil, "Unable to assign property TextureContent. Content expected, got nil")
+        same(Label, "SliceCenter", {}, "Unable to assign property SliceCenter. Rect2D expected, got table")
+        same(game:GetService("GuiService"), "TopbarInset", 5, "Unable to assign property TopbarInset. Rect2D expected, got number")
+        same(Label, "Image", {}, "Unable to assign property Image. ContentId expected, got table")
+        same(Instance.new("RayValue"), "Value", 5, "Unable to assign property Value. Ray expected, got number")
+        same(Folder, "Capabilities", {}, "Unable to assign property Capabilities. SecurityCapabilities expected, got table")
+        same(workspace.Terrain, "MaxExtents", {}, "Unable to set property MaxExtents, type Region3int16")
+        same(Instance.new("Attachment"), "WorldAxis", {}, "Unable to assign property WorldAxis. Vector3 expected, got table")
+        same(Instance.new("MeshPart"), "MeshId", {}, "The current thread cannot write 'MeshId' (lacking capability NotAccessible)")
+        -- what is taken
+        local Attachment, Bone = Instance.new("Attachment"), Instance.new("Bone")
+        Beam.Attachment0 = Attachment
+        Beam.Attachment0 = Bone
+        assert(Beam.Attachment0 == Bone, "a class that derives from it")
+        Beam.Attachment0 = nil
+        assert(Beam.Attachment0 == nil, "nil")
+        Beam.Texture = 5
+        assert(Beam.Texture == "5", "a number in a content id")
+        -- an Instance of another class: the written instance's class and the property as written
+        same(Beam, "Attachment0", Folder, "Expected Attachment got Folder for Beam.Attachment0.")
+        same(Beam, "Attachment0", game, "Expected Attachment got DataModel for Beam.Attachment0.")
+        same(Label, "NextSelectionUp", Folder, "Expected GuiObject got Folder for ImageLabel.NextSelectionUp.")
+        same(Instance.new("Weld"), "part1", Folder, "Expected BasePart got Folder for Weld.part1.")
+        same(Instance.new("Weld"), "part1", {}, "Unable to assign property part1. BasePart expected, got table")
+        same(Instance.new("BodyForce"), "force", {}, "Unable to assign property force. Vector3 expected, got table")
+        same(Instance.new("LocalizationTable"), "DevelopmentLanguage", {}, "Unable to assign property DevelopmentLanguage. string expected, got table")
+        -- before a property's own setter, and before its being read only
+        local Player = game:GetService("Players").LocalPlayer
+        same(workspace, "CurrentCamera", Folder, "Expected Camera got Folder for Workspace.CurrentCamera.")
+        same(Player, "Team", Folder, "Expected Team got Folder for Player.Team.")
+        same(Player, "Team", "x", "Unable to assign property Team. Team expected, got string")
+        same(Player, "Character", Folder, "Expected Model got Folder for Player.Character.")
+        same(Player, "RespawnLocation", {}, "Unable to assign property RespawnLocation. SpawnLocation expected, got table")
+        same(Instance.new("Humanoid"), "RootPart", Folder, "Expected BasePart got Folder for Humanoid.RootPart.")
+        same(Instance.new("Humanoid"), "RootPart", {}, "Unable to assign property RootPart. BasePart expected, got table")
+        same(Instance.new("Humanoid"), "RootPart", Instance.new("Part"), "Unable to assign property RootPart. Property is read only")
+        same(game, "workspace", Folder, "Expected Workspace got Folder for DataModel.workspace.")
+        same(game, "workspace", nil, "Unable to assign property workspace. Property is read only")
+        "##,
+    );
+}
+
 /// The edit run context, where ree runs a plugin's code, holds a plugin's capabilities (services/reflection_data.rs PLUGIN_CAPS): it
 /// writes what a game script's view reads as read only and Plugin or PluginOrOpenCloud gate (Lighting.LightingStyle), and is refused
 /// what needs LocalUser, RobloxScript or RobloxEngine.

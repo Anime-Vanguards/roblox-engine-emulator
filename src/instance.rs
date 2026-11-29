@@ -49,10 +49,17 @@ pub enum WriteGate {
 const OPEN_PROPERTIES: &[(&str, &str)] =
     &[("Script", "Source"), ("ModuleScript", "Source"), ("GuiService", "CoreGuiNavigationEnabled"), ("VoiceChatInternal", "VoiceChatState")];
 
-/// Properties a client refuses a game script's write of with a capability its permits do not name (measured, roblox-sim 0.747, a
-/// client and a server: Player.GameplayPaused, which a game script reads, "The current thread cannot write 'GameplayPaused'
-/// (lacking capability NotAccessible)")
-const NOT_ACCESSIBLE_WRITES: &[(&str, &str)] = &[("Player", "GameplayPaused")];
+/// Properties a client refuses a game script's write of with a capability their permits do not name, before the value is cast
+/// (measured, roblox-sim 0.747, a client and a server: Player.GameplayPaused, which a game script reads, "The current thread cannot
+/// write 'GameplayPaused' (lacking capability NotAccessible)"; of every property a game script reaches and may not write, these)
+const NOT_ACCESSIBLE_WRITES: &[(&str, &str)] = &[
+    ("Player", "GameplayPaused"),
+    ("MeshPart", "MeshId"),
+    ("MeshPart", "MeshContent"),
+    ("MeshPart", "JointOffset"),
+    ("MeshPart", "HasJointOffset"),
+    ("MeshPart", "HasSkinnedMesh"),
+];
 
 impl Engine {
     /// ResolveMember: property (reflection), behaviour method, reflected method, event, callback,

@@ -230,6 +230,8 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 class,
                 name,
                 Rc::new(move |lua, engine, id, value| {
+                    // (a value the property refuses reaches no filter)
+                    convert::coerce(lua, engine, &info, &value)?;
                     let value = filter.call::<LuaValue>((instance_value(lua, engine, id)?, value))?;
                     if let Some(previous) = &previous {
                         return previous(lua, engine, id, value);

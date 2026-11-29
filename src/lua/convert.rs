@@ -9,13 +9,13 @@ use mlua::prelude::*;
 use rbx_dom_weak::types::{self as dom, Variant};
 
 use super::{
-    Flow, enum_item_value, instance_value, raw::instance_of_ud, typeof_value,
+    Flow, enum_item_value, instance_id, instance_value, raise, raw::instance_of_ud, typeof_value,
     types::{LContent, LEnumItem, LFont},
 };
 use crate::{
     Engine, ScriptError,
-    reflection::{EngineType, PropertyInfo, ScriptType},
-    value::{ContentValue, Str, Value},
+    reflection::{ClassId, EngineType, PropertyInfo, ScriptType},
+    value::{Str, Value},
 };
 
 /// An engine value as scripts see it (instances and enum items keep their identity; Font values
@@ -174,16 +174,33 @@ fn userdata_value(ud: &LuaAnyUserData) -> Option<Value> {
     None
 }
 
-fn type_error(info: &PropertyInfo, engine: &Engine, reflection_name: &str, expected: &str, value: &LuaValue) -> Flow {
-    let _ = reflection_name;
-    // (Roblox names a CFrame property's type CoordinateFrame here: measured in a playing client, Studio 0.744,
-    // tools/parity/probes/coercion.luau)
-    let expected = if expected == "CFrame" { "CoordinateFrame" } else { expected };
+/// A value of the wrong type for a property: its own type is named (reflection.rs PropertyInfo::cast_type), the value's as typeof
+/// names it (tools/parity/probes/coercion.luau, property_types.luau)
+fn type_error(info: &PropertyInfo, engine: &Engine, value: &LuaValue) -> Flow {
     Flow::Error(ScriptError::plain(format!(
-        "Unable to assign property {}. {expected} expected, got {}",
+        "Unable to assign property {}. {} expected, got {}",
         engine.reflection.name(info.name),
+        info.cast_type(),
         typeof_value(engine, value)
     )))
+}
+
+/// An Instance property's value as a client casts it, before the property's own rules or its being read only: nil, an Instance of its
+/// class (or of one that derives from it), an Instance of another class ("Expected Attachment got Folder for Beam.Attachment0.",
+/// naming the written instance's own class), or a value that is no Instance ("Attachment expected, got table"). Measured,
+/// roblox-sim 0.747, two sessions of a client and two of a server, 85 properties each written a Folder and a Part:
+/// tools/parity/probes/property_types.luau. A property that takes any Instance is left to its own rules (a few refuse some in words
+/// of their own: BillboardGui.PlayerToHideFrom, not emulated).
+pub fn cast_instance(engine: &Engine, info: &PropertyInfo, class: ClassId, value: &LuaValue) -> Result<(), Flow> {
+    let Some(expected) = info.instance_class.filter(|_| !value.is_nil()) else { return Ok(()) };
+    let Some(target) = instance_id(value) else { return Err(type_error(info, engine, value)) };
+    let Some(got) = engine.state.borrow().dom.get(target).map(|instance| instance.class) else { return Ok(()) };
+    if engine.reflection.class(got).is_a(expected) {
+        return Ok(());
+    }
+    let reflection = &engine.reflection;
+    let (expected, got, class) = (&reflection.class(expected).name, &reflection.class(got).name, &reflection.class(class).name);
+    raise(format!("Expected {expected} got {got} for {class}.{}.", reflection.name(info.name)))
 }
 
 /// Text objects keep TextSize as a whole number from 1 to 100 (measured: 10.61 and 10.99 read
@@ -333,11 +350,8 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
                 let text = lua.coerce_string(value.clone())?.map(|s| Str::new(&s.as_bytes())).unwrap_or_default();
                 Ok(Value::String(text))
             }
-            LuaValue::UserData(ud) if info.engine_type == EngineType::ContentId && ud.is::<LContent>() => {
-                let content = ud.borrow::<LContent>()?;
-                Ok(Value::String(content.0.uri().cloned().unwrap_or_default()))
-            }
-            _ => Err(type_error(info, engine, name, "string", value)),
+            // (a content id takes a string or a number, and no Content: "ContentId expected, got Content", measured as type_error)
+            _ => Err(type_error(info, engine, value)),
         },
         // Lua truth: only nil and false are false (measured likewise: 0, "" and {} read true)
         ScriptType::Boolean => Ok(Value::Bool(!matches!(value, LuaValue::Nil | LuaValue::Boolean(false)))),
@@ -405,13 +419,12 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
         ScriptType::Instance => match value {
             LuaValue::Nil => Ok(Value::Nil),
             LuaValue::UserData(ud) if instance_of_ud(ud).is_some() => Ok(Value::Instance(instance_of_ud(ud).unwrap())),
-            _ => Err(type_error(info, engine, name, "Instance", value)),
+            _ => Err(type_error(info, engine, value)),
         },
+        // (a Content alone: a string and nil raise, "Content expected, got string", measured as type_error)
         ScriptType::Content => match value {
-            LuaValue::String(s) => Ok(Value::Content(Rc::new(ContentValue::Uri(Str::new(&s.as_bytes()))))),
-            LuaValue::Nil => Ok(Value::Content(Rc::new(ContentValue::None))),
             LuaValue::UserData(ud) if ud.is::<LContent>() => Ok(Value::Content(Rc::new(ud.borrow::<LContent>()?.0.clone()))),
-            _ => Err(type_error(info, engine, name, "Content", value)),
+            _ => Err(type_error(info, engine, value)),
         },
         ScriptType::Any => Ok(from_lua(value)),
         _ => {
@@ -516,14 +529,19 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
             if value.is_nil() && physical {
                 return Ok(Value::Nil);
             }
+            // (Terrain.MaxExtents, of a type a client casts nothing to, not even its own: measured, property_types.luau)
+            if &*info.script_type_name == "Region3int16" {
+                return raise(format!("Unable to set property {name}, type Region3int16"));
+            }
             let actual = typeof_value(engine, value);
             if actual != &*info.script_type_name {
                 // (a Faces or an Axes property takes its own type only, an Axes no Faces and a Faces no Axes, read-only ones casting
                 // first too: "Unable to assign property Faces. Faces expected, got Axes", measured, roblox-sim 0.747, a client and a
-                // server, tools/parity/probes/parent_rules.luau)
-                let faces = matches!(&*info.script_type_name, "Faces" | "Axes");
-                if value.is_nil() || info.script_type.strict() || physical || faces {
-                    return Err(type_error(info, engine, name, &info.script_type_name, value));
+                // server, tools/parity/probes/parent_rules.luau; a Ray, a SecurityCapabilities and a TweenInfo one likewise:
+                // property_types.luau)
+                let own = matches!(&*info.script_type_name, "Faces" | "Axes" | "Ray" | "SecurityCapabilities" | "TweenInfo");
+                if value.is_nil() || info.script_type.strict() || physical || own {
+                    return Err(type_error(info, engine, value));
                 }
             }
             Ok(converted)

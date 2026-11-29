@@ -40,7 +40,7 @@ use super::{Behaviors, method, values};
 use crate::{
     ClassId, Engine, Hooks, InstanceId, NameId, Reflection, State,
     instance as core,
-    lua::{instance_id, instance_value, raise, typeof_value},
+    lua::{instance_id, instance_value, raise},
     value::Value,
 };
 
@@ -246,25 +246,13 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     }
     // Player.Team: a team in Teams writes its TeamColor, then Neutral false; nil writes Neutral true
     behaviors.add_setter(names.player, names.team_prop, Rc::new(move |_, engine, id, value| {
-        let team = match &value {
-            LuaValue::Nil => None,
-            other => match instance_id(other) {
-                Some(team) => Some(team),
-                None => return raise(format!("Unable to assign property Team. Team expected, got {}", typeof_value(engine, other))),
-            },
-        };
-        let Some(team) = team else {
+        // (nil or a Team: the cast is before this, convert.rs cast_instance)
+        let Some(team) = instance_id(&value) else {
             crate::lua::instance::set_property(engine, id, names.neutral, Value::Bool(true));
             return Ok(());
         };
         let colour = {
             let state = engine.state.borrow();
-            let class = state.dom.at(team).class;
-            if class != names.team {
-                let class_name = engine.reflection.class(class).name.to_string();
-                drop(state);
-                return raise(format!("Expected Team got {class_name} for Player.Team."));
-            }
             let in_teams = state.dom.at(team).parent.is_some_and(|parent| state.dom.at(parent).class == names.teams);
             if !in_teams {
                 drop(state);
