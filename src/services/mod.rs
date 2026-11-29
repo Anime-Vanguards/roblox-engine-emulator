@@ -2168,21 +2168,12 @@ fn install_read_only_answers(behaviors: &mut Behaviors, reflection: &Reflection,
 #[inline(never)]
 fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) {
     // Scripts' Source reads their text, as Studio's command bar and plugins read it (the mounted
-    // file of a project script, else the stored property)
+    // file of a project script, else the stored property: lua/modules.rs read_source, which a harness's
+    // Context.ReadSource reads through too)
     if let Some(container) = class(reflection, "LuaSourceContainer") {
-        behaviors.add_getter(container, K::Source as NameId, getter(|lua, engine, id| {
-            let Some(text) = super::lua::modules::source_of(engine, id) else {
-                // (never another text in place of the one the module was loaded from: lua/modules.rs source_lost)
-                if super::lua::modules::source_lost(engine, id) {
-                    let name = engine.state.borrow().dom.full_name(&engine.reflection, id);
-                    return Err(Flow::Error(crate::ScriptError::at_caller(format!("{name}: {}", super::lua::modules::SOURCE_LOST))));
-                }
-                if let Some(refused) = super::lua::modules::json_refused(engine, id) {
-                    return Err(Flow::Error(crate::ScriptError::at_caller(refused)));
-                }
-                return Ok(LuaValue::String(lua.create_string("")?));
-            };
-            Ok(LuaValue::String(lua.create_string(&text)?))
+        behaviors.add_getter(container, K::Source as NameId, getter(|lua, engine, id| match super::lua::modules::read_source(engine, id) {
+            Ok(text) => Ok(LuaValue::String(lua.create_string(text.as_deref().unwrap_or_default())?)),
+            Err(problem) => Err(Flow::Error(crate::ScriptError::at_caller(problem))),
         }));
     }
 

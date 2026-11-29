@@ -1079,6 +1079,89 @@ fn a_harness_requires_its_own_modules() {
     assert_eq!(lines, ["print: Beside parts 3 data Folder", "print: Packed helper", "print: Alone 0"]);
 }
 
+/// Context.ReadSource(Script) reads a script's text as an allowed Source read does, in a harness's Prepare and Run and in a
+/// one-phase harness alike: a module's file, a Script's and a LocalScript's, a JSON module's generated Luau, "" for a script with
+/// no text, and a refused JSON module's error (the property's, at the harness's line); anything but a script is refused. A
+/// `--context` field named ReadSource does not replace it.
+#[test]
+fn a_harness_reads_a_scripts_source_through_its_context() {
+    let root = std::env::temp_dir().join(format!("ree-read-source-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let write = |relative: &str, text: &str| {
+        let file = root.join(relative);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let reads = r#"
+        local Original = script.Original
+        print("module", Context.ReadSource(Original) == Original.Source, Context.ReadSource(Original))
+        Context.StandIn(script.Copy, Context.ReadSource(Original))
+        print("copy", require(script.Copy), Context.ReadSource(script.Copy) == Context.ReadSource(Original))
+        print("json", Context.ReadSource(script.Data) == script.Data.Source, Context.ReadSource(script.Data))
+        print("scripts", Context.ReadSource(script.Starter), Context.ReadSource(script.Viewer))
+        print("empty", Context.ReadSource(Instance.new("ModuleScript")) == "")
+        local Property, Read = select(2, pcall(function() return script.Bad.Source end)), select(2, pcall(function() return Context.ReadSource(script.Bad) end))
+        print("bad", Property == Read, Read)
+        print("refused", pcall(function() return Context.ReadSource(workspace) end))
+        print("refused", pcall(function() return Context.ReadSource() end))
+    "#;
+    write("Split.luau", &format!("return {{ Prepare = function(Context) {reads} end, Run = function(Context) print('run', Context.ReadSource(script.Starter), Context.Scenario) end }}"));
+    write("Whole.luau", &format!("return function(Context) {reads} print('whole', type(Context.ReadSource), Context.Scenario) end"));
+    for harness in ["Split", "Whole"] {
+        write(&format!("{harness}/Original.luau"), "return 'original'");
+        write(&format!("{harness}/Copy.luau"), "return 'copy'");
+        write(&format!("{harness}/Data.json"), r#"{"b": 2, "a": [1]}"#);
+        write(&format!("{harness}/Bad.json"), r#"{"a": NaN}"#);
+        write(&format!("{harness}/Starter.server.luau"), "print('server')");
+        write(&format!("{harness}/Viewer.client.luau"), "print('client')");
+    }
+    let mut lines = Vec::new();
+    for harness in ["Split", "Whole"] {
+        let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+        let emulator = crate::Emulator::start(engine, &crate::mount::ProjectSpec::default()).expect("emulator");
+        let args = super::run::RecordArgs {
+            engine: crate::launch::Args::default(),
+            harness: root.join(format!("{harness}.luau")).to_string_lossy().into_owned(),
+            harness_text: None,
+            out: None,
+            seconds: 1.0 / 60.0,
+            fps: 60.0,
+            context: Some(json!({"ReadSource": "a field of the job's", "Scenario": "x"})),
+            model_assets: Default::default(),
+            animations: Vec::new(),
+            frame_times: None,
+            script_timeout: None,
+            script_timeouts: None,
+            max_wall_seconds: None,
+            max_output_bytes: None,
+            timing_check: false,
+            clock_probe: None,
+            latency: None,
+            record_server: false,
+        };
+        let ran = super::run::run(&emulator.lua, &emulator.engine, &args, None).expect("run");
+        assert_eq!(ran.status, "ok", "{harness}: {:?}", ran.failure);
+        lines.extend(emulator.output().iter().map(|line| format!("{harness} {}: {}", line.kind, line.message)));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    let mut wanted = Vec::new();
+    for harness in ["Split", "Whole"] {
+        let bad = format!("ReplicatedStorage.RURFixtures.{harness}.Bad: invalid JSON module (File contains malformed JSON: JSONC parse error (Unexpected token on line 1 column 7); Rojo refuses the build)");
+        wanted.extend([
+            format!("{harness} print: module true return 'original'"),
+            format!("{harness} print: copy original true"),
+            format!("{harness} print: json true return {{\n\ta = {{1}},\n\tb = 2,\n}}"),
+            format!("{harness} print: scripts print('server') print('client')"),
+            format!("{harness} print: empty true"),
+            format!("{harness} print: bad true ReplicatedStorage.RURFixtures.{harness}:9: {bad}"),
+            format!("{harness} print: refused false ReplicatedStorage.RURFixtures.{harness}:11: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
+            format!("{harness} print: refused false ReplicatedStorage.RURFixtures.{harness}:12: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
+        ]);
+    }
+    wanted.insert(8, "Split print: run print('server') x".into());
+    wanted.push("Whole print: whole function x".into());
+    assert_eq!(lines, wanted);
+}
+
 #[test]
 fn what_a_client_parents_to_its_camera_is_recorded() {
     let (playback, _, scene, _) = record(

@@ -1748,7 +1748,7 @@ fn context_options() -> LuaSerializeOptions {
 }
 
 /// The harness's `Context`: the command's fields, Seconds, Fps (all but in a harness's Prepare,
-/// `split`: [`fill_context`] adds them after it), StandIn, Checkpoint and Mount.
+/// `split`: [`fill_context`] adds them after it), StandIn, ReadSource, Checkpoint and Mount.
 fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, split: bool) -> LuaResult<LuaTable> {
     let context = if split {
         lua.create_table()?
@@ -1776,6 +1776,24 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             engine_lua::modules::replace_source(&e, module, &source.as_bytes()).map_err(LuaError::runtime)
         })?,
     )?;
+    // Context.ReadSource(Script): a Script's, LocalScript's or ModuleScript's source text, the bytes and errors of a read of its
+    // Source by code allowed to make one (lua/modules.rs read_source), whatever the harness's identity: a client refuses a game
+    // script's (identity 2's) Source, and this is how a harness passes what it reads to code it calls. The Rust answers the text
+    // or what went wrong; the engine Luau around it raises that at the harness's line, as the property's read does.
+    let (e, container) = (engine.clone(), engine.reflection.class_id("LuaSourceContainer"));
+    let read = crate::lua::lua_fn(lua, move |lua, script: LuaValue| {
+        let script = engine_lua::instance_id(&script).filter(|&id| container.is_some_and(|container| e.reflection.class(e.state.borrow().dom.at(id).class).is_a(container)));
+        let Some(script) = script else { return Ok((LuaValue::Nil, Some("Context.ReadSource: a Script, LocalScript or ModuleScript expected".to_string()))) };
+        match modules::read_source(&e, script) {
+            Ok(text) => Ok((LuaValue::String(lua.create_string(text.as_deref().unwrap_or_default())?), None)),
+            Err(problem) => Ok((LuaValue::Nil, Some(problem))),
+        }
+    })?;
+    let chunk = lua
+        .load("local Read = ... return function(Script) local Text, Problem = Read(Script) if Problem then error(Problem, 2) end return Text end")
+        .set_name("=ree.readsource")
+        .into_function()?;
+    context.set("ReadSource", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(read)?)?;
     // Context.Checkpoint(): what the harness did so far is the same for every run with these
     // arguments, so a service may run it ahead of the job and go on from here (record/prepare.rs).
     // Anywhere but on the harness's own thread before it first yields it does nothing.
@@ -2145,10 +2163,11 @@ pub(crate) fn players_context(lua: &Lua, engine: &Rc<Engine>) -> LuaTable {
     context
 }
 
-/// What a harness's Run gets that its Prepare did not: the command's `--context` fields, Seconds and Fps.
+/// What a harness's Run gets that its Prepare did not: the command's `--context` fields, Seconds and Fps. A field named
+/// ReadSource stays ree's, as in a Context made with the fields ([`context_table`]).
 fn fill_context(lua: &Lua, context: &LuaTable, late: &Late) -> LuaResult<()> {
     if let Some(Json::Object(fields)) = &late.context {
-        for (key, value) in fields {
+        for (key, value) in fields.iter().filter(|(key, _)| key.as_str() != "ReadSource") {
             context.set(key.as_str(), lua.to_value_with(value, context_options())?)?;
         }
     }

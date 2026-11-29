@@ -2329,6 +2329,25 @@ pub fn source_of(engine: &Engine, module: InstanceId) -> Option<Vec<u8>> {
     source_rc(engine, module).map(|source| source.to_vec())
 }
 
+/// A script's Source as code allowed to read it reads it, shared and not copied: the text [`source_rc`] finds (its own,
+/// the one a require pinned, its file's, a JSON module's generated Luau, the stored property), None for a script with no
+/// text (it reads as ""), or the error such a read raises: [`SOURCE_LOST`] after the script's full name when its pinned
+/// file no longer holds its text, a refused JSON module's require error ([`json_refused`]). The Source getter
+/// (services/mod.rs) and a harness's `Context.ReadSource` (record/run.rs) read through this one function.
+pub fn read_source(engine: &Engine, module: InstanceId) -> Result<Option<SourceText>, String> {
+    if let Some(text) = source_rc(engine, module) {
+        return Ok(Some(text));
+    }
+    // (never another text in place of the one the module was loaded from: [`source_lost`])
+    if source_lost(engine, module) {
+        return Err(format!("{}: {SOURCE_LOST}", engine.state.borrow().dom.full_name(&engine.reflection, module)));
+    }
+    match json_refused(engine, module) {
+        Some(refused) => Err(refused),
+        None => Ok(None),
+    }
+}
+
 /// Lists `path` among the files this run's modules came from ([`required_files`]).
 pub fn note_required(engine: &Engine, path: &str) {
     engine.modules.borrow_mut().files.insert(path.to_string());
@@ -3269,6 +3288,7 @@ mod tests {
         std::fs::write(&file, b"return 'text b'").unwrap();
         assert_eq!(source_of(&engine, module), None, "the file's new text is not the module's source");
         assert!(source_lost(&engine, module));
+        assert_eq!(read_source(&engine, module).err(), Some(format!("Pinned: {SOURCE_LOST}")), "a harness's read raises it too");
         let source: LuaResult<String> = lua.load("return (...).Source").call(instance_value(&lua, &engine, module).unwrap());
         let message = source.expect_err("a Source read raises").to_string();
         assert!(message.contains(SOURCE_LOST), "{message}");

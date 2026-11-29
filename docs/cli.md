@@ -48,7 +48,7 @@ ree serve --warm --roots "game/shared;game/src" --assets-at ReplicatedStorage.Bu
 A harness is a `ModuleScript` mounted at `ReplicatedStorage.RURFixtures.<name>` that returns either `function(Context)` or `{ Run = function(Context) ... end }`.
 
 - **Sibling modules:** A folder named beside the harness (`Harness.luau` + `Harness/`) or the directory of `Harness/init.luau` mounts as children of the harness `ModuleScript`, so `require(script.Helper)` works.
-- **Two-phase harnesses (`Prepare` + `Run`):** Return `{ Prepare = function(Context) ... end, Run = function(Context) ... end }` to enable warm-service checkpoint reuse across different scenarios. `Prepare` receives `StandIn`, `Mount`, and `Checkpoint` (without `--context`, `Seconds`, or `Fps`) and must not yield; when `Prepare` returns, `ree` checkpoints the VM, populates `--context`/`Seconds`/`Fps`, and calls `Run`.
+- **Two-phase harnesses (`Prepare` + `Run`):** Return `{ Prepare = function(Context) ... end, Run = function(Context) ... end }` to enable warm-service checkpoint reuse across different scenarios. `Prepare` receives `StandIn`, `ReadSource`, `Mount`, and `Checkpoint` (without `--context`, `Seconds`, or `Fps`) and must not yield; when `Prepare` returns, `ree` checkpoints the VM, populates `--context`/`Seconds`/`Fps`, and calls `Run`.
 - **Clock and early exit:** Frame 0 samples once the harness starts, then the virtual clock advances at `--fps` for `--seconds` (`--mode play` by default: `RunService:IsRunning() == true`, `Stepped`/`Heartbeat`/render step each frame; `--mode edit` runs the edit clock). Printing an exact line `@done` ends the run cleanly after that frame (`"done": true` in summary).
 
 ### `Context` API
@@ -57,6 +57,7 @@ A harness is a `ModuleScript` mounted at `ReplicatedStorage.RURFixtures.<name>` 
 |---|---|
 | `Context.Seconds`, `Context.Fps`, `<--context fields>` | Run duration, frame rate, and parsed JSON fields from `--context`. |
 | `Context.StandIn(Module, Source)` | Replaces a `ModuleScript`'s source before it is first required (useful for mocking unavailable dependencies). |
+| `Context.ReadSource(Script)` | Returns a `Script`'s, `LocalScript`'s or `ModuleScript`'s source text, whatever the harness's identity: the bytes and errors of an allowed `Source` read (its file, a JSON module's generated Luau, a stand-in's text, `""` for none). A game script (identity 2) may not read `Source` in a play run, so a harness reads it here and passes the text, or the reader, to the code that needs it: `Context.StandIn(script.Copy, Context.ReadSource(script.Original))`. A `--context` field of this name does not replace it. |
 | `Context.Mount(Path, File)` | Mounts an absolute model file or directory at an instance path (same as `--mount Path=File`) and returns the mounted instance. |
 | `Context.Checkpoint()` | Marks the end of deterministic setup (must be called on the harness thread before first yield). Allows `ree serve` to pre-warm up to this point for future runs. |
 | `Context.FrameCheckpoint()` | Post-yield checkpoint for setups that boot across frames (e.g., server startup in `Prepare`); pauses the harness and resumes before the next frame so `ree serve` can cache `ree run` up to that point for matching `--fps`/`--frame-times`. |
