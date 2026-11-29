@@ -349,7 +349,11 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
             return Err("--player names the local player; a server has none (a harness adds its players)".into());
         }
     }
-    let (profile, names_player) = client_profile(args, &place_roots)?;
+    let (profile, names_player, roster) = client_profiles(args, &place_roots)?;
+    // (a roster is the real clients of a server's play session: a loopback run's)
+    if roster.is_some() && run_context != RunContext::Loopback {
+        return Err("a --client-profile roster (a JSON array of client profiles) lists a loopback run's clients: pass --run-context loopback".into());
+    }
     let local_player = match run_context {
         RunContext::Server => false,
         // Studio's edit DataModel has no player (Players is empty and LocalPlayer nil for a plugin or the command bar
@@ -372,6 +376,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         verbose: args.verbose || std::env::var("RUR_VERBOSE").as_deref() == Ok("1"),
         local_player,
         profile,
+        roster: roster.unwrap_or_default(),
         // main.luau: PlaceName = --place (the CLI passes roots, so --place only names the place then)
         place_name: if args.roots.is_empty() { "Place".into() } else { args.place.clone().unwrap_or_else(|| "Place".into()) },
         repo: repo.clone(),
@@ -431,6 +436,13 @@ fn at_path(path: &str, value: serde_json::Value) -> serde_json::Value {
 /// project's: the place id (rur.json `placeIds`, a declared place id) and the streaming radius (rur.json
 /// `streamingTargetRadius`).
 pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::client_profile::ClientProfile, bool), String> {
+    client_profiles(args, place_roots).map(|(profile, names_player, _)| (profile, names_player))
+}
+
+/// [`client_profile`], and a loopback run's other real clients when a `--client-profile` layer is a roster (a JSON array of
+/// profiles, [`crate::client_profile::roster`]): the profile is then the roster's first client's, and the list the rest of it
+/// (empty for a roster of one). One roster at most, on the command line.
+pub fn client_profiles(args: &Args, place_roots: &[String]) -> Result<(crate::client_profile::ClientProfile, bool, Option<Vec<crate::client_profile::ClientProfile>>), String> {
     use crate::client_profile::{DeviceKind, ENV, Layers, get, merge_patch};
     use serde_json::{Value as Json, json};
     let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
@@ -472,8 +484,17 @@ pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::cli
     // not disagree with: a preset is a default the flags go over)
     let mut command_line = Layers::default();
     let mut given = Layers::default();
+    let mut roster: Option<(Vec<Json>, String)> = None;
     for spec in &args.client_profiles {
         for (value, source) in crate::client_profile::read_spec(spec)? {
+            // (a roster, the run's real clients: its entries go over the profile the other layers make)
+            if let Json::Array(entries) = value {
+                if roster.is_some() {
+                    return Err(format!("client profile {source}: a second roster (a run has one list of its clients)"));
+                }
+                roster = Some((entries, source));
+                continue;
+            }
             if crate::client_profile::preset(&source).is_none() {
                 given.add(value.clone(), &source)?;
             }
@@ -521,7 +542,10 @@ pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::cli
         profile.game.streaming_target_radius = project::project_setting(place_roots, "streamingTargetRadius").and_then(|v| v.as_f64());
     }
     let names_player = args.player.is_some() || get(&command_line.json(), "identity.name").is_some();
-    Ok((profile, names_player))
+    let Some((entries, source)) = roster else { return Ok((profile, names_player, None)) };
+    let mut clients = crate::client_profile::roster(&profile.to_json(), &entries, &source, &profile.sources)?;
+    let primary = clients.remove(0);
+    Ok((primary, names_player, Some(clients)))
 }
 
 /// What a program running engine commands brings to the engines they start: its name (the prefix

@@ -15639,7 +15639,7 @@ fn a_frames_collision_group_changes_log_one_snapshot_on_a_loopback_server() {
     use crate::loopback::{bridge::Msg, replicate::Change};
     let (lua, engine) = start_with(Options { run_context: RunContext::Server, ..Options::default() });
     engine.state.borrow_mut().loopback_log = Some(Vec::new());
-    let logged = |engine: &Engine| engine.state.borrow().loopback_log.as_ref().unwrap().iter().filter(|change| matches!(change, Change::CollisionGroups | Change::Message(Msg::CollisionGroups(_)))).count();
+    let logged = |engine: &Engine| engine.state.borrow().loopback_log.as_ref().unwrap().iter().filter(|change| matches!(change, Change::CollisionGroups | Change::Message(Msg::CollisionGroups(_), _))).count();
     run(
         &lua,
         &engine,

@@ -6,6 +6,10 @@
 //! delivered at the receiver's next frame start (its receive point, `loopback::receive`), or `latency - 1` frames after
 //! that. Measured (tools/parity/probes/loopback/remote_latency.luau): an event echoed by the other side comes back at the
 //! start of the sender's next frame, from either side.
+//!
+//! A session of several clients has a bridge per client. The server's frame is read once ([`Shared`], replicate.rs): one
+//! list of messages, each with the clients it goes to; each bridge's stream holds the list, and its client takes its own
+//! messages from it at its receive point.
 
 use std::{
     cell::{Cell, RefCell},
@@ -18,6 +22,7 @@ use crate::{InstanceId, NameId, value::{Str, Value}};
 use super::{Side, wire::Wire};
 
 /// One message of a stream.
+#[derive(Clone)]
 pub enum Msg {
     /// Instances the server made, or that entered the replicated containers, as they are when the batch is sealed: a tree
     /// the client makes and puts under `parent` at once (its first node the root, in GetDescendants' order). `groups`: the
@@ -59,6 +64,7 @@ pub enum Msg {
 
 /// One instance of a [`Msg::Tree`]: the server's id, its class, its parent's index in the tree (none: the root), its
 /// replicated properties (instance values the server's ids), attributes, tags and the source a client copy gets
+#[derive(Clone)]
 pub struct Node {
     pub id: InstanceId,
     pub class: crate::ClassId,
@@ -76,10 +82,30 @@ pub struct Node {
     pub waits: Vec<String>,
 }
 
-/// Messages sealed at the end of a sender's frame, delivered at the receiver's frame `due`.
+/// A server frame's messages in a session of several clients, read once (replicate.rs flush): each with the clients it goes to,
+/// a bit for each bridge by its place in the server's list ([`Bridge::bit`])
+pub type Shared = Vec<(u64, Msg)>;
+
+/// Messages sealed at the end of a sender's frame, delivered at the receiver's frame `due`: the sender's own, or (a server's
+/// frame in a session of several clients) its client's of a [`Shared`] list, by the bridge's bit
 struct Batch {
     due: u64,
     messages: Vec<Msg>,
+    shared: Option<(std::rc::Rc<Shared>, u64)>,
+}
+
+impl Batch {
+    /// The batch's messages for its receiver: a shared list's are its client's, moved out of the list when this was the last
+    /// stream that held it, else copied
+    fn take(self) -> Vec<Msg> {
+        let Some((shared, bit)) = self.shared else { return self.messages };
+        let mut out = self.messages;
+        match std::rc::Rc::try_unwrap(shared) {
+            Ok(list) => out.extend(list.into_iter().filter(|(mask, _)| mask & bit != 0).map(|(_, message)| message)),
+            Err(list) => out.extend(list.iter().filter(|(mask, _)| mask & bit != 0).map(|(_, message)| message.clone())),
+        }
+        out
+    }
 }
 
 /// One direction: the sender's open batch and the sealed batches on their way.
@@ -102,7 +128,7 @@ impl Stream {
         }
         let mut messages = std::mem::take(&mut self.open);
         messages.append(&mut self.unreliable);
-        self.sealed.push_back(Batch { due, messages });
+        self.sealed.push_back(Batch { due, messages, shared: None });
     }
 
     /// The batches due by the receiver's frame `frame`, oldest first
@@ -110,17 +136,18 @@ impl Stream {
         if self.sealed.front().is_none_or(|batch| batch.due > frame) {
             return None;
         }
-        let mut out = self.sealed.pop_front().map(|batch| batch.messages).unwrap_or_default();
+        let mut out = self.sealed.pop_front().map(Batch::take).unwrap_or_default();
         while self.sealed.front().is_some_and(|batch| batch.due <= frame) {
-            if let Some(mut batch) = self.sealed.pop_front() {
-                out.append(&mut batch.messages);
+            if let Some(batch) = self.sealed.pop_front() {
+                out.append(&mut batch.take());
             }
         }
         Some(out)
     }
 
     pub fn pending(&self) -> usize {
-        self.sealed.iter().map(|batch| batch.messages.len()).sum::<usize>() + self.open.len() + self.unreliable.len()
+        let shared = |batch: &Batch| batch.shared.as_ref().map_or(0, |(list, bit)| list.iter().filter(|(mask, _)| mask & bit != 0).count());
+        self.sealed.iter().map(|batch| batch.messages.len() + shared(batch)).sum::<usize>() + self.open.len() + self.unreliable.len()
     }
 }
 
@@ -197,6 +224,11 @@ pub struct Bridge {
     /// Frames each way: a batch sealed at a frame's end is delivered at the receiver's frame start this many frames on (1:
     /// its next frame, the measured minimum of a local session)
     pub latency: u32,
+    /// Its place among the server's bridges, as a bit (a session of several clients: [`Shared`] lists name their clients so)
+    pub bit: std::cell::Cell<u64>,
+    /// The server, as its clients reach it (lazy.rs, bundles): the session's first client holds it ([`super::Link`]), the others
+    /// reach it through here
+    pub server: RefCell<Option<(mlua::WeakLua, std::rc::Weak<crate::Engine>)>>,
     /// [server to client, client to server]
     streams: [RefCell<Stream>; 2],
     /// Frames each side started (its receive points so far)
@@ -224,6 +256,9 @@ pub struct Bridge {
     pub filter: RefCell<Option<std::rc::Rc<super::replicate::Filter>>>,
     /// When each server instance came into the replicated containers, until the join's copy (the order it lists them in)
     pub ranks: RefCell<super::replicate::Ranks>,
+    /// A session of several clients: the server's instances out of this client's view (another player's PlayerGui), by why
+    /// (replicate.rs [`super::replicate::Hidden`]); empty when there is one client
+    pub hidden: RefCell<rustc_hash::FxHashMap<InstanceId, super::replicate::Hidden>>,
     /// The client engine (the server's way to it: a bundle the server imports goes to the client's copy at once, lazy.rs)
     pub client: RefCell<std::rc::Weak<crate::Engine>>,
     /// Bundle imports at server instances whose client copies are on their way (in a tree sealed before the import): by the
@@ -249,6 +284,8 @@ impl Bridge {
     pub fn new(latency: u32) -> Bridge {
         Bridge {
             latency: latency.max(1),
+            bit: std::cell::Cell::new(1),
+            server: RefCell::new(None),
             streams: Default::default(),
             frames: Default::default(),
             ids: Default::default(),
@@ -264,6 +301,7 @@ impl Bridge {
             stats: Default::default(),
             filter: Default::default(),
             ranks: Default::default(),
+            hidden: Default::default(),
             client: RefCell::new(std::rc::Weak::new()),
             deferred: Default::default(),
         }
@@ -312,6 +350,29 @@ impl Bridge {
             self.stats.borrow_mut().messages[from.index()] += count as u64;
         }
         stream.seal(due);
+    }
+
+    /// The server's frame ended in a session of several clients: its messages for this bridge's client (those of `shared` its bit
+    /// names, and the unreliable events the server sent it) go out, due as [`Bridge::seal`]'s; `count` of them are its client's
+    pub fn seal_shared(&self, shared: &std::rc::Rc<Shared>, count: usize) {
+        let due = self.frames[Side::Client.index()].get() + u64::from(self.latency);
+        let mut stream = self.streams[Side::Server.index()].borrow_mut();
+        // (a session's server sends its reliable messages through the shared list: its own open list stays empty)
+        let open = std::mem::take(&mut stream.open);
+        let unreliable = std::mem::take(&mut stream.unreliable);
+        let total = count + open.len() + unreliable.len();
+        if total == 0 {
+            return;
+        }
+        self.stats.borrow_mut().messages[Side::Server.index()] += total as u64;
+        if count > 0 || !open.is_empty() {
+            let shared = (count > 0).then(|| (shared.clone(), self.bit.get()));
+            stream.sealed.push_back(Batch { due, messages: open, shared });
+        }
+        // (the unreliable events after the frame's reliable ones, as a lone client's: Stream::seal)
+        if !unreliable.is_empty() {
+            stream.sealed.push_back(Batch { due, messages: unreliable, shared: None });
+        }
     }
 
     /// `side` starts a frame: the messages due for it now, in order (none: one compare, no allocation)

@@ -2729,6 +2729,41 @@ pub(crate) fn share_frame(a: &Rc<Engine>, b: &Rc<Engine>, duration: Option<f64>)
     }
 }
 
+/// What [`share_frames`] gives each engine it visits
+pub(crate) type EngineVisit<'a> = dyn FnMut(&Rc<Engine>) + 'a;
+
+/// [`share_frame`] of a loopback session of several clients: the engines `each` visits (the server's, then each client's that
+/// steps this frame), a frame lasting as long as the longest one's work. Nothing is collected: `each` is walked twice.
+pub(crate) fn share_frames(each: &dyn Fn(&mut EngineVisit<'_>), duration: Option<f64>) {
+    let mut lead = f64::NEG_INFINITY;
+    let mut on_work = true;
+    each(&mut |engine| {
+        if !on_work {
+            return;
+        }
+        let mut state = engine.state.borrow_mut();
+        let sched = &mut state.sched;
+        sched.begin_frame_work();
+        if !sched.runs_on_work() {
+            on_work = false;
+            return;
+        }
+        let target = sched.now + duration.unwrap_or(sched.frame_duration);
+        lead = lead.max(sched.stretch).max(sched.carry - target);
+    });
+    if !on_work {
+        return;
+    }
+    each(&mut |engine| {
+        let mut state = engine.state.borrow_mut();
+        let sched = &mut state.sched;
+        if lead > sched.stretch + 1e-9 {
+            let target = sched.now + duration.unwrap_or(sched.frame_duration);
+            sched.carry = sched.carry.max(target + lead);
+        }
+    });
+}
+
 /// [`step`] of this engine alone (a loopback pair steps each of its engines this way)
 pub fn step_one(lua: &Lua, engine: &Rc<Engine>, duration: Option<f64>) -> LuaResult<()> {
     // (the boundary profile's step guard; a recorded clock's `step_recorded` below opens a nested one, which does nothing)

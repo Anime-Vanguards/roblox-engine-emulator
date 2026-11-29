@@ -1,0 +1,11 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+# repeated: 3 captures, the same lines
+server: got 1 gui n=2 <GuiOne> <Shared>
+server: got 1 own n=2 nil {gui=<GuiOne>}
+server: got 2 other n=2 <Player> <Player>
+client1: received toall n=4 <GuiOne> <Shared> <Player> <Player>
+client1: asked n=4 <GuiOne> <Shared> {gui=<GuiOne>,shared=<Shared>} <Player>
+client2: received to2 n=4 nil <Shared> nil {shared=<Shared>}
+client2: received toall n=4 nil <Shared> <Player> <Player>
+client2: asked n=4 nil <Shared> {shared=<Shared>} <Player>

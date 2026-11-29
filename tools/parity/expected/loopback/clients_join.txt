@@ -1,0 +1,6 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+# repeated: 3 captures, the same lines
+server: stopped with 3 parts
+client1: matches true step true changes went up true saw some true
+client2: matches true step true changes went up true saw some true

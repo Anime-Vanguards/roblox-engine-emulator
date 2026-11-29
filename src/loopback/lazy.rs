@@ -120,7 +120,12 @@ fn pair_lazily(from: &Engine, from_end: &Endpoint, to: &Engine, to_end: &Endpoin
     crate::lua::instance::materialize(to, under);
     let made = to_end.lazy.borrow().made.get(&(under, node)).copied()?;
     to.state.borrow().dom.get(made)?;
-    let mut ids = from_end.bridge.ids.borrow_mut();
+    // (the client's bridge: its pairs, in a session of several clients one of the server's)
+    let bridge = match side {
+        Side::Client => &to_end.bridge,
+        Side::Server => &from_end.bridge,
+    };
+    let mut ids = bridge.ids.borrow_mut();
     match side {
         Side::Client => ids.pair(id, made),
         Side::Server => ids.pair(made, id),
@@ -201,7 +206,6 @@ pub fn bundle_imported(server: &Engine, id: InstanceId, before: &[InstanceId]) {
     if endpoint.side != Side::Server {
         return;
     }
-    let bridge = &endpoint.bridge;
     let (made, removed, original) = {
         let mut state = server.state.borrow_mut();
         let Some(flags_of) = state.dom.get(id).map(|instance| instance.flags) else { return };
@@ -226,8 +230,30 @@ pub fn bundle_imported(server: &Engine, id: InstanceId, before: &[InstanceId]) {
             super::replicate::mark(&mut state, root, true, &[]);
         }
     }
-    // (not sent yet: the tree that sends `id` takes them; a client that left has no copy to take them)
-    if original & flags::SENT == 0 || bridge.left.get() {
+    // (not sent yet: the tree that sends `id` takes them)
+    if original & flags::SENT == 0 {
+        return;
+    }
+    // each client's copy (a session of several clients has one a client)
+    let links = endpoint.links.borrow().clone();
+    for bridge in &links {
+        imported_for(server, bridge, id, &made, &removed);
+    }
+}
+
+/// [`bundle_imported`] for one client (its bridge): a client that left has no copy to take what the import made; one whose view
+/// `id` is out of (another player's PlayerGui) lacks it, and gets it with `id` when that comes into its view
+#[cfg(feature = "bundles")]
+fn imported_for(server: &Engine, bridge: &super::Bridge, id: InstanceId, made: &[InstanceId], removed: &[InstanceId]) {
+    if bridge.left.get() {
+        return;
+    }
+    if bridge.hidden.borrow().contains_key(&id) {
+        let state = server.state.borrow();
+        let mut hidden = bridge.hidden.borrow_mut();
+        for &root in made {
+            super::replicate::hide_tree(&state, &mut hidden, root, super::replicate::Hidden::Lacks);
+        }
         return;
     }
     let Some(client) = bridge.client.borrow().upgrade() else { return };
@@ -240,15 +266,15 @@ pub fn bundle_imported(server: &Engine, id: InstanceId, before: &[InstanceId]) {
                 Some(instance) => instance.flags & flags::DESTROYED != 0,
             };
             // (a destroyed copy a script holds takes the root alone, as the game's destroyed instance holds it)
-            let (made, removed): (&[InstanceId], &[InstanceId]) = if destroyed { (&[], &[]) } else { (&made, &removed) };
+            let (made, removed): (&[InstanceId], &[InstanceId]) = if destroyed { (&[], &[]) } else { (made, removed) };
             crate::timing::time("loopback: a bundle's copy", || super::replicate::copy_import(server, &client, bridge, id, copy, made, removed));
         }
         None => {
             // (the client's copy is in a tree on its way: it takes them as they are now when it arrives, and the server's changes
             // to them after this follow as messages)
             let Some(filter) = bridge.filter.borrow().clone() else { return };
-            let snapshot = super::replicate::snapshot_import(server, &filter, id, &made, removed);
-            super::replicate::mark_sent(&mut server.state.borrow_mut(), id, &made);
+            let snapshot = super::replicate::snapshot_import(server, &filter, id, made, removed.to_vec());
+            super::replicate::mark_sent(&mut server.state.borrow_mut(), id, made);
             let mut deferred = bridge.deferred.borrow_mut();
             match deferred.get_mut(&id) {
                 // (a second import there before the copy arrived: the root as the first import left it, which the server's

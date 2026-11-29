@@ -1,0 +1,31 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+# repeated: 3 captures, the same lines
+server: player1 children {Backpack:Backpack PlayerGui:PlayerGui StarterGear:StarterGear} PlayerGui={Folder:Marker1} Backpack={Folder:Marker1} StarterGear={Folder:Marker1} Character=Body1@Workspace
+server: player2 children {Backpack:Backpack PlayerGui:PlayerGui StarterGear:StarterGear} PlayerGui={Folder:Marker2} Backpack={Folder:Marker2} StarterGear={Folder:Marker2} Character=Body2@Workspace
+client1: player1 children {Backpack:Backpack PlayerGui:PlayerGui PlayerScripts:PlayerScripts StarterGear:StarterGear} PlayerGui={Folder:Marker1} Backpack={Folder:Marker1} StarterGear={Folder:Marker1} PlayerScripts={} Character=Body1@Workspace
+client1: player2 children {Backpack:Backpack StarterGear:StarterGear} Backpack={Folder:Marker2} StarterGear={Folder:Marker2} Character=Body2@Workspace
+client1: moved Roamer: parent PlayerGui value start step 0 seen 1 log ancestry PlayerGui
+client1: moved Hider: parent nil value start step 0 seen 1 log ancestry nil
+client1: written Roamer: parent PlayerGui value written step 1 seen 1 log step 1,value written
+client1: written Hider: parent nil value start step 0 seen 1 log 
+client1: written: my gui marker true player1 backpack marker true
+client1: back Roamer: parent ReplicatedStorage value written step 1 seen 1 log ancestry ReplicatedStorage
+client1: back Hider: parent ReplicatedStorage value written step 1 seen nil log value written,ancestry ReplicatedStorage
+client1: back Roamer: found true same true
+client1: back Hider: found true same true
+client1: made: in my gui true
+client1: out: found true same true added Made:gui before parent ReplicatedStorage
+client2: player1 children {Backpack:Backpack StarterGear:StarterGear} Backpack={Folder:Marker1} StarterGear={Folder:Marker1} Character=Body1@Workspace
+client2: player2 children {Backpack:Backpack PlayerGui:PlayerGui PlayerScripts:PlayerScripts StarterGear:StarterGear} PlayerGui={Folder:Marker2} Backpack={Folder:Marker2} StarterGear={Folder:Marker2} PlayerScripts={} Character=Body2@Workspace
+client2: moved Roamer: parent nil value start step 0 seen 2 log ancestry nil
+client2: moved Hider: parent nil value start step 0 seen 2 log ancestry nil
+client2: written Roamer: parent nil value start step 0 seen 2 log 
+client2: written Hider: parent nil value start step 0 seen 2 log 
+client2: written: my gui marker nil player1 backpack marker true
+client2: back Roamer: parent ReplicatedStorage value written step 1 seen nil log value written,ancestry ReplicatedStorage
+client2: back Hider: parent ReplicatedStorage value written step 1 seen nil log value written,ancestry ReplicatedStorage
+client2: back Roamer: found true same true
+client2: back Hider: found true same true
+client2: made: in my gui false
+client2: out: found true same false added Made:gui before parent nil

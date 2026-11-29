@@ -1,0 +1,23 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 3 clients (each running the client's half, users 1 to 3 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+# repeated: 3 captures, the same lines
+server: players 1,2,3
+server: from 1 tell 2
+server: InvokeClient 1 -> true 101 c1
+server: InvokeClient 2 -> true 202 c2
+server: InvokeClient 3 -> true 303 c3
+client1: me 1 Player
+client1: players 1,2,3 count 3
+client1: events all 1 Last=1>2
+client1: asked call2 -> 1 120; call1 -> 1 110
+client1: events burst 1; burst 2; burst 3; burst 4; burst 5; burst 6; burst 7; burst 8; burst 9; burst 10; only 1
+client2: me 2 Player
+client2: players 2,1,3 count 3
+client2: events told by 1; all 1 Last=1>2
+client2: asked call2 -> 2 220; call1 -> 2 210
+client2: events burst 1; burst 2; burst 3; burst 4; burst 5; burst 6; burst 7; burst 8; burst 9; burst 10; only 2
+client3: me 3 Player
+client3: players 3,2,1 count 3
+client3: events all 1 Last=1>2
+client3: asked call2 -> 3 320; call1 -> 3 310
+client3: events burst 1; burst 2; burst 3; burst 4; burst 5; burst 6; burst 7; burst 8; burst 9; burst 10; only 3

@@ -173,6 +173,24 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
 /// Each side's print collects its lines (tools/parity/run.mjs LOOPBACK_COLLECT: the same text)
 const LOOPBACK_COLLECT: &str = "local __LoopbackLines, __LoopbackRealPrint = {}, print\nlocal function print(...)\n\tlocal Parts = table.pack(...)\n\tfor Index = 1, Parts.n do\n\t\tParts[Index] = tostring(Parts[Index])\n\tend\n\ttable.insert(__LoopbackLines, table.concat(Parts, \" \", 1, Parts.n))\nend";
 
+/// How many real clients a paired probe's session has (tools/parity/run.mjs `loopbackClients`): its parity line's `clients=<n>`,
+/// else one
+fn loopback_clients(probe: &str) -> usize {
+    probe
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("--").map(str::trim_start).and_then(|rest| rest.strip_prefix("parity:")))
+        .and_then(|options| options.split_whitespace().find_map(|word| word.strip_prefix("clients=")))
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(1)
+}
+
+/// A roster of `clients` real clients as the real session has them (tools/parity/run.mjs `loopbackRoster`): users 1 to n, each
+/// named Player
+fn loopback_roster(clients: usize) -> String {
+    let entries: Vec<String> = (1..=clients).map(|user| format!(r#"{{"identity":{{"userId":{user},"name":"Player"}}}}"#)).collect();
+    format!("[{}]", entries.join(","))
+}
+
 /// One side of a paired probe (tools/parity/run.mjs `loopbackText`): the file with the other side's lines blanked, wrapped so
 /// the client prints both sides' lines at the end (loopback.luau)
 fn loopback_text(prelude: &str, helpers: &str, probe: &str, side: &str) -> String {
@@ -191,27 +209,33 @@ fn loopback_text(prelude: &str, helpers: &str, probe: &str, side: &str) -> Strin
             }
         })
         .collect();
+    // (a probe of several clients: each side knows how many there are; loopback.luau)
+    let clients = loopback_clients(probe);
+    let header = if clients > 1 { format!("local __LoopbackClients = {clients}\n") } else { String::new() };
     format!(
-        "{LOOPBACK_COLLECT}\n{prelude}\n{helpers}\nP.base = debug.info(1, \"l\") local __ParityOk, __ParityError = pcall(function()\n{}\nend)\nif not __ParityOk then\n\tprint(\"probe-error \" .. P.err(__ParityError))\nend\n__LoopbackFinish(__LoopbackLines, __LoopbackRealPrint)\n",
+        "{header}{LOOPBACK_COLLECT}\n{prelude}\n{helpers}\nP.base = debug.info(1, \"l\") local __ParityOk, __ParityError = pcall(function()\n{}\nend)\nif not __ParityOk then\n\tprint(\"probe-error \" .. P.err(__ParityError))\nend\n__LoopbackFinish(__LoopbackLines, __LoopbackRealPrint)\n",
         kept.join("\n")
     )
 }
 
-/// A paired probe's batch job for `ree run --run-context loopback`
-fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, server: &str, client: &str) -> serde_json::Value {
+/// A paired probe's batch job for `ree run --run-context loopback` (`clients` real clients: a roster of them, client 1 ending
+/// the run once it printed every side's lines)
+fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, server: &str, client: &str, clients: usize) -> serde_json::Value {
     let harness = scratch.join(format!("{name}.luau"));
-    std::fs::write(&harness, format!("return {{\n\tServer = function(Context)\n{server}\nend,\n\tClient = function(Context)\n{client}\n__LoopbackRealPrint(\"@done\")\nend,\n}}\n")).unwrap();
-    serde_json::json!({
-        "id": name,
-        "args": [
-            "--harness", harness.to_string_lossy().into_owned(),
-            "--roots", empty.to_string_lossy().into_owned(),
-            "--seconds", "120",
-            "--max-wall-seconds", "60",
-            "--run-context", "loopback",
-            "--animations", animations_dir().to_string_lossy().into_owned(),
-        ]
-    })
+    let done = if clients > 1 { "if P.client == 1 then __LoopbackRealPrint(\"@done\") end" } else { "__LoopbackRealPrint(\"@done\")" };
+    std::fs::write(&harness, format!("return {{\n\tServer = function(Context)\n{server}\nend,\n\tClient = function(Context)\n{client}\n{done}\nend,\n}}\n")).unwrap();
+    let mut args = vec![
+        "--harness".to_string(), harness.to_string_lossy().into_owned(),
+        "--roots".into(), empty.to_string_lossy().into_owned(),
+        "--seconds".into(), "120".into(),
+        "--max-wall-seconds".into(), "60".into(),
+        "--run-context".into(), "loopback".into(),
+        "--animations".into(), animations_dir().to_string_lossy().into_owned(),
+    ];
+    if clients > 1 {
+        args.extend(["--client-profile".to_string(), loopback_roster(clients)]);
+    }
+    serde_json::json!({ "id": name, "args": args })
 }
 
 /// The paired probes (probes/loopback): a server and its client in one play session, as a real play session's two sides ran
@@ -242,7 +266,7 @@ fn paired_probes_print_what_a_real_server_and_client_printed() {
         let probe = std::fs::read_to_string(dir.join("probes").join("loopback").join(format!("{name}.luau"))).unwrap();
         let server = loopback_text(&prelude, &helpers, &probe, "server");
         let client = loopback_text(&prelude, &helpers, &probe, "client");
-        jobs.push(loopback_probe_job(&scratch, &empty, name, &server, &client));
+        jobs.push(loopback_probe_job(&scratch, &empty, name, &server, &client, loopback_clients(&probe)));
         queued.push((name.as_str(), expected));
     }
     let results = run_batch(&scratch, &jobs);

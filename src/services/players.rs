@@ -469,8 +469,10 @@ pub(crate) fn join(lua: &Lua, engine: &Rc<Engine>, mut profile: Rc<crate::client
     {
         let state = engine.state.borrow();
         let ids: Vec<(f64, InstanceId)> = state.dom.at(players).children.iter().filter(|&&child| state.dom.at(child).class == class).filter_map(|&child| Some((state.dom.number(child, K::UserId as NameId)?, child))).collect();
+        // (a loopback server's clients' players, joined or waiting to: their users are theirs)
+        let clients: Vec<f64> = engine.loopback().map_or_else(Vec::new, |endpoint| endpoint.links.borrow().iter().filter_map(|link| link.player.get()).filter_map(|(player, _)| state.dom.number(player, K::UserId as NameId)).collect());
         if !own && profile.identity.user_id.is_none() {
-            let taken = |id: f64| id == engine.profile().identity.user_id() || ids.iter().any(|&(held, _)| held == id);
+            let taken = |id: f64| id == engine.profile().identity.user_id() || ids.iter().any(|&(held, _)| held == id) || clients.contains(&id);
             let free = (1..).map(f64::from).find(|&id| !taken(id)).unwrap_or(1.0);
             Rc::make_mut(&mut profile).identity.user_id = Some(free);
         }
@@ -478,6 +480,9 @@ pub(crate) fn join(lua: &Lua, engine: &Rc<Engine>, mut profile: Rc<crate::client
         if let Some(&(_, present)) = ids.iter().find(|&&(held, _)| held == user_id) {
             let name = String::from_utf8_lossy(state.dom.at(present).name.as_bytes()).into_owned();
             return Err(format!("user {user_id} is in the game already ({name}): give the player an identity.userId of its own"));
+        }
+        if !own && clients.contains(&user_id) {
+            return Err(format!("user {user_id} is a client of the run (--client-profile): give the player an identity.userId of its own"));
         }
     }
     let player = {

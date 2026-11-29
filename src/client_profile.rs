@@ -1092,17 +1092,74 @@ pub fn empty_lists(mut patch: Json) -> Json {
     patch
 }
 
+/// The real clients of a loopback run from a roster (one `--client-profile` layer that is a JSON array of profiles, inline or a
+/// file's: `source` names it), each entry merged over `common` (the run's profile from its other layers, as they give it): the
+/// first entry is the primary client, the run's own player, which takes `common`'s identity too; each other entry takes
+/// `common` without its identity. An entry sets no `game` or `data` (the server's, one a run: a layer of their own gives them).
+/// User ids: every id an entry sets is its own (two the same are refused); each entry that sets none takes the lowest positive
+/// id no other entry has, in roster order, the primary the default 1 where it is free. An entry after the first without a name
+/// is `Player<n>`, n its place in the roster. Each profile's sources are `sources` and the roster's.
+pub fn roster(common: &Json, entries: &[Json], source: &str, sources: &[String]) -> Result<Vec<ClientProfile>, String> {
+    if entries.is_empty() {
+        return Err(format!("client profile {source}: a roster lists one client profile or more (it is empty)"));
+    }
+    if entries.len() > 64 {
+        return Err(format!("client profile {source}: a roster lists 64 clients at most (it lists {})", entries.len()));
+    }
+    let mut without_identity = common.clone();
+    if let Some(map) = without_identity.as_object_mut() {
+        map.remove("identity");
+    }
+    let mut profiles = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        let at = |error: String| format!("client profile {source}, roster entry {}: {error}", index + 1);
+        let fields = object(entry, "the entry").map_err(at)?;
+        if let Some(field) = ["game", "data"].into_iter().find(|field| fields.contains_key(*field)) {
+            return Err(at(format!("{field} is the server's, one a run (pass it in a --client-profile layer of its own)")));
+        }
+        ClientProfile::from_json(&without_nulls(entry)).map_err(at)?;
+        let mut merged = if index == 0 { common.clone() } else { without_identity.clone() };
+        merge_patch(&mut merged, entry);
+        let mut profile = ClientProfile::from_json(&merged).map_err(at)?;
+        profile.sources = sources.iter().cloned().chain(std::iter::once(source.to_string())).collect();
+        profiles.push(profile);
+    }
+    // (the ids the entries set are theirs; the others take the lowest free ones, in order)
+    for (index, profile) in profiles.iter().enumerate() {
+        if let Some(id) = profile.identity.user_id
+            && let Some(other) = profiles[..index].iter().position(|earlier| earlier.identity.user_id == Some(id))
+        {
+            return Err(format!("client profile {source}: roster entries {} and {} are both user {id} (each client is a user of its own)", other + 1, index + 1));
+        }
+    }
+    let mut taken: Vec<f64> = profiles.iter().filter_map(|profile| profile.identity.user_id).collect();
+    for (index, profile) in profiles.iter_mut().enumerate() {
+        if profile.identity.user_id.is_none() {
+            let free = (1..).map(f64::from).find(|id| !taken.contains(id)).unwrap_or(1.0);
+            taken.push(free);
+            // (the primary's default stays unset: a run's own player is user 1 unless it says otherwise)
+            if index > 0 || free != 1.0 {
+                profile.identity.user_id = Some(free);
+            }
+        }
+        if index > 0 && profile.identity.name.is_none() {
+            profile.identity.name = Some(format!("Player{}", index + 1));
+        }
+    }
+    Ok(profiles)
+}
+
 /// A preset's JSON by name
 pub fn preset(name: &str) -> Option<Json> {
     PRESETS.iter().find(|(preset, _)| *preset == name).map(|(_, text)| serde_json::from_str(text).expect("a preset's JSON"))
 }
 
-/// One layer as `--client-profile` takes it: a preset's name, inline JSON (`{...}`), or a JSON file (any other text). Its
-/// JSON and its name for [`ClientProfile::sources`] (a file's absolute path, as a service is given it); a file read is noted
-/// for prepared runs (files.rs).
+/// One layer as `--client-profile` takes it: a preset's name, inline JSON (`{...}`, or a roster `[...]`: [`roster`]), or a JSON
+/// file (any other text). Its JSON and its name for [`ClientProfile::sources`] (a file's absolute path, as a service is given
+/// it); a file read is noted for prepared runs (files.rs).
 pub fn read_layer(spec: &str) -> Result<(Json, String), String> {
     let spec = spec.trim();
-    if spec.starts_with('{') {
+    if spec.starts_with('{') || spec.starts_with('[') {
         let value = serde_json::from_str(spec).map_err(|error| format!("client profile (inline JSON): {error}"))?;
         return Ok((value, "inline".into()));
     }
@@ -1149,8 +1206,8 @@ fn json_end(text: &str) -> usize {
     text.len()
 }
 
-/// The layers of a spec as `--client-profile` and [`ENV`] take them: parts separated by `;`, a part that starts with `{`
-/// running to its closing brace first (inline JSON may hold `;`), each trimmed, empty ones left out
+/// The layers of a spec as `--client-profile` and [`ENV`] take them: parts separated by `;`, a part that starts with `{` (or
+/// `[`, a roster) running to its closing bracket first (inline JSON may hold `;`), each trimmed, empty ones left out
 pub fn split_spec(spec: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut rest = spec;
@@ -1159,7 +1216,7 @@ pub fn split_spec(spec: &str) -> Vec<&str> {
         if part.is_empty() {
             break;
         }
-        let from = if part.starts_with('{') { json_end(part) } else { 0 };
+        let from = if part.starts_with('{') || part.starts_with('[') { json_end(part) } else { 0 };
         match part[from..].find(';') {
             Some(at) => {
                 parts.push(part[..from + at].trim());
@@ -1185,7 +1242,7 @@ pub fn read_spec(spec: &str) -> Result<Vec<(Json, String)>, String> {
 pub fn absolute_spec(spec: &str) -> String {
     split_spec(spec)
         .into_iter()
-        .map(|part| if part.starts_with('{') || preset(part).is_some() { part.to_string() } else { crate::launch::absolute(part) })
+        .map(|part| if part.starts_with('{') || part.starts_with('[') || preset(part).is_some() { part.to_string() } else { crate::launch::absolute(part) })
         .collect::<Vec<_>>()
         .join(";")
 }

@@ -33,6 +33,21 @@ fn pair() -> Emulator {
     client
 }
 
+/// A joined session of `clients` real clients (a roster: users 1 to n) with an empty project: the first client's Emulator (it holds
+/// the server and the others)
+fn session(clients: usize) -> Emulator {
+    let mut options = options(RunContext::Loopback);
+    options.roster = (2..=clients)
+        .map(|user| roblox_engine_emulator::client_profile::ClientProfile {
+            identity: roblox_engine_emulator::client_profile::Identity { user_id: Some(user as f64), ..Default::default() },
+            ..Default::default()
+        })
+        .collect();
+    let client = loopback::start(&Engine::new, &options, &ProjectSpec::default(), loopback::Spec::default(), &|_, _| {}).unwrap();
+    loopback::join(&client.lua, &client.engine).unwrap();
+    client
+}
+
 fn on_server(client: &Emulator, name: &str, source: &str) {
     client.engine.run_on_server(name, source).unwrap();
 }
@@ -201,6 +216,40 @@ fn loopback_bench() {
     }
     let (flush, apply) = (median(flushes), median(applies));
     row(&mut rows, "a replicated creation, on the client (per instance)", format!("{:.2} us (and the server's flush {:.2} us)", us(apply), us(flush)), "<= 0.3 us", apply <= 0.3e-6);
+
+    // a session of several clients (a roster): what each client past the first adds to an idle frame, to a replicated write end
+    // to end and to a replicated creation (the server's frame read once, each client applying its own copy)
+    let session_rows = std::env::var("REE_BENCH_SESSIONS").map_or(true, |value| value != "0");
+    if session_rows {
+        drop(session(4));
+        for clients in [2usize, 4] {
+            let idle_session = idle(&|| session(clients));
+            let each = (idle_session - idle_pair) / (clients - 1) as f64;
+            row(&mut rows, &format!("idle frame, {clients} clients: each client past the first"), format!("{:.2} us (session {:.2} us, pair {:.2})", us(each), us(idle_session), us(idle_pair)), "about a client's frame", true);
+        }
+        let workload = work("Write(\"ReplicatedStorage\")");
+        for clients in [2usize, 4] {
+            let written = per_op(&|| session(clients), write_frames, writes * write_frames as f64, &|client: &Emulator| on_server(client, "Bench", &workload));
+            row(&mut rows, &format!("a replicated write, end to end, {clients} clients: + over the pair"), format!("{:+.0} ns ({:.0} vs {:.0})", ns(written - shown), ns(written), ns(shown)), "about a client's apply each", true);
+        }
+        for clients in [2usize, 4] {
+            let mut samples = Vec::new();
+            for _ in 0..REPEATS {
+                let client = session(clients);
+                client.step(1.0 / 60.0).unwrap();
+                on_server(&client, "Make", "for _ = 1, 2000 do local P = Instance.new('Part') P.Anchored = true P.Parent = workspace end");
+                let started = Instant::now();
+                client.step(1.0 / 60.0).unwrap();
+                client.step(1.0 / 60.0).unwrap();
+                let made = started.elapsed().as_secs_f64();
+                let started = Instant::now();
+                client.step(1.0 / 60.0).unwrap();
+                client.step(1.0 / 60.0).unwrap();
+                samples.push((made - started.elapsed().as_secs_f64()) / parts);
+            }
+            row(&mut rows, &format!("a replicated creation, {clients} clients: the session's frames (per instance)"), format!("{:.2} us", us(median(samples))), "about a client's apply each", true);
+        }
+    }
 
     eprintln!("\n{}\n", rows.join("\n"));
 }

@@ -83,6 +83,8 @@ mod request_tests;
 #[cfg(test)]
 mod loopback_tests;
 #[cfg(test)]
+mod loopback_session_tests;
+#[cfg(test)]
 mod teams_tests;
 #[cfg(test)]
 mod loading_tests;
@@ -164,6 +166,10 @@ pub struct Options {
     /// the device and screen, settings, locale and country, policy, ownership, groups and friends, the game's ids and the
     /// stores' starting contents. Its unset fields keep the engine's own answers.
     pub profile: client_profile::ClientProfile,
+    /// A loopback run's other real clients, in roster order (`--client-profile` given a roster: a JSON array of profiles,
+    /// [`client_profile::roster`]; `profile` is its first): each is a client of its own linked to the server. Empty in every
+    /// other run, and on each side's own options (src/loopback).
+    pub roster: Vec<client_profile::ClientProfile>,
     pub verbose: bool,
     pub offline: bool,
     /// The host's checkout: its state dir ([`state_dir`]) holds the caches (manifest bundles, Studio
@@ -199,6 +205,7 @@ impl Default for Options {
             place_name: "Place".into(),
             local_player: true,
             profile: client_profile::ClientProfile::default(),
+            roster: Vec::new(),
             verbose: false,
             offline: false,
             repo: default_repo(),

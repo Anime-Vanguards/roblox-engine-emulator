@@ -1,0 +1,8 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 4 clients (each running the client's half, users 1 to 4 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+# repeated: 3 captures, the same lines
+server: players 1,2,3,4 children 1,2,3,4
+client1: players 1,2,3,4 children 1,2,3,4 joins J1,J2,J3,J4
+client2: players 2,1,3,4 children 2,1,3,4 joins J1,J2,J3,J4
+client3: players 3,2,1,4 children 3,2,1,4 joins J2,J1,J3,J4
+client4: players 4,3,1,2 children 4,3,1,2 joins J3,J1,J2,J4

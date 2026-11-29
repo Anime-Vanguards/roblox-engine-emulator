@@ -51,6 +51,9 @@ pub struct Entry {
     pub trace: Option<String>,
     /// A loopback run's side that wrote it ("server", "client"); none in every other run
     pub side: Option<&'static str>,
+    /// A loopback session of several clients: the user id of the client's player that wrote it (none on the server's lines and
+    /// in a run of one client)
+    pub user_id: Option<i64>,
 }
 
 impl Entry {
@@ -62,6 +65,9 @@ impl Entry {
         }
         if let Some(side) = self.side {
             line["side"] = serde_json::json!(side);
+        }
+        if let Some(user_id) = self.user_id {
+            line["userId"] = serde_json::json!(user_id);
         }
         line
     }
@@ -83,6 +89,8 @@ pub struct Output {
     pub done: bool,
     /// A loopback run's side: its lines carry it ([`Entry::side`])
     pub side: Option<&'static str>,
+    /// A loopback session's client of several: its lines carry its player's user id ([`Entry::user_id`])
+    pub user_id: Option<i64>,
     /// A loopback run's server: its lines go to the client's list, which holds both sides' in the order written
     pub forward: Option<Forward>,
     /// Optional per-run byte cap on collected output (used by `--batch` jobs so a runaway printing probe cannot
@@ -118,10 +126,10 @@ impl Output {
                 diagnostic(trace);
             }
         }
-        self.deliver(Entry { kind, message, time, trace, side: self.side });
+        self.deliver(Entry { kind, message, time, trace, side: self.side, user_id: self.user_id });
     }
 
-    /// Keeps a line: in a loopback server's, in the client's list
+    /// Keeps a line: in a loopback server's (and a session's other client's), in the first client's list
     fn deliver(&mut self, entry: Entry) {
         if let Some(client) = self.forward.as_ref().and_then(|forward| forward.0.upgrade()) {
             // (the client's own list is never borrowed while the server runs: the pair steps one side at a time)
@@ -202,7 +210,7 @@ impl Output {
         let message = format!("{key} is not emulated");
         self.missing.push((key, 1));
         // (the verbose line above stands for it: hosts' recorded verbose output keeps that one)
-        self.deliver(Entry { kind: MISSING, message, time, trace: at, side: self.side });
+        self.deliver(Entry { kind: MISSING, message, time, trace: at, side: self.side, user_id: self.user_id });
     }
 
     /// The unemulated members used, as `ree run` and `ree record` summaries list them ([`unemulated`]).

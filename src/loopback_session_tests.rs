@@ -1,0 +1,499 @@
+//! A loopback session of several clients (src/loopback, a `--client-profile` roster): each roster entry a real client of its
+//! own linked to the one server. Each test runs a harness through `record::run` as `ree run --run-context loopback` does.
+
+use std::path::{Path, PathBuf};
+
+use crate::{
+    launch::Host,
+    loopback_tests::run_pair,
+    record::run,
+};
+
+/// The output lines of a summary as `side[userId] kind: message`
+fn lines(summary: &serde_json::Value) -> Vec<String> {
+    summary["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            let user = line["userId"].as_i64().map_or(String::new(), |id| format!("[{id}]"));
+            format!("{}{user} {}: {}", line["side"].as_str().unwrap_or("-"), line["kind"].as_str().unwrap_or("?"), line["message"].as_str().unwrap_or(""))
+        })
+        .collect()
+}
+
+fn has(lines: &[String], wanted: &str) -> bool {
+    lines.iter().any(|line| line == wanted)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("ree-session-{name}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Each roster entry is a client of its own: the server's harness runs once and each client's once; each client's player is its
+/// entry's (its user id, an unset one the lowest free, an unset name `Player<n>`); each client's lines carry its user id, and the
+/// summary lists each client's counts in roster order
+#[test]
+fn a_roster_starts_a_client_for_each_entry() {
+    let summary = run_pair(
+        "roster",
+        r##"
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		print("server starts", Context.Player.UserId)
+		task.wait()
+		local Ids = {}
+		for _, Player in Players:GetPlayers() do
+			table.insert(Ids, Player.Name .. "=" .. Player.UserId)
+		end
+		print("players", table.concat(Ids, " "))
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer
+		print("client", Me.Name, Me.UserId, #Players:GetPlayers(), Context.Side)
+		task.wait(0.1)
+		if Me.UserId == 41 then
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":41}},{"identity":{"userId":93,"name":"Bea"}},{}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "server print: server starts 41"), "{lines:?}");
+    assert!(has(&lines, "server print: players Player=41 Bea=93 Player3=1"), "{lines:?}");
+    assert!(has(&lines, "client[41] print: client Player 41 3 client"), "{lines:?}");
+    assert!(has(&lines, "client[93] print: client Bea 93 3 client"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: client Player3 1 3 client"), "{lines:?}");
+    assert_eq!(lines.iter().filter(|line| line.starts_with("server print: server starts")).count(), 1, "{lines:?}");
+    let clients = summary["loopback"]["clients"].as_array().unwrap();
+    let ids: Vec<i64> = clients.iter().map(|client| client["userId"].as_i64().unwrap()).collect();
+    assert_eq!(ids, [41, 93, 1]);
+    assert!(clients.iter().all(|client| client["joinedAt"] == 0), "{clients:?}");
+    let created: u64 = clients.iter().map(|client| client["replicated"]["created"].as_u64().unwrap()).sum();
+    assert_eq!(summary["loopback"]["replicated"]["created"].as_u64(), Some(created));
+}
+
+/// A roster of one is a run of one client: its lines and summary keep their shape
+#[test]
+fn a_roster_of_one_keeps_a_lone_clients_shape() {
+    let summary = run_pair(
+        "roster-one",
+        "return { Client = function() print('one', game:GetService('Players').LocalPlayer.UserId) print('@done') end }",
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":7}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client print: one 7"), "{lines:?}");
+    assert!(summary["loopback"].get("clients").is_none(), "{summary}");
+}
+
+/// What a roster cannot be is refused before anything boots, naming the entry and the field
+#[test]
+fn roster_mistakes_are_refused_before_the_run() {
+    let refused = |extra: &[&str], record: bool| -> String {
+        let mut words: Vec<String> = ["--harness", "x.luau", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+        if record {
+            words.extend(["--out".to_string(), "out".to_string()]);
+        }
+        words.extend(extra.iter().map(|s| s.to_string()));
+        match run::parse(&words, record) {
+            Err(error) => error,
+            Ok(args) => match crate::launch::prepare(&args.engine, Path::new(".")) {
+                Err(error) => error,
+                Ok(_) => String::from("accepted"),
+            },
+        }
+    };
+    let error = refused(&["--client-profile", r#"[{"identity":{"userId":5}},{"identity":{"userId":5}}]"#], false);
+    assert!(error.contains("roster entries 1 and 2 are both user 5"), "{error}");
+    let error = refused(&["--client-profile", "[]"], false);
+    assert!(error.contains("roster lists one client profile or more"), "{error}");
+    let error = refused(&["--client-profile", "[{}]", "--client-profile", "[{}]"], false);
+    assert!(error.contains("a second roster"), "{error}");
+    let error = refused(&["--client-profile", r#"[{},{"data":{}}]"#], false);
+    assert!(error.contains("roster entry 2: data is the server's"), "{error}");
+    let error = refused(&["--client-profile", r#"[{},{"identity":{"userId":1.5}}]"#], false);
+    assert!(error.contains("roster entry 2: identity.userId"), "{error}");
+    let words: Vec<String> = ["--harness", "x.luau", "--client-profile", "[{},{}]"].iter().map(|s| s.to_string()).collect();
+    let args = run::parse(&words, false).unwrap();
+    let error = crate::launch::prepare(&args.engine, Path::new(".")).map(|_| ()).unwrap_err();
+    assert!(error.contains("pass --run-context loopback"), "{error}");
+    let error = refused(&["--record-side", "client:x"], true);
+    assert!(error.contains("--record-side client:<userId>"), "{error}");
+    let error = refused(&["--record-side", "client:7"], false);
+    assert!(error.contains("a loopback recording's"), "{error}");
+    // (a profile's own layers still split around a roster's brackets and semicolons)
+    let parts = crate::client_profile::split_spec(r#"phone;[{"identity":{"name":"a;b"}},{}];{"device":{"kind":"touch"}}"#);
+    assert_eq!(parts, ["phone", r#"[{"identity":{"name":"a;b"}},{}]"#, r#"{"device":{"kind":"touch"}}"#]);
+}
+
+/// One client fires, the server acts, another hears it: FireClient reaches the client of its player alone, FireAllClients each
+/// client; calls each client makes at once (each numbering its own from the same start) come back to their callers; the server's
+/// calls to each client come back from that client
+#[test]
+fn one_client_fires_and_another_hears() {
+    let summary = run_pair(
+        "relay",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		local Relay = Instance.new("RemoteEvent")
+		Relay.Name = "Relay"
+		Relay.Parent = Storage
+		local Ask = Instance.new("RemoteFunction")
+		Ask.Name = "Ask"
+		Ask.Parent = Storage
+		Relay.OnServerEvent:Connect(function(Player, To)
+			local Target = Players:GetPlayerByUserId(To)
+			Relay:FireClient(Target, "from", Player)
+			Relay:FireAllClients("all", Player.UserId)
+		end)
+		Ask.OnServerInvoke = function(Player, Delay)
+			task.wait(Delay)
+			return Player.UserId * 10
+		end
+		task.wait(0.5)
+		for _, Player in Players:GetPlayers() do
+			task.spawn(function()
+				print("InvokeClient", Player.UserId, Ask:InvokeClient(Player))
+			end)
+		end
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer.UserId
+		local Relay = Storage:WaitForChild("Relay")
+		local Ask = Storage:WaitForChild("Ask")
+		Ask.OnClientInvoke = function()
+			return Me + 1000
+		end
+		local Heard = {}
+		Relay.OnClientEvent:Connect(function(Kind, Value)
+			table.insert(Heard, Kind .. " " .. (if typeof(Value) == "Instance" then Value.Name .. "#" .. Value.UserId else tostring(Value)))
+		end)
+		if Me == 1 then
+			Relay:FireServer(2)
+		end
+		local Answers = {}
+		task.spawn(function()
+			table.insert(Answers, "slow " .. Ask:InvokeServer(0.2))
+		end)
+		table.insert(Answers, "fast " .. Ask:InvokeServer(0.05))
+		task.wait(1)
+		print("heard", table.concat(Heard, "; "), "answers", table.concat(Answers, "; "))
+		if Me == 1 then
+			task.wait(0.1)
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}},{"identity":{"userId":3,"name":"C"}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client[1] print: heard all 1 answers fast 10; slow 10"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: heard from A#1; all 1 answers fast 20; slow 20"), "{lines:?}");
+    assert!(has(&lines, "client[3] print: heard all 1 answers fast 30; slow 30"), "{lines:?}");
+    for user in 1..=3 {
+        assert!(has(&lines, &format!("server print: InvokeClient {user} {}", user + 1000)), "{lines:?}");
+    }
+}
+
+/// Another player's PlayerGui is out of a client's view (measured, clients_private.luau): a client has no copy of it; what the
+/// server moves in leaves the client's DataModel as for a move out of the containers, misses what changes there and comes back
+/// as the same instance holding the server's values and attributes; one made there arrives new when it comes out
+#[test]
+fn another_players_gui_is_out_of_a_clients_view() {
+    let summary = run_pair(
+        "private",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		task.wait()
+		local One = Players:GetPlayerByUserId(1)
+		local Marker = Instance.new("Folder")
+		Marker.Name = "Marker"
+		Marker.Parent = One.PlayerGui
+		local Pack = Instance.new("Folder")
+		Pack.Name = "Pack"
+		Pack.Parent = One.Backpack
+		local Roamer = Instance.new("StringValue")
+		Roamer.Name = "Roamer"
+		Roamer.Value = "start"
+		Roamer.Parent = Storage
+		task.wait(0.3)
+		Roamer.Parent = One.PlayerGui
+		task.wait(0.1)
+		Roamer.Value = "written"
+		Roamer:SetAttribute("Step", 1)
+		task.wait(0.1)
+		Roamer.Parent = Storage
+		task.wait(0.1)
+		local Made = Instance.new("Folder")
+		Made.Name = "Made"
+		Made.Parent = One.PlayerGui
+		task.wait(0.1)
+		Made.Parent = Storage
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer.UserId
+		local Held = Storage:WaitForChild("Roamer")
+		Held:SetAttribute("Seen", true)
+		local One = Players:GetPlayerByUserId(1)
+		local Names = {}
+		for _, Child in One:GetChildren() do
+			table.insert(Names, Child.Name)
+		end
+		table.sort(Names)
+		print("player1 has", table.concat(Names, ","), "pack", One:WaitForChild("Backpack"):FindFirstChild("Pack") ~= nil)
+		local Log = {}
+		Held.Changed:Connect(function(Value)
+			table.insert(Log, "value " .. tostring(Value))
+		end)
+		Held.AncestryChanged:Connect(function(_, Parent)
+			table.insert(Log, "ancestry " .. tostring(Parent and Parent.Name))
+		end)
+		task.wait(0.35)
+		print("in gui", tostring(Held.Parent and Held.Parent.Name))
+		task.wait(0.2)
+		print("back", Storage:FindFirstChild("Roamer") == Held, Held.Value, Held:GetAttribute("Step"), Held:GetAttribute("Seen"), table.concat(Log, ","))
+		task.wait(0.3)
+		print("made", Storage:FindFirstChild("Made") ~= nil)
+		if Me == 2 then
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client[1] print: player1 has Backpack,PlayerGui,PlayerScripts,StarterGear pack true"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: player1 has Backpack,StarterGear pack true"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: in gui PlayerGui"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: in gui nil"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: back true written 1 true ancestry PlayerGui,value written,ancestry ReplicatedStorage"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: back true written 1 nil ancestry nil,value written,ancestry ReplicatedStorage"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: made true") && has(&lines, "client[2] print: made true"), "{lines:?}");
+}
+
+/// A client its harness lets go (Context.Leave(player)) steps no more and the server's calls waiting on it raise; the others go
+/// on, their calls answered and the server's events reaching them
+#[test]
+fn a_client_that_leaves_lets_the_others_go_on() {
+    let summary = run_pair(
+        "leave",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		local Ask = Instance.new("RemoteFunction")
+		Ask.Name = "Ask"
+		Ask.Parent = Storage
+		local Talk = Instance.new("RemoteEvent")
+		Talk.Name = "Talk"
+		Talk.Parent = Storage
+		task.wait(0.1)
+		for _, User in { 1, 2 } do
+			task.spawn(function()
+				print("InvokeClient", User, pcall(Ask.InvokeClient, Ask, Players:GetPlayerByUserId(User)))
+			end)
+		end
+		task.wait(0.05)
+		Context.Leave(Players:GetPlayerByUserId(2))
+		task.wait(0.5)
+		print("players", #Players:GetPlayers())
+		Talk:FireAllClients("after")
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer.UserId
+		local Ask = Storage:WaitForChild("Ask")
+		Storage:WaitForChild("Talk").OnClientEvent:Connect(function(Label)
+			print("heard", Label)
+		end)
+		Ask.OnClientInvoke = function()
+			task.wait(if Me == 2 then 5 else 0.2)
+			return "answer" .. Me
+		end
+		task.wait(1)
+		print("still here", Me)
+		if Me == 1 then
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1,"name":"One"}},{"identity":{"userId":2,"name":"Two"}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "server print: InvokeClient 2 false Player Two disconnected during remote call to ReplicatedStorage.Ask"), "{lines:?}");
+    assert!(has(&lines, "server print: InvokeClient 1 true answer1"), "{lines:?}");
+    assert!(has(&lines, "server print: players 1"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: heard after") && has(&lines, "client[1] print: still here 1"), "{lines:?}");
+    assert!(!has(&lines, "client[2] print: still here 2") && !has(&lines, "client[2] print: heard after"), "{lines:?}");
+}
+
+/// A held join holds the whole roster, Join() lets them all in at the frame's end, and a player a harness lets in with a profile
+/// of its own never takes a client's user id, nor one it names (a waiting client's included)
+#[test]
+fn a_held_join_holds_the_roster_and_keeps_its_ids() {
+    let summary = run_pair(
+        "held",
+        r##"
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		Context.HoldJoin()
+		local Guest = Context.Join({ identity = { name = "Guest" } })
+		print("guest", Guest.UserId)
+		print("taken", pcall(Context.Join, { identity = { name = "Copy", userId = 2 } }))
+		task.wait(0.1)
+		print("before", #Players:GetPlayers())
+		print("joined", Context.Join().UserId)
+		task.wait()
+		print("after", #Players:GetPlayers())
+	end,
+	Client = function(Context)
+		print("client", Players.LocalPlayer.UserId, #Players:GetPlayers())
+		task.wait(0.1)
+		if Players.LocalPlayer.UserId == 1 then
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "server print: guest 3"), "{lines:?}");
+    assert!(lines.iter().any(|line| line.starts_with("server print: taken false") && line.contains("user 2 is a client of the run")), "{lines:?}");
+    assert!(has(&lines, "server print: before 1") && has(&lines, "server print: joined 1") && has(&lines, "server print: after 3"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: client 1 3") && has(&lines, "client[2] print: client 2 3"), "{lines:?}");
+    let clients = summary["loopback"]["clients"].as_array().unwrap();
+    assert!(clients.iter().all(|client| client["joinedAt"].as_u64().is_some_and(|frame| frame > 0)), "{clients:?}");
+}
+
+/// `--record-side client:<userId>` records the world of the client whose player is that user, wherever it is in the roster;
+/// events.json's client lines carry each client's user id
+#[test]
+fn record_side_names_a_client_by_its_user() {
+    let dir = scratch("record");
+    let harness = dir.join("Recorded.luau");
+    std::fs::write(
+        &harness,
+        r##"
+return {
+	Client = function()
+		local Me = game:GetService("Players").LocalPlayer.UserId
+		local Own = Instance.new("Part")
+		Own.Name = "Mine" .. Me
+		Own.Parent = workspace
+		print("made", Own.Name)
+	end,
+}
+"##,
+    )
+    .unwrap();
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let record = |out: &Path, roster: &str| {
+        let words: Vec<String> = [
+            "--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--seconds", "0.2", "--run-context", "loopback", "--out", &out.to_string_lossy(),
+            "--client-profile", roster, "--record-side", "client:93",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let args = run::parse(&words, true).unwrap();
+        run::record(&args, &Host::default()).unwrap()
+    };
+    let has_name = |root: &Path, name: &str| {
+        let bytes = std::fs::read(root.join("scene.rbxm")).unwrap();
+        bytes.windows(name.len()).any(|window| window == name.as_bytes())
+    };
+    for (label, roster) in [("first", r#"[{"identity":{"userId":41}},{"identity":{"userId":93}}]"#), ("second", r#"[{"identity":{"userId":93}},{"identity":{"userId":41}}]"#)] {
+        let out = dir.join(label);
+        let summary = record(&out, roster);
+        assert!(has_name(&out, "Mine93") && !has_name(&out, "Mine41"), "{label}: the recording is client 93's world");
+        let events = std::fs::read_to_string(out.join("events.json")).unwrap();
+        assert!(events.contains("\"userId\": 41") && events.contains("\"userId\": 93"), "{events}");
+        assert_eq!(summary["loopback"]["clients"].as_array().map(Vec::len), Some(2));
+    }
+    let words: Vec<String> = ["--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--run-context", "loopback", "--out", &dir.join("none").to_string_lossy(), "--client-profile", "[{},{}]", "--record-side", "client:93"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let error = run::record(&run::parse(&words, true).unwrap(), &Host::default()).unwrap_err();
+    assert!(error.contains("no client of the run is user 93"), "{error}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// At `--identity 4` each client's harness runs in its own client's Studio VM (lua/vms.rs), as the server's runs in the server's:
+/// one module the server makes in ReplicatedStorage, required by the tooling and the game on the server and on two clients, is
+/// six results, each VM's own, and `_G` is each VM's own
+#[test]
+fn each_client_has_a_studio_vm_of_its_own() {
+    let summary = run_pair(
+        "studio-vms",
+        r##"
+local RS = game:GetService("ReplicatedStorage")
+return {
+	Server = function(Context)
+		_G.Mark = "server"
+		local Module = Instance.new("ModuleScript")
+		Module.Name = "Shared"
+		Module.Source = "return {}"
+		Module.Parent = RS
+		require(Module).Marked = "server"
+		local Game = Instance.new("Script")
+		Game.Source = 'print("server game", _G.Mark, require(game:GetService("ReplicatedStorage").Shared).Marked)'
+		Game.Parent = game:GetService("ServerScriptService")
+		task.wait(0.5)
+		print("server tool", _G.Mark, require(Module).Marked)
+	end,
+	Client = function(Context)
+		local Me = game:GetService("Players").LocalPlayer.UserId
+		_G.Mark = Me
+		local Module = RS:WaitForChild("Shared")
+		require(Module).Marked = Me
+		local Game = Instance.new("LocalScript")
+		Game.Source = 'print("client game", game:GetService("Players").LocalPlayer.UserId, _G.Mark, require(game:GetService("ReplicatedStorage").Shared).Marked)'
+		Game.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		task.wait(0.5)
+		print("client tool", Me, _G.Mark, require(Module).Marked)
+	end,
+}
+"##,
+        None,
+        &["--identity", "4", "--client-profile", r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#],
+    );
+    let mut lines: Vec<String> = lines(&summary).into_iter().filter(|line| line.contains(" print: ")).collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "client[1] print: client game 1 nil nil",
+            "client[1] print: client tool 1 1 1",
+            "client[2] print: client game 2 nil nil",
+            "client[2] print: client tool 2 2 2",
+            "server print: server game nil nil",
+            "server print: server tool server server",
+        ],
+        "{lines:?}"
+    );
+}

@@ -196,5 +196,21 @@
 			"line": "client: web ",
 			"why": "the real engine's player is signed in to no account, so the web refuses each question about its friends (HTTP 401); ree answers as for a player with no friends (false, empty lists), or from the client profile's friends"
 		}
+	],
+	"clients_relay": [
+		{
+			"line": "client3: players 3,2,1 count 3",
+			"why": "a roster's clients join together, at one frame boundary, and each lists the other players as they came into the game; the real session's clients joined one after another, ten seconds apart, and a later one listed what came in before it in another order (the last to come in first): the order of a staggered join, which one boundary does not have"
+		}
+	],
+	"clients_order": [
+		{
+			"line": "client3: players 3,2,1,4 children 3,2,1,4 joins J2,J1,J3,J4",
+			"why": "a roster's clients join together, at one frame boundary, and each lists the other players as they came into the game; the real session's clients joined one after another, ten seconds apart, and a later one listed what came in before it in another order (the last to come in first): the order of a staggered join, which one boundary does not have"
+		},
+		{
+			"line": "client4: players 4,3,1,2 children 4,3,1,2 joins J3,J1,J2,J4",
+			"why": "a roster's clients join together, at one frame boundary, and each lists the other players as they came into the game; the real session's clients joined one after another, ten seconds apart, and a later one listed what came in before it in another order (the last to come in first): the order of a staggered join, which one boundary does not have"
+		}
 	]
 }

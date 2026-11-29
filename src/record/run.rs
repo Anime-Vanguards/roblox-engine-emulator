@@ -90,6 +90,9 @@ pub struct RecordArgs {
     pub latency: Option<u32>,
     /// `--record-side server` (`record --run-context loopback`): record the server's world instead of the client's
     pub record_server: bool,
+    /// `--record-side client:<userId>` (`record --run-context loopback`): record the world of the client whose player is that
+    /// user (a roster's: `--client-profile`)
+    pub record_client: Option<f64>,
 }
 
 impl RecordArgs {
@@ -567,11 +570,17 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     if latency.is_some() && !loopback {
         return Err("--latency is a loopback run's (--run-context loopback)".into());
     }
-    let record_server = match value("--record-side").as_deref() {
-        None | Some("client") => false,
-        Some("server") if loopback && record => true,
-        Some("server") => return Err("--record-side is a loopback recording's (record --run-context loopback)".into()),
-        Some(other) => return Err(format!("--record-side must be client or server, not {other}")),
+    let (record_server, record_client) = match value("--record-side").as_deref() {
+        None | Some("client") => (false, None),
+        Some(side) if !(loopback && record) && (side == "server" || side.starts_with("client:")) => return Err("--record-side is a loopback recording's (record --run-context loopback)".into()),
+        Some("server") => (true, None),
+        // (a client by its player's user id: a whole number, as a profile's identity.userId is)
+        Some(side) if side.starts_with("client:") => {
+            let id = side["client:".len()..].trim();
+            let user = id.parse::<i64>().ok().filter(|user| user.unsigned_abs() <= 9007199254740992).ok_or_else(|| format!("--record-side client:<userId> takes a whole number of a user id, not {id}"))?;
+            (false, Some(user as f64))
+        }
+        Some(other) => return Err(format!("--record-side must be client, client:<userId> or server, not {other}")),
     };
     let out = value("--dir").or_else(|| value("--out")).or_else(|| value("--dump-scene")).map(PathBuf::from);
     if record && out.is_none() {
@@ -623,7 +632,7 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
         .map(|text| text.parse::<usize>().ok().filter(|&n| n > 0).ok_or("--max-output-bytes: not a positive byte count"))
         .transpose()?;
     let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || std::env::var("REE_TIMING_CHECK").as_deref() == Ok("1"));
-    Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server })
+    Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server, record_client })
 }
 
 /// The exit code of a run whose status is `error` (its harness or a frame failed), with its summary printed and
@@ -812,9 +821,24 @@ fn start_loopback(args: &RecordArgs, host: &Host, options: &crate::Options, spec
     })?;
     crate::luau_profile::install(&client.lua);
     let (server_lua, server) = client.engine.peer_server().ok_or("not a loopback client")?;
+    // (`--record-side client:<userId>`: a client of the run's, by its player; the first's is the client's own recording)
+    if let Some(user) = args.record_client {
+        let first = client.engine.options.profile.identity.user_id();
+        let others = client.engine.other_clients();
+        if user != first && !others.iter().any(|(_, engine)| engine.options.profile.identity.user_id() == user) {
+            let ids: Vec<String> = std::iter::once(first).chain(others.iter().map(|(_, engine)| engine.options.profile.identity.user_id())).map(|id| format!("{id}")).collect();
+            return Err(format!("--record-side client:{user}: no client of the run is user {user} (its clients: {})", ids.join(", ")));
+        }
+        if user != first
+            && let Some(link) = client.engine.peer.borrow().as_ref()
+        {
+            link.record.set(Some(user));
+        }
+    }
     // (the thread's CPU time past HOST_BACKSTOP times the limit fires it too, and wall time past the run's cap)
     let wall_cap = args.max_wall_seconds.filter(|&cap| cap > 0.0).unwrap_or(f64::INFINITY);
-    for (lua, engine) in [(&server_lua, &server), (&*client.lua, &client.engine)] {
+    let others = client.engine.other_clients();
+    for (lua, engine) in [(&server_lua, &server), (&*client.lua, &client.engine)].into_iter().chain(others.iter().map(|(lua, engine)| (lua, engine))) {
         let timeout = crate::watchdog::ScriptTimeout::install_with(lua, engine, limit, crate::watchdog::stop_after(args.script_timeouts), crate::watchdog::HOST_BACKSTOP, wall_cap);
         let mut state = engine.state.borrow_mut();
         state.sched.timeout = timeout;
@@ -970,11 +994,14 @@ pub(crate) fn run_done(emulator: &Emulator, args: &RecordArgs, host: &Host, ran:
 }
 
 /// A summary's `unemulated` list (crate::output::unemulated): the members the run's scripts used that the engine does not
-/// emulate, a loopback client's beside its server's. None (the key left out) when they used none.
+/// emulate, a loopback client's beside its server's (and a session's other clients'). None (the key left out) when they used none.
 fn unemulated(engine: &Rc<crate::Engine>) -> Option<Json> {
     let mut sides = vec![engine.state.borrow().output.unemulated()];
     if let Some((_, server)) = engine.peer_server() {
         sides.push(server.state.borrow().output.unemulated());
+    }
+    for (_, other) in engine.other_clients() {
+        sides.push(other.state.borrow().output.unemulated());
     }
     crate::output::unemulated(&sides)
 }
@@ -1206,7 +1233,9 @@ pub fn run(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Option<&
 /// A loopback run (src/loopback): the server's harness starts (its `Server`) and runs to its first yield, the player joins,
 /// then the client's harness starts (its `Client`) and the frames run, the pair stepped together. When the server's
 /// harness held the join (Context.HoldJoin), the server steps alone until it calls Context.Join, and the player joins at
-/// that frame's end. The run fails when either side's harness does.
+/// that frame's end. The run fails when either side's harness does. A session of several clients (a roster) joins them
+/// together and starts each client's `Client` in roster order, the first's last (its frames run the session); it fails when
+/// any client's harness does.
 fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Option<&Recorder>) -> Result<Ran, String> {
     use crate::loopback::{self, Side};
     let (server_lua, server) = engine.peer_server().ok_or("not a loopback client")?;
@@ -1235,6 +1264,15 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
     if !ahead || bridge.join_asked.get() {
         crate::timing::time("loopback: join", || loopback::join(lua, engine))?;
     }
+    // (a session's other clients: each one's harness started as the first's is, its deferred flush after it; a harness that
+    // failed before its first yield fails the run)
+    let others = engine.other_clients();
+    let mut others_begun = Vec::with_capacity(others.len());
+    for (other_lua, other) in &others {
+        let begun = if bridge.joined.get() { begin_side(other_lua, other, args, Side::Client)? } else { idle_begun(other_lua, other)? };
+        scheduler::flush_deferred(other_lua, other).map_err(|error| error.to_string())?;
+        others_begun.push(begun);
+    }
     // (a join held to the run's end: the client never joined, and nothing of it runs)
     let mut client_begun = if bridge.joined.get() { begin_side(lua, engine, args, Side::Client)? } else { idle_begun(lua, engine)? };
     if ahead {
@@ -1243,12 +1281,23 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
     let mut ran = finish_run(lua, engine, args, recorder, client_begun)?;
     // (a loopback run is not prepared ahead by a service: v1 runs its jobs cold, so its checkpoint is not reported)
     ran.checkpoint = false;
-    if let CallOutcome::Failed(message, trace) = server_begun.harness_call.outcome().map_err(|error| error.to_string())? {
-        server.output("error", message.clone(), trace);
-        if ran.status == "ok" || ran.status == "yielded" {
-            ran.status = "error".into();
+    let failed = |ran: &mut Ran, side: &Rc<Engine>, call: &crate::lua::globals::Call| -> Result<(), String> {
+        if let CallOutcome::Failed(message, trace) = call.outcome().map_err(|error| error.to_string())? {
+            side.output("error", message.clone(), trace);
+            if ran.status == "ok" || ran.status == "yielded" {
+                ran.status = "error".into();
+            }
+            ran.failure.get_or_insert(message);
         }
-        ran.failure.get_or_insert(message);
+        Ok(())
+    };
+    for ((_, other), begun) in others.iter().zip(&others_begun) {
+        failed(&mut ran, other, &begun.harness_call)?;
+    }
+    failed(&mut ran, &server, &server_begun.harness_call)?;
+    // (a recorded client that never joined: its recording holds no frame of the session)
+    if let Some(user) = args.record_client.filter(|_| !bridge.joined.get()) {
+        engine.output("warn", format!("--record-side client:{user}: user {user} never joined (the server held the join to the run's end): the recording holds no frame of the session"), None);
     }
     Ok(ran)
 }
@@ -1565,6 +1614,7 @@ fn step_frames(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opti
         // per-run output byte cap (used by `--batch` so a runaway printing job stops early)
         if engine.state.borrow().output.cap_exceeded
             || engine.peer_server().is_some_and(|(_, s)| s.state.borrow().output.cap_exceeded)
+            || engine.peer.borrow().as_ref().is_some_and(|link| link.others.iter().any(|other| other.engine.state.borrow().output.cap_exceeded))
         {
             steps.fail("output exceeded per-job output cap".into());
             steps.code = crate::watchdog::EXIT_CAP;
@@ -1593,7 +1643,10 @@ fn step_frames(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opti
         }
         if let Some(recorder) = recorder {
             let sampled = crate::loopback::recorded(engine);
-            crate::timing::time("frames: sample", || crate::luau_profile::engine_step("recorder", || recorder.sample(&sampled, frame)));
+            // (a session's client its harness let go: its recording ends at its last frame)
+            if !quit_session(engine, &sampled) {
+                crate::timing::time("frames: sample", || crate::luau_profile::engine_step("recorder", || recorder.sample(&sampled, frame)));
+            }
         }
         steps.stepped = frame;
     }
@@ -1604,6 +1657,12 @@ fn step_frames(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opti
         resume_between(lua, engine, checkpoint)?;
     }
     Ok(false)
+}
+
+/// Whether `sampled`, the client a session of several clients records, has left it (Context.Leave): it steps no more
+fn quit_session(engine: &Rc<Engine>, sampled: &Rc<Engine>) -> bool {
+    let session = engine.peer.borrow().as_ref().is_some_and(|link| !link.others.is_empty());
+    session && sampled.loopback().is_some_and(|endpoint| endpoint.side == crate::loopback::Side::Client && endpoint.bridge.left.get())
 }
 
 /// A run being prepared ahead (record/prepare.rs) whose harness yielded before any checkpoint: frame 0
@@ -1645,6 +1704,9 @@ pub(crate) fn wall_cap_from(engine: &Rc<Engine>, started: Option<std::time::Inst
     if let Some((_, server)) = engine.peer_server() {
         set(server.state.borrow().sched.timeout.clone());
     }
+    for (_, other) in engine.other_clients() {
+        set(other.state.borrow().sched.timeout.clone());
+    }
 }
 
 /// Whether this run (or either side of a loopback run) hit its per-run wall-clock cap (`--max-wall-seconds`).
@@ -1652,7 +1714,8 @@ fn wall_cap_exceeded(engine: &Rc<Engine>, args: &RecordArgs, started: std::time:
     let cap = args.max_wall_seconds.filter(|&seconds| seconds > 0.0)?;
     let exceeded = started.elapsed().as_secs_f64() >= cap
         || engine.state.borrow().sched.timeout.as_ref().is_some_and(|t| t.wall_exceeded())
-        || engine.peer_server().is_some_and(|(_, s)| s.state.borrow().sched.timeout.as_ref().is_some_and(|t| t.wall_exceeded()));
+        || engine.peer_server().is_some_and(|(_, s)| s.state.borrow().sched.timeout.as_ref().is_some_and(|t| t.wall_exceeded()))
+        || engine.peer.borrow().as_ref().is_some_and(|link| link.others.iter().any(|other| other.engine.state.borrow().sched.timeout.as_ref().is_some_and(|t| t.wall_exceeded())));
     exceeded.then_some(cap)
 }
 
@@ -1670,6 +1733,15 @@ fn timeouts_stop(engine: &Rc<Engine>, stepped: u32) -> Option<String> {
             .and_then(|timeout| timeout.stopped())
     {
         return Some(format!("after frame {stepped}: the server: {why}"));
+    }
+    // (a session's other clients: the third timeout of any of their VMs, named by its player's user id)
+    if let Some(link) = engine.peer.borrow().as_ref() {
+        for other in &link.others {
+            let stopped = other.engine.state.borrow().sched.timeout.clone().filter(|t| !t.wall_exceeded() && !t.output_capped()).and_then(|timeout| timeout.stopped());
+            if let Some(why) = stopped {
+                return Some(format!("after frame {stepped}: client {}: {why}", other.engine.options.profile.identity.user_id()));
+            }
+        }
     }
     let timeout = engine.state.borrow().sched.timeout.clone()?;
     if timeout.wall_exceeded() || timeout.output_capped() {
@@ -2146,6 +2218,13 @@ fn install_players(lua: &Lua, engine: &Rc<Engine>, context: &LuaTable, loopback:
                 && given.is_none_or(|given| given == client_player)
             {
                 endpoint.bridge.leave_asked.set(true);
+                return Ok(());
+            }
+            // (a session's other client's player: that client leaves at the next frame boundary)
+            if let (Some(endpoint), Some(given)) = (&loopback, given)
+                && let Some(link) = endpoint.links.borrow().iter().find(|link| link.player.get().is_some_and(|(held, _)| held == given))
+            {
+                link.leave_asked.set(true);
                 return Ok(());
             }
             let local = e.world().local_player;

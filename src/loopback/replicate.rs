@@ -178,14 +178,23 @@ pub enum Change {
     Prop(InstanceId, NameId, bool),
     Attr(InstanceId, Str),
     Tag(InstanceId, Str),
-    /// A remote message, in its place among the changes
-    Message(Msg),
+    /// A remote message, in its place among the changes, and whom it goes to (a session of several clients: [`To`])
+    Message(Msg, To),
     /// The collision-group registry changed (services/physics.rs): logged at the first change since the last flush, which
     /// sends the registry as it then is in this place, once however often it changed
     CollisionGroups,
     /// A WorldModel's own collision groups changed (services/physics.rs): logged at their first change since the last flush,
     /// which sends them as they then are in this place, once however often they changed
     WorldGroups(InstanceId),
+}
+
+/// Whom a server's remote message goes to: every client, one player's (FireClient, InvokeClient, a call's answer), or the
+/// clients whose view its instance is in (an event a client's copy fires too: a Sound's)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum To {
+    All,
+    Player(InstanceId),
+    View,
 }
 
 /// Which properties replicate ([`NOT_REPLICATED`])
@@ -300,27 +309,114 @@ fn excluded(server: &Engine) -> Vec<InstanceId> {
     out
 }
 
-/// The join's copy of the server's replicated containers into the client, and the hooks that log the server's changes
-/// from then on. The server's lazily made regions are made first (the copy is of instances). The loopback player pairs
-/// with the client's local player, and the containers a server makes for it (Backpack, PlayerGui, StarterGear) with the
-/// client's of their class, made where the client has none. No event fires for the copy: no client script runs yet.
-pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc<Engine>, bridge: &Rc<Bridge>, server_player: InstanceId, client_player: InstanceId) -> Result<(), String> {
-    let _ = (server_lua, client_lua);
+/// A client joining ([`join`]): its engine, its bridge, its player on the server and its own local player
+pub struct Joining<'a> {
+    pub client: &'a Rc<Engine>,
+    pub bridge: &'a Rc<Bridge>,
+    pub server_player: InstanceId,
+    pub client_player: InstanceId,
+}
+
+/// The join's copy of the server's replicated containers into each joining client (a session of several clients joins them
+/// all at once, in roster order), and the hooks that log the server's changes from then on. The server's lazily made regions
+/// are made first (the copy is of instances). Each client's player pairs with its local player, and the containers a server
+/// makes for it (Backpack, PlayerGui, StarterGear) with the client's of their class, made where the client has none. Another
+/// player's PlayerGui is not copied: a client never has one (measured, a 0.747 session of two clients,
+/// tools/parity/probes/loopback/clients_private.luau: each client saw the other's Player with its Backpack and StarterGear and
+/// what was in them, and no PlayerGui). No event fires for the copy: no client script runs yet.
+pub fn join(server: &Rc<Engine>, joining: &[Joining]) -> Result<(), String> {
     let filter = Rc::new(Filter::new(&server.reflection));
     let excluded = excluded(server);
-    // (what both sides hold from the start and the server sends, as it has it now: services/starting.rs)
-    crate::services::starting::share(server, client);
-    // the client's services, made where it has none (with no state borrowed: services run code as they are made)
-    let mut pairs = Vec::new();
-    for (name, service) in containers(server) {
+    for joiner in joining {
+        // (what both sides hold from the start and the server sends, as it has it now: services/starting.rs)
+        crate::services::starting::share(server, joiner.client);
+    }
+    let services = containers(server);
+    for &(_, service) in &services {
         // (what only the server can make, made now: a lazily imported plan's instances; a bundle that waits to import stays
         // waiting, and the Studio snapshot's placeholders stay lazy: lazy.rs)
         crate::timing::time("loopback: join: make the server's lazy regions", || make_lazy_regions(server, service, &excluded));
-        let game = client.world().game;
-        let copy = crate::services::get_service(client, game, name).map_err(|_| format!("the client cannot make {name}"))?;
-        pairs.push((name, service, copy));
+    }
+    // each client's services, made where it has none (with no state borrowed: services run code as they are made)
+    let mut pairs_of = Vec::with_capacity(joining.len());
+    for joiner in joining {
+        let game = joiner.client.world().game;
+        let mut pairs = Vec::with_capacity(services.len());
+        for &(name, service) in &services {
+            let copy = crate::services::get_service(joiner.client, game, name).map_err(|_| format!("the client cannot make {name}"))?;
+            pairs.push((name, service, copy));
+        }
+        pairs_of.push(pairs);
     }
     let copying = crate::timing::start("loopback: join: copy");
+    // (each list in the order its children came into the containers: Ranks, which stop here)
+    let ranks = std::mem::take(&mut *joining[0].bridge.ranks.borrow_mut());
+    // (the players' PlayerGuis: each client is sent its own alone, in a session of several clients)
+    let guis = if joining.len() > 1 { player_guis(server) } else { Vec::new() };
+    for (joiner, pairs) in joining.iter().zip(&pairs_of) {
+        let private: Vec<InstanceId> = guis.iter().filter(|&&(player, _)| player != joiner.server_player).map(|&(_, gui)| gui).collect();
+        copy_into(server, joiner, pairs, &ranks, &filter, &excluded, &private);
+    }
+    copying.stop();
+    // the server's replicated instances from now on, and the hooks that log their changes (ReplicatedFirst replicates no
+    // more after the join)
+    {
+        let mut state = server.state.borrow_mut();
+        for &(name, service) in &services {
+            if name == "ReplicatedFirst" {
+                continue;
+            }
+            mark(&mut state, service, true, &excluded);
+        }
+    }
+    for joiner in joining {
+        let (client, bridge) = (joiner.client, joiner.bridge);
+        // Copy the server's collision-group registry before client scripts run (tools/parity/probes/loopback/collision_groups.luau)
+        if let Some(snapshot) = crate::services::physics::snapshot(server) {
+            crate::services::physics::apply_snapshot(client, snapshot);
+        }
+        // and the own groups of the WorldModels the join copied
+        for (id, snapshot) in crate::services::physics::model_snapshots(server) {
+            let copy = bridge.ids.borrow().to_client.get(id);
+            if let Some(copy) = copy {
+                crate::services::physics::apply_model_snapshot(client, copy, snapshot);
+            }
+        }
+        // (the manifest's aliases, for the client's own requests at its copy of the mount: project::model_assets share_aliases)
+        #[cfg(feature = "bundles")]
+        crate::project::model_assets::share_aliases(server, client, &|id| bridge.ids.borrow().to_client.get(id));
+    }
+    server.state.borrow_mut().loopback_log = Some(Vec::new());
+    let bridges: Vec<Rc<Bridge>> = joining.iter().map(|joiner| joiner.bridge.clone()).collect();
+    install(server, &bridges, filter, excluded);
+    for joiner in joining {
+        install_client(joiner.client, joiner.bridge);
+    }
+    Ok(())
+}
+
+/// Each player's PlayerGui on the server: (the player, its PlayerGui)
+fn player_guis(server: &Engine) -> Vec<(InstanceId, InstanceId)> {
+    let reflection = &server.reflection;
+    let (Some(player_class), Some(gui_class)) = (reflection.class_id("Player"), reflection.class_id("PlayerGui")) else { return Vec::new() };
+    let Some(players) = crate::services::find_service(server, server.world().game, "Players") else { return Vec::new() };
+    let state = server.state.borrow();
+    let mut out = Vec::new();
+    for &player in state.dom.at(players).children.iter() {
+        if state.dom.at(player).class != player_class {
+            continue;
+        }
+        if let Some(gui) = state.dom.find_child_of_class(player, gui_class) {
+            out.push((player, gui));
+        }
+    }
+    out
+}
+
+/// The join's copy into one client ([`join`]); `private`: the PlayerGuis of the other players, which it is not sent (each of
+/// their instances noted as one the client lacks: [`Hidden`])
+fn copy_into(server: &Engine, joiner: &Joining, pairs: &[(&'static str, InstanceId, InstanceId)], ranks: &Ranks, filter: &Filter, excluded: &[InstanceId], private: &[InstanceId]) {
+    let (client, bridge, server_player, client_player) = (joiner.client, joiner.bridge, joiner.server_player, joiner.client_player);
     let mut server_state = server.state.borrow_mut();
     let mut client_state = client.state.borrow_mut();
     crate::project::share_studio(&server_state, &mut client_state, client.world().game);
@@ -329,17 +425,19 @@ pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc
     let mut refs: Vec<(InstanceId, NameId, InstanceId)> = Vec::new();
     let mut attribute_refs: Vec<(InstanceId, Str, InstanceId)> = Vec::new();
     let mut created = 0u64;
-    // (each list in the order its children came into the containers: Ranks, which stop here)
-    let ranks = std::mem::take(&mut *bridge.ranks.borrow_mut());
     let mut keyed: Vec<(u64, InstanceId)> = Vec::new();
     let mut stack: Vec<(InstanceId, InstanceId)> = Vec::new();
-    for &(name, service, copy) in &pairs {
+    for &(name, service, copy) in pairs {
         ids.pair(service, copy);
-        copy_values(&server_state, &mut client_state, reflection, &filter, service, copy, false, (&mut refs, &mut attribute_refs), crate::services::tag_added);
+        copy_values(&server_state, &mut client_state, reflection, filter, service, copy, false, (&mut refs, &mut attribute_refs), crate::services::tag_added);
         server_state.dom.at_mut(service).flags |= flags::SENT;
-        push_joined(&server_state, &ranks, service, copy, &mut keyed, &mut stack);
+        push_joined(&server_state, ranks, service, copy, &mut keyed, &mut stack);
         while let Some((node, parent)) = stack.pop() {
             if excluded.contains(&node) {
+                continue;
+            }
+            if private.contains(&node) {
+                hide_tree(&server_state, &mut bridge.hidden.borrow_mut(), node, Hidden::Lacks);
                 continue;
             }
             let instance = server_state.dom.at(node);
@@ -372,9 +470,9 @@ pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc
                 }
             };
             ids.pair(node, made);
-            copy_values(&server_state, &mut client_state, reflection, &filter, node, made, paired.is_none(), (&mut refs, &mut attribute_refs), crate::services::tag_added);
+            copy_values(&server_state, &mut client_state, reflection, filter, node, made, paired.is_none(), (&mut refs, &mut attribute_refs), crate::services::tag_added);
             server_state.dom.at_mut(node).flags |= flags::SENT;
-            push_joined(&server_state, &ranks, node, made, &mut keyed, &mut stack);
+            push_joined(&server_state, ranks, node, made, &mut keyed, &mut stack);
         }
         let _ = name;
     }
@@ -393,39 +491,25 @@ pub fn join(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc
         mirror_waiting(&server_state, &mut client_state, &ids, waiting.into_iter());
     }
     bridge.stats.borrow_mut().created += created;
-    copying.stop();
-    drop(ids);
-    drop(client_state);
-    drop(server_state);
-    // the server's replicated instances from now on, and the hooks that log their changes (ReplicatedFirst replicates no
-    // more after the join)
-    {
-        let mut state = server.state.borrow_mut();
-        for &(name, service, _) in &pairs {
-            if name == "ReplicatedFirst" {
-                continue;
-            }
-            mark(&mut state, service, true, &excluded);
-        }
+}
+
+/// Why a server instance the session's clients have (flagged sent) is not in one client's view ([`Bridge::hidden`]): it was
+/// only ever in another player's PlayerGui (the client has no copy), or it went there from the client's view (its copy is out
+/// of the client's DataModel, as one out of the containers is, and what changed since did not reach it)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hidden {
+    Lacks,
+    Stale,
+}
+
+/// Notes `root` and what is below it as `why` hidden from a client (what is noted already stays as it is)
+pub(super) fn hide_tree(state: &State, hidden: &mut FxHashMap<InstanceId, Hidden>, root: InstanceId, why: Hidden) {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let Some(instance) = state.dom.get(node) else { continue };
+        hidden.entry(node).or_insert(why);
+        stack.extend(instance.children.iter().copied());
     }
-    // Copy the server's collision-group registry before client scripts run (tools/parity/probes/loopback/collision_groups.luau)
-    if let Some(snapshot) = crate::services::physics::snapshot(server) {
-        crate::services::physics::apply_snapshot(client, snapshot);
-    }
-    // and the own groups of the WorldModels the join copied
-    for (id, snapshot) in crate::services::physics::model_snapshots(server) {
-        let copy = bridge.ids.borrow().to_client.get(id);
-        if let Some(copy) = copy {
-            crate::services::physics::apply_model_snapshot(client, copy, snapshot);
-        }
-    }
-    // (the manifest's aliases, for the client's own requests at its copy of the mount: project::model_assets share_aliases)
-    #[cfg(feature = "bundles")]
-    crate::project::model_assets::share_aliases(server, client, &|id| bridge.ids.borrow().to_client.get(id));
-    server.state.borrow_mut().loopback_log = Some(Vec::new());
-    install(server, bridge, filter, excluded);
-    install_client(client, bridge);
-    Ok(())
 }
 
 /// An attribute's instance as the client holds it: its copy, or an InstanceHandle of none for one it lacks (measured, Studio
@@ -548,8 +632,10 @@ pub(super) fn mark(state: &mut State, root: InstanceId, on: bool, excluded: &[In
 
 /// The server's hooks: a moved, written, attributed or tagged instance that replicates is logged for the frame's flush
 /// ([`flush`]); each tests the instance's flag first, so a change elsewhere costs one test.
-fn install(server: &Rc<Engine>, bridge: &Rc<Bridge>, filter: Rc<Filter>, excluded: Vec<InstanceId>) {
-    *bridge.filter.borrow_mut() = Some(filter);
+fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excluded: Vec<InstanceId>) {
+    for bridge in bridges {
+        *bridge.filter.borrow_mut() = Some(filter.clone());
+    }
     let mut hooks = server.hooks.borrow_mut();
     hooks.hierarchy_changed.push(Box::new(move |state, id, _old, new| {
         let was = state.dom.at(id).flags & flags::REPLICATED != 0;
@@ -580,12 +666,28 @@ fn install(server: &Rc<Engine>, bridge: &Rc<Bridge>, filter: Rc<Filter>, exclude
             log.push(Change::Attr(id, Str::from(name)));
         }
     }));
-    let log = bridge.clone();
     // (an import kept for a client copy on its way stays when the server frees the instance: the copy takes it when its tree
     // arrives, and its Destroy follows; apply)
-    hooks.instance_freed.push(Box::new(move |_, id| {
-        log.ids.borrow_mut().to_client.remove(id);
-    }));
+    match bridges {
+        [bridge] => {
+            let log = bridge.clone();
+            hooks.instance_freed.push(Box::new(move |_, id| {
+                log.ids.borrow_mut().to_client.remove(id);
+            }));
+        }
+        _ => {
+            let logs = bridges.to_vec();
+            hooks.instance_freed.push(Box::new(move |_, id| {
+                for log in &logs {
+                    log.ids.borrow_mut().to_client.remove(id);
+                    let mut hidden = log.hidden.borrow_mut();
+                    if !hidden.is_empty() {
+                        hidden.remove(&id);
+                    }
+                }
+            }));
+        }
+    }
 }
 
 /// The client's hook: a copy it frees forgets its server instance
@@ -606,11 +708,17 @@ pub fn flush(server: &Engine, bridge: &Bridge) {
     let Some(log) = state.loopback_log.as_mut().filter(|log| !log.is_empty()).map(std::mem::take) else { return };
     // (the collision groups as they are now, if they changed since the last flush: sent in the place of the first change)
     let mut groups = crate::services::physics::flushed(server);
+    // (a session of several clients: the frame's messages are made once, then each goes to the clients whose view it is in,
+    // [`route`]; a lone client takes them all)
+    let endpoint = server.loopback.borrow().clone();
+    let links = endpoint.as_ref().map(|endpoint| endpoint.links.borrow());
+    let session = links.as_ref().filter(|links| links.len() > 1);
     // (a client cut off hears nothing more: the frame's changes go nowhere, loopback/mod.rs)
-    let Some(filter) = bridge.filter.borrow().clone().filter(|_| !bridge.cut.get()) else {
+    let Some(filter) = bridge.filter.borrow().clone().filter(|_| session.is_some() || !bridge.cut.get()) else {
         crate::services::physics::flush_done(server);
         return;
     };
+    let mut tos: Vec<(usize, To)> = Vec::new();
     let reflection = &server.reflection;
     let mut out: Vec<Msg> = Vec::with_capacity(log.len());
     // (how many of each instance's moves this batch still holds: its last one, when it was destroyed, is its destroy)
@@ -629,7 +737,12 @@ pub fn flush(server: &Engine, bridge: &Bridge) {
     let mut created = 0u64;
     for change in log {
         match change {
-            Change::Message(message) => out.push(message),
+            Change::Message(message, to) => {
+                if session.is_some() {
+                    tos.push((out.len(), to));
+                }
+                out.push(message);
+            }
             Change::CollisionGroups => {
                 if let Some(snapshot) = groups.take() {
                     out.push(Msg::CollisionGroups(snapshot));
@@ -679,15 +792,256 @@ pub fn flush(server: &Engine, bridge: &Bridge) {
             }
         }
     }
+    // (the WorldModels whose groups changed but which the client has no copy of: they log a marker again at their next change)
+    crate::services::physics::flush_done(server);
+    if let Some(links) = session {
+        let _ = (writes, created);
+        route(server, &mut state, links.as_slice(), &filter, out, tos);
+        return;
+    }
     {
         let mut stats = bridge.stats.borrow_mut();
         stats.writes += writes;
         stats.created += created;
     }
-    // (the WorldModels whose groups changed but which the client has no copy of: they log a marker again at their next change)
-    crate::services::physics::flush_done(server);
     drop(state);
     bridge.outgoing(Side::Server).borrow_mut().open.extend(out);
+}
+
+/// Whose view a server instance is in, in a session of several clients ([`route`]): every client's, or (inside a player's
+/// PlayerGui, the PlayerGui itself too) that player's client's alone (measured: clients_private.luau)
+struct Views {
+    players: Option<InstanceId>,
+    player: Option<ClassId>,
+    gui: Option<ClassId>,
+    /// The last instance asked of and its owner (a frame's writes come in runs of one instance's)
+    last: std::cell::Cell<Option<(InstanceId, Option<InstanceId>)>>,
+}
+
+impl Views {
+    fn new(server: &Engine, state: &State) -> Views {
+        let reflection = &server.reflection;
+        let players = reflection.class_id("Players").and_then(|class| state.dom.at(server.world().game).children.iter().copied().find(|&child| state.dom.at(child).class == class));
+        Views {
+            players,
+            player: reflection.class_id("Player"),
+            gui: reflection.class_id("PlayerGui"),
+            last: std::cell::Cell::new(None),
+        }
+    }
+
+    /// The player whose PlayerGui holds `id` (or is it), if any
+    fn owner(&self, state: &State, id: InstanceId) -> Option<InstanceId> {
+        if let Some((last, owner)) = self.last.get()
+            && last == id
+        {
+            return owner;
+        }
+        let mut below: Option<InstanceId> = None;
+        let mut at = Some(id);
+        let mut owner = None;
+        while let Some(node) = at {
+            let Some(instance) = state.dom.get(node) else { break };
+            if instance.parent.is_some() && instance.parent == self.players && Some(instance.class) == self.player {
+                owner = below.filter(|&child| Some(state.dom.at(child).class) == self.gui).map(|_| node);
+                break;
+            }
+            below = Some(node);
+            at = instance.parent;
+        }
+        self.last.set(Some((id, owner)));
+        owner
+    }
+
+    /// The clients (bits of `links`, among `live`) whose view `id` is in
+    fn mask(&self, state: &State, id: InstanceId, links: &[Rc<Bridge>], live: u64) -> u64 {
+        match self.owner(state, id) {
+            None => live,
+            Some(player) => links.iter().find(|link| link.player.get().is_some_and(|(held, _)| held == player)).map_or(0, |link| link.bit.get()) & live,
+        }
+    }
+}
+
+/// A server frame's messages in a session of several clients ([`flush`]), each to the clients whose view it is in: a remote
+/// message to whom it was sent (`tos`: by its place in `out`), a change of an instance to the clients that see the instance
+/// ([`Views`]: another player's PlayerGui is out of a client's view, as ServerStorage is). An instance that goes out of a
+/// client's view (into another player's PlayerGui) leaves that client's DataModel as one going out of the containers does, and
+/// what changes while it is out does not reach it; one coming into its view arrives as one coming back into the containers (a
+/// copy it holds) or as a new one (one only ever in another player's PlayerGui) ([`reveal`]; measured, a 0.747 session of two
+/// clients: clients_private.luau). The list is made once and shared ([`super::bridge::Shared`]); each bridge seals it with
+/// its count.
+fn route(server: &Engine, state: &mut State, links: &[Rc<Bridge>], filter: &Filter, out: Vec<Msg>, tos: Vec<(usize, To)>) {
+    let reflection = &server.reflection;
+    let live = links.iter().filter(|link| link.joined.get() && !link.left.get() && !link.cut.get()).fold(0, |mask, link| mask | link.bit.get());
+    let views = Views::new(server, state);
+    // (a frame with no move has no instance coming into or out of a client's view: no client's hidden list is looked at)
+    let moves = out.iter().any(|message| matches!(message, Msg::Parent { .. } | Msg::Detach { .. }));
+    let hidden_of = |link: &Bridge, id: InstanceId| -> Option<Hidden> {
+        let hidden = link.hidden.borrow();
+        if hidden.is_empty() { None } else { hidden.get(&id).copied() }
+    };
+    let unseen = |id: InstanceId, mask: u64| -> u64 {
+        if !moves {
+            return mask;
+        }
+        links.iter().filter(|link| mask & link.bit.get() != 0 && hidden_of(link, id).is_some()).fold(mask, |mask, link| mask & !link.bit.get())
+    };
+    let mut shared: super::bridge::Shared = Vec::with_capacity(out.len());
+    let mut tos = tos.into_iter().peekable();
+    for (index, message) in out.into_iter().enumerate() {
+        let to = if tos.peek().is_some_and(|&(at, _)| at == index) { tos.next().map(|(_, to)| to) } else { None };
+        if let Some(to @ (To::All | To::Player(_))) = to {
+            let mask = match to {
+                To::Player(player) => links.iter().find(|link| link.player.get().is_some_and(|(held, _)| held == player)).map_or(0, |link| link.bit.get()) & live,
+                _ => live,
+            };
+            if mask != 0 {
+                shared.push((mask, message));
+            }
+            continue;
+        }
+        let mask = match &message {
+            Msg::CollisionGroups(_) => live,
+            Msg::Tree { parent, nodes, .. } => {
+                let mask = unseen(*parent, views.mask(state, *parent, links, live));
+                // (the clients it does not reach lack it: it reaches them whole if it comes into their view)
+                for link in links.iter().filter(|link| live & !mask & link.bit.get() != 0) {
+                    let mut hidden = link.hidden.borrow_mut();
+                    for node in nodes {
+                        hidden.insert(node.id, Hidden::Lacks);
+                    }
+                }
+                mask
+            }
+            &Msg::Parent { id, parent } => {
+                let after = parent.map_or(live, |parent| unseen(parent, views.mask(state, parent, links, live)));
+                let mut mask = 0;
+                let mut own: Vec<(u64, Msg)> = Vec::new();
+                for link in links.iter().filter(|link| live & link.bit.get() != 0) {
+                    let bit = link.bit.get();
+                    match (hidden_of(link, id), after & bit != 0) {
+                        (None, true) => mask |= bit,
+                        // (out of its view: its copy leaves its DataModel, as for a move out of the containers)
+                        (None, false) => {
+                            own.push((bit, Msg::Parent { id, parent: None }));
+                            hide_tree(state, &mut link.hidden.borrow_mut(), id, Hidden::Stale);
+                        }
+                        (Some(_), true) => {
+                            if let Some(parent) = parent {
+                                let mut messages = Vec::new();
+                                reveal(server, state, reflection, filter, &mut link.hidden.borrow_mut(), id, parent, &mut messages);
+                                own.extend(messages.into_iter().map(|message| (bit, message)));
+                            }
+                        }
+                        (Some(_), false) => {}
+                    }
+                }
+                if mask != 0 {
+                    shared.push((mask, message));
+                }
+                shared.extend(own);
+                continue;
+            }
+            &Msg::Detach { id } => unseen(id, views.mask(state, id, links, live)),
+            Msg::Prop { id, .. } | Msg::Attr { id, .. } | Msg::Attributes { id, .. } | Msg::Tag { id, .. } | Msg::WorldGroups { id, .. } | Msg::Fire { id, .. } => unseen(*id, views.mask(state, *id, links, live)),
+            &Msg::Destroy { id } => {
+                // (a client whose view it is out of has its copy destroyed all the same, as one out of the containers is)
+                links.iter().filter(|link| live & link.bit.get() != 0 && hidden_of(link, id) != Some(Hidden::Lacks)).fold(0, |mask, link| mask | link.bit.get())
+            }
+            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => live,
+        };
+        if mask != 0 {
+            shared.push((mask, message));
+        }
+    }
+    // each client's counts: its messages, the instances it was sent, the writes
+    let shared = Rc::new(shared);
+    for link in links {
+        let bit = link.bit.get();
+        let (mut count, mut created, mut writes) = (0usize, 0u64, 0u64);
+        for (_, message) in shared.iter().filter(|(mask, _)| mask & bit != 0) {
+            count += 1;
+            match message {
+                Msg::Tree { nodes, .. } => created += nodes.len() as u64,
+                Msg::Prop { .. } => writes += 1,
+                _ => {}
+            }
+        }
+        {
+            let mut stats = link.stats.borrow_mut();
+            stats.writes += writes;
+            stats.created += created;
+        }
+        link.seal_shared(&shared, count);
+    }
+}
+
+/// What one client gets of the server's `id`, coming into its view under `parent` (out of another player's PlayerGui), as it
+/// is now: a new tree for one it lacks (what below it the client holds a copy of comes back after it), or for a copy it holds,
+/// what a copy coming back into the containers takes ([`re_enter`]'s whole state), then each of its children in turn.
+/// `hidden`: the client's (what comes into view leaves it).
+#[allow(clippy::too_many_arguments)]
+fn reveal(server: &Engine, state: &State, reflection: &Reflection, filter: &Filter, hidden: &mut FxHashMap<InstanceId, Hidden>, id: InstanceId, parent: InstanceId, out: &mut Vec<Msg>) {
+    let Some(why) = hidden.remove(&id) else {
+        out.push(Msg::Parent { id, parent: Some(parent) });
+        return;
+    };
+    match why {
+        Hidden::Lacks => {
+            let mut nodes: Vec<Node> = Vec::new();
+            let mut known: Vec<(InstanceId, InstanceId)> = Vec::new();
+            let mut stack: Vec<(InstanceId, Option<u32>)> = vec![(id, None)];
+            while let Some((node, at)) = stack.pop() {
+                let Some(instance) = state.dom.get(node) else { continue };
+                if node != id && instance.flags & flags::REPLICATED == 0 {
+                    continue;
+                }
+                if node != id && hidden.get(&node) == Some(&Hidden::Stale) {
+                    if let Some(at) = at {
+                        known.push((node, nodes[at as usize].id));
+                    }
+                    continue;
+                }
+                hidden.remove(&node);
+                let index = nodes.len() as u32;
+                nodes.push(node_of(state, reflection, filter, node, at));
+                stack.extend(instance.children.iter().rev().map(|&child| (child, Some(index))));
+            }
+            let groups = crate::services::physics::sent_models(server, nodes.iter().map(|node| node.id));
+            out.push(Msg::Tree { parent, nodes, groups });
+            for (node, node_parent) in known {
+                reveal(server, state, reflection, filter, hidden, node, node_parent, out);
+            }
+        }
+        Hidden::Stale => {
+            out.push(Msg::Detach { id });
+            whole_state(state, reflection, filter, id, out);
+            out.push(Msg::Parent { id, parent: Some(parent) });
+            let children: Vec<InstanceId> = state.dom.at(id).children.iter().copied().filter(|&child| state.dom.at(child).flags & flags::REPLICATED != 0).collect();
+            for child in children {
+                if hidden.contains_key(&child) {
+                    reveal(server, state, reflection, filter, hidden, child, id, out);
+                }
+            }
+        }
+    }
+}
+
+/// What a client copy coming back into the containers takes of its instance, before it enters (measured, a 0.747 session's
+/// clients, clients_private.luau, an instance back from ServerStorage and from another player's PlayerGui alike): each
+/// replicated property (a changed one's Changed fires, before the AncestryChanged of the entry), and the server's attributes in
+/// place of the copy's, the client's own gone, with no AttributeChanged
+fn whole_state(state: &State, reflection: &Reflection, filter: &Filter, id: InstanceId, out: &mut Vec<Msg>) {
+    let class = state.dom.at(id).class;
+    for (name, value) in state.dom.at(id).props.iter() {
+        if filter.replicates(reflection, class, name)
+            && let Some(value) = super::wire::portable_property(reflection, class, name, value)
+        {
+            out.push(Msg::Prop { id, name, value, quiet: false });
+        }
+    }
+    let attributes: Vec<(Str, Value)> = state.dom.at(id).cold().attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect();
+    out.push(Msg::Attributes { id, attributes });
 }
 
 /// An instance the client has a copy of (or will, from a message already sealed) that replicates now
@@ -808,23 +1162,6 @@ fn re_enter(server: &Engine, state: &mut State, reflection: &Reflection, filter:
     }
     out.splice(at..at, groups);
     made
-}
-
-/// What a client copy coming back into the containers takes of its instance, before it enters (measured, a 0.747 session's
-/// clients, clients_private.luau, an instance back from ServerStorage and from another player's PlayerGui alike): each
-/// replicated property (a changed one's Changed fires, before the AncestryChanged of the entry), and the server's attributes in
-/// place of the copy's, the client's own gone, with no AttributeChanged
-fn whole_state(state: &State, reflection: &Reflection, filter: &Filter, id: InstanceId, out: &mut Vec<Msg>) {
-    let class = state.dom.at(id).class;
-    for (name, value) in state.dom.at(id).props.iter() {
-        if filter.replicates(reflection, class, name)
-            && let Some(value) = super::wire::portable_property(reflection, class, name, value)
-        {
-            out.push(Msg::Prop { id, name, value, quiet: false });
-        }
-    }
-    let attributes: Vec<(Str, Value)> = state.dom.at(id).cold().attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect();
-    out.push(Msg::Attributes { id, attributes });
 }
 
 /// Instance `id` as a client copy is made of it (`parent`: its parent's index among the nodes made with it)

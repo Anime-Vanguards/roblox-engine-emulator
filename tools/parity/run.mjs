@@ -73,6 +73,9 @@ export function loopbackText(name, side) {
 	const prelude = fs.readFileSync(path.join(HERE, "prelude.luau"), "utf8");
 	const helpers = fs.readFileSync(path.join(HERE, "loopback.luau"), "utf8");
 	const lines = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8").replace(/\r\n/g, "\n").split("\n");
+	// (a probe of several clients, "clients=<n>": each side knows how many there are; loopback.luau)
+	const clients = loopbackClients(name);
+	const header = clients > 1 ? `local __LoopbackClients = ${clients}\n` : "";
 	let section = "both";
 	const kept = lines.map(line => {
 		const marker = line.match(/^--- (server|client)\s*$/);
@@ -82,7 +85,20 @@ export function loopbackText(name, side) {
 		}
 		return section === "both" || section === side ? line : "";
 	});
-	return `${LOOPBACK_COLLECT}\n${prelude}\n${helpers}\nP.base = debug.info(1, "l") local __ParityOk, __ParityError = pcall(function()\n${kept.join("\n")}\nend)\nif not __ParityOk then\n\tprint("probe-error " .. P.err(__ParityError))\nend\n__LoopbackFinish(__LoopbackLines, __LoopbackRealPrint)\n`;
+	return `${header}${LOOPBACK_COLLECT}\n${prelude}\n${helpers}\nP.base = debug.info(1, "l") local __ParityOk, __ParityError = pcall(function()\n${kept.join("\n")}\nend)\nif not __ParityOk then\n\tprint("probe-error " .. P.err(__ParityError))\nend\n__LoopbackFinish(__LoopbackLines, __LoopbackRealPrint)\n`;
+}
+
+// How many real clients a paired probe's session has: "-- parity: loopback clients=<n>" (each running the client's half), else
+// one (a probe's "players=<n>" adds clients that run nothing, which ree's server stands in for with Context.Join)
+export function loopbackClients(name) {
+	const probe = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8");
+	const match = probe.match(/--\s*parity:[^\r\n]*\bclients=(\d+)/);
+	return match ? Number(match[1]) : 1;
+}
+
+// A roster of `clients` real clients as the real session has them: users 1 to n, each named Player
+export function loopbackRoster(clients) {
+	return JSON.stringify(Array.from({ length: clients }, (_, index) => ({ identity: { userId: index + 1, name: "Player" } })));
 }
 
 // Each side's print collects its lines (loopback.luau prints them when both sides are done)
@@ -188,8 +204,12 @@ export function reeRun(name, scratch, server = false, realAssets = false) {
 // prints both sides' lines (loopback.luau), then `@done`.
 export function reeRunLoopback(name, scratch) {
 	const harness = path.join(scratch, `${name}.luau`);
-	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n__LoopbackRealPrint("@done")\nend,\n}\n`;
-	return { harness, text, seconds: 120, args: ["--roots", emptyRoot(scratch), "--seconds", "120", "--run-context", "loopback", "--animations", ANIMATIONS] };
+	// (several clients: each runs the client's half and client 1, which prints every side's lines, ends the run)
+	const clients = loopbackClients(name);
+	const done = clients > 1 ? `if P.client == 1 then __LoopbackRealPrint("@done") end` : `__LoopbackRealPrint("@done")`;
+	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n${done}\nend,\n}\n`;
+	const roster = clients > 1 ? ["--client-profile", loopbackRoster(clients)] : [];
+	return { harness, text, seconds: 120, args: ["--roots", emptyRoot(scratch), "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", ANIMATIONS] };
 }
 
 // The probes' project: a folder with nothing in it
