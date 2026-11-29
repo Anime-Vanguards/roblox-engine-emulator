@@ -34,6 +34,9 @@ pub enum Msg {
     Prop { id: InstanceId, name: NameId, value: Value, quiet: bool },
     /// An attribute's value when its batch was sealed (nil: removed)
     Attr { id: InstanceId, name: Str, value: Value },
+    /// A copy coming back into the containers: the instance's attributes, in place of the copy's, with no event (replicate.rs
+    /// whole_state)
+    Attributes { id: InstanceId, attributes: Vec<(Str, Value)> },
     /// A tag added or removed
     Tag { id: InstanceId, tag: Str, added: bool },
     /// An instance the server destroyed

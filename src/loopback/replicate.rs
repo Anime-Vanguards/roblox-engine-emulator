@@ -796,29 +796,35 @@ fn re_enter(server: &Engine, state: &mut State, reflection: &Reflection, filter:
             continue;
         }
         out.push(Msg::Detach { id: node });
-        out.push(Msg::Parent { id: node, parent: Some(node_parent) });
+        // (a copy that missed changes takes the instance's whole state before it enters: whole_state)
         if flags_now & flags::STALE != 0 {
             state.dom.at_mut(node).flags &= !flags::STALE;
             whole.insert(node);
-            let class = state.dom.at(node).class;
-            for (name, value) in state.dom.at(node).props.iter() {
-                if filter.replicates(reflection, class, name)
-                    && let Some(value) = super::wire::portable_property(reflection, class, name, value)
-                {
-                    out.push(Msg::Prop { id: node, name, value, quiet: false });
-                }
-            }
-            for (name, value) in state.dom.at(node).cold().attributes.iter() {
-                if let Some(value) = super::wire::portable_attribute(value) {
-                    out.push(Msg::Attr { id: node, name: name.clone(), value });
-                }
-            }
+            whole_state(state, reflection, filter, node, out);
             groups.extend(crate::services::physics::sent_models(server, std::iter::once(node)).into_iter().map(|(_, snapshot)| Msg::WorldGroups { id: node, snapshot }));
         }
+        out.push(Msg::Parent { id: node, parent: Some(node_parent) });
         stack.extend(state.dom.at(node).children.iter().rev().filter(|&&child| goes_along(state, child, flagged, pending)).map(|&child| (child, node)));
     }
     out.splice(at..at, groups);
     made
+}
+
+/// What a client copy coming back into the containers takes of its instance, before it enters (measured, a 0.747 session's
+/// clients, clients_private.luau, an instance back from ServerStorage and from another player's PlayerGui alike): each
+/// replicated property (a changed one's Changed fires, before the AncestryChanged of the entry), and the server's attributes in
+/// place of the copy's, the client's own gone, with no AttributeChanged
+fn whole_state(state: &State, reflection: &Reflection, filter: &Filter, id: InstanceId, out: &mut Vec<Msg>) {
+    let class = state.dom.at(id).class;
+    for (name, value) in state.dom.at(id).props.iter() {
+        if filter.replicates(reflection, class, name)
+            && let Some(value) = super::wire::portable_property(reflection, class, name, value)
+        {
+            out.push(Msg::Prop { id, name, value, quiet: false });
+        }
+    }
+    let attributes: Vec<(Str, Value)> = state.dom.at(id).cold().attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect();
+    out.push(Msg::Attributes { id, attributes });
 }
 
 /// Instance `id` as a client copy is made of it (`parent`: its parent's index among the nodes made with it)
@@ -1266,6 +1272,24 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             };
             let mut state = client.state.borrow_mut();
             core::set_attribute(&mut state, &client.reflection, copy, name, value);
+        }
+        Msg::Attributes { id, attributes } => {
+            let Some(copy) = live(id) else { return Ok(()) };
+            let attributes: crate::dom::Attributes = attributes
+                .into_iter()
+                .map(|(name, value)| {
+                    let value = match value {
+                        Value::Instance(target) => attribute_ref(map(target)),
+                        other => other,
+                    };
+                    (name, value)
+                })
+                .collect::<Vec<_>>()
+                .into();
+            let mut state = client.state.borrow_mut();
+            if let Some(instance) = state.dom.get_mut(copy) {
+                instance.set_attributes(attributes);
+            }
         }
         Msg::Tag { id, tag, added } => {
             let Some(copy) = live(id) else { return Ok(()) };

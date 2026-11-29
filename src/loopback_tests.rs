@@ -3296,3 +3296,54 @@ return {
     let frame: u32 = words.next().unwrap().parse().unwrap();
     assert!((58..=61).contains(&frame) && words.collect::<Vec<_>>() == ["false", "Players", "Body"], "{last}: {lines:?}");
 }
+
+/// A lone client's copy coming back from ServerStorage takes the server's values before it enters (each changed one's Changed
+/// before its AncestryChanged) and the server's attributes in place of its own, with no AttributeChanged (measured in
+/// 0.747 sessions of two clients, tools/parity/probes/loopback/clients_private.luau)
+#[test]
+fn a_copy_coming_back_takes_the_servers_state_before_it_enters() {
+    let summary = run_pair(
+        "reentry",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+return {
+	Server = function(Context)
+		local Item = Instance.new("StringValue")
+		Item.Name = "Item"
+		Item.Value = "start"
+		Item:SetAttribute("Step", 0)
+		Item.Parent = Storage
+		task.wait(0.2)
+		Item.Parent = game:GetService("ServerStorage")
+		task.wait(0.1)
+		Item.Value = "written"
+		Item:SetAttribute("Step", 1)
+		task.wait(0.1)
+		Item.Parent = Storage
+	end,
+	Client = function(Context)
+		local Item = Storage:WaitForChild("Item")
+		Item:SetAttribute("Mine", true)
+		task.wait()
+		local Log = {}
+		Item.Changed:Connect(function(Value)
+			table.insert(Log, "value " .. tostring(Value))
+		end)
+		Item.AncestryChanged:Connect(function(_, Parent)
+			table.insert(Log, "ancestry " .. tostring(Parent and Parent.Name))
+		end)
+		Item.AttributeChanged:Connect(function(Name)
+			table.insert(Log, "attribute " .. Name)
+		end)
+		task.wait(0.6)
+		print("back", Item.Parent == Storage, Item.Value, Item:GetAttribute("Step"), Item:GetAttribute("Mine"), table.concat(Log, ","))
+		print("@done")
+	end,
+}
+"##,
+        None,
+        &[],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client print: back true written 1 nil ancestry nil,value written,ancestry ReplicatedStorage"), "{lines:?}");
+}
