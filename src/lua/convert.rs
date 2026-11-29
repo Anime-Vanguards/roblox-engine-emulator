@@ -241,11 +241,20 @@ fn int32_for(number: f64) -> f64 {
 }
 
 /// An `int64` property's value for an assigned number: rounded half away from zero, zero for a number out of range or
-/// not finite (measured likewise: IntValue.Value = 2.5, -2.5, 0.5, 1e20, NaN read 3, -3, 1, 0, 0).
+/// not finite (measured likewise: IntValue.Value = 2.5, -2.5, 0.5, 1e20, NaN read 3, -3, 1, 0, 0), 2^63 itself the least int64
+/// (and the text "9223372036854775807", a number's text being read as a number; 9.3e18 reads 0: Studio 0.747, a client and a server,
+/// tools/parity/probes/constrained_values.luau).
 #[inline]
 fn int64_for(number: f64) -> f64 {
+    const LIMIT: f64 = 9.223372036854775808e18;
     let rounded = number.round() + 0.0;
-    if rounded >= -9.223372036854775808e18 && rounded < 9.223372036854775808e18 { rounded } else { 0.0 }
+    if rounded == LIMIT {
+        -LIMIT
+    } else if rounded >= -LIMIT && rounded < LIMIT {
+        rounded
+    } else {
+        0.0
+    }
 }
 
 /// A method's `int64` argument at `index` (1 is the first after self), as a playing client and a server cast it (Studio 0.747,

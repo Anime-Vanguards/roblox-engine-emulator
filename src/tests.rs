@@ -16265,6 +16265,94 @@ fn a_busy_loop_before_the_first_frame_leaves_the_clock_where_it_took_it() {
     assert_eq!(output, ["print: done"]);
 }
 
+/// IntConstrainedValue and DoubleConstrainedValue keep a written Value, which ConstrainedValue names too, within their limits as they
+/// are at the write; a limit's change moves no value, and a file's value stays as it is (Studio 0.747:
+/// tools/parity/probes/constrained_values.luau).
+#[test]
+fn constrained_values_keep_their_limits() {
+    let (lua, engine) = start();
+    let output = run(
+        &lua,
+        &engine,
+        r#"
+        local Log = {}
+        for _, Class in { "IntConstrainedValue", "DoubleConstrainedValue" } do
+            local V = Instance.new(Class)
+            V.MinValue, V.MaxValue = 0, 10
+            local function Put(X) V.Value = X return V.Value end
+            print(Class, Put(15), Put(-5), Put(12.5), Put(4.4), Put(4.5), Put("7"), Put(0 / 0) ~= V.Value, Put(math.huge))
+            V.MaxValue = 100
+            V.Value = 50
+            V.MaxValue = 20
+            print(V.Value, V.ConstrainedValue, V:Clone().Value)
+            V.ConstrainedValue = 99
+            print(V.Value, V.ConstrainedValue)
+            V.MinValue = 30
+            V.Value = 5
+            print("crossed limits", V.Value)
+            V:GetPropertyChangedSignal("ConstrainedValue"):Connect(function() table.insert(Log, "ConstrainedValue") end)
+            V:GetPropertyChangedSignal("Value"):Connect(function() table.insert(Log, "Value") end)
+            V.Changed:Connect(function(X) table.insert(Log, "Changed " .. X) end)
+            V.MinValue, V.MaxValue = 0, 10
+            V.ConstrainedValue = 25
+            V.Value = 30
+            task.wait()
+            V:ResetPropertyToDefault("ConstrainedValue")
+            task.wait()
+            print(table.concat(Log, ", "))
+            table.clear(Log)
+        end
+        "#,
+    );
+    assert_eq!(
+        output,
+        [
+            "print: IntConstrainedValue 10 0 10 4 5 7 false 0",
+            "print: 50 50 50",
+            "print: 20 20",
+            "print: crossed limits 20",
+            "print: Value, Changed 10, Value, Changed 0",
+            "print: DoubleConstrainedValue 10 0 10 4.4 4.5 7 true 10",
+            "print: 50 50 50",
+            "print: 20 20",
+            "print: crossed limits 20",
+            "print: Value, Changed 10, Value, Changed 0",
+        ]
+    );
+}
+
+/// A model file keeps a constrained value's Value as `value`, past a limit too, as a client's copy of one holds it: read as Value.
+#[test]
+fn a_constrained_value_from_a_file_has_its_value() {
+    use super::project::{Mount, mount_at};
+    use rbx_dom_weak::{InstanceBuilder, WeakDom, types::Variant};
+    let mut folder = InstanceBuilder::new("Folder").with_name("Values");
+    for (class, value, limit) in [("IntConstrainedValue", Variant::Int64(7), Variant::Int64(5)), ("DoubleConstrainedValue", Variant::Float64(7.0), Variant::Float64(5.0))] {
+        folder = folder.with_child(InstanceBuilder::new(class).with_name(class).with_property("value", value).with_property("MaxValue", limit));
+    }
+    let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_child(folder));
+    let dir = std::env::temp_dir().join(format!("ree-constrained-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut bytes = Vec::new();
+    rbx_binary::to_writer(&mut bytes, &dom, dom.root().children()).unwrap();
+    std::fs::write(dir.join("values.rbxm"), bytes).unwrap();
+    let item = |class: &str, kind: &str, also: &str| format!(r#"<Item class="{class}"><Properties><string name="Name">{class}</string><{kind} name="MaxValue">5</{kind}>{also}<{kind} name="value">7</{kind}></Properties></Item>"#);
+    // (one that names Value as well)
+    let items = item("IntConstrainedValue", "int64", r#"<int64 name="Value">7</int64>"#) + &item("DoubleConstrainedValue", "double", "");
+    std::fs::write(dir.join("values.rbxmx"), format!(r#"<roblox version="4"><Item class="Folder"><Properties><string name="Name">Values</string></Properties>{items}</Item></roblox>"#)).unwrap();
+    for name in ["values.rbxm", "values.rbxmx"] {
+        let (lua, engine) = start();
+        mount_at(&engine, &Mount::parse(&format!("ReplicatedStorage/Values={}", dir.join(name).to_string_lossy()), false).unwrap()).unwrap();
+        let output = run(
+            &lua,
+            &engine,
+            "for _, Class in { 'IntConstrainedValue', 'DoubleConstrainedValue' } do local V = game.ReplicatedStorage.Values[Class] print(V.MaxValue, V.Value, V.ConstrainedValue, V:Clone().Value) V.MaxValue = 100 print(V.Value) end",
+        );
+        assert_eq!(output, ["print: 5 7 7 7", "print: 7", "print: 5 7 7 7", "print: 7"], "{name}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A thread wait(), delay() or spawn() resumes, and what it defers or fires, run at a running game's frame start, before
 /// PreAnimation, and read the last frame's time() (the time() of the Heartbeat before them), equal to DistributedGameTime there;
 /// time() moves at PreAnimation, so a task.wait thread reads the frame's. A playing client's and a server's alike (Studio 0.747,

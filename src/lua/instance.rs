@@ -2154,14 +2154,24 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         optional_instance(lua, engine, actor)
     }));
     behaviors.add_method(base, K::IsPropertyModified as NameId, strings(NAME, method(|_, engine, id, args| {
-        let name = property_name_arg(engine, id, args, "IsPropertyModified")?;
+        let name = stored_name(engine, id, property_name_arg(engine, id, args, "IsPropertyModified")?);
         let modified = engine.state.borrow().dom.at(id).stored(name).is_some() && !no_default(engine, id, name);
         Ok(values([LuaValue::Boolean(modified)]))
     })));
     behaviors.add_method(base, K::ResetPropertyToDefault as NameId, strings(NAME, method(|_, engine, id, args| {
-        let name = property_name_arg(engine, id, args, "ResetPropertyToDefault")?;
+        let name = stored_name(engine, id, property_name_arg(engine, id, args, "ResetPropertyToDefault")?);
         if no_default(engine, id, name) {
             return raise("Variant cast failed");
+        }
+        // (a constrained value's default is written as any value: within its limits)
+        let class = engine.state.borrow().dom.at(id).class;
+        if name == K::Value as NameId && crate::reflection::is_constrained_value(&engine.reflection.class(class).name) {
+            let default = match engine.state.borrow().dom.defaults.get(class, name) {
+                Some(Value::Number(number)) => *number,
+                _ => 0.0,
+            };
+            crate::services::write_constrained(engine, id, default);
+            return Ok(none());
         }
         let hooks = engine.hooks.borrow();
         let mut state = engine.state.borrow_mut();
@@ -2179,13 +2189,18 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         Ok(values([LuaValue::String(lua.create_string(format!("RUR_{serial}"))?)]))
     }));
     behaviors.add_method(base, K::GetStyled as NameId, strings(NAME, method(|lua, engine, id, args| {
-        let name = property_name_arg(engine, id, args, "GetStyled")?;
+        let name = stored_name(engine, id, property_name_arg(engine, id, args, "GetStyled")?);
         let value = engine.state.borrow().dom.raw_get(id, name).cloned();
         Ok(values([match value {
             Some(value) => convert::to_lua(lua, engine, &value)?,
             None => LuaValue::Nil,
         }]))
     })));
+}
+
+/// The name an instance keeps property `name`'s value under (a constrained value's ConstrainedValue is its Value)
+fn stored_name(engine: &Engine, id: InstanceId, name: NameId) -> NameId {
+    engine.member_name(engine.state.borrow().dom.at(id).class, name)
 }
 
 /// Properties a client keeps no default of: IsPropertyModified answers false whatever was written, and ResetPropertyToDefault raises

@@ -1167,6 +1167,7 @@ fn snapshot_plan(inner: &mut Inner, engine: &Engine, class: ClassId) -> Arc<Snap
         let own = engine.reflection.name_id(&property);
         let stored = match (class_name, &*property) {
             ("UICorner", "CornerRadius") => K::TopLeftRadius as NameId,
+            ("IntConstrainedValue" | "DoubleConstrainedValue", "value") => K::Value as NameId,
             (_, "Health_XML") => match engine.reflection.name_id("Health") {
                 Some(health) => health,
                 None => continue,

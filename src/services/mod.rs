@@ -883,6 +883,7 @@ pub fn install(engine: &Rc<Engine>) {
     install_data_model(&mut behaviors, &reflection, &options);
     install_workspace_and_camera(&mut behaviors, &reflection, &options);
     install_players(engine, &mut behaviors, &reflection, &options);
+    install_constrained_values(&mut behaviors, &reflection);
     install_run_service(engine, &mut behaviors, &reflection, &options);
     install_topbar(engine);
     // Actor messages (lua/actors.rs)
@@ -2453,6 +2454,45 @@ fn cast_write(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, name: NameId, valu
 fn refused_write(engine: &Engine, price: f64, message: String) -> Result<(), Flow> {
     crate::lua::cfunction::charge_error_work(engine, price);
     raise(message)
+}
+
+/// IntConstrainedValue's and DoubleConstrainedValue's Value (and its other name, ConstrainedValue: reflection.rs link_aliases): a write
+/// is cast as the property's (an int64's rounds half away from zero), then kept within MinValue and MaxValue as they are at the write,
+/// the minimum first, so MaxValue wins where MinValue is above it. Comparisons with a NaN limit hold nothing back, and a NaN stays one.
+/// A value equal to the one held is not stored (-0 over 0 reads 0) and fires nothing. Changing a limit changes no value and fires its
+/// own signal alone; a Clone keeps the value as it is, and so does a client's copy of a server's, past its own limits too (a file's
+/// value is read as it is: not measured). ResetPropertyToDefault writes the default, within the limits too, and a TweenService tween's
+/// steps are writes as any other. Measured, roblox-sim 0.747, a client and a server, two sessions alike:
+/// tools/parity/probes/constrained_values.luau, probes/loopback/constrained_values.luau.
+fn install_constrained_values(behaviors: &mut Behaviors, reflection: &Reflection) {
+    for class_name in ["IntConstrainedValue", "DoubleConstrainedValue"] {
+        let Some(owner) = class(reflection, class_name) else { continue };
+        behaviors.add_setter(owner, K::Value as NameId, Rc::new(|lua, engine, id, value| {
+            if let Value::Number(number) = cast_write(lua, engine, id, K::Value as NameId, &value)? {
+                write_constrained(engine, id, number);
+            }
+            Ok(())
+        }));
+    }
+}
+
+/// `number`, already cast, written to a constrained value's Value ([`install_constrained_values`])
+pub(crate) fn write_constrained(engine: &Engine, id: InstanceId, number: f64) {
+    let read = |name: NameId| match engine.state.borrow().dom.raw_get(id, name) {
+        Some(Value::Number(number)) => Some(*number),
+        _ => None,
+    };
+    let limit = |name: &str| engine.reflection.name_id(name).and_then(read);
+    let mut kept = number;
+    if let Some(minimum) = limit("MinValue") && kept < minimum {
+        kept = minimum;
+    }
+    if let Some(maximum) = limit("MaxValue") && kept > maximum {
+        kept = maximum;
+    }
+    if read(K::Value as NameId) != Some(kept) {
+        set_property(engine, id, K::Value as NameId, Value::Number(kept));
+    }
 }
 
 #[inline(never)]

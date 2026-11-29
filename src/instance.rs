@@ -368,7 +368,17 @@ pub fn event_signal(state: &mut State, reflection: &Reflection, id: InstanceId, 
     if name == K::AncestryChanged as NameId {
         state.ancestry_signals = state.ancestry_signals.saturating_add(1);
     }
+    // (a value object's deprecated `changed` fires with Changed, the new value too, its handlers and Changed's in one list: the last one
+    // connected of either runs first; measured, tools/parity/probes/aliases.luau and value_changed_order.luau)
+    if Some(name) == reflection.changed_alias && is_value_object(reflection, state.dom.at(id).class) {
+        let changed = event_signal(state, reflection, id, K::Changed as NameId);
+        state.signals.share(signal, changed);
+    }
     signal
+}
+
+fn is_value_object(reflection: &Reflection, class: ClassId) -> bool {
+    reflection.class_id("ValueBase").is_some_and(|base| reflection.class(class).is_a(base))
 }
 
 /// GetPropertyChangedSignal's signal for `name` (created on first use).
@@ -665,18 +675,20 @@ fn fire_changed(state: &mut State, reflection: &Reflection, id: InstanceId, name
     let changed = signals.event(K::Changed as NameId);
     let property = signals.property(name);
     let class = state.dom.at(id).class;
-    let value_base = reflection.class_id("ValueBase").is_some_and(|base| reflection.class(class).is_a(base));
-    if value_base {
-        // (a value object's deprecated `changed` is a signal of its own that fires with Changed, the new value too: measured,
-        // tools/parity/probes/aliases.luau)
-        let changed_alias = reflection.changed_alias.and_then(|alias| signals.event(alias));
-        if let Some(signal) = property {
+    if is_value_object(reflection, class) {
+        // (the property's own signal first for these, after Changed for the others: BoolValue, StringValue, Color3Value, Vector3Value,
+        // CFrameValue, BrickColorValue, RayValue; Studio 0.747, a client and a server: tools/parity/probes/value_changed_order.luau)
+        let property_first = matches!(&*reflection.class(class).name, "IntValue" | "NumberValue" | "ObjectValue" | "IntConstrainedValue" | "DoubleConstrainedValue");
+        if let Some(signal) = property.filter(|_| property_first || name != K::Value as NameId) {
             fire_measured(state, signal, Vec::new(), SignalKind::Property);
         }
         if name == K::Value as NameId {
-            for signal in [changed, changed_alias].into_iter().flatten() {
+            if let Some(signal) = changed {
                 let value = state.dom.raw_get(id, K::Value as NameId).cloned().unwrap_or(Value::Nil);
                 fire_measured(state, signal, vec![value], SignalKind::Changed);
+            }
+            if let Some(signal) = property.filter(|_| !property_first) {
+                fire_measured(state, signal, Vec::new(), SignalKind::Property);
             }
         }
         return;

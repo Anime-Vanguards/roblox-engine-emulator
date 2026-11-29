@@ -1,0 +1,300 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+new IntConstrainedValue: 0 10 0 0
+IntConstrainedValue.Value = number 5: ok  0 10 5 5
+IntConstrainedValue.Value = number 15: ok  0 10 10 10
+IntConstrainedValue.Value = number -5: ok  0 10 0 0
+IntConstrainedValue.Value = number 2.5: ok  0 10 3 3
+IntConstrainedValue.Value = number 3.5: ok  0 10 4 4
+IntConstrainedValue.Value = number 4.4000000000000004: ok  0 10 4 4
+IntConstrainedValue.Value = number 4.5999999999999996: ok  0 10 5 5
+IntConstrainedValue.Value = number 12.5: ok  0 10 10 10
+IntConstrainedValue.Value = number -0.40000000000000002: ok  0 10 0 0
+IntConstrainedValue.Value = number -0.5: ok  0 10 0 0
+IntConstrainedValue.Value = number 0.5: ok  0 10 1 1
+IntConstrainedValue.Value = number 1e+18: ok  0 10 10 10
+IntConstrainedValue.Value = number -1e+18: ok  0 10 0 0
+IntConstrainedValue.Value = number 9007199254740992: ok  0 10 10 10
+IntConstrainedValue.Value = number 9.2233720368547758e+18: ok  0 10 0 0
+IntConstrainedValue.Value = number 1.8446744073709552e+19: ok  0 10 0 0
+IntConstrainedValue.Value = number 1.0000000000000001e+300: ok  0 10 0 0
+IntConstrainedValue.Value = number -1.0000000000000001e+300: ok  0 10 0 0
+IntConstrainedValue.Value = number inf: ok  0 10 0 0
+IntConstrainedValue.Value = number -inf: ok  0 10 0 0
+IntConstrainedValue.Value = number nan: ok  0 10 0 0
+IntConstrainedValue.Value = number -0: ok  0 10 0 0
+IntConstrainedValue.Value = string 7: ok  0 10 7 7
+IntConstrainedValue.Value = string 15: ok  0 10 10 10
+IntConstrainedValue.Value = string x: ok  0 10 0 0
+IntConstrainedValue.Value = string 4.6: ok  0 10 5 5
+IntConstrainedValue.Value = string 0x10: ok  0 10 10 10
+IntConstrainedValue.Value = string  5 : ok  0 10 5 5
+IntConstrainedValue.Value = string : ok  0 10 0 0
+IntConstrainedValue.Value = boolean true: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number 5: ok  0 10 5 5
+IntConstrainedValue.ConstrainedValue = number 15: ok  0 10 10 10
+IntConstrainedValue.ConstrainedValue = number -5: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number 2.5: ok  0 10 3 3
+IntConstrainedValue.ConstrainedValue = number 3.5: ok  0 10 4 4
+IntConstrainedValue.ConstrainedValue = number 4.4000000000000004: ok  0 10 4 4
+IntConstrainedValue.ConstrainedValue = number 4.5999999999999996: ok  0 10 5 5
+IntConstrainedValue.ConstrainedValue = number 12.5: ok  0 10 10 10
+IntConstrainedValue.ConstrainedValue = number -0.40000000000000002: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number -0.5: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number 0.5: ok  0 10 1 1
+IntConstrainedValue.ConstrainedValue = number 1e+18: ok  0 10 10 10
+IntConstrainedValue.ConstrainedValue = number -1e+18: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number 9007199254740992: ok  0 10 10 10
+IntConstrainedValue.ConstrainedValue = number 9.2233720368547758e+18: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number 1.8446744073709552e+19: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number 1.0000000000000001e+300: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number -1.0000000000000001e+300: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number inf: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number -inf: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number nan: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = number -0: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = string 7: ok  0 10 7 7
+IntConstrainedValue.ConstrainedValue = string 15: ok  0 10 10 10
+IntConstrainedValue.ConstrainedValue = string x: ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = string 4.6: ok  0 10 5 5
+IntConstrainedValue.ConstrainedValue = string 0x10: ok  0 10 10 10
+IntConstrainedValue.ConstrainedValue = string  5 : ok  0 10 5 5
+IntConstrainedValue.ConstrainedValue = string : ok  0 10 0 0
+IntConstrainedValue.ConstrainedValue = boolean true: ok  0 10 0 0
+wide IntConstrainedValue 2.5: -1e+17 1e+17 3 3
+wide IntConstrainedValue -0.5: -1e+17 1e+17 -1 -1
+wide IntConstrainedValue -1.5: -1e+17 1e+17 -2 -2
+wide IntConstrainedValue -2.5: -1e+17 1e+17 -3 -3
+wide IntConstrainedValue 1.5: -1e+17 1e+17 2 2
+wide IntConstrainedValue 0.49999999999999994: -1e+17 1e+17 0 0
+wide IntConstrainedValue 4503599627370498: -1e+17 1e+17 4503599627370498 4503599627370498
+wide IntConstrainedValue 10000000000000002: -1e+17 1e+17 10000000000000002 10000000000000002
+IntConstrainedValue.MinValue = 5: ok  5 10 0 0
+IntConstrainedValue.MinValue = 2.5: ok  3 10 0 0
+IntConstrainedValue.MinValue = 3.5: ok  4 10 0 0
+IntConstrainedValue.MinValue = -2.5: ok  -3 10 0 0
+IntConstrainedValue.MinValue = 1.0000000000000001e+300: ok  0 10 0 0
+IntConstrainedValue.MinValue = inf: ok  0 10 0 0
+IntConstrainedValue.MinValue = -inf: ok  0 10 0 0
+IntConstrainedValue.MinValue = nan: ok  0 10 0 0
+IntConstrainedValue.MinValue = 9.2233720368547758e+18: ok  -9.2233720368547758e+18 10 0 0
+IntConstrainedValue.MinValue = -9.2233720368547758e+18: ok  -9.2233720368547758e+18 10 0 0
+IntConstrainedValue.MinValue = 1.8446744073709552e+19: ok  0 10 0 0
+IntConstrainedValue.MinValue = 7: ok  7 10 0 0
+IntConstrainedValue.MinValue = x: ok  0 10 0 0
+IntConstrainedValue.MinValue = true: ok  0 10 0 0
+IntConstrainedValue.MaxValue = 5: ok  0 5 0 0
+IntConstrainedValue.MaxValue = 2.5: ok  0 3 0 0
+IntConstrainedValue.MaxValue = 3.5: ok  0 4 0 0
+IntConstrainedValue.MaxValue = -2.5: ok  0 -3 0 0
+IntConstrainedValue.MaxValue = 1.0000000000000001e+300: ok  0 0 0 0
+IntConstrainedValue.MaxValue = inf: ok  0 0 0 0
+IntConstrainedValue.MaxValue = -inf: ok  0 0 0 0
+IntConstrainedValue.MaxValue = nan: ok  0 0 0 0
+IntConstrainedValue.MaxValue = 9.2233720368547758e+18: ok  0 -9.2233720368547758e+18 0 0
+IntConstrainedValue.MaxValue = -9.2233720368547758e+18: ok  0 -9.2233720368547758e+18 0 0
+IntConstrainedValue.MaxValue = 1.8446744073709552e+19: ok  0 0 0 0
+IntConstrainedValue.MaxValue = 7: ok  0 7 0 0
+IntConstrainedValue.MaxValue = x: ok  0 0 0 0
+IntConstrainedValue.MaxValue = true: ok  0 0 0 0
+limits IntConstrainedValue nan 10: 5 0 10 10 10 0 0
+limits IntConstrainedValue 0 nan: 0 0 0 0 0 0 0
+limits IntConstrainedValue nan nan: 0 0 0 0 0 0 0
+limits IntConstrainedValue 0 -0: 0 0 0 0 0 0 0
+limits IntConstrainedValue -0 0: 0 0 0 0 0 0 0
+limits IntConstrainedValue inf -inf: 0 0 0 0 0 0 0
+limits IntConstrainedValue -inf inf: 0 0 0 0 0 0 0
+limits IntConstrainedValue 50 20: 20 20 20 20 20 20 20
+cast IntConstrainedValue.Value: ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3
+cast IntConstrainedValue.ConstrainedValue: ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3
+cast IntConstrainedValue.MinValue: ok  3/0 | ok  3/0 | ok  3/0 | ok  3/0 | ok  3/0
+over the maximum: 0 10 10 10
+the maximum up: 0 100 10 10
+the maximum down: 0 20 50 50
+the minimum above: 70 20 50 50
+written with the minimum above the maximum: 70 20 20 20
+the minimum down: 0 20 20 20
+event IntConstrainedValue MaxValue = 10: 0 10 0 0 | MaxValue
+event IntConstrainedValue MaxValue = 10: 0 10 0 0 | 
+event IntConstrainedValue Value = 5: 0 10 5 5 | Value, changed 5, Changed 5
+event IntConstrainedValue Value = 5: 0 10 5 5 | 
+event IntConstrainedValue Value = 5.2000000000000002: 0 10 5 5 | 
+event IntConstrainedValue Value = 15: 0 10 10 10 | Value, changed 10, Changed 10
+event IntConstrainedValue Value = 16: 0 10 10 10 | 
+event IntConstrainedValue Value = 10: 0 10 10 10 | 
+event IntConstrainedValue MaxValue = 100: 0 100 10 10 | MaxValue
+event IntConstrainedValue MaxValue = 8: 0 8 10 10 | MaxValue
+event IntConstrainedValue MinValue = 20: 20 8 10 10 | MinValue
+event IntConstrainedValue MinValue = 0: 0 8 10 10 | MinValue
+event IntConstrainedValue ConstrainedValue = 4: 0 8 4 4 | Value, changed 4, Changed 4
+event IntConstrainedValue ConstrainedValue = 4: 0 8 4 4 | 
+event IntConstrainedValue ConstrainedValue = 44: 0 8 8 8 | Value, changed 8, Changed 8
+event IntConstrainedValue Value = -0: 0 8 0 0 | Value, changed 0, Changed 0
+event IntConstrainedValue Value = 0: 0 8 0 0 | 
+event IntConstrainedValue three writes: 0 8 3 3 | Value, changed 3, Changed 3, Value, changed 4, Changed 4, Value, changed 3, Changed 3
+event IntConstrainedValue both limits: 5 6 3 3 | MinValue, MaxValue
+event IntConstrainedValue reset MaxValue: 5 10 3 3 | MaxValue
+event IntConstrainedValue reset Value: 5 10 5 5 | Value, changed 5, Changed 5
+event IntConstrainedValue reset ConstrainedValue: 5 10 5 5 | 
+event IntConstrainedValue reset MinValue: 0 10 5 5 | MinValue
+event IntConstrainedValue reset Value: 0 10 0 0 | Value, changed 0, Changed 0
+copies IntConstrainedValue: 0 5 7 7 | 0 5 7 7 | 0 5 7 7
+a copy's maximum up: 0 100 7 7
+tween IntConstrainedValue.Value: ok  0 10 10 10
+tween IntConstrainedValue.ConstrainedValue: ok  0 10 10 10
+modified IntConstrainedValue: false false false false | false true false false | false true true true
+styled IntConstrainedValue: ok 5 5
+value IntConstrainedValue: ok 5 5 | error value is not a valid member of IntConstrainedValue "Value" | error value is not a scriptable property. | error Invalid argument to IsPropertyModified(): Class IntConstrainedValue has no property named `value`
+new DoubleConstrainedValue: 0 1 0 0
+DoubleConstrainedValue.Value = number 5: ok  0 10 5 5
+DoubleConstrainedValue.Value = number 15: ok  0 10 10 10
+DoubleConstrainedValue.Value = number -5: ok  0 10 0 0
+DoubleConstrainedValue.Value = number 2.5: ok  0 10 2.5 2.5
+DoubleConstrainedValue.Value = number 3.5: ok  0 10 3.5 3.5
+DoubleConstrainedValue.Value = number 4.4000000000000004: ok  0 10 4.4000000000000004 4.4000000000000004
+DoubleConstrainedValue.Value = number 4.5999999999999996: ok  0 10 4.5999999999999996 4.5999999999999996
+DoubleConstrainedValue.Value = number 12.5: ok  0 10 10 10
+DoubleConstrainedValue.Value = number -0.40000000000000002: ok  0 10 0 0
+DoubleConstrainedValue.Value = number -0.5: ok  0 10 0 0
+DoubleConstrainedValue.Value = number 0.5: ok  0 10 0.5 0.5
+DoubleConstrainedValue.Value = number 1e+18: ok  0 10 10 10
+DoubleConstrainedValue.Value = number -1e+18: ok  0 10 0 0
+DoubleConstrainedValue.Value = number 9007199254740992: ok  0 10 10 10
+DoubleConstrainedValue.Value = number 9.2233720368547758e+18: ok  0 10 10 10
+DoubleConstrainedValue.Value = number 1.8446744073709552e+19: ok  0 10 10 10
+DoubleConstrainedValue.Value = number 1.0000000000000001e+300: ok  0 10 10 10
+DoubleConstrainedValue.Value = number -1.0000000000000001e+300: ok  0 10 0 0
+DoubleConstrainedValue.Value = number inf: ok  0 10 10 10
+DoubleConstrainedValue.Value = number -inf: ok  0 10 0 0
+DoubleConstrainedValue.Value = number nan: ok  0 10 nan nan
+DoubleConstrainedValue.Value = number -0: ok  0 10 -0 -0
+DoubleConstrainedValue.Value = string 7: ok  0 10 7 7
+DoubleConstrainedValue.Value = string 15: ok  0 10 10 10
+DoubleConstrainedValue.Value = string x: ok  0 10 0 0
+DoubleConstrainedValue.Value = string 4.6: ok  0 10 4.5999999999999996 4.5999999999999996
+DoubleConstrainedValue.Value = string 0x10: ok  0 10 10 10
+DoubleConstrainedValue.Value = string  5 : ok  0 10 5 5
+DoubleConstrainedValue.Value = string : ok  0 10 0 0
+DoubleConstrainedValue.Value = boolean true: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number 5: ok  0 10 5 5
+DoubleConstrainedValue.ConstrainedValue = number 15: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number -5: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number 2.5: ok  0 10 2.5 2.5
+DoubleConstrainedValue.ConstrainedValue = number 3.5: ok  0 10 3.5 3.5
+DoubleConstrainedValue.ConstrainedValue = number 4.4000000000000004: ok  0 10 4.4000000000000004 4.4000000000000004
+DoubleConstrainedValue.ConstrainedValue = number 4.5999999999999996: ok  0 10 4.5999999999999996 4.5999999999999996
+DoubleConstrainedValue.ConstrainedValue = number 12.5: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number -0.40000000000000002: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number -0.5: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number 0.5: ok  0 10 0.5 0.5
+DoubleConstrainedValue.ConstrainedValue = number 1e+18: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number -1e+18: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number 9007199254740992: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number 9.2233720368547758e+18: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number 1.8446744073709552e+19: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number 1.0000000000000001e+300: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number -1.0000000000000001e+300: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number inf: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = number -inf: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = number nan: ok  0 10 nan nan
+DoubleConstrainedValue.ConstrainedValue = number -0: ok  0 10 -0 -0
+DoubleConstrainedValue.ConstrainedValue = string 7: ok  0 10 7 7
+DoubleConstrainedValue.ConstrainedValue = string 15: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = string x: ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = string 4.6: ok  0 10 4.5999999999999996 4.5999999999999996
+DoubleConstrainedValue.ConstrainedValue = string 0x10: ok  0 10 10 10
+DoubleConstrainedValue.ConstrainedValue = string  5 : ok  0 10 5 5
+DoubleConstrainedValue.ConstrainedValue = string : ok  0 10 0 0
+DoubleConstrainedValue.ConstrainedValue = boolean true: ok  0 10 0 0
+wide DoubleConstrainedValue 2.5: -1e+17 1e+17 2.5 2.5
+wide DoubleConstrainedValue -0.5: -1e+17 1e+17 -0.5 -0.5
+wide DoubleConstrainedValue -1.5: -1e+17 1e+17 -1.5 -1.5
+wide DoubleConstrainedValue -2.5: -1e+17 1e+17 -2.5 -2.5
+wide DoubleConstrainedValue 1.5: -1e+17 1e+17 1.5 1.5
+wide DoubleConstrainedValue 0.49999999999999994: -1e+17 1e+17 0.49999999999999994 0.49999999999999994
+wide DoubleConstrainedValue 4503599627370498: -1e+17 1e+17 4503599627370498 4503599627370498
+wide DoubleConstrainedValue 10000000000000002: -1e+17 1e+17 10000000000000002 10000000000000002
+DoubleConstrainedValue.MinValue = 5: ok  5 1 0 0
+DoubleConstrainedValue.MinValue = 2.5: ok  2.5 1 0 0
+DoubleConstrainedValue.MinValue = 3.5: ok  3.5 1 0 0
+DoubleConstrainedValue.MinValue = -2.5: ok  -2.5 1 0 0
+DoubleConstrainedValue.MinValue = 1.0000000000000001e+300: ok  1.0000000000000001e+300 1 0 0
+DoubleConstrainedValue.MinValue = inf: ok  inf 1 0 0
+DoubleConstrainedValue.MinValue = -inf: ok  -inf 1 0 0
+DoubleConstrainedValue.MinValue = nan: ok  nan 1 0 0
+DoubleConstrainedValue.MinValue = 9.2233720368547758e+18: ok  9.2233720368547758e+18 1 0 0
+DoubleConstrainedValue.MinValue = -9.2233720368547758e+18: ok  -9.2233720368547758e+18 1 0 0
+DoubleConstrainedValue.MinValue = 1.8446744073709552e+19: ok  1.8446744073709552e+19 1 0 0
+DoubleConstrainedValue.MinValue = 7: ok  7 1 0 0
+DoubleConstrainedValue.MinValue = x: ok  0 1 0 0
+DoubleConstrainedValue.MinValue = true: ok  0 1 0 0
+DoubleConstrainedValue.MaxValue = 5: ok  0 5 0 0
+DoubleConstrainedValue.MaxValue = 2.5: ok  0 2.5 0 0
+DoubleConstrainedValue.MaxValue = 3.5: ok  0 3.5 0 0
+DoubleConstrainedValue.MaxValue = -2.5: ok  0 -2.5 0 0
+DoubleConstrainedValue.MaxValue = 1.0000000000000001e+300: ok  0 1.0000000000000001e+300 0 0
+DoubleConstrainedValue.MaxValue = inf: ok  0 inf 0 0
+DoubleConstrainedValue.MaxValue = -inf: ok  0 -inf 0 0
+DoubleConstrainedValue.MaxValue = nan: ok  0 nan 0 0
+DoubleConstrainedValue.MaxValue = 9.2233720368547758e+18: ok  0 9.2233720368547758e+18 0 0
+DoubleConstrainedValue.MaxValue = -9.2233720368547758e+18: ok  0 -9.2233720368547758e+18 0 0
+DoubleConstrainedValue.MaxValue = 1.8446744073709552e+19: ok  0 1.8446744073709552e+19 0 0
+DoubleConstrainedValue.MaxValue = 7: ok  0 7 0 0
+DoubleConstrainedValue.MaxValue = x: ok  0 0 0 0
+DoubleConstrainedValue.MaxValue = true: ok  0 0 0 0
+limits DoubleConstrainedValue nan 10: 5 -5 10 10 10 nan 0
+limits DoubleConstrainedValue 0 nan: 5 0 15 30 60 nan 0
+limits DoubleConstrainedValue nan nan: 5 -5 15 30 60 nan 0
+limits DoubleConstrainedValue 0 -0: 0 0 0 0 0 nan 0
+limits DoubleConstrainedValue -0 0: 0 0 0 0 0 nan 0
+limits DoubleConstrainedValue inf -inf: -inf -inf -inf -inf -inf nan -inf
+limits DoubleConstrainedValue -inf inf: 5 -5 15 30 60 nan 0
+limits DoubleConstrainedValue 50 20: 20 20 20 20 20 nan 20
+cast DoubleConstrainedValue.Value: ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3
+cast DoubleConstrainedValue.ConstrainedValue: ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3 | ok  0/-3
+cast DoubleConstrainedValue.MinValue: ok  3/0 | ok  3/0 | ok  3/0 | ok  3/0 | ok  3/0
+over the maximum: 0 10 10 10
+the maximum up: 0 100 10 10
+the maximum down: 0 20 50 50
+the minimum above: 70 20 50 50
+written with the minimum above the maximum: 70 20 20 20
+the minimum down: 0 20 20 20
+event DoubleConstrainedValue MaxValue = 10: 0 10 0 0 | MaxValue
+event DoubleConstrainedValue MaxValue = 10: 0 10 0 0 | 
+event DoubleConstrainedValue Value = 5: 0 10 5 5 | Value, changed 5, Changed 5
+event DoubleConstrainedValue Value = 5: 0 10 5 5 | 
+event DoubleConstrainedValue Value = 5.2000000000000002: 0 10 5.2000000000000002 5.2000000000000002 | Value, changed 5.2000000000000002, Changed 5.2000000000000002
+event DoubleConstrainedValue Value = 15: 0 10 10 10 | Value, changed 10, Changed 10
+event DoubleConstrainedValue Value = 16: 0 10 10 10 | 
+event DoubleConstrainedValue Value = 10: 0 10 10 10 | 
+event DoubleConstrainedValue MaxValue = 100: 0 100 10 10 | MaxValue
+event DoubleConstrainedValue MaxValue = 8: 0 8 10 10 | MaxValue
+event DoubleConstrainedValue MinValue = 20: 20 8 10 10 | MinValue
+event DoubleConstrainedValue MinValue = 0: 0 8 10 10 | MinValue
+event DoubleConstrainedValue ConstrainedValue = 4: 0 8 4 4 | Value, changed 4, Changed 4
+event DoubleConstrainedValue ConstrainedValue = 4: 0 8 4 4 | 
+event DoubleConstrainedValue ConstrainedValue = 44: 0 8 8 8 | Value, changed 8, Changed 8
+event DoubleConstrainedValue Value = -0: 0 8 -0 -0 | Value, changed -0, Changed -0
+event DoubleConstrainedValue Value = 0: 0 8 -0 -0 | 
+event DoubleConstrainedValue three writes: 0 8 3 3 | Value, changed 3, Changed 3, Value, changed 4, Changed 4, Value, changed 3, Changed 3
+event DoubleConstrainedValue both limits: 5 6 3 3 | MinValue, MaxValue
+event DoubleConstrainedValue reset MaxValue: 5 1 3 3 | MaxValue
+event DoubleConstrainedValue reset Value: 5 1 1 1 | Value, changed 1, Changed 1
+event DoubleConstrainedValue reset ConstrainedValue: 5 1 1 1 | 
+event DoubleConstrainedValue reset MinValue: 0 1 1 1 | MinValue
+event DoubleConstrainedValue reset Value: 0 1 0 0 | Value, changed 0, Changed 0
+copies DoubleConstrainedValue: 0 5 7 7 | 0 5 7 7 | 0 5 7 7
+a copy's maximum up: 0 100 7 7
+tween DoubleConstrainedValue.Value: ok  0 10 10 10
+tween DoubleConstrainedValue.ConstrainedValue: ok  0 10 10 10
+modified DoubleConstrainedValue: false false false false | false true false false | false true true true
+styled DoubleConstrainedValue: ok 5 5
+value DoubleConstrainedValue: ok 5 5 | error value is not a valid member of DoubleConstrainedValue "Value" | error value is not a scriptable property. | error Invalid argument to IsPropertyModified(): Class DoubleConstrainedValue has no property named `value`
+int64 9.2233720368547758e+18: -9.2233720368547758e+18 -9.2233720368547758e+18
+int64 9.2233720368547748e+18: 9.2233720368547748e+18 9.2233720368547748e+18
+int64 -9.2233720368547758e+18: -9.2233720368547758e+18 -9.2233720368547758e+18
+int64 9.3e+18: 0 0
+int64 1.8446744073709552e+19: 0 0
+int64 9223372036854775807: -9.2233720368547758e+18 -9.2233720368547758e+18
+int64 -9223372036854775808: -9.2233720368547758e+18 -9.2233720368547758e+18
+int64 1e19: 0 0

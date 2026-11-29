@@ -50,6 +50,8 @@ pub struct SignalData {
     /// `BindableEvent.Event`), `Object.<Property>Changed` for a property's signal, `Instance.<Name>AttributeChanged`
     pub label: Str,
     pub handlers: Vec<Handler>,
+    /// The signal whose handlers this one's join ([`Signals::share`]): a value object's `changed` is Changed under another name
+    shared: Option<SignalId>,
     generation: u32,
     /// How many of `handlers` are connections disconnected since: a long list keeps them where they are until a fire
     /// or a sweep takes them out ([`Signals::disconnect`])
@@ -183,8 +185,14 @@ impl Signals {
             self.signals[id as usize].label = label;
             return id;
         }
-        self.signals.push(SignalData { name, label, handlers: Vec::new(), generation: 0, dead: 0 });
+        self.signals.push(SignalData { name, label, handlers: Vec::new(), shared: None, generation: 0, dead: 0 });
         (self.signals.len() - 1) as SignalId
+    }
+
+    /// What connects to `signal` or waits on it joins `other`'s handlers from now on, in one list with them: a signal of its own to
+    /// scripts (`Value.changed ~= Value.Changed`) that fires as the other does.
+    pub fn share(&mut self, signal: SignalId, other: SignalId) {
+        self.signals[signal as usize].shared = Some(other);
     }
 
     #[inline]
@@ -211,6 +219,7 @@ impl Signals {
         let signal = &mut self.signals[id as usize];
         signal.name = Str::default();
         signal.handlers = Vec::new();
+        signal.shared = None;
         if self.frozen.is_some_and(|(frozen, _)| frozen == id) {
             self.frozen = None;
         }
@@ -254,6 +263,7 @@ impl Signals {
     }
 
     pub fn connect_with(&mut self, signal: SignalId, callback: mlua::Function, once: bool, parallel: bool) -> ConnectionId {
+        let signal = self.signals[signal as usize].shared.unwrap_or(signal);
         let index = match self.free_connections.pop() {
             Some(index) => index,
             None => {
@@ -299,6 +309,7 @@ impl Signals {
 
     /// Registers a thread blocked in :Wait() (resumed once by the next fire).
     pub fn wait(&mut self, signal: SignalId, thread: mlua::Thread) {
+        let signal = self.signals[signal as usize].shared.unwrap_or(signal);
         self.signals[signal as usize].handlers.push(Handler::Thread(thread));
         self.joined(signal);
     }

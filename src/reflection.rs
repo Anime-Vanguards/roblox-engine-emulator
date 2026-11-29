@@ -884,6 +884,11 @@ fn lune_script_type(datatype: &str) -> &str {
 /// scales a mesh by (the recorder tracks it like a class property).
 pub const ENGINE_ONLY: &[&str] = &["InitialSize"];
 
+/// The classes of value objects that keep their Value within limits (services/mod.rs install_constrained_values)
+pub fn is_constrained_value(class: &str) -> bool {
+    matches!(class, "IntConstrainedValue" | "DoubleConstrainedValue")
+}
+
 impl Reflection {
     /// A number that names this reflection among all the process ever made: what a cache of things derived from a
     /// reflection (class ids, defaults, which directories are services) is keyed by. Its address does not do: a
@@ -1372,6 +1377,13 @@ impl Reflection {
                     methods.insert(alias, (twin, self.alias_lookup_class(id as ClassId, alias, twin)));
                 }
             }
+            // (the Value of an IntConstrainedValue and a DoubleConstrainedValue has a second name, ConstrainedValue: one value,
+            // whose Changed names Value: tools/parity/probes/constrained_values.luau)
+            if is_constrained_value(&class.name)
+                && let (Some(&constrained), Some(&value)) = (self.name_ids.get("ConstrainedValue"), self.name_ids.get("Value"))
+            {
+                properties.insert(constrained, value);
+            }
             let class = &mut self.classes[id];
             class.property_aliases = properties;
             class.method_aliases = methods;
@@ -1380,7 +1392,8 @@ impl Reflection {
         self.changed_alias = self.name_ids.get("changed").copied();
     }
 
-    /// The property a deprecated lower-case property of `class` is ([`Self::link_aliases`]): `brickColor` -> BrickColor.
+    /// The property a deprecated lower-case property of `class` is ([`Self::link_aliases`]): `brickColor` -> BrickColor; a constrained
+    /// value's `ConstrainedValue` -> Value.
     #[inline]
     pub fn property_alias(&self, class: ClassId, name: NameId) -> Option<NameId> {
         let aliases = &self.classes[class as usize].property_aliases;

@@ -1,0 +1,15 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+IntValue: P2 P1 waited c2 C2 c1 C1 | once 1 | renamed:  | false
+NumberValue: P2 P1 waited c2 C2 c1 C1 | once 1 | renamed:  | false
+BoolValue: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+StringValue: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+ObjectValue: P2 P1 waited c2 C2 c1 C1 | once 1 | renamed:  | false
+Color3Value: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+Vector3Value: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+CFrameValue: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+BrickColorValue: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+RayValue: waited c2 C2 c1 C1 P2 P1 | once 1 | renamed:  | false
+IntConstrainedValue: P2 P1 waited c2 C2 c1 C1 | once 1 | renamed:  | false
+DoubleConstrainedValue: P2 P1 waited c2 C2 c1 C1 | once 1 | renamed:  | false
+changed alone 4 false

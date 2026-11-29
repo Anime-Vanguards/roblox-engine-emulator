@@ -1,0 +1,22 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+client: in the join's copy IntConstrainedValue: 0 5 7 7
+client: in the join's copy DoubleConstrainedValue: 0 5 7 7
+client: made later IntConstrainedValue: 0 5 7 7
+client: made later DoubleConstrainedValue: 0 5 7 7
+client: step 1 IntConstrainedValue: 0 10 9 9 | Value, Changed 9
+client: step 1 DoubleConstrainedValue: 0 10 9 9 | Value, Changed 9
+client: step 2 IntConstrainedValue: 0 10 10 10 | Value, Changed 10
+client: step 2 DoubleConstrainedValue: 0 10 10 10 | Value, Changed 10
+client: step 3 IntConstrainedValue: 0 100 50 50 | MaxValue, Value, Changed 50
+client: step 3 DoubleConstrainedValue: 0 100 50 50 | MaxValue, Value, Changed 50
+client: step 4 IntConstrainedValue: 0 60 80 80 | Value, Changed 80, MaxValue
+client: step 4 DoubleConstrainedValue: 0 60 80 80 | Value, Changed 80, MaxValue
+client: step 5 IntConstrainedValue: 0 60 55 55 | Value, Changed 55
+client: step 5 DoubleConstrainedValue: 0 60 55 55 | Value, Changed 55
+client: the client's own maximum IntConstrainedValue: 0 20 55 55 | MaxValue
+client: the client's own maximum DoubleConstrainedValue: 0 20 55 55 | MaxValue
+client: a replicated value past it IntConstrainedValue: 0 20 40 40 | Value, Changed 40
+client: a replicated value past it DoubleConstrainedValue: 0 20 40 40 | Value, Changed 40
+client: the client's own write IntConstrainedValue: 0 20 20 20 | Value, Changed 20
+client: the client's own write DoubleConstrainedValue: 0 20 20 20 | Value, Changed 20

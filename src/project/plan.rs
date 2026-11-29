@@ -482,6 +482,8 @@ impl ConvertMemo {
             if matches!(text, "Parent" | "ClassName" | "Name" | "Attributes" | "Tags" | "Source") {
                 return PropertyPlan::Skip;
             }
+            // (a file keeps a constrained value's Value as `value`)
+            let text = if text == "value" && crate::reflection::is_constrained_value(&reflection.class(class).name) { "Value" } else { text };
             match reflection.name_id(text).filter(|&name_id| reflection.class_property(class, name_id).is_some()) {
                 Some(name_id) => PropertyPlan::Modeled(name_id),
                 None => PropertyPlan::Unmodeled,
@@ -836,6 +838,8 @@ impl ModelPlan {
             }
             // (sorted by name, as storing them one by one leaves them)
             crate::sort::by_key(&mut own, |(name, _)| *name);
+            // (a file that names a constrained value's Value and `value`)
+            own.dedup_by_key(|(name, _)| *name);
             let props_start = props.len() as u32;
             let mut refs = false;
             for (name, converted) in own.drain(..) {
