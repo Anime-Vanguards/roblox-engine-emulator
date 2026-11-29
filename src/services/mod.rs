@@ -1362,6 +1362,8 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             fire_frame_event(lua, engine, K::PreAnimation as NameId, &[Value::Number(delta)])?;
             // The Animator step: AnimationTracks pose their rigs' joints (crate::animation)
             crate::luau_profile::engine_step("animation", || crate::animation::step(engine, delta));
+            // (the Humanoids' state machines, their events in the same flush: crate::world::humanoid)
+            crate::luau_profile::engine_step("humanoids", || crate::world::humanoid::step(engine, delta));
             super::scheduler::flush_deferred(lua, engine)?;
             // (each frame event's parallel point follows the flush of its handlers' deferred work: lua/actors.rs)
             super::lua::actors::parallel_point(lua, engine)?;

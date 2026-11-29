@@ -330,6 +330,12 @@ fn eligible(engine: &Rc<Engine>, side: Side) -> Vec<InstanceId> {
     out
 }
 
+/// Whether `id` is a loopback run's client's copy of an instance of its server's (world/humanoid.rs: the server's to move).
+pub(crate) fn is_copy(engine: &Engine, id: InstanceId) -> bool {
+    let endpoint = engine.loopback.borrow();
+    endpoint.as_ref().is_some_and(|endpoint| endpoint.side == Side::Client && endpoint.bridge.ids.borrow().to_server.get(id).is_some())
+}
+
 /// The player leaves (Context.Leave), at a frame boundary: it leaves the server's Players (PlayerRemoving there), the
 /// client steps no more, and the calls waiting on the other side raise.
 pub fn leave(client_engine: &Rc<Engine>) -> Result<(), String> {

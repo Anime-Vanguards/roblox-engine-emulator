@@ -27,6 +27,7 @@ mod faces;
 pub mod frame;
 pub mod gravity;
 pub mod grid;
+pub mod humanoid;
 pub mod joints;
 pub mod mouse;
 mod parts;
@@ -779,6 +780,7 @@ pub fn install(engine: &Rc<Engine>) {
     joints::install(engine);
     gravity::install(engine);
     parts::install(engine);
+    humanoid::install(engine);
     engine.clear_member_cache();
 }
 

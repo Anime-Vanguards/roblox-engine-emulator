@@ -1,0 +1,862 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+argument none | ok 0 | error Argument 2 missing or nil | error Argument 1 missing or nil true true
+argument nil | ok 0 | error Argument 1 missing or nil | error Argument 1 missing or nil true true
+argument item | ok 0 | ok 0 | ok false false true
+argument 3 | ok 0 | ok 0 | ok false false true
+argument 9 | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType true true
+argument 17 | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType true true
+argument 18 | ok 0 | ok 0 | ok true true true
+argument 18.9 | ok 0 | ok 0 | ok true true true
+argument 19 | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType true true
+argument -0.5 | ok 0 | ok 0 | ok false true true
+argument -1 | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType true true
+argument 1.5 | ok 0 | ok 0 | ok false true false
+argument nan | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType true true
+argument inf | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType | error Unable to cast double to HumanoidStateType true true
+argument str | ok 0 | ok 0 | ok false false true
+argument str lower | ok 0 | ok 0 | ok true true true
+argument str number | ok 0 | ok 0 | ok true true true
+argument str other | ok 0 | ok 0 | ok true true true
+argument table | error Unable to cast Array to HumanoidStateType | error Unable to cast Array to HumanoidStateType | error Unable to cast Array to HumanoidStateType true true
+argument dict | error Unable to cast Dictionary to HumanoidStateType | error Unable to cast Dictionary to HumanoidStateType | error Unable to cast Dictionary to HumanoidStateType true true
+argument bool | error Unable to cast bool to HumanoidStateType | error Unable to cast bool to HumanoidStateType | error Unable to cast bool to HumanoidStateType true true
+argument other enum | error Unable to cast Material to HumanoidStateType | error Unable to cast Material to HumanoidStateType | error Unable to cast Material to HumanoidStateType true true
+argument instance | error Unable to cast Instance to HumanoidStateType | error Unable to cast Instance to HumanoidStateType | error Unable to cast Instance to HumanoidStateType true true
+argument vector | error Unable to cast Vector3 to HumanoidStateType | error Unable to cast Vector3 to HumanoidStateType | error Unable to cast Vector3 to HumanoidStateType true true
+self error Expected ':' not '.' calling member function ChangeState error Expected ':' not '.' calling member function ChangeState error Expected ':' not '.' calling member function GetState
+aliases ok Enum.HumanoidStateType.None ok  ok Enum.HumanoidStateType.None
+switch nil error Argument 2 missing or nil true
+switch 1 ok  true
+switch 0 ok  false
+switch 0.5 ok  true
+switch -1 ok  true
+switch nan ok  true
+switch true ok  true
+switch False ok  false
+switch x error Unable to cast string to bool true
+switch empty error Unable to cast string to bool true
+switch text 0 error Unable to cast string to bool true
+switch table error Unable to cast Array to bool true
+switch instance error Unable to cast Instance to bool true
+switch enum error Unable to cast Material to bool true
+order error Unable to cast Array to bool error Argument 2 missing or nil error Argument 2 missing or nil
+enabled FallingDown false true clone true FallingDown=false FallingDown=false FallingDown=true
+enabled Ragdoll false true clone true Ragdoll=false Ragdoll=false Ragdoll=true
+enabled GettingUp false true clone true GettingUp=false GettingUp=false GettingUp=true
+enabled Jumping false true clone true Jumping=false Jumping=false Jumping=true
+enabled Swimming false true clone true Swimming=false Swimming=false Swimming=true
+enabled Freefall false true clone true Freefall=false Freefall=false Freefall=true
+enabled Flying false true clone true Flying=false Flying=false Flying=true
+enabled Landed false true clone true Landed=false Landed=false Landed=true
+enabled Running false true clone true Running=false Running=false Running=true
+enabled RunningNoPhysics false true clone true RunningNoPhysics=false RunningNoPhysics=false RunningNoPhysics=true
+enabled StrafingNoPhysics false true clone true StrafingNoPhysics=false StrafingNoPhysics=false StrafingNoPhysics=true
+enabled Climbing false true clone true Climbing=false Climbing=false Climbing=true
+enabled Seated false true clone true Seated=false Seated=false Seated=true
+enabled PlatformStanding false true clone true PlatformStanding=false PlatformStanding=false PlatformStanding=true
+enabled Dead false true clone true Dead=false Dead=false Dead=true
+enabled Physics false true clone true Physics=false Physics=false Physics=true
+enabled None true true clone true 
+refused loose None 100 
+refused workspace Running 100 
+refused no root Running 100 
+refused anchored FallingDown 100 
+refused stored None 100 
+case to FallingDown free
+  at Running
+  asked Running
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case to FallingDown, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (FallingDown,false) 100 Running
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case Physics to FallingDown free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Physics,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case to GettingUp free
+  at Running
+  asked Running
+  Running  100 GettingUp
+  GettingUp (true) 100 GettingUp
+  StateChanged (Running,GettingUp) 100 GettingUp
+  GettingUp (false) 100 Running
+  Running  100 Running
+  StateChanged (GettingUp,Running) 100 Running
+  end 100 Running false false
+case to GettingUp, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (GettingUp,false) 100 Running
+  Running  100 GettingUp
+  GettingUp (true) 100 GettingUp
+  StateChanged (Running,GettingUp) 100 GettingUp
+  GettingUp (false) 100 Running
+  Running  100 Running
+  StateChanged (GettingUp,Running) 100 Running
+  end 100 Running false false
+case Physics to GettingUp free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 GettingUp
+  GettingUp (true) 100 GettingUp
+  StateChanged (Physics,GettingUp) 100 GettingUp
+  GettingUp (false) 100 Running
+  Running  100 Running
+  StateChanged (GettingUp,Running) 100 Running
+  end 100 Running false false
+case to Running free
+  at Running
+  asked Running
+  end 100 Running false false
+case to Running, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (Running,false) 100 Running
+  end 100 Running false false
+case Physics to Running free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 Running
+  Running  100 Running
+  StateChanged (Physics,Running) 100 Running
+  end 100 Running false false
+case to RunningNoPhysics free
+  at Running
+  asked Running
+  end 100 Running false false
+case to RunningNoPhysics, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (RunningNoPhysics,false) 100 Running
+  end 100 Running false false
+case Physics to RunningNoPhysics free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 Running
+  Running  100 Running
+  StateChanged (Physics,Running) 100 Running
+  end 100 Running false false
+case to StrafingNoPhysics free
+  at Running
+  asked Running
+  end 100 Running false false
+case to StrafingNoPhysics, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (StrafingNoPhysics,false) 100 Running
+  end 100 Running false false
+case Physics to StrafingNoPhysics free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 Running
+  Running  100 Running
+  StateChanged (Physics,Running) 100 Running
+  end 100 Running false false
+case to Seated free
+  at Running
+  asked Running
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  Seated (false,nil) 100 Running
+  Running  100 Running
+  StateChanged (Seated,Running) 100 Running
+  end 100 Running false false
+case to Seated, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (Seated,false) 100 Running
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  Seated (false,nil) 100 Running
+  Running  100 Running
+  StateChanged (Seated,Running) 100 Running
+  end 100 Running false false
+case Physics to Seated free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Physics,Seated) 100 Seated
+  Seated (false,nil) 100 Running
+  Running  100 Running
+  StateChanged (Seated,Running) 100 Running
+  end 100 Running false false
+case to PlatformStanding free
+  at Running
+  asked Running
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  PlatformStanding (false) 100 Running
+  Running  100 Running
+  StateChanged (PlatformStanding,Running) 100 Running
+  end 100 Running false false
+case to PlatformStanding, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (PlatformStanding,false) 100 Running
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  PlatformStanding (false) 100 Running
+  Running  100 Running
+  StateChanged (PlatformStanding,Running) 100 Running
+  end 100 Running false false
+case Physics to PlatformStanding free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Physics,PlatformStanding) 100 PlatformStanding
+  PlatformStanding (false) 100 Running
+  Running  100 Running
+  StateChanged (PlatformStanding,Running) 100 Running
+  end 100 Running false false
+case to Dead free
+  at Running
+  asked Running
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead false false
+case to Dead, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (Dead,false) 100 Running
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead false false
+case Physics to Dead free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  Ragdoll (false) 100 Dead
+  Died () 100 Dead
+  StateChanged (Physics,Dead) 100 Dead
+  end 100 Dead false false
+case to Physics free
+  at Running
+  asked Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  end 100 Physics false false
+case to Physics, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (Physics,false) 100 Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  end 100 Physics false false
+case to None free
+  at Running
+  asked Running
+  end 100 Running false false
+case to None, switched off free
+  at Running
+  asked Running
+  end 100 Running false false
+case Physics to None free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  then
+  asked Physics
+  end 100 Physics false false
+case Dead to Running free
+  at Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  then
+  asked Dead
+  Died () 0 Running
+  Running  0 Running
+  StateChanged (Dead,Running) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead false false
+case Dead, healed, to Running free
+  at Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  then
+  asked Dead
+  Changed Health 50
+  HealthChanged (50) 50 Dead
+  Died () 50 Running
+  Running  50 Running
+  StateChanged (Dead,Running) 50 Running
+  end 50 Running false false
+case Dead to Physics free
+  at Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  then
+  asked Dead
+  Died () 0 Physics
+  Ragdoll (true) 0 Physics
+  StateChanged (Dead,Physics) 0 Physics
+  Ragdoll (false) 0 Dead
+  Died () 0 Dead
+  StateChanged (Physics,Dead) 0 Dead
+  end 0 Dead false false
+case Dead, healed, to Physics free
+  at Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  then
+  asked Dead
+  Changed Health 50
+  HealthChanged (50) 50 Dead
+  Died () 50 Physics
+  Ragdoll (true) 50 Physics
+  StateChanged (Dead,Physics) 50 Physics
+  end 50 Physics false false
+case Dead to GettingUp free
+  at Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  then
+  asked Dead
+  Died () 0 GettingUp
+  GettingUp (true) 0 GettingUp
+  StateChanged (Dead,GettingUp) 0 GettingUp
+  GettingUp (false) 0 Dead
+  Died () 0 Dead
+  StateChanged (GettingUp,Dead) 0 Dead
+  end 0 Dead false false
+case Dead, healed, to GettingUp free
+  at Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  then
+  asked Dead
+  Changed Health 50
+  HealthChanged (50) 50 Dead
+  Died () 50 GettingUp
+  GettingUp (true) 50 GettingUp
+  StateChanged (Dead,GettingUp) 50 GettingUp
+  GettingUp (false) 50 Running
+  Running  50 Running
+  StateChanged (GettingUp,Running) 50 Running
+  end 50 Running false false
+case two in a frame free
+  at Running
+  asked Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  end 100 Physics false false
+case two in a frame, the last the same free
+  at Running
+  asked Running
+  end 100 Running false false
+case two in a frame, the last None free
+  at Running
+  asked Running
+  end 100 Running false false
+case and killed free
+  at Running
+  asked Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Physics
+  Ragdoll (true) 0 Physics
+  StateChanged (Running,Physics) 0 Physics
+  Ragdoll (false) 0 Dead
+  Died () 0 Dead
+  StateChanged (Physics,Dead) 0 Dead
+  end 0 Dead false false
+case killed and asked free
+  at Running
+  asked Running
+  Changed BreakJointsOnDeath false
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Physics
+  Ragdoll (true) 0 Physics
+  StateChanged (Running,Physics) 0 Physics
+  Ragdoll (false) 0 Dead
+  Died () 0 Dead
+  StateChanged (Physics,Dead) 0 Dead
+  end 0 Dead false false
+case before the first step free
+  at Running
+  asked Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  end 100 Physics false false
+case out and in again free
+  at Running
+  out None
+  in Running
+  asked Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  end 100 Running false false
+case birth anchored
+  at Running
+  asked Running
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case birth, FallingDown off anchored
+  at Running
+  asked Running
+  StateEnabledChanged (FallingDown,false) 100 Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  end 100 Running false false
+case birth, Running off anchored
+  at Running
+  asked Running
+  StateEnabledChanged (Running,false) 100 Running
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case birth, sitting anchored
+  at Running
+  asked Running
+  Changed Sit true
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  end 100 Seated true false
+case birth, platform standing anchored
+  at Running
+  asked Running
+  Changed PlatformStand true
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  end 100 PlatformStanding false true
+case Sit anchored
+  at FallingDown
+  Changed Sit true
+  FallingDown (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (FallingDown,Seated) 100 Seated
+  off
+  asked Seated
+  Changed Sit false
+  end 100 Seated false false
+case PlatformStand anchored
+  at FallingDown
+  Changed PlatformStand true
+  FallingDown (false) 100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (FallingDown,PlatformStanding) 100 PlatformStanding
+  off
+  asked PlatformStanding
+  Changed PlatformStand false
+  end 100 PlatformStanding false false
+case Sit and PlatformStand anchored
+  at FallingDown
+  asked FallingDown
+  Changed Sit true
+  Changed PlatformStand true
+  FallingDown (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (FallingDown,Seated) 100 Seated
+  end 100 Seated true true
+case PlatformStand, then Sit anchored
+  at FallingDown
+  Changed PlatformStand true
+  FallingDown (false) 100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (FallingDown,PlatformStanding) 100 PlatformStanding
+  asked PlatformStanding
+  Changed Sit true
+  Changed PlatformStand false
+  PlatformStanding (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (PlatformStanding,Seated) 100 Seated
+  end 100 Seated true false
+case Sit, Seated off anchored
+  at FallingDown
+  asked FallingDown
+  StateEnabledChanged (Seated,false) 100 FallingDown
+  Changed Sit true
+  end 100 FallingDown true false
+case PlatformStand, switched off anchored
+  at FallingDown
+  asked FallingDown
+  StateEnabledChanged (PlatformStanding,false) 100 FallingDown
+  Changed PlatformStand true
+  end 100 FallingDown false true
+case PlatformStand, asked Running anchored
+  at FallingDown
+  Changed PlatformStand true
+  FallingDown (false) 100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (FallingDown,PlatformStanding) 100 PlatformStanding
+  asked PlatformStanding
+  end 100 PlatformStanding false true
+case EvaluateStateMachine off, asked anchored
+  at FallingDown
+  off FallingDown
+  physics Physics
+  asked Running
+  Changed EvaluateStateMachine false
+  Running  100 Running
+  Ragdoll (true) 100 Running
+  StateChanged (Running,Physics) 100 Running
+  Ragdoll (false) 100 Running
+  Running  100 Running
+  StateChanged (Physics,Running) 100 Running
+  end 100 Running false false
+case EvaluateStateMachine off and on anchored
+  at FallingDown
+  Changed EvaluateStateMachine false
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  asked FallingDown
+  Changed EvaluateStateMachine true
+  end 100 FallingDown false false
+case EvaluateStateMachine off at birth anchored
+  at Running
+  Changed EvaluateStateMachine false
+  on
+  asked Running
+  Changed EvaluateStateMachine true
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case EvaluateStateMachine off, asked Dead anchored
+  at FallingDown
+  asked Dead
+  Changed EvaluateStateMachine false
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead false false
+case EvaluateStateMachine off, Sit anchored
+  at FallingDown
+  asked FallingDown
+  Changed EvaluateStateMachine false
+  Changed Sit true
+  end 100 FallingDown true false
+case birth free
+  at Running
+  asked Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  end 100 Running false false
+case birth, FallingDown off free
+  at Running
+  asked Running
+  StateEnabledChanged (FallingDown,false) 100 Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  end 100 Running false false
+case birth, Running off free
+  at Running
+  asked Running
+  StateEnabledChanged (Running,false) 100 Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  end 100 Running false false
+case birth, sitting free
+  at Running
+  asked Running
+  Changed Sit true
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  end 100 Seated true false
+case birth, platform standing free
+  at Running
+  asked Running
+  Changed PlatformStand true
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  end 100 PlatformStanding false true
+case Sit free
+  at Running
+  Changed Sit true
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  off
+  asked Seated
+  Changed Sit false
+  Seated (false,nil) 100 Running
+  Running  100 Running
+  StateChanged (Seated,Running) 100 Running
+  end 100 Running false false
+case PlatformStand free
+  at Running
+  Changed PlatformStand true
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  off
+  asked PlatformStanding
+  Changed PlatformStand false
+  PlatformStanding (false) 100 Running
+  Running  100 Running
+  StateChanged (PlatformStanding,Running) 100 Running
+  end 100 Running false false
+case Sit and PlatformStand free
+  at Running
+  asked Running
+  Changed Sit true
+  Changed PlatformStand true
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  Changed Sit false
+  Seated (false,nil) 100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Seated,PlatformStanding) 100 PlatformStanding
+  end 100 PlatformStanding false true
+case PlatformStand, then Sit free
+  at Running
+  Changed PlatformStand true
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  asked PlatformStanding
+  Changed Sit true
+  Changed PlatformStand false
+  PlatformStanding (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (PlatformStanding,Seated) 100 Seated
+  end 100 Seated true false
+case Sit, Seated off free
+  at Running
+  asked Running
+  StateEnabledChanged (Seated,false) 100 Running
+  Changed Sit true
+  end 100 Running true false
+case PlatformStand, switched off free
+  at Running
+  asked Running
+  StateEnabledChanged (PlatformStanding,false) 100 Running
+  Changed PlatformStand true
+  end 100 Running false true
+case PlatformStand, asked Running free
+  at Running
+  Changed PlatformStand true
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  asked PlatformStanding
+  Changed PlatformStand false
+  PlatformStanding (false) 100 Running
+  Running  100 Running
+  StateChanged (PlatformStanding,Running) 100 Running
+  end 100 Running false false
+case EvaluateStateMachine off, asked free
+  at Running
+  off FallingDown
+  physics Physics
+  asked Running
+  Changed EvaluateStateMachine false
+  Running  100 Running
+  Ragdoll (true) 100 Running
+  StateChanged (Running,Physics) 100 Running
+  Ragdoll (false) 100 Running
+  Running  100 Running
+  StateChanged (Physics,Running) 100 Running
+  end 100 Running false false
+case EvaluateStateMachine off and on free
+  at Running
+  Changed EvaluateStateMachine false
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  asked Running
+  Changed EvaluateStateMachine true
+  end 100 Running false false
+case EvaluateStateMachine off at birth free
+  at Running
+  Changed EvaluateStateMachine false
+  on
+  asked Running
+  Changed EvaluateStateMachine true
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  end 100 Running false false
+case EvaluateStateMachine off, asked Dead free
+  at Running
+  asked Dead
+  Changed EvaluateStateMachine false
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead false false
+case EvaluateStateMachine off, Sit free
+  at Running
+  asked FallingDown
+  Changed EvaluateStateMachine false
+  Changed Sit true
+  end 100 FallingDown true false
+case upright, asked anchored
+  at FallingDown
+  StateEnabledChanged (FallingDown,false) 100 Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  asked Running
+  end 100 Running false false
+case upright, FallingDown on again anchored
+  at FallingDown
+  StateEnabledChanged (FallingDown,false) 100 Running
+  Running  100 Running
+  Running  100 Running
+  StateChanged (RunningNoPhysics,Running) 100 Running
+  on
+  asked Running
+  StateEnabledChanged (FallingDown,true) 100 Running
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  end 100 FallingDown false false
+case Physics, Sit free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  asked Physics
+  Changed Sit true
+  end 100 Physics true false
+case Physics, PlatformStand free
+  at Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  asked Physics
+  Changed PlatformStand true
+  end 100 Physics false true
+case FallingDown, Sit free
+  at Running
+  Running  100 FallingDown
+  FallingDown (true) 100 FallingDown
+  StateChanged (Running,FallingDown) 100 FallingDown
+  asked FallingDown
+  Changed Sit true
+  FallingDown (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (FallingDown,Seated) 100 Seated
+  end 100 Seated true false
+case Seated, asked Physics free
+  at Running
+  Changed Sit true
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  asked Seated
+  Changed Sit false
+  Seated (false,nil) 100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Seated,Physics) 100 Physics
+  end 100 Physics false false
+case anchored later free
+  at Running
+  asked Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  end 100 Physics false false
+case anchored in the frame it is asked free
+  at Running
+  asked Running
+  Running  100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (Running,Physics) 100 Physics
+  end 100 Physics false false
+case let go anchored
+  at FallingDown
+  asked FallingDown
+  FallingDown (false) 100 Physics
+  Ragdoll (true) 100 Physics
+  StateChanged (FallingDown,Physics) 100 Physics
+  end 100 Physics false false
+loose, EvaluateStateMachine off Physics Changed EvaluateStateMachine false; Running  100 Physics; Ragdoll (true) 100 Physics; StateChanged (Running,Physics) 100 Physics

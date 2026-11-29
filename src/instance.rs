@@ -1255,7 +1255,12 @@ fn copy_one(
     if !archivable(state, original) || reflection.class(class).uncopied {
         return None;
     }
-    let props = source.props.copied_without(K::Parent as NameId);
+    let mut props = source.props.copied_without(K::Parent as NameId);
+    // (what a place does not save of it: a Humanoid's, world/humanoid.rs)
+    let unsaved = crate::world::humanoid::unsaved(state, class);
+    if unsaved.iter().any(|&name| props.get(name).is_some()) {
+        props.own_mut().retain(|(name, _)| !unsaved.contains(name));
+    }
     let attributes = source.attributes.copied();
     let tags = source.tags.clone();
     let script = source.script.clone();

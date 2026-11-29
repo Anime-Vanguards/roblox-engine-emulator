@@ -1,0 +1,51 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+root none Model workspace | nil nil | Running Running Running
+root HumanoidRootPart Model workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root Torso Model workspace | Torso Torso | Running FallingDown FallingDown
+root UpperTorso Model workspace | nil nil | Running Running Running
+root Head Model workspace | nil nil | Running Running Running
+root primary Model workspace | nil nil | Running Running Running
+root Torso and root Model workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root Torso primary and root Model workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root two roots Model workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root nested Model workspace | nil nil | Running Running Running
+root a MeshPart Model workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root a Folder Model workspace | nil nil | Running Running Running
+root a Folder and a Torso Model workspace | Torso Torso | Running FallingDown FallingDown
+root under the humanoid Model workspace | nil nil | Running Running Running
+root lower case Model workspace | nil nil | Running Running Running
+root Torso R15 Model workspace | nil nil | Running Running Running
+root UpperTorso R15 Model workspace | UpperTorso UpperTorso | Running FallingDown FallingDown
+root LowerTorso R15 Model workspace | nil nil | Running Running Running
+root none Folder workspace | nil nil | Running Running Running
+root HumanoidRootPart Folder workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root none Part workspace | nil nil | Running Running Running
+root HumanoidRootPart Part workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root none Actor workspace | nil nil | Running Running Running
+root HumanoidRootPart Actor workspace | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root none WorldModel workspace | nil nil | None None None
+root HumanoidRootPart WorldModel workspace | HumanoidRootPart HumanoidRootPart | None None None
+root none Model ReplicatedStorage | nil nil | None None None
+root none Model nil | nil nil | None None None
+root HumanoidRootPart Model ReplicatedStorage | HumanoidRootPart HumanoidRootPart | None None None
+root HumanoidRootPart Model nil | HumanoidRootPart HumanoidRootPart | None None None
+root in a WorldModel Model WorldModel | HumanoidRootPart HumanoidRootPart | None None None
+root in a Actor Model Actor | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root in a Folder Model Folder | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+root in a Camera Model Camera | HumanoidRootPart HumanoidRootPart | Running FallingDown FallingDown
+moves root renamed |  | nil FallingDown |  | nil FallingDown
+moves root out and in | nil FallingDown | HumanoidRootPart FallingDown |  | HumanoidRootPart FallingDown
+moves root nested |  | nil FallingDown |  | nil FallingDown
+moves root destroyed, another later | nil FallingDown | HumanoidRootPart FallingDown |  | HumanoidRootPart FallingDown
+moves humanoid out and in | nil None | HumanoidRootPart Running | Running>FallingDown | HumanoidRootPart FallingDown
+moves humanoid into another model |  | HumanoidRootPart FallingDown |  | HumanoidRootPart FallingDown
+moves model within the workspace |  | HumanoidRootPart FallingDown |  | HumanoidRootPart FallingDown
+moves model out and in, in a frame | None | HumanoidRootPart Running | Running>FallingDown | HumanoidRootPart FallingDown
+moves model into storage |  | HumanoidRootPart None |  | HumanoidRootPart None
+moves renamed Torso |  | Torso FallingDown |  | Torso FallingDown
+welded root anchored FallingDown FallingDown
+welded other anchored FallingDown FallingDown
+welded both FallingDown FallingDown
+welded neither Running Dead
+read only error Unable to assign property RootPart. Property is read only

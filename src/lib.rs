@@ -871,6 +871,8 @@ pub struct State {
     pub gravity: world::gravity::Gravity,
     /// What cameras hold beyond their properties: SetRoll's rolls (world::camera)
     pub cameras: world::camera::Cameras,
+    /// The Humanoids' state machines and walks (world::humanoid)
+    pub humanoids: world::humanoid::Humanoids,
     /// The spatial queries' indexes: each world's parts in a grid of its own (world::broadphase)
     pub spatial: world::broadphase::Spatial,
     /// Each LocalizationTable's entries as its contents last held them, and what each Translator reads (services/localization.rs)
@@ -998,6 +1000,7 @@ impl Engine {
                 joints: Default::default(),
                 gravity: Default::default(),
                 cameras: Default::default(),
+                humanoids: Default::default(),
                 spatial: Default::default(),
                 localization: Default::default(),
                 loopback_log: None,

@@ -2922,6 +2922,13 @@ pub fn method(name: &str) -> f64 {
         // (the part methods of world/parts.rs and gravity.rs: a headless 0.747 client, two sessions, the median of 9 samples of 200 calls
         // less an empty loop; what they list: [`CONNECTED_PART`], [`JOINT_LISTED`])
         "GetRootPart" => 0.055,
+        // (Humanoid's, two headless 0.747 client sessions as [`DAMAGE_TAKEN`]'s: GetState 0.097 us whole, ChangeState 0.130,
+        // SetStateEnabled 0.174, GetStateEnabled 0.137, TakeDamage 0.09 to 0.12 when it changes nothing)
+        "GetState" => 0.066,
+        "ChangeState" => 0.075,
+        "SetStateEnabled" => 0.106,
+        "GetStateEnabled" => 0.082,
+        "TakeDamage" | "takeDamage" => 0.07,
         "GetConnectedParts" => 0.278,
         "GetJoints" => 0.175,
         "GetNoCollisionConstraints" => 0.14,
@@ -2979,6 +2986,7 @@ pub fn method_kinds(name: &str) -> u8 {
         | "GetValue" | "GetClass" | "GetDecompressedBufferSize" | "GetSharedTable" | "SetSharedTable" | "SetTeleportSetting" | "GetTeleportSetting" | "TeleportAsync" | "ReserveServer" | "ReserveServerAsync" | "Fire" | "GetPivot" | "GetScale" | "GetBoundingBox" | "GetExtentsSize" | "PivotTo" | "ScaleTo"
         | "FindPartsInRegion3" | "FindPartsInRegion3WithIgnoreList" | "FindPartsInRegion3WithWhiteList"
         | "findPartsInRegion3" | "IsRegion3Empty" | "IsRegion3EmptyWithIgnoreList" | "ArePartsTouchingOthers" | "GetRootPart" | "GetConnectedParts"
+        | "GetState" | "ChangeState" | "SetStateEnabled" | "GetStateEnabled" | "TakeDamage" | "takeDamage"
         | "GetJoints" | "GetNoCollisionConstraints" | "IsGrounded" | "GetRenderCFrame" | "GetClosestPointOnSurface" | "GetVelocityAtPosition"
         | "AngularAccelerationToTorque" | "TorqueToAngularAcceleration" | "CanCollideWith" | "CreatePath" | "GetWaypoints" | "GetPointCoordinates"
         | "CheckOcclusionAsync" => 0,
@@ -3747,3 +3755,10 @@ pub const VECTOR_FUZZY_EQ: f64 = 16.5e-9;
 /// call's price as it is: 45.7 ns of an instance (ree 55.6) and, held out, 27.6 of none (ree 22.3).
 pub const HANDLE_GET: f64 = 15.0e-9;
 pub const HANDLE_EQ: f64 = 24.0e-9;
+/// What Humanoid:TakeDamage spends on a change of Health beyond the call, outside the Workspace and in it, and Humanoid:MoveTo on its
+/// target (measured in two headless 0.747 client sessions, the median of 15 samples of 300 calls less an empty loop, scaled by a
+/// Part:GetMass call beside them, 0.087 us there and 0.069 here: TakeDamage 0.155 us loose and 0.47 placed, 0.09 and 0.12 when it
+/// changes nothing; MoveTo 0.19 and 0.54, 0.22 and 0.35 with a part; HealthChanged's queue is the event's own)
+pub const DAMAGE_TAKEN: [f64; 2] = [0.06e-6, 0.31e-6];
+pub const WALK_ASKED: [f64; 2] = [0.08e-6, 0.34e-6];
+pub const WALK_ASKED_PART: [f64; 2] = [0.1e-6, 0.2e-6];

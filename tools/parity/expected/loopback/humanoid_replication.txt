@@ -1,0 +1,293 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+server: == anchored damage
+server: anchored Changed Health 70
+server: anchored HealthChanged (70) 70 FallingDown
+server: == anchored over the top
+server: anchored Changed Health 150
+server: anchored HealthChanged (150) 150 FallingDown
+server: == anchored MaxHealth
+server: anchored Changed MaxHealth 200
+server: anchored HealthChanged (150) 150 FallingDown
+server: == anchored both
+server: anchored Changed MaxHealth 300
+server: anchored HealthChanged (150) 250 FallingDown
+server: anchored Changed Health 250
+server: anchored HealthChanged (250) 250 FallingDown
+server: == anchored two writes
+server: anchored Changed Health 60
+server: anchored HealthChanged (100) 60 FallingDown
+server: anchored Changed Health 60
+server: anchored HealthChanged (60) 60 FallingDown
+server: == anchored switch
+server: anchored StateEnabledChanged (Jumping,false) 60 FallingDown
+server: == anchored sit
+server: anchored Changed Sit true
+server: anchored FallingDown (false) 60 Seated
+server: anchored Seated (true,nil) 60 Seated
+server: anchored StateChanged (FallingDown,Seated) 60 Seated
+server: == anchored sit off
+server: anchored Changed Sit false
+server: == anchored platform
+server: anchored Changed PlatformStand true
+server: anchored Seated (false,nil) 60 PlatformStanding
+server: anchored PlatformStanding (true) 60 PlatformStanding
+server: anchored StateChanged (Seated,PlatformStanding) 60 PlatformStanding
+server: == anchored platform off
+server: anchored Changed PlatformStand false
+server: == anchored physics
+server: == anchored here
+server: anchored MoveToFinished (true) 60 PlatformStanding
+server: == anchored killed
+server: anchored Changed Health 0
+server: anchored HealthChanged (0) 0 PlatformStanding
+server: anchored PlatformStanding (false) 0 Dead
+server: anchored Died () 0 Dead
+server: anchored StateChanged (PlatformStanding,Dead) 0 Dead
+server: == anchored seen
+server: == free damage
+server: free Changed Health 70
+server: free HealthChanged (70) 70 Running
+server: == free over the top
+server: free Changed Health 150
+server: free HealthChanged (150) 150 Running
+server: == free MaxHealth
+server: free Changed MaxHealth 200
+server: free HealthChanged (150) 150 Running
+server: == free both
+server: free Changed MaxHealth 300
+server: free HealthChanged (150) 250 Running
+server: free Changed Health 250
+server: free HealthChanged (250) 250 Running
+server: == free two writes
+server: free Changed Health 60
+server: free HealthChanged (100) 60 Running
+server: free Changed Health 60
+server: free HealthChanged (60) 60 Running
+server: == free switch
+server: free StateEnabledChanged (Jumping,false) 60 Running
+server: == free sit
+server: free Changed Sit true
+server: free Running  60 Seated
+server: free Seated (true,nil) 60 Seated
+server: free StateChanged (Running,Seated) 60 Seated
+server: == free sit off
+server: free Changed Sit false
+server: free Seated (false,nil) 60 Running
+server: free Running  60 Running
+server: free StateChanged (Seated,Running) 60 Running
+server: == free platform
+server: free Changed PlatformStand true
+server: free Running  60 PlatformStanding
+server: free PlatformStanding (true) 60 PlatformStanding
+server: free StateChanged (Running,PlatformStanding) 60 PlatformStanding
+server: == free platform off
+server: free Changed PlatformStand false
+server: free PlatformStanding (false) 60 Running
+server: free Running  60 Running
+server: free StateChanged (PlatformStanding,Running) 60 Running
+server: == free physics
+server: free Running  60 Physics
+server: free Ragdoll (true) 60 Physics
+server: free StateChanged (Running,Physics) 60 Physics
+server: == free here
+server: free MoveToFinished (true) 60 Physics
+server: == free killed
+server: free Changed Health 0
+server: free HealthChanged (0) 0 Physics
+server: free removing RootJoint
+server: free removing Right Hip
+server: free removing Neck
+server: free removing Left Hip
+server: free Ragdoll (false) 0 Dead
+server: free Died () 0 Dead
+server: free StateChanged (Physics,Dead) 0 Dead
+server: == free seen
+server: == rootless damage
+server: rootless Changed Health 70
+server: rootless HealthChanged (70) 70 Running
+server: == rootless over the top
+server: rootless Changed Health 150
+server: rootless HealthChanged (150) 150 Running
+server: == rootless MaxHealth
+server: rootless Changed MaxHealth 200
+server: rootless HealthChanged (150) 150 Running
+server: == rootless both
+server: rootless Changed MaxHealth 300
+server: rootless HealthChanged (150) 250 Running
+server: rootless Changed Health 250
+server: rootless HealthChanged (250) 250 Running
+server: == rootless two writes
+server: rootless Changed Health 60
+server: rootless HealthChanged (100) 60 Running
+server: rootless Changed Health 60
+server: rootless HealthChanged (60) 60 Running
+server: == rootless switch
+server: rootless StateEnabledChanged (Jumping,false) 60 Running
+server: == rootless sit
+server: rootless Changed Sit true
+server: == rootless sit off
+server: rootless Changed Sit false
+server: == rootless platform
+server: rootless Changed PlatformStand true
+server: == rootless platform off
+server: rootless Changed PlatformStand false
+server: == rootless physics
+server: == rootless here
+server: == rootless killed
+server: rootless Changed Health 0
+server: rootless HealthChanged (0) 0 Running
+server: == rootless seen
+server: last anchored 0 Dead false
+server: last free 0 Dead false
+server: last rootless 0 Running false
+server: after the client anchored 0 300 Dead
+server: after the client free 0 300 Dead
+server: after the client rootless 0 300 Running
+client: settled anchored FallingDown HumanoidRootPart
+client: settled free Running HumanoidRootPart
+client: settled rootless Running nil
+client: == anchored damage
+client: anchored Changed Health 70
+client: anchored HealthChanged (70) 70 FallingDown
+client: == anchored over the top
+client: anchored Changed Health 150
+client: anchored HealthChanged (150) 150 FallingDown
+client: == anchored MaxHealth
+client: anchored Changed MaxHealth 200
+client: anchored HealthChanged (150) 150 FallingDown
+client: == anchored both
+client: anchored Changed MaxHealth 300
+client: anchored HealthChanged (150) 250 FallingDown
+client: anchored Changed Health 250
+client: anchored HealthChanged (250) 250 FallingDown
+client: == anchored two writes
+client: anchored Changed Health 60
+client: anchored HealthChanged (60) 60 FallingDown
+client: == anchored switch
+client: == anchored sit
+client: anchored Changed Sit true
+client: anchored FallingDown (false) 60 Seated
+client: anchored Seated (true,nil) 60 Seated
+client: anchored StateChanged (FallingDown,Seated) 60 Seated
+client: == anchored sit off
+client: anchored Changed Sit false
+client: == anchored platform
+client: anchored Changed PlatformStand true
+client: anchored Seated (false,nil) 60 PlatformStanding
+client: anchored PlatformStanding (true) 60 PlatformStanding
+client: anchored StateChanged (Seated,PlatformStanding) 60 PlatformStanding
+client: == anchored platform off
+client: anchored Changed PlatformStand false
+client: == anchored physics
+client: == anchored here
+client: anchored MoveToFinished (true) 60 PlatformStanding
+client: == anchored killed
+client: anchored Changed Health 0
+client: anchored HealthChanged (0) 0 PlatformStanding
+client: anchored PlatformStanding (false) 0 Dead
+client: anchored Died () 0 Dead
+client: anchored StateChanged (PlatformStanding,Dead) 0 Dead
+client: == anchored seen
+client: state anchored Dead
+client: state free Running
+client: state rootless Running
+client: == free damage
+client: free Changed Health 70
+client: free HealthChanged (70) 70 Running
+client: == free over the top
+client: free Changed Health 150
+client: free HealthChanged (150) 150 Running
+client: == free MaxHealth
+client: free Changed MaxHealth 200
+client: free HealthChanged (150) 150 Running
+client: == free both
+client: free Changed MaxHealth 300
+client: free HealthChanged (150) 250 Running
+client: free Changed Health 250
+client: free HealthChanged (250) 250 Running
+client: == free two writes
+client: free Changed Health 60
+client: free HealthChanged (60) 60 Running
+client: == free switch
+client: == free sit
+client: free Changed Sit true
+client: free Running  60 Seated
+client: free Seated (true,nil) 60 Seated
+client: free StateChanged (Running,Seated) 60 Seated
+client: == free sit off
+client: free Changed Sit false
+client: free Seated (false,nil) 60 Running
+client: free Running  60 Running
+client: free StateChanged (Seated,Running) 60 Running
+client: == free platform
+client: free Changed PlatformStand true
+client: free Running  60 PlatformStanding
+client: free PlatformStanding (true) 60 PlatformStanding
+client: free StateChanged (Running,PlatformStanding) 60 PlatformStanding
+client: == free platform off
+client: free Changed PlatformStand false
+client: free PlatformStanding (false) 60 Running
+client: free Running  60 Running
+client: free StateChanged (PlatformStanding,Running) 60 Running
+client: == free physics
+client: free Running  60 Physics
+client: free Ragdoll (true) 60 Physics
+client: free StateChanged (Running,Physics) 60 Physics
+client: == free here
+client: free MoveToFinished (true) 60 Physics
+client: == free killed
+client: free Changed Health 0
+client: free HealthChanged (0) 0 Physics
+client: free removing RootJoint
+client: free removing Right Hip
+client: free removing Neck
+client: free removing Left Hip
+client: free Ragdoll (false) 0 Dead
+client: free Died () 0 Dead
+client: free StateChanged (Physics,Dead) 0 Dead
+client: == free seen
+client: state anchored Dead
+client: state free Dead
+client: state rootless Running
+client: == rootless damage
+client: rootless Changed Health 70
+client: rootless HealthChanged (70) 70 Running
+client: == rootless over the top
+client: rootless Changed Health 150
+client: rootless HealthChanged (150) 150 Running
+client: == rootless MaxHealth
+client: rootless Changed MaxHealth 200
+client: rootless HealthChanged (150) 150 Running
+client: == rootless both
+client: rootless Changed MaxHealth 300
+client: rootless HealthChanged (150) 250 Running
+client: rootless Changed Health 250
+client: rootless HealthChanged (250) 250 Running
+client: == rootless two writes
+client: rootless Changed Health 60
+client: rootless HealthChanged (60) 60 Running
+client: == rootless switch
+client: == rootless sit
+client: rootless Changed Sit true
+client: == rootless sit off
+client: rootless Changed Sit false
+client: == rootless platform
+client: rootless Changed PlatformStand true
+client: == rootless platform off
+client: rootless Changed PlatformStand false
+client: == rootless physics
+client: == rootless here
+client: == rootless killed
+client: rootless Changed Health 0
+client: rootless HealthChanged (0) 0 Running
+client: == rootless seen
+client: state anchored Dead
+client: state free Dead
+client: state rootless Running
+client: last anchored 0 Dead true
+client: last free 0 Dead true
+client: last rootless 0 Running true
+client: client's own anchored -30 77 Dead anchored Changed Health -30; anchored HealthChanged (-30) -30 Dead; anchored Changed MaxHealth 77; anchored HealthChanged (-30) -30 Dead
+client: client's own free -30 77 Dead free Changed Health -30; free HealthChanged (-30) -30 Dead; free Changed MaxHealth 77; free HealthChanged (-30) -30 Dead
+client: client's own rootless -30 77 Running rootless Changed Health -30; rootless HealthChanged (-30) -30 Running; rootless Changed MaxHealth 77; rootless HealthChanged (-30) -30 Running

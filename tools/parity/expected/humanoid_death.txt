@@ -1,0 +1,552 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+case Health = 0 anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case Health = 0 free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead 
+case hurt anchored
+  Changed Health -400
+  HealthChanged (-400) -400 FallingDown
+  end -400 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case hurt free
+  Changed Health -400
+  HealthChanged (-400) -400 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  -400 Dead
+  Died () -400 Dead
+  StateChanged (Running,Dead) -400 Dead
+  end -400 Dead 
+case hurt a little anchored
+  Changed Health 70
+  HealthChanged (70) 70 FallingDown
+  end 70 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case hurt a little free
+  Changed Health 70
+  HealthChanged (70) 70 Running
+  end 70 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case BreakJointsOnDeath off anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case BreakJointsOnDeath off free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case Dead off, then on anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  on
+  StateEnabledChanged (Dead,true) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case Dead off, then on free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  on
+  StateEnabledChanged (Dead,true) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case EvaluateStateMachine off anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case EvaluateStateMachine off free
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0 and back in a frame anchored
+  Changed Health 100
+  HealthChanged (0) 100 FallingDown
+  Changed Health 100
+  HealthChanged (100) 100 FallingDown
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0 and back in a frame free
+  Changed Health 100
+  HealthChanged (0) 100 Running
+  Changed Health 100
+  HealthChanged (100) 100 Running
+  end 100 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0 and back by the flush anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  Changed Health 100
+  HealthChanged (100) 100 FallingDown
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0 and back by the flush free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Changed Health 100
+  HealthChanged (100) 100 Running
+  end 100 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case nan anchored
+  Changed Health nan
+  HealthChanged (nan) nan FallingDown
+  end nan FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case nan free
+  Changed Health nan
+  HealthChanged (nan) nan Running
+  end nan Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case -0 anchored
+  Changed Health -0
+  HealthChanged (-0) -0 FallingDown
+  end -0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case -0 free
+  Changed Health -0
+  HealthChanged (-0) -0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  -0 Dead
+  Died () -0 Dead
+  StateChanged (Running,Dead) -0 Dead
+  end -0 Dead 
+case 0.001 anchored
+  Changed Health 0.0010000000474974513
+  HealthChanged (0.0010000000474974513) 0.0010000000474974513 FallingDown
+  end 0.0010000000474974513 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0.001 free
+  Changed Health 0.0010000000474974513
+  HealthChanged (0.0010000000474974513) 0.0010000000474974513 Running
+  end 0.0010000000474974513 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case MaxHealth 0 anchored
+  Changed MaxHealth 0
+  HealthChanged (100) 100 FallingDown
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case MaxHealth 0 free
+  Changed MaxHealth 0
+  HealthChanged (100) 100 Running
+  end 100 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case sitting anchored
+  Changed Sit true
+  FallingDown (false) 100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (FallingDown,Seated) 100 Seated
+  Changed Health 0
+  HealthChanged (0) 0 Seated
+  end 0 Seated Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case sitting free
+  Changed Sit true
+  Running  100 Seated
+  Seated (true,nil) 100 Seated
+  StateChanged (Running,Seated) 100 Seated
+  Changed Health 0
+  HealthChanged (0) 0 Seated
+  Changed Sit false
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Seated (false,nil) 0 Dead
+  Died () 0 Dead
+  StateChanged (Seated,Dead) 0 Dead
+  end 0 Dead 
+case platform standing anchored
+  Changed PlatformStand true
+  FallingDown (false) 100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (FallingDown,PlatformStanding) 100 PlatformStanding
+  Changed Health 0
+  HealthChanged (0) 0 PlatformStanding
+  end 0 PlatformStanding Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case platform standing free
+  Changed PlatformStand true
+  Running  100 PlatformStanding
+  PlatformStanding (true) 100 PlatformStanding
+  StateChanged (Running,PlatformStanding) 100 PlatformStanding
+  Changed Health 0
+  HealthChanged (0) 0 PlatformStanding
+  Changed PlatformStand false
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  PlatformStanding (false) 0 Dead
+  Died () 0 Dead
+  StateChanged (PlatformStanding,Dead) 0 Dead
+  end 0 Dead 
+case at its point anchored
+  Changed WalkToPoint 2360, 53, 300
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  MoveToFinished (true) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case at its point free
+  Changed WalkToPoint 2400, 53, 300
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  MoveToFinished (true) 0 Dead
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead 
+case born at 0 anchored
+  Running  0 FallingDown
+  FallingDown (true) 0 FallingDown
+  StateChanged (Running,FallingDown) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case born at 0 free
+  Running  0 Running
+  Running  0 Running
+  StateChanged (RunningNoPhysics,Running) 0 Running
+  end 0 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case born hurt to -10 anchored
+  Running  -10 FallingDown
+  FallingDown (true) -10 FallingDown
+  StateChanged (Running,FallingDown) -10 FallingDown
+  end -10 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case born hurt to -10 free
+  Running  -10 Running
+  Running  -10 Running
+  StateChanged (RunningNoPhysics,Running) -10 Running
+  end -10 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0 before the first step anchored
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 FallingDown
+  FallingDown (true) 0 FallingDown
+  StateChanged (Running,FallingDown) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 0 before the first step free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Running
+  Running  0 Running
+  StateChanged (RunningNoPhysics,Running) 0 Running
+  end 0 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 50 and 0 before the first step anchored
+  Changed Health 0
+  HealthChanged (50) 0 Running
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 FallingDown
+  FallingDown (true) 0 FallingDown
+  StateChanged (Running,FallingDown) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 50 and 0 before the first step free
+  Changed Health 0
+  HealthChanged (50) 0 Running
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 100 and 0 before the first step anchored
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 FallingDown
+  FallingDown (true) 0 FallingDown
+  StateChanged (Running,FallingDown) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 100 and 0 before the first step free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  Running  0 Running
+  Running  0 Running
+  StateChanged (RunningNoPhysics,Running) 0 Running
+  end 0 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 50 and 0 before the Workspace anchored
+  Running  0 FallingDown
+  FallingDown (true) 0 FallingDown
+  StateChanged (Running,FallingDown) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case 50 and 0 before the Workspace free
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case born at 0, healed, killed anchored
+  Changed Health 50
+  HealthChanged (50) 50 FallingDown
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case born at 0, healed, killed free
+  Changed Health 50
+  HealthChanged (50) 50 Running
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead 
+case dead, healed anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  heal
+  Changed Health 50
+  HealthChanged (50) 50 FallingDown
+  end 50 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case dead, healed free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  heal
+  Changed Health 50
+  HealthChanged (50) 50 Dead
+  end 50 Dead 
+case dead, hurt anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  hurt
+  Changed Health -10
+  HealthChanged (-10) -10 FallingDown
+  end -10 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case dead, hurt free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  hurt
+  Changed Health -10
+  HealthChanged (-10) -10 Dead
+  end -10 Dead 
+case dead, MaxHealth anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  max
+  Changed MaxHealth 200
+  HealthChanged (0) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case dead, MaxHealth free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  max
+  Changed MaxHealth 200
+  HealthChanged (0) 0 Dead
+  end 0 Dead 
+case dead, Sit anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  sit
+  Changed Sit true
+  FallingDown (false) 0 Seated
+  Seated (true,nil) 0 Seated
+  StateChanged (FallingDown,Seated) 0 Seated
+  end 0 Seated Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case dead, Sit free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  sit
+  Changed Sit true
+  end 0 Dead 
+case dead, out and in anchored
+  out None
+  in Running
+  Running  0 FallingDown
+  FallingDown (true) 0 FallingDown
+  StateChanged (Running,FallingDown) 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case dead, out and in free
+  out None
+  in Running
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  end 0 Dead 
+case dead, a clone anchored
+  Changed Health 0
+  HealthChanged (0) 0 FallingDown
+  clone 0 None
+  clone 0 FallingDown
+  end 0 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case dead, a clone free
+  Changed Health 0
+  HealthChanged (0) 0 Running
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  0 Dead
+  Died () 0 Dead
+  StateChanged (Running,Dead) 0 Dead
+  clone 0 None
+  clone 0 Running
+  end 0 Dead 
+case root destroyed anchored
+  removing HumanoidRootPart
+  removing RootJoint
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder
+case root destroyed free
+  removing HumanoidRootPart
+  removing RootJoint
+  end 100 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder
+case neck destroyed anchored
+  removing Neck
+  end 100 FallingDown Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+case neck destroyed free
+  removing Neck
+  removing RootJoint
+  removing Left Hip
+  removing Right Hip
+  removing Left Shoulder
+  removing Right Shoulder
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead 
+case neck off anchored
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case neck off free
+  removing RootJoint
+  removing Left Hip
+  removing Right Hip
+  removing Left Shoulder
+  removing Right Shoulder
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead Neck
+case neck without its Part1 anchored
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case neck without its Part1 free
+  removing RootJoint
+  removing Left Hip
+  removing Right Hip
+  removing Left Shoulder
+  removing Right Shoulder
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead Neck
+case neck renamed anchored
+  end 100 FallingDown Left Hip,Left Shoulder,Other,Right Hip,Right Shoulder,RootJoint
+case neck renamed free
+  end 100 Running Left Hip,Left Shoulder,Other,Right Hip,Right Shoulder,RootJoint
+case neck off and on in a frame anchored
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case neck off and on in a frame free
+  end 100 Running Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case head renamed anchored
+  end 100 FallingDown Left Hip,Left Shoulder,Neck,Right Hip,Right Shoulder,RootJoint
+case head renamed free
+  removing RootJoint
+  removing Right Hip
+  removing Neck
+  removing Left Shoulder
+  removing Right Shoulder
+  removing Left Hip
+  Running  100 Dead
+  Died () 100 Dead
+  StateChanged (Running,Dead) 100 Dead
+  end 100 Dead 
+case neck destroyed, RequiresNeck off anchored
+  removing Neck
+  end 100 FallingDown Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+case neck destroyed, RequiresNeck off free
+  removing Neck
+  end 100 Running Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+case neck destroyed, RequiresNeck off and on anchored
+  Changed RequiresNeck false
+  removing Neck
+  Changed RequiresNeck true
+  end 100 FallingDown Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+case neck destroyed, RequiresNeck off and on free
+  Changed RequiresNeck false
+  removing Neck
+  Changed RequiresNeck true
+  end 100 Running Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+case neck destroyed, Dead off anchored
+  removing Neck
+  end 100 FallingDown Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+case neck destroyed, Dead off free
+  removing Neck
+  end 100 Running Left Hip,Left Shoulder,Right Hip,Right Shoulder,RootJoint
+neck Motor6D R6 Torso Head dead
+neck Weld R6 Torso Head dead
+neck WeldConstraint R6 Torso Head dead
+neck Motor R6 Torso Head dead
+neck Snap R6 Torso Head dead
+neck Glue R6 Torso Head dead
+neck Motor6D R6 Torso Head dead
+neck Motor6D R6 UpperTorso Head alive
+neck Motor6D R6 LowerTorso Head alive
+neck Motor6D R6 Body Head alive
+neck Motor6D R15 Torso Head alive
+neck Motor6D R15 UpperTorso Head dead
+neck Motor6D R15 LowerTorso Head alive
+neck Motor6D R15 Body Head alive
+neck Motor6D R6 Torso Skull alive
+at PreAnimation killed PreAnimation:alive Died Stepped:dead PreSimulation:dead PreAnimation:dead Stepped:dead PreSimulation:dead PreAnimation:dead
+at Stepped killed Stepped:alive PreSimulation:alive PreAnimation:alive Died Stepped:dead PreSimulation:dead PreAnimation:dead Stepped:dead
+at PreSimulation killed PreSimulation:alive PreAnimation:alive Died Stepped:dead PreSimulation:dead PreAnimation:dead Stepped:dead PreSimulation:dead
+at PostSimulation killed PreAnimation:alive Died Stepped:dead PreSimulation:dead PreAnimation:dead Stepped:dead PreSimulation:dead PreAnimation:dead
+at Heartbeat killed PreAnimation:alive Died Stepped:dead PreSimulation:dead PreAnimation:dead Stepped:dead PreSimulation:dead PreAnimation:dead
+broken Ancestry nil nil true true false true
+back ok  true

@@ -58,18 +58,18 @@ fn other_lines(summary: &Json) -> Vec<String> {
     summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] != "missing").map(|line| format!("{}: {}", line["kind"].as_str().unwrap(), line["message"].as_str().unwrap())).collect()
 }
 
-/// A reflected method nothing implements (Humanoid:TakeDamage) still answers nil and changes nothing, and now says so: its
+/// A reflected method nothing implements (Humanoid:UnequipTools) still answers nil and changes nothing, and now says so: its
 /// first call writes a `missing` line naming the script's line, and the summary lists it with every call counted and the
 /// first call's position
 #[test]
 fn an_unimplemented_method_reports_its_first_call_and_counts_the_rest() {
     let summary = run_harness(
-        "TakeDamage",
+        "UnequipTools",
         r##"return function(Context)
 	local Humanoid = Instance.new("Humanoid")
-	print(select("#", Humanoid:TakeDamage(150)), Humanoid.Health)
+	print(select("#", Humanoid:UnequipTools()), Humanoid.Health)
 	for _ = 1, 2 do
-		Humanoid:TakeDamage(10)
+		Humanoid:UnequipTools()
 	end
 end
 "##,
@@ -77,75 +77,58 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     assert_eq!(summary["errors"], 0);
-    assert_eq!(missing_lines(&summary), ["Humanoid.TakeDamage is not emulated @ ReplicatedStorage.RURFixtures.TakeDamage:3"]);
+    assert_eq!(missing_lines(&summary), ["Humanoid.UnequipTools is not emulated @ ReplicatedStorage.RURFixtures.UnequipTools:3"]);
     assert_eq!(other_lines(&summary), ["print: 0 100"]);
-    assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.TakeDamage", "count": 3, "first": "ReplicatedStorage.RURFixtures.TakeDamage:3" }]));
+    assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.UnequipTools", "count": 3, "first": "ReplicatedStorage.RURFixtures.UnequipTools:3" }]));
 }
 
-/// A write of a Humanoid's Health is stored as written, but what a client does beside it (HealthChanged, Died at 0, keeping it
-/// within 0..MaxHealth) is not emulated: a script's write that changes it reports those at the writing line, and Died still
-/// never fires. A write that changes nothing reports nothing
+/// What a Humanoid does that only physics decides reports itself, in a read, a request and a walk (world/humanoid.rs): health,
+/// death and the states a script asks for do not, and neither does a Humanoid nothing has to move
 #[test]
-fn a_health_write_reports_the_humanoid_events_it_does_not_fire() {
+fn what_physics_decides_of_a_humanoid_reports_itself() {
     let summary = run_harness(
-        "Health",
+        "Physics",
         r#"return function(Context)
-	local Humanoid = Instance.new("Humanoid")
-	Humanoid.Parent = workspace
-	local Died = 0
-	Humanoid.Died:Connect(function() Died += 1 end)
-	Humanoid.Health = 100
-	Humanoid.Health = 40
-	local Write = Humanoid
-	Write.Health = 0
-	task.wait(0.1)
-	print(Humanoid.Health, Died)
-	Humanoid.Health = 150
+	local function Rig(Anchored)
+		local Model = Instance.new("Model")
+		local Humanoid = Instance.new("Humanoid")
+		Humanoid.Parent = Model
+		local Root = Instance.new("Part")
+		Root.Name, Root.Anchored, Root.Position, Root.Parent = "HumanoidRootPart", Anchored, Vector3.new(0, 50, 0), Model
+		Model.Parent = workspace
+		task.wait() task.wait()
+		return Humanoid
+	end
+	local Held = Rig(true)
+	Held:ChangeState(Enum.HumanoidStateType.Jumping)
+	Held:MoveTo(Vector3.new(90, 0, 0))
+	Held:TakeDamage(500)
+	task.wait() task.wait()
+	print(Held:GetState().Name, Held.Health)
+	local Free = Rig(false)
+	Free:MoveTo(Free.RootPart.Position)
+	Free:ChangeState(Enum.HumanoidStateType.Physics)
+	task.wait() task.wait()
+	print(Free:GetState().Name)
+	Free:ChangeState(Enum.HumanoidStateType.Running)
+	task.wait() task.wait()
+	print(Free:GetState().Name)
+	Free:ChangeState(Enum.HumanoidStateType.Jumping)
+	Free:MoveTo(Vector3.new(90, 0, 0))
 end
 "#,
         &[],
     );
     assert_eq!(summary["status"], "ok", "{summary}");
+    assert_eq!(other_lines(&summary), ["print: FallingDown -400", "print: Physics", "print: Running"], "{summary}");
     assert_eq!(
         missing_lines(&summary),
         [
-            "Humanoid.HealthChanged is not emulated @ ReplicatedStorage.RURFixtures.Health:7",
-            "Humanoid.Died is not emulated @ ReplicatedStorage.RURFixtures.Health:9",
-            "Humanoid.Health outside 0..MaxHealth is not emulated @ ReplicatedStorage.RURFixtures.Health:12",
+            "Humanoid.GetState (a state physics decides) is not emulated @ ReplicatedStorage.RURFixtures.Physics:25",
+            "Humanoid.ChangeState (a state physics decides) is not emulated @ ReplicatedStorage.RURFixtures.Physics:26",
+            "Humanoid.MoveTo (the walk) is not emulated @ ReplicatedStorage.RURFixtures.Physics:27",
         ]
     );
-    assert_eq!(other_lines(&summary), ["print: 0 0"]);
-    assert_eq!(
-        summary["unemulated"],
-        json!([
-            { "member": "Humanoid.HealthChanged", "count": 3, "first": "ReplicatedStorage.RURFixtures.Health:7" },
-            { "member": "Humanoid.Died", "count": 1, "first": "ReplicatedStorage.RURFixtures.Health:9" },
-            { "member": "Humanoid.Health outside 0..MaxHealth", "count": 1, "first": "ReplicatedStorage.RURFixtures.Health:12" },
-        ])
-    );
-}
-
-/// A Health write the engine makes, not the C fast path (a tween's step, through instance::assign), reports as a script's does;
-/// no script's line is running then, so the first use names none (`first` null, no trace)
-#[test]
-fn a_tweened_health_reports_without_a_position() {
-    let summary = run_harness(
-        "HealthTween",
-        r#"return function(Context)
-	local Humanoid = Instance.new("Humanoid")
-	game:GetService("TweenService"):Create(Humanoid, TweenInfo.new(0.1), { Health = 0 }):Play()
-	task.wait(0.15)
-	print(Humanoid.Health)
-end
-"#,
-        &[],
-    );
-    assert_eq!(other_lines(&summary), ["print: 0"], "{summary}");
-    assert_eq!(missing_lines(&summary), ["Humanoid.HealthChanged is not emulated @ -", "Humanoid.Died is not emulated @ -"]);
-    let list = summary["unemulated"].as_array().unwrap();
-    assert_eq!((list[0]["member"].as_str(), list[0]["first"].is_null()), (Some("Humanoid.HealthChanged"), true));
-    assert!(list[0]["count"].as_u64().unwrap() > 1);
-    assert_eq!(list[1], json!({ "member": "Humanoid.Died", "count": 1, "first": null }));
 }
 
 /// A run that uses nothing unemulated has no `missing` line and no `unemulated` key: its summary is as it was
@@ -181,8 +164,8 @@ fn stubs_that_do_nothing_report_themselves() {
         "Stubs",
         r#"return function(Context)
 	local Humanoid = Instance.new("Humanoid")
-	Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-	Humanoid:MoveTo(Vector3.zero)
+	Humanoid:Move(Vector3.zero)
+	Humanoid:ApplyDescription(Instance.new("HumanoidDescription"))
 	local StarterGui = game:GetService("StarterGui")
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
@@ -198,8 +181,8 @@ end
         summary["unemulated"],
         json!([
             { "member": "ContextActionService.BindAction", "count": 1, "first": at(8) },
-            { "member": "Humanoid.ChangeState", "count": 1, "first": at(3) },
-            { "member": "Humanoid.MoveTo", "count": 1, "first": at(4) },
+            { "member": "Humanoid.ApplyDescription", "count": 1, "first": at(4) },
+            { "member": "Humanoid.Move", "count": 1, "first": at(3) },
             { "member": "MarketplaceService.PromptProductPurchase", "count": 1, "first": at(9) },
         ])
     );
@@ -215,7 +198,7 @@ fn a_missing_line_is_not_logged_to_scripts() {
 	local LogService = game:GetService("LogService")
 	local Seen = {}
 	LogService.MessageOut:Connect(function(Message) table.insert(Seen, Message) end)
-	Instance.new("Humanoid"):TakeDamage(1)
+	Instance.new("Humanoid"):UnequipTools()
 	task.wait(0.05)
 	local History = 0
 	for _, Entry in LogService:GetLogHistory() do
@@ -236,12 +219,12 @@ end
 fn a_recording_lists_the_unemulated_members_too() {
     let dir = scratch("record");
     let out = dir.join("out");
-    let harness = "return function(Context)\n\tInstance.new(\"Humanoid\"):TakeDamage(5)\nend\n";
+    let harness = "return function(Context)\n\tInstance.new(\"Humanoid\"):UnequipTools()\nend\n";
     let args = args(&dir, "Recorded", harness, &["--out", &out.to_string_lossy()]);
     let summary = run::record(&args, &Host::default()).unwrap();
     let written: Json = serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    let expected = json!([{ "member": "Humanoid.TakeDamage", "count": 1, "first": "ReplicatedStorage.RURFixtures.Recorded:2" }]);
+    let expected = json!([{ "member": "Humanoid.UnequipTools", "count": 1, "first": "ReplicatedStorage.RURFixtures.Recorded:2" }]);
     assert_eq!(summary["unemulated"], expected, "{summary}");
     assert_eq!(written["unemulated"], expected);
 }
@@ -285,12 +268,12 @@ fn a_loopback_run_lists_both_sides() {
         "unemulated",
         r#"return {
 	Server = function(Context)
-		Instance.new("Humanoid"):TakeDamage(1)
+		Instance.new("Humanoid"):UnequipTools()
 	end,
 	Client = function(Context)
 		local Humanoid = Instance.new("Humanoid")
-		Humanoid:TakeDamage(1)
-		Humanoid:TakeDamage(2)
+		Humanoid:UnequipTools()
+		Humanoid:UnequipTools()
 		game:GetService("StarterGui"):SetCore("SendNotification", { Title = "a", Text = "b" })
 	end,
 }
@@ -300,9 +283,9 @@ fn a_loopback_run_lists_both_sides() {
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let sides: Vec<String> = summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] == "missing").map(|line| format!("{} {}", line["side"].as_str().unwrap(), line["message"].as_str().unwrap())).collect();
-    assert_eq!(sides, ["server Humanoid.TakeDamage is not emulated", "client Humanoid.TakeDamage is not emulated", "client StarterGui.SetCore is not emulated"]);
+    assert_eq!(sides, ["server Humanoid.UnequipTools is not emulated", "client Humanoid.UnequipTools is not emulated", "client StarterGui.SetCore is not emulated"]);
     let list = summary["unemulated"].as_array().unwrap();
-    assert_eq!(list[0]["member"], "Humanoid.TakeDamage");
+    assert_eq!(list[0]["member"], "Humanoid.UnequipTools");
     assert_eq!(list[0]["count"], 3);
     assert_eq!(list[1], json!({ "member": "StarterGui.SetCore", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:9" }));
 }

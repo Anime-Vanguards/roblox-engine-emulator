@@ -226,6 +226,8 @@ pub fn install(engine: &Rc<Engine>) {
             nodes.extend(state.dom.descendants(id));
             for node in nodes {
                 note(state, &reflection_for_parent, &entered, node);
+                // (a Humanoid's state machine starts over)
+                super::humanoid::entered(state, node);
             }
         }
     }));

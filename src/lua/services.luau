@@ -450,16 +450,16 @@ Method("Model", "TranslateBy", function(Self, Offset)
 end)
 
 -- Animator / AnimationTrack are Rust (src/animation)
-Method("Humanoid", "SetStateEnabled", function(Self, State, Enabled)
-	Extra(Self)[`_state:{tostring(State)}`] = Enabled
-end)
-Method("Humanoid", "GetStateEnabled", function(Self, State)
-	return Extra(Self)[`_state:{tostring(State)}`] ~= false
-end)
-Method("Humanoid", "GetState", function() -- (ree has no Humanoid state machine and simulates no character: these report themselves)
-	Missing("Humanoid", "GetState") return EnumItem("HumanoidStateType", "None")
-end)
-for _, Name in { "ChangeState", "MoveTo", "Move", "ApplyDescription", "ApplyDescriptionAsync", "ApplyDescriptionReset", "BuildRigFromAttachments" } do
+-- Humanoid's health, states and MoveTo are Rust (src/world/humanoid.rs). What is left of the Humanoid's methods here does nothing and
+-- reports itself. (The comment keeps the count of the lines that stood here, so the lines below keep their numbers in recorded traces.)
+--
+--
+--
+--
+--
+--
+--
+for _, Name in { "ApplyDescription", "ApplyDescriptionAsync", "ApplyDescriptionReset", "BuildRigFromAttachments" } do
 	Method("Humanoid", Name, function() Missing("Humanoid", Name) end)
 end
 Method("Humanoid", "GetAccessories", function(Self)

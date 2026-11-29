@@ -110,6 +110,8 @@ known_names!(
     ScrollBarThickness,
     // UIScale
     Scale,
+    // Humanoid
+    Health, MaxHealth, WalkToPoint,
 );
 
 /// A property's script-visible type as `Coerce` distinguishes it.

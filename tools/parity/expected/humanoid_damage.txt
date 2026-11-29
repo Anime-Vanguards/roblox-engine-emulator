@@ -1,0 +1,139 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+damage none error Argument 1 missing or nil 100
+damage nil error Argument 1 missing or nil 100
+damage 30 ok  70
+damage str 30 ok  70
+damage str 0x10 ok  84
+damage str abc error Unable to cast string to float 100
+damage str empty error Unable to cast string to float 100
+damage str spaces ok  88
+damage table error Unable to cast Array to float 100
+damage dict error Unable to cast Dictionary to float 100
+damage true ok  99
+damage false ok  100
+damage vector error Unable to cast Vector3 to float 100
+damage nan ok  nan
+damage inf ok  -inf
+damage -inf ok  inf
+damage negative ok  150
+damage zero ok  100
+damage tiny ok  100
+damage 0.1 ok  99.900001525878906
+damage 1e300 ok  -inf
+damage instance error Unable to cast Instance to float 100
+damage enum error Unable to cast Material to float 100
+damage function error Unable to cast Function to float 100
+damage cframe error Unable to cast CoordinateFrame to float 100
+damage buffer error Unable to cast buffer to float 100
+damage proxy error Unable to cast null to float 100
+damage thread error Unable to cast null to float 100
+damage signal error Unable to cast EventInstance to float 100
+extra ok 0 99
+self error Expected ':' not '.' calling member function TakeDamage error Expected ':' not '.' calling member function TakeDamage error Expected ':' not '.' calling member function TakeDamage
+alias ok  94
+Health = 150 ok  100
+Health = -5 ok  0
+Health = nan ok  nan
+Health = inf ok  100
+Health = -inf ok  0
+Health = 0.1 ok  0.10000000149011612
+Health = -0 ok  -0
+Health = str ok  50
+Health = table ok  0
+Health = nil ok  0
+Health = 99.9999999 ok  100
+MaxHealth = 50 from 100 ok  100 50
+MaxHealth = 50 from 30 ok  30 50
+MaxHealth = 50 from 0 ok  0 50
+MaxHealth = 200 from 100 ok  100 200
+MaxHealth = 200 from 30 ok  30 200
+MaxHealth = 200 from 0 ok  0 200
+MaxHealth = 0 from 100 ok  100 0
+MaxHealth = 0 from 30 ok  30 0
+MaxHealth = 0 from 0 ok  0 0
+MaxHealth = -5 from 100 ok  100 0
+MaxHealth = -5 from 30 ok  30 0
+MaxHealth = -5 from 0 ok  0 0
+MaxHealth = nan from 100 ok  100 0
+MaxHealth = nan from 30 ok  30 0
+MaxHealth = nan from 0 ok  0 0
+MaxHealth = inf from 100 ok  100 inf
+MaxHealth = inf from 30 ok  30 inf
+MaxHealth = inf from 0 ok  0 inf
+MaxHealth = 0.1 from 100 ok  100 0.10000000149011612
+MaxHealth = 0.1 from 30 ok  30 0.10000000149011612
+MaxHealth = 0.1 from 0 ok  0 0.10000000149011612
+MaxHealth = str from 100 ok  100 70
+MaxHealth = str from 30 ok  30 70
+MaxHealth = str from 0 ok  0 70
+MaxHealth = table from 100 ok  100 0
+MaxHealth = table from 30 ok  30 0
+MaxHealth = table from 0 ok  0 0
+held 50
+kept 180
+events MaxHealth 50 | Changed MaxHealth 50, signal MaxHealth 50, HealthChanged 100
+events MaxHealth 100 | 
+events MaxHealth 50 at 30 | Changed Health 30, signal Health 30, HealthChanged 30, Changed MaxHealth 50, signal MaxHealth 50, HealthChanged 30
+events MaxHealth -5, -9, nan | Changed MaxHealth 0, signal MaxHealth 0, HealthChanged 100
+events damage 0 | 
+events damage 30 | Changed Health 70, signal Health 70, HealthChanged 70
+events damage -50 | Changed Health 150, signal Health 150, HealthChanged 150
+events damage three times | Changed Health 40, signal Health 40, HealthChanged 90, Changed Health 40, signal Health 40, HealthChanged 70, Changed Health 40, signal Health 40, HealthChanged 40
+events damage and back | Changed Health 100, signal Health 100, HealthChanged 90, Changed Health 100, signal Health 100, HealthChanged 100
+events damage at 0 | Changed Health -10, signal Health -10, HealthChanged 0, Changed Health -10, signal Health -10, HealthChanged -10
+events heal at 0 | Changed Health 10, signal Health 10, HealthChanged 0, Changed Health 10, signal Health 10, HealthChanged 10
+events Health the same | 
+events Health nan twice | Changed Health nan, signal Health nan, HealthChanged nan, Changed Health nan, signal Health nan, HealthChanged nan
+field model workspace root protected
+field torso workspace root open
+field humanoid workspace root open
+field outer workspace root protected
+field place workspace root open
+field folder workspace root open
+field invisible workspace root protected
+field out again workspace root open
+field model workspace no root open
+field torso workspace no root open
+field humanoid workspace no root open
+field outer workspace no root open
+field place workspace no root open
+field folder workspace no root open
+field invisible workspace no root open
+field out again workspace no root open
+field root workspace root protected
+field below the root workspace root open
+field model storage root protected
+field torso storage root open
+field humanoid storage root open
+field outer storage root protected
+field place storage root protected
+field folder storage root open
+field invisible storage root protected
+field out again storage root open
+field model storage no root open
+field torso storage no root open
+field humanoid storage no root open
+field outer storage no root open
+field place storage no root open
+field folder storage no root open
+field invisible storage no root open
+field out again storage no root open
+field root storage root protected
+field below the root storage root open
+protected 40 error Argument 1 missing or nil error Unable to cast string to float
+clone WalkToPoint 0, 0, 0
+clone WalkToPart nil
+clone PlatformStand false
+clone Sit false
+clone Jump false
+clone CameraOffset 0, 0, 0
+clone TargetPoint 0, 0, 0
+clone WalkSpeed 3
+clone DisplayName Z
+clone AutoRotate false
+clone RequiresNeck false
+clone MaxHealth 10
+clone Health 5
+clone Jumping true
+clone hurt -295 -295

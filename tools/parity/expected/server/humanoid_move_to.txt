@@ -1,0 +1,94 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+argument none error Argument 1 missing or nil 9 9 9 false 0 0 0
+argument nil error Argument 1 missing or nil 9 9 9 false 0 0 0
+argument str error Unable to cast string to Vector3 9 9 9 false 0 0 0
+argument num error Unable to cast double to Vector3 9 9 9 false 0 0 0
+argument table error Unable to cast Array to Vector3 9 9 9 false 0 0 0
+argument dict error Unable to cast Dictionary to Vector3 9 9 9 false 0 0 0
+argument instance error Unable to cast Instance to Vector3 9 9 9 false 0 0 0
+argument part error Unable to cast Instance to Vector3 9 9 9 false 0 0 0
+argument cframe error Unable to cast CoordinateFrame to Vector3 9 9 9 false 0 0 0
+argument vector2 error Unable to cast Vector2 to Vector3 9 9 9 false 0 0 0
+argument bool error Unable to cast bool to Vector3 9 9 9 false 0 0 0
+argument vector ok 0 1 2 3 false 0 0 0
+argument vector nil ok 0 1 2 3 false 0 0 0
+argument vector part ok 0 2.00000024 2 -4 true 0 0 0
+argument vector folder ok 0 1 2 3 false 0 0 0
+argument vector num error Unable to cast value to Object 9 9 9 false 0 0 0
+argument vector str error Unable to cast value to Object 9 9 9 false 0 0 0
+argument vector table error Unable to cast value to Object 9 9 9 false 0 0 0
+argument bad both error Unable to cast value to Object 9 9 9 false 0 0 0
+argument nil part error Argument 1 missing or nil 9 9 9 false 0 0 0
+argument vector false error Unable to cast value to Object 9 9 9 false 0 0 0
+argument nan ok 0 nan 0 0 false 0 0 0
+argument inf ok 0 inf 0 0 false 0 0 0
+self error Expected ':' not '.' calling member function MoveTo ok 
+reach x 0 true
+reach x 0.9 true
+reach x 0.99 true
+reach x 1 no
+reach x 1.01 no
+reach x 1.1 no
+reach x 2 no
+reach x and z 0.7 true
+reach x and z 0.71 no
+reach y -50 true
+reach y -50 x 0.9 true
+reach y -1 true
+reach y -1 x 0.9 true
+reach y 0.9 true
+reach y 0.9 x 0.9 true
+reach y 5 true
+reach y 5 x 0.9 true
+reach y 100 true
+reach y 100 x 0.9 true
+reach nan no
+step there | Changed WalkToPoint, MoveToFinished true | false 
+step there twice in a frame | Changed WalkToPoint, Changed WalkToPoint, MoveToFinished true | false 
+step there, then again | Changed WalkToPoint, MoveToFinished true, Changed WalkToPoint, MoveToFinished true | false 
+step zero | Changed WalkToPoint | false 
+step a part twice | Changed WalkToPart, Changed WalkToPoint, Changed WalkToPoint | true -2039 -49 -1299
+step a part, then none | Changed WalkToPart, Changed WalkToPoint, Changed WalkToPart, Changed WalkToPoint | false 
+step WalkToPoint there | Changed WalkToPoint, MoveToFinished true | false 
+step WalkToPoint the same |  | false 
+step WalkToPart | Changed WalkToPart | false 
+step Move, then WalkToPoint there | Changed WalkToPoint, MoveToFinished true | false 
+step MoveTo there, then Move | Changed WalkToPoint, MoveToFinished true | false 
+step Move, then MoveTo there | Changed WalkToPoint, MoveToFinished true | false 
+step EvaluateStateMachine off, there | Changed EvaluateStateMachine, Changed WalkToPoint, MoveToFinished true | false 
+step root moved there | MoveToFinished false | false 
+step root moved 1 | MoveToFinished false | false 
+step root moved 0.01 | MoveToFinished false | false 
+step root moved up | MoveToFinished false | false 
+step root turned | MoveToFinished false | false 
+step root moved and back | MoveToFinished false | false 
+step root CFrame the same |  | false 
+step root Size |  | false 
+step PivotTo | MoveToFinished false | false 
+step BulkMoveTo | MoveToFinished false | false 
+step root moved, then MoveTo | MoveToFinished false, Changed WalkToPoint | false 
+step MoveTo there, then moved away | Changed WalkToPoint, MoveToFinished false | false 
+step root renamed | MoveToFinished true | false 
+step root destroyed | MoveToFinished true | false 
+step another root |  | false 
+step out and in, there | Changed WalkToPoint, MoveToFinished true | false 
+step killed, there | Changed BreakJointsOnDeath, Changed WalkToPoint, Changed Health, MoveToFinished true | false 
+step part moved here | MoveToFinished true | true 0 0 0
+step part moved |  | true 0 0 0
+step part turned |  | true 0 0 0
+step part destroyed | MoveToFinished true | true 0 0 0
+step part unparented | MoveToFinished true | true 0 0 0
+step part stored | MoveToFinished true | true 0 0 0
+step WalkToPart nil | Changed WalkToPart | false 
+clock plain false after 8
+clock nan false after 8
+clock WalkToPoint false after 8
+clock dies at 2 s false after 8
+clock anchored, WalkSpeed 0 false after 8
+clock Move at 2 s false after 8
+clock again at 2 s false after 10
+clock WalkToPoint at 2 s false after 10
+clock out for 2 s false after 10
+clock a root at 2 s false after 10
+clock stored nil
