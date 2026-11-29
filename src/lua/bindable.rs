@@ -187,8 +187,21 @@ pub fn nested_height(height: usize, array: bool) -> Result<usize, String> {
 /// sent). `height`: the call's frame, where the value's outermost table sits (the module's notes).
 /// `tally`: what the call's copy has made so far, its other values' included ([`Tally`]).
 pub fn capture(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, tally: &mut Tally) -> Result<Sent, Refused> {
+    let mut has_function = false;
+    capture_checked(lua, engine, value, height, tally, &mut has_function)
+}
+
+/// [`capture`], setting `*has_function` if any captured value (at top level or inside a table) is a function.
+pub(crate) fn capture_checked(
+    lua: &Lua,
+    engine: &Engine,
+    value: &LuaValue,
+    height: usize,
+    tally: &mut Tally,
+    has_function: &mut bool,
+) -> Result<Sent, Refused> {
     tally.add(buffer_bytes(value))?;
-    Ok(capture_value(lua, engine, value, height, &mut Vec::new(), tally)?.unwrap_or(Sent::Value(LuaValue::Nil)))
+    Ok(capture_value(lua, engine, value, height, &mut Vec::new(), tally, has_function)?.unwrap_or(Sent::Value(LuaValue::Nil)))
 }
 
 /// The bytes a copy of `value` makes: a buffer's
@@ -198,15 +211,26 @@ fn buffer_bytes(value: &LuaValue) -> usize {
 }
 
 /// `None`: a value that does not arrive (a thread).
-fn capture_value(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, ancestors: &mut Vec<*const c_void>, tally: &mut Tally) -> Result<Option<Sent>, Refused> {
+fn capture_value(
+    lua: &Lua,
+    engine: &Engine,
+    value: &LuaValue,
+    height: usize,
+    ancestors: &mut Vec<*const c_void>,
+    tally: &mut Tally,
+    has_function: &mut bool,
+) -> Result<Option<Sent>, Refused> {
     Ok(Some(match value {
         LuaValue::Thread(_) => return Ok(None),
         // (a userdata of a script's own, newproxy's, arrives as nil too: measured at top level, a 0.747 playing client's
         // BindableEvent and Actor message alike, tools/parity/probes/actor_message_args.luau)
         LuaValue::UserData(_) if super::typeof_value(engine, value) == "userdata" => return Ok(None),
-        LuaValue::Table(table) => capture_table(lua, engine, table, height, ancestors, tally)?,
+        LuaValue::Table(table) => capture_table(lua, engine, table, height, ancestors, tally, has_function)?,
         LuaValue::Buffer(buffer) => Sent::Buffer(buffer.to_vec().into()),
         other => {
+            if matches!(other, LuaValue::Function(_)) {
+                *has_function = true;
+            }
             // (a SharedTable sent is marked, at top level and in a table, Invoke's results too: shared_table.rs `mark_value`,
             // measured; a ValueCurveKey's Value, copied alike, not measured)
             super::shared_table::mark_value(other);
@@ -215,25 +239,51 @@ fn capture_value(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, an
     }))
 }
 
-fn capture_table(lua: &Lua, engine: &Engine, table: &LuaTable, height: usize, ancestors: &mut Vec<*const c_void>, tally: &mut Tally) -> Result<Sent, Refused> {
+fn capture_table(
+    lua: &Lua,
+    engine: &Engine,
+    table: &LuaTable,
+    height: usize,
+    ancestors: &mut Vec<*const c_void>,
+    tally: &mut Tally,
+    has_function: &mut bool,
+) -> Result<Sent, Refused> {
     let pointer = table.to_pointer();
     if ancestors.contains(&pointer) {
         return Err(Refused::Message("tables cannot be cyclic".into()));
     }
     ancestors.push(pointer);
-    let entries = capture_entries(lua, engine, table, height, ancestors, tally);
+    let entries = capture_entries(lua, engine, table, height, ancestors, tally, has_function);
     ancestors.pop();
     Ok(Sent::Table(entries?))
 }
 
 /// The copy of a value held by a table at `height`: a table is checked against the stack ([`nested_height`]) before it is
 /// walked, so one too deep is refused before a cycle through it is found
-fn capture_item(lua: &Lua, engine: &Engine, item: &LuaValue, height: usize, array: bool, ancestors: &mut Vec<*const c_void>, tally: &mut Tally) -> Result<Option<Sent>, Refused> {
+#[allow(clippy::too_many_arguments)]
+fn capture_item(
+    lua: &Lua,
+    engine: &Engine,
+    item: &LuaValue,
+    height: usize,
+    array: bool,
+    ancestors: &mut Vec<*const c_void>,
+    tally: &mut Tally,
+    has_function: &mut bool,
+) -> Result<Option<Sent>, Refused> {
     let height = if matches!(item, LuaValue::Table(_)) { nested_height(height, array)? } else { height };
-    capture_value(lua, engine, item, height, ancestors, tally)
+    capture_value(lua, engine, item, height, ancestors, tally, has_function)
 }
 
-fn capture_entries(lua: &Lua, engine: &Engine, table: &LuaTable, height: usize, ancestors: &mut Vec<*const c_void>, tally: &mut Tally) -> Result<Vec<(Key, Sent)>, Refused> {
+fn capture_entries(
+    lua: &Lua,
+    engine: &Engine,
+    table: &LuaTable,
+    height: usize,
+    ancestors: &mut Vec<*const c_void>,
+    tally: &mut Tally,
+    has_function: &mut bool,
+) -> Result<Vec<(Key, Sent)>, Refused> {
     let mut entries = Vec::new();
     let length = table.raw_len();
     if length > 0 {
@@ -316,7 +366,7 @@ fn capture_entries(lua: &Lua, engine: &Engine, table: &LuaTable, height: usize, 
                 let item: LuaValue = table.raw_get(index).map_err(|error| error.to_string())?;
                 tally.add(buffer_bytes(&item))?;
                 if !item.is_nil()
-                    && let Some(copy) = capture_item(lua, engine, &item, height, true, ancestors, tally)?
+                    && let Some(copy) = capture_item(lua, engine, &item, height, true, ancestors, tally, has_function)?
                 {
                     entries.push((Key::Index(index as i64), copy));
                 }
@@ -329,7 +379,7 @@ fn capture_entries(lua: &Lua, engine: &Engine, table: &LuaTable, height: usize, 
         let (key, item) = pair.map_err(|error| error.to_string())?;
         let key = key_name(lua, engine, table, &key)?;
         tally.add(key.len() + buffer_bytes(&item))?;
-        if let Some(copy) = capture_item(lua, engine, &item, height, false, ancestors, tally)? {
+        if let Some(copy) = capture_item(lua, engine, &item, height, false, ancestors, tally, has_function)? {
             entries.push((Key::Name(key), copy));
         }
     }
@@ -455,14 +505,115 @@ fn rebuild_with(lua: &Lua, sent: &Sent, crossed: bool) -> LuaResult<LuaValue> {
     })
 }
 
+/// Pushes a rebuilt [`Sent`] directly onto `state`'s Luau stack without allocating per-entry mlua registry handles.
+///
+/// # Safety
+/// `state` must be a live thread of `engine`'s VM and `engine`'s raw API must be installed.
+unsafe fn push_sent_on_stack(state: *mut ffi::lua_State, lua: &Lua, engine: &Engine, sent: &Sent, crossed: bool) -> LuaResult<()> {
+    unsafe {
+        ffi::luaL_checkstack(state, 5, c"rebuild".as_ptr());
+        match sent {
+            Sent::Value(LuaValue::Function(_)) if crossed => super::vms::push_foreign(state),
+            Sent::Value(LuaValue::Nil) => ffi::lua_pushnil(state),
+            Sent::Value(LuaValue::Boolean(b)) => ffi::lua_pushboolean(state, c_int::from(*b)),
+            Sent::Value(LuaValue::Integer(n)) => ffi::lua_pushinteger(state, *n),
+            Sent::Value(LuaValue::Number(n)) => ffi::lua_pushnumber(state, *n),
+            Sent::Value(LuaValue::Vector(v)) => ffi::lua_pushvector(state, v.x(), v.y(), v.z()),
+            Sent::Value(LuaValue::String(s)) => {
+                let bytes = s.as_bytes();
+                ffi::lua_pushlstring_(state, bytes.as_ptr().cast(), bytes.len());
+            }
+            Sent::Value(LuaValue::UserData(held)) if held.is::<super::shared_table::LSharedTable>() => {
+                let value = LuaValue::UserData(super::shared_table::fresh_handle(lua, held)?);
+                super::raw::push_bridged(state, engine, &value);
+            }
+            Sent::Value(LuaValue::UserData(held)) if held.is::<super::types::LInstanceHandle>() => {
+                let value = super::types::copy_instance_handle(lua, held)?;
+                super::raw::push_bridged(state, engine, &value);
+            }
+            Sent::Value(value) => {
+                if let Some(user) = super::users::of(value) {
+                    let built = super::users::value(lua, user)?;
+                    super::raw::push_bridged(state, engine, &built);
+                } else {
+                    super::raw::push_bridged(state, engine, value);
+                }
+            }
+            Sent::Buffer(bytes) => {
+                let ptr = ffi::lua_newbuffer(state, bytes.len()) as *mut u8;
+                if !bytes.is_empty() {
+                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+                }
+            }
+            Sent::Table(entries) => {
+                let indexed = entries.iter().filter(|(key, _)| matches!(key, Key::Index(_))).count();
+                ffi::lua_createtable(state, indexed as c_int, (entries.len() - indexed) as c_int);
+                let table_idx = ffi::lua_gettop(state);
+                for (key, item) in entries {
+                    match key {
+                        Key::Index(index) => {
+                            if let Ok(index) = c_int::try_from(*index) {
+                                push_sent_on_stack(state, lua, engine, item, crossed)?;
+                                ffi::lua_rawseti_(state, table_idx, index);
+                            } else {
+                                ffi::lua_pushnumber(state, *index as f64);
+                                push_sent_on_stack(state, lua, engine, item, crossed)?;
+                                ffi::lua_rawset(state, table_idx);
+                            }
+                        }
+                        Key::Name(name) => {
+                            ffi::lua_pushlstring_(state, name.as_ptr().cast(), name.len());
+                            push_sent_on_stack(state, lua, engine, item, crossed)?;
+                            ffi::lua_rawset(state, table_idx);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Engine-aware [`rebuild`] / [`rebuild_crossed`]: when crossing VMs, builds nested tables directly on the Luau C stack
+/// via the raw bridge so foreign functions need no mlua registry handles; same-VM rebuilds stay on `rebuild_with`.
+pub(crate) fn rebuild_in(lua: &Lua, engine: &Engine, sent: &Sent, crossed: bool) -> LuaResult<LuaValue> {
+    if crossed && matches!(sent, Sent::Table(_)) && engine.lua.borrow().raw.is_some() {
+        let state = lua.state();
+        // SAFETY: `state` is the running thread of `engine`'s VM; stack height is restored on error.
+        let top = unsafe { ffi::lua_gettop(state) };
+        if let Err(err) = unsafe { push_sent_on_stack(state, lua, engine, sent, true) } {
+            unsafe { ffi::lua_settop(state, top) };
+            return Err(err);
+        }
+        if let Some(result) = unsafe { super::raw::pop_bridged(state, engine) } {
+            return result;
+        }
+        unsafe { ffi::lua_settop(state, top) };
+    }
+    rebuild_with(lua, sent, crossed)
+}
+
 /// The engine value BindableEvent:Fire queues for an argument: a table or buffer as a [`Copied`] that every
 /// receiver rebuilds, a SharedTable as one that gives every receiver a new handle ([`rebuild`]), a thread as nil, anything
 /// else converted as usual. `height`: the call's frame (`self` and the arguments); `tally`: what the call's copy has made so
 /// far ([`Tally`]).
 pub fn sent_value(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, tally: &mut Tally) -> Result<Value, Refused> {
+    let mut has_function = false;
+    sent_value_checked(lua, engine, value, height, tally, &mut has_function)
+}
+
+/// [`sent_value`], also setting `*has_function` when the argument holds a function (at top level or inside a copied table).
+pub(crate) fn sent_value_checked(
+    lua: &Lua,
+    engine: &Engine,
+    value: &LuaValue,
+    height: usize,
+    tally: &mut Tally,
+    has_function: &mut bool,
+) -> Result<Value, Refused> {
     match value {
         LuaValue::Table(_) | LuaValue::Buffer(_) => {
-            let sent = capture(lua, engine, value, height, tally)?;
+            let sent = capture_checked(lua, engine, value, height, tally, has_function)?;
             let userdata = lua.create_userdata(Copied(Rc::new(sent))).map_err(|error| error.to_string())?;
             Ok(Value::Lua(Box::new(LuaValue::UserData(userdata))))
         }
@@ -477,7 +628,12 @@ pub fn sent_value(lua: &Lua, engine: &Engine, value: &LuaValue, height: usize, t
         }
         LuaValue::Thread(_) => Ok(Value::Nil),
         LuaValue::UserData(_) if super::typeof_value(engine, value) == "userdata" => Ok(Value::Nil),
-        other => Ok(super::convert::from_lua(other)),
+        other => {
+            if matches!(other, LuaValue::Function(_)) {
+                *has_function = true;
+            }
+            Ok(super::convert::from_lua(other))
+        }
     }
 }
 
@@ -501,7 +657,7 @@ pub fn copied_for(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usi
         if priced {
             price += copy_price(&sent, true, &mut tables);
         }
-        out.push_back(rebuild_with(lua, &sent, crossed)?);
+        out.push_back(rebuild_in(lua, engine, &sent, crossed)?);
     }
     if tables > 0 {
         price += super::actors::MESSAGE_FIRST_TABLE;
@@ -648,15 +804,17 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
     };
     super::globals::memory_category_from(lua, &thread, setter.as_ref());
     // (an Invoke from a script whose callback runs in another VM: what crosses, lua/vms.rs; remotes' calls carry no functions)
-    let (args, finished) = if nested && super::vms::split(engine) {
-        super::vms::invoke_across(lua, super::vms::running_vm(lua), super::vms::thread_vm(lua, &thread), args, finished)?
-    } else {
-        (args, finished)
-    };
+    let crossed = nested
+        && super::vms::split(engine)
+        && super::vms::running_vm_for(engine, lua) != super::vms::thread_vm_for(engine, lua, &thread);
+    let mut args = args;
+    if crossed {
+        super::vms::cross_args(lua, engine, &mut args)?;
+    }
     let ran = if nested { crate::scheduler::resume_own(lua, engine, &thread, args, crate::scheduler::Report::Callback) } else { crate::scheduler::resume_apart(lua, engine, &thread, args, crate::scheduler::Report::Callback) };
     match ran {
         crate::scheduler::Ran::Yielded => {
-            engine.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke(finished));
+            engine.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke { finished, crossed });
             Ok(())
         }
         outcome => {
@@ -677,7 +835,7 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
                 };
                 held.raw_set(&target, &thread)?;
             }
-            finished.call(crate::scheduler::pack_outcome(lua, outcome)?)
+            finished.call(crate::scheduler::pack_outcome_for(lua, outcome, crossed)?)
         }
     }
 }

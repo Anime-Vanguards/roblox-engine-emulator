@@ -2230,8 +2230,9 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
             // (a table's copy starts above the call's frame, `self` and the arguments: lua/bindable.rs)
             let height = args.0.len();
             let mut tally = super::lua::bindable::Tally::default();
+            let mut has_function = false;
             for argument in args.0.iter().skip(1) {
-                match super::lua::bindable::sent_value(lua, engine, argument, height, &mut tally) {
+                match super::lua::bindable::sent_value_checked(lua, engine, argument, height, &mut tally, &mut has_function) {
                     Ok(value) => arguments.push(value),
                     Err(refused) => return refused.raise(),
                 }
@@ -2242,9 +2243,10 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
                 engine.state.borrow().sched.charge(price);
                 crate::boundary::add_cost(price);
             }
-            // (a function reaches a receiver in another VM as one that raises: lua/vms.rs)
-            super::lua::vms::mark_sent(lua, engine, &mut arguments)?;
-            core::fire_event_measured(&mut engine.state.borrow_mut(), id, K::Event as NameId, arguments, crate::cost::SignalKind::Bindable);
+            // (a function reaches a receiver in another VM as one that raises: carry the sender's VM on the queued jobs
+            // instead of wrapping every function/table argument in a `FromVm` Luau userdata; lua/vms.rs)
+            let sender_vm = (has_function && super::lua::vms::split(engine)).then(|| super::lua::vms::running_vm_for(engine, lua));
+            core::fire_event_measured_from(&mut engine.state.borrow_mut(), id, K::Event as NameId, arguments, crate::cost::SignalKind::Bindable, sender_vm);
             Ok(none())
         }));
     }

@@ -514,8 +514,9 @@ fn send_message(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> 
     let height = args.0.len();
     let mut tally = super::bindable::Tally::default();
     let mut sent = Vec::with_capacity(args.0.len().saturating_sub(2));
+    let mut has_function = false;
     for argument in args.0.iter().skip(2) {
-        match super::bindable::sent_value(lua, engine, argument, height, &mut tally) {
+        match super::bindable::sent_value_checked(lua, engine, argument, height, &mut tally, &mut has_function) {
             Ok(value) => sent.push(value),
             Err(refused) => return refused.raise(),
         }
@@ -533,7 +534,7 @@ fn send_message(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> 
         crate::boundary::add_cost(price);
     }
     // (sent from another VM, its functions arrive as ones that raise when called: [`across`])
-    if caller_vm(lua) != Some(Vm::Actor(vm_key(id))) {
+    if has_function && (unsafe { super::vms::studio_thread_in(engine, lua.state()) } || caller_vm(lua) != Some(Vm::Actor(vm_key(id)))) {
         sent = sent.into_iter().map(|value| across(lua, value)).collect::<LuaResult<_>>()?;
     }
     post(lua, engine, id, &topic, sent);

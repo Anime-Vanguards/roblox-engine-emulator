@@ -110,6 +110,18 @@ pub(crate) fn memory_category_from(lua: &Lua, thread: &LuaThread, source: Option
 /// RunService's: tools/parity/probes/engine_threads.luau). A connection made before any script set a category takes its handler's
 /// script's (ree keeps the connecting thread only once categories are in use).
 pub(crate) fn handler_thread(lua: &Lua, kept: Option<LuaThread>, connector: Option<LuaThread>, maker: Option<LuaThread>, callback: LuaFunction) -> LuaResult<LuaThread> {
+    handler_thread_lazy(lua, kept, connector, maker, callback, || None)
+}
+
+/// [`handler_thread`], resolving the connecting script thread lazily only when a fresh handler thread must be created.
+pub(crate) fn handler_thread_lazy(
+    lua: &Lua,
+    kept: Option<LuaThread>,
+    connector: Option<LuaThread>,
+    maker: Option<LuaThread>,
+    callback: LuaFunction,
+    resolve_maker: impl FnOnce() -> Option<LuaThread>,
+) -> LuaResult<LuaThread> {
     if let Some(thread) = kept
         && reuse_thread(lua, &thread, &callback)
     {
@@ -119,6 +131,7 @@ pub(crate) fn handler_thread(lua: &Lua, kept: Option<LuaThread>, connector: Opti
     if connector.is_some() {
         memory_category_from(lua, &thread, connector.as_ref());
     }
+    let maker = maker.or_else(resolve_maker);
     // (its connecting thread's script globals and owner tag, as a client's handler reads its connecting script's: scripts.rs)
     crate::scripts::adopt_if(lua, &thread, maker.as_ref());
     Ok(thread)
@@ -149,6 +162,28 @@ pub(crate) fn reuse_thread(lua: &Lua, thread: &LuaThread, function: &LuaFunction
         .is_ok()
             && thread.status() == LuaThreadStatus::Resumable
     }
+}
+
+/// [`reuse_thread`] through the raw bridge table (zero `exec_raw` pcall or C closure allocation).
+pub(crate) fn reuse_thread_in(lua: &Lua, engine: &Engine, thread: &LuaThread, function: &LuaFunction) -> bool {
+    if thread.status() != LuaThreadStatus::Finished {
+        return false;
+    }
+    let thread_state = thread.state();
+    let state = lua.state();
+    // SAFETY: both threads belong to `engine`'s VM; pushing via the bridge and moving onto `thread_state`'s empty stack
+    // avoids `exec_raw`'s pcall and C closure allocation.
+    unsafe {
+        if mlua::ffi::lua_gettop(thread_state) == 0
+            && mlua::ffi::lua_checkstack(thread_state, 1) != 0
+            && mlua::ffi::lua_checkstack(state, 2) != 0
+            && super::raw::push_bridged(state, engine, function)
+        {
+            mlua::ffi::lua_xmove(state, thread_state, 1);
+            return thread.status() == LuaThreadStatus::Resumable;
+        }
+    }
+    reuse_thread(lua, thread, function)
 }
 
 /// debug.setmemorycategory, resetmemorycategory and getmemorycategory, measured in a 0.747 playing client and a server
@@ -1119,7 +1154,7 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // Scheduler.Configure: math.random starts from the run's seed
     randomseed(engine)?;
     // (every VM's library tables are frozen, as a client's and a server's are: lua/vms.rs)
-    super::vms::freeze_libraries(&shared)?;
+    super::vms::freeze_libraries_in(lua, &shared)?;
     Ok(())
 }
 
@@ -1657,7 +1692,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
         let refs = engine.lua.borrow();
         (refs.require_begin.clone().expect("RequireBegin"), refs.require_run.clone().expect("RequireRun"))
     };
-    shared.raw_set("require", super::builtins::require_function(lua, begin, run)?)?;
+    shared.raw_set("require", super::builtins::require_function_for(lua, engine, begin, run)?)?;
     Ok(shared)
 }
 

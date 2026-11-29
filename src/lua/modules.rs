@@ -1533,6 +1533,7 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
                     Some(meta) => meta,
                     None => {
                         let meta = environment_metatable(lua, &shared_globals, Vm::Game)?;
+                        engine.game_env_meta.set(meta.to_pointer());
                         engine.lua.borrow_mut().env_meta = Some(meta.clone());
                         meta
                     }
@@ -1547,6 +1548,12 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
                         let read = if vm == Vm::Studio { super::vms::studio_globals(lua, engine, &shared_globals)? } else { shared_globals.clone() };
                         let made = (lua.create_table()?, lua.create_table()?, environment_metatable(lua, &read, vm)?);
                         engine.lua.borrow_mut().vm_envs.insert(vm, made.clone());
+                        engine.split_vms.set(true);
+                        match vm {
+                            Vm::Studio => engine.has_studio_vm.set(true),
+                            Vm::Actor(_) => engine.has_actor_vm.set(true),
+                            Vm::Game => {}
+                        }
                         made
                     }
                 };
@@ -2731,11 +2738,9 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
         return error_result(lua, "Attempted to call require with invalid argument(s).".into(), 0);
     }
 
-    let current = lua.current_thread();
     {
-        let mut refs = engine.modules.borrow_mut();
-        let loading_now = refs.loading_now.contains(&(vm, module));
-        if let Some(record) = refs.records.get_mut(&(vm, module)) {
+        let refs = engine.modules.borrow();
+        if let Some(record) = refs.records.get(&(vm, module)) {
             match record.status {
                 Status::Done => {
                     crate::profiler::caches::hit(crate::profiler::caches::Cache::Requires);
@@ -2746,23 +2751,31 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
                 Status::Error => {
                     return error_result(lua, record.failure.into(), 0);
                 }
-                Status::Loading => {
-                    // (recursive: the module's chunk is running in the chain of loads this require is part of, the chunk itself or a
-                    // thread it runs without a yield between, however deep (a cycle of modules raises in its last module). A thread
-                    // the chunk's thread resumes after it yielded, or any other thread, waits; so a cycle with a yield in it waits
-                    // for ever, as on a client: measured, a 0.747 client and server, tools/parity/probes/engine_threads.luau)
-                    if loading_now || record.owner.as_ref().map(thread_key) == Some(thread_key(&current)) {
-                        return error_result(lua, RECURSIVE.into(), 0);
-                    }
-                    // (a thread that cannot yield does not wait for it: lua/mod.rs NOT_YIELDABLE; measured in a 0.747
-                    // playing client and server, tools/parity/probes/yield_refused_require.luau)
-                    if !super::yieldable(&current) {
-                        return error_result(lua, super::NOT_YIELDABLE.into(), 0);
-                    }
-                    record.waiting.push(current);
-                    return Ok(LuaMultiValue::from_iter([LuaValue::Integer(2)]));
-                }
+                Status::Loading => {}
             }
+        }
+    }
+    {
+        let mut refs = engine.modules.borrow_mut();
+        let loading_now = refs.loading_now.contains(&(vm, module));
+        if let Some(record) = refs.records.get_mut(&(vm, module))
+            && record.status == Status::Loading
+        {
+            let current = lua.current_thread();
+            // (recursive: the module's chunk is running in the chain of loads this require is part of, the chunk itself or a
+            // thread it runs without a yield between, however deep (a cycle of modules raises in its last module). A thread
+            // the chunk's thread resumes after it yielded, or any other thread, waits; so a cycle with a yield in it waits
+            // for ever, as on a client: measured, a 0.747 client and server, tools/parity/probes/engine_threads.luau)
+            if loading_now || record.owner.as_ref().map(thread_key) == Some(thread_key(&current)) {
+                return error_result(lua, RECURSIVE.into(), 0);
+            }
+            // (a thread that cannot yield does not wait for it: lua/mod.rs NOT_YIELDABLE; measured in a 0.747
+            // playing client and server, tools/parity/probes/yield_refused_require.luau)
+            if !super::yieldable(&current) {
+                return error_result(lua, super::NOT_YIELDABLE.into(), 0);
+            }
+            record.waiting.push(current);
+            return Ok(LuaMultiValue::from_iter([LuaValue::Integer(2)]));
         }
     }
     crate::profiler::caches::miss(crate::profiler::caches::Cache::Requires);
@@ -2997,6 +3010,13 @@ pub fn require(lua: &Lua, engine: &Engine, module: InstanceId) -> LuaResult<LuaV
 impl ModuleRecords {
     pub fn results(&self) -> Vec<(InstanceId, LuaValue)> {
         self.records.iter().filter(|((vm, _), _)| *vm == Vm::Game).filter_map(|(&(_, module), record)| Some((module, record.result.clone()?))).collect()
+    }
+
+    /// Cached result for `(vm, module)` when it has already loaded (`Status::Done`), for the direct C-API require fast path
+    /// (lua/builtins.rs).
+    #[inline]
+    pub(crate) fn cached_result(&self, vm: Vm, module: InstanceId) -> Option<Option<&LuaValue>> {
+        self.records.get(&(vm, module)).filter(|record| record.status == Status::Done).map(|record| record.result.as_ref())
     }
 }
 

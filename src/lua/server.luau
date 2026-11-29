@@ -1793,22 +1793,15 @@ end
 -- it runs in its own VM at its identity (the context of the thread that set it), on a thread of its own, and the request waits
 -- for it to end (resumed at the next deferred point, as a BindableFunction's caller is); what it returns or raises is answered as
 -- a handler on the requesting thread's is. (A cancel of the requesting thread leaves it running.)
+local RunRequest
 R.AnswerIn = function(Registrar, Handler, Request)
-	local Caller = coroutine.running()
-	local Outcome, Waiting
-	R.RunAs(Registrar, function(Ended)
-		Outcome = Ended
-		if Waiting then
-			R.Defer(Caller)
-		end
-	end, function()
-		return xpcall(Handler, debug.traceback, Request)
-	end)
-	if not Outcome then
-		Waiting = true
-		coroutine.yield()
-	end
+	local Done, Ok, Failure = R.RunAs(Registrar, RunRequest, Handler, Request)
+	if Done then return Ok, Failure end
+	local Caller, Outcome = coroutine.running(), nil
+	R.AwaitAs(Ok, function(Ended) Outcome = Ended; R.Defer(Caller) end)
+	coroutine.yield()
 	return table.unpack(Outcome, 2, Outcome.n)
 end
+RunRequest = ({ function(Handler, Request) return xpcall(Handler, debug.traceback, Request) end })[1]
 
 return true

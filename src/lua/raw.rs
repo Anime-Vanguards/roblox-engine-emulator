@@ -429,6 +429,44 @@ impl Api {
         unsafe { &*self.engine }
     }
 
+    #[inline]
+    pub(crate) fn engine_ref(&self) -> &Engine {
+        self.engine()
+    }
+
+    /// Pushes an mlua value onto `state` through the bridge table (zero Luau heap allocations, zero pcall).
+    ///
+    /// # Safety
+    /// `state` must be a live thread of this API's VM with at least 2 free stack slots.
+    pub(crate) unsafe fn push_bridged<V: mlua::IntoLua>(&self, state: *mut ffi::lua_State, value: V) -> bool {
+        if self.bridge.raw_set(1, value).is_err() {
+            return false;
+        }
+        unsafe {
+            ffi::lua_rawgeti_(state, REGISTRY, self.refs.bridge);
+            ffi::lua_rawgeti_(state, -1, 1);
+            ffi::lua_remove(state, -2);
+        }
+        let _ = self.bridge.raw_set(1, LuaValue::Nil);
+        true
+    }
+
+    /// Pops the top value from `state` as an mlua value through the bridge table (zero pcall).
+    ///
+    /// # Safety
+    /// `state` must be a live thread of this API's VM with at least 1 value on the stack and 1 free stack slot.
+    pub(crate) unsafe fn pop_bridged(&self, state: *mut ffi::lua_State) -> LuaResult<LuaValue> {
+        unsafe {
+            ffi::lua_rawgeti_(state, REGISTRY, self.refs.bridge);
+            ffi::lua_insert(state, -2);
+            ffi::lua_rawseti_(state, -2, 1);
+            ffi::lua_pop(state, 1);
+        }
+        let value: LuaValue = self.bridge.raw_get(1)?;
+        let _ = self.bridge.raw_set(1, LuaValue::Nil);
+        Ok(value)
+    }
+
     /// Charges script work to the work clock (crate::cost).
     #[inline]
     fn charge(&self, seconds: f64) {
@@ -564,6 +602,28 @@ unsafe fn name_of(api: &Api, s: *const c_char, atom: c_int) -> Option<NameId> {
 /// The engine's raw API.
 pub fn api(engine: &Engine) -> Option<Rc<Api>> {
     engine.lua.borrow().raw.clone()
+}
+
+/// Pushes an mlua value onto `state` through the engine's raw bridge table (zero pcall).
+///
+/// # Safety
+/// `state` must be a live thread of `engine`'s VM with at least 2 free stack slots.
+pub(crate) unsafe fn push_bridged<V: mlua::IntoLua>(state: *mut ffi::lua_State, engine: &Engine, value: V) -> bool {
+    let refs = engine.lua.borrow();
+    let Some(api) = refs.raw.as_deref() else { return false };
+    // SAFETY: caller's contract
+    unsafe { api.push_bridged(state, value) }
+}
+
+/// Pops the top value from `state` as an mlua value through the engine's raw bridge table (zero pcall).
+///
+/// # Safety
+/// `state` must be a live thread of `engine`'s VM with at least 1 value on the stack and 1 free stack slot.
+pub(crate) unsafe fn pop_bridged(state: *mut ffi::lua_State, engine: &Engine) -> Option<LuaResult<LuaValue>> {
+    let refs = engine.lua.borrow();
+    let api = refs.raw.as_deref()?;
+    // SAFETY: caller's contract
+    Some(unsafe { api.pop_bridged(state) })
 }
 
 /// Whether the instance has a live Luau userdata (and whether that userdata is anchored) (diagnostics:

@@ -452,7 +452,8 @@ pub fn connected(lua: &Lua, state: &mut State, connection: ConnectionId) {
     if !state.scripts.any_run() || connection == ConnectionId::DISCONNECTED {
         return;
     }
-    let owner = owner(&lua.current_thread());
+    // SAFETY: the running thread of `lua`
+    let owner = unsafe { lua_getthreadowner(lua.state()) };
     if owner == 0 {
         return;
     }
@@ -539,27 +540,40 @@ pub fn may_resume(state: &State, thread: &LuaThread) -> bool {
     state.scripts.retired.is_empty() || !state.scripts.retired(owner(thread))
 }
 
+/// Gives `target` the owner tag and script globals `source` has, using `state` for stack transfer when globals differ.
+///
+/// # Safety
+/// `state`, `target`, and `source` must be live threads of the same VM.
+#[inline]
+pub(crate) unsafe fn adopt_raw(state: *mut mlua::ffi::lua_State, target: *mut mlua::ffi::lua_State, source: *mut mlua::ffi::lua_State) {
+    // SAFETY: caller's contract; `lua_getthreadglobals` / `lua_setthreadglobals` do not allocate or raise.
+    unsafe {
+        lua_setthreadowner(target, lua_getthreadowner(source));
+        if lua_threadglobalspointer(source) != lua_threadglobalspointer(target) && mlua::ffi::lua_checkstack(state, 1) != 0 {
+            lua_getthreadglobals(state, source);
+            lua_setthreadglobals(state, target);
+        }
+    }
+}
+
 /// Gives `thread` the owner tag and script globals `from` has (a handler's thread its connecting thread's, a callback's thread
 /// its setter's), or none
 pub fn adopt(lua: &Lua, thread: &LuaThread, from: Option<&LuaThread>) {
     let target = thread.state();
-    // SAFETY: both threads are live threads of the VM; the globals are pushed onto the running thread and popped by the set
+    // SAFETY: both threads are live threads of the VM; lua_getthreadglobals / lua_setthreadglobals do not allocate or raise, so
+    // direct stack ops on `lua.state()` avoid an `exec_raw` pcall frame and C closure allocation.
     unsafe {
         match from {
-            Some(from) => {
-                lua_setthreadowner(target, lua_getthreadowner(from.state()));
-                let source = from.state();
-                let _ = lua.exec_raw::<()>((), |state| {
-                    lua_getthreadglobals(state, source);
-                    lua_setthreadglobals(state, target);
-                });
-            }
+            Some(from) => adopt_raw(lua.state(), target, from.state()),
             None => {
                 lua_setthreadowner(target, 0);
-                let _ = lua.exec_raw::<()>((), |state| {
-                    mlua::ffi::lua_pushnil(state);
-                    lua_setthreadglobals(state, target);
-                });
+                if !lua_threadglobalspointer(target).is_null() {
+                    let state = lua.state();
+                    if mlua::ffi::lua_checkstack(state, 1) != 0 {
+                        mlua::ffi::lua_pushnil(state);
+                        lua_setthreadglobals(state, target);
+                    }
+                }
             }
         }
     }
@@ -575,24 +589,32 @@ pub fn set_thread(lua: &Lua, thread: &LuaThread, globals: Option<&LuaTable>, own
     // SAFETY: a live thread of the VM; the table is pushed onto the running thread and popped by the set
     unsafe {
         lua_setthreadowner(target, owner);
-        let _ = match globals {
-            Some(globals) => lua.exec_raw::<()>(globals, |state| lua_setthreadglobals(state, target)),
-            None => lua.exec_raw::<()>((), |state| {
-                mlua::ffi::lua_pushnil(state);
-                lua_setthreadglobals(state, target);
-            }),
-        };
+        match globals {
+            Some(globals) => {
+                if globals.to_pointer() != lua_threadglobalspointer(target) {
+                    let _ = lua.exec_raw::<()>(globals, |state| lua_setthreadglobals(state, target));
+                }
+            }
+            None => {
+                if !lua_threadglobalspointer(target).is_null() {
+                    let state = lua.state();
+                    if mlua::ffi::lua_checkstack(state, 1) != 0 {
+                        mlua::ffi::lua_pushnil(state);
+                        lua_setthreadglobals(state, target);
+                    }
+                }
+            }
+        }
     }
 }
 
 /// The running thread's script globals, when the engine gave it (or the thread that made it) some
 pub fn thread_globals(lua: &Lua) -> Option<LuaTable> {
-    let thread = lua.current_thread();
+    let source = lua.state();
     // SAFETY: the running thread's state; a null pointer means none
-    if unsafe { lua_threadglobalspointer(thread.state()) }.is_null() {
+    if unsafe { lua_threadglobalspointer(source) }.is_null() {
         return None;
     }
-    let source = thread.state();
     // SAFETY: pushes the table onto the running thread, which exec_raw takes as its result
     unsafe { lua.exec_raw::<LuaValue>((), |state| {
         lua_getthreadglobals(state, source);

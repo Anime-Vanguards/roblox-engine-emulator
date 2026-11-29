@@ -178,7 +178,7 @@ impl Engine {
     /// [`Engine::capabilities_of`] the running thread of `lua`
     pub fn capabilities(&self, lua: &mlua::Lua) -> u64 {
         // SAFETY: the running thread of `lua`
-        if self.harness_capabilities().is_some() { unsafe { self.capabilities_of(lua.current_thread().state()) } } else { self.script_capabilities() }
+        if self.harness_capabilities().is_some() { unsafe { self.capabilities_of(lua.state()) } } else { self.script_capabilities() }
     }
 
     /// `name` of `class` as the harness's own code at `--identity 4` or `5` sees it where a game script's view
@@ -187,7 +187,7 @@ impl Engine {
     pub fn harness_member(&self, lua: &mlua::Lua, class: ClassId, name: NameId) -> Option<Member> {
         let held = self.harness_capabilities()?;
         // SAFETY: the running thread of `lua`
-        if !unsafe { crate::scripts::harness_identity(lua.current_thread().state()) } {
+        if !unsafe { crate::scripts::harness_identity(lua.state()) } {
             return None;
         }
         let name = self.reflection.property_alias(class, name).unwrap_or(name);
@@ -456,6 +456,18 @@ pub fn fire(state: &mut State, signal: SignalId, args: Vec<Value>) {
 /// [`fire`], charging the firer `queue` seconds for a signal with handlers and each handler's thread `resume` seconds when it runs,
 /// keeping `kind` for delivery so a later-started profile still knows where its price came from
 fn fire_costing(state: &mut State, signal: SignalId, args: Vec<Value>, queue: f64, resume: f64, kind: SignalKind) {
+    fire_costing_from(state, signal, args, queue, resume, kind, None);
+}
+
+fn fire_costing_from(
+    state: &mut State,
+    signal: SignalId,
+    mut args: Vec<Value>,
+    queue: f64,
+    resume: f64,
+    kind: SignalKind,
+    sender_vm: Option<crate::lua::vms::Vm>,
+) {
     let has_handlers = state.signals.has_handlers(signal);
     // Kind bits of the queue charge exist only while a work profile runs, which is the one reader of them
     let profiling = state.sched.kinds.is_some();
@@ -472,6 +484,7 @@ fn fire_costing(state: &mut State, signal: SignalId, args: Vec<Value>, queue: f6
     if resume > 0.0 && handlers.len() > 1 {
         state.sched.charge_kind((handlers.len() - 1) as f64 * crate::cost::EXTRA_HANDLER_QUEUED, crate::cost::kind::STUDIO);
     }
+    let last = handlers.len().saturating_sub(1);
     for (index, handler) in handlers.into_iter().enumerate() {
         let (target, thread_price) = match handler {
             // a thread parked in the signal's Wait resumes at a client's measured price, whatever the signal (cost.rs RESUMED_SIGNAL_WAIT)
@@ -496,7 +509,8 @@ fn fire_costing(state: &mut State, signal: SignalId, args: Vec<Value>, queue: f6
                 (target, price)
             }
         };
-        state.sched.defer_handler(target, args.clone(), thread_price, signal);
+        let queued_args = if index == last { std::mem::take(&mut args) } else { args.clone() };
+        state.sched.defer_handler_from(target, queued_args, thread_price, signal, sender_vm);
     }
 }
 
@@ -509,8 +523,21 @@ pub fn fire_event(state: &mut State, id: InstanceId, name: NameId, args: Vec<Val
 
 /// [`fire_event`] for an event of the kinds Studio's bench measured (cost.rs `signal_costs`)
 pub fn fire_event_measured(state: &mut State, id: InstanceId, name: NameId, args: Vec<Value>, kind: SignalKind) {
+    fire_event_measured_from(state, id, name, args, kind, None);
+}
+
+/// [`fire_event_measured`] carrying the sending VM when an argument holds a function in a split DataModel (lua/vms.rs)
+pub(crate) fn fire_event_measured_from(
+    state: &mut State,
+    id: InstanceId,
+    name: NameId,
+    args: Vec<Value>,
+    kind: SignalKind,
+    sender_vm: Option<crate::lua::vms::Vm>,
+) {
     if let Some(signal) = existing_event(state, id, name) {
-        fire_measured(state, signal, args, kind);
+        let (queue, resume) = crate::cost::signal_costs(kind);
+        fire_costing_from(state, signal, args, queue, resume, kind, sender_vm);
     }
 }
 

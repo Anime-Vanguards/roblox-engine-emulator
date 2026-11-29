@@ -103,6 +103,13 @@ pub struct Job {
     pub resume_cost: f64,
 }
 
+/// A queued [`Job`] with the sender's VM when a BindableEvent:Fire carried a function in a split DataModel (lua/vms.rs),
+/// avoiding per-argument `FromVm` userdata allocation while keeping `Job`'s layout unchanged.
+struct QueuedJob {
+    job: Job,
+    sender_vm: Option<super::lua::vms::Vm>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimerKind {
     Wait,
@@ -334,9 +341,9 @@ pub struct Scheduler {
     server_offset: f64,
     elapsed_time_offset: f64,
 
-    deferred: VecDeque<Job>,
+    deferred: VecDeque<QueuedJob>,
     holding: bool,
-    held: Vec<Job>,
+    held: Vec<QueuedJob>,
     event_depth: u32,
     flushing: u32,
     timers: BinaryHeap<Timer>,
@@ -995,11 +1002,25 @@ impl Scheduler {
     }
 
     fn defer_signal(&mut self, target: JobTarget, args: Vec<Value>, resume_cost: f64, signal: SignalId) {
-        let job = Job { target, args, event_depth: self.event_depth, signal, resume_cost };
+        self.defer_signal_from(target, args, resume_cost, signal, None);
+    }
+
+    fn defer_signal_from(
+        &mut self,
+        target: JobTarget,
+        args: Vec<Value>,
+        resume_cost: f64,
+        signal: SignalId,
+        sender_vm: Option<super::lua::vms::Vm>,
+    ) {
+        let queued = QueuedJob {
+            job: Job { target, args, event_depth: self.event_depth, signal, resume_cost },
+            sender_vm,
+        };
         if self.holding {
-            self.held.push(job);
+            self.held.push(queued);
         } else {
-            self.deferred.push_back(job);
+            self.deferred.push_back(queued);
         }
     }
 
@@ -1023,8 +1044,20 @@ impl Scheduler {
     /// A handler (or waiting thread) of `signal`, one level deeper than what fired it; one past the cut is refused
     /// when its turn comes (run_job), as Roblox reports it for the handler it would call
     pub fn defer_handler(&mut self, target: JobTarget, args: Vec<Value>, resume_cost: f64, signal: SignalId) {
+        self.defer_handler_from(target, args, resume_cost, signal, None);
+    }
+
+    /// [`Self::defer_handler`] carrying the sending VM when an argument holds a function in a split DataModel (lua/vms.rs)
+    pub(crate) fn defer_handler_from(
+        &mut self,
+        target: JobTarget,
+        args: Vec<Value>,
+        resume_cost: f64,
+        signal: SignalId,
+        sender_vm: Option<super::lua::vms::Vm>,
+    ) {
         self.event_depth += 1;
-        self.defer_signal(target, args, resume_cost, signal);
+        self.defer_signal_from(target, args, resume_cost, signal, sender_vm);
         self.event_depth -= 1;
     }
 
@@ -1051,8 +1084,8 @@ impl Scheduler {
                 visit(&timer.thread, kind, timer.due);
             }
         }
-        for job in self.deferred.iter().chain(&self.held) {
-            if let JobTarget::Thread(thread) = &job.target {
+        for queued in self.deferred.iter().chain(&self.held) {
+            if let JobTarget::Thread(thread) = &queued.job.target {
                 visit(thread, "deferred", self.now);
             }
         }
@@ -1624,7 +1657,7 @@ pub(crate) enum ThreadEnd {
     /// A BindableFunction's callback that yielded (lua/bindable.rs run_own): its outcome, packed as `table.pack(xpcall(...))` packs
     /// one, goes to the function; an error is not reported (measured, a 0.747 client and server: tools/parity/probes/
     /// engine_threads.luau)
-    Invoke(LuaFunction),
+    Invoke { finished: LuaFunction, crossed: bool },
 }
 
 /// Resumes `thread`, a thread of its own whose bottom is a module's chunk or a callback, from the running thread (as a client's
@@ -1649,7 +1682,7 @@ fn resume_thread(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMu
         let ends = &state.sched.thread_ends;
         match if ends.is_empty() { None } else { ends.get(&key) } {
             None => None,
-            Some((_, ThreadEnd::Invoke(_))) => Some(Report::Quiet),
+            Some((_, ThreadEnd::Invoke { .. })) => Some(Report::Quiet),
             Some((_, ThreadEnd::Module { .. })) => Some(Report::Uncaught),
         }
     };
@@ -1671,8 +1704,8 @@ fn resume_thread(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMu
 fn thread_ended(lua: &Lua, engine: &Rc<Engine>, end: ThreadEnd, outcome: Ran) {
     match end {
         ThreadEnd::Module { vm, module } => super::lua::modules::chunk_ended(lua, engine, vm, module, outcome),
-        ThreadEnd::Invoke(finished) => {
-            let packed = pack_outcome(lua, outcome).and_then(|packed| finished.call::<()>(packed));
+        ThreadEnd::Invoke { finished, crossed } => {
+            let packed = pack_outcome_for(lua, outcome, crossed).and_then(|packed| finished.call::<()>(packed));
             if let Err(error) = packed {
                 engine.output("error", error_message(&error), None);
             }
@@ -1680,20 +1713,28 @@ fn thread_ended(lua: &Lua, engine: &Rc<Engine>, end: ThreadEnd, outcome: Ran) {
     }
 }
 
-/// An outcome packed as `table.pack(xpcall(...))` packs one: `{ true, ... }` or `{ false, error }`, with `n`
-pub(crate) fn pack_outcome(lua: &Lua, outcome: Ran) -> LuaResult<LuaTable> {
+/// An outcome packed as `table.pack(xpcall(...))` packs one: `{ true, ... }` or `{ false, error }`, with `n`, also marking
+/// `Crossed = true` (with hash capacity reserved up front so the table never rehashes) when a successful cross-VM callback
+/// returns a function or table that may hold one (services.luau `Answer`, lua/vms.rs)
+pub(crate) fn pack_outcome_for(lua: &Lua, outcome: Ran, crossed: bool) -> LuaResult<LuaTable> {
     let (ok, values) = match outcome {
         Ran::Returned(values) => (true, values),
         Ran::Raised(value) => (false, LuaMultiValue::from_iter([value])),
         Ran::Yielded => (true, LuaMultiValue::new()),
     };
-    let packed = lua.create_table_with_capacity(values.len() + 1, 1)?;
+    let mark_crossed = crossed
+        && ok
+        && values.iter().any(|value| matches!(value, LuaValue::Function(_) | LuaValue::Table(_)));
+    let packed = lua.create_table_with_capacity(values.len() + 1, if mark_crossed { 2 } else { 1 })?;
     packed.raw_set(1, ok)?;
     let count = values.len();
     for (index, value) in values.into_iter().enumerate() {
         packed.raw_set(index + 2, value)?;
     }
     packed.raw_set("n", count + 1)?;
+    if mark_crossed {
+        packed.raw_set("Crossed", true)?;
+    }
     Ok(packed)
 }
 
@@ -1829,29 +1870,33 @@ fn report_uncaught(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, err: Resu
     }
 }
 
-/// A job's arguments as Luau values for the receiver whose VM `receiver` names (asked only for an argument another VM may have sent:
-/// lua/vms.rs received)
-fn job_args(lua: &Lua, engine: &Rc<Engine>, args: &[Value], receiver: &dyn Fn() -> super::lua::vms::Vm) -> LuaResult<LuaMultiValue> {
+/// A job's arguments as Luau values for the receiver whose VM `receiver` names (asked only when `sender_vm` marks a
+/// BindableEvent:Fire carrying a function in a split DataModel, or when a caller wrapped a value in `FromVm`: lua/vms.rs)
+fn job_args(
+    lua: &Lua,
+    engine: &Rc<Engine>,
+    args: &[Value],
+    sender_vm: Option<super::lua::vms::Vm>,
+    receiver: &dyn Fn() -> super::lua::vms::Vm,
+) -> LuaResult<LuaMultiValue> {
     let mut values = LuaMultiValue::with_capacity(args.len());
-    // (a DataModel of one VM has nothing that crossed: lua/vms.rs split)
-    if args.is_empty() || !super::lua::vms::split(engine) {
+    if args.is_empty() {
+        return Ok(values);
+    }
+    if let Some(from) = sender_vm {
+        if receiver() != from {
+            for value in args {
+                values.push_back(super::lua::vms::value_crossed(lua, engine, value)?);
+            }
+            return Ok(values);
+        }
         for value in args {
             values.push_back(super::lua::convert::to_lua(lua, engine, value)?);
         }
         return Ok(values);
     }
-    let known = std::cell::Cell::new(None);
-    let once = || known.get().unwrap_or_else(|| {
-        let vm = receiver();
-        known.set(Some(vm));
-        vm
-    });
     for value in args {
-        let converted = match super::lua::vms::received(lua, engine, value, &once)? {
-            Some(converted) => converted,
-            None => super::lua::convert::to_lua(lua, engine, value)?,
-        };
-        values.push_back(converted);
+        values.push_back(super::lua::convert::to_lua(lua, engine, value)?);
     }
     Ok(values)
 }
@@ -1951,7 +1996,8 @@ pub(crate) fn run_handler(lua: &Lua, engine: &Rc<Engine>, connection: Connection
     }
 }
 
-fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
+fn run_job(lua: &Lua, engine: &Rc<Engine>, queued: QueuedJob) -> LuaResult<()> {
+    let QueuedJob { job, sender_vm } = queued;
     if job.event_depth > MAX_REENTRANCY && job.signal != NO_SIGNAL {
         return refuse(lua, engine, job);
     }
@@ -1960,7 +2006,7 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
         JobTarget::Handler { connection, .. } if engine.state.borrow().signals.is_parallel(connection) => {
             let begun = engine.state.borrow_mut().signals.begin_handler(connection);
             if let Some((callback, _)) = begun {
-                let args = job_args(lua, engine, &job.args, &|| super::lua::vms::connection_vm(lua, engine, connection))?;
+                let args = job_args(lua, engine, &job.args, sender_vm, &|| super::lua::vms::connection_vm(lua, engine, connection))?;
                 super::lua::actors::defer_parallel(engine, lua.create_thread(callback)?, args);
             }
         }
@@ -1979,7 +2025,7 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
             if !crate::scripts::may_resume(&engine.state.borrow(), &thread) {
                 return Ok(());
             }
-            let args = job_args(lua, engine, &job.args, &|| super::lua::vms::thread_vm(lua, &thread))?;
+            let args = job_args(lua, engine, &job.args, sender_vm, &|| super::lua::vms::thread_vm_for(engine, lua, &thread))?;
             let _scope = crate::microprofile::scope("Resume thread");
             // (a thread a signal's Wait parked: its resumption is booked to its wait)
             charge_dispatch_to(lua, engine, &thread, job.resume_cost, 0);
@@ -1997,15 +2043,27 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
             }
             let census = crate::census::handler_site(engine, connection);
             let (kept, connector) = engine.state.borrow_mut().signals.take_threads(connection);
-            let maker = crate::scripts::maker(engine, connection);
+            // A kept handler thread already adopted its connecting thread's owner tag; skip `scripts::maker` unless
+            // a fresh thread must be created or an Actor VM crossing needs the connecting thread's original globals.
+            let maker = if kept.is_none() || (sender_vm.is_some() && engine.has_actor_vm.get()) {
+                crate::scripts::maker(engine, connection)
+            } else {
+                None
+            };
             let callback = engine.state.borrow_mut().signals.begin_handler(connection);
             if let Some((callback, signal)) = callback {
-                let receiver = || maker.as_ref().or(connector.as_ref()).map_or(super::lua::vms::Vm::Game, |thread| super::lua::vms::thread_vm(lua, thread));
-                let args = job_args(lua, engine, &job.args, &receiver)?;
+                let receiver = || {
+                    maker
+                        .as_ref()
+                        .or(connector.as_ref())
+                        .or(kept.as_ref())
+                        .map_or(super::lua::vms::Vm::Game, |thread| super::lua::vms::thread_vm_for(engine, lua, thread))
+                };
+                let args = job_args(lua, engine, &job.args, sender_vm, &receiver)?;
                 let sample = sample_handler(engine, signal, &callback);
                 let _scope = crate::microprofile::enabled()
                     .then(|| crate::microprofile::scope(handler_label(engine, signal, &callback)));
-                let thread = super::lua::globals::handler_thread(lua, kept, connector, maker, callback)?;
+                let thread = super::lua::globals::handler_thread_lazy(lua, kept, connector, maker, callback, || crate::scripts::maker(engine, connection))?;
                 if let Some(site) = census {
                     crate::census::handler_ran(site, &thread);
                 }
@@ -2113,7 +2171,7 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
         if upto.is_some_and(|upto| *processed >= upto) {
             break;
         }
-        let job = {
+        let queued = {
             let mut state = engine.state.borrow_mut();
             if state.sched.deferred.is_empty() {
                 break;
@@ -2132,9 +2190,9 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
         *processed += 1;
         let previous = {
             let mut state = engine.state.borrow_mut();
-            std::mem::replace(&mut state.sched.event_depth, job.event_depth)
+            std::mem::replace(&mut state.sched.event_depth, queued.job.event_depth)
         };
-        let result = run_job(lua, engine, job);
+        let result = run_job(lua, engine, queued);
         engine.state.borrow_mut().sched.event_depth = previous;
         if let Err(error) = result {
             engine.state.borrow_mut().sched.flushing -= 1;
@@ -2230,7 +2288,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             }
             TimerKind::Delay => {
                 engine.state.borrow_mut().sched.clear_task_state(&timer.thread);
-                job_args(lua, engine, &timer.args, &|| super::lua::vms::thread_vm(lua, &timer.thread))?
+                job_args(lua, engine, &timer.args, None, &|| super::lua::vms::thread_vm_for(engine, lua, &timer.thread))?
             }
         };
         if resumable {
@@ -2977,11 +3035,11 @@ pub fn run_until(lua: &Lua, engine: &Rc<Engine>, until: f64) -> LuaResult<()> {
 // Instance references held by queued work: lua::raw::collect keeps these instances alive.
 impl Scheduler {
     pub fn visit_instance_refs(&self, visit: &mut dyn FnMut(InstanceId)) {
-        for job in self.deferred.iter().chain(self.held.iter()) {
-            if let JobTarget::DisconnectAll(id) | JobTarget::Collection(id) = job.target {
+        for queued in self.deferred.iter().chain(self.held.iter()) {
+            if let JobTarget::DisconnectAll(id) | JobTarget::Collection(id) = queued.job.target {
                 visit(id);
             }
-            for value in &job.args {
+            for value in &queued.job.args {
                 value.visit_instances(visit);
             }
         }

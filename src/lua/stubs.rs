@@ -623,30 +623,179 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     )?;
     // The running thread when it runs in the Studio VM (lua/vms.rs), else nil: server.luau's OnRequest keeps the thread that set a
     // handler of the Studio VM's harness, whose context the handler runs in for the game's requests
-    r.set(
-        "StudioThread",
-        super::lua_fn(lua, |lua, ()| {
-            let thread = lua.current_thread();
-            // SAFETY: the running thread
-            Ok(unsafe { super::vms::studio_thread(thread.state()) }.then_some(thread))
-        })?,
-    )?;
-    // R.RunAs(From, Finished, Body): Body run on a thread of its own in the context of the thread From (its VM, identity and
-    // globals: scripts.rs adopt), its outcome handed to Finished as RunOwn hands one (server.luau R.AnswerIn)
+    unsafe extern "C-unwind" fn studio_thread_c(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        // SAFETY: `state` is the running thread of the VM
+        if unsafe { super::vms::studio_thread(state) } {
+            unsafe { mlua::ffi::lua_pushthread(state) };
+        } else {
+            unsafe { mlua::ffi::lua_pushnil(state) };
+        }
+        1
+    }
+    r.set("StudioThread", unsafe { lua.create_c_function(studio_thread_c) }?)?;
+    // R.RunAs(From, Body, Handler, Request): Body(Handler, Request) run on a thread of its own in the context of the thread From
+    // (its VM, identity and globals: scripts.rs adopt), returning `(true, results...)` when it finishes without yielding (reusing
+    // the finished thread for subsequent calls of the same registrar) or `(false, thread)` when it yields (server.luau R.AnswerIn).
+    // Fast path runs directly on the Luau C stack (zero mlua registry refs, zero `exec_raw` pcalls); cold path (first call,
+    // re-entrancy while yielded, or active memory categories) delegates to the mlua fallback in upvalue 2.
+    let e = engine.clone();
+    let run_as_slow = super::lua_fn(lua, move |lua, (from, body, handler, request): (LuaThread, LuaFunction, LuaFunction, LuaValue)| {
+        let from_key = from.to_pointer() as usize;
+        let cached = e.lua.borrow_mut().request_thread.take();
+        let reused = match cached {
+            Some((key, thread)) if key == from_key && super::globals::reuse_thread_in(lua, &e, &thread, &body) => Some(thread),
+            _ => None,
+        };
+        let thread = match reused {
+            Some(thread) => {
+                crate::scripts::adopt(lua, &thread, Some(&from));
+                thread
+            }
+            None => {
+                let thread = lua.create_thread(body)?;
+                crate::scripts::adopt(lua, &thread, Some(&from));
+                thread
+            }
+        };
+        super::globals::memory_category_from(lua, &thread, Some(&from));
+        let args = LuaMultiValue::from_iter([LuaValue::Function(handler), request]);
+        match crate::scheduler::resume_own(lua, &e, &thread, args, crate::scheduler::Report::Callback) {
+            crate::scheduler::Ran::Yielded => Ok(LuaMultiValue::from_iter([LuaValue::Boolean(false), LuaValue::Thread(thread)])),
+            crate::scheduler::Ran::Returned(mut values) => {
+                // SAFETY: the thread returned cleanly; clear its stack so it reads "dead" and can be reused
+                unsafe { mlua::ffi::lua_settop(thread.state(), 0) };
+                if thread.status() == LuaThreadStatus::Finished {
+                    e.lua.borrow_mut().request_thread = Some((from_key, thread));
+                }
+                values.push_front(LuaValue::Boolean(true));
+                Ok(values)
+            }
+            crate::scheduler::Ran::Raised(err) => Ok(LuaMultiValue::from_iter([LuaValue::Boolean(true), err])),
+        }
+    })?;
+    unsafe extern "C-unwind" fn run_as_c(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        use mlua::ffi;
+        // SAFETY: upvalue 1 is `*const super::raw::Api` (pinned in registry for the VM's lifetime), upvalue 2 is `run_as_slow`.
+        unsafe {
+            let nargs = ffi::lua_gettop(state);
+            if nargs == 4
+                && !super::globals::memory_categories_set()
+                && ffi::lua_type(state, 1) == ffi::LUA_TTHREAD
+                && ffi::lua_type(state, 2) == ffi::LUA_TFUNCTION
+            {
+                let api = &*(ffi::lua_touserdata(state, ffi::lua_upvalueindex(1)) as *const super::raw::Api);
+                let engine = api.engine_ref();
+                let from_state = ffi::lua_tothread(state, 1);
+                let from_key = from_state as usize;
+                let cached = {
+                    let mut refs = engine.lua.borrow_mut();
+                    match refs.request_thread.as_ref() {
+                        Some((key, _)) if *key == from_key => refs.request_thread.take().map(|(_, thread)| thread),
+                        _ => None,
+                    }
+                };
+                if let Some(thread) = cached {
+                    let thread_state = thread.state();
+                    if thread.status() == LuaThreadStatus::Finished
+                        && ffi::lua_gettop(thread_state) == 0
+                        && ffi::lua_checkstack(thread_state, 3) != 0
+                        && ffi::lua_checkstack(state, 4) != 0
+                    {
+                        crate::scripts::adopt_raw(state, thread_state, from_state);
+                        ffi::lua_pushvalue(state, 2);
+                        ffi::lua_pushvalue(state, 3);
+                        ffi::lua_pushvalue(state, 4);
+                        ffi::lua_xmove(state, thread_state, 3);
+                        let resumed = {
+                            let _resuming = super::refs::Resuming::enter();
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ffi::lua_resume_(thread_state, state, 2)))
+                        };
+                        match resumed {
+                            Ok(ffi::LUA_OK) => {
+                                let nres = ffi::lua_gettop(thread_state);
+                                ffi::luaL_checkstack(state, nres + 1, c"RunAs".as_ptr());
+                                ffi::lua_pushboolean(state, 1);
+                                if nres > 0 {
+                                    ffi::lua_xmove(thread_state, state, nres);
+                                }
+                                if ffi::lua_status(thread_state) == ffi::LUA_OK && ffi::lua_gettop(thread_state) == 0 {
+                                    engine.lua.borrow_mut().request_thread = Some((from_key, thread));
+                                }
+                                return 1 + nres;
+                            }
+                            Ok(ffi::LUA_YIELD) => {
+                                ffi::lua_settop(thread_state, 0);
+                                ffi::luaL_checkstack(state, 2, c"RunAs".as_ptr());
+                                ffi::luaL_checkstack(thread_state, 1, c"RunAs".as_ptr());
+                                ffi::lua_pushboolean(state, 0);
+                                ffi::lua_pushthread(thread_state);
+                                ffi::lua_xmove(thread_state, state, 1);
+                                return 2;
+                            }
+                            Ok(_) => {
+                                // Uncaught error (e.g. OOM outside xpcall): report, clear stack, return `(true, raised)`
+                                ffi::luaL_checkstack(state, 2, c"RunAs".as_ptr());
+                                let trace = super::script_traceback_on(thread_state);
+                                let script = super::script_of_thread(thread_state);
+                                let message = if ffi::lua_type(thread_state, -1) == ffi::LUA_TSTRING {
+                                    let mut len = 0usize;
+                                    let data = ffi::lua_tolstring(thread_state, -1, &mut len);
+                                    if data.is_null() {
+                                        String::new()
+                                    } else {
+                                        String::from_utf8_lossy(std::slice::from_raw_parts(data as *const u8, len)).into_owned()
+                                    }
+                                } else {
+                                    crate::scheduler::NO_OUTPUT.into()
+                                };
+                                engine.output_error_with_script(message, Some(trace), script, true);
+                                engine.state.borrow().sched.charge(crate::cost::CALLBACK_ERROR_REPORTED);
+                                ffi::lua_pushboolean(state, 1);
+                                if ffi::lua_gettop(thread_state) > 0 {
+                                    ffi::lua_xmove(thread_state, state, 1);
+                                } else {
+                                    ffi::lua_pushnil(state);
+                                }
+                                ffi::lua_settop(thread_state, 0);
+                                return 2;
+                            }
+                            Err(panic) if super::refs::is_exhaustion(&*panic) => {
+                                let trace = super::script_traceback_on(thread_state);
+                                engine.output("error", super::refs::message(), (!trace.is_empty()).then_some(trace));
+                                ffi::lua_settop(thread_state, 0);
+                                ffi::lua_pushboolean(state, 1);
+                                ffi::lua_pushnil(state);
+                                return 2;
+                            }
+                            Err(panic) => std::panic::resume_unwind(panic),
+                        }
+                    }
+                }
+            }
+            ffi::lua_pushvalue(state, ffi::lua_upvalueindex(2));
+            ffi::lua_insert(state, 1);
+            ffi::lua_call(state, nargs, ffi::LUA_MULTRET);
+            ffi::lua_gettop(state)
+        }
+    }
+    let api_ptr = engine.lua.borrow().raw.as_deref().map(|api| api as *const super::raw::Api as *mut std::ffi::c_void);
+    let run_as = match api_ptr {
+        Some(ptr) => unsafe {
+            lua.exec_raw::<LuaFunction>(run_as_slow, |state| {
+                mlua::ffi::lua_pushlightuserdata(state, ptr);
+                mlua::ffi::lua_insert(state, 1);
+                mlua::ffi::lua_pushcclosurek(state, run_as_c, c"RunAs".as_ptr(), 2, None);
+            })?
+        },
+        None => run_as_slow,
+    };
+    r.set("RunAs", run_as)?;
     let e = engine.clone();
     r.set(
-        "RunAs",
-        super::lua_fn(lua, move |lua, (from, finished, body): (LuaThread, LuaFunction, LuaFunction)| {
-            let thread = lua.create_thread(body)?;
-            crate::scripts::adopt(lua, &thread, Some(&from));
-            super::globals::memory_category_from(lua, &thread, Some(&from));
-            match crate::scheduler::resume_own(lua, &e, &thread, LuaMultiValue::new(), crate::scheduler::Report::Callback) {
-                crate::scheduler::Ran::Yielded => {
-                    e.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke(finished));
-                    Ok(())
-                }
-                outcome => finished.call(crate::scheduler::pack_outcome(lua, outcome)?),
-            }
+        "AwaitAs",
+        super::lua_fn(lua, move |_, (thread, finished): (LuaThread, LuaFunction)| {
+            e.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke { finished, crossed: false });
+            Ok(())
         })?,
     )?;
     // A BindableFunction's callback run on a thread of its own, its outcome handed to Finished (lua/bindable.rs run_own), priced
@@ -674,10 +823,11 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let height = values.len();
         super::bindable::copied_for(lua, &e, values, height, true, super::vms::take_cross_next())
     })?)?;
-    r.set("CrossNext", super::lua_fn(lua, |_, ()| {
+    unsafe extern "C-unwind" fn cross_next_c(_state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
         super::vms::cross_next();
-        Ok(())
-    })?)?;
+        0
+    }
+    r.set("CrossNext", unsafe { lua.create_c_function(cross_next_c) }?)?;
     // A remote call's arguments after `Height`, converted as the network takes them, their tables' copy above the call's frame of
     // `Height` values: what cannot be sent raises (`tables cannot be cyclic`), before any other check of the call
     // (loopback/wire.rs; tools/parity/probes/remote_call_order.luau)

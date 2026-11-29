@@ -63,25 +63,104 @@ pub fn require_function(lua: &Lua, begin: LuaFunction, run: LuaFunction) -> LuaR
     cfunction::raw(lua, "require", Kind::Library, require_body, Some(require_resume), extras)
 }
 
+/// [`require_function`] wired to `engine`'s raw API so cached `require(ModuleScript)` hits return directly from C without
+/// stack walks, `RequireBegin` calls, or per-call mlua registry handles.
+pub(crate) fn require_function_for(lua: &Lua, engine: &std::rc::Rc<crate::Engine>, begin: LuaFunction, run: LuaFunction) -> LuaResult<LuaFunction> {
+    let api_val = match super::raw::api(engine) {
+        Some(api) => LuaValue::LightUserData(mlua::LightUserData(std::rc::Rc::as_ptr(&api) as *mut std::ffi::c_void)),
+        None => LuaValue::Nil,
+    };
+    let extras = vec![LuaValue::Function(begin), LuaValue::Function(run), api_val];
+    cfunction::raw(lua, "require", Kind::Library, require_body, Some(require_resume), extras)
+}
+
 /// The field of a script environment's metatable that holds its VM's key (lua/vms.rs to_lua: true for the Studio VM, an Actor's
 /// key), absent for the game VM's. Scripts never see it: the metatable is locked.
 pub const VM_FIELD: &std::ffi::CStr = c"ree.vm";
+
+/// The raw API pointer stored as `extra(3)` by [`require_function_for`], if present.
+#[inline]
+unsafe fn require_api<'a>(state: *mut ffi::lua_State) -> Option<&'a super::raw::Api> {
+    unsafe {
+        let idx = extra(3);
+        if ffi::lua_type(state, idx) != ffi::LUA_TLIGHTUSERDATA {
+            return None;
+        }
+        let ptr = ffi::lua_tolightuserdata(state, idx) as *const super::raw::Api;
+        (!ptr.is_null()).then(|| &*ptr)
+    }
+}
+
+/// Finds the VM of the nearest script Luau frame on `state` (used only when Actor VMs exist and the thread is not a Studio one).
+unsafe fn caller_vm_from_stack(state: *mut ffi::lua_State, game_meta: *const std::ffi::c_void) -> super::vms::Vm {
+    unsafe {
+        ffi::luaL_checkstack(state, 4, c"require".as_ptr());
+        let mut debug: ffi::lua_Debug = std::mem::zeroed();
+        let mut level = 1;
+        while ffi::lua_getinfo(state, level, c"f".as_ptr(), &mut debug) != 0 {
+            level += 1;
+            if ffi::lua_iscfunction(state, -1) != 0 {
+                ffi::lua_pop(state, 1);
+                continue;
+            }
+            ffi::lua_getfenv(state, -1);
+            if ffi::lua_type(state, -1) != ffi::LUA_TTABLE || ffi::lua_rawequal(state, -1, ffi::LUA_GLOBALSINDEX) != 0 {
+                ffi::lua_pop(state, 2);
+                continue;
+            }
+            let mut vm = super::vms::Vm::Game;
+            if ffi::lua_getmetatable(state, -1) != 0 {
+                if ffi::lua_topointer(state, -1) != game_meta {
+                    ffi::lua_rawgetfield(state, -1, VM_FIELD.as_ptr());
+                    vm = match ffi::lua_type(state, -1) {
+                        ffi::LUA_TNUMBER => super::vms::Vm::Actor(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64),
+                        ffi::LUA_TBOOLEAN => super::vms::Vm::Studio,
+                        _ => super::vms::Vm::Game,
+                    };
+                    ffi::lua_pop(state, 1);
+                }
+                ffi::lua_pop(state, 1);
+            }
+            ffi::lua_pop(state, 2);
+            return vm;
+        }
+        super::vms::Vm::Game
+    }
+}
 
 /// Pushes the requiring script and its VM's key (see [`require_function`]): the environment's own `script` of the nearest Luau
 /// function up the stack that is no engine Luau, and the key its environment's metatable holds (nil for the game VM); `false` and
 /// nil when no such function is on the stack. A thread of the Studio VM requires from it whatever the function's environment
 /// (lua/vms.rs: its trusted context, which a `setfenv` does not move).
-unsafe fn push_caller(state: *mut ffi::lua_State) {
+unsafe fn push_caller(state: *mut ffi::lua_State, api: Option<&super::raw::Api>, need_script: bool) {
     unsafe {
-        push_requirer(state);
-        if super::vms::studio_thread(state) {
-            ffi::lua_pop(state, 1);
-            ffi::lua_pushboolean(state, 1);
+        let engine = api.map(super::raw::Api::engine_ref);
+        let is_studio = match engine {
+            Some(engine) => super::vms::studio_thread_in(engine, state),
+            None => super::vms::studio_thread(state),
+        };
+        let need_vm = !is_studio && engine.is_none_or(|engine| engine.has_actor_vm.get());
+        if !need_script && !need_vm {
+            ffi::lua_pushnil(state);
+            if is_studio {
+                ffi::lua_pushboolean(state, 1);
+            } else {
+                ffi::lua_pushnil(state);
+            }
+            return;
         }
+        let game_meta = engine.map_or(std::ptr::null(), |engine| engine.game_env_meta.get());
+        push_requirer(state, need_script, need_vm, is_studio, game_meta);
     }
 }
 
-unsafe fn push_requirer(state: *mut ffi::lua_State) {
+unsafe fn push_requirer(
+    state: *mut ffi::lua_State,
+    need_script: bool,
+    need_vm: bool,
+    is_studio: bool,
+    game_meta: *const std::ffi::c_void,
+) {
     unsafe {
         ffi::luaL_checkstack(state, 5, c"require".as_ptr());
         let mut debug: ffi::lua_Debug = std::mem::zeroed();
@@ -98,10 +177,23 @@ unsafe fn push_requirer(state: *mut ffi::lua_State) {
                 continue;
             }
             // (function, environment)
-            ffi::lua_rawgetfield(state, -1, c"script".as_ptr());
-            if ffi::lua_getmetatable(state, -2) != 0 {
-                ffi::lua_rawgetfield(state, -1, VM_FIELD.as_ptr());
-                ffi::lua_remove(state, -2);
+            if need_script {
+                ffi::lua_rawgetfield(state, -1, c"script".as_ptr());
+            } else {
+                ffi::lua_pushnil(state);
+            }
+            if is_studio {
+                ffi::lua_pushboolean(state, 1);
+            } else if !need_vm {
+                ffi::lua_pushnil(state);
+            } else if ffi::lua_getmetatable(state, -2) != 0 {
+                if ffi::lua_topointer(state, -1) == game_meta {
+                    ffi::lua_pop(state, 1);
+                    ffi::lua_pushnil(state);
+                } else {
+                    ffi::lua_rawgetfield(state, -1, VM_FIELD.as_ptr());
+                    ffi::lua_remove(state, -2);
+                }
             } else {
                 ffi::lua_pushnil(state);
             }
@@ -111,7 +203,11 @@ unsafe fn push_requirer(state: *mut ffi::lua_State) {
             return;
         }
         ffi::lua_pushboolean(state, 0);
-        ffi::lua_pushnil(state);
+        if is_studio {
+            ffi::lua_pushboolean(state, 1);
+        } else {
+            ffi::lua_pushnil(state);
+        }
     }
 }
 
@@ -125,6 +221,60 @@ const WAITING: ffi::lua_Integer = 1;
 unsafe fn require_body(state: *mut ffi::lua_State) -> c_int {
     unsafe {
         ffi::lua_settop(state, TARGET);
+        // Fast path: cached `require(ModuleScript)` returns straight from C (no stack walk in Game/Studio VMs, no RequireBegin call).
+        if ffi::lua_type(state, TARGET) == ffi::LUA_TUSERDATA
+            && let Some(api) = require_api(state)
+            && let Some(module) = super::raw::stack_instance(state, TARGET)
+        {
+            let engine = api.engine_ref();
+            let vm = if !engine.split_vms.get() {
+                super::vms::Vm::Game
+            } else if super::vms::studio_thread_in(engine, state) {
+                super::vms::Vm::Studio
+            } else if !engine.has_actor_vm.get() {
+                super::vms::Vm::Game
+            } else {
+                caller_vm_from_stack(state, engine.game_env_meta.get())
+            };
+            let refs = engine.modules.borrow();
+            if let Some(cached) = refs.cached_result(vm, module) {
+                ffi::luaL_checkstack(state, 3, c"require".as_ptr());
+                let pushed = match cached {
+                    None | Some(LuaValue::Nil) => {
+                        ffi::lua_pushnil(state);
+                        true
+                    }
+                    Some(LuaValue::Boolean(b)) => {
+                        ffi::lua_pushboolean(state, c_int::from(*b));
+                        true
+                    }
+                    Some(LuaValue::Integer(n)) => {
+                        ffi::lua_pushinteger(state, *n);
+                        true
+                    }
+                    Some(LuaValue::Number(n)) => {
+                        ffi::lua_pushnumber(state, *n);
+                        true
+                    }
+                    Some(LuaValue::Vector(v)) => {
+                        ffi::lua_pushvector(state, v.x(), v.y(), v.z());
+                        true
+                    }
+                    Some(LuaValue::String(s)) => {
+                        let bytes = s.as_bytes();
+                        ffi::lua_pushlstring_(state, bytes.as_ptr().cast(), bytes.len());
+                        true
+                    }
+                    Some(other) => api.push_bridged(state, other),
+                };
+                if pushed {
+                    drop(refs);
+                    crate::profiler::caches::hit(crate::profiler::caches::Cache::Requires);
+                    engine.state.borrow().sched.charge(crate::cost::REQUIRE_KEPT);
+                    return 1;
+                }
+            }
+        }
         require_ask(state)
     }
 }
@@ -134,9 +284,11 @@ unsafe fn require_ask(state: *mut ffi::lua_State) -> c_int {
     unsafe {
         ffi::lua_settop(state, TARGET);
         ffi::luaL_checkstack(state, 6, c"require".as_ptr());
+        let api = require_api(state);
+        let need_script = ffi::lua_type(state, TARGET) == ffi::LUA_TSTRING;
         ffi::lua_pushvalue(state, extra(1));
         ffi::lua_pushvalue(state, TARGET);
-        push_caller(state);
+        push_caller(state, api, need_script);
         // (the VM's key, for RequireRun)
         ffi::lua_pushvalue(state, -1);
         ffi::lua_insert(state, 2);

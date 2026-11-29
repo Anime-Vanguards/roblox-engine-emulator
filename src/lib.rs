@@ -997,6 +997,15 @@ pub struct Engine {
     /// are any (services/studio_view.rs)
     pub(crate) studio_services: RefCell<Vec<InstanceId>>,
     pub(crate) studio_made: Cell<bool>,
+    /// Whether this DataModel has created any VM other than the game's (Studio or Actor; lua/vms.rs split)
+    pub(crate) split_vms: Cell<bool>,
+    /// Whether this DataModel has a Studio VM (lua/vms.rs)
+    pub(crate) has_studio_vm: Cell<bool>,
+    /// Whether this DataModel has any Actor VM (lua/vms.rs)
+    pub(crate) has_actor_vm: Cell<bool>,
+    /// Raw pointer to the game VM's shared script-environment metatable (lua/modules.rs env_meta), so VM checks
+    /// on game threads skip looking up `ree.vm` even when Actor VMs exist
+    pub(crate) game_env_meta: Cell<*const std::ffi::c_void>,
 }
 
 impl Engine {
@@ -1058,6 +1067,10 @@ impl Engine {
             physics: OnceCell::new(),
             studio_services: RefCell::new(Vec::new()),
             studio_made: Cell::new(false),
+            split_vms: Cell::new(false),
+            has_studio_vm: Cell::new(false),
+            has_actor_vm: Cell::new(false),
+            game_env_meta: Cell::new(std::ptr::null()),
         }))
     }
 
@@ -1155,6 +1168,10 @@ impl Engine {
         drop(sched);
         let dom = std::mem::replace(&mut self.state.borrow_mut().dom, Dom::new());
         drop(dom);
+        self.split_vms.set(false);
+        self.has_studio_vm.set(false);
+        self.has_actor_vm.set(false);
+        self.game_env_meta.set(std::ptr::null());
     }
 
     pub(crate) fn set_world(&self, world: World) {

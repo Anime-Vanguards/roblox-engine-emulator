@@ -206,6 +206,9 @@ pub struct LuaRefs {
     pub vm_envs: FxHashMap<vms::Vm, (LuaTable, LuaTable, LuaTable)>,
     /// The Studio VM's math.randomseed, once the VM is made (lua/vms.rs studio_globals: reseeded with the game VM's)
     pub studio_randomseed: Option<LuaFunction>,
+    /// Reusable Studio-context thread for cross-VM `Context.OnRequest` handlers, keyed by its registrar thread pointer
+    /// (lua/stubs.rs R.RunAs)
+    pub(crate) request_thread: Option<(usize, LuaThread)>,
     /// The first chunk compiled from each source text that its VM still has, by slot (modules.rs ChunkNames): a table with weak
     /// values, so a chunk no longer referenced is gone from it at the next collection, as from a client's
     pub chunk_firsts: Option<LuaTable>,
