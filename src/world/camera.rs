@@ -203,8 +203,9 @@ fn ray(lua: &Lua, (origin, direction): (Vec3, Vec3)) -> LuaResult<LuaMultiValue>
 
 /// What a value is called in a cast error, as a client names it: a number "double", a boolean "bool", a table "Array" (empty or
 /// with an array part) or "Dictionary", an Instance "Instance", an EnumItem its enum ("Unable to cast KeyCode to float"), a CFrame
-/// "CoordinateFrame", a function "Function", an RBXScriptSignal "EventInstance", an Enum, Enums, thread or plain userdata "null",
-/// any other value its typeof. Measured on a playing client and its server (Studio 0.748), the same in each of the Camera's casts
+/// "CoordinateFrame", a function "Function", an RBXScriptSignal "EventInstance", an Enum, Enums, RotationCurveKey, thread or plain userdata "null",
+/// a Rect "Rect2D", an RBXScriptConnection "Connection" (a Path's casts: tools/parity/probes/pathfinding_compute.luau), any other
+/// value its typeof. Measured on a playing client and its server (Studio 0.748), the same in each of the Camera's casts
 /// (to float, int, Vector3, CoordinateFrame, CameraPanMode and Array) and in BulkMoveTo's; EncodingService's casts to HashAlgorithm
 /// name values the same way (0.747).
 pub(crate) fn cast_name(engine: &Engine, value: &LuaValue) -> String {
@@ -227,7 +228,9 @@ pub(crate) fn cast_name(engine: &Engine, value: &LuaValue) -> String {
             match typeof_value(engine, other).as_str() {
                 "CFrame" => "CoordinateFrame".into(),
                 "RBXScriptSignal" => "EventInstance".into(),
-                "Enum" | "Enums" | "userdata" => "null".into(),
+                "RBXScriptConnection" => "Connection".into(),
+                "Rect" => "Rect2D".into(),
+                "Enum" | "Enums" | "RotationCurveKey" | "userdata" => "null".into(),
                 name => name.into(),
             }
         }
