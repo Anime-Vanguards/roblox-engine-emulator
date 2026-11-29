@@ -1,0 +1,489 @@
+//! The Sound rules of sound.rs as a 0.747 client and server showed them (each test names what it keeps), run as `ree run`
+//! harnesses on own Ogg Vorbis tones (tests/data/sounds) placed in the run's download cache, so no asset is fetched.
+
+use std::path::Path;
+
+use crate::{launch::Host, record::run};
+
+/// The tones a test can name, as `rbxassetid://<id>`: the file, and its id in the cache
+const TONES: [(&str, u64); 7] = [
+    ("half_44k_mono.ogg", 9100000006),
+    ("two_44k_mono.ogg", 9100000007),
+    ("odd_44k_mono.ogg", 9100000002),
+    ("odd_48k_stereo.ogg", 9100000003),
+    ("odd_22k_mono.ogg", 9100000005),
+    ("tiny_44k_mono.ogg", 9100000008),
+    ("shifted_44k_mono.ogg", 9100000016),
+];
+
+const PRELUDE: &str = r#"
+local HALF, TWO, ODD, ODD48, ODD22, TINY, SHIFTED = "rbxassetid://9100000006", "rbxassetid://9100000007", "rbxassetid://9100000002",
+	"rbxassetid://9100000003", "rbxassetid://9100000005", "rbxassetid://9100000008", "rbxassetid://9100000016"
+local function Say(...)
+	local Parts = table.pack(...)
+	for I = 1, Parts.n do
+		Parts[I] = if type(Parts[I]) == "number" then string.format("%.17g", Parts[I]) else tostring(Parts[I])
+	end
+	print(table.concat(Parts, " ", 1, Parts.n))
+end
+local function Trace(S, Tag)
+	for _, E in { "Played", "Paused", "Resumed", "Stopped", "Ended", "Loaded", "DidLoop" } do
+		S[E]:Connect(function(...)
+			Say(Tag, "event", E, ...)
+		end)
+	end
+	S.Changed:Connect(function(P)
+		if P == "Playing" or P == "TimePosition" or P == "IsLoaded" or P == "TimeLength" then
+			Say(Tag, "changed", P)
+		end
+	end)
+end
+local function St(S)
+	return string.format("TP=%s Playing=%s IsPlaying=%s IsPaused=%s IsLoaded=%s TL=%s", tostring(S.TimePosition), tostring(S.Playing),
+		tostring(S.IsPlaying), tostring(S.IsPaused), tostring(S.IsLoaded), tostring(S.TimeLength))
+end
+local function New(Id, Tag, Parent)
+	local S = Instance.new("Sound")
+	Trace(S, Tag)
+	S.SoundId = Id
+	S.Parent = if Parent == nil then workspace else Parent
+	return S
+end
+local function Frames(N)
+	for _ = 1, N do
+		task.wait()
+	end
+end
+"#;
+
+/// The printed lines of a `ree run` harness (`context`: play's client or server, or loopback with `{ Server, Client }` sides,
+/// each line then `side: text`), with the tones in its download cache.
+fn lines_of(name: &str, context: &str, source: &str) -> Vec<String> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("ree-sound-{name}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(dir.join("empty")).unwrap();
+    let cache = crate::state_dir(&dir).join("sounds");
+    std::fs::create_dir_all(&cache).unwrap();
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("sounds");
+    for (file, id) in TONES {
+        std::fs::copy(data.join(file), cache.join(id.to_string())).unwrap();
+    }
+    let harness = dir.join("Sounds.luau");
+    let body = if context == "loopback" { format!("{PRELUDE}\n{source}") } else { format!("{PRELUDE}\nreturn function(Context)\n{source}\nend\n") };
+    std::fs::write(&harness, body).unwrap();
+    let words: Vec<String> = [
+        "--harness", &harness.to_string_lossy(), "--roots", &dir.join("empty").to_string_lossy(), "--repo", &dir.to_string_lossy(), "--offline",
+        "--seconds", "6", "--run-context", context,
+    ]
+    .iter()
+    .map(|text| text.to_string())
+    .collect();
+    let summary = run::run_only(&run::parse(&words, false).unwrap(), &Host::default()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let lines: Vec<String> = summary["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|line| line["kind"] != "missing")
+        .map(|line| {
+            let message = line["message"].as_str().unwrap();
+            match line["side"].as_str() {
+                Some(side) if context == "loopback" => format!("{side}: {message}"),
+                _ => message.to_string(),
+            }
+        })
+        .collect();
+    assert_eq!(summary["status"], "ok", "{summary}");
+    lines
+}
+
+fn index_of(lines: &[String], wanted: &str) -> usize {
+    lines.iter().position(|line| line == wanted).unwrap_or_else(|| panic!("no line {wanted:?} in {lines:#?}"))
+}
+
+fn assert_in_order(lines: &[String], wanted: &[&str]) {
+    let mut from = 0;
+    for want in wanted {
+        match lines[from..].iter().position(|line| line == want) {
+            Some(at) => from += at + 1,
+            None => panic!("no line {want:?} after line {from} in {lines:#?}"),
+        }
+    }
+}
+
+/// TimeLength is the stream's frames over its rate, to the bit, once the Sound loaded in the DataModel; an unparented one does
+/// not load; the load fires Changed for IsLoaded and TimeLength, then Loaded(SoundId) (sound_length.rs and lengths.luau's tones)
+#[test]
+fn a_sound_loads_its_length_in_the_data_model() {
+    let lines = lines_of("lengths", "client", r#"
+for _, Id in { ODD, ODD48, ODD22, TINY, SHIFTED } do
+	local S = Instance.new("Sound")
+	Trace(S, "s")
+	S.SoundId = Id
+	Frames(2)
+	Say("loose", St(S))
+	S.Parent = workspace
+	Say("parented", St(S))
+	Frames(1)
+	Say("length", S.TimeLength, S.IsLoaded)
+end
+"#);
+    assert_in_order(&lines, &[
+        "loose TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=false TL=0",
+        "parented TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=false TL=0",
+        "s changed IsLoaded",
+        "s changed TimeLength",
+        "s event Loaded rbxassetid://9100000002",
+        "length 0.27993197278911564 true",
+        "length 1.0416875000000001 true",
+        "length 0.35269841269841268 true",
+        "length 0.0022675736961451248 true",
+        "length 0.29170068027210883 true",
+    ]);
+}
+
+/// A half-second tone played to its end: Played, then Playing; the playhead in whole milliseconds of game time; at the end
+/// Playing false and TimePosition 0 without Changed, then Ended once (play_end.luau)
+#[test]
+fn a_sound_plays_to_its_end_on_the_clock() {
+    let lines = lines_of("end", "client", r#"
+local S = New(HALF, "s")
+Frames(1)
+S:Play()
+Say("after play", St(S))
+local Start = time()
+Frames(1)
+Say("frame", St(S))
+Say("whole ms", S.TimePosition * 1000 == math.round(S.TimePosition * 1000))
+S.Ended:Wait()
+local Took = math.round((time() - Start) * 60)
+Say("ended after 30 frames", Took == 30 or Took == 31, St(S))
+Frames(3)
+Say("still", St(S))
+"#);
+    assert_in_order(&lines, &[
+        "after play TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=0.5",
+        "s event Played rbxassetid://9100000006",
+        "s changed Playing",
+        "frame TP=0.017 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=0.5",
+        "whole ms true",
+        // (a Wait resumes before the event's other handlers, as on a client: extra.luau)
+        "ended after 30 frames true TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=0.5",
+        "s event Ended rbxassetid://9100000006",
+        "still TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=0.5",
+    ]);
+    assert_eq!(lines.iter().filter(|line| line.contains("event Ended")).count(), 1, "{lines:#?}");
+    let after = index_of(&lines, "s event Ended rbxassetid://9100000006");
+    assert!(!lines[after + 1].contains("changed"), "{lines:#?}");
+}
+
+/// The methods' events and when they do nothing (control.luau, extra.luau): Pause at rest nothing, Resume at rest plays
+/// (Resumed), Play while playing restarts without Played, Pause holds, Stop of a paused Sound nothing, Stop of a playing one
+/// Stopped and TimePosition 0; each event before its property's Changed
+#[test]
+fn the_methods_fire_their_events_when_they_change_something() {
+    let lines = lines_of("control", "client", r#"
+local S = New(TWO, "s")
+Frames(1)
+S:Pause()
+Say("pause at rest", St(S))
+S:Resume()
+Say("resume at rest", St(S))
+Frames(6)
+S:Play()
+Say("play while playing", St(S))
+Frames(6)
+S:Pause()
+local Held = S.TimePosition
+Frames(3)
+Say("held", S.TimePosition == Held, Held > 0)
+S:Stop()
+Say("stop while paused", S.TimePosition == Held, St(S))
+S:Play()
+Say("play while paused", St(S))
+Frames(3)
+S:Stop()
+Say("stop", St(S))
+Frames(1)
+S:Stop()
+Say("done")
+"#);
+    assert_in_order(&lines, &[
+        "pause at rest TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=2",
+        "resume at rest TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "s event Resumed rbxassetid://9100000007",
+        "s changed Playing",
+        "play while playing TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "s changed TimePosition",
+        "s event Paused rbxassetid://9100000007",
+        "s changed Playing",
+        "held true true",
+        "stop while paused true TP=0.1 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=2",
+        "play while paused TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "s event Played rbxassetid://9100000007",
+        "s changed TimePosition",
+        "s changed Playing",
+        "stop TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=2",
+        "s event Stopped rbxassetid://9100000007",
+        "s changed Playing",
+        "s changed TimePosition",
+        "done",
+    ]);
+    // (Play while playing fired no Played; the second Stop nothing)
+    assert_eq!(lines.iter().filter(|line| line.contains("event Played")).count(), 1, "{lines:#?}");
+    assert_eq!(lines.iter().filter(|line| line.contains("event Stopped")).count(), 1, "{lines:#?}");
+}
+
+/// Writes (writes.luau, speed_loop.luau): Playing is Resume / Pause without the event; a TimePosition written at rest is where
+/// Play starts and reads as written, NaN changes nothing; one past the end while playing ends the Sound at the next step;
+/// PlaybackSpeed is held to 0..20 in float32, 0 holds the playhead
+#[test]
+fn writes_move_the_transport_as_a_client_does() {
+    let lines = lines_of("writes", "client", r#"
+local S = New(TWO, "s")
+Frames(1)
+S.Playing = true
+Frames(3)
+S.Playing = false
+local Held = S.TimePosition
+Frames(2)
+S.Playing = true
+Frames(1)
+Say("resumed from held", S.TimePosition > Held)
+S:Stop()
+S.TimePosition = 1.25
+S.TimePosition = 0 / 0
+Say("written", S.TimePosition)
+S:Play()
+Say("play from written", St(S))
+Frames(1)
+S.TimePosition = 5
+Say("past the end", St(S))
+Frames(1)
+Say("ended", St(S))
+S:Play()
+Say("play again", St(S))
+for _, V in { -1, 0.001, 100, 0 / 0 } do
+	S.PlaybackSpeed = V
+	Say("speed", if V ~= V then "nan" else V, S.PlaybackSpeed)
+end
+S.TimePosition = 0
+S.PlaybackSpeed = 0
+S:Play()
+Frames(3)
+Say("speed 0", St(S))
+S.PlaybackSpeed = 2
+Frames(3)
+Say("speed 2", S.TimePosition)
+"#);
+    assert!(!lines.iter().any(|line| line.contains("event Resumed") || line.contains("event Paused")), "{lines:#?}");
+    assert_in_order(&lines, &[
+        "resumed from held true",
+        "written 1.25",
+        "play from written TP=1.25 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "past the end TP=5 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "s event Ended rbxassetid://9100000007",
+        "ended TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=2",
+        // (Play starts at the last TimePosition written, 5: it ends again at the next step)
+        "play again TP=5 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "speed -1 0",
+        "speed 0.001 0.0010000000474974513",
+        "speed 100 20",
+        "speed nan 20",
+        "speed 0 TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "speed 2 0.10000000000000001",
+    ]);
+}
+
+/// Loops (speed_loop.luau): DidLoop(SoundId, count since Play) at each wrap, the time past the end kept; Looped off while
+/// playing ends it at the end
+#[test]
+fn a_looped_sound_goes_round_and_counts() {
+    let lines = lines_of("loops", "client", r#"
+local S = New(HALF, "s")
+S.Looped = true
+Frames(1)
+S:Play()
+Frames(61)
+Say("after two rounds", S.TimePosition < 0.05)
+S.Looped = false
+S.Ended:Wait()
+Say("ended")
+S.Looped = true
+S:Play()
+Frames(34)
+Say("again")
+"#);
+    assert_in_order(&lines, &[
+        "s event DidLoop rbxassetid://9100000006 1",
+        "s event DidLoop rbxassetid://9100000006 2",
+        "after two rounds true",
+        "ended",
+        "s event Ended rbxassetid://9100000006",
+        // (the count starts over at Play)
+        "s event DidLoop rbxassetid://9100000006 1",
+        "again",
+    ]);
+}
+
+/// Regions (regions.luau): Play starts at PlaybackRegion's start and the Sound ends at its end; a LoopRegion within it is the
+/// part looped; TimeLength stays the whole sound's
+#[test]
+fn regions_bound_the_part_played_and_looped() {
+    let lines = lines_of("regions", "client", r#"
+local S = New(TWO, "s")
+Frames(1)
+S.PlaybackRegion = NumberRange.new(0.5, 1)
+S.PlaybackRegionsEnabled = true
+S:Play()
+Say("start", St(S))
+S.Ended:Wait()
+Say("ended", S.TimeLength)
+S.Looped = true
+S.LoopRegion = NumberRange.new(0.6, 0.8)
+S:Play()
+S.DidLoop:Wait()
+Say("wrapped", S.TimePosition >= 0.6 and S.TimePosition < 0.7)
+"#);
+    assert_in_order(&lines, &[
+        "start TP=0.5 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2",
+        "ended 2",
+        "s event Ended rbxassetid://9100000007",
+        "wrapped true",
+        "s event DidLoop rbxassetid://9100000007 1",
+    ]);
+}
+
+/// An id that does not load and an empty one (misc.luau): unloaded, TimeLength 0, the failure said once; played, Playing and
+/// IsPlaying true, the playhead still, no Ended
+#[test]
+fn a_sound_that_does_not_load_plays_without_moving() {
+    let lines = lines_of("unloaded", "client", r#"
+local S = New("rbxasset://sounds/none.ogg", "s")
+local T = New("rbxasset://sounds/none.ogg", "t")
+local E = New("", "e")
+Frames(2)
+S:Play()
+E:Play()
+Frames(40)
+S:Stop()
+S:Play()
+S.Playing = false
+S.Playing = true
+Frames(3)
+Say("missing", St(S))
+Say("empty", St(E))
+"#);
+    assert_in_order(&lines, &[
+        "s changed TimeLength",
+        "s event Played rbxasset://sounds/none.ogg",
+        "e event Played ",
+        "missing TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=false TL=0",
+        "empty TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=false TL=0",
+    ]);
+    assert!(!lines.iter().any(|line| line.contains("event Ended") || line.contains("event Loaded")), "{lines:#?}");
+    // (one try: playing again tries no load again, sound_transport.luau)
+    assert_eq!(lines.iter().filter(|line| *line == "s changed TimeLength").count(), 1, "{lines:#?}");
+    let said: Vec<&String> = lines.iter().filter(|line| line.starts_with("Failed to load sound")).collect();
+    assert_eq!(said.len(), 1, "{lines:#?}");
+    assert!(said[0].starts_with("Failed to load sound rbxasset://sounds/none.ogg: "), "{said:?}");
+}
+
+/// Out of the DataModel a Sound unloads and holds; back in it loads again (Loaded again) and goes on; a new SoundId loads that
+/// one, the playhead kept (misc.luau)
+#[test]
+fn leaving_the_data_model_unloads_and_coming_back_loads_again() {
+    let lines = lines_of("parent", "client", r#"
+local S = New(TWO, "s")
+Frames(1)
+S:Play()
+Frames(3)
+S.Parent = nil
+Frames(1)
+local Held = S.TimePosition
+Say("out", St(S))
+Frames(3)
+Say("held", S.TimePosition == Held)
+S.Parent = workspace
+Frames(2)
+Say("back", S.IsLoaded, S.TimePosition > Held)
+S.SoundId = HALF
+Say("new id", S.IsLoaded)
+Frames(1)
+Say("loaded", S.TimeLength, S.IsPlaying)
+"#);
+    assert_in_order(&lines, &[
+        "s changed IsLoaded",
+        "out TP=0.05 Playing=true IsPlaying=true IsPaused=false IsLoaded=false TL=0",
+        "held true",
+        "s event Loaded rbxassetid://9100000007",
+        "back true true",
+        "new id false",
+        "s event Loaded rbxassetid://9100000006",
+        "loaded 0.5 true",
+    ]);
+}
+
+/// PlayLocalSound: a client's leaves the Sound as it was; a server refuses it
+#[test]
+fn play_local_sound_leaves_the_sound_and_a_server_refuses_it() {
+    let client = lines_of("local-client", "client", r#"
+local S = New(HALF, "s")
+Frames(1)
+game:GetService("SoundService"):PlayLocalSound(S)
+Frames(2)
+Say("client", St(S))
+"#);
+    assert!(client.contains(&"client TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=0.5".to_string()), "{client:#?}");
+    assert!(!client.iter().any(|line| line.contains("event Played")), "{client:#?}");
+    let server = lines_of("local-server", "server", r#"
+local S = New(HALF, "s")
+Say("server", pcall(function() game:GetService("SoundService"):PlayLocalSound(S) end))
+"#);
+    assert!(server.contains(&"server false SoundService:PlayLocalSound only works on a client.".to_string()), "{server:#?}");
+}
+
+/// A server's Sound: it loads, plays and ends there too (server_basic.luau); its client hears Played, Paused, Resumed and Stopped
+/// and plays its copy on its own clock, its own Ended included (loopback lb_*.luau)
+#[test]
+fn a_server_sound_plays_on_its_client_too() {
+    let lines = lines_of("loopback", "loopback", r#"
+return {
+	Server = function(Context)
+		local S = New(HALF, "server")
+		Frames(2)
+		S:Play()
+		Frames(8)
+		S:Pause()
+		Frames(2)
+		S:Resume()
+		S.Ended:Wait()
+		Frames(4)
+		S:Play()
+		Frames(2)
+		S:Stop()
+		Frames(4)
+	end,
+	Client = function(Context)
+		local S = workspace:WaitForChild("Sound")
+		Trace(S, "client")
+		task.wait(1.5)
+		print("@done")
+	end,
+}
+"#);
+    assert_in_order(&lines, &[
+        "server: server event Played rbxassetid://9100000006",
+        "server: server event Paused rbxassetid://9100000006",
+        "server: server event Resumed rbxassetid://9100000006",
+        "server: server event Ended rbxassetid://9100000006",
+    ]);
+    assert_in_order(&lines, &[
+        "client: client event Played rbxassetid://9100000006",
+        "client: client event Paused rbxassetid://9100000006",
+        "client: client event Resumed rbxassetid://9100000006",
+        "client: client event Ended rbxassetid://9100000006",
+        "client: client event Played rbxassetid://9100000006",
+        "client: client event Stopped rbxassetid://9100000006",
+    ]);
+}

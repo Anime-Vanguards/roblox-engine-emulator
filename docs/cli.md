@@ -302,6 +302,15 @@ Pass `--timing-check` (or `REE_TIMING_CHECK=1`) to test whether your script's vi
 
 Each probe diffs `playback.json`, `camera.json`, `events.json`, and per-frame `frame_work_ms`, writing the verdict to `timing.json` and `summary.timing` (`hinges`, earliest divergence, tested `range`) and cleaning up temporary probe files.
 
+## Sounds
+
+A `Sound` loads its `SoundId` while it is in the DataModel and plays on ree's clock ([engine.md](engine.md) "Sounds"): `TimeLength` is the asset's own length, `TimePosition`, `IsPlaying`, `IsPaused`, `Ended`, `DidLoop`, `PlaybackSpeed`, the regions and `Pause`/`Resume`/`Stop` follow it, with no audio device.
+
+- **Asset lookup:** `<state dir>/sounds` cache →
+  external asset worker (`asset` command), as animations.
+  Roblox delivers sounds as Ogg Vorbis, which is all ree reads a length from.
+- **A sound that does not load** (not cached under `--offline`, refused, another format, an `rbxasset://` file of Studio's) writes `Failed to load sound <id>: <why>` once an id and stays unloaded: `IsLoaded` false, `TimeLength` 0, and a `Play()` sets `Playing` and `IsPlaying` with the playhead at 0 and no `Ended`, as a client's does. A harness that waits on `Loaded` or `Ended` of such a sound waits until the run ends.
+
 ## Animation
 
 `Animator:LoadAnimation` (also via `Humanoid` and `AnimationController`) plays both `KeyframeSequence` and `CurveAnimation` clips, writing blended transforms to `Motor6D` and `Bone` `Transform` properties every play-mode frame ([engine.md](engine.md)).
@@ -374,6 +383,7 @@ Writes to `--profile-out` (default `<out>/profile` for `record`, `<state dir>/re
 
 `<state dir>` keeps time-saving caches (all validated automatically; stale entries fall back cleanly):
 - `animations/<id>.rbxm`: cached animation clips (delete to re-fetch).
+- `sounds/<id>`: cached sound assets, as delivered (Ogg Vorbis), that a `Sound`'s `TimeLength` is read from (delete to re-fetch; with `--offline`, a sound not cached here or in the worker's own cache stays unloaded).
 - `model-bundles/`: versioned bundle files (`asset-<AssetId>-v<Version>.rbxm`), manifest catalog, memory-mapped compiled `<file>.plan` files (keyed by `build.rs` conversion digest), and `recent-*.txt` preload hints.
 - `record/<harness-and-project>.txt`: module list from the previous run for parallel pre-compilation.
 - `services/`, `bin/`, `serve.log`: warm service state.

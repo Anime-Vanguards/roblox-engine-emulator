@@ -33,6 +33,7 @@ pub mod mouse;
 mod parts;
 pub mod query;
 mod region;
+pub mod sound;
 
 #[cfg(test)]
 mod tests;
@@ -61,9 +62,10 @@ pub enum WorldEvent {
     Emit { emitter: InstanceId, count: f64, from: Option<Emission> },
     /// `ParticleEmitter:Clear()`, `Trail:Clear()`
     Clear { instance: InstanceId },
-    /// `Sound:Play()` / `:Resume()`, or `SoundService:PlayLocalSound(sound)` (`local`)
+    /// `Sound:Play()` (which starts or restarts it) or `:Resume()` that started it, or `SoundService:PlayLocalSound(sound)` on a
+    /// client (`local`): world/sound.rs
     SoundPlayed { sound: InstanceId, local: bool },
-    /// `Sound:Stop()` / `:Pause()`
+    /// `Sound:Stop()` / `:Pause()` that stopped it (world/sound.rs)
     SoundStopped { sound: InstanceId },
 }
 
@@ -649,28 +651,6 @@ pub fn install(engine: &Rc<Engine>) {
         }));
     }
 
-    // Sound: Play / Resume set Playing and report the play, Stop / Pause clear it (services' Sound
-    // behaviour, now observable)
-    if let (Some(sound), Some(playing)) = (reflection.class_id("Sound"), name(engine, "Playing")) {
-        for (member, on) in [("Play", true), ("Resume", true), ("Stop", false), ("Pause", false)] {
-            let Some(member) = name(engine, member) else { continue };
-            behaviors.add_method(sound, member, method(move |_, engine, id, _| {
-                super::lua::instance::set_property(engine, id, playing, Value::Bool(on));
-                report(engine, if on { WorldEvent::SoundPlayed { sound: id, local: false } } else { WorldEvent::SoundStopped { sound: id } });
-                Ok(none())
-            }));
-        }
-    }
-
-    if let (Some(service), Some(member)) = (reflection.class_id("SoundService"), name(engine, "PlayLocalSound")) {
-        behaviors.add_method(service, member, method(|_, engine, _, args| {
-            if let Some(sound) = args.instance(1) {
-                report(engine, WorldEvent::SoundPlayed { sound, local: true });
-            }
-            Ok(none())
-        }));
-    }
-
     // Workspace.Terrain: its Terrain child, made when first asked for
     if let (Some(workspace), Some(member)) = (reflection.class_id("Workspace"), name(engine, "Terrain")) {
         behaviors.add_getter(workspace, member, Rc::new(move |lua, engine, id| match terrain(engine, id) {
@@ -780,6 +760,8 @@ pub fn install(engine: &Rc<Engine>) {
     gravity::install(engine);
     parts::install(engine);
     humanoid::install(engine);
+    // (Sounds: loads, lengths and playback, Play / Pause / Resume / Stop and SoundService:PlayLocalSound included)
+    sound::install(engine);
     engine.clear_member_cache();
 }
 

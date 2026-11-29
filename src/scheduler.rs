@@ -2347,8 +2347,11 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
     // Edit mode has no simulation step: Motor6D.Transform changes apply where it would run
     // (world::joints; play mode applies them after PreSimulation)
     super::world::joints::step_transforms(engine);
-    // (animation assets still arrive: crate::animation)
+    // (animation assets still arrive: crate::animation; and sounds load and play: world/sound.rs, not measured in edit mode)
     crate::animation::arrivals(engine);
+    if crate::world::sound::step(engine) {
+        flush_deferred(lua, engine)?;
+    }
     run_timers(lua, engine, true, None, TimerFlush::EachResumption)?;
     run_timers(lua, engine, false, limit, TimerFlush::EachResumption)
 }

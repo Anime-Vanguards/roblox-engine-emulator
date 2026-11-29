@@ -227,6 +227,17 @@ pub fn fire_on_client(engine: &Engine, player: InstanceId, name: NameId, values:
     }
 }
 
+/// An event a server's method fires on one of its instances that the client's copy fires too, in its place among the frame's
+/// changes (a Sound's Played, Paused, Resumed and Stopped: world/sound.rs); `state` is the server's, held by the caller. A client
+/// that has no copy of the instance hears nothing.
+pub fn fire_on_copies(engine: &Engine, state: &mut crate::State, id: InstanceId, name: NameId, values: Vec<Value>) {
+    if engine.loopback().is_some_and(|endpoint| endpoint.side == Side::Server)
+        && let Some(log) = state.loopback_log.as_mut()
+    {
+        log.push(super::replicate::Change::Message(Msg::Fire { id, name, values }));
+    }
+}
+
 /// FireServer / FireClient / FireAllClients: the arguments as the call left them ([`captured`]), into the side's stream; an
 /// unreliable call over its ceiling is dropped with the sender's warning
 fn send_event(engine: &Rc<Engine>, remote: InstanceId, args: Box<[Wire]>, unreliable: bool) -> Ret {

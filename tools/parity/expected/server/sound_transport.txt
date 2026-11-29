@@ -1,0 +1,61 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+empty at rest TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty pause-at-rest TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty stop-at-rest TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty resume-at-rest TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Resumed(id),Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty resume-playing TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 |  | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty play-playing TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 |  | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty write-tp TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Changed(TimePosition) | then TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty pause TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Paused(id),Changed(Playing) | then TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty pause-paused TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty stop-paused TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty play-from-written TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Played(id),Changed(Playing) | then TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty stop TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Stopped(id),Changed(Playing),Changed(TimePosition) | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty play-after-stop TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Played(id),Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty playing-false TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Changed(Playing) | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty playing-true TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty play-pause-resume TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Paused(id),Changed(Playing),Resumed(id),Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+empty stop-play-stop TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Stopped(id),Changed(Playing),Played(id),Changed(Playing),Stopped(id),Changed(Playing) | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+empty tp write 5 reads 5
+empty tp write -1 reads -1
+empty tp write 1.9999 reads 1.9999
+empty tp write nan reads 1.9999
+empty tp write 0 reads 0
+empty speed write 2 reads 2
+empty speed write -1 reads 0
+empty speed write 0.001 reads 0.0010000000474974513
+empty speed write 100 reads 20
+empty speed write nan reads 20
+empty speed write 1 reads 1
+empty PlayLocalSound false SoundService:PlayLocalSound only works on a client. TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none at rest TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none pause-at-rest TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none stop-at-rest TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none resume-at-rest TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Resumed(id),Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none resume-playing TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 |  | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none play-playing TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 |  | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none write-tp TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Changed(TimePosition) | then TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none pause TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Paused(id),Changed(Playing) | then TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none pause-paused TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none stop-paused TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 |  | then TP=0.25 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none play-from-written TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Played(id),Changed(Playing) | then TP=0.25 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none stop TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Stopped(id),Changed(Playing),Changed(TimePosition) | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none play-after-stop TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Played(id),Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none playing-false TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Changed(Playing) | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none playing-true TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none play-pause-resume TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0 | Paused(id),Changed(Playing),Resumed(id),Changed(Playing) | then TP=0 Playing=true IsPlaying=true isPlaying=true IsPaused=false IsLoaded=false TimeLength=0
+none stop-play-stop TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0 | Stopped(id),Changed(Playing),Played(id),Changed(Playing),Stopped(id),Changed(Playing) | then TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+none tp write 5 reads 5
+none tp write -1 reads -1
+none tp write 1.9999 reads 1.9999
+none tp write nan reads 1.9999
+none tp write 0 reads 0
+none speed write 2 reads 2
+none speed write -1 reads 0
+none speed write 0.001 reads 0.0010000000474974513
+none speed write 100 reads 20
+none speed write nan reads 20
+none speed write 1 reads 1
+none PlayLocalSound false SoundService:PlayLocalSound only works on a client. TP=0 Playing=false IsPlaying=false isPlaying=false IsPaused=true IsLoaded=false TimeLength=0
+done true

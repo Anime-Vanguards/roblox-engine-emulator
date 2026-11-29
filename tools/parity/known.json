@@ -204,7 +204,7 @@
 		},
 		{
 			"line": "step sound-",
-			"why": "a Sound's Play / Pause / Resume / Stop fire Played / Paused / Resumed / Stopped in a client and a server, with no SoundId; ree fires none"
+			"why": "a Sound's Play / Pause / Resume / Stop fire Played / Paused / Resumed / Stopped (ree too) and game.ItemChanged for its Playing, which ree never fires"
 		}
 	],
 	"global_settings_tree": [

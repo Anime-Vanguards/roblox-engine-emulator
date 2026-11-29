@@ -919,7 +919,7 @@ pub fn install(engine: &Rc<Engine>) {
         engine.state.borrow_mut().collection.service_events = Some((collection, added, removed));
     }
     install_gui_and_input(&mut behaviors, &reflection, &options);
-    install_starter_debris_sound(&mut behaviors, &reflection, &options);
+    install_starter_debris(&mut behaviors, &reflection, &options);
     install_remotes_and_http(&mut behaviors, &reflection);
     install_read_only_answers(&mut behaviors, &reflection, &options);
     starting::install(&mut behaviors, &reflection);
@@ -1376,6 +1376,14 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         let sim_bindings = step_bindings;
         state.sched.add_hook(Phase::Simulation, Rc::new(move |lua, engine, delta| {
             let now = engine.state.borrow().sched.time();
+            // The sound step: loads due, natural ends and loops, their events at a resumption point of their own before PreAnimation's
+            // handlers (measured, a 0.747 headless client: Ended and DidLoop after the PreRender handlers, before PreAnimation's; a
+            // server: after the last frame's PostSimulation handlers; world/sound.rs)
+            if crate::world::sound::due(engine) && crate::luau_profile::engine_step("sounds", || crate::world::sound::step(engine)) {
+                let point = super::scheduler::resumption_point(engine);
+                super::scheduler::flush_deferred(lua, engine)?;
+                drop(point);
+            }
             // (each engine event's handlers and the flush after them share the script timeout's timer; Stepped and PreSimulation
             // share one: measured, a 0.747 headless client and a server, tools/parity/probes/timeout_points.luau)
             let point = super::scheduler::resumption_point(engine);
@@ -1959,8 +1967,8 @@ fn bool_param(engine: &Engine, value: &LuaValue, index: usize) -> Result<bool, F
 }
 
 #[inline(never)]
-fn install_starter_debris_sound(behaviors: &mut Behaviors, reflection: &Reflection, options: &crate::Options) {
-    // StarterGui / Debris / Sound
+fn install_starter_debris(behaviors: &mut Behaviors, reflection: &Reflection, options: &crate::Options) {
+    // StarterGui / Debris (a Sound's members are engine::world's: world/sound.rs)
     if let Some(starter) = class(reflection, "StarterGui") {
         let server = options.server();
         // (core_settings.rs)
@@ -2101,20 +2109,6 @@ fn install_starter_debris_sound(behaviors: &mut Behaviors, reflection: &Reflecti
             }
             Ok(none())
         }));
-    }
-    if let Some(sound) = class(reflection, "Sound") {
-        // (Play / Stop / Pause / Resume are engine::world's: they set Playing and report the play. A Sound with no SoundId is not
-        // loaded and 0 long, measured, 0.747, tools/parity/probes/readonly_properties.luau; one with an id loads at once here, 1 long)
-        let has_id = |engine: &Rc<Engine>, id: InstanceId| {
-            let state = engine.state.borrow();
-            engine.reflection.name_id("SoundId").and_then(|n| state.dom.raw_get(id, n)).is_some_and(|value| !matches!(value, Value::String(text) if text.as_bytes().is_empty()))
-        };
-        if let Some(n) = name(reflection, "IsLoaded") {
-            behaviors.add_getter(sound, n, getter(move |_, engine, id| Ok(LuaValue::Boolean(has_id(engine, id)))));
-        }
-        if let Some(n) = name(reflection, "TimeLength") {
-            behaviors.add_getter(sound, n, getter(move |_, engine, id| Ok(LuaValue::Number(if has_id(engine, id) { 1.0 } else { 0.0 }))));
-        }
     }
 }
 

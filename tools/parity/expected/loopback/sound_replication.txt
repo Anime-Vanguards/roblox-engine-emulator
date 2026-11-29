@@ -1,0 +1,11 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+client: play Played,Changed(Playing) | Playing=true IsPlaying=true IsPaused=false TP=0
+client: pause Paused,Changed(Playing) | Playing=false IsPlaying=false IsPaused=true TP=0
+client: resume Resumed,Changed(Playing) | Playing=true IsPlaying=true IsPaused=false TP=0
+client: write-tp Changed(TimePosition) | Playing=true IsPlaying=true IsPaused=false TP=0.25
+client: play-again  | Playing=true IsPlaying=true IsPaused=false TP=0.25
+client: stop Stopped,Changed(Playing),Changed(TimePosition) | Playing=false IsPlaying=false IsPaused=true TP=0
+client: playing-true Changed(Playing) | Playing=true IsPlaying=true IsPaused=false TP=0
+client: playing-false Changed(Playing) | Playing=false IsPlaying=false IsPaused=true TP=0
+client: stop-paused  | Playing=false IsPlaying=false IsPaused=true TP=0
