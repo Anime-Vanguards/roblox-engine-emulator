@@ -843,6 +843,18 @@ impl Scheduler {
         self.time_behind.unwrap_or(self.now + self.game_ahead)
     }
 
+    /// time() on the virtual clock's timeline (a recording's frames): the frame's virtual time where time() reads the frame's, the
+    /// last frame's where it still reads that one (a running game's frame start, before its simulation step). What frames that ran
+    /// over their length put time() ahead by ([`Self::game_ahead`]) is left out.
+    pub fn time_on_frames(&self) -> f64 {
+        self.time() - self.game_ahead
+    }
+
+    /// How far time() has run ahead of the virtual clock: what a running game's frames that ran over their length added to it.
+    pub fn game_ahead(&self) -> f64 {
+        self.game_ahead
+    }
+
     /// os.clock() at the frame's time, before the work charged in the frame, without taking a reading (a reading moves the clock's
     /// work into it and counts against the busy-loop allowance)
     pub fn frame_clock(&self) -> f64 {

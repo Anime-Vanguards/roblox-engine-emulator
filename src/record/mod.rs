@@ -46,9 +46,15 @@
 //!   Roblox's own GUI (the top bar, the player list, the health bar) a client draws over the frame.
 //! - A Humanoid's Health is in the scene file as Studio saves it (Health_XML), and its Health and MaxHealth, as the name
 //!   tags' and the health bar's other properties, are followed.
-//! - Prints, warnings, errors and sound plays go to the event log with their times; the CFrame and
+//! - Prints, warnings, errors go to the event log with their times; the CFrame and
 //!   field of view of the camera the frame is drawn from (the CurrentCamera) when they change to the
 //!   camera track.
+//! - The event log's sound log (`soundVersion` 2) is what a mixer needs to play the run's sounds back flat: a row for each change
+//!   of what a Sound's playback plays, as world/sound.rs makes it and when it makes it (a start, a hold, a resume, a stop, a
+//!   natural end, a change in place), with the playback's voice and everything it plays from then (asset, gains, speed, where in
+//!   the asset, loop and regions), read at the change; a voice per playback, across renames and moves, and one per local play.
+//!   Times are on the frames' clock: a frame that ran over its length moves time() and the playheads on further than the frames,
+//!   so its sample writes where each heard playhead is ([`sound_frame`]).
 //! - A part's or decal's Transparency is recorded as drawn, with its LocalTransparencyModifier, in the
 //!   scene file as in the playback.
 //!
@@ -60,6 +66,9 @@ pub mod run;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod sound_log_tests;
 
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
@@ -322,17 +331,46 @@ struct PlayerTrack {
     refs: [Vec<(u32, Option<usize>)>; 2],
 }
 
-/// A sound that started or stopped.
-#[derive(Clone, Debug)]
-struct SoundEvent {
-    frame: u32,
+/// The sound log's version (events.json `soundVersion`): 2, a row per change of what a mixer plays ([`SoundRow`]); a sidecar
+/// without it holds version 1's plays and stops.
+const SOUND_VERSION: u32 = 2;
+
+/// One row of events.json's sound log: a change of one voice (a playback a mixer plays on its own), with everything it plays from
+/// then, as it was at the change (world/sound.rs [`world::sound::Heard`]). Field order is the file's.
+#[derive(Serialize)]
+struct SoundRow {
+    /// Seconds on the recording's timeline (the frames' virtual clock) when the change happened
     time: f64,
-    played: bool,
+    /// The frame whose sample took it: the first drawn with it
+    frame: u32,
+    event: &'static str,
+    voice: u32,
     local: bool,
-    path: String,
+    /// The Sound's full name at the change (a display path: the voice is what follows one playback)
+    sound: String,
+    #[serde(rename = "soundId")]
     sound_id: String,
     volume: f64,
+    #[serde(rename = "groupVolume")]
+    group_volume: f64,
+    #[serde(rename = "playbackSpeed")]
     speed: f64,
+    #[serde(rename = "timePosition")]
+    position: f64,
+    looped: bool,
+    #[serde(rename = "playbackRegion")]
+    playback_region: Option<[f64; 2]>,
+    #[serde(rename = "loopRegion")]
+    loop_region: Option<[f64; 2]>,
+}
+
+/// A Sound's open voice: from the first start heard until its stop or end ([`Inner::hear`]).
+struct Voice {
+    id: u32,
+    /// Whether its playhead moves (a held one waits for a resume)
+    heard: bool,
+    /// The SoundGroup gain its last row had (a group's change writes a row where it differs)
+    group_volume: f64,
 }
 
 #[derive(Default)]
@@ -400,8 +438,20 @@ struct Inner {
     dirty_set: FxHashSet<(InstanceId, NameId)>,
     emits: Vec<(InstanceId, f64, Option<Emission>)>,
     clears: Vec<InstanceId>,
-    sounds: Vec<(WorldEvent, f64)>,
-    sound_log: Vec<SoundEvent>,
+    /// The sound log, in the order its changes happened; rows from `sound_framed` on have no frame yet (the next sample's)
+    sound_log: Vec<SoundRow>,
+    sound_framed: usize,
+    /// The open voices, by Sound, and the last voice number given
+    voices: FxHashMap<InstanceId, Voice>,
+    last_voice: u32,
+    /// How far time() was ahead of the frames at the last sample: a frame that ran over its length moves every voice's playhead
+    /// on by what it added ([`sound_frame`])
+    game_ahead: f64,
+    /// The first sample seeded the voices already heard then (a playback started before the recorder could hear it)
+    sounds_seeded: bool,
+    /// The SoundGroup class and the Volume name (a group's change reaches the voices in it)
+    sound_group: Option<ClassId>,
+    volume: Option<NameId>,
     /// Attachment records sampled every frame
     sampled: FxHashSet<usize>,
     camera: Vec<(u32, Affine3A, f64)>,
@@ -514,12 +564,23 @@ impl Recorder {
             state.clouds = Some(stage_record(found.workspace, found.clouds, "Clouds", CLOUDS));
             state.terrain_clouds = terrain_clouds;
         }
+        state.sound_group = engine.reflection.class_id("SoundGroup");
+        state.volume = engine.reflection.name_id("Volume");
         let lighting_id = state.lighting_id;
         let inner = Rc::new(RefCell::new(state));
+        // the sound log: every change of what a mixer plays, as world/sound.rs makes it (the recorded engine's only)
+        let heard = inner.clone();
+        let reflection = engine.reflection.clone();
+        engine.state.borrow_mut().sounds.observe(Rc::new(move |state: &State, id, change| heard.borrow_mut().hear(state, &reflection, id, change)));
         let mut hooks = engine.hooks.borrow_mut();
         let moves = inner.clone();
+        let reflection = engine.reflection.clone();
         hooks.hierarchy_changed.push(Box::new(move |state: &mut State, id, old, new| {
             let mut inner = moves.borrow_mut();
+            // (a SoundGroup moved into or out of another: the gain of the voices in it)
+            if !inner.voices.is_empty() && inner.sound_group == Some(state.dom.at(id).class) {
+                inner.regroup(state, &reflection);
+            }
             let Some(lighting) = inner.lighting_id else { return };
             let into = new == Some(lighting);
             if (old == Some(lighting)) != into {
@@ -529,10 +590,15 @@ impl Recorder {
         }));
         let writes = inner.clone();
         let adornee = engine.reflection.name_id("Adornee");
-        hooks.property_changed.push(Box::new(move |_state: &mut State, id, name| {
+        let reflection = engine.reflection.clone();
+        hooks.property_changed.push(Box::new(move |state: &mut State, id, name| {
             let mut inner = writes.borrow_mut();
             if Some(name) == adornee {
                 inner.adornee_written = true;
+            }
+            // (a SoundGroup's Volume: the gain of the voices in it)
+            if Some(name) == inner.volume && !inner.voices.is_empty() && inner.sound_group == Some(state.dom.at(id).class) {
+                inner.regroup(state, &reflection);
             }
             if inner.dirty_set.insert((id, name)) {
                 inner.dirty.push((id, name));
@@ -552,15 +618,13 @@ impl Recorder {
             }));
         }
         let events = inner.clone();
-        hooks.world_events.push(Box::new(move |state: &mut State, event: &WorldEvent| {
+        hooks.world_events.push(Box::new(move |_state: &mut State, event: &WorldEvent| {
             let mut inner = events.borrow_mut();
             match event {
                 WorldEvent::Emit { emitter, count, from } => inner.emits.push((*emitter, *count, *from)),
                 WorldEvent::Clear { instance } => inner.clears.push(*instance),
-                WorldEvent::SoundPlayed { .. } | WorldEvent::SoundStopped { .. } => {
-                    let now = state.sched.now;
-                    inner.sounds.push((event.clone(), now));
-                }
+                // (the sound log hears world/sound.rs itself: these say only that a method was called)
+                WorldEvent::SoundPlayed { .. } | WorldEvent::SoundStopped { .. } => {}
             }
         }));
         Recorder { inner }
@@ -636,7 +700,8 @@ impl Recorder {
         }
         crate::timing::time("write: playback.json", || write_playback(&out.join("playback.json"), &playback))?;
         let spooled = engine.state.borrow_mut().output.take_spool();
-        let events = events(&inner, engine);
+        let events = events(engine);
+        let sounds = sound_rows(&inner);
         let counts = {
             let state = engine.state.borrow();
             let count = |kind: &str| state.output.entries.iter().filter(|entry| entry.kind == kind).count();
@@ -647,11 +712,11 @@ impl Recorder {
                 // (none are kept beside a spool: `events` holds only the sounds)
                 let counts = (counts.0 + spool.errors(), counts.1 + spool.warnings());
                 let lines = spool.lines();
-                write_events(&out.join("events.json"), &events, (lines > 0).then_some(spool.finish()?))?;
+                write_events(&out.join("events.json"), &events, &sounds, (lines > 0).then_some(spool.finish()?))?;
                 counts
             }
             None => {
-                write_json(&out.join("events.json"), &events)?;
+                write_events(&out.join("events.json"), &events, &sounds, None)?;
                 counts
             }
         };
@@ -725,13 +790,21 @@ fn write_filled(path: &Path, top: &Json, arrays: Vec<(&str, Elements)>, compact:
     file.flush().map_err(fail)
 }
 
-/// events.json with the spooled output lines (`lines`, [`event_line`]s with `,\n` between) in the
-/// `output` array `events` holds empty: the bytes [`write_json`] writes of it holding them.
-fn write_events(path: &Path, events: &Json, lines: Option<std::fs::File>) -> Result<(), String> {
-    match lines {
-        Some(lines) => write_filled(path, events, vec![("output", Elements::File(lines))], false),
-        None => write_json(path, events),
+/// events.json: `events` with the sound log's rows (`sounds`, [`sound_rows`]) in its `sounds` array and the spooled output
+/// lines (`lines`, [`event_line`]s with `,\n` between) in its `output` array, which `events` holds empty: the bytes
+/// [`write_json`] writes of it holding them.
+fn write_events(path: &Path, events: &Json, sounds: &(Vec<u8>, Vec<usize>), lines: Option<std::fs::File>) -> Result<(), String> {
+    let (bytes, ends) = sounds;
+    let rows = ends.iter().scan(0, move |start, &end| {
+        let row = &bytes[*start..end];
+        *start = end;
+        Some(row)
+    });
+    let mut arrays = vec![("sounds", Elements::Bytes(Box::new(rows)))];
+    if let Some(lines) = lines {
+        arrays.push(("output", Elements::File(lines)));
     }
+    write_filled(path, events, arrays, false)
 }
 
 /// Writes pretty-printed JSON with a 4-space prefix on every line directly into `out`,
@@ -833,6 +906,105 @@ fn event_json(entry: &crate::output::Entry) -> Json {
         item["side"] = json!(side);
     }
     item
+}
+
+impl Inner {
+    /// A change of what a Sound's playback plays (world/sound.rs reports it as it happens): a row of the sound log with the
+    /// playback's voice and everything it plays from now, read now (a later change in the frame, a rename or the Sound's freeing
+    /// before the sample keep it). A start opens the Sound's voice (a fresh one after a stop or an end), a hold keeps it for a
+    /// resume, a stop or an end closes it; a change to no open voice, or a hold of a held one, writes nothing. Each local play is a
+    /// voice of its own, heard once.
+    fn hear(&mut self, state: &State, reflection: &crate::Reflection, id: InstanceId, change: world::sound::Change) {
+        use world::sound::Change;
+        let open = self.voices.get(&id).map(|voice| voice.heard);
+        let event = match (change, open) {
+            (Change::Play, _) => "play",
+            (Change::Resume, _) => "resume",
+            (Change::Local, _) => "play",
+            (Change::Pause, Some(true)) => "pause",
+            (Change::Stop, Some(_)) => "stop",
+            (Change::End, Some(_)) => "end",
+            (Change::Set, Some(_)) => "set",
+            _ => return,
+        };
+        let Some(heard) = world::sound::heard(state, id, change) else { return };
+        let voice = match change {
+            Change::Local => {
+                self.last_voice += 1;
+                self.last_voice
+            }
+            Change::Stop | Change::End => self.voices.remove(&id).map_or(0, |voice| voice.id),
+            _ => {
+                let next = self.last_voice + 1;
+                let voice = self.voices.entry(id).or_insert(Voice { id: next, heard: false, group_volume: heard.group_volume });
+                if voice.id == next {
+                    self.last_voice = next;
+                }
+                voice.heard = match change {
+                    Change::Play | Change::Resume => true,
+                    Change::Pause => false,
+                    _ => voice.heard,
+                };
+                voice.group_volume = heard.group_volume;
+                voice.id
+            }
+        };
+        let span = |region: Option<(f64, f64)>| region.map(|(start, end)| [round(start), round(end)]);
+        self.sound_log.push(SoundRow {
+            time: round(state.sched.time_on_frames()),
+            frame: 0,
+            event,
+            voice,
+            local: change == Change::Local,
+            sound: state.dom.full_name(reflection, id),
+            sound_id: heard.sound_id.to_str_lossy().into_owned(),
+            volume: round(heard.volume),
+            group_volume: round(heard.group_volume),
+            speed: round(heard.speed),
+            position: round(heard.position),
+            looped: heard.looped,
+            playback_region: span(heard.playback_region),
+            loop_region: span(heard.loop_region),
+        });
+    }
+
+    /// A SoundGroup's Volume or place changed: a `set` for each open voice whose group gain it changed, in voice order.
+    fn regroup(&mut self, state: &State, reflection: &crate::Reflection) {
+        let mut changed: Vec<(u32, InstanceId)> =
+            self.voices.iter().filter(|(id, voice)| world::sound::group_volume(state, **id) != voice.group_volume).map(|(&id, voice)| (voice.id, id)).collect();
+        crate::sort::ord(&mut changed);
+        for (_, id) in changed {
+            self.hear(state, reflection, id, world::sound::Change::Set);
+        }
+    }
+}
+
+/// The sound log at a sample (`frame`): the first seeds a voice for each Sound heard before the recorder could hear it start; a
+/// frame that ran over its length moved every heard playhead on with time() (it ran ahead of the frames), a `set` of each heard
+/// voice where it is now; the rows since the last sample are this frame's.
+fn sound_frame(inner: &mut Inner, state: &State, reflection: &crate::Reflection, frame: u32) {
+    if !inner.sounds_seeded {
+        inner.sounds_seeded = true;
+        let mut heard: Vec<InstanceId> = state.sounds.kept.iter().filter(|(id, kept)| kept.advancing && !inner.voices.contains_key(*id)).map(|(&id, _)| id).collect();
+        crate::sort::ord(&mut heard);
+        for id in heard {
+            inner.hear(state, reflection, id, world::sound::Change::Resume);
+        }
+        inner.game_ahead = state.sched.game_ahead();
+    }
+    let ahead = state.sched.game_ahead();
+    if ahead != inner.game_ahead {
+        inner.game_ahead = ahead;
+        let mut heard: Vec<(u32, InstanceId)> = inner.voices.iter().filter(|(_, voice)| voice.heard).map(|(&id, voice)| (voice.id, id)).collect();
+        crate::sort::ord(&mut heard);
+        for (_, id) in heard {
+            inner.hear(state, reflection, id, world::sound::Change::Set);
+        }
+    }
+    for row in &mut inner.sound_log[inner.sound_framed..] {
+        row.frame = frame;
+    }
+    inner.sound_framed = inner.sound_log.len();
 }
 
 fn time_of(inner: &Inner, frame: u32) -> f64 {
@@ -2203,33 +2375,8 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         }
     }
 
-    // Sounds
-    for (event, time) in std::mem::take(&mut inner.sounds) {
-        let (sound, played, local) = match event {
-            WorldEvent::SoundPlayed { sound, local } => (sound, true, local),
-            WorldEvent::SoundStopped { sound } => (sound, false, false),
-            _ => continue,
-        };
-        if state.dom.get(sound).is_none() {
-            continue;
-        }
-        let read = |name: &str| engine.reflection.name_id(name).and_then(|n| state.dom.raw_get(sound, n)).cloned();
-        let sound_id = match read("SoundId") {
-            Some(Value::String(s)) => s.to_str_lossy().into_owned(),
-            Some(Value::Content(c)) => c.uri().map(|u| u.to_str_lossy().into_owned()).unwrap_or_default(),
-            _ => String::new(),
-        };
-        inner.sound_log.push(SoundEvent {
-            frame,
-            time,
-            played,
-            local,
-            path: state.dom.full_name(&engine.reflection, sound),
-            sound_id,
-            volume: read("Volume").and_then(|v| v.as_number()).unwrap_or(0.5),
-            speed: read("PlaybackSpeed").and_then(|v| v.as_number()).unwrap_or(1.0),
-        });
-    }
+    // Sounds: the rows since the last sample were taken at their changes (Inner::hear); this sample seeds, reconciles and dates them
+    sound_frame(inner, state, &engine.reflection, frame);
 
     // The camera the frame is drawn from, when it moves or another takes its place
     let (cframe, fov) = camera_view(state, engine, inner.drawn_camera);
@@ -3012,21 +3159,23 @@ fn playback(inner: &Inner) -> Playback {
     Playback { actions, tweens, motion, frames }
 }
 
+/// events.json without its sound log (`sounds` holds `[]`: [`write_events`] fills it from [`sound_rows`]).
 #[inline(never)]
-fn events(inner: &Inner, engine: &Engine) -> Json {
+fn events(engine: &Engine) -> Json {
     let state = engine.state.borrow();
     let output: Vec<Json> = state.output.entries.iter().map(event_json).collect();
-    let sounds: Vec<Json> = inner
-        .sound_log
-        .iter()
-        .map(|s| {
-            json!({
-                "time": round(s.time), "frame": s.frame, "event": if s.played { "play" } else { "stop" }, "local": s.local,
-                "sound": s.path, "soundId": s.sound_id, "volume": round(s.volume), "playbackSpeed": round(s.speed),
-            })
-        })
-        .collect();
-    json!({ "output": output, "sounds": sounds })
+    json!({ "output": output, "soundVersion": SOUND_VERSION, "sounds": [] })
+}
+
+/// The sound log's rows as events.json holds them (pretty, 4 spaces in), one buffer, and where each ends.
+fn sound_rows(inner: &Inner) -> (Vec<u8>, Vec<usize>) {
+    let mut bytes = Vec::with_capacity(inner.sound_log.len() * 400);
+    let mut ends = Vec::with_capacity(inner.sound_log.len());
+    for row in &inner.sound_log {
+        indented_serialize(row, &mut bytes);
+        ends.push(bytes.len());
+    }
+    (bytes, ends)
 }
 
 /// The summary; `(errors, warns)`: the output lines of those kinds.
@@ -3073,7 +3222,8 @@ fn summary(inner: &Inner, (errors, warns): (usize, usize), playback: &Playback, 
     extra.insert("tweens".into(), json!(count("tweens")));
     extra.insert("motion".into(), json!(count("motion")));
     extra.insert("emits".into(), json!(inner.records.iter().map(|r| r.emits.len()).sum::<usize>()));
-    extra.insert("sounds".into(), json!(inner.sound_log.iter().filter(|s| s.played).count()));
+    // (the starts heard: plays, resumes, local plays)
+    extra.insert("sounds".into(), json!(inner.sound_log.iter().filter(|row| matches!(row.event, "play" | "resume")).count()));
     extra.insert("errors".into(), json!(errors));
     extra.insert("warnings".into(), json!(warns));
     extra.insert("recorderWarnings".into(), json!(inner.warnings));

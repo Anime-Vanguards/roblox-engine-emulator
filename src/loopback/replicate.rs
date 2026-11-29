@@ -1299,7 +1299,10 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
         }
         Msg::Fire { id, name, values } => {
             let Some(copy) = live(id) else { return Ok(()) };
-            crate::instance::fire_event(&mut client.state.borrow_mut(), copy, name, values);
+            let mut state = client.state.borrow_mut();
+            // (a Sound's Played, Paused or Stopped says what its copy's next start or stop is, for a recording's sound log)
+            crate::world::sound::replicated_event(client, &mut state, copy, name);
+            crate::instance::fire_event(&mut state, copy, name, values);
         }
         Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => {}
     }

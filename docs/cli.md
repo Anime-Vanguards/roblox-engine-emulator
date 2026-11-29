@@ -289,9 +289,64 @@ When running via `--service`, the client enforces wall-clock and parent watches;
 `ree record` writes:
 - `scene.rbxm`: every instance that ever entered `Workspace` (in its initial state, hidden before entry and after removal), and in a client's recording its players, teams and core GUI switches: `~Players`, a Players service holding each Player (the local player first) with its `Character`, `Team` and `leaderstats`; `~Teams`, a Teams service holding the teams; `~StarterGui`, a StarterGui whose boolean properties are the `SetCoreGuiEnabled` switches and `TopbarEnabled`.
 - `playback.json`: compact `ror`-compatible timeline—appearances/removals, `set` actions, keyed tweens, motion tracks, `Emit(n)`/`Clear()` (including emitter world CFrame at emit time; an `Emit` after a frame's render carries the next frame's time, as a client spawns it then), reparents, post-spawn instance references (the players' `Character` and `Team` among them), the players' `DisplayName`, the core GUI switches, and `Lighting` changes.
-- `events.json`: timestamped prints, warnings, errors, and sound plays/stops (loopback runs tag each line with `side`).
+- `events.json`: timestamped prints, warnings and errors in `output` (loopback runs tag each line with `side`), and the sound log in `sounds` ([below](#the-sound-log-eventsjson-sounds)).
 - `camera.json`: camera keyframes.
-- `summary.json`: run summary (also printed to stdout, with a short `ree: record ...` line on stderr).
+- `summary.json`: run summary (also printed to stdout, with a short `ree: record ...` line on stderr). Its `sounds` counts the sound log's `play` and `resume` rows.
+
+### The sound log (`events.json` `sounds`)
+
+The sound log says what a mixer needs to play a recording's sounds back: a row for each change of what a Sound plays, written when the change happens, with everything it plays from then on. `events.json` holds `"soundVersion": 2`. A file without `soundVersion` is version 1: rows of `event` `play` (a `Play`, `Resume` or `PlayLocalSound` call) or `stop` (`Stop` or `Pause`) with `time, frame, event, local, sound, soundId, volume, playbackSpeed`, read when the frame was sampled.
+
+The log comes from the recorded side only (a loopback run's client, or the server with `--record-side server`). Rows are in the order their changes happened, and `time` never decreases. Example row:
+
+```json
+{
+  "time": 0.2,
+  "frame": 12,
+  "event": "resume",
+  "voice": 1,
+  "local": false,
+  "sound": "Workspace.Speaker.Tone",
+  "soundId": "rbxassetid://9100000007",
+  "volume": 0.25,
+  "groupVolume": 0.5,
+  "playbackSpeed": 1.0,
+  "timePosition": 1.55,
+  "looped": false,
+  "playbackRegion": null,
+  "loopRegion": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `time` | Seconds on the recording's timeline, which `playback.json` and `camera.json` also use (frame `n` at `n / fps`, or its `--frame-times` moment), when the change happened. A change made at a frame's start, before its simulation step (a remote's handler, a legacy `wait` resuming), carries the previous frame's time, as `time()` does there. |
+| `frame` | The frame whose sample took the row: the first frame drawn after the change. |
+| `event` | `play`, `resume`, `pause`, `stop`, `end` or `set` (below). |
+| `voice` | A positive integer for one playback, unique in the recording. Every row of that playback has it, across renames, moves and Sounds of the same name. |
+| `local` | `true` for a `SoundService:PlayLocalSound` copy. |
+| `sound` | The Sound's full name at the change, for display. Two Sounds can share it; use `voice` to tell playbacks apart. |
+| `soundId` | The asset the voice plays. |
+| `volume` | The Sound's own `Volume`. |
+| `groupVolume` | The gain of the group the Sound's `SoundGroup` property names (a Sound parented under a group is not in it): the group's `Volume` times that of each SoundGroup it is parented to in turn, as Roblox's documentation describes groups; `1` without a group. The voice's gain is `volume * groupVolume`. |
+| `playbackSpeed` | The Sound's `PlaybackSpeed`: source seconds played per second (`0` holds the voice in place while it still plays). |
+| `timePosition` | Where in the asset (seconds) the voice is at `time`. |
+| `looped` | The Sound's `Looped`. |
+| `playbackRegion` | `null`, or `[start, end]` in source seconds: with `PlaybackRegionsEnabled`, the part of the asset played (held to the asset's length once it loaded). |
+| `loopRegion` | `null`, or `[start, end]`: the part a looped voice loops, within the played part. |
+
+What each event does to its voice:
+
+- `play` starts it from `timePosition`: `Sound:Play()`. It opens the voice, or starts an open voice again (a `Play()` of a playing or paused Sound). A `Play()` of a Sound whose asset is still loading is heard when the asset loads, at the next frame's sound step, so the row carries that time. A Sound whose asset ree cannot load is never heard and writes no rows; the run's output then has `Failed to load sound <id>: <why>`.
+- `resume` starts it from `timePosition` in any other way: `Resume()`, a `Playing = true` write, or the asset loading again after the Sound came back into the DataModel or took a new `SoundId` while playing. With no open voice it opens one.
+- `pause` holds it where it is, open for a later `resume` or `play`: `Pause()`, a `Playing = false` write, the Sound leaving the DataModel, or a new `SoundId` until that asset loads.
+- `stop` closes it: `Stop()` of a playing Sound, or the Sound destroyed or freed while its voice is open.
+- `end` closes it at its natural end (a voice that is not looped reached the end of its asset or playback region).
+- `set` changes it in place without starting or stopping it: a `TimePosition` write (a seek), `PlaybackSpeed`, `Volume`, `Looped`, the regions, the Sound's `SoundGroup`, a group's `Volume` or parent, or a new `SoundId` while it is held. A `set` also comes from a frame whose script work ran over its length: the game clock, and every playhead with it, then moves further than the frames do (by up to 1/15 s a frame), and the row moves each playing voice to where its playhead is.
+
+Each row gives the voice's whole state, so a reader can apply a row without looking at earlier ones. After `stop` or `end`, the next start of that Sound is a new voice. Each `local` play is its own voice with that one row: it plays from `timePosition` to the end of its asset, or until the recording ends if it is looped. Loops write no rows.
+
+To mix a voice: from each row, advance `timePosition` by the elapsed time times `playbackSpeed` while the voice plays. With a `playbackRegion`, play only that part (a position before its start plays from the start). A looped voice goes round from the end of `loopRegion` (or of `playbackRegion`, or of the asset) to its start, keeping the time past the end. A voice that is not looped ends at the end of its played part. To start a clip partway through, apply every row up to the clip's start, then continue each open voice from its last row. Version 2 has no positions, so it mixes flat. A reader ignores fields it does not know, which leaves room for later optional fields. `tests/data/sound-log/events.json` is a shared example of every event: its recording is `tests/data/sound-log/harness.luau`, and its tones are `tests/data/sounds/two_44k_mono.ogg` (`rbxassetid://9100000007`, 2 s) and `half_44k_mono.ogg` (`rbxassetid://9100000006`, 0.5 s).
 
 ### Sub-frame timing sensitivity (`--timing-check`)
 
