@@ -1159,7 +1159,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // with no Changed, at what a group change costs on them (charged on the state the hook is given: its caller holds it)
     let weak: Weak<Engine> = Rc::downgrade(engine);
     let shared = groups.clone();
-    engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| {
+    engine.hooks.borrow_mut().add_property_hook_for(&[groups.use_workspace], Box::new(move |state, id, name| {
         if name != shared.use_workspace || !shared.tracking.get() {
             return;
         }

@@ -66,6 +66,13 @@ pub(crate) struct Collections {
     live: usize,
 }
 
+impl Collections {
+    #[inline]
+    pub(crate) fn has_live(&self) -> bool {
+        self.live != 0
+    }
+}
+
 fn defer(state: &mut State, kind: f64, id: usize, instance: InstanceId, property: Option<&str>) {
     let mut args = vec![Value::Number(kind), Value::Number(id as f64)];
     if let Some(property) = property {

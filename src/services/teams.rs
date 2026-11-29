@@ -269,7 +269,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // team's TeamColor (one player, or all), a team coming into Teams or leaving it (all)
     let weak: Weak<Engine> = Rc::downgrade(engine);
     let mut hooks = engine.hooks.borrow_mut();
-    hooks.property_changed.push(Box::new(move |state, id, name| {
+    hooks.add_property_hook_for(&[names.team_color, names.neutral], Box::new(move |state, id, name| {
         if name != names.team_color && name != names.neutral {
             return;
         }

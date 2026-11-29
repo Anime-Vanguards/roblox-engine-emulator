@@ -473,6 +473,60 @@ pub enum ColdKey {
 /// The frame each instance slot was last touched in (one per engine: the scheduler owns it, the Instance API's C metamethods
 /// share it like the work cell), the frame each member was last used in ([`Touched::first_use`]), each engine path and each class
 /// was last cloned or destroyed in ([`Touched::first_path`]), and the frame each instance entered the Workspace in.
+/// Read-only per-class pricing tables derived solely from [`Reflection`]: shared across all engines using
+/// [`Reflection::shared`] so extra clients neither allocate (~50 KB each) nor recompute them at startup.
+#[derive(Default)]
+struct ClassPrices {
+    /// The first-touch price of each class ([`cold_touch`]) by ClassId: [`COLD_TOUCH`] until [`Touched::set_prices`]
+    prices: Vec<f64>,
+    /// What each class's cold write extras are priced as ([`ColdKind`]), by ClassId
+    kinds: Vec<ColdKind>,
+    /// By ClassId: [`first_cloned`], [`first_destroyed`], [`clone_cold`], [`destroy_live`]
+    class_prices: Vec<[f64; 4]>,
+    /// By ClassId, whether it hangs on a part a move carries ([`Touched::moved_cold`]) and whether it is a particle emitter
+    hangs: Vec<bool>,
+    emitters: Vec<bool>,
+    /// By ClassId, what a move inside the DataModel costs an instance of it ([`reparented`])
+    reparented: Vec<f64>,
+    world_root: Option<ClassId>,
+    pivot_to: Option<crate::reflection::NameId>,
+}
+
+impl ClassPrices {
+    fn build(reflection: &Reflection) -> ClassPrices {
+        let classes = 0..reflection.class_count() as ClassId;
+        const HANGS: [&str; 8] = ["Attachment", "ParticleEmitter", "Beam", "Trail", "Light", "Decal", "Texture", "DataModelMesh"];
+        ClassPrices {
+            kinds: classes.clone().map(|class| ColdKind::of(reflection, class)).collect(),
+            prices: classes.clone().map(|class| cold_touch(reflection, class)).collect(),
+            class_prices: classes
+                .clone()
+                .map(|class| [first_cloned(reflection, class), first_destroyed(reflection, class), clone_cold(reflection, class), destroy_live(reflection, class)])
+                .collect(),
+            hangs: classes.clone().map(|class| HANGS.iter().any(|kind| reflection.is_a(class, kind))).collect(),
+            emitters: classes.clone().map(|class| reflection.is_a(class, "ParticleEmitter")).collect(),
+            reparented: classes.map(|class| reparented(reflection, class)).collect(),
+            world_root: reflection.class_id("WorldRoot"),
+            pivot_to: reflection.name_id("PivotTo"),
+        }
+    }
+
+    fn for_reflection(reflection: &Reflection) -> std::sync::Arc<ClassPrices> {
+        static SHARED: std::sync::OnceLock<std::sync::Arc<ClassPrices>> = std::sync::OnceLock::new();
+        if let Ok(shared) = Reflection::shared()
+            && std::ptr::eq(&*shared, reflection)
+        {
+            return SHARED.get_or_init(|| std::sync::Arc::new(ClassPrices::build(reflection))).clone();
+        }
+        std::sync::Arc::new(ClassPrices::build(reflection))
+    }
+
+    fn empty() -> std::sync::Arc<ClassPrices> {
+        static EMPTY: std::sync::OnceLock<std::sync::Arc<ClassPrices>> = std::sync::OnceLock::new();
+        EMPTY.get_or_init(|| std::sync::Arc::new(ClassPrices::default())).clone()
+    }
+}
+
 pub struct Touched {
     frame: u32,
     stamps: Vec<u32>,
@@ -482,29 +536,20 @@ pub struct Touched {
     first_prices: [f64; 3],
     /// Whether the most recent [`Touched::touch`] found its instance cold
     last_cold: bool,
-    /// The first-touch price of each class ([`cold_touch`]) by ClassId: [`COLD_TOUCH`] for every class until [`Touched::set_prices`]
-    prices: Vec<f64>,
-    /// What each class's cold write extras are priced as ([`ColdKind`]), by ClassId
-    kinds: Vec<ColdKind>,
+    /// Shared per-class pricing tables ([`ClassPrices`])
+    table: std::sync::Arc<ClassPrices>,
     /// The serial of the last instance a touch found cold ([`COLD_TOUCH_ALONE`]), and the frame it had last been touched in before
     last_serial: u32,
     last_prev: u32,
     /// The frame each [`Path`] was last used in
     paths: [u32; PATHS],
-    /// By ClassId, the frame a class was last cloned and destroyed in, and what its first clone and destroy of a frame, a cold
-    /// template's clone and a live instance's destroy add ([`first_cloned`], [`first_destroyed`], [`clone_cold`], [`destroy_live`])
+    /// By ClassId, the frame a class was last cloned and destroyed in
     cloned: Vec<u32>,
     destroyed: Vec<u32>,
-    class_prices: Vec<[f64; 4]>,
     /// By slot, the frame its instance entered the Workspace in (0: not in it)
     entered: Vec<u32>,
     /// The Workspace, once the world is made (entering it is [`Path::Enter`])
     pub workspace: Option<crate::InstanceId>,
-    /// By ClassId, whether it hangs on a part a move carries ([`Touched::moved_cold`]) and whether it is a particle emitter
-    hangs: Vec<bool>,
-    emitters: Vec<bool>,
-    /// By ClassId, what a move inside the DataModel costs an instance of it ([`reparented`]), and the WorldRoot class (a part's world)
-    reparented: Vec<f64>,
     pub world_root: Option<ClassId>,
     /// PivotTo's name, priced by the method call itself ([`Touched::pivot_cold`])
     pub pivot_to: Option<crate::reflection::NameId>,
@@ -530,19 +575,14 @@ impl Touched {
             members: [Vec::new(), Vec::new(), Vec::new()],
             first_prices: [FIRST_READ, FIRST_WRITE, FIRST_CALL],
             last_cold: false,
-            prices: Vec::new(),
-            kinds: Vec::new(),
+            table: ClassPrices::empty(),
             last_serial: 0,
             last_prev: 0,
             paths: [0; PATHS],
             cloned: Vec::new(),
             destroyed: Vec::new(),
-            class_prices: Vec::new(),
             entered: Vec::new(),
             workspace: None,
-            hangs: Vec::new(),
-            emitters: Vec::new(),
-            reparented: Vec::new(),
             world_root: None,
             pivot_to: None,
             pivot_root: None,
@@ -639,19 +679,9 @@ impl Touched {
 
     /// Prices each class's first touch ([`cold_touch`]), cold writes ([`ColdKind`]) and its share of a frame's first clones and destroys.
     pub fn set_prices(&mut self, reflection: &Reflection) {
-        let classes = 0..reflection.class_count() as ClassId;
-        self.kinds = classes.clone().map(|class| ColdKind::of(reflection, class)).collect();
-        self.prices = classes.clone().map(|class| cold_touch(reflection, class)).collect();
-        self.class_prices = classes
-            .clone()
-            .map(|class| [first_cloned(reflection, class), first_destroyed(reflection, class), clone_cold(reflection, class), destroy_live(reflection, class)])
-            .collect();
-        const HANGS: [&str; 8] = ["Attachment", "ParticleEmitter", "Beam", "Trail", "Light", "Decal", "Texture", "DataModelMesh"];
-        self.hangs = classes.clone().map(|class| HANGS.iter().any(|kind| reflection.is_a(class, kind))).collect();
-        self.emitters = classes.clone().map(|class| reflection.is_a(class, "ParticleEmitter")).collect();
-        self.reparented = classes.map(|class| reparented(reflection, class)).collect();
-        self.world_root = reflection.class_id("WorldRoot");
-        self.pivot_to = reflection.name_id("PivotTo");
+        self.table = ClassPrices::for_reflection(reflection);
+        self.world_root = self.table.world_root;
+        self.pivot_to = self.table.pivot_to;
     }
 
     /// What the frame's first use of `path` adds ([`PATH_FIRST`]); later uses in the frame nothing.
@@ -668,7 +698,7 @@ impl Touched {
     }
 
     fn class_price(&self, class: ClassId, which: usize) -> f64 {
-        self.class_prices.get(class as usize).map_or(0.0, |prices| prices[which])
+        self.table.class_prices.get(class as usize).map_or(0.0, |prices| prices[which])
     }
 
     /// What a cold instance of `class` adds when a move carries it: `part` for a part, `attached` for what hangs on one (an
@@ -676,14 +706,14 @@ impl Touched {
     pub fn moved_cold(&self, class: ClassId, part: f64, attached: f64) -> f64 {
         match self.kind(class) {
             ColdKind::Part => part,
-            _ if self.hangs.get(class as usize).copied().unwrap_or(false) => attached,
+            _ if self.table.hangs.get(class as usize).copied().unwrap_or(false) => attached,
             _ => 0.0,
         }
     }
 
     /// Whether `class` is an emitter BulkMoveTo's cold parts carry ([`BULK_COLD_EMITTER`])
     pub fn is_emitter(&self, class: ClassId) -> bool {
-        self.emitters.get(class as usize).copied().unwrap_or(false)
+        self.table.emitters.get(class as usize).copied().unwrap_or(false)
     }
 
     /// What one instance of a template being cloned adds: its class's first clone in the frame ([`first_cloned`]) and, when no code
@@ -781,12 +811,12 @@ impl Touched {
     /// What `class`'s cold write extras are priced as ([`cold_write_extra`])
     #[inline]
     pub fn kind(&self, class: ClassId) -> ColdKind {
-        self.kinds.get(class as usize).copied().unwrap_or(ColdKind::Other)
+        self.table.kinds.get(class as usize).copied().unwrap_or(ColdKind::Other)
     }
 
     /// What a move inside the DataModel costs an instance of `class` ([`reparented`])
     pub fn reparented(&self, class: ClassId) -> f64 {
-        self.reparented.get(class as usize).copied().unwrap_or(REPARENTED_INSTANCE)
+        self.table.reparented.get(class as usize).copied().unwrap_or(REPARENTED_INSTANCE)
     }
 
     /// Whether the most recent touch found its instance cold (a SetAttribute's namecall touches before its body runs); asking clears it,
@@ -877,7 +907,7 @@ impl Touched {
             // (made next to the last cold one, or touched in the frame before: the plain first touch)
             let together = serial.abs_diff(self.last_serial) == 1 || self.last_prev + 1 >= self.frame;
             self.last_serial = serial;
-            let price = self.prices.get(class as usize).copied().unwrap_or(COLD_TOUCH);
+            let price = self.table.prices.get(class as usize).copied().unwrap_or(COLD_TOUCH);
             let price = if together || price != COLD_TOUCH { price } else { COLD_TOUCH_ALONE };
             if PROFILE {
                 self.cold_profiled(price, ColdKey::Instance(index, class));

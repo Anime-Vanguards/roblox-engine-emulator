@@ -232,7 +232,10 @@ pub fn install(engine: &Rc<Engine>) {
         }
     }));
     let reflection_for_property = engine.reflection.clone();
-    hooks.property_changed.push(Box::new(move |state, id, name| {
+    let mut watched = Vec::with_capacity(6);
+    watched.extend([setup.anchored, setup.cframe, setup.velocity]);
+    watched.extend([setup.assembly_linear, setup.assembly_angular, setup.rot_velocity].into_iter().flatten());
+    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
         if name == setup.anchored && in_workspace(state, &reflection_for_property, &setup, id) {
             note(state, &reflection_for_property, &setup, id);
         } else if name == setup.cframe && !state.gravity.stepping && state.gravity.velocity.contains_key(&id) {

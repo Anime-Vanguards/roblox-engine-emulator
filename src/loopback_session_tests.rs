@@ -497,3 +497,140 @@ return {
         "{lines:?}"
     );
 }
+
+/// Edge cases of per-client visibility and hidden tracking: a PlayerGui under ReplicatedStorage is shared (not private),
+/// interleaved shared and private writes in one frame reach only their audiences, a hidden item moved into a shared container
+/// arrives whole, re-entering after hiding updates properties and attributes cleanly, destroying Lacks/Stale hidden items leaves
+/// no stray copies, and mixed reliable/unreliable/targeted remotes in the same frame arrive with intact table/buffer/string payloads.
+#[test]
+fn views_and_hidden_edge_cases() {
+    let summary = run_pair(
+        "views-hidden",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+return {
+	Server = function()
+		-- A Folder named PlayerGui under ReplicatedStorage is shared (not a Player's PlayerGui).
+		local SharedGui = Instance.new("Folder")
+		SharedGui.Name = "PlayerGui"
+		SharedGui.Parent = Storage
+		local SharedVal = Instance.new("IntValue")
+		SharedVal.Name = "SharedVal"
+		SharedVal.Value = 10
+		SharedVal.Parent = SharedGui
+
+		local Rel = Instance.new("RemoteEvent")
+		Rel.Name = "Rel"
+		Rel.Parent = Storage
+		local Unrel = Instance.new("UnreliableRemoteEvent")
+		Unrel.Name = "Unrel"
+		Unrel.Parent = Storage
+
+		task.wait(0.1)
+		local P1 = Players:GetPlayerByUserId(1)
+		local P2 = Players:GetPlayerByUserId(2)
+		local G1 = P1:WaitForChild("PlayerGui")
+		local G2 = P2:WaitForChild("PlayerGui")
+
+		-- Interleaved shared + P1 private + P2 private writes in one frame
+		local Priv1 = Instance.new("IntValue")
+		Priv1.Name = "Priv1"
+		Priv1.Value = 101
+		Priv1.Parent = G1
+		SharedVal.Value = 20
+		local Priv2 = Instance.new("IntValue")
+		Priv2.Name = "Priv2"
+		Priv2.Value = 202
+		Priv2.Parent = G2
+
+		-- Never-seen (Lacks for P2) item born in G1, then moved to Storage
+		local BornPrivate = Instance.new("StringValue")
+		BornPrivate.Name = "BornPrivate"
+		BornPrivate.Value = "secret"
+		BornPrivate.Parent = G1
+
+		-- Item to destroy while Lacks for P2
+		local DoomedLacks = Instance.new("StringValue")
+		DoomedLacks.Name = "DoomedLacks"
+		DoomedLacks.Value = "lacks"
+		DoomedLacks.Parent = G1
+
+		-- Item to visit G1 (Stale for P2) and be destroyed while hidden
+		local DoomedStale = Instance.new("StringValue")
+		DoomedStale.Name = "DoomedStale"
+		DoomedStale.Value = "stale0"
+		DoomedStale.Parent = Storage
+
+		-- Mixed reliable + targeted + unreliable with shared tables/buffers/strings/instances in one frame
+		local Payload = { tag = "hello", nums = { 1, 2, 3 }, buf = buffer.fromstring("ABCD"), ref = SharedVal }
+		Rel:FireAllClients("all", Payload)
+		Rel:FireClient(P2, "only2", Payload)
+		Unrel:FireAllClients("unrel", { k = "v", b = buffer.fromstring("XY") })
+
+		task.wait(0.15)
+		-- Move BornPrivate out to Storage (P2 transitions Lacks -> visible)
+		BornPrivate.Value = "public"
+		BornPrivate:SetAttribute("Stage", 1)
+		BornPrivate.Parent = Storage
+		-- Move DoomedStale into G1 (P2 transitions visible -> Stale)
+		DoomedStale.Parent = G1
+		DoomedStale.Value = "stale1"
+		-- Destroy DoomedLacks while still Lacks for P2
+		DoomedLacks:Destroy()
+
+		task.wait(0.15)
+		-- Move BornPrivate back to G1 (P2 -> Stale), mutate, then back to Storage next frame
+		BornPrivate.Parent = G1
+		BornPrivate.Value = "hidden-edit"
+		BornPrivate:SetAttribute("Stage", 2)
+		-- Destroy DoomedStale while Stale for P2
+		DoomedStale:Destroy()
+
+		task.wait(0.15)
+		-- Re-entry of BornPrivate into Storage (P2 transitions Stale -> visible with fresh props+attrs)
+		BornPrivate.Parent = Storage
+	end,
+	Client = function()
+		local Me = Players.LocalPlayer.UserId
+		local MyGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+		local SharedGui = Storage:WaitForChild("PlayerGui")
+		local SharedVal = SharedGui:WaitForChild("SharedVal")
+		local Rel = Storage:WaitForChild("Rel")
+		local Unrel = Storage:WaitForChild("Unrel")
+		local Events = {}
+		Rel.OnClientEvent:Connect(function(Kind, T)
+			-- Mutating T must not leak to another client
+			T.tag = "mutated-" .. Me
+			table.insert(Events, Kind .. ":" .. T.nums[3] .. ":" .. buffer.tostring(T.buf) .. ":" .. tostring(T.ref == SharedVal))
+		end)
+		Unrel.OnClientEvent:Connect(function(Kind, T)
+			table.insert(Events, Kind .. ":" .. T.k .. ":" .. buffer.tostring(T.b))
+		end)
+		task.wait(0.2)
+		local p1 = MyGui:FindFirstChild("Priv1")
+		local p2 = MyGui:FindFirstChild("Priv2")
+		print("t1", SharedVal.Value, p1 and p1.Value or -1, p2 and p2.Value or -1, table.concat(Events, "|"))
+		task.wait(0.2)
+		local bp = Storage:FindFirstChild("BornPrivate")
+		print("t2", bp and bp.Value or "nil", bp and bp:GetAttribute("Stage") or -1, Storage:FindFirstChild("DoomedStale") ~= nil)
+		task.wait(0.35)
+		local bp2 = Storage:FindFirstChild("BornPrivate")
+		print("t3", bp2 and bp2.Value or "nil", bp2 and bp2:GetAttribute("Stage") or -1, MyGui:FindFirstChild("DoomedLacks") ~= nil, MyGui:FindFirstChild("DoomedStale") ~= nil)
+		if Me == 2 then
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client[1] print: t1 20 101 -1 all:3:ABCD:true|unrel:v:XY"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: t1 20 -1 202 all:3:ABCD:true|only2:3:ABCD:true|unrel:v:XY"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: t2 public 1 false"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: t2 public 1 false"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: t3 hidden-edit 2 false false"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: t3 hidden-edit 2 false false"), "{lines:?}");
+}

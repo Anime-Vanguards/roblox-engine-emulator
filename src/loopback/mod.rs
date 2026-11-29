@@ -72,11 +72,20 @@ pub struct Endpoint {
     pub lazy: std::cell::RefCell<lazy::Lazy>,
     /// Its connections: a server's, one a client, in roster order (the first is `bridge`); a client's, its own
     pub links: RefCell<Vec<Rc<Bridge>>>,
+    /// A server of several clients: per-instance visibility masks across all clients (replicate.rs [`HiddenTable`])
+    hidden: RefCell<replicate::HiddenTable>,
 }
 
 impl Endpoint {
     fn new(side: Side, bridge: &Rc<Bridge>) -> Endpoint {
-        Endpoint { side, bridge: bridge.clone(), remotes: Default::default(), lazy: Default::default(), links: RefCell::new(vec![bridge.clone()]) }
+        Endpoint {
+            side,
+            bridge: bridge.clone(),
+            remotes: Default::default(),
+            lazy: Default::default(),
+            links: RefCell::new(vec![bridge.clone()]),
+            hidden: Default::default(),
+        }
     }
 }
 
@@ -84,6 +93,8 @@ impl Endpoint {
 pub struct Link {
     /// The session's other clients (a roster's after the first), in roster order (dropped before the server)
     pub others: Vec<Emulator>,
+    /// The bridges of `others`, in roster order (avoids per-frame `loopback()` borrows and `Rc` clones in [`step_pair`])
+    other_bridges: Vec<Rc<Bridge>>,
     pub server: Emulator,
     pub bridge: Rc<Bridge>,
     /// The client a recording samples, by its player's user id (`--record-side client:<userId>`; none: this one, or the server)
@@ -228,7 +239,7 @@ pub fn link(server: Emulator, client_lua: &Lua, client: &Rc<Engine>, spec: Spec)
     // (who the player is, is the client profile's, as the client's own player)
     let profile = server.engine.options.profile.clone();
     connect(&server.lua, &server.engine, client_lua, client, &bridge, &profile)?;
-    *client.peer.borrow_mut() = Some(Box::new(Link { others: Vec::new(), server, bridge, record: std::cell::Cell::new(None) }));
+    *client.peer.borrow_mut() = Some(Box::new(Link { others: Vec::new(), other_bridges: Vec::new(), server, bridge, record: std::cell::Cell::new(None) }));
     Ok(())
 }
 
@@ -281,7 +292,9 @@ pub fn link_other(first: &Rc<Engine>, other: Emulator, latency: u32) -> Result<(
         engine.state.borrow_mut().output.user_id = Some(user_id as i64);
     }
     let mut peer = first.peer.borrow_mut();
-    peer.as_mut().ok_or("not a loopback client")?.others.push(other);
+    let link = peer.as_mut().ok_or("not a loopback client")?;
+    link.others.push(other);
+    link.other_bridges.push(bridge);
     Ok(())
 }
 
@@ -489,19 +502,28 @@ fn bridge_of(other: &Emulator) -> Option<Rc<Bridge>> {
 /// player joined and while it has not left), each followed by sealing what it sent. What the client sent between frames
 /// (its harness's start) goes out first. A session of several clients steps the server, then each client in roster order.
 pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaResult<()> {
-    if client.peer.borrow().as_ref().is_some_and(|link| leave_asked(&link.bridge)) {
-        leave(client).map_err(LuaError::runtime)?;
-    }
-    // (another client of a session that asked to leave, Context.Leave(player): looked at only in a session)
-    if client.peer.borrow().as_ref().is_some_and(|link| link.others.iter().any(|other| bridge_of(other).is_some_and(|bridge| leave_asked(&bridge)))) {
-        for (_, other) in client.other_clients() {
-            if other.loopback().is_some_and(|endpoint| leave_asked(&endpoint.bridge)) {
-                leave(&other).map_err(LuaError::runtime)?;
+    // (the link borrowed once in the common case: no leave asked costs one RefCell borrow and zero Rc clones)
+    let mut peer = client.peer.borrow();
+    let Some(link) = peer.as_ref() else {
+        drop(peer);
+        return crate::scheduler::step_one(lua, client, duration);
+    };
+    let first_leaving = leave_asked(&link.bridge);
+    let other_leaving = !link.other_bridges.is_empty() && link.other_bridges.iter().any(|bridge| leave_asked(bridge));
+    if first_leaving || other_leaving {
+        drop(peer);
+        if first_leaving {
+            leave(client).map_err(LuaError::runtime)?;
+        }
+        if other_leaving {
+            for (_, other) in client.other_clients() {
+                if other.loopback().is_some_and(|endpoint| leave_asked(&endpoint.bridge)) {
+                    leave(&other).map_err(LuaError::runtime)?;
+                }
             }
         }
+        peer = client.peer.borrow();
     }
-    // (the link borrowed, not cloned: an idle frame of the pair costs its two engines' frames and a few compares)
-    let peer = client.peer.borrow();
     let Some(link) = peer.as_ref() else {
         drop(peer);
         return crate::scheduler::step_one(lua, client, duration);
@@ -528,35 +550,62 @@ pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaRe
     }
     // a session of several clients: what each client sent between frames goes out, the frame lasts as long as the longest side's
     // work, the server steps and its frame's messages go to each client, then each client steps in roster order
-    let clients = || std::iter::once((lua, client, bridge.clone())).chain(link.others.iter().filter_map(|other| bridge_of(other).map(|bridge| (&*other.lua, &other.engine, bridge))));
-    for (_, _, bridge) in clients() {
-        bridge.seal(Side::Client);
+    bridge.seal(Side::Client);
+    for other_bridge in &link.other_bridges {
+        other_bridge.seal(Side::Client);
     }
     crate::scheduler::share_frames(
         &|visit: &mut crate::scheduler::EngineVisit<'_>| {
             visit(&link.server.engine);
-            for (_, engine, bridge) in clients() {
-                if stepping(&bridge) {
-                    visit(engine);
+            if stepping(bridge) {
+                visit(client);
+            }
+            for (other, other_bridge) in link.others.iter().zip(&link.other_bridges) {
+                if stepping(other_bridge) {
+                    visit(&other.engine);
                 }
             }
         },
         duration,
     );
     crate::scheduler::step_one(&link.server.lua, &link.server.engine, duration)?;
-    replicate::flush(&link.server.engine, bridge);
-    for (_, _, bridge) in clients() {
+    if !replicate::flush_and_seal(&link.server.engine, bridge) {
         bridge.seal(Side::Server);
-    }
-    for (_, _, bridge) in clients() {
-        if stepping(&bridge) && !bridge.cut.get() && player_gone(&link.server.engine, &bridge) {
-            cut(&link.server.lua, &link.server.engine, &bridge)?;
+        for other_bridge in &link.other_bridges {
+            other_bridge.seal(Side::Server);
         }
     }
-    for (lua, engine, bridge) in clients() {
-        if stepping(&bridge) {
-            crate::scheduler::step_one(lua, engine, duration)?;
-            bridge.seal(Side::Client);
+    let gone_mask = {
+        let server_state = link.server.engine.state.borrow();
+        let mut mask = 0u64;
+        if stepping(bridge) && !bridge.cut.get() && player_gone_in(&server_state, bridge) {
+            mask |= 1;
+        }
+        for (index, other_bridge) in link.other_bridges.iter().enumerate() {
+            if stepping(other_bridge) && !other_bridge.cut.get() && player_gone_in(&server_state, other_bridge) {
+                mask |= 1u64 << (index + 1);
+            }
+        }
+        mask
+    };
+    if gone_mask != 0 {
+        if gone_mask & 1 != 0 {
+            cut(&link.server.lua, &link.server.engine, bridge)?;
+        }
+        for (index, other_bridge) in link.other_bridges.iter().enumerate() {
+            if gone_mask & (1u64 << (index + 1)) != 0 {
+                cut(&link.server.lua, &link.server.engine, other_bridge)?;
+            }
+        }
+    }
+    if stepping(bridge) {
+        crate::scheduler::step_one(lua, client, duration)?;
+        bridge.seal(Side::Client);
+    }
+    for (other, other_bridge) in link.others.iter().zip(&link.other_bridges) {
+        if stepping(other_bridge) {
+            crate::scheduler::step_one(&other.lua, &other.engine, duration)?;
+            other_bridge.seal(Side::Client);
         }
     }
     Ok(())
@@ -564,8 +613,13 @@ pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaRe
 
 /// Whether the server's player of the pair has left Players (one parent compare a frame)
 fn player_gone(server: &Engine, bridge: &Bridge) -> bool {
+    player_gone_in(&server.state.borrow(), bridge)
+}
+
+#[inline]
+fn player_gone_in(state: &crate::State, bridge: &Bridge) -> bool {
     let Some((player, _)) = bridge.player.get() else { return false };
-    !crate::services::players::in_players(&server.state.borrow(), player)
+    !crate::services::players::in_players(state, player)
 }
 
 /// A client is cut off from its server (measured in 0.747 play sessions of one server and four clients, each leaver's client
@@ -601,38 +655,136 @@ pub(crate) fn connection_closed(lua: &Lua, server: &Rc<Engine>, player: Instance
 /// legacy step's flush (after the resumed threads, as measured); a RemoteFunction's callback and an answered call resume now.
 /// Nothing due: one compare.
 pub(crate) fn receive(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
-    let (messages, links) = {
-        let endpoint = engine.loopback.borrow();
-        let Some(endpoint) = endpoint.as_ref() else { return Ok(()) };
+    let work = {
+        let guard = engine.loopback.borrow();
+        let Some(endpoint) = guard.as_ref() else { return Ok(()) };
         if endpoint.side == Side::Client && !endpoint.bridge.joined.get() {
             return Ok(());
         }
-        (endpoint.bridge.begin_frame(endpoint.side), endpoint.links.borrow().len())
+        let due = endpoint.bridge.take_due(endpoint.side);
+        let links_ref = endpoint.links.borrow();
+        let count = links_ref.len();
+        if let Some(due) = due {
+            Some((0, endpoint.clone(), endpoint.bridge.clone(), due, count))
+        } else if count > 1 {
+            // (idle server frame across several clients: scan links[1..] in one borrow, zero Rc clones unless a link has work)
+            let mut hit = None;
+            for place in 1..count {
+                if let Some(other_due) = links_ref[place].take_due(Side::Server) {
+                    hit = Some((place, endpoint.clone(), links_ref[place].clone(), other_due, count));
+                    break;
+                }
+            }
+            hit
+        } else {
+            None
+        }
     };
-    if let Some(messages) = messages {
-        let Some(endpoint) = engine.loopback() else { return Ok(()) };
-        let bridge = endpoint.bridge.clone();
-        apply(lua, engine, &endpoint, &bridge, messages)?;
-    }
-    // (a server of several clients: each other client's messages, in roster order)
-    for place in 1..links {
-        let Some(endpoint) = engine.loopback() else { return Ok(()) };
-        let Some(link) = endpoint.links.borrow().get(place).cloned() else { break };
-        if let Some(messages) = link.begin_frame(Side::Server) {
-            apply(lua, engine, &endpoint, &link, messages)?;
+    let Some((start, endpoint, bridge, due, count)) = work else { return Ok(()) };
+    apply_due(lua, engine, &endpoint, &bridge, due)?;
+    // (a server of several clients: each remaining client's messages, in roster order)
+    for place in start + 1..count {
+        let next_work = {
+            let links_ref = endpoint.links.borrow();
+            links_ref.get(place).and_then(|link| link.take_due(Side::Server).map(|due| (link.clone(), due)))
+        };
+        if let Some((link, due)) = next_work {
+            apply_due(lua, engine, &endpoint, &link, due)?;
         }
     }
     Ok(())
 }
 
-fn apply(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, bridge: &Rc<Bridge>, messages: Vec<bridge::Msg>) -> LuaResult<()> {
+fn apply_due(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, bridge: &Rc<Bridge>, due: bridge::Due) -> LuaResult<()> {
+    match due {
+        bridge::Due::Owned(mut messages) => apply_owned_slice(lua, engine, endpoint, bridge, &mut messages),
+        bridge::Due::OwnedShared { mut list, bit } => apply_shared_owned_slice(lua, engine, endpoint, bridge, &mut list, bit),
+        bridge::Due::Shared { shared, bit } => apply_shared_ref_slice(lua, engine, endpoint, bridge, &shared, bit),
+        bridge::Due::Batches(batches) => {
+            for mut batch in batches {
+                if !batch.messages.is_empty() {
+                    apply_owned_slice(lua, engine, endpoint, bridge, &mut batch.messages)?;
+                }
+                if let Some((shared, bit)) = batch.shared {
+                    match Rc::try_unwrap(shared) {
+                        Ok(mut list) => apply_shared_owned_slice(lua, engine, endpoint, bridge, &mut list, bit)?,
+                        Err(shared) => apply_shared_ref_slice(lua, engine, endpoint, bridge, &shared, bit)?,
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+const EMPTY_MSG: bridge::Msg = bridge::Msg::Detach { id: crate::InstanceId { index: u32::MAX, generation: u32::MAX } };
+
+fn apply_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, bridge: &Rc<Bridge>, messages: &mut [bridge::Msg]) -> LuaResult<()> {
     use bridge::Msg;
-    for message in messages {
+    let client = endpoint.side == Side::Client;
+    let mut i = 0;
+    while i < messages.len() {
+        if client && matches!(messages[i], Msg::Prop { .. }) {
+            i = replicate::apply_props_owned_slice(engine, endpoint, messages, i);
+            continue;
+        }
+        let message = std::mem::replace(&mut messages[i], EMPTY_MSG);
+        i += 1;
         match message {
             Msg::Event { remote, args } => remotes::deliver_event(lua, engine, endpoint, bridge, remote, args)?,
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
             change => replicate::apply(lua, engine, endpoint, change)?,
+        }
+    }
+    Ok(())
+}
+
+fn apply_shared_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, bridge: &Rc<Bridge>, list: &mut [(u64, bridge::Msg)], bit: u64) -> LuaResult<()> {
+    use bridge::Msg;
+    let client = endpoint.side == Side::Client;
+    let mut i = 0;
+    while i < list.len() {
+        if list[i].0 & bit == 0 {
+            i += 1;
+            continue;
+        }
+        if client && matches!(list[i].1, Msg::Prop { .. }) {
+            i = replicate::apply_props_shared_owned_slice(engine, endpoint, list, bit, i);
+            continue;
+        }
+        let message = std::mem::replace(&mut list[i].1, EMPTY_MSG);
+        i += 1;
+        match message {
+            Msg::Event { remote, args } => remotes::deliver_event(lua, engine, endpoint, bridge, remote, args)?,
+            Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
+            Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
+            change => replicate::apply(lua, engine, endpoint, change)?,
+        }
+    }
+    Ok(())
+}
+
+fn apply_shared_ref_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, bridge: &Rc<Bridge>, list: &[(u64, bridge::Msg)], bit: u64) -> LuaResult<()> {
+    use bridge::Msg;
+    let client = endpoint.side == Side::Client;
+    let mut i = 0;
+    while i < list.len() {
+        let (mask, ref message) = list[i];
+        if mask & bit == 0 {
+            i += 1;
+            continue;
+        }
+        if client && matches!(message, Msg::Prop { .. }) {
+            i = replicate::apply_props_shared_ref_slice(engine, endpoint, list, bit, i);
+            continue;
+        }
+        i += 1;
+        match message {
+            Msg::Event { remote, args } => remotes::deliver_event_ref(lua, engine, endpoint, bridge, *remote, args)?,
+            Msg::Invoke { remote, call, args } => remotes::deliver_invoke_ref(lua, engine, endpoint, bridge, *remote, *call, args)?,
+            Msg::Return { call, result } => remotes::deliver_return_ref(lua, engine, endpoint, bridge, *call, result.as_deref().map_err(String::as_str))?,
+            change => replicate::apply_ref(lua, engine, endpoint, change)?,
         }
     }
     Ok(())

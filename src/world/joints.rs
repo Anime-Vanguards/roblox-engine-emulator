@@ -276,6 +276,13 @@ pub struct Joints {
     pub(crate) grid_links: Vec<(InstanceId, InstanceId, InstanceId, bool)>,
 }
 
+impl Joints {
+    #[inline]
+    pub(crate) fn has_property_work(&self, name: NameId) -> bool {
+        self.created != 0 || !self.regrouped.is_empty() || self.setup.as_deref().is_some_and(|setup| name == setup.anchored)
+    }
+}
+
 /// The joints indexed under one part (the rigid ones and WeldConstraints: [`link_in`]), in the order
 /// they were indexed under it. A joint taken out leaves a hole at its
 /// place (kept with the joint: [`Indexed`]), so the others keep their order and indexing or taking out a joint costs the same

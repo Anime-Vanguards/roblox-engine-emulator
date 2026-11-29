@@ -235,25 +235,32 @@ pub fn bundle_imported(server: &Engine, id: InstanceId, before: &[InstanceId]) {
         return;
     }
     // each client's copy (a session of several clients has one a client)
+    let hidden_bits = endpoint.hidden.borrow().any_bits(id);
     let links = endpoint.links.borrow().clone();
+    if hidden_bits != 0 {
+        let active = links.iter().filter(|bridge| !bridge.left.get()).fold(0u64, |mask, bridge| mask | bridge.bit.get());
+        let bits = hidden_bits & active;
+        if bits != 0 {
+            let state = server.state.borrow();
+            let mut hidden = endpoint.hidden.borrow_mut();
+            for &root in &made {
+                hidden.hide_tree(&state, root, bits, super::replicate::Hidden::Lacks);
+            }
+        }
+    }
     for bridge in &links {
+        if hidden_bits & bridge.bit.get() != 0 {
+            continue;
+        }
         imported_for(server, bridge, id, &made, &removed);
     }
 }
 
 /// [`bundle_imported`] for one client (its bridge): a client that left has no copy to take what the import made; one whose view
-/// `id` is out of (another player's PlayerGui) lacks it, and gets it with `id` when that comes into its view
+/// `id` is out of (another player's PlayerGui) was already noted in [`Endpoint::hidden`] above
 #[cfg(feature = "bundles")]
 fn imported_for(server: &Engine, bridge: &super::Bridge, id: InstanceId, made: &[InstanceId], removed: &[InstanceId]) {
     if bridge.left.get() {
-        return;
-    }
-    if bridge.hidden.borrow().contains_key(&id) {
-        let state = server.state.borrow();
-        let mut hidden = bridge.hidden.borrow_mut();
-        for &root in made {
-            super::replicate::hide_tree(&state, &mut hidden, root, super::replicate::Hidden::Lacks);
-        }
         return;
     }
     let Some(client) = bridge.client.borrow().upgrade() else { return };

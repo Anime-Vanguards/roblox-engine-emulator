@@ -37,7 +37,7 @@ use lune_roblox::datatypes::types as lune;
 use mlua::prelude::*;
 use rbx_dom_weak::types::{self as dom, Variant};
 
-use crate::{Engine, InstanceId, lua::bindable::{self, Refused, Tally}, value::Value};
+use crate::{Engine, InstanceId, lua::bindable::{self, Refused, Tally}, value::{Str, Value}};
 
 /// A sent value.
 #[derive(Clone, Debug)]
@@ -46,8 +46,8 @@ pub enum Wire {
     Bool(bool),
     Number(f64),
     Vector([f32; 3]),
-    String(Box<[u8]>),
-    Buffer(Box<[u8]>),
+    String(Str),
+    Buffer(Rc<[u8]>),
     /// The sender's instance: the receiver's copy of it, or nil
     Instance(InstanceId),
     /// An InstanceHandle of the sender's instance, or of none: a handle of the receiver's copy, or of none
@@ -63,13 +63,13 @@ pub enum Wire {
     /// A prelude proxy datatype (Faces, Axes, PathWaypoint, SecurityCapabilities) as its typeof and fields, which the receiver's
     /// prelude makes it again from (lua/prelude.luau `ProxyFields`, `ProxyFromFields`)
     Proxy { kind: Box<str>, fields: Box<[Wire]> },
-    Table(Box<[(Key, Wire)]>),
+    Table(Rc<[(Key, Wire)]>),
 }
 
 #[derive(Clone, Debug)]
 pub enum Key {
     Index(u32),
-    Name(Box<[u8]>),
+    Name(Str),
 }
 
 /// The arguments of a call, captured, their tables starting above the call's frame of `height` values (the module's notes): an
@@ -79,23 +79,56 @@ pub fn capture_all(lua: &Lua, engine: &Engine, values: &[LuaValue], height: usiz
     super::copier::capture_all(lua, engine, values, height)
 }
 
+/// [`capture_all`] from borrowed values directly (no intermediate `Vec<LuaValue>` or `LuaValue` clones)
+pub(super) fn capture_iter<'a>(lua: &Lua, engine: &Engine, values: impl ExactSizeIterator<Item = &'a LuaValue>, height: usize) -> Result<Box<[Wire]>, Refused> {
+    super::copier::capture_iter(lua, engine, values, height)
+}
+
 /// A received table each handler rebuilds (copier.rs), its instances already the receiver's
 pub struct Delivered(pub Rc<Wire>);
 
 impl LuaUserData for Delivered {}
+
+/// Whether `entries` contains any `Instance` or `Handle` that must be mapped per receiver
+fn has_instances(entries: &[(Key, Wire)]) -> bool {
+    entries.iter().any(|(_, item)| match item {
+        Wire::Instance(_) | Wire::Handle(_) => true,
+        Wire::Table(inner) => has_instances(inner),
+        _ => false,
+    })
+}
 
 /// `wire`'s instances made the receiver's (`map`): in a table, an instance it lacks nil; a handle's, one it lacks none
 fn map_instances(wire: &mut Wire, map: &dyn Fn(InstanceId) -> Option<InstanceId>) {
     match wire {
         Wire::Handle(target) => *target = target.and_then(map),
         Wire::Table(entries) => {
-            for (_, item) in entries.iter_mut() {
-                match item {
-                    Wire::Instance(id) => *item = map(*id).map_or(Wire::Nil, Wire::Instance),
-                    Wire::Table(_) | Wire::Handle(_) => map_instances(item, map),
-                    _ => {}
-                }
+            if !has_instances(entries) {
+                return;
             }
+            if let Some(entries) = Rc::get_mut(entries) {
+                for (_, item) in entries.iter_mut() {
+                    match item {
+                        Wire::Instance(id) => *item = map(*id).map_or(Wire::Nil, Wire::Instance),
+                        Wire::Table(_) | Wire::Handle(_) => map_instances(item, map),
+                        _ => {}
+                    }
+                }
+                return;
+            }
+            let mapped: Vec<(Key, Wire)> = entries
+                .iter()
+                .map(|(key, item)| {
+                    let mut item = item.clone();
+                    match &mut item {
+                        Wire::Instance(id) => item = map(*id).map_or(Wire::Nil, Wire::Instance),
+                        Wire::Table(_) | Wire::Handle(_) => map_instances(&mut item, map),
+                        _ => {}
+                    }
+                    (key.clone(), item)
+                })
+                .collect();
+            *entries = Rc::from(mapped);
         }
         _ => {}
     }
@@ -119,8 +152,8 @@ pub fn capture(lua: &Lua, engine: &Engine, value: &LuaValue, ancestors: &mut Vec
         LuaValue::Boolean(flag) => Wire::Bool(*flag),
         LuaValue::Integer(number) => Wire::Number(*number as f64),
         LuaValue::Number(number) => Wire::Number(number_sent(*number)),
-        LuaValue::String(text) => Wire::String(text.as_bytes().to_vec().into_boxed_slice()),
-        LuaValue::Buffer(buffer) => Wire::Buffer(buffer.to_vec().into_boxed_slice()),
+        LuaValue::String(text) => Wire::String(Str::new(&text.as_bytes())),
+        LuaValue::Buffer(buffer) => Wire::Buffer(Rc::from(buffer.to_vec())),
         LuaValue::Vector(vector) => Wire::Vector([vector.x(), vector.y(), vector.z()]),
         LuaValue::Table(table) => capture_table(lua, engine, table, ancestors, height, tally)?,
         LuaValue::UserData(userdata) => match capture_userdata(userdata) {
@@ -154,6 +187,7 @@ fn number_sent(number: f64) -> f64 {
 /// A stored property value as it reaches the other VM: a datatype a script made (kept by the engine as its VM's userdata: a
 /// part's CustomPhysicalProperties, say) as an engine value, a CFrame's rotation as the network carries it ([`carried`]); a
 /// table, function or other VM value as None
+#[inline]
 pub fn portable(value: &Value) -> Option<Value> {
     held(value).map(|value| carried(value, false))
 }
@@ -161,6 +195,7 @@ pub fn portable(value: &Value) -> Option<Value> {
 /// Property `name` of an instance of `class` as the other side's copy stores it: [`portable`], then a CFrame stored as that
 /// side stores one a script writes (lua/instance.rs stored_cframe: a client orthonormalizes an Attachment's received CFrame,
 /// as measured: tools/parity/probes/loopback/cframe_wire.luau)
+#[inline]
 pub fn portable_property(reflection: &crate::reflection::Reflection, class: crate::reflection::ClassId, name: crate::NameId, value: &Value) -> Option<Value> {
     let value = portable(value)?;
     if let Value::Dom(variant) = &value
@@ -174,11 +209,13 @@ pub fn portable_property(reflection: &crate::reflection::Reflection, class: crat
 
 /// An attribute's value as it reaches the other VM: as [`portable`], but a CFrame keeps its rotation unless its columns are
 /// three different axes (project::received::attribute_replicated)
+#[inline]
 pub fn portable_attribute(value: &Value) -> Option<Value> {
     held(value).map(|value| carried(value, true))
 }
 
 /// A CFrame as the network carries it (project::received::replicated_cframe); any other value as it is
+#[inline]
 fn carried(value: Value, attribute: bool) -> Value {
     if let Value::Dom(variant) = &value
         && let Variant::CFrame(cframe) = &**variant
@@ -189,6 +226,7 @@ fn carried(value: Value, attribute: bool) -> Value {
 }
 
 /// A stored value the other VM can hold (a VM's own datatype userdata as an engine value)
+#[inline]
 fn held(value: &Value) -> Option<Value> {
     match value {
         Value::Lua(lua_value) => match &**lua_value {
@@ -269,7 +307,7 @@ fn capture_table(lua: &Lua, engine: &Engine, table: &LuaTable, ancestors: &mut V
     ancestors.push(pointer);
     let entries = capture_entries(lua, engine, table, ancestors, height, tally);
     ancestors.pop();
-    Ok(Wire::Table(entries?.into_boxed_slice()))
+    Ok(Wire::Table(Rc::from(entries?)))
 }
 
 /// The stack slot a value held by a table at `height` sits at: a table's is checked (bindable.rs `nested_height`) before
@@ -301,7 +339,7 @@ fn capture_entries(lua: &Lua, engine: &Engine, table: &LuaTable, ancestors: &mut
         tally.add(key.len() + bytes_of(&item))?;
         let wire = capture(lua, engine, &item, ancestors, item_height(&item, height, false)?, tally)?;
         if !matches!(wire, Wire::Nil) {
-            entries.push((Key::Name(key.into_boxed_slice()), wire));
+            entries.push((Key::Name(Str::new(&key)), wire));
         }
     }
     keep_last_of_each_name(&mut entries);
@@ -316,7 +354,7 @@ fn capture_entries(lua: &Lua, engine: &Engine, table: &LuaTable, ancestors: &mut
 fn keep_last_of_each_name(entries: &mut Vec<(Key, Wire)>) {
     fn name(entry: &(Key, Wire)) -> &[u8] {
         match &entry.0 {
-            Key::Name(name) => name,
+            Key::Name(name) => name.as_bytes(),
             Key::Index(_) => &[],
         }
     }
@@ -370,7 +408,7 @@ mod name_tests {
             entries
                 .iter()
                 .map(|(key, wire)| match (key, wire) {
-                    (Key::Name(name), Wire::Number(number)) => (name.to_vec(), *number as u64),
+                    (Key::Name(name), Wire::Number(number)) => (name.as_bytes().to_vec(), *number as u64),
                     _ => unreachable!(),
                 })
                 .collect()
@@ -382,15 +420,15 @@ mod name_tests {
             let mut walked: Vec<(Key, Wire)> = Vec::new();
             let mut entries: Vec<(Key, Wire)> = Vec::new();
             for (number, key) in keys.iter().enumerate() {
-                walked.retain(|(existing, _)| !matches!(existing, Key::Name(name) if **name == **key));
-                walked.push((Key::Name(key.clone().into_boxed_slice()), Wire::Number(number as f64)));
-                entries.push((Key::Name(key.clone().into_boxed_slice()), Wire::Number(number as f64)));
+                walked.retain(|(existing, _)| !matches!(existing, Key::Name(name) if name.as_bytes() == key.as_slice()));
+                walked.push((Key::Name(Str::new(key)), Wire::Number(number as f64)));
+                entries.push((Key::Name(Str::new(key)), Wire::Number(number as f64)));
             }
             keep_last_of_each_name(&mut entries);
             assert_eq!(numbered(&entries), numbered(&walked), "round {round}: {count} keys of {names} names");
         }
         // 10,000 keys, each name twice: in milliseconds
-        let mut entries: Vec<(Key, Wire)> = (0..10_000).map(|number| (Key::Name(format!("key{}", number % 5000).into_bytes().into_boxed_slice()), Wire::Number(number as f64))).collect();
+        let mut entries: Vec<(Key, Wire)> = (0..10_000).map(|number| (Key::Name(Str::from(format!("key{}", number % 5000))), Wire::Number(number as f64))).collect();
         let started = std::time::Instant::now();
         keep_last_of_each_name(&mut entries);
         let took = started.elapsed();
@@ -408,7 +446,7 @@ pub fn delivered(lua: &Lua, engine: &Engine, wire: Wire, map: &dyn Fn(InstanceId
         Wire::Bool(flag) => Value::Bool(flag),
         Wire::Number(number) => Value::Number(number),
         Wire::Vector([x, y, z]) => Value::Vector3(dom::Vector3::new(x, y, z)),
-        Wire::String(text) => Value::String(crate::value::Str::new(&text)),
+        Wire::String(text) => Value::String(text),
         Wire::Instance(id) => map(id).map_or(Value::Nil, Value::Instance),
         Wire::Value(value) => value,
         // (the message's own copy, kept: each handler rebuilds its table or buffer, or makes its handle, from it, copier.rs)
@@ -422,6 +460,27 @@ pub fn delivered(lua: &Lua, engine: &Engine, wire: Wire, map: &dyn Fn(InstanceId
     })
 }
 
+/// [`delivered`] from a shared `&Wire` (avoids cloning primitive, string, instance and object variants for each client of a session)
+pub(super) fn delivered_ref(lua: &Lua, engine: &Engine, wire: &Wire, map: &dyn Fn(InstanceId) -> Option<InstanceId>) -> LuaResult<Value> {
+    Ok(match wire {
+        Wire::Nil => Value::Nil,
+        Wire::Bool(flag) => Value::Bool(*flag),
+        Wire::Number(number) => Value::Number(*number),
+        Wire::Vector([x, y, z]) => Value::Vector3(dom::Vector3::new(*x, *y, *z)),
+        Wire::String(text) => Value::String(text.clone()),
+        Wire::Instance(id) => map(*id).map_or(Value::Nil, Value::Instance),
+        Wire::Value(value) => value.clone(),
+        Wire::Table(_) | Wire::Buffer(_) | Wire::Handle(_) => {
+            let mut kept = wire.clone();
+            map_instances(&mut kept, map);
+            Value::Lua(Box::new(LuaValue::UserData(lua.create_userdata(Delivered(Rc::new(kept)))?)))
+        }
+        Wire::Random(_) | Wire::TweenInfo { .. } | Wire::DateTime(_) | Wire::User(_) | Wire::ColorKeypoint(_) | Wire::NumberKeypoint(_) | Wire::Proxy { .. } => {
+            Value::Lua(Box::new(object(lua, engine, wire)?))
+        }
+    })
+}
+
 /// A value rebuilt now in the receiver's VM (a RemoteFunction's results and arguments go straight to their thread)
 pub fn rebuilt(lua: &Lua, engine: &Engine, wire: &Wire, map: &dyn Fn(InstanceId) -> Option<InstanceId>) -> LuaResult<LuaValue> {
     match wire {
@@ -430,10 +489,10 @@ pub fn rebuilt(lua: &Lua, engine: &Engine, wire: &Wire, map: &dyn Fn(InstanceId)
         Wire::Nil => Ok(LuaValue::Nil),
         Wire::Bool(flag) => Ok(LuaValue::Boolean(*flag)),
         Wire::Number(number) => Ok(LuaValue::Number(*number)),
-        Wire::String(text) => lua.create_string(&**text).map(LuaValue::String),
+        Wire::String(text) => lua.create_string(text.as_bytes()).map(LuaValue::String),
         Wire::Handle(target) => crate::lua::types::instance_handle(lua, engine, target.and_then(map)),
         other => {
-            let value = delivered(lua, engine, other.clone(), map)?;
+            let value = delivered_ref(lua, engine, other, map)?;
             crate::lua::convert::to_lua(lua, engine, &value)
         }
     }

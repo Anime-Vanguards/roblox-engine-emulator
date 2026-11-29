@@ -123,10 +123,22 @@ impl DerivedViews {
         self.cache.borrow_mut().clear();
     }
 
+    /// Whether `source` is a derived-view source on any class (flat lookup, no `Rc` clone)
+    #[inline]
+    pub fn has_source(&self, source: NameId) -> bool {
+        self.has_source.get(source as usize).copied().unwrap_or(false)
+    }
+
+    /// Whether `source` is a BasePart companion source (flat lookup)
+    #[inline]
+    pub fn has_companion(&self, source: NameId) -> bool {
+        self.has_companion.get(source as usize).copied().unwrap_or(false)
+    }
+
     /// DerivedFor: the views of `source` on `class` and its superclasses (own class first).
     #[inline]
     pub fn views_for(&self, reflection: &Reflection, class: ClassId, source: NameId) -> Rc<[Rc<DerivedView>]> {
-        if !self.has_source.get(source as usize).copied().unwrap_or(false) {
+        if !self.has_source(source) {
             return self.empty.clone();
         }
         self.views_for_slow(reflection, class, source)
@@ -659,7 +671,7 @@ pub fn changed_views(
     old: Option<&Value>,
     companions: Option<&Companions>,
 ) -> (Vec<NameId>, Vec<NameId>) {
-    if hooks.derived.is_empty() {
+    if hooks.derived.is_empty() || !hooks.derived.has_source(source) {
         return (Vec::new(), Vec::new());
     }
     let instance = state.dom.at(id);

@@ -28,7 +28,7 @@ pub enum Msg {
     /// the client makes and puts under `parent` at once (its first node the root, in GetDescendants' order). `groups`: the
     /// own collision groups of the WorldModels in it that have any, by node index, which their copies take before the tree
     /// enters (services/physics.rs sent_models)
-    Tree { parent: InstanceId, nodes: Vec<Node>, groups: Vec<(u32, crate::services::physics::Snapshot)> },
+    Tree { parent: InstanceId, nodes: Vec<Node>, groups: Box<[(u32, crate::services::physics::Snapshot)]> },
     /// An instance the client has moved: under `parent` (mapped at delivery), or out of the replicated containers (None)
     Parent { id: InstanceId, parent: Option<InstanceId> },
     /// An instance coming back into the replicated containers: its copy's children that are copies leave it first (each to
@@ -55,12 +55,14 @@ pub enum Msg {
     Return { call: u32, result: Result<Box<[Wire]>, String> },
     /// An event of the server's player that its client fires too (Player.OnTeleport), its values the same on both sides
     Fire { id: InstanceId, name: NameId, values: Vec<Value> },
-    /// PhysicsService collision-group registry snapshot (names + collidable masks)
-    CollisionGroups(crate::services::physics::Snapshot),
+    /// PhysicsService collision-group registry snapshot (names + collidable masks; boxed so [`Msg`] stays cache-line sized)
+    CollisionGroups(Box<crate::services::physics::Snapshot>),
     /// A WorldModel's own collision groups, as a snapshot: in the place of their first change in a frame, or in front of the
     /// Parent message of a copy that comes back into the replicated containers (a new copy gets them in its Tree)
-    WorldGroups { id: InstanceId, snapshot: crate::services::physics::Snapshot },
+    WorldGroups { id: InstanceId, snapshot: Box<crate::services::physics::Snapshot> },
 }
+
+const _: () = assert!(std::mem::size_of::<Msg>() <= 64);
 
 /// One instance of a [`Msg::Tree`]: the server's id, its class, its parent's index in the tree (none: the root), its
 /// replicated properties (instance values the server's ids), attributes, tags and the source a client copy gets
@@ -88,10 +90,20 @@ pub type Shared = Vec<(u64, Msg)>;
 
 /// Messages sealed at the end of a sender's frame, delivered at the receiver's frame `due`: the sender's own, or (a server's
 /// frame in a session of several clients) its client's of a [`Shared`] list, by the bridge's bit
-struct Batch {
+pub(super) struct Batch {
     due: u64,
-    messages: Vec<Msg>,
-    shared: Option<(std::rc::Rc<Shared>, u64)>,
+    pub(super) messages: Vec<Msg>,
+    pub(super) shared: Option<(std::rc::Rc<Shared>, u64)>,
+}
+
+/// What a receiver takes at its receive point ([`Bridge::take_due`]): owned messages, a shared list (borrowed or unwrapped by the
+/// last client) without allocating or cloning a copy per client, or several batches when reliable and unreliable / delayed batches
+/// arrive on the same frame.
+pub(super) enum Due {
+    Owned(Vec<Msg>),
+    OwnedShared { list: Shared, bit: u64 },
+    Shared { shared: std::rc::Rc<Shared>, bit: u64 },
+    Batches(Vec<Batch>),
 }
 
 impl Batch {
@@ -143,6 +155,32 @@ impl Stream {
             }
         }
         Some(out)
+    }
+
+    /// The batches due by the receiver's frame `frame`, oldest first, without cloning shared server lists
+    fn take_due_raw(&mut self, frame: u64) -> Option<Due> {
+        if self.sealed.front().is_none_or(|batch| batch.due > frame) {
+            return None;
+        }
+        let first = self.sealed.pop_front()?;
+        if self.sealed.front().is_none_or(|batch| batch.due > frame) {
+            return Some(match first.shared {
+                None => Due::Owned(first.messages),
+                Some((shared, bit)) if first.messages.is_empty() => match std::rc::Rc::try_unwrap(shared) {
+                    Ok(list) => Due::OwnedShared { list, bit },
+                    Err(shared) => Due::Shared { shared, bit },
+                },
+                Some(shared) => Due::Batches(vec![Batch { due: first.due, messages: first.messages, shared: Some(shared) }]),
+            });
+        }
+        let mut batches = Vec::with_capacity(2);
+        batches.push(first);
+        while self.sealed.front().is_some_and(|batch| batch.due <= frame) {
+            if let Some(batch) = self.sealed.pop_front() {
+                batches.push(batch);
+            }
+        }
+        Some(Due::Batches(batches))
     }
 
     pub fn pending(&self) -> usize {
@@ -380,6 +418,13 @@ impl Bridge {
         let frame = self.frames[side.index()].get() + 1;
         self.frames[side.index()].set(frame);
         self.streams[side.other().index()].borrow_mut().take_due(frame)
+    }
+
+    /// `side` starts a frame: the messages due for it now without cloning shared server lists (none: one compare, no allocation)
+    pub(super) fn take_due(&self, side: Side) -> Option<Due> {
+        let frame = self.frames[side.index()].get() + 1;
+        self.frames[side.index()].set(frame);
+        self.streams[side.other().index()].borrow_mut().take_due_raw(frame)
     }
 
     /// Messages on their way, both ways (tests)

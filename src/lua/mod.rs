@@ -492,6 +492,16 @@ pub fn instance_id(value: &LuaValue) -> Option<InstanceId> {
 }
 
 pub fn enum_item_value(lua: &Lua, engine: &Engine, item: EnumItemId) -> LuaResult<LuaValue> {
+    // With the raw Instance API, enum item userdata live in its Luau table (as `signal_value` keeps signals):
+    // avoids allocating a dense ~16k-slot Rust vector (~260 KB) per engine and pinning every accessed item in mlua's ref stack.
+    if let Some(existing) = raw::enum_item_userdata(engine, item)? {
+        if !existing.is_nil() {
+            return Ok(existing);
+        }
+        let userdata = lua.create_any_userdata(types::LEnumItem(item))?;
+        raw::remember_enum_item(engine, item, &userdata)?;
+        return Ok(LuaValue::UserData(userdata));
+    }
     let index = item as usize;
     {
         let refs = engine.lua.borrow();
@@ -503,7 +513,7 @@ pub fn enum_item_value(lua: &Lua, engine: &Engine, item: EnumItemId) -> LuaResul
     {
         let mut refs = engine.lua.borrow_mut();
         if refs.enum_items.len() <= index {
-            refs.enum_items.resize(engine.reflection.enum_items.len().max(index + 1), None);
+            refs.enum_items.resize(index + 1, None);
         }
         refs.enum_items[index] = Some(userdata.clone());
     }
@@ -522,7 +532,7 @@ pub fn enum_value(lua: &Lua, engine: &Engine, id: EnumId) -> LuaResult<LuaValue>
     let userdata = lua.create_any_userdata(types::LEnum(id))?;
     let mut refs = engine.lua.borrow_mut();
     if refs.enums.len() <= index {
-        refs.enums.resize(engine.reflection.enums.len().max(index + 1), None);
+        refs.enums.resize(index + 1, None);
     }
     refs.enums[index] = Some(userdata.clone());
     Ok(LuaValue::UserData(userdata))

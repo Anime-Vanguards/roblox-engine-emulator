@@ -917,7 +917,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
 
     let mut hooks = engine.hooks.borrow_mut();
     let edit = engine.options.edit_mode();
-    hooks.property_changed.push(Box::new(move |state, id, name| property_changed(state, &reflection, &names, id, name, edit)));
+    let watched = [names.cframe, K::Health as NameId, K::MaxHealth as NameId, K::WalkToPoint as NameId];
+    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| property_changed(state, &reflection, &names, id, name, edit)));
     hooks.instance_freed.push(Box::new(|state, id| {
         let humanoids = &mut state.humanoids;
         if humanoids.kept.remove(&id).is_some() {

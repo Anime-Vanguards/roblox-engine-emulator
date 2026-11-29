@@ -381,6 +381,13 @@ pub struct Spatial {
     entries: u64,
 }
 
+impl Spatial {
+    #[inline]
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+}
+
 /// Resolves the names the indexes read (world/mod.rs install).
 pub fn install(engine: &Engine) {
     let reflection = &engine.reflection;

@@ -104,6 +104,20 @@ mod loopback_alloc {
         assert!(pair <= server + client, "the pair allocated {pair} where its engines alone allocate {server} + {client}");
     }
 
+    #[test]
+    fn multi_client_idle_loopback_frame_allocates_nothing_of_its_own() {
+        let (server, client) = (plain(RunContext::Server), plain(RunContext::Client));
+        let profile = |id: u64| roblox_engine_emulator::client_profile::ClientProfile::from_json(&serde_json::json!({"identity": {"userId": id}})).unwrap();
+        let mut opts = options(RunContext::Loopback);
+        opts.profile = profile(1);
+        opts.roster = vec![profile(2), profile(3)];
+        let session = loopback::start(&Engine::new, &opts, &ProjectSpec::default(), loopback::Spec::default(), &|_, _| {}).unwrap();
+        loopback::join(&session.lua, &session.engine).unwrap();
+        let (server, client, session) = (idle_allocations(&server, 100), idle_allocations(&client, 100), idle_allocations(&session, 100));
+        eprintln!("allocations over 100 idle frames (3 clients): server {server}, client {client}, session {session}");
+        assert!(session <= server + 3 * client, "the 3-client session allocated {session} where its engines alone allocate {server} + 3 * {client}");
+    }
+
     /// The memory rows of the loopback bench: the second engine's heap, what the join's copy holds per instance
     #[test]
     #[ignore]

@@ -46,7 +46,7 @@
 
 use std::{
     cell::{OnceCell, RefCell},
-    rc::{Rc, Weak},
+    rc::Rc,
 };
 
 use mlua::prelude::*;
@@ -191,10 +191,13 @@ struct InputActions {
     wheel_frame: std::cell::Cell<Option<u64>>,
 }
 
-impl crate::Extension for InputActions {}
+#[derive(Default)]
+struct InputActionsExt(Rc<InputActions>);
 
-fn extension(engine: &Engine) -> &InputActions {
-    engine.extension_or_insert_with(InputActions::default)
+impl crate::Extension for InputActionsExt {}
+
+fn extension(engine: &Engine) -> &Rc<InputActions> {
+    &engine.extension_or_insert_with(InputActionsExt::default).0
 }
 
 fn names(engine: &Engine) -> Option<Rc<Names>> {
@@ -402,32 +405,48 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         }));
     }
 
+    let input = extension(engine).clone();
     // (the wheel's actions go back at the first frame it did not turn in: deliver_wheel)
-    engine.state.borrow_mut().sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(|_, engine, _| {
-        wheel_rest(engine);
+    let wheel_input = input.clone();
+    engine.state.borrow_mut().sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(move |_, engine, _| {
+        if wheel_input.wheel_frame.get().is_some() {
+            wheel_rest(engine);
+        }
         Ok(())
     }));
-    let weak = Rc::downgrade(engine);
     let mut hooks = engine.hooks.borrow_mut();
-    let on_move: Weak<Engine> = weak.clone();
+    let (context, action, binding) = (n.context, n.action, n.binding);
+    let (move_input, move_names) = (input.clone(), n.clone());
     hooks.hierarchy_changed.push(Box::new(move |state, id, _, new_parent| {
-        let Some(engine) = on_move.upgrade() else { return };
-        let (Some(names), input) = (names(&engine), extension(&engine)) else { return };
-        moved(state, input, &names, id, new_parent);
+        if class_of(state, id) != Some(context) && move_input.states.borrow().is_empty() && move_input.holds.borrow().is_empty() {
+            return;
+        }
+        moved(state, &move_input, &move_names, id, new_parent);
     }));
-    let on_change = weak.clone();
-    hooks.property_changed.push(Box::new(move |state, id, name| {
-        let Some(engine) = on_change.upgrade() else { return };
-        let (Some(names), input) = (names(&engine), extension(&engine)) else { return };
-        changed(state, input, &names, id, name);
+    let watched = [
+        n.enabled, n.priority, n.kind, n.key_code,
+        n.modifiers[0], n.modifiers[1],
+        n.directions[0], n.directions[1], n.directions[2], n.directions[3], n.directions[4], n.directions[5],
+    ];
+    let (change_input, change_names) = (input.clone(), n);
+    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
+        let Some(class) = class_of(state, id) else { return };
+        if class != context && class != action && class != binding {
+            return;
+        }
+        changed(state, &change_input, &change_names, id, name);
     }));
-    let on_free = weak;
+    let free_input = input;
     hooks.instance_freed.push(Box::new(move |_, id| {
-        let Some(engine) = on_free.upgrade() else { return };
-        let input = extension(&engine);
-        input.states.borrow_mut().remove(&id);
-        input.holds.borrow_mut().retain(|hold| hold.action != id && hold.binding != id);
-        input.order.borrow_mut().retain(|&context| context != id);
+        if !free_input.states.borrow().is_empty() {
+            free_input.states.borrow_mut().remove(&id);
+        }
+        if !free_input.holds.borrow().is_empty() {
+            free_input.holds.borrow_mut().retain(|hold| hold.action != id && hold.binding != id);
+        }
+        if !free_input.order.borrow().is_empty() {
+            free_input.order.borrow_mut().retain(|&context| context != id);
+        }
     }));
 }
 

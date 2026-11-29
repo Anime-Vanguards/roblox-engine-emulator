@@ -1330,8 +1330,12 @@ pub(super) fn install(engine: &Rc<Engine>) {
     drop(behaviors);
 
     let mut hooks = engine.hooks.borrow_mut();
+    let watched = [
+        names.sound_id, names.playing, names.time_position, names.playback_speed,
+        names.volume, names.looped, names.regions_enabled, names.playback_region, names.loop_region, names.sound_group,
+    ];
     let (n, weak) = (names.clone(), Rc::downgrade(engine));
-    hooks.property_changed.push(Box::new(move |state, id, name| {
+    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
         if state.dom.at(id).class != sound || state.sounds.writing {
             return;
         }

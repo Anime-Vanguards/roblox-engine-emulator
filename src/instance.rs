@@ -541,6 +541,11 @@ pub(crate) fn fire_event_measured_from(
     }
 }
 
+/// [`fire_event_measured`] when the caller already looked up `signal`
+pub(crate) fn fire_signal_measured(state: &mut State, signal: SignalId, args: Vec<Value>, kind: SignalKind) {
+    fire_measured(state, signal, args, kind);
+}
+
 /// [`fire`] for an event of the kinds Studio's bench measured (cost.rs `signal_costs`, `signal_kinds`)
 fn fire_measured(state: &mut State, signal: SignalId, args: Vec<Value>, kind: SignalKind) {
     let (queue, resume) = crate::cost::signal_costs(kind);
@@ -609,9 +614,7 @@ pub fn raw_set_unsignalled(
     let (changed, _) = store(state, reflection, id, name, value);
     if changed {
         state.quiet_write = true;
-        for hook in &hooks.property_changed {
-            hook(state, id, name);
-        }
+        hooks.run_property_changed(state, id, name);
         state.quiet_write = false;
     }
     changed
@@ -673,6 +676,10 @@ fn notify_changed_events(state: &mut State, reflection: &Reflection, hooks: &Hoo
     // listens to fire when their value changed, before or after the source's events; a part's companion events
     // (derived::Companions: Position, Orientation and Rotation beside CFrame, AssemblyMass beside Size, ...) fire
     // whatever their values
+    if !hooks.derived.has_companion(name) && !hooks.derived.has_source(name) {
+        fire_changed(state, reflection, id, name);
+        return;
+    }
     let companions = hooks.derived.companions_for(reflection, state.dom.at(id).class, name);
     let (before, after) = super::derived::changed_views(state, reflection, hooks, id, name, old, companions.as_deref());
     if let Some(companions) = &companions {
@@ -696,15 +703,19 @@ fn notify_changed_events(state: &mut State, reflection: &Reflection, hooks: &Hoo
 
 /// NotifyChanged's hooks (the PropertyChanged hooks, rigid assemblies).
 fn notify_changed_hooks(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, name: NameId, old: Option<Value>) {
-    for hook in &hooks.property_changed {
-        hook(state, id, name);
-    }
+    hooks.run_property_changed(state, id, name);
     // (CreateCollection's collections: services/collections.rs)
-    super::services::collections::property_changed(state, reflection, id, name);
+    if state.collection.handles.has_live() {
+        super::services::collections::property_changed(state, reflection, id, name);
+    }
     // Rigid assemblies: a part's CFrame moves its assembly, a joint's change settles it
-    super::world::joints::property_changed(state, reflection, hooks, id, name, old.as_ref());
+    if state.joints.has_property_work(name) {
+        super::world::joints::property_changed(state, reflection, hooks, id, name, old.as_ref());
+    }
     // (what the write did to the spatial grid's units: world/broadphase.rs settle)
-    super::world::broadphase::settle(state, reflection);
+    if !state.joints.grid_links.is_empty() || state.spatial.has_pending() {
+        super::world::broadphase::settle(state, reflection);
+    }
 }
 
 /// Changed and the property's own signal for a property the engine computes rather than stores (no hooks run): Camera's

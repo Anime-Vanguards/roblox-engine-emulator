@@ -914,6 +914,14 @@ pub fn instance_value(lua: &Lua, engine: &Engine, id: InstanceId) -> LuaResult<L
     create.call::<LuaValue>((id.index, id.generation))
 }
 
+/// The userdata of an enum item (nil: none yet); `None` without the raw API.
+pub fn enum_item_userdata(engine: &Engine, item: u32) -> LuaResult<Option<LuaValue>> {
+    match api(engine) {
+        Some(api) => Ok(Some(api.enums.raw_get(item as i64 + 1)?)),
+        None => Ok(None),
+    }
+}
+
 /// Mirrors an enum item's userdata into the tables C reads.
 pub fn remember_enum_item(engine: &Engine, item: u32, value: &LuaAnyUserData) -> LuaResult<()> {
     if let Some(api) = api(engine) {

@@ -133,7 +133,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, camera: Cl
     }));
     // A FieldOfView change, by any write: the views' Changed after FieldOfView's (but the one a view write fired already)
     let reflection = engine.reflection.clone();
-    engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| {
+    engine.hooks.borrow_mut().add_property_hook_for(&[names.fov], Box::new(move |state, id, name| {
         if name != names.fov || state.quiet_write || state.dom.at(id).class != camera {
             return;
         }

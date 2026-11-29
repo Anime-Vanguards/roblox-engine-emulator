@@ -181,7 +181,14 @@ pub fn install(engine: &Rc<Engine>) {
     }
     let Some(names) = names else { return };
     // An Enabled or Disabled write of a script: a start where it runs, a stop where it ran
-    engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| {
+    let mut watched = [names.enabled; 2];
+    let watched = if let Some(disabled) = names.disabled {
+        watched[1] = disabled;
+        &watched[..2]
+    } else {
+        &watched[..1]
+    };
+    engine.hooks.borrow_mut().add_property_hook_for(watched, Box::new(move |state, id, name| {
         if (name == names.enabled || Some(name) == names.disabled) && state.scripts.watching() {
             enabled_changed(state, id, name, names);
         }

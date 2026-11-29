@@ -5,12 +5,12 @@
 //! pushes them from a sequence. The results are the typed copier's (tools/parity/probes/loopback/remote_values.luau and
 //! remote_tables.luau, run by tests/parity.rs; loopback_tests).
 
-use std::ffi::{c_int, c_void};
+use std::{ffi::{c_int, c_void}, rc::Rc};
 
 use mlua::{ffi, prelude::*};
 
 use super::wire::{Key, Wire};
-use crate::{Engine, InstanceId, lua::bindable::{self, Refused, Tally}};
+use crate::{Engine, InstanceId, lua::bindable::{self, Refused, Tally}, value::Str};
 
 /// A value whose capture mlua finishes (an object's slot in the side table)
 const PENDING: u32 = u32::MAX;
@@ -18,6 +18,11 @@ const PENDING: u32 = u32::MAX;
 /// Captures the tables among `values` (the rest as wire.rs captures them) into wire values, tables starting above the call's
 /// frame of `height` values (wire.rs `capture_all`), the call's copy counted against ree's guard (bindable.rs [`Tally`])
 pub fn capture_all(lua: &Lua, engine: &Engine, values: &[LuaValue], height: usize) -> Result<Box<[Wire]>, Refused> {
+    capture_iter(lua, engine, values.iter(), height)
+}
+
+/// [`capture_all`] from borrowed values directly (no intermediate `Vec<LuaValue>` or `LuaValue` clones)
+pub(super) fn capture_iter<'a>(lua: &Lua, engine: &Engine, values: impl ExactSizeIterator<Item = &'a LuaValue>, height: usize) -> Result<Box<[Wire]>, Refused> {
     let mut out = Vec::with_capacity(values.len());
     let mut tally = Tally::default();
     for value in values {
@@ -86,7 +91,7 @@ fn fill_objects(wire: &mut Wire, objects: &mut std::vec::IntoIter<Wire>) {
     match wire {
         Wire::Instance(id) if id.index == PENDING && id.generation == PENDING => *wire = objects.next().unwrap_or(Wire::Nil),
         Wire::Table(entries) => {
-            for (_, item) in entries.iter_mut() {
+            for (_, item) in Rc::get_mut(entries).expect("freshly walked table is unique").iter_mut() {
                 fill_objects(item, objects);
             }
         }
@@ -163,7 +168,7 @@ unsafe fn walk_table(state: *mut ffi::lua_State, index: c_int, side: c_int, ance
             }
         }
         ancestors.pop();
-        Ok(Wire::Table(entries.into_boxed_slice()))
+        Ok(Wire::Table(Rc::from(entries)))
     }
 }
 
@@ -195,18 +200,18 @@ unsafe fn stack_bytes(state: *mut ffi::lua_State, index: c_int, kind: c_int) -> 
 }
 
 /// A string or number key's text without mlua (a number truncated to a 64-bit integer, as bindable.rs `key_name`)
-unsafe fn key_name(state: *mut ffi::lua_State, index: c_int) -> Option<Box<[u8]>> {
+unsafe fn key_name(state: *mut ffi::lua_State, index: c_int) -> Option<Str> {
     unsafe {
         match ffi::lua_type(state, index) {
             ffi::LUA_TSTRING => {
                 let mut length = 0usize;
                 let text = ffi::lua_tolstring(state, index, &mut length) as *const u8;
-                Some(std::slice::from_raw_parts(text, length).into())
+                Some(Str::new(std::slice::from_raw_parts(text, length)))
             }
             ffi::LUA_TNUMBER => {
                 let number = ffi::lua_tonumber(state, index);
                 let integer = if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&number) { number as i64 } else { i64::MIN };
-                Some(integer.to_string().into_bytes().into_boxed_slice())
+                Some(Str::from(integer.to_string()))
             }
             _ => None,
         }
@@ -215,7 +220,7 @@ unsafe fn key_name(state: *mut ffi::lua_State, index: c_int) -> Option<Box<[u8]>
 
 /// What a key other than a string or a number gives: a boolean's or thread's error, else [`FALLBACK`] (its text is named
 /// through mlua, as bindable.rs names it: the typed copier takes the whole value)
-unsafe fn slow_key(state: *mut ffi::lua_State, index: c_int) -> Result<Box<[u8]>, String> {
+unsafe fn slow_key(state: *mut ffi::lua_State, index: c_int) -> Result<Str, String> {
     unsafe {
         match ffi::lua_type(state, index) {
             ffi::LUA_TBOOLEAN | ffi::LUA_TTHREAD => Err("Invalid table key type used".into()),
@@ -242,7 +247,7 @@ unsafe fn walk_typed(state: *mut ffi::lua_State, index: c_int, kind: c_int, side
             ffi::LUA_TSTRING => {
                 let mut length = 0usize;
                 let text = ffi::lua_tolstring(state, index, &mut length) as *const u8;
-                Wire::String(std::slice::from_raw_parts(text, length).into())
+                Wire::String(Str::new(std::slice::from_raw_parts(text, length)))
             }
             ffi::LUA_TVECTOR => {
                 let vector = ffi::lua_tovector(state, index);
@@ -251,7 +256,7 @@ unsafe fn walk_typed(state: *mut ffi::lua_State, index: c_int, kind: c_int, side
             ffi::LUA_TBUFFER => {
                 let mut length = 0usize;
                 let data = ffi::lua_tobuffer(state, index, &mut length) as *const u8;
-                Wire::Buffer(std::slice::from_raw_parts(data, length).into())
+                Wire::Buffer(Rc::from(std::slice::from_raw_parts(data, length)))
             }
             ffi::LUA_TTABLE => walk_table(state, index, side, ancestors, height, walk)?,
             ffi::LUA_TUSERDATA => match super::super::lua::raw::stack_instance(state, index) {
@@ -315,7 +320,7 @@ unsafe fn push_wire(state: *mut ffi::lua_State, wire: &Wire, next: &mut i64) {
             Wire::Number(number) => ffi::lua_pushnumber(state, *number),
             Wire::Vector([x, y, z]) => ffi::lua_pushvector(state, *x, *y, *z),
             Wire::String(text) => {
-                ffi::lua_pushlstring(state, text.as_ptr() as *const _, text.len());
+                ffi::lua_pushlstring(state, text.as_bytes().as_ptr() as *const _, text.len());
             }
             Wire::Buffer(bytes) => {
                 let data = ffi::lua_newbuffer(state, bytes.len()) as *mut u8;
@@ -336,7 +341,7 @@ unsafe fn push_wire(state: *mut ffi::lua_State, wire: &Wire, next: &mut i64) {
                     match key {
                         Key::Index(index) => ffi::lua_rawseti_(state, table, *index as c_int),
                         Key::Name(name) => {
-                            ffi::lua_pushlstring(state, name.as_ptr() as *const _, name.len());
+                            ffi::lua_pushlstring(state, name.as_bytes().as_ptr() as *const _, name.len());
                             ffi::lua_insert(state, -2);
                             ffi::lua_rawset(state, table);
                         }

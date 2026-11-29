@@ -934,9 +934,19 @@ pub struct State {
     pub scripts: scripts::Scripts,
 }
 
+/// Inline open-addressed dispatch table for built-in property hooks that watch fixed `NameId`s (power of two).
+const NAMED_PROPERTY_SLOTS: usize = 128;
+const NAMED_PROPERTY_MASK: usize = NAMED_PROPERTY_SLOTS - 1;
+const EMPTY_PROPERTY_NAME: u32 = u32::MAX;
+
 /// Rust-side hooks (the Luau runtime's InstanceModule.Hooks that engine subsystems install).
-#[derive(Default)]
 pub struct Hooks {
+    /// Built-in hooks watching fixed property names (registered via [`Self::add_property_hook_for`]),
+    /// dispatched in registration order before [`Self::property_changed`].
+    property_named: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
+    property_keys: [u32; NAMED_PROPERTY_SLOTS],
+    property_masks: [u16; NAMED_PROPERTY_SLOTS],
+    property_used: u8,
     /// A property of an instance changed (layout invalidation; after signals are queued)
     pub property_changed: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
     /// A write (instance::raw_set) stored the value the property already held: no Changed fires and
@@ -960,6 +970,91 @@ pub struct Hooks {
     /// What the 3D world did that no property records (ParticleEmitter:Emit / Clear, Trail:Clear,
     /// Sound plays and stops), reported by engine::world after the call (engine::record observes it)
     pub world_events: Vec<Box<dyn Fn(&mut State, &world::WorldEvent)>>,
+}
+
+impl Default for Hooks {
+    fn default() -> Self {
+        Hooks {
+            property_named: Vec::new(),
+            property_keys: [EMPTY_PROPERTY_NAME; NAMED_PROPERTY_SLOTS],
+            property_masks: [0; NAMED_PROPERTY_SLOTS],
+            property_used: 0,
+            property_changed: Vec::new(),
+            property_unchanged: Vec::new(),
+            attribute_changed: Vec::new(),
+            before_child_added: Vec::new(),
+            hierarchy_changed: Vec::new(),
+            instance_freed: Vec::new(),
+            derived: Default::default(),
+            world_events: Vec::new(),
+        }
+    }
+}
+
+impl Hooks {
+    /// Registers a `property_changed` hook that only reacts to `names`. When no unkeyed hook has been
+    /// pushed yet and table capacity allows, stores it in the inline `NameId -> mask` dispatch table so
+    /// writes to unrelated properties make zero indirect calls; otherwise falls back to `property_changed`
+    /// to preserve exact registration order.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn add_property_hook_for(&mut self, names: &[NameId], hook: Box<dyn Fn(&mut State, InstanceId, NameId)>) {
+        if !self.property_changed.is_empty() || self.property_named.len() >= 16 || names.contains(&EMPTY_PROPERTY_NAME) {
+            self.property_changed.push(hook);
+            return;
+        }
+        // Check worst-case load factor before mutating the table (keep <= 75% full for O(1) probes).
+        if usize::from(self.property_used) + names.len() > (NAMED_PROPERTY_SLOTS * 3) / 4 {
+            self.property_changed.push(hook);
+            return;
+        }
+        let bit = 1u16 << self.property_named.len();
+        self.property_named.push(hook);
+        for &name in names {
+            let mut slot = (name.wrapping_mul(0x9e37_79b1) >> 25) as usize;
+            loop {
+                let held = self.property_keys[slot];
+                if held == name {
+                    self.property_masks[slot] |= bit;
+                    break;
+                }
+                if held == EMPTY_PROPERTY_NAME {
+                    self.property_keys[slot] = name;
+                    self.property_masks[slot] = bit;
+                    self.property_used += 1;
+                    break;
+                }
+                slot = (slot + 1) & NAMED_PROPERTY_MASK;
+            }
+        }
+    }
+
+    #[inline]
+    fn property_mask_for(&self, name: NameId) -> u16 {
+        let mut slot = (name.wrapping_mul(0x9e37_79b1) >> 25) as usize;
+        loop {
+            let held = self.property_keys[slot];
+            if held == name {
+                return self.property_masks[slot];
+            }
+            if held == EMPTY_PROPERTY_NAME {
+                return 0;
+            }
+            slot = (slot + 1) & NAMED_PROPERTY_MASK;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn run_property_changed(&self, state: &mut State, id: InstanceId, name: NameId) {
+        let mut mask = self.property_mask_for(name);
+        while mask != 0 {
+            let index = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            (self.property_named[index])(state, id, name);
+        }
+        for hook in &self.property_changed {
+            hook(state, id, name);
+        }
+    }
 }
 
 /// What a host adds to every engine it starts (roblox-ui-renderer: GUI layout, TextService's text
@@ -1349,5 +1444,56 @@ impl Engine {
 
     pub fn class_id(&self, name: &str) -> Option<ClassId> {
         self.reflection.class_id(name)
+    }
+}
+
+#[cfg(test)]
+mod hooks_tests {
+    use super::*;
+
+    #[test]
+    fn named_property_hooks_preserve_registration_order() {
+        let engine = Engine::new(Options::default()).unwrap();
+        let mut state = engine.state.borrow_mut();
+        let mut hooks = Hooks::default();
+        let log: Rc<RefCell<Vec<u8>>> = Rc::new(RefCell::new(Vec::new()));
+        let push = |tag: u8| {
+            let log = log.clone();
+            Box::new(move |_: &mut State, _: InstanceId, _: NameId| log.borrow_mut().push(tag))
+                as Box<dyn Fn(&mut State, InstanceId, NameId)>
+        };
+        let (p1, p2, p3, p4) = (1 as NameId, 2 as NameId, 3 as NameId, 4 as NameId);
+        let id = InstanceId { index: 0, generation: 0 };
+
+        hooks.add_property_hook_for(&[p1, p2], push(1));
+        hooks.add_property_hook_for(&[p2, p3], push(2));
+        hooks.add_property_hook_for(&[p1, p3], push(3));
+
+        hooks.run_property_changed(&mut state, id, p1);
+        assert_eq!(*log.borrow(), vec![1, 3]);
+        log.borrow_mut().clear();
+
+        hooks.run_property_changed(&mut state, id, p2);
+        assert_eq!(*log.borrow(), vec![1, 2]);
+        log.borrow_mut().clear();
+
+        hooks.run_property_changed(&mut state, id, p3);
+        assert_eq!(*log.borrow(), vec![2, 3]);
+        log.borrow_mut().clear();
+
+        hooks.run_property_changed(&mut state, id, p4);
+        assert!(log.borrow().is_empty());
+
+        // An unkeyed hook pushed later (for example by a host Layer) runs after all earlier named hooks,
+        // and any named hook registered after it falls back to `property_changed` to preserve exact order.
+        hooks.property_changed.push(push(4));
+        hooks.add_property_hook_for(&[p1], push(5));
+
+        hooks.run_property_changed(&mut state, id, p1);
+        assert_eq!(*log.borrow(), vec![1, 3, 4, 5]);
+        log.borrow_mut().clear();
+
+        hooks.run_property_changed(&mut state, id, p4);
+        assert_eq!(*log.borrow(), vec![4, 5]);
     }
 }

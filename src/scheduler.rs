@@ -2800,6 +2800,7 @@ pub(crate) type EngineVisit<'a> = dyn FnMut(&Rc<Engine>) + 'a;
 /// steps this frame), a frame lasting as long as the longest one's work. Nothing is collected: `each` is walked twice.
 pub(crate) fn share_frames(each: &dyn Fn(&mut EngineVisit<'_>), duration: Option<f64>) {
     let mut lead = f64::NEG_INFINITY;
+    let mut min_stretch = f64::INFINITY;
     let mut on_work = true;
     each(&mut |engine| {
         if !on_work {
@@ -2813,9 +2814,10 @@ pub(crate) fn share_frames(each: &dyn Fn(&mut EngineVisit<'_>), duration: Option
             return;
         }
         let target = sched.now + duration.unwrap_or(sched.frame_duration);
+        min_stretch = min_stretch.min(sched.stretch);
         lead = lead.max(sched.stretch).max(sched.carry - target);
     });
-    if !on_work {
+    if !on_work || !(lead > min_stretch + 1e-9) {
         return;
     }
     each(&mut |engine| {

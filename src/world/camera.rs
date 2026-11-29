@@ -570,7 +570,7 @@ fn install_methods(engine: &Rc<Engine>, add: &mut impl FnMut(&str, super::Method
     add("GetPartsObscuringTarget", Rc::new(parts_obscuring));
     let mut hooks = engine.hooks.borrow_mut();
     if let (Some(camera_type), Some(scriptable)) = (engine.reflection.name_id("CameraType"), engine.reflection.enum_item("CameraType", "Scriptable")) {
-        hooks.property_changed.push(Box::new(move |state, id, name| {
+        hooks.add_property_hook_for(&[camera_type], Box::new(move |state, id, name| {
             if name == camera_type && state.dom.raw_get(id, camera_type).and_then(Value::as_enum) != Some(scriptable) {
                 state.cameras.rolls.remove(&id);
                 // (an Interpolate tween is cancelled, InterpolationFinished never fires: measured, a Fixed write mid-tween)
