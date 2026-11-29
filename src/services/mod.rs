@@ -17,6 +17,9 @@ pub mod encoding;
 pub mod input_actions;
 pub mod json;
 pub mod localization;
+pub mod pathfinding;
+#[cfg(test)]
+mod pathfinding_tests;
 pub mod physics;
 pub(crate) mod players;
 pub mod query;
@@ -888,6 +891,8 @@ pub fn install(engine: &Rc<Engine>) {
     query::install(engine, &mut behaviors);
     // (on every side: a playing client answers its members as a server does, measured)
     encoding::install(engine, &mut behaviors);
+    // PathfindingService:CreatePath and the Paths, every one NoPath
+    pathfinding::install(engine, &mut behaviors);
 
     install_collection_service(&mut behaviors, &reflection);
     if let (Some(collection), Some(added), Some(removed)) = (class(&reflection, "CollectionService"), name(&reflection, "TagAdded"), name(&reflection, "TagRemoved")) {

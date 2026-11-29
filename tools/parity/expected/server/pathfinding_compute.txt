@@ -1,0 +1,136 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+compute none | at once error Argument 2 missing or nil
+find none | at once error Argument 2 missing or nil
+compute one | at once error Argument 2 missing or nil
+find one | at once error Argument 2 missing or nil
+compute nil first | at once error Argument 1 missing or nil
+find nil first | at once error Argument 1 missing or nil
+compute string first | at once error Unable to cast string to Vector3
+find string first | at once error Unable to cast string to Vector3
+compute both | at once error Unable to cast Array to Vector3
+find both | at once error Unable to cast Array to Vector3
+compute nil and bad | at once error Unable to cast Array to Vector3
+find nil and bad | at once error Unable to cast Array to Vector3
+compute bad and nil | at once error Argument 2 missing or nil
+find bad and nil | at once error Argument 2 missing or nil
+compute number | at once error Unable to cast double to Vector3
+find number | at once error Unable to cast double to Vector3
+compute Vector2 | at once error Unable to cast Vector2 to Vector3
+find Vector2 | at once error Unable to cast Vector2 to Vector3
+compute CFrame | at once error Unable to cast CoordinateFrame to Vector3
+find CFrame | at once error Unable to cast CoordinateFrame to Vector3
+compute instance | at once error Unable to cast Instance to Vector3
+find instance | at once error Unable to cast Instance to Vector3
+compute Vector3int16 | at once error Unable to cast Vector3int16 to Vector3
+find Vector3int16 | at once error Unable to cast Vector3int16 to Vector3
+compute boolean | at once error Unable to cast bool to Vector3
+find boolean | at once error Unable to cast bool to Vector3
+compute function | at once error Unable to cast Function to Vector3
+find function | at once error Unable to cast Function to Vector3
+compute UDim2 | at once error Unable to cast UDim2 to Vector3
+find UDim2 | at once error Unable to cast UDim2 to Vector3
+compute Color3 | at once error Unable to cast Color3 to Vector3
+find Color3 | at once error Unable to cast Color3 to Vector3
+compute buffer | at once error Unable to cast buffer to Vector3
+find buffer | at once error Unable to cast buffer to Vector3
+compute thread | at once error Unable to cast null to Vector3
+find thread | at once error Unable to cast null to Vector3
+compute newproxy | at once error Unable to cast null to Vector3
+find newproxy | at once error Unable to cast null to Vector3
+compute enum | at once error Unable to cast Material to Vector3
+find enum | at once error Unable to cast Material to Vector3
+compute dictionary | at once error Unable to cast Dictionary to Vector3
+find dictionary | at once error Unable to cast Dictionary to Vector3
+compute signal | at once error Unable to cast EventInstance to Vector3
+find signal | at once error Unable to cast EventInstance to Vector3
+compute Rect | at once error Unable to cast Rect2D to Vector3
+find Rect | at once error Unable to cast Rect2D to Vector3
+compute waypoint | at once error Unable to cast PathWaypoint to Vector3
+find waypoint | at once error Unable to cast PathWaypoint to Vector3
+compute an Enum | at once error Unable to cast null to Vector3
+find an Enum | at once error Unable to cast null to Vector3
+string [5000, 0, 0] | error PathfindingService: path request is too long.
+string [5000,0,0] | error PathfindingService: path request is too long.
+string [5000 0 0] | error Unable to cast string to Vector3
+string [{5000, 0, 0}] | waits
+string [5000, 0] | error Unable to cast string to Vector3
+string [5000] | error Unable to cast string to Vector3
+string [5000, 0, 0, 0] | error PathfindingService: path request is too long.
+string [] | error Unable to cast string to Vector3
+string [a, b, c] | waits
+string [5e3, 0, 0] | error PathfindingService: path request is too long.
+string [ 5000 , 0 , 0 ] | error PathfindingService: path request is too long.
+string [5000;0;0] | error PathfindingService: path request is too long.
+string [inf, 0, 0] | error PathfindingService: path request is too long.
+string [nan, 0, 0] | waits
+string [5000, , 0] | error PathfindingService: path request is too long.
+string [0x1388, 0, 0] | error PathfindingService: path request is too long.
+string [Vector3.new(5000, 0, 0)] | waits
+length x 3000 | waits
+length x 3000.001 | error PathfindingService: path request is too long.
+length 2000 2000 1000 | waits
+length 2000 2000 1000.5 | error PathfindingService: path request is too long.
+length z -3000 | waits
+length z -3000.5 | error PathfindingService: path request is too long.
+length 1e30 | error PathfindingService: path request is too long.
+length inf | error PathfindingService: path request is too long.
+length nan | waits
+length inf and nan | waits
+length 1e20 and nan | waits
+ComputeRawPathAsync none | at once error Argument 3 missing or nil
+ComputeRawPathAsync two | at once error Argument 3 missing or nil
+ComputeRawPathAsync nil nil string | at once error Unable to cast string to float
+ComputeRawPathAsync string | at once error Unable to cast string to Vector3
+ComputeRawPathAsync both | at once error Unable to cast string to float
+ComputeRawPathAsync third | at once error Unable to cast string to float
+ComputeRawPathAsync third table | at once error Unable to cast Array to float
+ComputeRawPathAsync third function | at once error Unable to cast Function to float
+ComputeRawPathAsync third '5a' too long | at once error PathfindingService: path request is too long.
+ComputeRawPathAsync third true too long | at once error PathfindingService: path request is too long.
+ComputeRawPathAsync too long | at once error PathfindingService: path request is too long.
+ComputeRawPathAsync too long and third | at once error Unable to cast string to float
+ComputeSmoothPathAsync none | at once error Argument 3 missing or nil
+ComputeSmoothPathAsync two | at once error Argument 3 missing or nil
+ComputeSmoothPathAsync nil nil string | at once error Unable to cast string to float
+ComputeSmoothPathAsync string | at once error Unable to cast string to Vector3
+ComputeSmoothPathAsync both | at once error Unable to cast string to float
+ComputeSmoothPathAsync third | at once error Unable to cast string to float
+ComputeSmoothPathAsync third table | at once error Unable to cast Array to float
+ComputeSmoothPathAsync third function | at once error Unable to cast Function to float
+ComputeSmoothPathAsync third '5a' too long | at once error PathfindingService: path request is too long.
+ComputeSmoothPathAsync third true too long | at once error PathfindingService: path request is too long.
+ComputeSmoothPathAsync too long | at once error PathfindingService: path request is too long.
+ComputeSmoothPathAsync too long and third | at once error Unable to cast string to float
+refused compute | error thread is not yieldable
+refused compute bad | error Unable to cast string to Vector3
+refused compute too long | error PathfindingService: path request is too long.
+refused find | error thread is not yieldable
+refused raw | error thread is not yieldable
+refused smooth | error thread is not yieldable
+refused occlusion | ok -1
+no route | waited ok 
+after Enum.PathStatus.NoPath 0 0 -1
+extra argument | waited ok 
+again | waited ok 
+results 0 1
+after errors Enum.PathStatus.NoPath 0
+NaN | waited ok 
+the same point | waited ok 
+FindPathAsync | waited ok Path Instance nil Enum.PathStatus.NoPath 0 false
+ComputeRawPathAsync | waited ok Path Instance nil Enum.PathStatus.NoPath 0 false
+ComputeSmoothPathAsync | waited ok Path Instance nil Enum.PathStatus.NoPath 0 false
+raw 0 | waited ok Enum.PathStatus.NoPath Enum.PathStatus.NoPath Enum.PathStatus.NoPath Enum.PathStatus.NoPath
+destroyed | waited ok Enum.PathStatus.NoPath 0
+destroyed while it waits | waited ok 
+waiting suspended
+cancelled dead
+coroutine | waited ok true nil true suspended
+pcall | waited ok true
+an error after | waited error @131: raised
+events 
+in a row true true
+at any frame true true
+together 1 2 3 4 5 1
+together 1 2 3 4 5 1
+frame 8 true before wait true spawned at once true deferred after true time true

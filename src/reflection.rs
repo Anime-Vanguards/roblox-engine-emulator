@@ -284,6 +284,8 @@ pub struct ClassInfo {
     pub service: bool,
     /// How its instances refuse a Parent write ([`ParentLock`])
     pub parent_lock: ParentLock,
+    /// Its instances are copied by nothing ([`crate::instance::UNCOPIED`])
+    pub uncopied: bool,
     ancestors: Box<[u64]>,
     /// Resolved (inherited) members
     pub properties: FxHashMap<NameId, u32>,
@@ -1248,6 +1250,7 @@ impl Reflection {
             self.classes[id].subclasses = list.into_boxed_slice();
         }
         for class in &mut self.classes {
+            class.uncopied = crate::instance::UNCOPIED.contains(&&*class.name);
             class.parent_lock = if CLASS_LOCKED.contains(&&*class.name) {
                 ParentLock::Class
             } else if class.service && !INSTANCE_LOCKED_SERVICES.contains(&&*class.name) {
@@ -1305,6 +1308,7 @@ impl Reflection {
             creatable: false,
             service: false,
             parent_lock: ParentLock::Instance,
+            uncopied: false,
             ancestors: Box::new([]),
             properties: FxHashMap::default(),
             events: FxHashSet::default(),

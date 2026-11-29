@@ -1,0 +1,675 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+path | ok Path Instance nil true Enum.PathStatus.NoPath Instance Instance Instance true
+each its own | ok false true
+new | error Unable to create an Instance of type "Path"
+fromExisting | error Unable to create an Instance of type "Path"
+clone | ok nil
+clone archivable | ok nil
+clone of its parent | ok 1
+parent | ok Workspace.Instance true nil Enum.PathStatus.NoPath 0
+child | ok true
+name and attribute | ok Route 1 true
+waypoints | ok table 0 nil nil false false
+point coordinates | ok table 0
+extra arguments | ok 0 0
+signals | ok Signal Blocked Signal Unblocked Signal StatusChanged
+camelCase | ok Enum.PathStatus.NoPath 0 Signal Blocked Signal Unblocked Path
+no member | error Waypoints is not a valid member of Path "Instance"
+call a property | error Status is not a valid member of Path "Instance"
+write a method | error ComputeAsync is not a valid member of Path "Instance"
+write an event | error Blocked is not a valid member of Path "Instance"
+write Status item | error Unable to assign property Status. Property is read only
+write Status number | error Unable to assign property Status. Property is read only
+write Status name | error Unable to assign property Status. Property is read only
+write Status other name | error Unable to assign property Status. Invalid value "x" for enum PathStatus
+write Status nil | error Unable to assign property Status. EnumItem, number, or string expected, got nil
+write Status table | error Unable to assign property Status. EnumItem, number, or string expected, got table
+write Status vector | error Unable to assign property Status. EnumItem, number, or string expected, got Vector3
+write Status other enum | error Unable to assign property Status. EnumItem of type PathStatus expected, got an EnumItem of type Material
+Status modified | error Invalid argument to IsPropertyModified(): Path.Status is read-only
+Status reset | error ResetPropertyToDefault() cannot be used on Path instances
+Status styled | ok Enum.PathStatus.NoPath
+method names | ok CreatePath ComputeAsync [C] CheckOcclusionAsync
+no self | error Expected ':' not '.' calling member function CreatePath
+another self | error Expected ':' not '.' calling member function CreatePath
+path no self | error Expected ':' not '.' calling member function GetWaypoints
+path another self | error Expected ':' not '.' calling member function GetWaypoints
+compute no self | error Expected ':' not '.' calling member function ComputeAsync
+find another self | error Expected ':' not '.' calling member function FindPathAsync
+self as an argument | ok Path 0
+occlusion none | error Argument 1 missing or nil
+occlusion number 0 | ok -1
+occlusion number 1 | ok -1
+occlusion number -1 | ok -1
+occlusion number 100 | ok -1
+occlusion number 1.5 | ok -1
+occlusion number nan | ok -1
+occlusion number inf | ok -1
+occlusion number 10000000000 | ok -1
+occlusion boolean true | ok -1
+occlusion string 1 | ok -1
+occlusion string x | error Unable to cast string to int
+occlusion string  | error Unable to cast string to int
+occlusion string  5 | ok -1
+occlusion string 	5 | ok -1
+occlusion string -5 | ok -1
+occlusion string 1.5 | error Unable to cast string to int
+occlusion string 5a | error Unable to cast string to int
+occlusion string 1e3 | error Unable to cast string to int
+occlusion string 0x10 | error Unable to cast string to int
+occlusion string 99999999999 | error Unable to cast string to int
+occlusion string 5\x00 | error Unable to cast string to int
+occlusion fn | error Unable to cast Function to int
+occlusion vector | error Unable to cast Vector3 to int
+occlusion instance | error Unable to cast Instance to int
+occlusion enum | error Unable to cast Material to int
+occlusion buffer | error Unable to cast buffer to int
+occlusion thread | error Unable to cast null to int
+occlusion array | error Unable to cast Array to int
+occlusion dictionary | error Unable to cast Dictionary to int
+create none | ok Path
+create nil | ok Path
+create string | error Unable to cast string to Dictionary
+create empty string | error Unable to cast string to Dictionary
+create number | error Unable to cast double to Dictionary
+create true | error Unable to cast bool to Dictionary
+create instance | error Unable to cast Instance to Dictionary
+create vector | error Unable to cast Vector3 to Dictionary
+create enum | error Unable to cast PathStatus to Dictionary
+create function | error Unable to cast Function to Dictionary
+create thread | error Unable to cast null to Dictionary
+create buffer | error Unable to cast buffer to Dictionary
+create newproxy | error Unable to cast null to Dictionary
+create array | error Unable to cast Array to Dictionary
+create empty | ok Path
+create array and key | error Unable to cast Array to Dictionary
+create number key | ok Path
+create sparse | ok Path
+create instance key | ok Path
+create boolean key | error Invalid table key type used
+create thread key | error Invalid table key type used
+create function key | ok Path
+create table key | ok Path
+create cyclic | error tables cannot be cyclic
+create array and boolean key | error Unable to cast Array to Dictionary
+create boolean key and cyclic | error Invalid table key type used
+create nested boolean key | error Invalid table key type used
+create nested cyclic | error tables cannot be cyclic
+create nested array and key | ok Path
+create thread value | ok Path
+create newproxy value | ok Path
+create buffer value | ok Path
+create path value | ok Path
+create metatable | ok Path
+create __index | ok Path
+create __iter | ok Path
+create __len | ok Path
+create frozen | ok Path
+create cyclic before its entries | error tables cannot be cyclic
+create key before its entries | error Invalid table key type used
+create extra argument | ok Path
+create nil and more | ok Path
+create dictionaries 100 deep | ok Path
+create dictionaries 140 deep | ok Path
+create dictionaries 145 deep | ok Path
+create dictionaries 146 deep | ok Path
+create dictionaries 147 deep | ok Path
+create dictionaries 148 deep | ok Path
+create dictionaries 149 deep | ok Path
+create dictionaries 150 deep | ok Path
+create dictionaries 151 deep | error Max lua stack size reached
+create dictionaries 160 deep | error Max lua stack size reached
+create AgentRadius=5 | ok Path
+create AgentRadius=0 | ok Path
+create AgentRadius=-1 | ok Path
+create AgentRadius=nan | ok Path
+create AgentRadius=inf | ok Path
+create AgentRadius='x' | error Unable to cast string to float
+create AgentRadius='5' | ok Path
+create AgentRadius='5a' | ok Path
+create AgentRadius=' 5' | ok Path
+create AgentRadius='0x' | ok Path
+create AgentRadius='.5' | ok Path
+create AgentRadius='.' | error Unable to cast string to float
+create AgentRadius='-' | error Unable to cast string to float
+create AgentRadius='e5' | error Unable to cast string to float
+create AgentRadius='1e' | ok Path
+create AgentRadius='nanx' | ok Path
+create AgentRadius='-inf' | ok Path
+create AgentRadius='in' | error Unable to cast string to float
+create AgentRadius='true' | error Unable to cast string to float
+create AgentRadius='FALSE' | error Unable to cast string to float
+create AgentRadius='true ' | error Unable to cast string to float
+create AgentRadius='' | error Unable to cast string to float
+create AgentRadius=true | ok Path
+create AgentRadius={} | error Unable to cast Array to float
+create AgentRadius={1} | error Unable to cast Array to float
+create AgentRadius={W=1} | error Unable to cast Dictionary to float
+create AgentRadius={W='x'} | error Unable to cast Dictionary to float
+create AgentRadius={W='5'} | error Unable to cast Dictionary to float
+create AgentRadius={W=true} | error Unable to cast Dictionary to float
+create AgentRadius={W=nan} | error Unable to cast Dictionary to float
+create AgentRadius={W={}} | error Unable to cast Dictionary to float
+create AgentRadius={[7]={}} | error Unable to cast Dictionary to float
+create AgentRadius={[1.5]='x'} | error Unable to cast Dictionary to float
+create AgentRadius={['']='x'} | error Unable to cast Dictionary to float
+create AgentRadius={['%d']='x'} | error Unable to cast Dictionary to float
+create AgentRadius={[vector]='x'} | error Unable to cast Dictionary to float
+create AgentRadius={[enum]='x'} | error Unable to cast Dictionary to float
+create AgentRadius={[instance]='x'} | error Unable to cast Dictionary to float
+create AgentRadius={W=thread} | error Unable to cast Dictionary to float
+create AgentRadius={1,W='x'} | error Unable to cast Array to float
+create AgentRadius={B='x',A='x'} | error Unable to cast Dictionary to float
+create AgentRadius={SupportPartialPath='x'} | error Unable to cast Dictionary to float
+create AgentRadius={SupportPartialPath={}} | error Unable to cast Dictionary to float
+create AgentRadius={SupportPartialPath=1} | error Unable to cast Dictionary to float
+create AgentRadius={SupportPartialPath='True'} | error Unable to cast Dictionary to float
+create AgentRadius=fn | error Unable to cast Function to float
+create AgentRadius=instance | error Unable to cast Instance to float
+create AgentRadius=vector | error Unable to cast Vector3 to float
+create AgentRadius=enum | error Unable to cast Material to float
+create AgentRadius=thread | error Unable to cast null to float
+create AgentRadius=newproxy | error Unable to cast null to float
+create AgentRadius=buffer | error Unable to cast buffer to float
+create AgentHeight=5 | ok Path
+create AgentHeight=0 | ok Path
+create AgentHeight=-1 | ok Path
+create AgentHeight=nan | ok Path
+create AgentHeight=inf | ok Path
+create AgentHeight='x' | error Unable to cast string to float
+create AgentHeight='5' | ok Path
+create AgentHeight='5a' | ok Path
+create AgentHeight=' 5' | ok Path
+create AgentHeight='0x' | ok Path
+create AgentHeight='.5' | ok Path
+create AgentHeight='.' | error Unable to cast string to float
+create AgentHeight='-' | error Unable to cast string to float
+create AgentHeight='e5' | error Unable to cast string to float
+create AgentHeight='1e' | ok Path
+create AgentHeight='nanx' | ok Path
+create AgentHeight='-inf' | ok Path
+create AgentHeight='in' | error Unable to cast string to float
+create AgentHeight='true' | error Unable to cast string to float
+create AgentHeight='FALSE' | error Unable to cast string to float
+create AgentHeight='true ' | error Unable to cast string to float
+create AgentHeight='' | error Unable to cast string to float
+create AgentHeight=true | ok Path
+create AgentHeight={} | error Unable to cast Array to float
+create AgentHeight={1} | error Unable to cast Array to float
+create AgentHeight={W=1} | error Unable to cast Dictionary to float
+create AgentHeight={W='x'} | error Unable to cast Dictionary to float
+create AgentHeight={W='5'} | error Unable to cast Dictionary to float
+create AgentHeight={W=true} | error Unable to cast Dictionary to float
+create AgentHeight={W=nan} | error Unable to cast Dictionary to float
+create AgentHeight={W={}} | error Unable to cast Dictionary to float
+create AgentHeight={[7]={}} | error Unable to cast Dictionary to float
+create AgentHeight={[1.5]='x'} | error Unable to cast Dictionary to float
+create AgentHeight={['']='x'} | error Unable to cast Dictionary to float
+create AgentHeight={['%d']='x'} | error Unable to cast Dictionary to float
+create AgentHeight={[vector]='x'} | error Unable to cast Dictionary to float
+create AgentHeight={[enum]='x'} | error Unable to cast Dictionary to float
+create AgentHeight={[instance]='x'} | error Unable to cast Dictionary to float
+create AgentHeight={W=thread} | error Unable to cast Dictionary to float
+create AgentHeight={1,W='x'} | error Unable to cast Array to float
+create AgentHeight={B='x',A='x'} | error Unable to cast Dictionary to float
+create AgentHeight={SupportPartialPath='x'} | error Unable to cast Dictionary to float
+create AgentHeight={SupportPartialPath={}} | error Unable to cast Dictionary to float
+create AgentHeight={SupportPartialPath=1} | error Unable to cast Dictionary to float
+create AgentHeight={SupportPartialPath='True'} | error Unable to cast Dictionary to float
+create AgentHeight=fn | error Unable to cast Function to float
+create AgentHeight=instance | error Unable to cast Instance to float
+create AgentHeight=vector | error Unable to cast Vector3 to float
+create AgentHeight=enum | error Unable to cast Material to float
+create AgentHeight=thread | error Unable to cast null to float
+create AgentHeight=newproxy | error Unable to cast null to float
+create AgentHeight=buffer | error Unable to cast buffer to float
+create AgentCanJump=5 | ok Path
+create AgentCanJump=0 | ok Path
+create AgentCanJump=-1 | ok Path
+create AgentCanJump=nan | ok Path
+create AgentCanJump=inf | ok Path
+create AgentCanJump='x' | error Unable to cast string to bool
+create AgentCanJump='5' | error Unable to cast string to bool
+create AgentCanJump='5a' | error Unable to cast string to bool
+create AgentCanJump=' 5' | error Unable to cast string to bool
+create AgentCanJump='0x' | error Unable to cast string to bool
+create AgentCanJump='.5' | error Unable to cast string to bool
+create AgentCanJump='.' | error Unable to cast string to bool
+create AgentCanJump='-' | error Unable to cast string to bool
+create AgentCanJump='e5' | error Unable to cast string to bool
+create AgentCanJump='1e' | error Unable to cast string to bool
+create AgentCanJump='nanx' | error Unable to cast string to bool
+create AgentCanJump='-inf' | error Unable to cast string to bool
+create AgentCanJump='in' | error Unable to cast string to bool
+create AgentCanJump='true' | ok Path
+create AgentCanJump='FALSE' | ok Path
+create AgentCanJump='true ' | error Unable to cast string to bool
+create AgentCanJump='' | error Unable to cast string to bool
+create AgentCanJump=true | ok Path
+create AgentCanJump={} | error Unable to cast Array to bool
+create AgentCanJump={1} | error Unable to cast Array to bool
+create AgentCanJump={W=1} | error Unable to cast Dictionary to bool
+create AgentCanJump={W='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={W='5'} | error Unable to cast Dictionary to bool
+create AgentCanJump={W=true} | error Unable to cast Dictionary to bool
+create AgentCanJump={W=nan} | error Unable to cast Dictionary to bool
+create AgentCanJump={W={}} | error Unable to cast Dictionary to bool
+create AgentCanJump={[7]={}} | error Unable to cast Dictionary to bool
+create AgentCanJump={[1.5]='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={['']='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={['%d']='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={[vector]='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={[enum]='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={[instance]='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={W=thread} | error Unable to cast Dictionary to bool
+create AgentCanJump={1,W='x'} | error Unable to cast Array to bool
+create AgentCanJump={B='x',A='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={SupportPartialPath='x'} | error Unable to cast Dictionary to bool
+create AgentCanJump={SupportPartialPath={}} | error Unable to cast Dictionary to bool
+create AgentCanJump={SupportPartialPath=1} | error Unable to cast Dictionary to bool
+create AgentCanJump={SupportPartialPath='True'} | error Unable to cast Dictionary to bool
+create AgentCanJump=fn | error Unable to cast Function to bool
+create AgentCanJump=instance | error Unable to cast Instance to bool
+create AgentCanJump=vector | error Unable to cast Vector3 to bool
+create AgentCanJump=enum | error Unable to cast Material to bool
+create AgentCanJump=thread | error Unable to cast null to bool
+create AgentCanJump=newproxy | error Unable to cast null to bool
+create AgentCanJump=buffer | error Unable to cast buffer to bool
+create AgentCanClimb=5 | ok Path
+create AgentCanClimb=0 | ok Path
+create AgentCanClimb=-1 | ok Path
+create AgentCanClimb=nan | ok Path
+create AgentCanClimb=inf | ok Path
+create AgentCanClimb='x' | error Unable to cast string to bool
+create AgentCanClimb='5' | error Unable to cast string to bool
+create AgentCanClimb='5a' | error Unable to cast string to bool
+create AgentCanClimb=' 5' | error Unable to cast string to bool
+create AgentCanClimb='0x' | error Unable to cast string to bool
+create AgentCanClimb='.5' | error Unable to cast string to bool
+create AgentCanClimb='.' | error Unable to cast string to bool
+create AgentCanClimb='-' | error Unable to cast string to bool
+create AgentCanClimb='e5' | error Unable to cast string to bool
+create AgentCanClimb='1e' | error Unable to cast string to bool
+create AgentCanClimb='nanx' | error Unable to cast string to bool
+create AgentCanClimb='-inf' | error Unable to cast string to bool
+create AgentCanClimb='in' | error Unable to cast string to bool
+create AgentCanClimb='true' | ok Path
+create AgentCanClimb='FALSE' | ok Path
+create AgentCanClimb='true ' | error Unable to cast string to bool
+create AgentCanClimb='' | error Unable to cast string to bool
+create AgentCanClimb=true | ok Path
+create AgentCanClimb={} | error Unable to cast Array to bool
+create AgentCanClimb={1} | error Unable to cast Array to bool
+create AgentCanClimb={W=1} | error Unable to cast Dictionary to bool
+create AgentCanClimb={W='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={W='5'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={W=true} | error Unable to cast Dictionary to bool
+create AgentCanClimb={W=nan} | error Unable to cast Dictionary to bool
+create AgentCanClimb={W={}} | error Unable to cast Dictionary to bool
+create AgentCanClimb={[7]={}} | error Unable to cast Dictionary to bool
+create AgentCanClimb={[1.5]='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={['']='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={['%d']='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={[vector]='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={[enum]='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={[instance]='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={W=thread} | error Unable to cast Dictionary to bool
+create AgentCanClimb={1,W='x'} | error Unable to cast Array to bool
+create AgentCanClimb={B='x',A='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={SupportPartialPath='x'} | error Unable to cast Dictionary to bool
+create AgentCanClimb={SupportPartialPath={}} | error Unable to cast Dictionary to bool
+create AgentCanClimb={SupportPartialPath=1} | error Unable to cast Dictionary to bool
+create AgentCanClimb={SupportPartialPath='True'} | error Unable to cast Dictionary to bool
+create AgentCanClimb=fn | error Unable to cast Function to bool
+create AgentCanClimb=instance | error Unable to cast Instance to bool
+create AgentCanClimb=vector | error Unable to cast Vector3 to bool
+create AgentCanClimb=enum | error Unable to cast Material to bool
+create AgentCanClimb=thread | error Unable to cast null to bool
+create AgentCanClimb=newproxy | error Unable to cast null to bool
+create AgentCanClimb=buffer | error Unable to cast buffer to bool
+create WaypointSpacing=5 | ok Path
+create WaypointSpacing=0 | ok Path
+create WaypointSpacing=-1 | ok Path
+create WaypointSpacing=nan | ok Path
+create WaypointSpacing=inf | ok Path
+create WaypointSpacing='x' | error Unable to cast string to float
+create WaypointSpacing='5' | ok Path
+create WaypointSpacing='5a' | ok Path
+create WaypointSpacing=' 5' | ok Path
+create WaypointSpacing='0x' | ok Path
+create WaypointSpacing='.5' | ok Path
+create WaypointSpacing='.' | error Unable to cast string to float
+create WaypointSpacing='-' | error Unable to cast string to float
+create WaypointSpacing='e5' | error Unable to cast string to float
+create WaypointSpacing='1e' | ok Path
+create WaypointSpacing='nanx' | ok Path
+create WaypointSpacing='-inf' | ok Path
+create WaypointSpacing='in' | error Unable to cast string to float
+create WaypointSpacing='true' | error Unable to cast string to float
+create WaypointSpacing='FALSE' | error Unable to cast string to float
+create WaypointSpacing='true ' | error Unable to cast string to float
+create WaypointSpacing='' | error Unable to cast string to float
+create WaypointSpacing=true | ok Path
+create WaypointSpacing={} | error Unable to cast Array to float
+create WaypointSpacing={1} | error Unable to cast Array to float
+create WaypointSpacing={W=1} | error Unable to cast Dictionary to float
+create WaypointSpacing={W='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={W='5'} | error Unable to cast Dictionary to float
+create WaypointSpacing={W=true} | error Unable to cast Dictionary to float
+create WaypointSpacing={W=nan} | error Unable to cast Dictionary to float
+create WaypointSpacing={W={}} | error Unable to cast Dictionary to float
+create WaypointSpacing={[7]={}} | error Unable to cast Dictionary to float
+create WaypointSpacing={[1.5]='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={['']='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={['%d']='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={[vector]='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={[enum]='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={[instance]='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={W=thread} | error Unable to cast Dictionary to float
+create WaypointSpacing={1,W='x'} | error Unable to cast Array to float
+create WaypointSpacing={B='x',A='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={SupportPartialPath='x'} | error Unable to cast Dictionary to float
+create WaypointSpacing={SupportPartialPath={}} | error Unable to cast Dictionary to float
+create WaypointSpacing={SupportPartialPath=1} | error Unable to cast Dictionary to float
+create WaypointSpacing={SupportPartialPath='True'} | error Unable to cast Dictionary to float
+create WaypointSpacing=fn | error Unable to cast Function to float
+create WaypointSpacing=instance | error Unable to cast Instance to float
+create WaypointSpacing=vector | error Unable to cast Vector3 to float
+create WaypointSpacing=enum | error Unable to cast Material to float
+create WaypointSpacing=thread | error Unable to cast null to float
+create WaypointSpacing=newproxy | error Unable to cast null to float
+create WaypointSpacing=buffer | error Unable to cast buffer to float
+create Costs=5 | error Unable to cast double to Dictionary
+create Costs=0 | error Unable to cast double to Dictionary
+create Costs=-1 | error Unable to cast double to Dictionary
+create Costs=nan | error Unable to cast double to Dictionary
+create Costs=inf | error Unable to cast double to Dictionary
+create Costs='x' | error Unable to cast string to Dictionary
+create Costs='5' | error Unable to cast string to Dictionary
+create Costs='5a' | error Unable to cast string to Dictionary
+create Costs=' 5' | error Unable to cast string to Dictionary
+create Costs='0x' | error Unable to cast string to Dictionary
+create Costs='.5' | error Unable to cast string to Dictionary
+create Costs='.' | error Unable to cast string to Dictionary
+create Costs='-' | error Unable to cast string to Dictionary
+create Costs='e5' | error Unable to cast string to Dictionary
+create Costs='1e' | error Unable to cast string to Dictionary
+create Costs='nanx' | error Unable to cast string to Dictionary
+create Costs='-inf' | error Unable to cast string to Dictionary
+create Costs='in' | error Unable to cast string to Dictionary
+create Costs='true' | error Unable to cast string to Dictionary
+create Costs='FALSE' | error Unable to cast string to Dictionary
+create Costs='true ' | error Unable to cast string to Dictionary
+create Costs='' | error Unable to cast string to Dictionary
+create Costs=true | error Unable to cast bool to Dictionary
+create Costs={} | ok Path
+create Costs={1} | error Unable to cast Array to Dictionary
+create Costs={W=1} | ok Path
+create Costs={W='x'} | error The cost for W should be a number.
+create Costs={W='5'} | error The cost for W should be a number.
+create Costs={W=true} | ok Path
+create Costs={W=nan} | ok Path
+create Costs={W={}} | error The cost for W should be a number.
+create Costs={[7]={}} | error The cost for 7 should be a number.
+create Costs={[1.5]='x'} | error The cost for 1 should be a number.
+create Costs={['']='x'} | error The cost for  should be a number.
+create Costs={['%d']='x'} | error The cost for %d should be a number.
+create Costs={[vector]='x'} | error The cost for <Vector3> (1, 1, 1) should be a number.
+create Costs={[enum]='x'} | error The cost for <token> (Enum.Material.Grass) should be a number.
+create Costs={[instance]='x'} | error The cost for <Instance> (Workspace) should be a number.
+create Costs={W=thread} | error The cost for W should be a number.
+create Costs={1,W='x'} | error Unable to cast Array to Dictionary
+create Costs={B='x',A='x'} | error The cost for A should be a number.
+create Costs={SupportPartialPath='x'} | error The cost for SupportPartialPath should be a number.
+create Costs={SupportPartialPath={}} | error The cost for SupportPartialPath should be a number.
+create Costs={SupportPartialPath=1} | ok Path
+create Costs={SupportPartialPath='True'} | error The cost for SupportPartialPath should be a number.
+create Costs=fn | error Unable to cast Function to Dictionary
+create Costs=instance | error Unable to cast Instance to Dictionary
+create Costs=vector | error Unable to cast Vector3 to Dictionary
+create Costs=enum | error Unable to cast Material to Dictionary
+create Costs=thread | error Unable to cast null to Dictionary
+create Costs=newproxy | error Unable to cast null to Dictionary
+create Costs=buffer | error Unable to cast buffer to Dictionary
+create PathSettings=5 | error Unable to cast double to Dictionary
+create PathSettings=0 | error Unable to cast double to Dictionary
+create PathSettings=-1 | error Unable to cast double to Dictionary
+create PathSettings=nan | error Unable to cast double to Dictionary
+create PathSettings=inf | error Unable to cast double to Dictionary
+create PathSettings='x' | error Unable to cast string to Dictionary
+create PathSettings='5' | error Unable to cast string to Dictionary
+create PathSettings='5a' | error Unable to cast string to Dictionary
+create PathSettings=' 5' | error Unable to cast string to Dictionary
+create PathSettings='0x' | error Unable to cast string to Dictionary
+create PathSettings='.5' | error Unable to cast string to Dictionary
+create PathSettings='.' | error Unable to cast string to Dictionary
+create PathSettings='-' | error Unable to cast string to Dictionary
+create PathSettings='e5' | error Unable to cast string to Dictionary
+create PathSettings='1e' | error Unable to cast string to Dictionary
+create PathSettings='nanx' | error Unable to cast string to Dictionary
+create PathSettings='-inf' | error Unable to cast string to Dictionary
+create PathSettings='in' | error Unable to cast string to Dictionary
+create PathSettings='true' | error Unable to cast string to Dictionary
+create PathSettings='FALSE' | error Unable to cast string to Dictionary
+create PathSettings='true ' | error Unable to cast string to Dictionary
+create PathSettings='' | error Unable to cast string to Dictionary
+create PathSettings=true | error Unable to cast bool to Dictionary
+create PathSettings={} | ok Path
+create PathSettings={1} | error Unable to cast Array to Dictionary
+create PathSettings={W=1} | ok Path
+create PathSettings={W='x'} | ok Path
+create PathSettings={W='5'} | ok Path
+create PathSettings={W=true} | ok Path
+create PathSettings={W=nan} | ok Path
+create PathSettings={W={}} | ok Path
+create PathSettings={[7]={}} | ok Path
+create PathSettings={[1.5]='x'} | ok Path
+create PathSettings={['']='x'} | ok Path
+create PathSettings={['%d']='x'} | ok Path
+create PathSettings={[vector]='x'} | ok Path
+create PathSettings={[enum]='x'} | ok Path
+create PathSettings={[instance]='x'} | ok Path
+create PathSettings={W=thread} | ok Path
+create PathSettings={1,W='x'} | error Unable to cast Array to Dictionary
+create PathSettings={B='x',A='x'} | ok Path
+create PathSettings={SupportPartialPath='x'} | error Unable to cast string to bool
+create PathSettings={SupportPartialPath={}} | error Unable to cast Array to bool
+create PathSettings={SupportPartialPath=1} | ok Path
+create PathSettings={SupportPartialPath='True'} | ok Path
+create PathSettings=fn | error Unable to cast Function to Dictionary
+create PathSettings=instance | error Unable to cast Instance to Dictionary
+create PathSettings=vector | error Unable to cast Vector3 to Dictionary
+create PathSettings=enum | error Unable to cast Material to Dictionary
+create PathSettings=thread | error Unable to cast null to Dictionary
+create PathSettings=newproxy | error Unable to cast null to Dictionary
+create PathSettings=buffer | error Unable to cast buffer to Dictionary
+create AgentMaxSlope=5 | ok Path
+create AgentMaxSlope=0 | ok Path
+create AgentMaxSlope=-1 | ok Path
+create AgentMaxSlope=nan | ok Path
+create AgentMaxSlope=inf | ok Path
+create AgentMaxSlope='x' | ok Path
+create AgentMaxSlope='5' | ok Path
+create AgentMaxSlope='5a' | ok Path
+create AgentMaxSlope=' 5' | ok Path
+create AgentMaxSlope='0x' | ok Path
+create AgentMaxSlope='.5' | ok Path
+create AgentMaxSlope='.' | ok Path
+create AgentMaxSlope='-' | ok Path
+create AgentMaxSlope='e5' | ok Path
+create AgentMaxSlope='1e' | ok Path
+create AgentMaxSlope='nanx' | ok Path
+create AgentMaxSlope='-inf' | ok Path
+create AgentMaxSlope='in' | ok Path
+create AgentMaxSlope='true' | ok Path
+create AgentMaxSlope='FALSE' | ok Path
+create AgentMaxSlope='true ' | ok Path
+create AgentMaxSlope='' | ok Path
+create AgentMaxSlope=true | ok Path
+create AgentMaxSlope={} | ok Path
+create AgentMaxSlope={1} | ok Path
+create AgentMaxSlope={W=1} | ok Path
+create AgentMaxSlope={W='x'} | ok Path
+create AgentMaxSlope={W='5'} | ok Path
+create AgentMaxSlope={W=true} | ok Path
+create AgentMaxSlope={W=nan} | ok Path
+create AgentMaxSlope={W={}} | ok Path
+create AgentMaxSlope={[7]={}} | ok Path
+create AgentMaxSlope={[1.5]='x'} | ok Path
+create AgentMaxSlope={['']='x'} | ok Path
+create AgentMaxSlope={['%d']='x'} | ok Path
+create AgentMaxSlope={[vector]='x'} | ok Path
+create AgentMaxSlope={[enum]='x'} | ok Path
+create AgentMaxSlope={[instance]='x'} | ok Path
+create AgentMaxSlope={W=thread} | ok Path
+create AgentMaxSlope={1,W='x'} | ok Path
+create AgentMaxSlope={B='x',A='x'} | ok Path
+create AgentMaxSlope={SupportPartialPath='x'} | ok Path
+create AgentMaxSlope={SupportPartialPath={}} | ok Path
+create AgentMaxSlope={SupportPartialPath=1} | ok Path
+create AgentMaxSlope={SupportPartialPath='True'} | ok Path
+create AgentMaxSlope=fn | ok Path
+create AgentMaxSlope=instance | ok Path
+create AgentMaxSlope=vector | ok Path
+create AgentMaxSlope=enum | ok Path
+create AgentMaxSlope=thread | ok Path
+create AgentMaxSlope=newproxy | ok Path
+create AgentMaxSlope=buffer | ok Path
+create agentRadius=5 | ok Path
+create agentRadius=0 | ok Path
+create agentRadius=-1 | ok Path
+create agentRadius=nan | ok Path
+create agentRadius=inf | ok Path
+create agentRadius='x' | ok Path
+create agentRadius='5' | ok Path
+create agentRadius='5a' | ok Path
+create agentRadius=' 5' | ok Path
+create agentRadius='0x' | ok Path
+create agentRadius='.5' | ok Path
+create agentRadius='.' | ok Path
+create agentRadius='-' | ok Path
+create agentRadius='e5' | ok Path
+create agentRadius='1e' | ok Path
+create agentRadius='nanx' | ok Path
+create agentRadius='-inf' | ok Path
+create agentRadius='in' | ok Path
+create agentRadius='true' | ok Path
+create agentRadius='FALSE' | ok Path
+create agentRadius='true ' | ok Path
+create agentRadius='' | ok Path
+create agentRadius=true | ok Path
+create agentRadius={} | ok Path
+create agentRadius={1} | ok Path
+create agentRadius={W=1} | ok Path
+create agentRadius={W='x'} | ok Path
+create agentRadius={W='5'} | ok Path
+create agentRadius={W=true} | ok Path
+create agentRadius={W=nan} | ok Path
+create agentRadius={W={}} | ok Path
+create agentRadius={[7]={}} | ok Path
+create agentRadius={[1.5]='x'} | ok Path
+create agentRadius={['']='x'} | ok Path
+create agentRadius={['%d']='x'} | ok Path
+create agentRadius={[vector]='x'} | ok Path
+create agentRadius={[enum]='x'} | ok Path
+create agentRadius={[instance]='x'} | ok Path
+create agentRadius={W=thread} | ok Path
+create agentRadius={1,W='x'} | ok Path
+create agentRadius={B='x',A='x'} | ok Path
+create agentRadius={SupportPartialPath='x'} | ok Path
+create agentRadius={SupportPartialPath={}} | ok Path
+create agentRadius={SupportPartialPath=1} | ok Path
+create agentRadius={SupportPartialPath='True'} | ok Path
+create agentRadius=fn | ok Path
+create agentRadius=instance | ok Path
+create agentRadius=vector | ok Path
+create agentRadius=enum | ok Path
+create agentRadius=thread | ok Path
+create agentRadius=newproxy | ok Path
+create agentRadius=buffer | ok Path
+create Unknown=5 | ok Path
+create Unknown=0 | ok Path
+create Unknown=-1 | ok Path
+create Unknown=nan | ok Path
+create Unknown=inf | ok Path
+create Unknown='x' | ok Path
+create Unknown='5' | ok Path
+create Unknown='5a' | ok Path
+create Unknown=' 5' | ok Path
+create Unknown='0x' | ok Path
+create Unknown='.5' | ok Path
+create Unknown='.' | ok Path
+create Unknown='-' | ok Path
+create Unknown='e5' | ok Path
+create Unknown='1e' | ok Path
+create Unknown='nanx' | ok Path
+create Unknown='-inf' | ok Path
+create Unknown='in' | ok Path
+create Unknown='true' | ok Path
+create Unknown='FALSE' | ok Path
+create Unknown='true ' | ok Path
+create Unknown='' | ok Path
+create Unknown=true | ok Path
+create Unknown={} | ok Path
+create Unknown={1} | ok Path
+create Unknown={W=1} | ok Path
+create Unknown={W='x'} | ok Path
+create Unknown={W='5'} | ok Path
+create Unknown={W=true} | ok Path
+create Unknown={W=nan} | ok Path
+create Unknown={W={}} | ok Path
+create Unknown={[7]={}} | ok Path
+create Unknown={[1.5]='x'} | ok Path
+create Unknown={['']='x'} | ok Path
+create Unknown={['%d']='x'} | ok Path
+create Unknown={[vector]='x'} | ok Path
+create Unknown={[enum]='x'} | ok Path
+create Unknown={[instance]='x'} | ok Path
+create Unknown={W=thread} | ok Path
+create Unknown={1,W='x'} | ok Path
+create Unknown={B='x',A='x'} | ok Path
+create Unknown={SupportPartialPath='x'} | ok Path
+create Unknown={SupportPartialPath={}} | ok Path
+create Unknown={SupportPartialPath=1} | ok Path
+create Unknown={SupportPartialPath='True'} | ok Path
+create Unknown=fn | ok Path
+create Unknown=instance | ok Path
+create Unknown=vector | ok Path
+create Unknown=enum | ok Path
+create Unknown=thread | ok Path
+create Unknown=newproxy | ok Path
+create Unknown=buffer | ok Path
+create AgentRadius and AgentHeight | error Unable to cast Vector3 to float
+create AgentRadius and AgentCanJump | error Unable to cast Array to bool
+create AgentRadius and AgentCanClimb | error Unable to cast Array to bool
+create AgentRadius and WaypointSpacing | error Unable to cast Vector3 to float
+create AgentRadius and Costs | error Unable to cast Vector3 to float
+create AgentRadius and PathSettings | error Unable to cast string to Dictionary
+create AgentHeight and AgentCanJump | error Unable to cast Array to bool
+create AgentHeight and AgentCanClimb | error Unable to cast Array to bool
+create AgentHeight and WaypointSpacing | error Unable to cast Vector3 to float
+create AgentHeight and Costs | error Unable to cast Vector3 to float
+create AgentHeight and PathSettings | error Unable to cast string to Dictionary
+create AgentCanJump and AgentCanClimb | error Unable to cast Vector3 to bool
+create AgentCanJump and WaypointSpacing | error Unable to cast Vector3 to bool
+create AgentCanJump and Costs | error Unable to cast Vector3 to bool
+create AgentCanJump and PathSettings | error Unable to cast Vector3 to bool
+create AgentCanClimb and WaypointSpacing | error Unable to cast Vector3 to bool
+create AgentCanClimb and Costs | error Unable to cast Vector3 to bool
+create AgentCanClimb and PathSettings | error Unable to cast Vector3 to bool
+create WaypointSpacing and Costs | error Unable to cast string to Dictionary
+create WaypointSpacing and PathSettings | error Unable to cast string to Dictionary
+create Costs and PathSettings | error Unable to cast string to Dictionary
+create a cost and AgentRadius | error Unable to cast Array to float
+create a cost and WaypointSpacing | error The cost for W should be a number.
+create a cost and PathSettings | error Unable to cast double to Dictionary
+cutoff | ok 0 0
+cutoff write 1 | ok 0
+cutoff write 'x' | ok 0
+cutoff write {} | ok 0
+cutoff write nil | ok 0
+cutoff write fn | ok 0
+cutoff signal | ok Signal EmptyCutoffChanged
+cutoff modified | ok false
+cutoff events 0

@@ -14,7 +14,7 @@
 //!   `userthread` callback, which also drops it when the collector frees it. A census lists the live ones as
 //!   `[site, fn, at, status, held, count]`: `fn` is where the thread's function is defined, `at` the line it is
 //!   suspended on, `status` coroutine.status's word, `held` what in the engine will resume it ("timer",
-//!   "legacy" (wait / spawn / delay), "delay", "deferred", "wait" (RBXScriptSignal:Wait), "" for nothing: a
+//!   "legacy" (wait / spawn / delay), "delay", "deferred", "path" (a pathfinding call), "wait" (RBXScriptSignal:Wait), "" for nothing: a
 //!   script holds it, or a closure that would resume it, such as a connection's). Threads made before the call
 //!   are not followed.
 //! - `connections`: live connections as `[site, fn, signal, class of the signal's instance, count]`; one made

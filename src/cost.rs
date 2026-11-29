@@ -1043,6 +1043,23 @@ pub const REFLECTED_FILTER_TEXT: f64 = 0.025e-6;
 /// A LogService logging call (Output, Info, Warn, Error, Log), whole: the same client, `LogService:Info("L {a}", { a = 1 })` 1.10 us
 /// with the Luau around it (20 calls a sample, the median of 15 samples), the table constructor about 0.1 of that.
 pub const LOG_CALL: f64 = 1.0e-6;
+/// PathfindingService and Path calls (services/pathfinding.rs) beyond their prices in [`method`] (roblox-sim 0.747, a headless playing
+/// client and its server, three sessions of 21-sample medians less an empty loop, on a loaded machine: the calm session's figures,
+/// IsA 0.043 beside them): CreatePath() 0.53 to 0.72 us, of {} 0.96 to 1.06 (past the copy of a table as BindableEvent's:
+/// [`PATH_PARAMETERS`]; an entry 0.08, 10 unknown ones 1.8 to 2.0, 100 8.5 to 9.1), a PathSettings table 1.34 to 1.76
+/// ([`PATH_SETTINGS`]), a Costs table 15.1 to 16.6 empty and 33.0 to 39.3 with 100 ([`PATH_COSTS`], [`PATH_COST`]); GetWaypoints and
+/// GetPointCoordinates of no waypoints 0.09 to 0.12, CheckOcclusionAsync of none 0.13, whatever it is given; ComputeAsync until it
+/// waits 28.9 to 39 past task.spawn, the service's calls 29 to 35 ([`PATH_REQUEST`]). A request too long raises 5.4 to 6.0
+/// ([`PATH_TOO_LONG`] past [`RAISED`]), a bad float among the parameters 7.6 to 9.3, a bad bool 6.0 to 6.6
+/// ([`PATH_FLOAT_REFUSED`], [`PATH_BOOL_REFUSED`]), the others as RAISED.
+pub const PATH_PARAMETERS: f64 = 0.325e-6;
+pub const PATH_SETTINGS: f64 = 0.3e-6;
+pub const PATH_COSTS: f64 = 14.6e-6;
+pub const PATH_COST: f64 = 0.13e-6;
+pub const PATH_REQUEST: f64 = 28.0e-6;
+pub const PATH_TOO_LONG: f64 = 2.0e-6;
+pub const PATH_FLOAT_REFUSED: f64 = 3.3e-6;
+pub const PATH_BOOL_REFUSED: f64 = 1.6e-6;
 /// LocalizationTable and Translator calls (services/localization.rs) beyond their prices in [`method`], measured in a headless 0.747
 /// playing client (the median of 15 samples less an empty loop; two sessions, one on a loaded machine): SetEntries of 1, 10 and 100
 /// entries with no values 3.9, 20.7 and 201 us, 295 and 364 with two and four values each (and 3,009 for 1,000 entries with two);
@@ -2940,6 +2957,10 @@ pub fn method(name: &str) -> f64 {
         "GetContents" => 0.17,
         "FormatByKey" => 0.45,
         "Translate" => 8.0,
+        // (PathfindingService and Path: [`PATH_PARAMETERS`])
+        "CreatePath" => 0.6,
+        "GetWaypoints" | "GetPointCoordinates" => 0.08,
+        "CheckOcclusionAsync" => 0.108,
         _ => return CALL,
     }
 }
@@ -2959,7 +2980,8 @@ pub fn method_kinds(name: &str) -> u8 {
         | "FindPartsInRegion3" | "FindPartsInRegion3WithIgnoreList" | "FindPartsInRegion3WithWhiteList"
         | "findPartsInRegion3" | "IsRegion3Empty" | "IsRegion3EmptyWithIgnoreList" | "ArePartsTouchingOthers" | "GetRootPart" | "GetConnectedParts"
         | "GetJoints" | "GetNoCollisionConstraints" | "IsGrounded" | "GetRenderCFrame" | "GetClosestPointOnSurface" | "GetVelocityAtPosition"
-        | "AngularAccelerationToTorque" | "TorqueToAngularAcceleration" | "CanCollideWith" => 0,
+        | "AngularAccelerationToTorque" | "TorqueToAngularAcceleration" | "CanCollideWith" | "CreatePath" | "GetWaypoints" | "GetPointCoordinates"
+        | "CheckOcclusionAsync" => 0,
         "Shapecast" => kind::DEFAULTED,
         "IsDescendantOf" | "IsAncestorOf" | "GetVertexBoneWeights" | "GetVertexBones" | "GetFaceVertices" | "GetFaceColors" | "GetFaceNormals"
         | "GetFaceUVs" | "GetPosition" | "GetNormal" | "GetUV" | "GetBoneName" | "GetColor" | "GetColorAlpha" | "SetColorAlpha" | "SetColor"

@@ -1406,6 +1406,10 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             if let Some(message) = core::new_refusal(&class_name, e.capabilities(lua), !e.options.edit_mode()) {
                 return raise_plain(message);
             }
+            // (nor one of a Path: services/pathfinding.rs)
+            if core::UNCOPIED.contains(&&*class_name) {
+                return raise_plain(format!("Unable to create an Instance of type \"{class_name}\""));
+            }
             let Some(copy) = instance::clone(&e, existing) else { return Ok(values([LuaValue::Nil])) };
             let children = e.state.borrow().dom.at(copy).children.to_vec();
             for child in children {

@@ -296,7 +296,7 @@ Instances expose 16-byte tagged Luau userdata (`slot`, `generation`, API table p
 ### Frame phase order
 
 **Play mode (`--mode play`, measured in client):**
-1. The frame's start: in a loopback run what the other side sent (`RemoteFunction` callbacks and answers), then legacy `wait` / `delay` / `spawn` resumptions → full deferred flush (remote events and replicated changes among it). All of it reads the last frame's `time()`, equal to `Workspace.DistributedGameTime`, on a client and a server alike (`resumption_time`, loopback `remote_time`, Studio 0.747); the frame's own clock (`os.clock`, the timers' deadlines) has already moved on
+1. The frame's start: in a loopback run what the other side sent (`RemoteFunction` callbacks and answers), then the pathfinding calls a step answers ("Pathfinding"), then legacy `wait` / `delay` / `spawn` resumptions → full deferred flush (remote events and replicated changes among it). All of it reads the last frame's `time()`, equal to `Workspace.DistributedGameTime`, on a client and a server alike (`resumption_time`, loopback `remote_time`, Studio 0.747); the frame's own clock (`os.clock`, the timers' deadlines) has already moved on
 2. `PreAnimation` (`time()` moves to the frame's time here) → `Animator` step (when enabled) → its parallel point (Actors' parallel work, then a flush)
 3. `Stepped` / `PreSimulation` → its parallel point → `Motor6D.Transform` apply → free-flight step → `Workspace.DistributedGameTime` takes the frame's time
 4. `PostSimulation` → its parallel point
@@ -431,6 +431,19 @@ A player's `Team`, `TeamColor` and `Neutral`, the `Teams` service's teams, and t
 - **`LocalizationService`:** `RobloxLocaleId` and `SystemLocaleId` are `en-us` (or the client profile's); `GetTranslatorForPlayer` gives the player's `LocaleId`; `GetTranslatorForPlayerAsync` needs a `GameId` (`Publishing the game is required to use GetTranslatorForPlayerAsync API.`); `GetTranslatorForLocaleAsync` takes a locale of two characters or more, refuses a thread that cannot yield and answers after 10 s, the time a client and a server wait on the web for the experience's table (`translator_wait.luau`); `GetTableEntries` lists the service's tables' entries and an empty list for the experience's own table. Roblox's own members raise the capability error.
 - **Work clock:** each call is priced as the client spends it (cost.rs `LOCALIZATION_*` and `method`): `SetEntries` by its entries and values, `GetEntries` likewise, `FormatByKey` by its text, parameters and numbers, `Translate` and the rest per call.
 
+## Pathfinding (`src/services/pathfinding.rs`)
+
+`PathfindingService` and its `Path`s as a playing client and a server have them where the points have no route between them (measured in 0.747 play sessions, a client and a server alike: `pathfinding.luau`, `pathfinding_compute.luau`). **`ree` finds no routes:** every computation ends in `Enum.PathStatus.NoPath` with no waypoints and reports itself (`Path.ComputeAsync`, `PathfindingService.FindPathAsync`, `ComputeRawPathAsync`, `ComputeSmoothPathAsync`: Output `missing`). It never makes a route up: game code handles `NoPath`, and a straight line would walk its units through walls.
+
+- **`CreatePath(agentParameters?)`:** a new parentless `Path` each call, named `Instance`, `Status` `NoPath`. Nothing copies one (`Clone` gives `nil`, a clone of what holds one leaves it out, `Instance.fromExisting` raises `Unable to create an Instance of type "Path"`, `ResetPropertyToDefault` `ResetPropertyToDefault() cannot be used on Path instances`).
+  - No argument and `nil` are no parameters; what is no dictionary raises `Unable to cast string to Dictionary` (a table with an array part `Array`); then the table's copy raises as a bindable's (`Invalid table key type used`, `tables cannot be cyclic`, `Max lua stack size reached`).
+  - The known entries are cast in this order: `AgentCanJump`, `AgentCanClimb` (bool: a boolean, a number, `"true"` or `"false"` in any case), `PathSettings` (a dictionary; its `SupportPartialPath` a bool), `AgentRadius`, `AgentHeight` (float: a number, a boolean, or a string that starts with a number), `Costs` (a dictionary of numbers and booleans; the first other value in its keys' order raises `The cost for Water should be a number.`), `WaypointSpacing` (float). Other keys are taken whatever they hold; no value is out of range.
+- **`ComputeAsync(start, finish)`** and the service's `FindPathAsync`, `ComputeRawPathAsync`, `ComputeSmoothPathAsync` (each a `Path` of its own): the arguments are cast last to first (`Argument 2 missing or nil`, `Unable to cast CoordinateFrame to Vector3`; a string of three parts or more between commas and semicolons is a Vector3), then points more than 3,000 studs apart raise `PathfindingService: path request is too long.`, then a thread that cannot yield `thread is not yieldable`.
+  - The call yields until a step of a 10 Hz job: a frame takes up what was asked since the last one after its legacy resumptions, and the first step after that answers it, so a call made at a frame's start takes 1 to 6 frames and any other 2 to 7; calls in a row take 6 each. (The steps' phase differs from session to session; `ree`'s are multiples of 0.1 s of game time.)
+  - Calls one step answers resume in the order they were made, at the frame's start before its `wait` / `delay` / `spawn` resumptions; what they defer runs in the flush after those.
+- **A path not computed, or without a route:** `GetWaypoints` and `GetPointCoordinates` answer a new empty table, `CheckOcclusionAsync` `-1` at once after its argument's cast to `int`; `Blocked` and `Unblocked` never fire, nor does any change signal of `Status`; a bad argument leaves it as it was. `EmptyCutoff` reads 0 and keeps no write.
+- **Prices (calm):** `CreatePath()` 0.6 µs, with a table 0.4 and its copy more, a `Costs` table 14.6 and 0.13 an entry more, `GetWaypoints` 0.1, a request 28 until it waits.
+
 ## Settings roots (`src/services/settings.rs`)
 
 `settings()` (`GlobalSettings`) and `UserSettings()` (`UserSettings`, named `GlobalBasicSettings`) are instance roots outside the DataModel, each a `GenericSettings`. Measured in a Studio 0.747 playing client and server (`global_settings.luau` at script identity 2; `global_settings_tree.luau` and `global_settings_services.luau` at identity 4, the command bar's, which has the Plugin capability):
@@ -548,6 +561,7 @@ Runs a paired server and client (`RunContext::Server` + `RunContext::Client`) on
 
 - `ImageLabel`/`ImageButton.IsLoaded`, `Sound.IsLoaded` (`TimeLength = 1`), and `DataModel:IsLoaded()` immediately return `true` without fetching assets.
 - No rigid-body collisions, physics constraints, body movers, particle simulation, or default character `Animate` scripts (`PhysicsService`'s collision groups are a registry scripts read and write; nothing collides).
+- No pathfinding: every path computed ends in `NoPath` ("Pathfinding").
 - No Humanoid simulation: no state machine, health or death (`TakeDamage`, `ChangeState`, `MoveTo`, `GetState`, and the `HealthChanged`/`Died` a `Health` write would fire report `missing`; `Health` is stored as written).
 - All Luau HTTP requests are disabled.
 - `ReflectionService`'s entries iterate their keys in another order than a client's ("ReflectionService").

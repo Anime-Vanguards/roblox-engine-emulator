@@ -1203,6 +1203,12 @@ pub fn clone_instance_mapped(state: &mut State, reflection: &Reflection, root: I
     Some((result, map))
 }
 
+/// Classes whose instances are copied by nothing, as if not Archivable: Clone of one is nil, a clone of what holds one leaves it out,
+/// Instance.fromExisting raises "Unable to create an Instance of type" and ResetPropertyToDefault "cannot be used on" it (measured,
+/// roblox-sim 0.747, a client and a server: tools/parity/probes/pathfinding.luau; a Translator's and an AnimationTrack's
+/// fromExisting and ResetPropertyToDefault raise the same there, which is not followed)
+pub const UNCOPIED: &[&str] = &["Path"];
+
 /// Copies `original`'s subtree, its Archivable instances, each before its children, each copy attached to its parent's copy
 /// once the copy's own subtree is made. A stack of steps in place of recursion: a script can build a chain deeper than any
 /// thread's stack holds frames for.
@@ -1237,18 +1243,18 @@ fn copy_tree(
 }
 
 /// [`copy_tree`]'s copy of one instance, unparented, with the children of `original` to copy below it; None when it is not
-/// Archivable.
+/// Archivable or its class is [`UNCOPIED`].
 fn copy_one(
     state: &mut State,
     reflection: &Reflection,
     original: InstanceId,
     map: &mut Vec<(InstanceId, InstanceId)>,
 ) -> Option<(InstanceId, Vec<InstanceId>)> {
-    if !archivable(state, original) {
-        return None;
-    }
     let source = state.dom.at(original);
     let class = source.class;
+    if !archivable(state, original) || reflection.class(class).uncopied {
+        return None;
+    }
     let props = source.props.copied_without(K::Parent as NameId);
     let attributes = source.attributes.copied();
     let tags = source.tags.clone();
