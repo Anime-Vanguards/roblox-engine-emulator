@@ -37,7 +37,15 @@ static uint8_t* allocatePagesImpl(size_t size)
 {
     CODEGEN_ASSERT(size == Luau::CodeGen::CodeAllocator::alignToPageSize(size));
 
-    return (uint8_t*)VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    return (uint8_t*)VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
+}
+
+[[nodiscard]] static bool commitPages(uint8_t* mem, size_t size)
+{
+    CODEGEN_ASSERT((uintptr_t(mem) & (kPageSize - 1)) == 0);
+    CODEGEN_ASSERT(size == Luau::CodeGen::CodeAllocator::alignToPageSize(size));
+
+    return size == 0 || VirtualAlloc(mem, size, MEM_COMMIT, PAGE_READWRITE) != nullptr;
 }
 
 static void freePagesImpl(uint8_t* mem, size_t size)
@@ -94,6 +102,11 @@ static uint8_t* allocatePagesImpl(size_t size)
 #endif
 
     return (result == MAP_FAILED) ? nullptr : static_cast<uint8_t*>(result);
+}
+
+[[nodiscard]] static bool commitPages(uint8_t*, size_t)
+{
+    return true;
 }
 
 static void freePagesImpl(uint8_t* mem, size_t size)
@@ -233,6 +246,12 @@ CodeAllocationData CodeAllocator::allocate(const uint8_t* data, size_t dataSize,
 
     CODEGEN_ASSERT((uintptr_t(blockPos) & (kPageSize - 1)) == 0); // Allocation starts on page boundary
 
+    if (!commitPages(blockPos, pageAlignedSize))
+    {
+        blockPos = blockEnd;
+        return {};
+    }
+
     if (dataSize != 0)
         memcpy(blockPos + dataOffset, data, dataSize);
     if (codeSize != 0)
@@ -315,6 +334,12 @@ bool CodeAllocator::allocateNewBlock(size_t& unwindInfoSize)
 
     if (createBlockUnwindInfo)
     {
+        if (!commitPages(block, alignToPageSize(kMaxReservedDataSize)))
+        {
+            blockPos = blockEnd;
+            return false;
+        }
+
         void* unwindInfo = createBlockUnwindInfo(context, block, blockSize, unwindInfoSize);
 
         // 'Round up' to preserve alignment of the following data and code
@@ -323,7 +348,10 @@ bool CodeAllocator::allocateNewBlock(size_t& unwindInfoSize)
         CODEGEN_ASSERT(unwindInfoSize <= kMaxReservedDataSize);
 
         if (!unwindInfo)
+        {
+            blockPos = blockEnd;
             return false;
+        }
 
         unwindInfos.push_back(unwindInfo);
     }

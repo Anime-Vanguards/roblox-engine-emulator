@@ -141,6 +141,7 @@ private:
     SharedCodeAllocator sharedAllocator;
 
     VmCodeGenData vmData;
+    bool headerInitFailed = false;
 };
 
 class SharedCodeGenContext final : public BaseCodeGenContext

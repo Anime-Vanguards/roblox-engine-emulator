@@ -248,6 +248,15 @@ StandaloneCodeGenContext::StandaloneCodeGenContext(
     size_t codeSize
 )
 {
+    if (!context.gateEntry)
+    {
+        if (headerInitFailed || !initHeaderFunctions())
+        {
+            headerInitFailed = true;
+            return {CodeGenCompilationResult::AllocationFailed};
+        }
+    }
+
     NativeModuleRef moduleRef = sharedAllocator.insertAnonymousNativeModule(std::move(nativeProtos), data, dataSize, code, codeSize);
 
     // If we did not get a NativeModule back, allocation failed:
@@ -1095,9 +1104,6 @@ void create(lua_State* L, size_t blockSize, size_t maxTotalSize, AllocationCallb
 {
     std::unique_ptr<StandaloneCodeGenContext> codeGenContext =
         std::make_unique<StandaloneCodeGenContext>(blockSize, maxTotalSize, allocationCallback, allocationCallbackContext);
-
-    if (!codeGenContext->initHeaderFunctions())
-        return;
 
     if (FFlag::LuauCodegenRuntimeFeedback)
     {
