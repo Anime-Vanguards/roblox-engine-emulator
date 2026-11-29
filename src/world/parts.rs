@@ -12,8 +12,8 @@
 //!   ([`assembly_tree`], [`tree_walk`]).
 //! - JointInstance.Active: whether the joint is an edge of its assembly's tree ([`assembly_tree`]): a joint between two anchored
 //!   parts, between two assemblies, or one a tree leaves out (a cycle's, a parallel joint's) is not.
-//! - BreakJoints destroys a part's rigid joints in its list (the JointInstances, then the WeldConstraints), Model:BreakJoints each
-//!   descendant part's; MakeJoints makes none (surfaces no longer join parts).
+//! - BreakJoints takes a part's rigid joints in its list (the JointInstances, then the WeldConstraints) out of the tree, parts and
+//!   children kept and not destroyed (a joint put back joins again), Model:BreakJoints each descendant part's; MakeJoints makes none (surfaces no longer join parts).
 //!
 //! The work clock charges what a client spends on each call (cost.rs method, CONNECTED_PART, JOINT_LISTED).
 
@@ -79,7 +79,7 @@ fn bool_argument(engine: &Engine, args: &Args, at: usize) -> Result<bool, Flow> 
 }
 
 /// An Instance argument: nil is None; a value that is no instance raises "Unable to cast value to Object".
-fn object_argument(args: &Args, at: usize) -> Result<Option<InstanceId>, Flow> {
+pub(super) fn object_argument(args: &Args, at: usize) -> Result<Option<InstanceId>, Flow> {
     match args.get(at) {
         LuaValue::Nil => Ok(None),
         _ => match args.instance(at) {
@@ -605,16 +605,12 @@ pub fn install(engine: &Rc<Engine>) {
         }
     }
     for text in ["BreakJoints", "breakJoints"] {
-        add(base_part, text, method(|lua, engine, id, _| {
-            break_joints(lua, engine, &[id])?;
+        add(base_part, text, method(|_, engine, id, _| {
+            break_joints(engine, &[id]);
             Ok(none())
         }));
-        add(model, text, method(move |lua, engine, id, _| {
-            let parts: Vec<InstanceId> = {
-                let state = engine.state.borrow();
-                state.dom.descendants(id).into_iter().filter(|&each| engine.reflection.class(state.dom.at(each).class).is_a(base_part)).collect()
-            };
-            break_joints(lua, engine, &parts)?;
+        add(model, text, method(|_, engine, id, _| {
+            break_model_joints(engine, id);
             Ok(none())
         }));
     }
@@ -740,19 +736,28 @@ pub fn install(engine: &Rc<Engine>) {
     }
 }
 
+/// Model:BreakJoints: [`break_joints`] of each part under it (a Humanoid's death breaks its model's: humanoid.rs).
+pub(super) fn break_model_joints(engine: &Rc<Engine>, model: InstanceId) {
+    let Some(base_part) = engine.reflection.class_id("BasePart") else { return };
+    let parts: Vec<InstanceId> = {
+        let state = engine.state.borrow();
+        state.dom.descendants(model).into_iter().filter(|&each| engine.reflection.class(state.dom.at(each).class).is_a(base_part)).collect()
+    };
+    break_joints(engine, &parts);
+}
+
 /// BasePart:BreakJoints of each of `parts`: its rigid joints in its list, the JointInstances first, then the WeldConstraints (the
-/// order a client's destroys fire AncestryChanged in), each destroyed as a script's Destroy is.
-fn break_joints(lua: &Lua, engine: &Rc<Engine>, parts: &[InstanceId]) -> Result<(), Flow> {
+/// order their AncestryChanged fire in), each out of the tree as a script's Parent = nil takes it (no Destroying; it may come back).
+fn break_joints(engine: &Rc<Engine>, parts: &[InstanceId]) {
     for &part in parts {
         let entries = joints::part_joints(&mut engine.state.borrow_mut(), &engine.reflection, part);
         let order: Vec<InstanceId> = entries.iter().filter(|entry| !entry.weld_constraint).chain(entries.iter().filter(|entry| entry.weld_constraint)).map(|entry| entry.joint).collect();
         for joint in order {
             if engine.state.borrow().dom.get(joint).is_some() {
-                crate::lua::instance::destroy(lua, engine, joint)?;
+                let _ = crate::lua::instance::set_parent(engine, joint, None);
             }
         }
     }
-    Ok(())
 }
 
 /// BasePart:CanCollideWith (measured): an argument that is no part raises; two parts of different WorldRoots (or one outside every

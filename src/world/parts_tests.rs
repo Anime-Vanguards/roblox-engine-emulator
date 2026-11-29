@@ -285,6 +285,11 @@ fn part_methods_answer_as_a_client_does() {
         Off.Enabled = false
         H:BreakJoints()
         Is(`{W1.Parent} {WC.Parent} {Off.Parent}`, "nil nil H", "BreakJoints")
+        -- (out of the tree, not destroyed: the joint goes back and joins again)
+        Is(`{W1.Part0} {W1.Part1}`, "H L1", "a broken joint's parts")
+        W1.Parent = H
+        Is(W1.Active, true, "a joint put back")
+        H:BreakJoints()
         H:MakeJoints()
         Is(#H:GetJoints(), 0, "MakeJoints")
         -- Motor:SetDesiredAngle writes DesiredAngle, a float argument
