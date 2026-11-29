@@ -3645,6 +3645,44 @@ fn a_clients_recording_keeps_the_other_players_and_their_teams() {
 }
 
 
+/// A player's and a team's TeamColor are recorded as the BrickColor's number, and as `set` actions however often they change: a tween's
+/// keys have values between them, which no BrickColor has. A stat's IntConstrainedValue is in the file with its value, under the name
+/// files keep it by.
+#[test]
+fn a_recordings_team_colours_are_brick_color_numbers() {
+    let (playback, _, scene, _) = record(
+        r#"
+        local Me = game:GetService("Players").LocalPlayer
+        local Team = Instance.new("Team")
+        Team.Name = "Reds"
+        Team.TeamColor = BrickColor.new("Bright red")
+        Team.Parent = game:GetService("Teams")
+        local Stats = Instance.new("Folder")
+        Stats.Name = "leaderstats"
+        local Mana = Instance.new("IntConstrainedValue")
+        Mana.Name = "Mana"
+        Mana.MaxValue = 10
+        Mana.Value = 70
+        Mana.Parent = Stats
+        Stats.Parent = Me
+        task.delay(0.05, function()
+            for _, Name in { "Bright blue", "Bright green", "Bright yellow", "Bright red" } do
+                Team.TeamColor = BrickColor.new(Name)
+                task.wait()
+            end
+        end)
+        "#,
+        15,
+    );
+    let team = instance(&scene, &["~Teams", "Reds"]);
+    assert_eq!(team.properties.get(&rbx_dom_weak::ustr("TeamColor")), Some(&Variant::BrickColor(rbx_dom_weak::types::BrickColor::BrightRed)));
+    let sets: Vec<Json> = find(&playback["actions"], |a| a["target"] == "~Teams.Reds" && a["set"].get("TeamColor").is_some()).iter().map(|a| a["set"]["TeamColor"].clone()).collect();
+    assert_eq!(sets, [json!(23), json!(37), json!(24), json!(21)]);
+    assert!(find(&playback["tweens"], |t| t["target"] == "~Teams.Reds").is_empty());
+    let mana = instance(&scene, &["~Players", "Player", "leaderstats", "Mana"]);
+    assert_eq!(mana.properties.get(&rbx_dom_weak::ustr("value")), Some(&Variant::Int64(10)), "{:?}", mana.properties);
+}
+
 /// Which frame a burst or a write made after the render belongs to (REC-EMIT-AFTER-RENDER; measured by ror P20 on roblox-sim's
 /// rendered 0.747 client on its exact frame clock, four sessions): a client spawns an Emit's particles at the frame's particle
 /// step, after its render-step bindings, so an Emit in a binding leaves in that frame and one after the frame's render (a

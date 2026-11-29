@@ -437,7 +437,8 @@ pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::cli
     if let Some(spec) = variable(ENV) {
         layers.add_spec(&spec).map_err(|error| format!("{ENV}: {error}"))?;
     }
-    // (the profile's sources are its profile layers, the environment's and the command line's: not the shorthands)
+    // (the profile's sources are its profile layers, the environment's and the command line's, and the device a shorthand names, which
+    // a recording's reader needs to know, as Roblox's own GUI is another on a touch screen: not the other shorthands)
     let mut sources = layers.sources().to_vec();
     let device_kind = |device: &str| {
         DeviceKind::parse(device).map(DeviceKind::name).ok_or_else(|| format!("--device must be desktop, touch, gamepad or phone, not {device}"))
@@ -465,6 +466,7 @@ pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::cli
     if !named.is_empty() {
         layers.add(shorthands, &named.join(", "))?;
     }
+    sources.extend(named.contains(&"REE_DEVICE").then(|| "REE_DEVICE".to_string()));
     // (the command line's layers on their own too, for the player it names, and its files and inline JSON, which a flag may
     // not disagree with: a preset is a default the flags go over)
     let mut command_line = Layers::default();
@@ -508,6 +510,7 @@ pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::cli
     if !set.is_empty() {
         layers.add(flags, &set.join(", "))?;
     }
+    sources.extend(set.contains(&"--device").then(|| "--device".to_string()));
     let mut profile = layers.profile()?;
     profile.sources = sources;
     if profile.game.place_id.is_none() {

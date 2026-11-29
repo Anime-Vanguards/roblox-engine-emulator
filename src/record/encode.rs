@@ -111,10 +111,8 @@ pub fn to_json(engine: &Engine, value: &Value) -> Option<Json> {
         },
         Value::Dom(variant) => match &**variant {
             Variant::CFrame(cframe) => cframe_json(&frame::to_affine(cframe)),
-            Variant::BrickColor(brick) => {
-                let c = brick.to_color3uint8();
-                json!([round(c.r as f64 / 255.0), round(c.g as f64 / 255.0), round(c.b as f64 / 255.0)])
-            }
+            // (its number, what a BrickColor is: a colour names one only as the palette's nearest)
+            Variant::BrickColor(brick) => json!(*brick as u16),
             _ => return None,
         },
         _ => return None,

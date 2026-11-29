@@ -445,6 +445,19 @@ fn a_harness_reads_and_changes_the_profile_through_its_context() {
     assert!(summary.get("clientProfile").is_none());
 }
 
+/// `--device` alone is in the summary, as the device of a profile is: what reads a recording must know that its client was a touch
+/// screen's or a gamepad's, whose own GUI (the top bar, the player list) is another. The other shorthands alone still name no profile.
+#[test]
+fn a_device_flag_is_in_the_summary() {
+    let harness = "return function() print('ran') end";
+    let touch = run_harness("device-summary", harness, &["--device", "touch", "--viewport", "844x390"]);
+    assert_eq!((&touch["clientProfile"]["sources"], &touch["clientProfile"]["profile"]["device"]["kind"]), (&serde_json::json!(["--device"]), &serde_json::json!("touch")));
+    assert_eq!(touch["clientProfile"]["profile"]["device"]["viewport"], serde_json::json!([844.0, 390.0]));
+    let over = run_harness("device-summary-preset", harness, &["--client-profile", "phone", "--device", "gamepad"]);
+    assert_eq!((&over["clientProfile"]["sources"], &over["clientProfile"]["profile"]["device"]["kind"]), (&serde_json::json!(["phone", "--device"]), &serde_json::json!("gamepad")));
+    assert!(run_harness("no-device-summary", harness, &["--viewport", "844x390", "--player", "Bob", "--place-id", "7"]).get("clientProfile").is_none());
+}
+
 /// REE_CLIENT_PROFILE is the default profile, under the command line's layers; the shorthand variables sit between the two
 #[test]
 fn the_environment_gives_the_default_profile() {

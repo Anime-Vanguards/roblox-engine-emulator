@@ -35,7 +35,7 @@
 //!   them over the finished image), hidden by Enabled off while they are not there.
 //! - A client's players are kept as the DataModel holds them, Players in the scene's Players service `~Players`, the local
 //!   player first (the viewer a client measures name tags from), then the others in the Players service's order: each with
-//!   its TeamColor and Neutral, its DisplayName (a `set` at the frame it appears: files keep none), its Character and Team
+//!   its TeamColor (a BrickColor by its number) and Neutral, its DisplayName (a `set` at the frame it appears: files keep none), its Character and Team
 //!   the copies of the model and the team they name (none when they name nothing, or something that never entered the
 //!   scene), and `set` actions where those name another. Under each Player, what the player list shows of it: its
 //!   `leaderstats` and the stats in it (IntValue, NumberValue, StringValue, BoolValue, IntConstrainedValue and
@@ -90,6 +90,8 @@ enum Track {
     Enabled,
     /// An emitter's TimeScale: `timeScale` actions
     TimeScale,
+    /// What no two values of have one between them (a BrickColor, by its number): `set` actions, however often it changes
+    Stepped,
     /// Anything else: `set` actions, or keyed tweens where it changes every frame
     Plain,
 }
@@ -134,8 +136,8 @@ const VISUAL: &[(&str, &[(&str, Track)])] = {
             ("HealthDisplayType", Plain), ("NameOcclusion", Plain), ("DisplayName", Plain), ("Health", Plain), ("MaxHealth", Plain),
         ]),
         // a client's players and teams (`~Players`, `~Teams`) and its players' stats
-        ("Player", &[("DisplayName", Plain), ("TeamColor", Plain), ("Neutral", Plain)]),
-        ("Team", &[("TeamColor", Plain)]),
+        ("Player", &[("DisplayName", Plain), ("TeamColor", Stepped), ("Neutral", Plain)]),
+        ("Team", &[("TeamColor", Stepped)]),
         ("IntValue", &[("Value", Plain)]),
         ("NumberValue", &[("Value", Plain)]),
         ("StringValue", &[("Value", Plain)]),
@@ -2834,7 +2836,7 @@ fn playback(inner: &Inner) -> Playback {
                 }
                 _ => {}
             }
-            let continuous = list.windows(2).any(|pair| pair[1].0 == pair[0].0 + 1);
+            let continuous = !matches!(track, Track::Stepped) && list.windows(2).any(|pair| pair[1].0 == pair[0].0 + 1);
             let list_nums: Option<Vec<Vec<f64>>> = if continuous {
                 let first = numbers(&list[0].1);
                 if let Some(first_nums) = first {
