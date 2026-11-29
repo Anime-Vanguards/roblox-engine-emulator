@@ -104,6 +104,12 @@ enum Read {
     Name,
     Parent,
     ClassName,
+    /// Sound's computed playback reads (world/sound.rs)
+    SoundTimePosition,
+    SoundIsPlaying,
+    SoundIsPaused,
+    SoundIsLoaded,
+    SoundTimeLength,
     Method,
     Event,
     /// Not a member: a child by name, else an error
@@ -226,6 +232,17 @@ fn compute_member(engine: &Engine, class: ClassId, key: NameId) -> Member {
                 Read::Parent
             } else if base_getter(K::ClassName) {
                 Read::ClassName
+            } else if let Some(fast) = behaviors
+                .find_getter(reflection, class, name)
+                .and_then(|found| crate::world::sound::fast_read(engine, class, name, found))
+            {
+                match fast {
+                    crate::world::sound::FastRead::TimePosition => Read::SoundTimePosition,
+                    crate::world::sound::FastRead::IsPlaying => Read::SoundIsPlaying,
+                    crate::world::sound::FastRead::IsPaused => Read::SoundIsPaused,
+                    crate::world::sound::FastRead::IsLoaded => Read::SoundIsLoaded,
+                    crate::world::sound::FastRead::TimeLength => Read::SoundTimeLength,
+                }
             } else {
                 Read::Slow
             };
@@ -1416,6 +1433,41 @@ unsafe fn index_fast(state: *mut ffi::lua_State) -> Out {
                 read_extra(api, crate::cost::READ_STRING_EXTRA);
                 push_bytes(state, engine.reflection.class(class).name.as_bytes());
                 Out::Ret(1)
+            }
+            Read::SoundTimePosition => {
+                let dom_state = engine.state.borrow();
+                ffi::lua_pushnumber(state, crate::world::sound::fast_time_position(&dom_state, id, read.name));
+                Out::Ret(1)
+            }
+            Read::SoundIsPlaying => {
+                let dom_state = engine.state.borrow();
+                ffi::lua_pushboolean(state, crate::world::sound::fast_is_playing(&dom_state, id) as c_int);
+                Out::Ret(1)
+            }
+            Read::SoundIsPaused => {
+                let dom_state = engine.state.borrow();
+                ffi::lua_pushboolean(state, (!crate::world::sound::fast_is_playing(&dom_state, id)) as c_int);
+                Out::Ret(1)
+            }
+            Read::SoundIsLoaded => {
+                let dom_state = engine.state.borrow();
+                match crate::world::sound::fast_is_loaded(&dom_state, id) {
+                    Some(loaded) => {
+                        ffi::lua_pushboolean(state, loaded as c_int);
+                        Out::Ret(1)
+                    }
+                    None => Out::Slow,
+                }
+            }
+            Read::SoundTimeLength => {
+                let dom_state = engine.state.borrow();
+                match crate::world::sound::fast_time_length(&dom_state, id) {
+                    Some(length) => {
+                        ffi::lua_pushnumber(state, length);
+                        Out::Ret(1)
+                    }
+                    None => Out::Slow,
+                }
             }
             Read::Method => {
                 if read.index_fn == 0 {

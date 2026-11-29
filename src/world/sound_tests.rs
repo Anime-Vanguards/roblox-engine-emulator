@@ -487,3 +487,69 @@ return {
         "client: client event Stopped rbxassetid://9100000006",
     ]);
 }
+
+/// Ancestor moves out of and back into the DataModel still unload/reload a Sound even after unrelated leaf moves advance
+/// `checked_structure`, and changing region/loop properties mid-playback takes effect on the next step (window cache).
+#[test]
+fn ancestor_move_and_mid_play_region_changes_invalidate_caches() {
+    let lines = lines_of("cache-invalidation", "client", r#"
+local Holder = Instance.new("Folder")
+Holder.Parent = workspace
+local S = New(TWO, "s", Holder)
+Frames(1)
+S:Play()
+Frames(2)
+-- Churn unrelated leaves inside Workspace, then move the ancestor Folder out of the DataModel
+local Leaf = Instance.new("Part")
+Leaf.Parent = workspace
+Frames(1)
+Leaf.Parent = nil
+Frames(1)
+Holder.Parent = nil
+Frames(2)
+local Held = S.TimePosition
+Say("out", S.IsLoaded, Held > 0)
+Frames(3)
+Say("still", S.TimePosition == Held)
+Holder.Parent = workspace
+Frames(2)
+Say("back", S.IsLoaded, S.TimePosition > Held)
+-- Tighten PlaybackRegion mid-playback so the cached window must refresh and end the Sound
+S.PlaybackRegion = NumberRange.new(0, 0.05)
+S.PlaybackRegionsEnabled = true
+S.Ended:Wait()
+Say("region-ended", S.IsPlaying, S.TimePosition)
+"#);
+    assert_in_order(&lines, &[
+        "s event Loaded rbxassetid://9100000007",
+        "s changed IsLoaded",
+        "out false true",
+        "still true",
+        "s event Loaded rbxassetid://9100000007",
+        "back true true",
+        "region-ended false 0",
+        "s event Ended rbxassetid://9100000007",
+    ]);
+}
+
+/// If a host layer replaces a Sound getter after `world::sound::install`, `lua/raw.rs` falls back to the replacement instead of
+/// using its C fast read.
+#[test]
+fn overridden_sound_getter_bypasses_fast_read() {
+    let engine = crate::Engine::new(crate::Options::default()).unwrap();
+    let lua = mlua::Lua::new();
+    crate::lua::start(&lua, &engine).unwrap();
+    let sound = engine.reflection.class_id("Sound").unwrap();
+    let tp = engine.reflection.name_id("TimePosition").unwrap();
+    let id = {
+        let mut state = engine.state.borrow_mut();
+        crate::instance::create(&mut state, &engine.reflection, sound)
+    };
+    let ud = crate::lua::instance_value(&lua, &engine, id).unwrap();
+    let default_read: f64 = lua.load("local s = ...; return s.TimePosition").call(ud.clone()).unwrap();
+    assert_eq!(default_read, 0.0);
+    engine.behaviors.borrow_mut().add_getter(sound, tp, crate::services::getter(|_, _, _| Ok(mlua::Value::Number(42.5))));
+    engine.clear_member_cache();
+    let overridden: f64 = lua.load("local s = ...; return s.TimePosition").call(ud).unwrap();
+    assert_eq!(overridden, 42.5);
+}

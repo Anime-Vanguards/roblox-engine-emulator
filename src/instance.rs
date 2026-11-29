@@ -440,6 +440,12 @@ fn existing_event(state: &State, id: InstanceId, name: NameId) -> Option<SignalI
     state.dom.at(id).cold().signals.as_ref().and_then(|s| s.event(name))
 }
 
+/// Whether `id`'s event `name` has any connected handler or waiter (lets callers skip building event arguments).
+#[inline]
+pub(crate) fn has_event_handlers(state: &State, id: InstanceId, name: NameId) -> bool {
+    existing_event(state, id, name).is_some_and(|signal| state.signals.has_handlers(signal))
+}
+
 /// Signal.Fire: queues every handler (deferred) and wakes threads blocked in :Wait(): an event of a kind no bench measured, priced as
 /// a heard BindableEvent's (cost.rs signal_costs: a borrowed price, counted apart)
 pub fn fire(state: &mut State, signal: SignalId, args: Vec<Value>) {
