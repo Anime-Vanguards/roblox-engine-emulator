@@ -11,6 +11,7 @@ pub mod actors;
 pub(crate) mod arguments;
 pub mod bindable;
 pub mod builtins;
+pub(crate) mod capabilities;
 pub mod cfunction;
 pub mod convert;
 pub mod curve_keys;
@@ -185,7 +186,8 @@ pub struct LuaRefs {
     pub methods: FxHashMap<(ClassId, NameId), LuaFunction>,
     /// Behaviour methods as namecall runs them (protocol results, no Luau wrapper)
     pub call_methods: FxHashMap<(ClassId, NameId), LuaFunction>,
-    /// Stand-ins for reflected methods without a behaviour (report + return nil)
+    /// Stand-ins for reflected methods without a behaviour (report + return nil), and for those a game script may not call, by the
+    /// class that declares each (capabilities.rs: one function on every class that has it)
     pub unimplemented: FxHashMap<(ClassId, NameId), LuaFunction>,
     /// Behaviour methods in the engine's Luau as scripts call them, one C function each (instance.rs `lua_method`), by the
     /// (class, name) that defines them, with the Luau function each stands for

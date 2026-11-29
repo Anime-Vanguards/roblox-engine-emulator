@@ -686,6 +686,14 @@ const PROPERTY_SUPPLEMENT: &[(&str, &str, &str, &str, bool, bool)] = &[
     ("Player", "User", "User", "User", true, false),
     ("GuiService", "CoreGuiNavigationEnabled", "boolean", "bool", true, false),
     ("VoiceChatInternal", "VoiceChatState", "EnumItem", "VoiceChatState", true, false),
+    // 0.748's (its ReflectionService's types; the other values and the refusals: tools/parity/probes/capability_0748.luau)
+    ("Humanoid", "UsesAvatarCollider", "boolean", "bool", true, false),
+    ("BoxHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
+    ("ConeHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
+    ("CylinderHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
+    ("ImageHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
+    ("PyramidHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
+    ("SphereHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
 ];
 
 /// Of [`PROPERTY_SUPPLEMENT`], the read-only ones (no Write permit: "Unable to assign property DeviceTrustLevel. Property is read
@@ -744,7 +752,7 @@ pub const CAPABILITY_ONLY: &[(&str, &str, &str)] = &[
 /// Properties a game script may read but not write: (class, name, the capability it lacks). A write raises "The current thread
 /// cannot write 'RunContext' (lacking capability PluginOrOpenCloud)" on a playing client and a server (Studio 0.747,
 /// tools/parity/probes/loopback/replicated_properties.luau); a plugin's code, ree's edit run context, writes it.
-/// services::install_gui_behaviors gives each its setter.
+/// services::install_refused_writes gives each its setter.
 pub const CAPABILITY_WRITES: &[(&str, &str, &str)] = &[("BaseScript", "RunContext", "PluginOrOpenCloud")];
 
 /// Events a game script may read but not connect to: (the declaring class, the event, the capability it lacks). Connect, Once and
@@ -755,132 +763,6 @@ pub const CAPABILITY_EVENTS: &[(&str, &str, &str)] = &[
     ("InputContext", "InputActionsChanged", "RobloxScript"),
     ("InputAction", "InputBindingsChanged", "RobloxScript"),
     ("ScriptContext", "ErrorDetailed", "RobloxScript"),
-];
-
-/// Methods a game script may not call: (class, name, the capability it lacks). A playing client's and a server's game
-/// script (script identity 2, Studio 0.747) read each as a function, and a call raises "The current thread cannot call
-/// 'DefineFastInt' (lacking capability RobloxScript)", a string error pcall catches, before the arguments or the
-/// instance are looked at: with none, with tables, on another instance or on no instance at all it is the same error
-/// (tools/parity/probes/engine_capabilities.luau). ree answered nil (not emulated), so a settings helper that falls back
-/// on its default when the define raises went on with nil. At identity 4 (the command bar's) DefineFastFlag, DefineFastInt,
-/// DefineFastString and GetResolutionScale raise the same and GetFastFlag, GetFastInt, GetFastString and GetEngineFeature
-/// answer; a plugin lacks LocalUser too (the developer forum's identity table; measured with the Workspace's two, below),
-/// and the edit run context, where plugin code runs, raises all but the ones that lack Plugin (below). Camera's two were
-/// measured the same in a playing client and its server (Studio 0.748: with and without the camera, on another instance,
-/// with any arguments; both cameras read the same function). So were the Workspace and WorldRoot ones (Studio 0.748; a
-/// WorldRoot one reads the same function on the Workspace and on a WorldModel and raises on both; the Workspace's
-/// BreakJoints and MakeJoints take a part list, and a Model's are other members). A plugin's code (Studio 0.748, edit
-/// mode) raises the same for those that lack RobloxScript, RobloxEngine or LocalUser, and gets past the check for the six
-/// that lack Plugin (Plugin Security in Roblox's API reference: `StepPhysics()` and `BreakJoints()` raise "Argument 1
-/// missing or nil"), so in edit mode, where ree runs a plugin's code, those six report themselves not emulated instead.
-/// Selection's methods were measured the same on a Studio 0.747 playing client and server (`selection_terrain.luau`):
-/// `Get`, `Set`, `Add` and `Remove` lack `Plugin` (at identity 4 `Get` returns `{}` and the others succeed, while in
-/// play mode `pcall(Selection.Get, Selection)` must fail as plugin-detection code expects; `Selection:remove()` still
-/// resolves to `Instance:Remove` via `alias_lookup_class`), and `AddFocusCallback`, `ClearTerrainSelectionHack` and
-/// `SetTerrainSelectionHack` lack `RobloxScript` (raising at identity 4 too).
-/// `UserInputService:GetPlatform` was measured on Studio 0.747 across desktop, touch and gamepad and on the server
-/// (`user_input_platform.luau`): at identities 2 and 4 `UIS.GetPlatform` reads as a function (same function each read;
-/// lowercase `getPlatform` aliases it) and calls raise `lacking capability RobloxScript` before self or argument checks
-/// (at identity 8 it returns `Enum.Platform.Windows`).
-/// The animation classes' were measured the same on a 0.747 playing client and server (`animation_members.luau`); those that
-/// lack Plugin or PluginOrOpenCloud, which a plugin has, report themselves not emulated in edit mode.
-/// `GuiService:GetScreenResolution` raises the same to a game script on a 0.747 playing client (headless, touch and rendered
-/// desktop) and its server, though the API dump gives it no permit (`gui_screen.luau`); a core script at identity 8 gets the
-/// screen below the top bar.
-/// services::install_capability_calls gives each its function.
-pub const CAPABILITY_CALLS: &[(&str, &str, &str)] = &[
-    ("DataModel", "DefineFastFlag", "RobloxScript"),
-    ("DataModel", "DefineFastInt", "RobloxScript"),
-    ("DataModel", "DefineFastString", "RobloxScript"),
-    ("DataModel", "GetFastFlag", "LocalUser"),
-    ("DataModel", "GetFastInt", "LocalUser"),
-    ("DataModel", "GetFastString", "LocalUser"),
-    ("DataModel", "GetEngineFeature", "LocalUser"),
-    ("GuiService", "GetResolutionScale", "RobloxScript"),
-    ("GuiService", "GetScreenResolution", "RobloxScript"),
-    ("UserInputService", "GetPlatform", "RobloxScript"),
-    ("Camera", "Zoom", "RobloxScript"),
-    ("Camera", "SetImageServerView", "RobloxScript"),
-    ("WorldRoot", "GetAwakeContactNormals", "RobloxScript"),
-    ("WorldRoot", "GetAwakeContactParts", "RobloxScript"),
-    ("WorldRoot", "GetAwakeContactPositions", "RobloxScript"),
-    ("WorldRoot", "GetAwakeRootParts", "RobloxScript"),
-    ("WorldRoot", "SetInsertPoint", "RobloxScript"),
-    ("WorldRoot", "CacheCurrentTerrain", "RobloxScript"),
-    ("WorldRoot", "ClearCachedTerrain", "RobloxScript"),
-    ("WorldRoot", "RaycastCachedTerrain", "RobloxScript"),
-    ("WorldRoot", "Simulate", "RobloxEngine"),
-    ("WorldRoot", "StepPhysics", "Plugin"),
-    ("WorldRoot", "IKMoveTo", "Plugin"),
-    ("Workspace", "CalculateJumpDistance", "RobloxScript"),
-    ("Workspace", "CalculateJumpHeight", "RobloxScript"),
-    ("Workspace", "CalculateJumpPower", "RobloxScript"),
-    ("Workspace", "SetAvatarUnificationMode", "RobloxScript"),
-    ("Workspace", "SetMeshPartHeadsAndAccessories", "RobloxScript"),
-    ("Workspace", "ZoomToExtents", "Plugin"),
-    ("Workspace", "ApplyRecommendedStreamingSettings", "Plugin"),
-    ("Workspace", "ExperimentalSolverIsEnabled", "LocalUser"),
-    ("Workspace", "SetPhysicsThrottleEnabled", "LocalUser"),
-    ("Workspace", "BreakJoints", "Plugin"),
-    ("Workspace", "MakeJoints", "Plugin"),
-    ("Selection", "Get", "Plugin"),
-    ("Selection", "Set", "Plugin"),
-    ("Selection", "Add", "Plugin"),
-    ("Selection", "Remove", "Plugin"),
-    ("Selection", "AddFocusCallback", "RobloxScript"),
-    ("Selection", "ClearTerrainSelectionHack", "RobloxScript"),
-    ("Selection", "SetTerrainSelectionHack", "RobloxScript"),
-    ("StatsItem", "GetValue", "Plugin"),
-    ("StatsItem", "GetValueString", "Plugin"),
-    // The animation classes' (measured the same on a 0.747 playing client and server, called with no arguments:
-    // tools/parity/probes/animation_members.luau)
-    ("KeyframeSequenceProvider", "GetKeyframeSequence", "Plugin"),
-    ("KeyframeSequenceProvider", "GetKeyframeSequenceById", "Plugin"),
-    ("KeyframeSequenceProvider", "GetMemStats", "RobloxScript"),
-    ("AnimationClipProvider", "GetAnimationClip", "Plugin"),
-    ("AnimationClipProvider", "GetAnimationClipById", "Plugin"),
-    ("AnimationClipProvider", "GetAnimationNodeDefinition", "RobloxScript"),
-    ("AnimationClipProvider", "GetAnimationNodeTypes", "RobloxScript"),
-    ("AnimationClipProvider", "GetAnimationValueNodeDefinition", "RobloxScript"),
-    ("AnimationClipProvider", "GetAnimationValueNodeTypes", "RobloxScript"),
-    ("AnimationClipProvider", "GetMemStats", "RobloxScript"),
-    ("AnimationClipProvider", "ReloadAnimationClipAsync", "RobloxScript"),
-    ("Animator", "GetPlayingAnimationTracksCoreScript", "RobloxScript"),
-    ("Animator", "LoadAnimationCoreScript", "RobloxScript"),
-    ("Animator", "LoadStreamAnimation", "RobloxScript"),
-    ("Animator", "LoadStreamAnimationForSelfieView_deprecated", "RobloxScript"),
-    ("Animator", "LoadStreamAnimationV2", "RobloxScript"),
-    ("Animator", "StepAnimationsInternal", "RobloxScript"),
-    ("Animator", "SynchronizeWith", "RobloxScript"),
-    ("AnimationTrack", "GetDebugData", "RobloxScript"),
-    ("AnimationTrack", "ResetGraph", "RobloxScript"),
-    ("AnimationTrack", "UpdateGraphNodeDefinition", "RobloxScript"),
-    ("AnimationTrack", "UpdateGraphNodeProperty", "RobloxScript"),
-    ("IKControl", "Solve", "RobloxScript"),
-    ("HumanoidRigDescription", "AutoRig", "RobloxScript"),
-    ("HumanoidRigDescription", "GetContainedJointLabels", "RobloxScript"),
-    ("HumanoidRigDescription", "GetJoint", "PluginOrOpenCloud"),
-    ("HumanoidRigDescription", "GetJointLabels", "RobloxScript"),
-    ("HumanoidRigDescription", "GetJointRangeMax", "RobloxScript"),
-    ("HumanoidRigDescription", "GetJointRangeMin", "RobloxScript"),
-    ("HumanoidRigDescription", "GetJointSize", "RobloxScript"),
-    ("HumanoidRigDescription", "GetR15JointLabels", "PluginOrOpenCloud"),
-    ("HumanoidRigDescription", "GetR6JointLabels", "RobloxScript"),
-    ("HumanoidRigDescription", "GetTposeAdjustment", "RobloxScript"),
-    ("HumanoidRigDescription", "SetJoint", "PluginOrOpenCloud"),
-    ("HumanoidRigDescription", "SetJointRangeMax", "RobloxScript"),
-    ("HumanoidRigDescription", "SetJointRangeMin", "RobloxScript"),
-    ("HumanoidRigDescription", "SetJointSize", "RobloxScript"),
-    ("HumanoidRigDescription", "SetTposeAdjustment", "PluginOrOpenCloud"),
-    ("HumanoidRigDescription", "ShowVolumes", "RobloxScript"),
-    ("DigitsRigDescription", "GetJoint", "RobloxScript"),
-    ("DigitsRigDescription", "GetJointLabels", "RobloxScript"),
-    ("DigitsRigDescription", "GetTposeAdjustment", "RobloxScript"),
-    ("DigitsRigDescription", "SetJoint", "PluginOrOpenCloud"),
-    ("DigitsRigDescription", "SetTposeAdjustment", "RobloxScript"),
-    // (a game script cannot set its own timeout: the same error with no argument, any argument or another instance, a 0.747
-    // playing client and a server alike: tools/parity/probes/timeout_points.luau; ree sets it with --script-timeout)
-    ("ScriptContext", "SetTimeout", "Plugin"),
 ];
 
 // Callbacks the dump leaves out (it lists none for any class): every callback Roblox's API dump lets

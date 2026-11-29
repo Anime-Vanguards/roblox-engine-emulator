@@ -1,0 +1,71 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+MaxItems 1 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems 2 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems 3 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems 4 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems 5 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems 6 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems 7 error The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser) true 0 quiet
+MaxItems reads true true error maxItems is not a valid member of Debris "Debris"
+UserId 1 ok ok true 0 quiet
+UserId 2 ok ok true 0 quiet
+UserId 3 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+UserId 4 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+UserId 5 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+UserId 6 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+UserId 7 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+UserId 8 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+userId 1 ok ok true 0 quiet
+userId 2 error The current thread cannot set 'Player's ID' (lacking capability WritePlayer) true 0 quiet
+DisplayName 1 ok ok true 0 quiet
+DisplayName 2 error The current thread cannot set 'Player's display name' (lacking capability WritePlayer) true 0 quiet
+DisplayName 3 error The current thread cannot set 'Player's display name' (lacking capability WritePlayer) true 0 quiet
+DisplayName 4 error The current thread cannot set 'Player's display name' (lacking capability WritePlayer) true 0 quiet
+DisplayName 5 error Unable to assign property DisplayName. string expected, got table true 0 quiet
+DisplayName 6 error Unable to assign property DisplayName. string expected, got boolean true 0 quiet
+DevCameraOcclusionMode 1 error The current thread cannot set 'DevCameraOcclusionMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevCameraOcclusionMode
+DevCameraOcclusionMode 2 error The current thread cannot set 'DevCameraOcclusionMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevCameraOcclusionMode
+DevCameraOcclusionMode 3 error Unable to assign property DevCameraOcclusionMode. Invalid value "Nope" for enum DevCameraOcclusionMode true 0 quiet
+DevCameraOcclusionMode 4 error Unable to assign property DevCameraOcclusionMode. Invalid value 999 for enum DevCameraOcclusionMode true 0 quiet
+DevCameraOcclusionMode 5 error Unable to assign property DevCameraOcclusionMode. EnumItem, number, or string expected, got table true 0 quiet
+DevComputerCameraMode 1 error The current thread cannot set 'DevComputerCameraMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevComputerCameraMode
+DevComputerCameraMode 2 error The current thread cannot set 'DevComputerCameraMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevComputerCameraMode
+DevComputerCameraMode 3 error Unable to assign property DevComputerCameraMode. Invalid value "Nope" for enum DevComputerCameraMovementMode true 0 quiet
+DevComputerCameraMode 4 error Unable to assign property DevComputerCameraMode. Invalid value 999 for enum DevComputerCameraMovementMode true 0 quiet
+DevComputerCameraMode 5 error Unable to assign property DevComputerCameraMode. EnumItem, number, or string expected, got table true 0 quiet
+DevComputerMovementMode 1 error The current thread cannot set 'DevComputerMovementMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevComputerMovementMode
+DevComputerMovementMode 2 error The current thread cannot set 'DevComputerMovementMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevComputerMovementMode
+DevComputerMovementMode 3 error Unable to assign property DevComputerMovementMode. Invalid value "Nope" for enum DevComputerMovementMode true 0 quiet
+DevComputerMovementMode 4 error Unable to assign property DevComputerMovementMode. Invalid value 999 for enum DevComputerMovementMode true 0 quiet
+DevComputerMovementMode 5 error Unable to assign property DevComputerMovementMode. EnumItem, number, or string expected, got table true 0 quiet
+DevTouchCameraMode 1 error The current thread cannot set 'DevTouchCameraMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevTouchCameraMode
+DevTouchCameraMode 2 error The current thread cannot set 'DevTouchCameraMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevTouchCameraMode
+DevTouchCameraMode 3 error Unable to assign property DevTouchCameraMode. Invalid value "Nope" for enum DevTouchCameraMovementMode true 0 quiet
+DevTouchCameraMode 4 error Unable to assign property DevTouchCameraMode. Invalid value 999 for enum DevTouchCameraMovementMode true 0 quiet
+DevTouchCameraMode 5 error Unable to assign property DevTouchCameraMode. EnumItem, number, or string expected, got table true 0 quiet
+DevTouchMovementMode 1 error The current thread cannot set 'DevTouchMovementMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevTouchMovementMode
+DevTouchMovementMode 2 error The current thread cannot set 'DevTouchMovementMode' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevTouchMovementMode
+DevTouchMovementMode 3 error Unable to assign property DevTouchMovementMode. Invalid value "Nope" for enum DevTouchMovementMode true 0 quiet
+DevTouchMovementMode 4 error Unable to assign property DevTouchMovementMode. Invalid value 999 for enum DevTouchMovementMode true 0 quiet
+DevTouchMovementMode 5 error Unable to assign property DevTouchMovementMode. EnumItem, number, or string expected, got table true 0 quiet
+DevEnableMouseLock 1 error The current thread cannot set 'DevEnableMouseLockOption' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevEnableMouseLockOption
+DevEnableMouseLock 2 error The current thread cannot set 'DevEnableMouseLockOption' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevEnableMouseLockOption
+DevEnableMouseLock 3 error The current thread cannot set 'DevEnableMouseLockOption' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevEnableMouseLockOption
+DevEnableMouseLock 4 error The current thread cannot set 'DevEnableMouseLockOption' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevEnableMouseLockOption
+DevEnableMouseLock 5 error The current thread cannot set 'DevEnableMouseLockOption' (lacking capability RobloxScript) true 0 MessageError Insufficent permissions to set DevEnableMouseLockOption
+FixedSize 1 error The current thread cannot write 'FixedSize' (lacking capability RobloxEngine) false
+FixedSize 2 error The current thread cannot write 'FixedSize' (lacking capability RobloxEngine) false
+FixedSize 3 error The current thread cannot write 'FixedSize' (lacking capability RobloxEngine) false
+MeshId error The current thread cannot write 'MeshId' (lacking capability NotAccessible) error The current thread cannot write 'MeshId' (lacking capability NotAccessible) ok false error The current thread cannot call ResetPropertyToDefault() on MeshPart.MeshId (lacking capability NotAccessible)
+MeshContent error The current thread cannot write 'MeshContent' (lacking capability NotAccessible) error The current thread cannot write 'MeshContent' (lacking capability NotAccessible) ok false error The current thread cannot call ResetPropertyToDefault() on MeshPart.MeshContent (lacking capability NotAccessible)
+JointOffset error The current thread cannot write 'JointOffset' (lacking capability NotAccessible) error The current thread cannot write 'JointOffset' (lacking capability NotAccessible) ok false error The current thread cannot call ResetPropertyToDefault() on MeshPart.JointOffset (lacking capability NotAccessible)
+HasJointOffset error The current thread cannot write 'HasJointOffset' (lacking capability NotAccessible) error The current thread cannot write 'HasJointOffset' (lacking capability NotAccessible) ok false error The current thread cannot call ResetPropertyToDefault() on MeshPart.HasJointOffset (lacking capability NotAccessible)
+HasSkinnedMesh error The current thread cannot write 'HasSkinnedMesh' (lacking capability NotAccessible) error The current thread cannot write 'HasSkinnedMesh' (lacking capability NotAccessible) ok false error The current thread cannot call ResetPropertyToDefault() on MeshPart.HasSkinnedMesh (lacking capability NotAccessible)
+AgeChecked error The current thread cannot write 'AgeChecked' (lacking capability RobloxEngine) error The current thread cannot write 'AgeChecked' (lacking capability RobloxEngine)
+GameplayPaused error The current thread cannot write 'GameplayPaused' (lacking capability NotAccessible) error The current thread cannot write 'GameplayPaused' (lacking capability NotAccessible)
+HasRobloxSubscription error The current thread cannot write 'HasRobloxSubscription' (lacking capability RobloxEngine) error The current thread cannot write 'HasRobloxSubscription' (lacking capability RobloxEngine)
+PartyId error The current thread cannot write 'PartyId' (lacking capability RobloxEngine) error The current thread cannot write 'PartyId' (lacking capability RobloxEngine)
+User error The current thread cannot write 'User' (lacking capability RobloxEngine) error The current thread cannot write 'User' (lacking capability RobloxEngine)
+Decoration error The current thread cannot write 'Decoration' (lacking capability PluginOrOpenCloud) error The current thread cannot write 'Decoration' (lacking capability PluginOrOpenCloud)
+GrassLength error The current thread cannot write 'GrassLength' (lacking capability PluginOrOpenCloud) error The current thread cannot write 'GrassLength' (lacking capability PluginOrOpenCloud)

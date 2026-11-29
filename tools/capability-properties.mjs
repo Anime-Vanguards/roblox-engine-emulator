@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// The properties whose Read or Write permit names capabilities a script may lack: data/capability-properties.rs, written from
-// data/reflection-security.json (and data/reflection.json, for the Read permit of a property a game script's view lists):
+// The properties whose Read or Write permit names capabilities a script may lack (data/capability-properties.rs), and the methods
+// whose Call permit does (src/lua/method_capabilities.rs), written from data/reflection-security.json (and data/reflection.json, for
+// the Read permit of a property a game script's view lists):
 //
-//   node tools/capability-properties.mjs          write the table
-//   node tools/capability-properties.mjs --check  the committed table is exactly what the two files make (fails otherwise)
+//   node tools/capability-properties.mjs          write the tables
+//   node tools/capability-properties.mjs --check  the committed tables are exactly what the two files make (fails otherwise)
 //
-// An entry is (the class that declares the property, its name, its Read permit's capabilities, its Write permit's, whether
+// A property's entry is (the class that declares the property, its name, its Read permit's capabilities, its Write permit's, whether
 // IsPropertyModified, ResetPropertyToDefault and GetStyled take it for a property: all but a BinaryString), a permit a property lacks
 // being None and one that needs nothing "". It lists:
 // - the properties with a permit that needs a capability a game script lacks (src/services/reflection_data.rs SCRIPT_CAPS: Plugin,
@@ -14,19 +15,24 @@
 // - the hidden properties with no permit at all, which are no member (a client answers "is not a valid member", as for a name no
 //   class has) but which GetPropertyChangedSignal calls "not a scriptable property".
 // src/reflection.rs reads it (Reflection::restriction); what a client does with each is in docs/engine.md "Capabilities".
+//
+// A method's entry is (the class that declares it, its name, the capabilities of its Call permit a game script lacks), sorted by the two
+// names; src/lua/capabilities.rs reads it. (It is no file of data/, which build.rs hashes into the cached model plans' digest.)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "data", "capability-properties.rs");
+const CALLS = path.join(ROOT, "src", "lua", "method_capabilities.rs");
 const security = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "reflection-security.json"), "utf8"));
 const dump = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "reflection.json"), "utf8"));
 // (the capabilities a game script lacks: every one outside RunClientScript..AvatarBehavior in src/lua/prelude.luau CapabilityOrder)
 const ORDER = fs.readFileSync(path.join(ROOT, "src", "lua", "prelude.luau"), "utf8").match(/local CapabilityOrder = {([^}]*)}/)[1].match(/"([A-Za-z]+)"/g).map((name) => name.slice(1, -1));
 const held = new Set(ORDER.slice(ORDER.indexOf("RunClientScript"), ORDER.indexOf("AvatarBehavior") + 1));
 const ALIASES = { AssetRequire: "LoadUnownedAsset", Avatar: "AvatarAppearance" };
-const refusable = (permit) => permit !== undefined && permit.split("|").map((name) => name.trim()).filter(Boolean).some((name) => !held.has(ALIASES[name] ?? name));
+const lacked = (permit) => permit.split("|").map((name) => name.trim()).filter(Boolean).filter((name) => !held.has(ALIASES[name] ?? name));
+const refusable = (permit) => permit !== undefined && lacked(permit).length > 0;
 const listed = new Map(dump.classes.map((c) => [c.name, new Map(c.properties.map((p) => [p.name, p]))]));
 
 const entries = [];
@@ -57,14 +63,39 @@ const out = [
 	"",
 ].join("\n");
 
-if (process.argv.includes("--check")) {
-	const committed = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8").replace(/\r\n/g, "\n") : "";
-	if (committed !== out) {
-		console.error("capability-properties: data/capability-properties.rs is not what data/reflection-security.json makes: run node tools/capability-properties.mjs");
+// Methods a game script calls though their permits name RobloxScript (measured in a 0.747 and a 0.748 playing client and server: every
+// other method reached is refused exactly when its Call permit needs a capability a game script lacks)
+const CALLABLE = new Set([
+	"GetAudioProcessingSettings", "GetMicDevices", "GetParticipants", "GetVoiceChatApiVersion", "GetVoiceChatAvailable", "IsPublishPaused",
+	"IsSubscribePaused", "IsVoiceEnabledForUserIdAsync", "JoinByGroupId", "JoinByGroupIdToken", "Leave", "PublishPause", "SetMicDevice",
+	"SubscribePause", "SubscribePauseAll",
+].map((name) => `VoiceChatInternal.${name}`));
+const methods = new Map();
+for (const c of [...security.classes, ...security.extend]) {
+	const permits = [...(c.methods || []).map((m) => [m.name, m.permits]), ...Object.entries(c.permits?.methods || {})];
+	for (const [name, { Call: call }] of permits) if (refusable(call) && !CALLABLE.has(`${c.name}.${name}`)) methods.set(`${c.name}.${name}`, [c.name, name, lacked(call).join(" | ")]);
+}
+const calls = [...methods.values()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+const callsText = [
+	"// Generated by tools/capability-properties.mjs from data/reflection-security.json",
+	`// (${security.version}). Do not edit; run the tool.`,
+	"//",
+	"// (the declaring class, the method, the capabilities of its Call permit a game script lacks)",
+	"&[",
+	...calls.map(([c, m, need]) => `    (${JSON.stringify(c)}, ${JSON.stringify(m)}, ${JSON.stringify(need)}),`),
+	"]",
+	"",
+].join("\n");
+
+for (const [file, text, count] of [[OUT, out, entries.length], [CALLS, callsText, calls.length]]) {
+	const name = path.relative(ROOT, file).replaceAll("\\", "/");
+	if (!process.argv.includes("--check")) {
+		fs.writeFileSync(file, text);
+		console.log(`capability-properties: wrote ${name}, ${count} entries`);
+	} else if ((fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : "") !== text) {
+		console.error(`capability-properties: ${name} is not what data/reflection-security.json makes: run node tools/capability-properties.mjs`);
 		process.exit(1);
+	} else {
+		console.log(`capability-properties: ${name}, ${count} entries, up to date`);
 	}
-	console.log(`capability-properties: ${entries.length} entries, up to date`);
-} else {
-	fs.writeFileSync(OUT, out);
-	console.log(`capability-properties: wrote ${entries.length} entries`);
 }

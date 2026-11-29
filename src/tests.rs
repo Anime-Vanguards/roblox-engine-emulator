@@ -4587,7 +4587,7 @@ fn a_lazily_imported_rig_animates_as_an_eager_one() {
         local Shoulder = Template.Torso["Right Shoulder"]
         print(Track.TimePosition, Shoulder.Transform, Template["Right Arm"].CFrame)
         for _, Item in Template:GetDescendants() do
-            print(Item:GetFullName(), Item:GetDebugId())
+            print(Item:GetFullName())
         end
     "#;
     let mut outputs = Vec::new();
@@ -4621,7 +4621,18 @@ fn a_lazily_imported_rig_animates_as_an_eager_one() {
         if let Err(message) = call.finish(&lua, &engine) {
             panic!("test script failed: {message}");
         }
-        outputs.push(lines(&engine));
+        let mut output = lines(&engine);
+        {
+            // (and each instance's serial, its GetDebugId, which a game script may not ask for)
+            let state = engine.state.borrow();
+            let rig = state.dom.find_child(engine.world().workspace, b"Rig").unwrap();
+            let mut below = vec![rig];
+            while let Some(id) = below.pop() {
+                output.push(format!("{} {}", state.dom.at(id).name, state.dom.at(id).serial));
+                below.extend(state.dom.at(id).children.iter().copied());
+            }
+        }
+        outputs.push(output);
         drop(lua);
         engine.teardown();
     }
@@ -13188,7 +13199,7 @@ fn settings_the_0_747_dump_leaves_out_are_still_stored() {
 }
 
 /// The fast-flag methods and GuiService:GetResolutionScale are there for a game script to read and raise when it calls
-/// them, in every run context, with the client's text and capability (reflection.rs CAPABILITY_CALLS, measured in a
+/// them, in every run context, with the client's text and capability (lua/capabilities.rs, measured in a
 /// playing client and a server, Studio 0.747: tools/parity/probes/engine_capabilities.luau), where they answered nil and
 /// reported themselves missing: a settings helper that takes its default when the define raises went on with nil, and a
 /// scheduler that then read the setting divided by nil.
@@ -13536,7 +13547,8 @@ fn primary_parts_go_with_their_part_and_step_bindings_run_in_the_simulation_step
 }
 
 /// What Studio 0.747's dump adds and ree does not emulate reports itself (an Output line of kind `missing` at its first use)
-/// and answers a value of its type where that fixes one (lua/stand_ins.rs); what the dump drops is no member any more.
+/// and answers a value of its type where that fixes one (lua/stand_ins.rs), but for what a game script may not call; what the dump drops
+/// is no member any more.
 #[test]
 fn methods_new_in_0_747_report_themselves_as_not_emulated() {
     let (lua, engine) = start();
@@ -13547,7 +13559,8 @@ fn methods_new_in_0_747_report_themselves_as_not_emulated() {
         print(game:GetService("RunService"):GetPredictionStatus(workspace))
         local Emitter = Instance.new("ParticleEmitter2D")
         print(Emitter:Emit(3), Emitter:Clear())
-        print(Instance.new("Sound"):GetPlaybackState(), Instance.new("TextDocument"):ReadAsync())
+        print(pcall(function() return Instance.new("Sound"):GetPlaybackState() end))
+        print(Instance.new("TextDocument"):ReadAsync())
         print(game:GetService("FeatureMatchingService").ClassName, Instance.new("UIBlur"):IsA("UIComponent"), Instance.new("AvatarRules").ClassName)
         print(pcall(function() return Instance.new("AnimationRigData"):LoadFromHumanoid() end))
         "#,
@@ -13560,9 +13573,9 @@ fn methods_new_in_0_747_report_themselves_as_not_emulated() {
             "missing: ParticleEmitter2D.Emit is not emulated",
             "missing: ParticleEmitter2D.Clear is not emulated",
             "print: nil",
-            "missing: Sound.GetPlaybackState is not emulated",
+            "print: false The current thread cannot call 'GetPlaybackState' (lacking capability RobloxScript)",
             "missing: TextDocument.ReadAsync is not emulated",
-            "print: nil",
+            "print: ",
             "print: FeatureMatchingService true AvatarRules",
             "print: false LoadFromHumanoid is not a valid member of AnimationRigData \"AnimationRigData\"",
         ]
@@ -13570,7 +13583,7 @@ fn methods_new_in_0_747_report_themselves_as_not_emulated() {
     let missing: Vec<String> = engine.state.borrow().output.missing.iter().map(|(name, _)| name.clone()).collect();
     assert_eq!(
         missing,
-        ["RunService.GetPredictionStatus", "ParticleEmitter2D.Emit", "ParticleEmitter2D.Clear", "Sound.GetPlaybackState", "TextDocument.ReadAsync"]
+        ["RunService.GetPredictionStatus", "ParticleEmitter2D.Emit", "ParticleEmitter2D.Clear", "TextDocument.ReadAsync"]
     );
 }
 

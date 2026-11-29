@@ -88,7 +88,7 @@ return {
     assert_eq!(summary["runContext"], "loopback");
 }
 
-/// Both sides of a pair refuse the fast-flag methods to a game script (reflection.rs CAPABILITY_CALLS), so a scheduler that
+/// Both sides of a pair refuse the fast-flag methods to a game script (lua/capabilities.rs), so a scheduler that
 /// reads its frame budget through a define-under-pcall helper takes its default on each side, where the define answered
 /// nil and the budget then divided by the nil the getter read
 #[test]

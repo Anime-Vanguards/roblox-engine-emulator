@@ -401,13 +401,6 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             Ok(values([convert::to_lua(lua, engine, &value)?]))
         }));
     }
-    // (measured: a game script may not call them)
-    for (class, member) in [(n.context, "GetInputActions"), (n.action, "GetInputBindings")] {
-        if let Some(id) = name(member) {
-            let message = format!("The current thread cannot call '{member}' (lacking capability RobloxScript)");
-            behaviors.add_method(class, id, method(move |_, _, _, _| raise(message.clone())));
-        }
-    }
 
     // (the wheel's actions go back at the first frame it did not turn in: deliver_wheel)
     engine.state.borrow_mut().sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(|_, engine, _| {

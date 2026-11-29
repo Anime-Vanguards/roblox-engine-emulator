@@ -541,16 +541,7 @@ pub fn install(engine: &Rc<Engine>) {
         return;
     };
     let mut behaviors = engine.behaviors.borrow_mut();
-    // (the Workspace's own BreakJoints and MakeJoints take a list of parts and lack Plugin: their capability errors are bound already,
-    // but in edit mode, where a plugin's call gets past the check, they would reach Model's; they stay not emulated there)
-    let workspace = class("Workspace");
-    let unbound: Vec<&'static str> = ["BreakJoints", "MakeJoints"]
-        .into_iter()
-        .filter(|text| {
-            let (Some(workspace), Some(id)) = (workspace, name(text)) else { return false };
-            !behaviors.find_method(reflection, workspace, id).is_some_and(|(owner, _)| owner == workspace)
-        })
-        .collect();
+    // (the Workspace's own BreakJoints and MakeJoints take a list of parts and lack Plugin: lua/capabilities.rs)
     let mut add = |owner: crate::ClassId, text: &str, f: crate::services::MethodFn| {
         if let Some(id) = name(text) {
             behaviors.add_method(owner, id, f);
@@ -590,19 +581,11 @@ pub fn install(engine: &Rc<Engine>) {
         let value = cframe.and_then(|cframe| engine.state.borrow().dom.raw_get(id, cframe).cloned());
         Ok(values([crate::lua::convert::to_lua(lua, engine, &frame::cframe_value(&frame::affine_of(value.as_ref())))?]))
     }));
-    // (MakeJoints: surfaces join nothing now; BreakJoints: the part's rigid joints, measured)
+    // (MakeJoints: surfaces join nothing now; BreakJoints: the part's rigid joints, measured. The Workspace's lower-case breakJoints and
+    // makeJoints are Model's, measured: docs/engine.md "CamelCase")
     for text in ["MakeJoints", "makeJoints"] {
         add(base_part, text, method(|_, _, _, _| Ok(none())));
         add(model, text, method(|_, _, _, _| Ok(none())));
-    }
-    // (its lower-case breakJoints and makeJoints are Model's, measured: docs/engine.md "CamelCase")
-    if let Some(workspace) = workspace {
-        for text in unbound {
-            add(workspace, text, method(move |lua, engine, _, _| {
-                engine.missing(Some(lua), "Workspace", text);
-                Ok(none())
-            }));
-        }
     }
     for text in ["BreakJoints", "breakJoints"] {
         add(base_part, text, method(|_, engine, id, _| {

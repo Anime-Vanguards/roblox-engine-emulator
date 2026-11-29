@@ -44,7 +44,7 @@ pub(crate) const UNASSIGNED: Caps = 1 << 8;
 pub(crate) const SCRIPT_CAPS: Caps = ((1 << 47) - 1) & !((1 << 5) - 1);
 
 /// A plugin's set, what ree's edit run context holds: a game script's and Plugin and PluginOrOpenCloud. A plugin's code (Studio 0.748, edit
-/// mode) is refused what needs RobloxScript, RobloxEngine or LocalUser (reflection.rs CAPABILITY_CALLS). The command bar's identity 4
+/// mode) is refused what needs RobloxScript, RobloxEngine or LocalUser (lua/capabilities.rs). The command bar's identity 4
 /// holds LocalUser too: a playing client's identity-4 job reads DataCost and RobloxLocked, writes Lighting.LightingStyle, and is refused
 /// what needs RobloxScript, RobloxEngine or InternalTest (roblox-sim 0.747, every property data/capability-properties.rs lists that the
 /// job reaches); SecurityCapabilities.fromCurrent() prints a game script's set at identities 2, 4 and 8 alike.

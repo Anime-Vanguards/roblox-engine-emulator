@@ -1,0 +1,20 @@
+# engine: Roblox Studio 0.748.0.7481526, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+BoxHandleAdornment ok false | ok true | ok true | ok true | ok true | ok false | nil ok false | clone ok true true | reset ok false false false
+BoxHandleAdornment events ok  Changed DoubleSided signal
+ConeHandleAdornment ok false | ok true | ok true | ok true | ok true | ok false | nil ok false | clone ok true true | reset ok false false false
+ConeHandleAdornment events ok  Changed DoubleSided signal
+CylinderHandleAdornment ok false | ok true | ok true | ok true | ok true | ok false | nil ok false | clone ok true true | reset ok false false false
+CylinderHandleAdornment events ok  Changed DoubleSided signal
+ImageHandleAdornment ok false | ok true | ok true | ok true | ok true | ok false | nil ok false | clone ok true true | reset ok false false false
+ImageHandleAdornment events ok  Changed DoubleSided signal
+PyramidHandleAdornment ok false | ok true | ok true | ok true | ok true | ok false | nil ok false | clone ok true true | reset ok false false false
+PyramidHandleAdornment events ok  Changed DoubleSided signal
+SphereHandleAdornment ok false | ok true | ok true | ok true | ok true | ok false | nil ok false | clone ok true true | reset ok false false false
+SphereHandleAdornment events ok  Changed DoubleSided signal
+LineHandleAdornment error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | nil error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | clone error DoubleSided is not a valid member of LineHandleAdornment "LineHandleAdornment" | reset error Invalid argument to ResetPropertyToDefault(): Class LineHandleAdornment has no property named `DoubleSided`
+LineHandleAdornment events error DoubleSided is not a valid property name. 
+WireframeHandleAdornment error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | nil error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | clone error DoubleSided is not a valid member of WireframeHandleAdornment "WireframeHandleAdornment" | reset error Invalid argument to ResetPropertyToDefault(): Class WireframeHandleAdornment has no property named `DoubleSided`
+WireframeHandleAdornment events error DoubleSided is not a valid property name. 
+UsesAvatarCollider ok false false false false error The current thread cannot write 'UsesAvatarCollider' (lacking capability NotAccessible) error The current thread cannot write 'UsesAvatarCollider' (lacking capability NotAccessible) error The current thread cannot call ResetPropertyToDefault() on Humanoid.UsesAvatarCollider (lacking capability NotAccessible) ok RBXScriptSignal false
+UsesAvatarCollider ok false false false false error The current thread cannot write 'UsesAvatarCollider' (lacking capability NotAccessible) error The current thread cannot write 'UsesAvatarCollider' (lacking capability NotAccessible) error The current thread cannot call ResetPropertyToDefault() on Humanoid.UsesAvatarCollider (lacking capability NotAccessible) ok RBXScriptSignal false

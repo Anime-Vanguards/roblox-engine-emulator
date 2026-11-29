@@ -716,12 +716,12 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     }));
 
     // Animator:StepAnimations(delta): this animator's tracks advance and pose its rig, as the frame's step does for all.
-    // Plugin security (Roblox's API reference): a game's script may not call it, the command bar and plugins of an edit
-    // session may (measured there, Studio 0.747).
+    // Plugin security (Roblox's API reference): a game's script may not call it (lua/capabilities.rs), the command bar and
+    // plugins of an edit session may (measured there, Studio 0.747), where a running game refuses the command bar's call.
     let edit = engine.options.edit_mode();
     add(behaviors, "Animator", "StepAnimations", method(move |_, engine, id, args| {
         if !edit {
-            return Err(Flow::Error(ScriptError::plain("The current thread cannot call 'StepAnimations' (lacking capability PluginOrOpenCloud)")));
+            return Err(Flow::Error(ScriptError::plain("Animator:StepAnimations() can only be used when the game is not running!")));
         }
         // (measured: a number, or a string of one. A delta below 0, or one that is no number, steps like any other:
         // `advance` and `fade_step` say what comes of it)

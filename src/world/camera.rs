@@ -33,7 +33,7 @@
 //!
 //! Also the Camera's simpler methods, as a playing client answers them (Studio 0.748: results, result counts, argument errors
 //! and values, on new cameras and the CurrentCamera): GetRoll / SetRoll and GetRenderCFrame, GetPanSpeed / GetTiltSpeed,
-//! and SetCameraPanMode. (Zoom and SetImageServerView, which a game script cannot call, are reflection.rs CAPABILITY_CALLS.)
+//! and SetCameraPanMode. (Zoom and SetImageServerView, which a game script cannot call, are lua/capabilities.rs's.)
 //!
 //! And GetPartsObscuringTarget, as a client answers it (measured on new cameras and the CurrentCamera: which parts, in what
 //! order, the ignore list and the argument errors).

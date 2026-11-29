@@ -860,7 +860,6 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     };
 
     add("GetMaxControlPoints", method(|_, _, _, _| Ok(values([LuaValue::Number(MAX_CONTROL_POINTS as f64)]))));
-    add("GetSegmentCount", method(|_, _, _, _| raise("The current thread cannot call 'GetSegmentCount' (lacking capability RobloxScript)")));
 
     add("GetControlPoints", method(|lua, engine, path, _| {
         let list = lua.create_table()?;

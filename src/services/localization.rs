@@ -1188,21 +1188,6 @@ mod formats {
 
 // The scripts' API
 
-/// The members a game script may not use (Roblox's own scripts'): each raises the capability error (measured, every one)
-const ROBLOX_ONLY: &[(&str, &str)] = &[
-    ("Translator", "RobloxOnlyTranslate"),
-    ("LocalizationTable", "SetIsExemptFromUGCAnalytics"),
-    ("LocalizationService", "GetIsLoadingInternalTranslations"),
-    ("LocalizationService", "IsLoadingInternalTranslationsSettingChanged"),
-    ("LocalizationService", "SetRobloxLocaleId"),
-    ("LocalizationService", "StartTextScraper"),
-    ("LocalizationService", "StopTextScraper"),
-    ("LocalizationService", "PromptDownloadGameTableToCSV"),
-    ("LocalizationService", "PromptExportToCSVs"),
-    ("LocalizationService", "PromptImportFromCSVs"),
-    ("LocalizationService", "PromptUploadCSVToGameTable"),
-];
-
 /// The locale a playing client's LocalizationService reports (RobloxLocaleId, SystemLocaleId: measured, a 0.747 client and
 /// server alike), where the client profile sets none
 pub use crate::client_profile::ROBLOX_LOCALE;
@@ -1456,12 +1441,6 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     let Some(names) = Names::new(reflection) else { return };
     let member = |name: &str| reflection.name_id(name);
     let table = names.table;
-
-    for &(class, name) in ROBLOX_ONLY {
-        if let (Some(class), Some(id)) = (reflection.class_id(class), member(name)) {
-            behaviors.add_method(class, id, method(move |_, _, _, _| raise(format!("The current thread cannot call '{name}' (lacking capability RobloxScript)"))));
-        }
-    }
 
     // LocalizationTable
     if let Some(id) = member("SetEntries") {

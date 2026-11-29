@@ -45,20 +45,36 @@ pub enum WriteGate {
 ///   run time;
 /// - GuiService.CoreGuiNavigationEnabled reads and writes for a game script though its Read permit names RobloxScript, and
 ///   VoiceChatInternal.VoiceChatState refuses a read with "VoiceChatInternal API security check failed" and a write as read only: their
-///   own behaviours say so (reflection.rs PROPERTY_SUPPLEMENT, services/mod.rs install_gui_and_input).
-const OPEN_PROPERTIES: &[(&str, &str)] =
-    &[("Script", "Source"), ("ModuleScript", "Source"), ("GuiService", "CoreGuiNavigationEnabled"), ("VoiceChatInternal", "VoiceChatState")];
+///   own behaviours say so (reflection.rs PROPERTY_SUPPLEMENT, services/mod.rs install_gui_and_input);
+/// - DoubleSided of the six handle adornments that have it: a 0.748 client (the live one's version) and its server let a game script read
+///   and write it (a plain bool property, false: tools/parity/probes/capability_0748.luau), where 0.747's needed RobloxScript and the dump,
+///   ReflectionService's answers too, still says so.
+const OPEN_PROPERTIES: &[(&str, &str)] = &[
+    ("Script", "Source"),
+    ("ModuleScript", "Source"),
+    ("GuiService", "CoreGuiNavigationEnabled"),
+    ("VoiceChatInternal", "VoiceChatState"),
+    ("BoxHandleAdornment", "DoubleSided"),
+    ("ConeHandleAdornment", "DoubleSided"),
+    ("CylinderHandleAdornment", "DoubleSided"),
+    ("ImageHandleAdornment", "DoubleSided"),
+    ("PyramidHandleAdornment", "DoubleSided"),
+    ("SphereHandleAdornment", "DoubleSided"),
+];
 
-/// Properties a client refuses a game script's write of with a capability their permits do not name, before the value is cast
-/// (measured, roblox-sim 0.747, a client and a server: Player.GameplayPaused, which a game script reads, "The current thread cannot
-/// write 'GameplayPaused' (lacking capability NotAccessible)"; of every property a game script reaches and may not write, these)
-const NOT_ACCESSIBLE_WRITES: &[(&str, &str)] = &[
-    ("Player", "GameplayPaused"),
-    ("MeshPart", "MeshId"),
-    ("MeshPart", "MeshContent"),
-    ("MeshPart", "JointOffset"),
-    ("MeshPart", "HasJointOffset"),
-    ("MeshPart", "HasSkinnedMesh"),
+/// Properties a client refuses a game script's write of, before the value is cast, with a capability their permits do not name (measured,
+/// roblox-sim, a client and a server: Player.GameplayPaused, which a game script reads, "The current thread cannot write 'GameplayPaused'
+/// (lacking capability NotAccessible)"; of every property a game script reaches and may not write, these; Humanoid.UsesAvatarCollider is
+/// 0.748's). Debris.MaxItems and a Player's refuse in words of their own: services/mod.rs install_refused_writes.
+const REFUSED_WRITES: &[(&str, &str, &str)] = &[
+    ("Player", "GameplayPaused", "NotAccessible"),
+    ("MeshPart", "MeshId", "NotAccessible"),
+    ("MeshPart", "MeshContent", "NotAccessible"),
+    ("MeshPart", "JointOffset", "NotAccessible"),
+    ("MeshPart", "HasJointOffset", "NotAccessible"),
+    ("MeshPart", "HasSkinnedMesh", "NotAccessible"),
+    ("Humanoid", "UsesAvatarCollider", "NotAccessible"),
+    ("EditableMesh", "FixedSize", "RobloxEngine"),
 ];
 
 impl Engine {
@@ -164,16 +180,14 @@ impl Engine {
     /// property's Read permit needs one the code lacks, its writes refused (or granted) by its Write permit.
     fn gated_for(&self, class: ClassId, name: NameId, member: Member, held: u64) -> Member {
         let reflection = &self.reflection;
-        let declared = |list: &[(&str, &str)]| {
-            list.iter().any(|&(owner, property)| reflection.name(name) == property && reflection.is_a(class, owner))
-        };
+        let declared = |owner: &str, property: &str| reflection.name(name) == property && reflection.is_a(class, owner);
         if let Member::Property { property, getter, setter, .. } = member
-            && declared(NOT_ACCESSIBLE_WRITES)
+            && let Some(&(_, _, capability)) = REFUSED_WRITES.iter().find(|&&(owner, property, _)| declared(owner, property))
         {
-            return Member::Property { property, getter, setter, write: WriteGate::Refused("NotAccessible") };
+            return Member::Property { property, getter, setter, write: WriteGate::Refused(capability) };
         }
         let Some(restriction) = reflection.restriction(class, name) else { return member };
-        if !matches!(member, Member::Property { .. } | Member::None) || declared(OPEN_PROPERTIES) {
+        if !matches!(member, Member::Property { .. } | Member::None) || OPEN_PROPERTIES.iter().any(|&(owner, property)| declared(owner, property)) {
             return member;
         }
         // (a property with no permit is no member scripts can use)

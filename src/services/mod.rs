@@ -82,6 +82,8 @@ pub struct Behaviors {
     methods: FxHashMap<(ClassId, NameId), Method>,
     /// The method behaviours whose calls' arguments are checked for them first ([`Self::check_arguments`])
     checked: FxHashSet<(ClassId, NameId)>,
+    /// The method behaviours only code with the method's capabilities runs ([`Self::guard`])
+    guarded: FxHashSet<(ClassId, NameId)>,
     getters: FxHashMap<(ClassId, NameId), GetterFn>,
     setters: FxHashMap<(ClassId, NameId), SetterFn>,
 }
@@ -106,12 +108,14 @@ impl Behaviors {
     #[inline(never)]
     pub fn add_method(&mut self, class: ClassId, name: NameId, method: MethodFn) {
         self.checked.remove(&(class, name));
+        self.guarded.remove(&(class, name));
         self.methods.insert((class, name), Method::Rust(method));
     }
 
     #[inline(never)]
     pub fn add_lua_method(&mut self, class: ClassId, name: NameId, function: LuaFunction) {
         self.checked.remove(&(class, name));
+        self.guarded.remove(&(class, name));
         self.methods.insert((class, name), Method::Lua(function));
     }
 
@@ -121,6 +125,18 @@ impl Behaviors {
         if self.methods.contains_key(&(class, name)) {
             self.checked.insert((class, name));
         }
+    }
+
+    /// Refuses calls of `class`'s method `name` by code that may not call it (lua/capabilities.rs), until another behaviour replaces it.
+    pub(crate) fn guard(&mut self, class: ClassId, name: NameId) {
+        if self.methods.contains_key(&(class, name)) {
+            self.guarded.insert((class, name));
+        }
+    }
+
+    /// Whether the behaviour registered for `class`'s method `name` refuses code that may not call the method
+    pub(crate) fn is_guarded(&self, class: ClassId, name: NameId) -> bool {
+        self.guarded.contains(&(class, name))
     }
 
     /// Whether the behaviour [`Self::find_method_or_alias`] finds for `class`'s method `name` has its arguments checked for it
@@ -857,36 +873,6 @@ fn run_step_bindings(lua: &Lua, engine: &Rc<Engine>, bindings: &Rc<RefCell<StepB
     super::scheduler::flush_deferred(lua, engine)
 }
 
-/// The methods only Roblox's own scripts may call (reflection.rs CAPABILITY_CALLS): each is a function that raises the
-/// client's error whatever it is called with, in every run context (but for the Plugin ones in edit mode, below). Plain
-/// functions, not instance methods, because the error comes before the instance is checked (`game.DefineFastInt("x", 1)`
-/// raises it too, not "Expected ':' not '.'").
-/// Installed with the core's behaviours, before a host's layers, which may replace them. A plugin has the Plugin capability, so
-/// in edit mode, where a plugin's code runs, the methods that lack only that one are left to report themselves not emulated.
-pub fn install_capability_calls(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
-    let plugin = engine.options.edit_mode();
-    for &(class_name, member, capability) in crate::reflection::CAPABILITY_CALLS {
-        let (Some(owner), Some(name)) = (class(&engine.reflection, class_name), engine.reflection.name_id(member)) else { continue };
-        // (a plugin has PluginOrOpenCloud as well: Animator:StepAnimations runs in edit mode)
-        if plugin && (capability == "Plugin" || capability == "PluginOrOpenCloud") {
-            // A subclass method shadowing an emulated superclass method (Selection.Remove over Instance.Remove) would
-            // fall through to the superclass's unrelated behaviour if left unregistered; bind its own unemulated
-            // stand-in instead (lowercase Selection.remove still reaches Instance.Remove via alias_lookup_class).
-            let shadowed = engine.reflection.class(owner).superclass.is_some_and(|superclass| {
-                engine.behaviors.borrow().find_method(&engine.reflection, superclass, name).is_some()
-            });
-            if shadowed && let LuaValue::Function(function) = super::lua::instance::unimplemented_function(lua, engine, owner, name)? {
-                engine.behaviors.borrow_mut().add_lua_method(owner, name, function);
-            }
-            continue;
-        }
-        let message = format!("The current thread cannot call '{member}' (lacking capability {capability})");
-        let function = super::lua::wrapped(lua, engine, member, move |_, _| raise(message.clone()))?;
-        engine.behaviors.borrow_mut().add_lua_method(owner, name, function);
-    }
-    Ok(())
-}
-
 /// Installs the service behaviours (Services.Install) and the RunService frame hooks.
 #[inline(never)]
 pub fn install(engine: &Rc<Engine>) {
@@ -1237,15 +1223,9 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         behaviors.add_method(run_service, K::IsServer as NameId, constant(move |_| Ok(LuaValue::Boolean(server || both))));
         behaviors.add_method(run_service, K::IsRunning as NameId, constant(move |_| Ok(LuaValue::Boolean(!mode_edit))));
         behaviors.add_method(run_service, K::IsRunMode as NameId, constant(|_| Ok(LuaValue::Boolean(false))));
-        // (a game script may not ask: "The current thread cannot call 'IsEdit' (lacking capability PluginOrOpenCloud)" on a
-        // playing client and on a server, measured, Studio 0.744: tools/parity/probes/run_service_sides.luau; edit mode, where
-        // a plugin's story runs, answers)
-        behaviors.add_method(run_service, K::IsEdit as NameId, method(move |_, _, _, _| {
-            if !mode_edit {
-                return raise("The current thread cannot call 'IsEdit' (lacking capability PluginOrOpenCloud)");
-            }
-            Ok(values([LuaValue::Boolean(true)]))
-        }));
+        // (a game script may not ask (lua/capabilities.rs; a playing client and a server, Studio 0.744:
+        // tools/parity/probes/run_service_sides.luau); edit mode, where a plugin's story runs, answers)
+        behaviors.add_method(run_service, K::IsEdit as NameId, constant(move |_| Ok(LuaValue::Boolean(mode_edit))));
 
         let steps: Rc<RefCell<Vec<Rc<RenderStep>>>> = Rc::default();
         let sequence = Rc::new(std::cell::Cell::new(0u64));
@@ -2379,6 +2359,102 @@ fn fire_frame_event(lua: &Lua, engine: &Rc<Engine>, event: NameId, args: &[Value
 /// answers). The geometry parts (Absolute* / TextBounds getters, CanvasPosition clamping,
 /// ApplyLayout, UIPageLayout navigation, the layout pass and its invalidation hooks), ContentText,
 /// TextService's measurements and live input are a host layer's (crate::Layer).
+/// A Player's movement, camera and mouse-lock modes, which a server's scripts set: (property, the name a client's refusal gives it)
+const PLAYER_MODES: &[(&str, &str)] = &[
+    ("DevCameraOcclusionMode", "DevCameraOcclusionMode"),
+    ("DevComputerCameraMode", "DevComputerCameraMode"),
+    ("DevComputerMovementMode", "DevComputerMovementMode"),
+    ("DevTouchCameraMode", "DevTouchCameraMode"),
+    ("DevTouchMovementMode", "DevTouchMovementMode"),
+    ("DevEnableMouseLock", "DevEnableMouseLockOption"),
+];
+
+/// The properties whose own setter refuses a game script, after the value's cast but for RunContext's (measured, roblox-sim, a playing client
+/// and its server: at script identity 2 on 0.747 and 0.748, at 4 on 0.747; tools/parity/probes/refused_writes.luau, refused_writes_four.luau):
+/// - Script.RunContext (reflection.rs CAPABILITY_WRITES), before its cast: a plugin's code (the edit run context) writes it through the setter it had, and
+///   the harness's own code at `--identity 4` (Engine::capabilities) as the command bar's does ([`capability_write`]);
+/// - Debris.MaxItems, whatever is written, the value it has too, for code without LocalUser (identity 4 writes it);
+/// - a Player's UserId and DisplayName written anything but what they hold, for code without WritePlayer, which identity 4 lacks too; its
+///   HasVerifiedBadge likewise (any value is cast as a condition is, `5` and `{}` true), each side in words of its own;
+/// - on a client, a Player's [`PLAYER_MODES`], the values they have too, with a line in the log.
+/// An edit run writes a Player's: its harness makes its Players itself (record/run.rs).
+#[inline(never)]
+fn install_refused_writes(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
+    let reflection = engine.reflection.clone();
+    let n = |name: &str| reflection.name_id(name);
+    if !engine.options.edit_mode() {
+        for &(class_name, member, capability) in crate::reflection::CAPABILITY_WRITES {
+            let (Some(owner), Some(name)) = (class(&reflection, class_name), n(member)) else { continue };
+            let write = format!("The current thread cannot write '{member}' (lacking capability {capability})");
+            let need = reflection_data::caps_of(capability);
+            behaviors.add_setter(owner, name, Rc::new(move |lua, engine, id, value| {
+                if !reflection_data::holds(engine.capabilities(lua), need) {
+                    return raise(write.clone());
+                }
+                capability_write(lua, engine, id, name, value)
+            }));
+        }
+    }
+    if let (Some(debris), Some(name)) = (class(&reflection, "Debris"), n("MaxItems")) {
+        let need = reflection_data::caps_of("LocalUser");
+        behaviors.add_setter(debris, name, Rc::new(move |lua, engine, id, value| {
+            let cast = cast_write(lua, engine, id, name, &value)?;
+            if !reflection_data::holds(engine.capabilities(lua), need) {
+                return refused_write(engine, crate::cost::OWN_WRITE_REFUSED, "The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser)".into());
+            }
+            set_property(engine, id, name, cast);
+            Ok(())
+        }));
+    }
+    let (Some(player), Some(side)) = (class(&reflection, "Player"), crate::lua::sides::side(engine)) else { return };
+    for (member, label, price) in [("UserId", "Player's ID", crate::cost::OWN_WRITE_REFUSED), ("DisplayName", "Player's display name", crate::cost::DISPLAY_NAME_REFUSED)] {
+        let Some(name) = n(member) else { continue };
+        behaviors.add_setter(player, name, Rc::new(move |lua, engine, id, value| {
+            let cast = cast_write(lua, engine, id, name, &value)?;
+            if engine.state.borrow().dom.raw_get(id, name).is_some_and(|held| held.same(&cast)) {
+                return Ok(());
+            }
+            refused_write(engine, price, format!("The current thread cannot set '{label}' (lacking capability WritePlayer)"))
+        }));
+    }
+    if let Some(badge) = n("HasVerifiedBadge") {
+        let refused = match side {
+            crate::lua::sides::Side::Client => "setHasVerifiedBadge can only be called by the backend server",
+            crate::lua::sides::Side::Server => "The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)",
+        };
+        behaviors.add_setter(player, badge, Rc::new(move |_, engine, id, value| {
+            let on = !matches!(value, LuaValue::Nil | LuaValue::Boolean(false));
+            let held = matches!(engine.state.borrow().dom.raw_get(id, badge), Some(Value::Bool(true)));
+            if on == held { Ok(()) } else { raise(refused) }
+        }));
+    }
+    if side == crate::lua::sides::Side::Client {
+        for &(member, label) in PLAYER_MODES {
+            let Some(name) = n(member) else { continue };
+            behaviors.add_setter(player, name, Rc::new(move |lua, engine, id, value| {
+                cast_write(lua, engine, id, name, &value)?;
+                engine.output_error_with_script(format!("Insufficent permissions to set {label}"), None, None, false);
+                refused_write(engine, crate::cost::PLAYER_MODE_REFUSED, format!("The current thread cannot set '{label}' (lacking capability RobloxScript)"))
+            }));
+        }
+    }
+}
+
+/// `value` as property `name` of instance `id` stores it, or its cast's error
+fn cast_write(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, name: NameId, value: &LuaValue) -> Result<Value, Flow> {
+    let class = engine.state.borrow().dom.at(id).class;
+    match engine.reflection.class_property(class, name) {
+        Some(info) => convert::coerce(lua, engine, info, value),
+        None => Ok(Value::Nil),
+    }
+}
+
+/// A write its property's setter refuses, at what that costs a client past the error (cost.rs)
+fn refused_write(engine: &Engine, price: f64, message: String) -> Result<(), Flow> {
+    crate::lua::cfunction::charge_error_work(engine, price);
+    raise(message)
+}
+
 #[inline(never)]
 /// A write of a CAPABILITY_WRITES property (reflection.rs) by code that holds its capability: Script.RunContext as the command bar's
 /// identity 4 writes it in a playing client and a server (measured, roblox-sim 0.747, two captures each:
@@ -2534,35 +2610,7 @@ pub fn install_gui_behaviors(engine: &Rc<Engine>) {
         behaviors.add_getter(owner, name, getter(move |_, _, _| raise(read.clone())));
         behaviors.add_setter(owner, name, Rc::new(move |_, _, _, _| raise(write.clone())));
     }
-    // Properties a game script reads but may not write (reflection.rs CAPABILITY_WRITES): a write raises as a client's does; a
-    // plugin's code (the edit run context) writes it through the setter it had, and the harness's own code at `--identity 4`
-    // (Engine::capabilities) as the command bar's does ([`capability_write`])
-    if !engine.options.edit_mode() {
-        for &(class_name, member, capability) in crate::reflection::CAPABILITY_WRITES {
-            let (Some(owner), Some(name)) = (class(&reflection, class_name), n(member)) else { continue };
-            let write = format!("The current thread cannot write '{member}' (lacking capability {capability})");
-            let need = reflection_data::caps_of(capability);
-            behaviors.add_setter(owner, name, Rc::new(move |lua, engine, id, value| {
-                if !reflection_data::holds(engine.capabilities(lua), need) {
-                    return raise(write.clone());
-                }
-                capability_write(lua, engine, id, name, value)
-            }));
-        }
-    }
-    // Player.HasVerifiedBadge: a script may only write what it holds (any value is cast as a condition is, `5` and `{}` true);
-    // another raises, each side its own words (measured, a 0.747 playing client and its server: tools/parity/probes/side_refusals.luau)
-    if let (Some(player), Some(badge), Some(side)) = (class(&reflection, "Player"), n("HasVerifiedBadge"), crate::lua::sides::side(engine)) {
-        let refused = match side {
-            crate::lua::sides::Side::Client => "setHasVerifiedBadge can only be called by the backend server",
-            crate::lua::sides::Side::Server => "The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)",
-        };
-        behaviors.add_setter(player, badge, Rc::new(move |_, engine, id, value| {
-            let on = !matches!(value, LuaValue::Nil | LuaValue::Boolean(false));
-            let held = matches!(engine.state.borrow().dom.raw_get(id, badge), Some(Value::Bool(true)));
-            if on == held { Ok(()) } else { raise(refused) }
-        }));
-    }
+    install_refused_writes(engine, &mut behaviors);
     // UIPageLayout.EasingStyle keeps its value when Spring or Bezier is assigned (Studio 0.747: by item, name or value;
     // no error and no Changed)
     if let (Some(layout), Some(name)) = (class(&reflection, "UIPageLayout"), n("EasingStyle")) {

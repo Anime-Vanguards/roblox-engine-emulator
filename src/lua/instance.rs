@@ -7,8 +7,8 @@ use std::{cell::Cell, rc::Rc};
 use mlua::prelude::*;
 
 use super::{
-    Args, Flow, Ret, arguments, convert, encode, instance_id, instance_value, none, raise, raise_at_caller, raw, signal_value,
-    typeof_value, values, wrapped,
+    Args, Flow, Ret, arguments, capabilities::{self, Permit}, convert, encode, instance_id, instance_value, none, raise,
+    raise_at_caller, raw, signal_value, typeof_value, values, wrapped,
 };
 use crate::{
     ClassId, Engine, InstanceId, K, NameId, State,
@@ -97,8 +97,7 @@ pub fn call_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameI
     if !matches!(engine.resolve_member(class, name), Member::Method { .. }) {
         return Ok(None);
     }
-    let found = engine.behaviors.borrow().find_method_or_alias(&engine.reflection, class, name).map(|(owner, f)| (owner, f.clone()));
-    let Some((owner, method)) = found else {
+    let Some((owner, method, permit)) = behavior_method(engine, class, name) else {
         return match unimplemented_function(lua, engine, class, name)? {
             LuaValue::Function(function) => Ok(Some(function)),
             _ => Ok(None),
@@ -115,6 +114,9 @@ pub fn call_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameI
     let method_name = engine.reflection.name(name).to_string();
     let signature = stand_in_signature(engine, owner, name);
     let function = super::create_boxed_fn(lua, Box::new(move |lua, args: LuaMultiValue| {
+        if let Err(flow) = permitted(&permit, lua, &e) {
+            return encode(lua, Err(flow));
+        }
         let args = Args::new(args);
         let outcome = match args.instance(0) {
             Some(id) => {
@@ -134,9 +136,27 @@ pub fn call_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameI
     Ok(Some(function))
 }
 
+/// The behaviour of `class`'s method `name` (or of the method it stands for), with the class it is registered for, and what a call of it
+/// needs when it is one of the engine's own for a method a game script may not call (lua/capabilities.rs; a host layer's has none). No
+/// behaviour where a superclass's method of the same name has one: Selection's Remove is not Instance's.
+fn behavior_method(engine: &Engine, class: ClassId, name: NameId) -> Option<(ClassId, crate::services::Method, Option<Permit>)> {
+    let behaviors = engine.behaviors.borrow();
+    let (owner, method) = behaviors.find_method_or_alias(&engine.reflection, class, name)?;
+    let permit = capabilities::permit(engine, class, name);
+    if permit.as_ref().is_some_and(|permit| !engine.reflection.class(owner).is_a(permit.declaring)) {
+        return None;
+    }
+    let guarded = permit.is_some() && behaviors.is_guarded(owner, name);
+    Some((owner, method.clone(), permit.filter(|_| guarded)))
+}
+
+/// Raises for a call of a method the running code may not call
+fn permitted(permit: &Option<Permit>, lua: &Lua, engine: &Engine) -> Result<(), Flow> {
+    permit.as_ref().map_or(Ok(()), |permit| permit.check(lua, engine))
+}
+
 fn method_function_uncached(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameId) -> LuaResult<LuaValue> {
-    let found = engine.behaviors.borrow().find_method_or_alias(&engine.reflection, class, name).map(|(owner, f)| (owner, f.clone()));
-    let Some((owner, method)) = found else {
+    let Some((owner, method, permit)) = behavior_method(engine, class, name) else {
         return unimplemented_function(lua, engine, class, name);
     };
     let method = match method {
@@ -156,6 +176,7 @@ fn method_function_uncached(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name
     let label = method_name.clone();
     let signature = stand_in_signature(engine, owner, name);
     let function = wrapped(lua, engine, &label, move |lua, args| {
+        permitted(&permit, lua, &e)?;
         let args = Args::new(args);
         let Some(id) = args.instance(0) else {
             return raise(format!("Expected ':' not '.' calling member function {method_name}"));
@@ -229,9 +250,11 @@ fn checked(signature: &Option<Rc<arguments::Signature>>, lua: &Lua, engine: &Eng
     }
 }
 
-/// A reflected method no behaviour implements: checks its self and its arguments as a client's method does (lua/arguments.rs), then
-/// records the call and answers a value of the type it returns (lua/stand_ins.rs).
+/// A reflected method no behaviour implements: refuses code that may not call it (lua/capabilities.rs), checks its self and its arguments
+/// as a client's method does (lua/arguments.rs), then records the call and answers a value of the type it returns (lua/stand_ins.rs).
 pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameId) -> LuaResult<LuaValue> {
+    let permit = capabilities::permit(engine, class, name);
+    let class = permit.as_ref().map_or(class, |permit| permit.declaring);
     if let Some(existing) = engine.lua.borrow().unimplemented.get(&(class, name)) {
         return Ok(LuaValue::Function(existing.clone()));
     }
@@ -243,21 +266,30 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
     let declaring = engine.reflection.declaring_class(class, name);
     let stand_in = super::stand_ins::StandIn::new(engine, class, name, signature.as_deref());
     let function = super::library_function(lua, &label, move |lua, args| {
-        if let Some(signature) = &signature {
-            let args = Args::new(args);
-            let found = args.instance(0).and_then(|id| e.state.borrow().dom.get(id).map(|instance| (id, instance.class)));
-            let Some((id, _)) = found.filter(|&(_, class)| e.reflection.class(class).is_a(declaring)) else {
-                return raise(format!("Expected ':' not '.' calling member function {member}"));
-            };
-            reveal_arguments(&e, &args);
-            // (called through its value, the method costs what its `:` call does: raw.rs charge_value_call)
-            if !raw::namecalled(name) {
-                raw::charge_value_call(&e, id, name);
-            }
-            signature.check(lua, &e, &args)?;
-            if let Some(answer) = signature.answer(lua, &e, &args) {
-                return answer;
-            }
+        permitted(&permit, lua, &e)?;
+        // (a method no table lists: its calls are not looked at)
+        if signature.is_none() && permit.is_none() {
+            e.missing(Some(lua), &class_label, &member);
+            return Ok(super::none());
+        }
+        let args = Args::new(args);
+        let found = args.instance(0).and_then(|id| e.state.borrow().dom.get(id).map(|instance| (id, instance.class)));
+        let Some((id, class)) = found.filter(|&(_, class)| e.reflection.class(class).is_a(declaring)) else {
+            return raise(format!("Expected ':' not '.' calling member function {member}"));
+        };
+        // (a method game scripts may not call: its parameters are in no table)
+        let Some(signature) = &signature else {
+            e.missing(Some(lua), &e.reflection.class(class).name, &member);
+            return Ok(super::none());
+        };
+        reveal_arguments(&e, &args);
+        // (called through its value, the method costs what its `:` call does: raw.rs charge_value_call)
+        if !raw::namecalled(name) {
+            raw::charge_value_call(&e, id, name);
+        }
+        signature.check(lua, &e, &args)?;
+        if let Some(answer) = signature.answer(lua, &e, &args) {
+            return answer;
         }
         stand_in.check(lua)?;
         e.missing(Some(lua), &class_label, &member);

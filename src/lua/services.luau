@@ -584,8 +584,8 @@ local function Rectangle(Image, Position, Size)
 	return X, Y, W, H, Width
 end
 
--- (a game script may not call DrawTriangle: measured in a 0.747 client; DrawImageProjected and SampleImageProjected check their projection's Direction there, and project nothing here)
-Method("EditableImage", "DrawTriangle", function() error("The current thread cannot call 'DrawTriangle' (lacking capability RobloxScript)", 0) end)
+-- (DrawImageProjected and SampleImageProjected check their projection's Direction: measured in a 0.747 client. They project nothing here;
+-- DrawTriangle is not a game script's to call: lua/capabilities.rs)
 for _, Name in { "DrawImageProjected", "SampleImageProjected" } do
 	Method("EditableImage", Name, function(Self, _, Projection)
 		if type(Projection) ~= "table" or Projection.Direction == nil then error("EditableImage::DrawImageProjected Param ProjectionParams, is missing Direction", 0) end

@@ -1,0 +1,14 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+MaxItems 1 ok true
+fired 0
+MaxItems 2 ok false
+fired 1
+MaxItems 3 ok false
+fired 2
+MaxItems 4 ok true
+fired 3
+UserId error The current thread cannot set 'Player's ID' (lacking capability WritePlayer)
+DisplayName error The current thread cannot set 'Player's display name' (lacking capability WritePlayer)
+FixedSize error The current thread cannot write 'FixedSize' (lacking capability RobloxEngine)
+MeshId error The current thread cannot write 'MeshId' (lacking capability NotAccessible)

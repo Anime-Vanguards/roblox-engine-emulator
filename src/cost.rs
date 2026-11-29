@@ -1413,6 +1413,15 @@ pub const WRITE_CAST_REFUSED: f64 = 4.2e-6;
 /// Script.RunContext 1.106-1.167; an unknown member's read 0.90 in the same samples). ree charged RAISED (3.4).
 pub const CAPABILITY_READ_REFUSED: f64 = 0.28e-6;
 pub const CAPABILITY_WRITE_REFUSED: f64 = 0.51e-6;
+/// A write a property's own setter refuses a game script, past [`RAISED`] (services/mod.rs install_refused_writes): Debris.MaxItems and a
+/// Player's UserId 4.4-4.6 us in all past an empty pcall ([`OWN_WRITE_REFUSED`]), its DisplayName 5.2-5.3 ([`DISPLAY_NAME_REFUSED`]), and
+/// on a client its movement, camera and mouse-lock modes, with the line each logs, 7.7-8.2 ([`PLAYER_MODE_REFUSED`]): measured, roblox-sim
+/// 0.747, three sessions of a client and three of a server, each row the median of 41 samples as a ratio to a FindFirstChild that raises
+/// timed beside it, 3.45 calm (1.28-1.33, 1.32-1.34, 1.51-1.54, 2.22-2.37). A method call refused for a capability costs what any error
+/// does (0.97-1.00 through its value, 1.00-1.04 with `:`, where a `:FindFirstChild()` that raises costs 0.99-1.01).
+pub const OWN_WRITE_REFUSED: f64 = 1.15e-6;
+pub const DISPLAY_NAME_REFUSED: f64 = 1.85e-6;
+pub const PLAYER_MODE_REFUSED: f64 = 4.7e-6;
 /// IsPropertyModified, ResetPropertyToDefault and GetStyled refusing a property for a capability the script lacks, past [`RAISED`]: 4.17-4.27
 /// us in all (measured likewise, two client and two server sessions: IsPropertyModified of RobloxLocked and Model.LevelOfDetail 1.202-1.258
 /// of FindFirstChild(nil), ResetPropertyToDefault of DataCost and Chat.LoadDefaultChat 1.209-1.257, GetStyled of DataCost 1.188-1.230,
