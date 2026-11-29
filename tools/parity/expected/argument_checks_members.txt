@@ -1,0 +1,435 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+AdService.CreateAdRewardFromDevProductId: Argument 1 missing or nil | Unable to cast Array to int64
+AdService.RegisterDisclosureButton: Argument 2 missing or nil
+AdService.RegisterImpressionSource: Argument 2 missing or nil
+AdService.UnregisterAdOpportunity: Argument 1 missing or nil | Unable to cast value to Object
+AdService.GetAdAvailabilityNowAsync: Argument 1 missing or nil | Unable to cast string to AdFormat
+AdService.GetCampaignEligibilityAsync: Argument 1 missing or nil | Unable to cast value to Object
+AdService.RegisterAdOpportunityAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AdService.ShowRewardedVideoAdAsync: Argument 2 missing or nil | Unable to cast Array to int64
+AnalyticsService.FireCustomEvent: Argument 2 missing or nil
+AnalyticsService.FireEvent: Argument 2 missing or nil
+AnalyticsService.FireInGameEconomyEvent: Argument 6 missing or nil
+AnalyticsService.FireLogEvent: Argument 3 missing or nil
+AnalyticsService.FirePlayerProgressionEvent: Argument 3 missing or nil
+AnalyticsService.GetPlayerSegmentsAsync: Argument 1 missing or nil | Unable to cast value to Object
+AssetService.ComposeDecalAsync: Argument 2 missing or nil | Unable to cast double to Array
+AssetService.CreateAssetAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+AssetService.CreateAssetVersionAsync: Argument 3 missing or nil | Unable to cast double to Dictionary
+AssetService.CreateDecalAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+AssetService.CreatePlaceAsync: Argument 2 missing or nil
+AssetService.CreatePlaceInPlayerInventoryAsync: Argument 3 missing or nil
+AssetService.CreateTextureAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+AssetService.GetAssetIdsForPackage: Argument 1 missing or nil | Unable to cast Array to int64
+AssetService.GetAssetIdsForPackageAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AssetService.GetAudioMetadataAsync: Argument 1 missing or nil | Unable to cast double to Array
+AssetService.GetBundleDetailsAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AssetService.GetCreatorAssetID: Argument 1 missing or nil | Unable to cast Array to int64
+AssetService.GetLatestVersionUriAsync: Argument 1 missing or nil | Unable to cast double to Content
+AssetService.LoadAssetAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AssetService.PromptCreatePlatformContentAsync: Argument 3 missing or nil | Unable to cast string to AssetType
+AssetService.PromptImportAnimationClipFromVideoAsync: Argument 2 missing or nil | Unable to cast double to Function
+AssetService.SearchAudio: Argument 1 missing or nil | Unable to cast value to Object
+AssetService.SearchAudioAsync: Argument 1 missing or nil | Unable to cast value to Object
+AudioAnalyzer.GetConnectedWires: Argument 1 missing or nil
+AudioChannelMixer.GetConnectedWires: Argument 1 missing or nil
+AudioChannelSplitter.GetConnectedWires: Argument 1 missing or nil
+AudioChorus.GetConnectedWires: Argument 1 missing or nil
+AudioCompressor.GetConnectedWires: Argument 1 missing or nil
+AudioDeviceInput.GetConnectedWires: Argument 1 missing or nil
+AudioDeviceInput.SetUserIdAccessList: Argument 1 missing or nil | Unable to cast double to Array
+AudioDeviceOutput.GetConnectedWires: Argument 1 missing or nil
+AudioDistortion.GetConnectedWires: Argument 1 missing or nil
+AudioEcho.GetConnectedWires: Argument 1 missing or nil
+AudioEmitter.GetAudibilityFor: Argument 1 missing or nil | Unable to cast value to Object
+AudioEmitter.GetConnectedWires: Argument 1 missing or nil
+AudioEqualizer.GetConnectedWires: Argument 1 missing or nil
+AudioFader.GetConnectedWires: Argument 1 missing or nil
+AudioFilter.GetConnectedWires: Argument 1 missing or nil
+AudioFilter.GetGainAt: Argument 1 missing or nil | Unable to cast Array to float
+AudioFlanger.GetConnectedWires: Argument 1 missing or nil
+AudioGate.GetConnectedWires: Argument 1 missing or nil
+AudioLimiter.GetConnectedWires: Argument 1 missing or nil
+AudioListener.GetAudibilityFor: Argument 1 missing or nil | Unable to cast value to Object
+AudioListener.GetConnectedWires: Argument 1 missing or nil
+AudioPitchShifter.GetConnectedWires: Argument 1 missing or nil
+AudioPlayer.GetConnectedWires: Argument 1 missing or nil
+AudioPlayer.GetWaveformAsync: Argument 2 missing or nil | Unable to cast Array to int
+AudioRecorder.GetConnectedWires: Argument 1 missing or nil
+AudioReverb.GetConnectedWires: Argument 1 missing or nil
+AudioSpeechToText.GetConnectedWires: Argument 1 missing or nil
+AudioStreamReader.GetConnectedWires: Argument 1 missing or nil
+AudioStreamWriter.GetConnectedWires: Argument 1 missing or nil
+AudioTextToSpeech.GetConnectedWires: Argument 1 missing or nil
+AudioTextToSpeech.GetWaveformAsync: Argument 2 missing or nil | Unable to cast Array to int
+AudioTremolo.GetConnectedWires: Argument 1 missing or nil
+AudioWindSynthesizer.GetConnectedWires: Argument 1 missing or nil
+AvatarCreationService.AutoSetupAvatarAsync: Argument 2 missing or nil | Unable to cast double to Function
+AvatarCreationService.GenerateAvatar2DPreviewAsync: Argument 1 missing or nil | Unable to cast double to Function
+AvatarCreationService.GenerateAvatarAsync: Argument 1 missing or nil | Unable to cast double to Function
+AvatarCreationService.GetBatchTokenDetailsAsync: Argument 1 missing or nil | Unable to cast double to Array
+AvatarCreationService.LoadAvatar2DPreviewAsync: Argument 1 missing or nil
+AvatarCreationService.LoadGeneratedAvatarAsync: Argument 1 missing or nil
+AvatarCreationService.PrepareAvatarForPreviewAsync: Argument 1 missing or nil | Unable to cast value to Object
+AvatarCreationService.PromptCreateAvatarAssetAsync: Argument 4 missing or nil | Unable to cast string to AvatarAssetType
+AvatarCreationService.PromptCreateAvatarAsync: Argument 3 missing or nil | Unable to cast value to Object
+AvatarCreationService.PromptCreateMakeupAsync: Argument 2 missing or nil | Unable to cast Array to Color3
+AvatarCreationService.PromptSelectAvatarGenerationImageAsync: Argument 1 missing or nil | Unable to cast value to Object
+AvatarCreationService.RequestAvatarGenerationSessionAsync: Argument 2 missing or nil | Unable to cast double to Function
+AvatarCreationService.ValidateUGCAccessoryAsync: Argument 3 missing or nil | Unable to cast string to AccessoryType
+AvatarCreationService.ValidateUGCBodyPartAsync: Argument 3 missing or nil | Unable to cast string to BodyPart
+AvatarCreationService.ValidateUGCFullBodyAsync: Argument 2 missing or nil | Unable to cast value to Object
+AvatarEditorService.GetAccessoryType: Argument 1 missing or nil | Unable to cast string to AvatarAssetType
+AvatarEditorService.PromptCreateOutfit: Argument 2 missing or nil
+AvatarEditorService.PromptDeleteOutfit: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.PromptRenameOutfit: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.PromptSaveAvatar: Argument 2 missing or nil | Unable to cast string to HumanoidRigType
+AvatarEditorService.PromptSetFavorite: Argument 3 missing or nil | Unable to cast Array to bool
+AvatarEditorService.PromptUpdateOutfit: Argument 3 missing or nil | Unable to cast string to HumanoidRigType
+AvatarEditorService.CheckApplyDefaultClothing: Argument 1 missing or nil | Unable to cast value to Object
+AvatarEditorService.CheckApplyDefaultClothingAsync: Argument 1 missing or nil | Unable to cast value to Object
+AvatarEditorService.ConformToAvatarRules: Argument 1 missing or nil | Unable to cast value to Object
+AvatarEditorService.ConformToAvatarRulesAsync: Argument 1 missing or nil | Unable to cast value to Object
+AvatarEditorService.GetBatchItemDetails: Argument 2 missing or nil | Unable to cast string to AvatarItemType
+AvatarEditorService.GetBatchItemDetailsAsync: Argument 2 missing or nil | Unable to cast string to AvatarItemType
+AvatarEditorService.GetBundlesByAssetIdAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.GetFavorite: Argument 2 missing or nil | Unable to cast string to AvatarItemType
+AvatarEditorService.GetFavoriteAsync: Argument 2 missing or nil | Unable to cast string to AvatarItemType
+AvatarEditorService.GetInventory: Argument 1 missing or nil | Unable to cast double to Array
+AvatarEditorService.GetInventoryAsync: Argument 1 missing or nil | Unable to cast double to Array
+AvatarEditorService.GetItemDetails: Argument 2 missing or nil | Unable to cast string to AvatarItemType
+AvatarEditorService.GetItemDetailsAsync: Argument 2 missing or nil | Unable to cast string to AvatarItemType
+AvatarEditorService.GetOutfitDetails: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.GetOutfitDetailsAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.GetRecommendedAssets: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.GetRecommendedAssetsAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.GetRecommendedBundles: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.GetRecommendedBundlesAsync: Argument 1 missing or nil | Unable to cast Array to int64
+AvatarEditorService.SearchCatalog: Argument 1 missing or nil | Unable to cast double to CatalogSearchParams
+AvatarEditorService.SearchCatalogAsync: Argument 1 missing or nil | Unable to cast double to CatalogSearchParams
+BadgeService.AwardBadge: Argument 2 missing or nil | Unable to cast Array to int64
+BadgeService.AwardBadgeAsync: Argument 2 missing or nil | Unable to cast Array to int64
+BadgeService.CheckUserBadgesAsync: Argument 2 missing or nil | Unable to cast double to Array
+BadgeService.GetBadgeInfoAsync: Argument 1 missing or nil | Unable to cast Array to int64
+BadgeService.GetUserBadgesAsync: Argument 2 missing or nil | Unable to cast double to Array
+BadgeService.IsDisabled: Argument 1 missing or nil | Unable to cast Array to int64
+BadgeService.IsLegal: Argument 1 missing or nil | Unable to cast Array to int64
+BadgeService.UserHasBadge: Argument 2 missing or nil | Unable to cast Array to int64
+BadgeService.UserHasBadgeAsync: Argument 2 missing or nil | Unable to cast Array to int64
+CornerWedgePart.BindToCollisionSummaries: Argument 1 missing or nil | Unable to cast double to Function
+CornerWedgePart.IntersectAsync: Argument 1 missing or nil | Unable to cast string to RenderFidelity
+CornerWedgePart.SubtractAsync: Argument 1 missing or nil | Unable to cast string to RenderFidelity
+CornerWedgePart.UnionAsync: Argument 1 missing or nil | Unable to cast string to RenderFidelity
+CaptureService.CaptureScreenshot: Argument 1 missing or nil | Unable to cast double to Function
+CaptureService.PromptSaveCapturesToGallery: Argument 2 missing or nil | Unable to cast double to Function
+CaptureService.PromptShareCapture: Argument 4 missing or nil | Unable to cast double to Function
+CaptureService.TakeScreenshotCaptureAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+CaptureService.CheckUploadCaptureStatusAsync: Argument 1 missing or nil
+CaptureService.PromptCaptureGalleryPermissionAsync: Argument 1 missing or nil | Unable to cast string to CaptureGalleryPermission
+CaptureService.StartUploadCaptureAsync: Argument 1 missing or nil | Unable to cast value to Object
+CaptureService.StartVideoCaptureAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+CaptureService.UploadCaptureAsync: Argument 1 missing or nil | Unable to cast value to Object
+Chat.InvokeChatCallback: Argument 1 missing or nil
+Chat.RegisterChatCallback: Argument 2 missing or nil | Unable to cast double to Function
+Chat.SetBubbleChatSettings: Argument 1 missing or nil
+Chat.CanUserChatAsync: Argument 1 missing or nil | Unable to cast Array to int64
+Chat.CanUsersChatAsync: Argument 2 missing or nil | Unable to cast Array to int64
+Chat.FilterStringAsync: Argument 3 missing or nil | Unable to cast value to Object
+Chat.FilterStringForBroadcast: Argument 2 missing or nil | Unable to cast value to Object
+Chat.FilterStringForPlayerAsync: Argument 2 missing or nil | Unable to cast value to Object
+CommerceService.PromptCommerceProductPurchase: Argument 2 missing or nil
+CommerceService.PromptRealWorldCommerceBrowser: Argument 2 missing or nil
+CommerceService.GetCommerceProductInfoAsync: Argument 1 missing or nil
+ConfigService.ClearTestingValue: Argument 1 missing or nil
+ConfigService.SetTestingValue: Argument 2 missing or nil
+ConfigService.GetConfigForPlayerAsync: Argument 1 missing or nil | Unable to cast value to Object
+AlignOrientation.GetDebugAppliedForce: Argument 1 missing or nil | Unable to cast Array to int
+AlignOrientation.GetDebugAppliedTorque: Argument 1 missing or nil | Unable to cast Array to int
+ContextActionService.BindAction: Argument 3 missing or nil
+ContextActionService.BindActionAtPriority: Argument 4 missing or nil
+ContextActionService.SetPosition: Argument 2 missing or nil | Unable to cast double to UDim2
+ControlState.AddBoolField: Argument 1 missing or nil | Unable to cast Array to bool
+ControlState.AddCFrameField: Argument 1 missing or nil | Unable to cast double to CoordinateFrame
+ControlState.AddInstanceField: Argument 1 missing or nil
+ControlState.AddIntField: Argument 1 missing or nil | Unable to cast Array to double
+ControlState.AddNumberField: Argument 1 missing or nil | Unable to cast Array to double
+ControlState.AddUnitVector3Field: Argument 1 missing or nil | Unable to cast double to Vector3
+ControlState.AddVector2Field: Argument 1 missing or nil | Unable to cast Array to double
+ControlState.AddVector3Field: Argument 1 missing or nil | Unable to cast Array to double
+ControlState.HasField: Argument 1 missing or nil
+ControlState.SetField: Argument 2 missing or nil
+ControlState.UpdateFields: Argument 1 missing or nil | Unable to cast double to Dictionary
+HumanoidController.BindButton: Argument 2 missing or nil
+HumanoidController.GetButton: Argument 1 missing or nil
+HumanoidController.UnbindButton: Argument 1 missing or nil
+HumanoidController.bindButton: Argument 2 missing or nil
+HumanoidController.getButton: Argument 1 missing or nil
+DragDetector.AddConstraintFunction: Argument 2 missing or nil | Unable to cast double to Function
+DragDetector.SetDragStyleFunction: Argument 1 missing or nil | Unable to cast double to Function
+DragDetector.SetPermissionPolicyFunction: Argument 1 missing or nil | Unable to cast double to Function
+Dragger.MouseDown: Argument 3 missing or nil | Expected table argument, got number
+Dragger.MouseMove: Argument 1 missing or nil | Unable to cast double to Ray
+FeatureMatchingService.CreateTable: Argument 2 missing or nil | Unable to cast double to Dictionary
+FluidForceSensor.EvaluateAsync: Argument 3 missing or nil | Unable to cast double to CoordinateFrame
+GamePassService.PlayerHasPass: Argument 2 missing or nil | Unable to cast Array to int64
+GenerationService.GenerateMeshAsync: Argument 3 missing or nil | Unable to cast double to Function
+GenerationService.GenerateModelAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GenerationService.LoadGeneratedMeshAsync: Argument 1 missing or nil
+GenerationService.SegmentMeshAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GeometryService.CalculateConstraintsToPreserve: Argument 2 missing or nil | Unable to cast double to Dictionary
+GeometryService.GenerateFragmentSites: Argument 1 missing or nil | Unable to cast double to Dictionary
+GeometryService.BakeToMeshAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+GeometryService.FragmentAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GeometryService.IntersectAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GeometryService.SplitApartAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+GeometryService.SubtractAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GeometryService.SweepPartAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GeometryService.UnionAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+GroupService.GetAlliesAsync: Argument 1 missing or nil | Unable to cast Array to int64
+GroupService.GetEnemiesAsync: Argument 1 missing or nil | Unable to cast Array to int64
+GroupService.GetGroupInfoAsync: Argument 1 missing or nil | Unable to cast Array to int64
+GroupService.GetGroupsAsync: Argument 1 missing or nil | Unable to cast Array to User
+GroupService.GetRolesInGroupAsync: Argument 2 missing or nil | Unable to cast Array to int64
+GroupService.PromptJoinAsync: Argument 1 missing or nil | Unable to cast Array to int64
+GuiService.AddSelectionParent: Argument 2 missing or nil | Unable to cast value to Object
+GuiService.AddSelectionTuple: Argument 1 missing or nil
+GuiService.DismissNotification: Argument 1 missing or nil
+GuiService.InspectPlayerFromHumanoidDescription: Argument 2 missing or nil
+GuiService.InspectPlayerFromUserId: Argument 1 missing or nil | Unable to cast Array to User
+GuiService.Select: Argument 1 missing or nil | Unable to cast value to Object
+GuiService.SendNotification: Argument 1 missing or nil | Unable to cast double to Dictionary
+GuiService.SetEmotesMenuOpen: Argument 1 missing or nil | Unable to cast Array to bool
+GuiService.SetGameplayPausedNotificationEnabled: Argument 1 missing or nil | Unable to cast Array to bool
+GuiService.SetInspectMenuEnabled: Argument 1 missing or nil | Unable to cast Array to bool
+HapticEffect.SetWaveformKeys: Argument 1 missing or nil | Unable to cast double to Array
+HapticService.GetMotor: Argument 2 missing or nil | Unable to cast string to VibrationMotor
+HapticService.IsMotorSupported: Argument 2 missing or nil | Unable to cast string to VibrationMotor
+HapticService.IsVibrationSupported: Argument 1 missing or nil | Unable to cast string to UserInputType
+HapticService.SetMotor: Argument 2 missing or nil
+HttpRbxApiService.RequestLimitedAsync: Argument 1 missing or nil | Unable to cast string to HttpRequestType
+Humanoid.AddAccessory: Argument 1 missing or nil | Unable to cast value to Object
+Humanoid.AddCustomStatus: Argument 1 missing or nil
+Humanoid.EquipTool: Argument 1 missing or nil | Unable to cast value to Object
+Humanoid.GetBodyPartR15: Argument 1 missing or nil | Unable to cast value to Object
+Humanoid.GetLimb: Argument 1 missing or nil | Unable to cast value to Object
+Humanoid.GetStateEnabled: Argument 1 missing or nil
+Humanoid.HasCustomStatus: Argument 1 missing or nil
+Humanoid.Move: Argument 1 missing or nil | Unable to cast Array to bool
+Humanoid.RemoveCustomStatus: Argument 1 missing or nil
+Humanoid.ReplaceBodyPartR15: Argument 2 missing or nil | Unable to cast value to Object
+Humanoid.SetStateEnabled: Argument 2 missing or nil | Unable to cast Array to bool
+Humanoid.ApplyDescription: Argument 1 missing or nil | Unable to cast string to AssetTypeVerification
+Humanoid.ApplyDescriptionAsync: Argument 1 missing or nil | Unable to cast string to AssetTypeVerification
+Humanoid.ApplyDescriptionReset: Argument 1 missing or nil | Unable to cast string to AssetTypeVerification
+Humanoid.ApplyDescriptionResetAsync: Argument 1 missing or nil | Unable to cast string to AssetTypeVerification
+Humanoid.PlayEmote: Argument 1 missing or nil
+Humanoid.PlayEmoteAsync: Argument 1 missing or nil
+InsertService.ApproveAssetId: Argument 1 missing or nil | Unable to cast Array to int64
+InsertService.ApproveAssetVersionId: Argument 1 missing or nil | Unable to cast Array to int64
+InsertService.Insert: Argument 1 missing or nil | Unable to cast value to Object
+InsertService.GetCollection: Argument 1 missing or nil | Unable to cast Array to int64
+InsertService.GetFreeDecals: Argument 2 missing or nil | Unable to cast Array to int
+InsertService.GetFreeDecalsAsync: Argument 2 missing or nil | Unable to cast Array to int
+InsertService.GetFreeModels: Argument 2 missing or nil | Unable to cast Array to int
+InsertService.GetFreeModelsAsync: Argument 2 missing or nil | Unable to cast Array to int
+InsertService.GetLatestAssetVersionAsync: Argument 1 missing or nil | Unable to cast Array to int64
+InsertService.GetUserCategories: Argument 1 missing or nil | Unable to cast Array to User
+InsertService.GetUserSets: Argument 1 missing or nil | Unable to cast Array to User
+InsertService.LoadAsset: Argument 1 missing or nil | Unable to cast Array to int64
+InsertService.LoadAssetVersion: Argument 1 missing or nil | Unable to cast Array to int64
+InsertService.loadAsset: Argument 1 missing or nil | Unable to cast Array to int64
+JointsService.SetJoinAfterMoveInstance: Argument 1 missing or nil | Unable to cast value to Object
+JointsService.SetJoinAfterMoveTarget: Argument 1 missing or nil | Unable to cast value to Object
+AdGui.GetGuiObjectsAtPosition: Argument 2 missing or nil | Unable to cast Array to int
+MLService.CreateSessionAsync: Argument 1 missing or nil
+MarketplaceService.BindReceiptHandler: Argument 2 missing or nil | Unable to cast double to Array
+MarketplaceService.OpenShop: Argument 1 missing or nil | Unable to cast value to Object
+MarketplaceService.PromptBulkPurchase: Argument 3 missing or nil | Unable to cast double to Dictionary
+MarketplaceService.PromptBundlePurchase: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.PromptCancelSubscription: Argument 2 missing or nil
+MarketplaceService.PromptGamePassPurchase: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.PromptPremiumPurchase: Argument 1 missing or nil | Unable to cast value to Object
+MarketplaceService.PromptProductPurchase: Argument 2 missing or nil | Unable to cast string to CurrencyType
+MarketplaceService.PromptPurchase: Argument 2 missing or nil | Unable to cast string to CurrencyType
+MarketplaceService.PromptRobloxSubscriptionPurchase: Argument 1 missing or nil | Unable to cast value to Object
+MarketplaceService.PromptVIPServerPurchase: Argument 1 missing or nil | Unable to cast value to Object
+MarketplaceService.CanUsersTransferRobuxAsync: Argument 2 missing or nil | Unable to cast Array to User
+MarketplaceService.GetPassOwnershipAsync: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.GetProductInfo: Argument 1 missing or nil | Unable to cast string to InfoType
+MarketplaceService.GetProductInfoAsync: Argument 1 missing or nil | Unable to cast string to InfoType
+MarketplaceService.GetRobloxSubscriptionDetailsAsync: Argument 1 missing or nil | Unable to cast value to Object
+MarketplaceService.GetSubscriptionProductInfoAsync: Argument 1 missing or nil
+MarketplaceService.GetUserSubscriptionDetailsAsync: Argument 2 missing or nil
+MarketplaceService.GetUserSubscriptionPaymentHistoryAsync: Argument 2 missing or nil
+MarketplaceService.GetUserSubscriptionStatusAsync: Argument 2 missing or nil
+MarketplaceService.GetUsersPriceLevelsAsync: Argument 1 missing or nil | Unable to cast double to Array
+MarketplaceService.PlayerOwnsAsset: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.PlayerOwnsAssetAsync: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.PlayerOwnsBundle: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.PlayerOwnsBundleAsync: Argument 2 missing or nil | Unable to cast Array to int64
+MarketplaceService.PromptRobuxTransferAsync: Argument 3 missing or nil | Unable to cast Array to int64
+MarketplaceService.RankProductsAsync: Argument 1 missing or nil | Unable to cast double to Array
+MarketplaceService.RecommendTopProductsAsync: Argument 1 missing or nil | Unable to cast double to Array
+MarketplaceService.UserOwnsGamePassAsync: Argument 2 missing or nil | Unable to cast Array to int64
+MatchmakingService.GetServerAttribute: Argument 1 missing or nil
+MatchmakingService.InitializeServerAttributesForStudio: Argument 1 missing or nil | Unable to cast double to Dictionary
+MatchmakingService.SetServerAttribute: Argument 2 missing or nil
+MicroProfilerService.GetDataSize: Argument 1 missing or nil | Unable to cast Array to int
+ModerationService.BindReviewableContentEventProcessor: Argument 2 missing or nil | Unable to cast double to Function
+ModerationService.BindViolationProcessor: Argument 2 missing or nil | Unable to cast double to Function
+ModerationService.CreateReviewableContentKey: Argument 1 missing or nil
+ModerationService.MockViolationCallbackAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+ModerationService.CreateReviewableContentAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+OpenCloudService.InvokeAsync: Argument 3 missing or nil | Unable to cast double to Dictionary
+PartOperation.SubstituteGeometry: Argument 1 missing or nil | Unable to cast value to Object
+PathfindingService.ComputeRawPathAsync: Argument 3 missing or nil | Unable to cast Array to float
+PathfindingService.ComputeSmoothPathAsync: Argument 3 missing or nil | Unable to cast Array to float
+PathfindingService.FindPathAsync: Argument 2 missing or nil | Unable to cast double to Vector3
+Players.BanAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+Players.CreateHumanoidModelFromDescription: Argument 2 missing or nil | Unable to cast string to AssetTypeVerification
+Players.CreateHumanoidModelFromDescriptionAsync: Argument 2 missing or nil | Unable to cast string to AssetTypeVerification
+Players.CreateHumanoidModelFromUserId: Argument 1 missing or nil | Unable to cast Array to User
+Players.CreateHumanoidModelFromUserIdAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetBanHistoryAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetCharacterAppearanceAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetCharacterAppearanceInfoAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetFriendsAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetHumanoidDescriptionFromOutfitId: Argument 1 missing or nil | Unable to cast Array to int64
+Players.GetHumanoidDescriptionFromOutfitIdAsync: Argument 1 missing or nil | Unable to cast Array to int64
+Players.GetHumanoidDescriptionFromUserId: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetHumanoidDescriptionFromUserIdAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetNameFromUserIdAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetProfileConfigurationFromUserIdAsync: Argument 1 missing or nil | Unable to cast Array to User
+Players.GetUserThumbnailAsync: Argument 3 missing or nil | Unable to cast string to ThumbnailSize
+Players.UnbanAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+PointsService.AwardPoints: Argument 2 missing or nil | Unable to cast Array to int
+PointsService.GetGamePointBalance: Argument 1 missing or nil | Unable to cast Array to int64
+PointsService.GetPointBalance: Argument 1 missing or nil | Unable to cast Array to int64
+PolicyService.CanViewBrandProjectAsync: Argument 2 missing or nil
+PolicyService.GetPolicyInfoForPlayerAsync: Argument 1 missing or nil | Unable to cast value to Object
+QueueService.GetStandardQueue: Argument 1 missing or nil
+RecommendationService.LogActionEvent: Argument 3 missing or nil | Unable to cast double to Dictionary
+RecommendationService.LogImpressionEvent: Argument 3 missing or nil | Unable to cast double to Dictionary
+RecommendationService.LogPreferenceEvent: Argument 3 missing or nil
+RecommendationService.GenerateItemListAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+RecommendationService.GetRecommendationItemAsync: Argument 1 missing or nil
+RecommendationService.RegisterItemAsync: Argument 2 missing or nil | Unable to cast double to Dictionary
+RecommendationService.RemoveItemAsync: Argument 1 missing or nil
+RecommendationService.UpdateItemAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+RunService.GetPredictionStatus: Argument 1 missing or nil | Unable to cast value to Object
+RunService.SetPredictionMode: Argument 2 missing or nil | Unable to cast string to PredictionMode
+Seat.Sit: Argument 1 missing or nil | Unable to cast value to Object
+SkateboardPlatform.ApplySpecificImpulse: Argument 1 missing or nil | Unable to cast double to Vector3
+SocialService.GetPlayersByPartyId: Argument 1 missing or nil
+SocialService.PromptGameInvite: Argument 1 missing or nil | Unable to cast value to Object
+SocialService.PromptPhoneBook: Argument 2 missing or nil
+SocialService.CanSendCallInviteAsync: Argument 1 missing or nil | Unable to cast value to Object
+SocialService.CanSendGameInviteAsync: Argument 1 missing or nil | Unable to cast Array to User
+SocialService.GetEventRsvpStatusAsync: Argument 1 missing or nil
+SocialService.GetExperienceEventAsync: Argument 1 missing or nil
+SocialService.GetPartyAsync: Argument 1 missing or nil
+SocialService.PromptLinkSharing: Argument 1 missing or nil | Unable to cast double to Dictionary
+SocialService.PromptLinkSharingAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+SocialService.PromptRsvpToEventAsync: Argument 1 missing or nil
+StudioTestService.AddPlayers: Argument 1 missing or nil | Unable to cast Array to int
+StyleRule.InsertStyleRule: Argument 1 missing or nil | Unable to cast Array to int
+StyleRule.SetStyleRules: Argument 1 missing or nil | Expected table argument, got number
+StyleQuery.GetCondition: Argument 1 missing or nil
+StyleQuery.SetCondition: Argument 1 missing or nil
+StyleQuery.SetConditions: Argument 1 missing or nil | Unable to cast double to Dictionary
+StyleRule.GetProperty: Argument 1 missing or nil
+StyleRule.SetProperties: Argument 1 missing or nil | Unable to cast double to Dictionary
+StyleRule.SetProperty: Argument 1 missing or nil
+StyleRule.SetPropertyTransition: Argument 1 missing or nil
+StyleRule.SetPropertyTransitions: Argument 1 missing or nil | Unable to cast double to Dictionary
+StyleSheet.SetDerives: Argument 1 missing or nil | Expected table argument, got number
+TeleportService.SetTeleportGui: Argument 1 missing or nil | Unable to cast value to Object
+TeleportService.Teleport: Argument 1 missing or nil | Unable to cast value to Object
+TeleportService.TeleportToPlaceInstance: Argument 2 missing or nil | Unable to cast value to Object
+TeleportService.TeleportToPrivateServer: Argument 3 missing or nil | Unable to cast value to Object
+TeleportService.TeleportToSpawnByName: Argument 2 missing or nil | Unable to cast value to Object
+TeleportService.GetPlayerPlaceInstanceAsync: Argument 1 missing or nil | Unable to cast Array to User
+TeleportService.PromptExperienceDetailsAsync: Argument 2 missing or nil | Unable to cast Array to int64
+TeleportService.TeleportPartyAsync: Argument 2 missing or nil | Unable to cast value to Object
+Terrain.AutowedgeCell: Argument 3 missing or nil | Unable to cast Array to int
+Terrain.AutowedgeCells: Argument 1 missing or nil | Unable to cast double to Region3int16
+Terrain.CellCenterToWorld: Argument 3 missing or nil | Unable to cast Array to int
+Terrain.CellCornerToWorld: Argument 3 missing or nil | Unable to cast Array to int
+Terrain.CopyRegion: Argument 1 missing or nil | Unable to cast double to Region3int16
+Terrain.FillBall: Argument 3 missing or nil | Unable to cast string to Material
+Terrain.FillBlock: Argument 3 missing or nil | Unable to cast string to Material
+Terrain.FillCylinder: Argument 4 missing or nil | Unable to cast string to Material
+Terrain.FillRegion: Argument 3 missing or nil | Unable to cast string to Material
+Terrain.FillWedge: Argument 3 missing or nil | Unable to cast string to Material
+Terrain.GetCell: Argument 3 missing or nil | Unable to cast Array to int
+Terrain.GetMaterialColor: Argument 1 missing or nil | Unable to cast string to Material
+Terrain.GetMaterialSlot: Argument 1 missing or nil | Unable to cast Array to int
+Terrain.GetWaterCell: Argument 3 missing or nil | Unable to cast Array to int
+Terrain.PasteRegion: Argument 3 missing or nil | Unable to cast Array to bool
+Terrain.ReplaceMaterial: Argument 4 missing or nil | Unable to cast string to Material
+Terrain.ResetMaterialSlot: Argument 1 missing or nil | Unable to cast Array to int
+Terrain.SetCell: Argument 6 missing or nil | Unable to cast string to CellOrientation
+Terrain.SetCells: Argument 4 missing or nil | Unable to cast string to CellOrientation
+Terrain.SetMaterialColor: Argument 2 missing or nil | Unable to cast Array to Color3
+Terrain.SetMaterialSlot: Argument 4 missing or nil | Unable to cast Array to Color3
+Terrain.SetWaterCell: Argument 5 missing or nil | Unable to cast string to WaterDirection
+Terrain.WorldToCell: Argument 1 missing or nil | Unable to cast double to Vector3
+Terrain.WorldToCellPreferEmpty: Argument 1 missing or nil | Unable to cast double to Vector3
+Terrain.WorldToCellPreferSolid: Argument 1 missing or nil | Unable to cast double to Vector3
+TestService.Check: Argument 2 missing or nil | Unable to cast Array to int
+TestService.Checkpoint: Argument 1 missing or nil | Unable to cast Array to int
+TestService.Error: Argument 1 missing or nil | Unable to cast Array to int
+TestService.Fail: Argument 1 missing or nil | Unable to cast Array to int
+TestService.Message: Argument 1 missing or nil | Unable to cast Array to int
+TestService.RegisterSuite: Argument 1 missing or nil | Unable to cast double to Dictionary
+TestService.RegisterTest: Argument 2 missing or nil | Unable to cast double to Dictionary
+TestService.Require: Argument 2 missing or nil | Unable to cast Array to int
+TestService.Warn: Argument 2 missing or nil | Unable to cast Array to int
+TestService.isFeatureEnabled: Argument 1 missing or nil
+TextChannel.DisplaySystemMessage: Argument 1 missing or nil
+TextChannel.SetDirectChatRequester: Argument 1 missing or nil | Unable to cast value to Object
+TextChannel.AddUserAsync: Argument 1 missing or nil | Unable to cast Array to User
+TextChannel.SendAsync: Argument 1 missing or nil
+TextChatService.DisplayBubble: Argument 2 missing or nil
+TextChatService.CanUserChatAsync: Argument 1 missing or nil | Unable to cast Array to User
+TextChatService.CanUsersChatAsync: Argument 2 missing or nil | Unable to cast Array to User
+TextChatService.CanUsersDirectChatAsync: Argument 2 missing or nil | Unable to cast double to Array
+TextChatService.GetChatGroupsAsync: Argument 1 missing or nil | Unable to cast value to Objects
+TextGenerator.GenerateTextAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+TextService.FilterAndTranslateStringAsync: Argument 3 missing or nil | Unable to cast string to TextFilterContext
+TextService.FilterStringAsync: Argument 2 missing or nil | Unable to cast string to TextFilterContext
+TextService.GetTextSizeOffsetAsync: Argument 2 missing or nil | Unable to cast Array to Font
+UIDragDetector.AddConstraintFunction: Argument 2 missing or nil | Unable to cast double to Function
+UIDragDetector.SetDragStyleFunction: Argument 1 missing or nil | Unable to cast double to Function
+UIPageLayout.JumpTo: Argument 1 missing or nil | Unable to cast value to Object
+UIPageLayout.JumpToIndex: Argument 1 missing or nil | Unable to cast Array to int
+UserInputService.GamepadSupports: Argument 2 missing or nil | Unable to cast string to KeyCode
+UserInputService.GetGamepadConnected: Argument 1 missing or nil | Unable to cast string to UserInputType
+UserInputService.GetGamepadState: Argument 1 missing or nil | Unable to cast string to UserInputType
+UserInputService.GetImageForKeyCode: Argument 1 missing or nil | Unable to cast string to KeyCode
+UserInputService.GetStringForKeyCode: Argument 1 missing or nil | Unable to cast string to KeyCodeStringFormat
+UserInputService.GetSupportedGamepadKeyCodes: Argument 1 missing or nil | Unable to cast string to UserInputType
+UserInputService.GetUserCFrame: Argument 1 missing or nil | Unable to cast string to UserCFrame
+UserInputService.IsGamepadButtonDown: Argument 2 missing or nil | Unable to cast string to KeyCode
+UserInputService.IsKeyDown: Argument 1 missing or nil | Unable to cast string to KeyCode
+UserInputService.IsMouseButtonPressed: Argument 1 missing or nil | Unable to cast string to UserInputType
+UserInputService.IsNavigationGamepad: Argument 1 missing or nil | Unable to cast string to UserInputType
+UserInputService.SetNavigationGamepad: Argument 2 missing or nil | Unable to cast Array to bool
+UserService.GetUserFromGlobalUserIdAsync: Argument 1 missing or nil | Unable to cast Array to int64
+UserService.GetUserInfosByUserIdsAsync: Argument 1 missing or nil | Unable to cast double to Array
+VRService.GetTouchpadMode: Argument 1 missing or nil | Unable to cast string to VRTouchpad
+VRService.GetUserCFrame: Argument 1 missing or nil | Unable to cast string to UserCFrame
+VRService.GetUserCFrameEnabled: Argument 1 missing or nil | Unable to cast string to UserCFrame
+VRService.RequestNavigation: Argument 2 missing or nil | Unable to cast string to UserCFrame
+VRService.SetTouchpadMode: Argument 2 missing or nil | Unable to cast string to VRTouchpadMode
+VehicleSeat.Sit: Argument 1 missing or nil | Unable to cast value to Object
+VideoDisplay.GetConnectedWires: Argument 1 missing or nil
+VideoPlayer.GetConnectedWires: Argument 1 missing or nil
+VideoService.CreateVideoSamplerAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+VoiceChatService.GetChatGroupsAsync: Argument 1 missing or nil | Unable to cast value to Objects
+VoiceChatService.IsVoiceEnabledForUserIdAsync: Argument 1 missing or nil | Unable to cast Array to User
+WrapDeformer.SetCageMeshContent: Argument 1 missing or nil | Unable to cast double to CoordinateFrame
+WrapDeformer.GetDeformedCFrameAsync: Argument 1 missing or nil | Unable to cast double to CoordinateFrame
+WrapTarget.CreateTextureInCageSpaceAsync: Argument 1 missing or nil | Unable to cast double to Dictionary
+WrapTarget.CreateTextureInTargetSpaceAsync: Argument 2 missing or nil | Unable to cast value to Object

@@ -1606,10 +1606,10 @@ end
 
 for _, Name in { "CreateHumanoidModelFromDescription", "CreateHumanoidModelFromDescriptionAsync" } do
 	Method("Players", Name, function(_, Description, RigType)
-		if typeof(Description) ~= "Instance" or not Description:IsA("HumanoidDescription") then
-			Raise(`Unable to cast {typeof(Description)} to HumanoidDescription`)
-		end
-		if RigType == Enum.HumanoidRigType.R6 then
+		-- (the arguments are checked as a client checks them before this runs, lua/arguments.rs CHECKED_STAND_INS: a HumanoidDescription,
+		-- and the rig type as an item, an item's name or its number)
+		local R6 = Enum.HumanoidRigType.R6
+		if RigType == R6 or RigType == R6.Name or RigType == R6.Value then
 			return R6Rig()
 		end
 		local Model = Create("Model")
@@ -1623,9 +1623,9 @@ end
 -- which no Roblox call returns, so callers that pcall it read the nil as an asset.
 
 Method("InsertService", "LoadAsset", function(_, AssetId)
-	if type(AssetId) ~= "number" then
-		Raise(`Unable to cast {typeof(AssetId)} to int64`)
-	end
+	-- (its argument is checked as a client checks it before this runs: lua/arguments.rs CHECKED_STAND_INS)
+	--
+	--
 	task.wait()
 	error(`InsertService:LoadAsset: asset {AssetId} cannot be loaded offline`, 0)
 end)
@@ -1636,17 +1636,17 @@ end)
 -- runs out.
 
 Method("InsertService", "LoadAssetVersion", function(_, AssetVersionId)
-	if type(AssetVersionId) ~= "number" then
-		Raise(`Unable to cast {typeof(AssetVersionId)} to int64`)
-	end
+	-- (checked as LoadAsset's)
+	--
+	--
 	task.wait()
 	error(`InsertService:LoadAssetVersion: asset version {AssetVersionId} cannot be loaded offline`, 0)
 end)
 
 Method("AssetService", "LoadAssetAsync", function(_, AssetId)
-	if type(AssetId) ~= "number" then
-		Raise(`Unable to cast {typeof(AssetId)} to int64`)
-	end
+	-- (checked as LoadAsset's)
+	--
+	--
 	task.wait()
 	error(`AssetService:LoadAssetAsync: asset {AssetId} cannot be loaded offline`, 0)
 end)

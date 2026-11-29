@@ -387,3 +387,121 @@ end
     assert_eq!(missing_lines(&edit), ["SecurityCapabilities.fromCurrent is not emulated @ ReplicatedStorage.RURFixtures.FromCurrentEdit:2"]);
     assert_eq!(other_lines(&edit), ["print: true false"]);
 }
+
+/// A method ree does not emulate checks its arguments as a client does before it reports itself: the last parameter first, a
+/// missing one, a value its type does not take, and self (measured: tools/parity/probes/argument_checks.luau); a call a client runs
+/// reports itself as before, and one it refuses reports nothing.
+#[test]
+fn an_unemulated_method_refuses_the_arguments_a_client_refuses() {
+    let summary = run_harness(
+        "Refused",
+        r##"return function(Context)
+	local Humanoid = Instance.new("Humanoid")
+	local function Refused(Expected, Method, ...)
+		local Ok, Message = pcall(Method, ...)
+		assert(not Ok and Message == Expected, `{Ok} {Message}, not {Expected}`)
+	end
+	Refused("Argument 1 missing or nil", Humanoid.EquipTool, Humanoid)
+	Refused("Unable to cast value to Object", Humanoid.EquipTool, Humanoid, 5)
+	Refused("Expected ':' not '.' calling member function EquipTool", Humanoid.EquipTool, workspace, 5)
+	Refused("Expected ':' not '.' calling member function EquipTool", Humanoid.EquipTool)
+	local Badges = game:GetService("BadgeService")
+	Refused("Argument 2 missing or nil", Badges.AwardBadgeAsync, Badges)
+	Refused("Argument 1 missing or nil", Badges.AwardBadgeAsync, Badges, nil, 1)
+	Refused("Unable to cast Array to User", Badges.AwardBadgeAsync, Badges, {}, 1)
+	Refused("Unable to cast string to int64", Badges.AwardBadgeAsync, Badges, {}, "1.5")
+	local Creation = game:GetService("AvatarCreationService")
+	Refused("Argument 1 missing or nil", Creation.PrepareAvatarForPreviewAsync, Creation, nil)
+	Refused("Argument 1 is invalid: expected 'Model' instance type", Creation.PrepareAvatarForPreviewAsync, Creation, Humanoid)
+	Refused("Invalid table key type used", Humanoid.AddAccessory, Humanoid, { [true] = 1 })
+	local Ok, Message = pcall(function() Humanoid:EquipTool("x") end)
+	assert(not Ok and Message == "Unable to cast value to Object", Message)
+	assert(#game:GetService("LogService"):GetLogHistory() == 0)
+	-- what a client runs
+	Humanoid:EquipTool(nil)
+	Humanoid.EquipTool(Humanoid, Instance.new("Folder"))
+	Badges:AwardBadgeAsync("1", "1")
+	Badges:AwardBadgeAsync(true, 1.5, {})
+	game:GetService("AnalyticsService"):FireCustomEvent(nil, 5)
+	Humanoid:AddCustomStatus({})
+end
+"##,
+        &[],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+    let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
+    assert_eq!(missing, ["Humanoid.EquipTool", "BadgeService.AwardBadgeAsync", "AnalyticsService.FireCustomEvent", "Humanoid.AddCustomStatus"]);
+    assert_eq!(summary["unemulated"][0]["count"], 2, "{summary}");
+    assert_eq!(summary["unemulated"][1]["count"], 2);
+    assert_eq!(other_lines(&summary), ["warn: argument #1 expects a string, but table was passed"]);
+}
+
+/// A stand-in refuses what a client refuses before it answers or reports itself, and answers the rest as before; a host's behaviour in
+/// its place takes its calls as they come.
+#[test]
+fn a_stand_in_refuses_the_arguments_a_client_refuses() {
+    let summary = run_harness(
+        "StandIns",
+        r##"return function(Context)
+	local Market, Players, Input = game:GetService("MarketplaceService"), game:GetService("Players"), game:GetService("UserInputService")
+	local function Refused(Expected, Method, ...)
+		local Ok, Message = pcall(Method, ...)
+		assert(not Ok and Message == Expected, `{Ok} {Message}, not {Expected}`)
+	end
+	Refused("Argument 2 missing or nil", Market.PromptPurchase, Market, Players.LocalPlayer)
+	Refused("Unable to cast string to bool", Market.PromptPurchase, Market, Players.LocalPlayer, 1, "x")
+	Refused("Unable to cast string to User", Players.GetNameFromUserIdAsync, Players, "x")
+	Refused("Argument 1 missing or nil", Input.IsKeyDown, Input)
+	Refused("Unable to cast string to KeyCode", Input.IsKeyDown, Input, "Nope")
+	local Ok, Message = pcall(function() Market:PromptPurchase(5, 1) end)
+	assert(not Ok and Message == "Unable to cast value to Object", Message)
+	Market:PromptPurchase(Players.LocalPlayer, 1)
+	assert(Input:IsKeyDown(Enum.KeyCode.A) == false and Input:IsKeyDown("A") == false)
+	assert(Players:GetNameFromUserIdAsync(156) == "builderman")
+	assert(Players:GetNameFromUserIdAsync("156") ~= nil)
+end
+"##,
+        &[],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+    assert_eq!(missing_lines(&summary), [
+        "MarketplaceService.PromptPurchase is not emulated @ ReplicatedStorage.RURFixtures.StandIns:14",
+        "Players.GetNameFromUserIdAsync is not emulated @ ReplicatedStorage.RURFixtures.StandIns:17",
+    ]);
+}
+
+/// A refused argument costs what a client spends (cost.rs ARGUMENT_REFUSED: a 0.747 client, the row of each kind there), by the call's
+/// function value as by `:`.
+#[test]
+fn a_refused_argument_costs_what_a_client_spends() {
+    let summary = run_harness(
+        "Prices",
+        r##"return function(Context)
+	task.wait()
+	local Humanoid, Badges = Instance.new("Humanoid"), game:GetService("BadgeService")
+	local Thousand, Keys = table.create(1000, 1), {}
+	for Index = 1, 100 do
+		Keys["key" .. Index] = Index
+	end
+	local function Costs(Label, Low, High, Function)
+		Function()
+		local Start = os.clock()
+		for _ = 1, 100 do
+			Function()
+		end
+		local Cost = (os.clock() - Start) / 100 * 1e6
+		assert(Cost >= Low and Cost <= High, `{Label}: {Cost} us`)
+	end
+	Costs("missing", 3.2, 3.6, function() pcall(Humanoid.EquipTool, Humanoid) end)
+	Costs("self", 3.2, 3.6, function() pcall(Humanoid.EquipTool, workspace, 5) end)
+	Costs("cast", 3.7, 4.0, function() pcall(Humanoid.EquipTool, Humanoid, 5) end)
+	Costs("call", 3.7, 4.1, function() pcall(function() Humanoid:EquipTool(5) end) end)
+	Costs("yields", 4.3, 4.7, function() pcall(Badges.AwardBadgeAsync, Badges, 1, "x") end)
+	Costs("1,000 numbers", 14.5, 16.5, function() pcall(Humanoid.EquipTool, Humanoid, Thousand) end)
+	Costs("100 keys", 10.5, 12, function() pcall(Humanoid.EquipTool, Humanoid, Keys) end)
+end
+"##,
+        &[],
+    );
+    assert_eq!(summary["status"], "ok", "{summary}");
+}

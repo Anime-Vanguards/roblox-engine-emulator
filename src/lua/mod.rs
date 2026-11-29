@@ -8,6 +8,7 @@
 //! never cross a Rust frame.
 
 pub mod actors;
+pub(crate) mod arguments;
 pub mod bindable;
 pub mod builtins;
 pub mod cfunction;

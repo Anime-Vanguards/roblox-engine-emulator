@@ -1369,6 +1369,20 @@ pub const CAPABILITY_WRITE_REFUSED: f64 = 0.51e-6;
 /// where their read-only refusals (IsPropertyModified of DataCost and ClassName, ResetPropertyToDefault of ClassName) cost 0.92-1.05, as
 /// [`RAISED`] does). GetPropertyChangedSignal's refusal of DataCost costs 1.161-1.180, a read's ([`CAPABILITY_READ_REFUSED`]).
 pub const CAPABILITY_CALL_REFUSED: f64 = 0.8e-6;
+/// A method argument a client cannot cast (`Unable to cast Array to float`, lua/arguments.rs), past [`RAISED`]: a plain method's
+/// 3.72-3.99 us in all past an empty pcall, a yielding one's 4.41-4.71 ([`ARGUMENT_REFUSED_YIELDING`]), a missing argument as any error
+/// (3.09-3.63), a string that is no number 2 us more (measured, roblox-sim 0.747, two client sessions and a server's, each row the median
+/// of 41 samples between two of FindFirstChild(nil)'s, 3.45 calm: a Vector3, a function, an Instance and an empty table for Humanoid's
+/// TakeDamage 3.72-3.96, 5 for EquipTool 3.95-3.99, an empty table for AwardBadgeAsync's badge 4.41-4.45 and user 4.68-4.71). ree
+/// charged RAISED (3.4).
+pub const ARGUMENT_REFUSED: f64 = 0.4e-6;
+pub const ARGUMENT_REFUSED_YIELDING: f64 = 1.0e-6;
+/// A table given to a method, whatever its parameter takes: a client copies it before it casts it (measured likewise, an argument
+/// refused after the copy: an empty one 0.19 us more than a Vector3, 10 numbers 0.38, 100 1.37 to 1.47, 1,000 11.96 to 12.06, 100
+/// string keys 7.56 to 7.66).
+pub const ARGUMENT_TABLE: f64 = 0.19e-6;
+pub const ARGUMENT_ITEM: f64 = 0.0118e-6;
+pub const ARGUMENT_ENTRY: f64 = 0.0735e-6;
 /// A value a client converts for a script and fails to, raising nothing, past the call (measured as [`SCRIPT_ERROR`], 4.26-5.29 us in
 /// all): a value that is no number nor a numeric string written to a number property, which stores 0 (lua/convert.rs coerce: "x"
 /// for Transparency 4.58-4.99, for an IntValue's Value 4.26-4.53; nil 4.43-5.07, true 4.53-4.88, a function 4.31-4.73; a numeric

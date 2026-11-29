@@ -194,7 +194,11 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             let (Some(class), Some(name)) = (e.reflection.class_id(&class_name), e.reflection.name_id(&name)) else {
                 return Ok(());
             };
-            e.behaviors.borrow_mut().add_lua_method(class, name, function);
+            let mut behaviors = e.behaviors.borrow_mut();
+            behaviors.add_lua_method(class, name, function);
+            if super::arguments::is_checked_stand_in(&e.reflection.class(class).name, e.reflection.name(name)) {
+                behaviors.check_arguments(class, name);
+            }
             Ok(())
         })?,
     )?;

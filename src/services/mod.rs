@@ -34,7 +34,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::prelude::*;
 use rbx_dom_weak::types as dom;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,
@@ -68,6 +68,8 @@ pub enum Method {
 #[derive(Default)]
 pub struct Behaviors {
     methods: FxHashMap<(ClassId, NameId), Method>,
+    /// The method behaviours whose calls' arguments are checked for them first ([`Self::check_arguments`])
+    checked: FxHashSet<(ClassId, NameId)>,
     getters: FxHashMap<(ClassId, NameId), GetterFn>,
     setters: FxHashMap<(ClassId, NameId), SetterFn>,
 }
@@ -91,12 +93,37 @@ fn find<'a, T>(
 impl Behaviors {
     #[inline(never)]
     pub fn add_method(&mut self, class: ClassId, name: NameId, method: MethodFn) {
+        self.checked.remove(&(class, name));
         self.methods.insert((class, name), Method::Rust(method));
     }
 
     #[inline(never)]
     pub fn add_lua_method(&mut self, class: ClassId, name: NameId, function: LuaFunction) {
+        self.checked.remove(&(class, name));
         self.methods.insert((class, name), Method::Lua(function));
+    }
+
+    /// Checks the arguments of `class`'s method `name`, whose behaviour is a stand-in (lua/arguments.rs CHECKED_STAND_INS), as an
+    /// unemulated method's are, until another behaviour replaces it.
+    pub(crate) fn check_arguments(&mut self, class: ClassId, name: NameId) {
+        if self.methods.contains_key(&(class, name)) {
+            self.checked.insert((class, name));
+        }
+    }
+
+    /// Whether the behaviour [`Self::find_method_or_alias`] finds for `class`'s method `name` has its arguments checked for it
+    pub(crate) fn is_checked(&self, reflection: &Reflection, class: ClassId, name: NameId) -> bool {
+        if self.checked.is_empty() {
+            return false;
+        }
+        let (class, name) = match find(&self.methods, reflection, class, name) {
+            Some((owner, _)) => (owner, name),
+            None => match reflection.method_alias(class, name).and_then(|(twin, from)| find(&self.methods, reflection, from, twin).map(|(owner, _)| (owner, twin))) {
+                Some(found) => found,
+                None => return false,
+            },
+        };
+        self.checked.contains(&(class, name))
     }
 
     #[inline(never)]

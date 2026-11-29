@@ -1,0 +1,845 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+int64: Argument 2 missing or nil <- nil
+int64: Unable to cast value to Object <- true  5  0  -2.5  nan  inf  2^40  '5'  ' 5 '
+int64: Unable to cast string to int64 <- 'x'  ''  '5.5'  '1e2'  '0x10'  'true'  'False'
+int64: Unable to cast Array to int64 <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+int64: Unable to cast Dictionary to int64 <- {a=1}  {[2]=1}  {a=print}
+int64: Invalid table key type used <- {[true]=1}
+int64: Unable to cast Function to int64 <- function  lfunction
+int64: Unable to cast Instance to int64 <- Instance
+int64: Unable to cast Vector3 to int64 <- Vector3
+int64: Unable to cast Vector2 to int64 <- Vector2
+int64: Unable to cast CoordinateFrame to int64 <- CFrame
+int64: Unable to cast Material to int64 <- EnumItem
+int64: Unable to cast null to int64 <- Enum  Enums  thread  newproxy
+int64: Unable to cast Color3 to int64 <- Color3
+int64: Unable to cast BrickColor to int64 <- BrickColor
+int64: Unable to cast UDim2 to int64 <- UDim2
+int64: Unable to cast UDim to int64 <- UDim
+int64: Unable to cast NumberRange to int64 <- NumberRange
+int64: Unable to cast NumberSequence to int64 <- NumberSequence
+int64: Unable to cast Rect2D to int64 <- Rect
+int64: Unable to cast Ray to int64 <- Ray
+int64: Unable to cast Region3 to int64 <- Region3
+int64: Unable to cast Vector3int16 to int64 <- Vector3int16
+int64: Unable to cast Font to int64 <- Font
+int64: Unable to cast TweenInfo to int64 <- TweenInfo
+int64: Unable to cast Content to int64 <- Content
+int64: Unable to cast RaycastParams to int64 <- RaycastParams
+int64: Unable to cast DateTime to int64 <- DateTime
+int64: Unable to cast SharedTable to int64 <- SharedTable
+int64: Unable to cast Random to int64 <- Random
+int64: Unable to cast buffer to int64 <- buffer
+int64: Unable to cast InstanceRef to int64 <- handle
+int64: Unable to cast EventInstance to int64 <- signal
+int64 yields: Argument 3 missing or nil <- nil
+int64 yields: Argument 2 missing or nil <- true  5  0  -2.5  nan  inf  2^40  '5'  ' 5 '
+int64 yields: Unable to cast string to int64 <- 'x'  ''  '5.5'  '1e2'  '0x10'  'true'  'False'
+int64 yields: Unable to cast Array to int64 <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+int64 yields: Unable to cast Dictionary to int64 <- {a=1}  {[2]=1}  {a=print}
+int64 yields: Invalid table key type used <- {[true]=1}
+int64 yields: Unable to cast Function to int64 <- function  lfunction
+int64 yields: Unable to cast Instance to int64 <- Instance
+int64 yields: Unable to cast Vector3 to int64 <- Vector3
+int64 yields: Unable to cast Vector2 to int64 <- Vector2
+int64 yields: Unable to cast CoordinateFrame to int64 <- CFrame
+int64 yields: Unable to cast Material to int64 <- EnumItem
+int64 yields: Unable to cast null to int64 <- Enum  Enums  thread  newproxy
+int64 yields: Unable to cast Color3 to int64 <- Color3
+int64 yields: Unable to cast BrickColor to int64 <- BrickColor
+int64 yields: Unable to cast UDim2 to int64 <- UDim2
+int64 yields: Unable to cast UDim to int64 <- UDim
+int64 yields: Unable to cast NumberRange to int64 <- NumberRange
+int64 yields: Unable to cast NumberSequence to int64 <- NumberSequence
+int64 yields: Unable to cast Rect2D to int64 <- Rect
+int64 yields: Unable to cast Ray to int64 <- Ray
+int64 yields: Unable to cast Region3 to int64 <- Region3
+int64 yields: Unable to cast Vector3int16 to int64 <- Vector3int16
+int64 yields: Unable to cast Font to int64 <- Font
+int64 yields: Unable to cast TweenInfo to int64 <- TweenInfo
+int64 yields: Unable to cast Content to int64 <- Content
+int64 yields: Unable to cast RaycastParams to int64 <- RaycastParams
+int64 yields: Unable to cast DateTime to int64 <- DateTime
+int64 yields: Unable to cast SharedTable to int64 <- SharedTable
+int64 yields: Unable to cast Random to int64 <- Random
+int64 yields: Unable to cast buffer to int64 <- buffer
+int64 yields: Unable to cast InstanceRef to int64 <- handle
+int64 yields: Unable to cast EventInstance to int64 <- signal
+int: Argument 5 missing or nil <- nil
+int: Argument 4 missing or nil <- true  5  0  -2.5  nan  inf  2^40  '5'  '5.5'  ' 5 '  '1e2'  '0x10'
+int: Unable to cast string to int <- 'x'  ''  'true'  'False'
+int: Unable to cast Array to int <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+int: Unable to cast Dictionary to int <- {a=1}  {[2]=1}  {a=print}
+int: Invalid table key type used <- {[true]=1}
+int: Unable to cast Function to int <- function  lfunction
+int: Unable to cast Instance to int <- Instance
+int: Unable to cast Vector3 to int <- Vector3
+int: Unable to cast Vector2 to int <- Vector2
+int: Unable to cast CoordinateFrame to int <- CFrame
+int: Unable to cast Material to int <- EnumItem
+int: Unable to cast null to int <- Enum  Enums  thread  newproxy
+int: Unable to cast Color3 to int <- Color3
+int: Unable to cast BrickColor to int <- BrickColor
+int: Unable to cast UDim2 to int <- UDim2
+int: Unable to cast UDim to int <- UDim
+int: Unable to cast NumberRange to int <- NumberRange
+int: Unable to cast NumberSequence to int <- NumberSequence
+int: Unable to cast Rect2D to int <- Rect
+int: Unable to cast Ray to int <- Ray
+int: Unable to cast Region3 to int <- Region3
+int: Unable to cast Vector3int16 to int <- Vector3int16
+int: Unable to cast Font to int <- Font
+int: Unable to cast TweenInfo to int <- TweenInfo
+int: Unable to cast Content to int <- Content
+int: Unable to cast RaycastParams to int <- RaycastParams
+int: Unable to cast DateTime to int <- DateTime
+int: Unable to cast SharedTable to int <- SharedTable
+int: Unable to cast Random to int <- Random
+int: Unable to cast buffer to int <- buffer
+int: Unable to cast InstanceRef to int <- handle
+int: Unable to cast EventInstance to int <- signal
+int yields: Argument 2 missing or nil <- nil
+int yields: Argument 1 missing or nil <- true  5  0  -2.5  nan  inf  2^40  '5'  ' 5 '
+int yields: Unable to cast string to int <- 'x'  ''  '5.5'  '1e2'  '0x10'  'true'  'False'
+int yields: Unable to cast Array to int <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+int yields: Unable to cast Dictionary to int <- {a=1}  {[2]=1}  {a=print}
+int yields: Invalid table key type used <- {[true]=1}
+int yields: Unable to cast Function to int <- function  lfunction
+int yields: Unable to cast Instance to int <- Instance
+int yields: Unable to cast Vector3 to int <- Vector3
+int yields: Unable to cast Vector2 to int <- Vector2
+int yields: Unable to cast CoordinateFrame to int <- CFrame
+int yields: Unable to cast Material to int <- EnumItem
+int yields: Unable to cast null to int <- Enum  Enums  thread  newproxy
+int yields: Unable to cast Color3 to int <- Color3
+int yields: Unable to cast BrickColor to int <- BrickColor
+int yields: Unable to cast UDim2 to int <- UDim2
+int yields: Unable to cast UDim to int <- UDim
+int yields: Unable to cast NumberRange to int <- NumberRange
+int yields: Unable to cast NumberSequence to int <- NumberSequence
+int yields: Unable to cast Rect2D to int <- Rect
+int yields: Unable to cast Ray to int <- Ray
+int yields: Unable to cast Region3 to int <- Region3
+int yields: Unable to cast Vector3int16 to int <- Vector3int16
+int yields: Unable to cast Font to int <- Font
+int yields: Unable to cast TweenInfo to int <- TweenInfo
+int yields: Unable to cast Content to int <- Content
+int yields: Unable to cast RaycastParams to int <- RaycastParams
+int yields: Unable to cast DateTime to int <- DateTime
+int yields: Unable to cast SharedTable to int <- SharedTable
+int yields: Unable to cast Random to int <- Random
+int yields: Unable to cast buffer to int <- buffer
+int yields: Unable to cast InstanceRef to int <- handle
+int yields: Unable to cast EventInstance to int <- signal
+float: Argument 1 missing or nil <- nil
+float: ran <- true  5  0  -2.5  2^40  '5'  '5.5'  ' 5 '  '1e2'  '0x10'
+float: Unable to cast string to float <- 'x'  ''  'true'  'False'
+float: Unable to cast Array to float <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+float: Unable to cast Dictionary to float <- {a=1}  {[2]=1}  {a=print}
+float: Invalid table key type used <- {[true]=1}
+float: Unable to cast Function to float <- function  lfunction
+float: Unable to cast Instance to float <- Instance
+float: Unable to cast Vector3 to float <- Vector3
+float: Unable to cast Vector2 to float <- Vector2
+float: Unable to cast CoordinateFrame to float <- CFrame
+float: Unable to cast Material to float <- EnumItem
+float: Unable to cast null to float <- Enum  Enums  thread  newproxy
+float: Unable to cast Color3 to float <- Color3
+float: Unable to cast BrickColor to float <- BrickColor
+float: Unable to cast UDim2 to float <- UDim2
+float: Unable to cast UDim to float <- UDim
+float: Unable to cast NumberRange to float <- NumberRange
+float: Unable to cast NumberSequence to float <- NumberSequence
+float: Unable to cast Rect2D to float <- Rect
+float: Unable to cast Ray to float <- Ray
+float: Unable to cast Region3 to float <- Region3
+float: Unable to cast Vector3int16 to float <- Vector3int16
+float: Unable to cast Font to float <- Font
+float: Unable to cast TweenInfo to float <- TweenInfo
+float: Unable to cast Content to float <- Content
+float: Unable to cast RaycastParams to float <- RaycastParams
+float: Unable to cast DateTime to float <- DateTime
+float: Unable to cast SharedTable to float <- SharedTable
+float: Unable to cast Random to float <- Random
+float: Unable to cast buffer to float <- buffer
+float: Unable to cast InstanceRef to float <- handle
+float: Unable to cast EventInstance to float <- signal
+User yields: Unable to cast value to Object <- true  5  0  -2.5  nan  inf  2^40  '5'  ' 5 '
+User yields: Unable to cast string to User <- 'x'  ''  '5.5'  '1e2'  '0x10'  'true'  'False'
+User yields: Unable to cast Array to User <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+User yields: Unable to cast Dictionary to User <- {a=1}  {[2]=1}  {a=print}
+User yields: Invalid table key type used <- {[true]=1}
+User yields: Unable to cast Function to User <- function  lfunction
+User yields: Unable to cast Instance to User <- Instance
+User yields: Unable to cast Vector3 to User <- Vector3
+User yields: Unable to cast Vector2 to User <- Vector2
+User yields: Unable to cast CoordinateFrame to User <- CFrame
+User yields: Unable to cast Material to User <- EnumItem
+User yields: Unable to cast null to User <- Enum  Enums  thread  newproxy
+User yields: Unable to cast Color3 to User <- Color3
+User yields: Unable to cast BrickColor to User <- BrickColor
+User yields: Unable to cast UDim2 to User <- UDim2
+User yields: Unable to cast UDim to User <- UDim
+User yields: Unable to cast NumberRange to User <- NumberRange
+User yields: Unable to cast NumberSequence to User <- NumberSequence
+User yields: Unable to cast Rect2D to User <- Rect
+User yields: Unable to cast Ray to User <- Ray
+User yields: Unable to cast Region3 to User <- Region3
+User yields: Unable to cast Vector3int16 to User <- Vector3int16
+User yields: Unable to cast Font to User <- Font
+User yields: Unable to cast TweenInfo to User <- TweenInfo
+User yields: Unable to cast Content to User <- Content
+User yields: Unable to cast RaycastParams to User <- RaycastParams
+User yields: Unable to cast DateTime to User <- DateTime
+User yields: Unable to cast SharedTable to User <- SharedTable
+User yields: Unable to cast Random to User <- Random
+User yields: Unable to cast buffer to User <- buffer
+User yields: Unable to cast InstanceRef to User <- handle
+User yields: Unable to cast EventInstance to User <- signal
+bool: Argument 3 missing or nil <- nil
+bool: Unable to cast Array to int64 <- true  5  0  -2.5  nan  inf  2^40  'true'  'False'
+bool: Unable to cast string to bool <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'
+bool: Unable to cast Array to bool <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+bool: Unable to cast Dictionary to bool <- {a=1}  {[2]=1}  {a=print}
+bool: Invalid table key type used <- {[true]=1}
+bool: Unable to cast Function to bool <- function  lfunction
+bool: Unable to cast Instance to bool <- Instance
+bool: Unable to cast Vector3 to bool <- Vector3
+bool: Unable to cast Vector2 to bool <- Vector2
+bool: Unable to cast CoordinateFrame to bool <- CFrame
+bool: Unable to cast Material to bool <- EnumItem
+bool: Unable to cast null to bool <- Enum  Enums  thread  newproxy
+bool: Unable to cast Color3 to bool <- Color3
+bool: Unable to cast BrickColor to bool <- BrickColor
+bool: Unable to cast UDim2 to bool <- UDim2
+bool: Unable to cast UDim to bool <- UDim
+bool: Unable to cast NumberRange to bool <- NumberRange
+bool: Unable to cast NumberSequence to bool <- NumberSequence
+bool: Unable to cast Rect2D to bool <- Rect
+bool: Unable to cast Ray to bool <- Ray
+bool: Unable to cast Region3 to bool <- Region3
+bool: Unable to cast Vector3int16 to bool <- Vector3int16
+bool: Unable to cast Font to bool <- Font
+bool: Unable to cast TweenInfo to bool <- TweenInfo
+bool: Unable to cast Content to bool <- Content
+bool: Unable to cast RaycastParams to bool <- RaycastParams
+bool: Unable to cast DateTime to bool <- DateTime
+bool: Unable to cast SharedTable to bool <- SharedTable
+bool: Unable to cast Random to bool <- Random
+bool: Unable to cast buffer to bool <- buffer
+bool: Unable to cast InstanceRef to bool <- handle
+bool: Unable to cast EventInstance to bool <- signal
+enum: Argument 2 missing or nil <- nil
+enum: Unable to cast bool to AvatarItemType <- true
+enum: Unable to cast double to AvatarItemType <- 5  0  -2.5  nan  inf  2^40
+enum: Unable to cast string to AvatarItemType <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+enum: Unable to cast Array to AvatarItemType <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+enum: Unable to cast Dictionary to AvatarItemType <- {a=1}  {[2]=1}  {a=print}
+enum: Invalid table key type used <- {[true]=1}
+enum: Unable to cast Function to AvatarItemType <- function  lfunction
+enum: Unable to cast Instance to AvatarItemType <- Instance
+enum: Unable to cast Vector3 to AvatarItemType <- Vector3
+enum: Unable to cast Vector2 to AvatarItemType <- Vector2
+enum: Unable to cast CoordinateFrame to AvatarItemType <- CFrame
+enum: Unable to cast Material to AvatarItemType <- EnumItem
+enum: Unable to cast null to AvatarItemType <- Enum  Enums  thread  newproxy
+enum: Unable to cast Color3 to AvatarItemType <- Color3
+enum: Unable to cast BrickColor to AvatarItemType <- BrickColor
+enum: Unable to cast UDim2 to AvatarItemType <- UDim2
+enum: Unable to cast UDim to AvatarItemType <- UDim
+enum: Unable to cast NumberRange to AvatarItemType <- NumberRange
+enum: Unable to cast NumberSequence to AvatarItemType <- NumberSequence
+enum: Unable to cast Rect2D to AvatarItemType <- Rect
+enum: Unable to cast Ray to AvatarItemType <- Ray
+enum: Unable to cast Region3 to AvatarItemType <- Region3
+enum: Unable to cast Vector3int16 to AvatarItemType <- Vector3int16
+enum: Unable to cast Font to AvatarItemType <- Font
+enum: Unable to cast TweenInfo to AvatarItemType <- TweenInfo
+enum: Unable to cast Content to AvatarItemType <- Content
+enum: Unable to cast RaycastParams to AvatarItemType <- RaycastParams
+enum: Unable to cast DateTime to AvatarItemType <- DateTime
+enum: Unable to cast SharedTable to AvatarItemType <- SharedTable
+enum: Unable to cast Random to AvatarItemType <- Random
+enum: Unable to cast buffer to AvatarItemType <- buffer
+enum: Unable to cast InstanceRef to AvatarItemType <- handle
+enum: Unable to cast EventInstance to AvatarItemType <- signal
+enum yields: Argument 2 missing or nil <- nil
+enum yields: Unable to cast bool to AssetType <- true
+enum yields: Unable to cast value to Object <- 5
+enum yields: Unable to cast double to AssetType <- 0  -2.5  nan  inf  2^40
+enum yields: Unable to cast string to AssetType <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+enum yields: Unable to cast Array to AssetType <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+enum yields: Unable to cast Dictionary to AssetType <- {a=1}  {[2]=1}  {a=print}
+enum yields: Invalid table key type used <- {[true]=1}
+enum yields: Unable to cast Function to AssetType <- function  lfunction
+enum yields: Unable to cast Instance to AssetType <- Instance
+enum yields: Unable to cast Vector3 to AssetType <- Vector3
+enum yields: Unable to cast Vector2 to AssetType <- Vector2
+enum yields: Unable to cast CoordinateFrame to AssetType <- CFrame
+enum yields: Unable to cast Material to AssetType <- EnumItem
+enum yields: Unable to cast null to AssetType <- Enum  Enums  thread  newproxy
+enum yields: Unable to cast Color3 to AssetType <- Color3
+enum yields: Unable to cast BrickColor to AssetType <- BrickColor
+enum yields: Unable to cast UDim2 to AssetType <- UDim2
+enum yields: Unable to cast UDim to AssetType <- UDim
+enum yields: Unable to cast NumberRange to AssetType <- NumberRange
+enum yields: Unable to cast NumberSequence to AssetType <- NumberSequence
+enum yields: Unable to cast Rect2D to AssetType <- Rect
+enum yields: Unable to cast Ray to AssetType <- Ray
+enum yields: Unable to cast Region3 to AssetType <- Region3
+enum yields: Unable to cast Vector3int16 to AssetType <- Vector3int16
+enum yields: Unable to cast Font to AssetType <- Font
+enum yields: Unable to cast TweenInfo to AssetType <- TweenInfo
+enum yields: Unable to cast Content to AssetType <- Content
+enum yields: Unable to cast RaycastParams to AssetType <- RaycastParams
+enum yields: Unable to cast DateTime to AssetType <- DateTime
+enum yields: Unable to cast SharedTable to AssetType <- SharedTable
+enum yields: Unable to cast Random to AssetType <- Random
+enum yields: Unable to cast buffer to AssetType <- buffer
+enum yields: Unable to cast InstanceRef to AssetType <- handle
+enum yields: Unable to cast EventInstance to AssetType <- signal
+enum of any text: ran <- nil  0  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+enum of any text: Unable to cast bool to Status <- true
+enum of any text: Unable to cast double to Status <- 5  -2.5  nan  inf  2^40
+enum of any text: Unable to cast Array to Status <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+enum of any text: Unable to cast Dictionary to Status <- {a=1}  {[2]=1}  {a=print}
+enum of any text: Invalid table key type used <- {[true]=1}
+enum of any text: Unable to cast Function to Status <- function  lfunction
+enum of any text: Unable to cast Instance to Status <- Instance
+enum of any text: Unable to cast Vector3 to Status <- Vector3
+enum of any text: Unable to cast Vector2 to Status <- Vector2
+enum of any text: Unable to cast CoordinateFrame to Status <- CFrame
+enum of any text: Unable to cast Material to Status <- EnumItem
+enum of any text: Unable to cast null to Status <- Enum  Enums  thread  newproxy
+enum of any text: Unable to cast Color3 to Status <- Color3
+enum of any text: Unable to cast BrickColor to Status <- BrickColor
+enum of any text: Unable to cast UDim2 to Status <- UDim2
+enum of any text: Unable to cast UDim to Status <- UDim
+enum of any text: Unable to cast NumberRange to Status <- NumberRange
+enum of any text: Unable to cast NumberSequence to Status <- NumberSequence
+enum of any text: Unable to cast Rect2D to Status <- Rect
+enum of any text: Unable to cast Ray to Status <- Ray
+enum of any text: Unable to cast Region3 to Status <- Region3
+enum of any text: Unable to cast Vector3int16 to Status <- Vector3int16
+enum of any text: Unable to cast Font to Status <- Font
+enum of any text: Unable to cast TweenInfo to Status <- TweenInfo
+enum of any text: Unable to cast Content to Status <- Content
+enum of any text: Unable to cast RaycastParams to Status <- RaycastParams
+enum of any text: Unable to cast DateTime to Status <- DateTime
+enum of any text: Unable to cast SharedTable to Status <- SharedTable
+enum of any text: Unable to cast Random to Status <- Random
+enum of any text: Unable to cast buffer to Status <- buffer
+enum of any text: Unable to cast InstanceRef to Status <- handle
+enum of any text: Unable to cast EventInstance to Status <- signal
+string: Argument 2 missing or nil <- nil
+string: Unable to cast value to Object [argument #2 expects a string, but boolean was passed] <- true
+string: Unable to cast value to Object <- 5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+string: Unable to cast value to Object [argument #2 expects a string, but table was passed] <- {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}
+string: Invalid table key type used [argument #2 expects a string, but table was passed] <- {[true]=1}
+string: Unable to cast value to Object [argument #2 expects a string, but function was passed] <- function  lfunction
+string: Unable to cast value to Object [argument #2 expects a string, but Instance was passed] <- Instance
+string: Unable to cast value to Object [argument #2 expects a string, but Vector3 was passed] <- Vector3
+string: Unable to cast value to Object [argument #2 expects a string, but Vector2 was passed] <- Vector2
+string: Unable to cast value to Object [argument #2 expects a string, but CFrame was passed] <- CFrame
+string: Unable to cast value to Object [argument #2 expects a string, but EnumItem was passed] <- EnumItem
+string: Unable to cast value to Object [argument #2 expects a string, but Enum was passed] <- Enum
+string: Unable to cast value to Object [argument #2 expects a string, but Enums was passed] <- Enums
+string: Unable to cast value to Object [argument #2 expects a string, but Color3 was passed] <- Color3
+string: Unable to cast value to Object [argument #2 expects a string, but BrickColor was passed] <- BrickColor
+string: Unable to cast value to Object [argument #2 expects a string, but UDim2 was passed] <- UDim2
+string: Unable to cast value to Object [argument #2 expects a string, but UDim was passed] <- UDim
+string: Unable to cast value to Object [argument #2 expects a string, but NumberRange was passed] <- NumberRange
+string: Unable to cast value to Object [argument #2 expects a string, but NumberSequence was passed] <- NumberSequence
+string: Unable to cast value to Object [argument #2 expects a string, but Rect was passed] <- Rect
+string: Unable to cast value to Object [argument #2 expects a string, but Ray was passed] <- Ray
+string: Unable to cast value to Object [argument #2 expects a string, but Region3 was passed] <- Region3
+string: Unable to cast value to Object [argument #2 expects a string, but Vector3int16 was passed] <- Vector3int16
+string: Unable to cast value to Object [argument #2 expects a string, but Font was passed] <- Font
+string: Unable to cast value to Object [argument #2 expects a string, but TweenInfo was passed] <- TweenInfo
+string: Unable to cast value to Object [argument #2 expects a string, but Content was passed] <- Content
+string: Unable to cast value to Object [argument #2 expects a string, but RaycastParams was passed] <- RaycastParams
+string: Unable to cast value to Object [argument #2 expects a string, but DateTime was passed] <- DateTime
+string: Unable to cast value to Object [argument #2 expects a string, but SharedTable was passed] <- SharedTable
+string: Unable to cast value to Object [argument #2 expects a string, but Random was passed] <- Random
+string: Unable to cast value to Object [argument #2 expects a string, but buffer was passed] <- buffer
+string: Unable to cast value to Object [argument #2 expects a string, but thread was passed] <- thread
+string: Unable to cast value to Object [argument #2 expects a string, but userdata was passed] <- newproxy
+string: Unable to cast value to Object [argument #2 expects a string, but InstanceHandle was passed] <- handle
+string: Unable to cast value to Object [argument #2 expects a string, but RBXScriptSignal was passed] <- signal
+string yields: Unable to cast Array to int64 <- nil  true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  thread  newproxy  handle  signal
+string yields: Invalid table key type used <- {[true]=1}
+Array: Unable to cast double to Function <- nil  {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Array: Unable to cast bool to Array <- true
+Array: Unable to cast double to Array <- 5  0  -2.5  nan  inf  2^40
+Array: Unable to cast string to Array <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Array: Unable to cast Dictionary to Array <- {a=1}  {[2]=1}  {a=print}
+Array: Invalid table key type used <- {[true]=1}
+Array: Unable to cast Function to Array <- function  lfunction
+Array: Unable to cast Instance to Array <- Instance
+Array: Unable to cast Vector3 to Array <- Vector3
+Array: Unable to cast Vector2 to Array <- Vector2
+Array: Unable to cast CoordinateFrame to Array <- CFrame
+Array: Unable to cast Material to Array <- EnumItem
+Array: Unable to cast null to Array <- Enum  Enums  thread  newproxy
+Array: Unable to cast Color3 to Array <- Color3
+Array: Unable to cast BrickColor to Array <- BrickColor
+Array: Unable to cast UDim2 to Array <- UDim2
+Array: Unable to cast UDim to Array <- UDim
+Array: Unable to cast NumberRange to Array <- NumberRange
+Array: Unable to cast NumberSequence to Array <- NumberSequence
+Array: Unable to cast Rect2D to Array <- Rect
+Array: Unable to cast Ray to Array <- Ray
+Array: Unable to cast Region3 to Array <- Region3
+Array: Unable to cast Vector3int16 to Array <- Vector3int16
+Array: Unable to cast Font to Array <- Font
+Array: Unable to cast TweenInfo to Array <- TweenInfo
+Array: Unable to cast Content to Array <- Content
+Array: Unable to cast RaycastParams to Array <- RaycastParams
+Array: Unable to cast DateTime to Array <- DateTime
+Array: Unable to cast SharedTable to Array <- SharedTable
+Array: Unable to cast Random to Array <- Random
+Array: Unable to cast buffer to Array <- buffer
+Array: Unable to cast InstanceRef to Array <- handle
+Array: Unable to cast EventInstance to Array <- signal
+Array yields: Argument 2 missing or nil <- nil
+Array yields: Unable to cast bool to Array <- true
+Array yields: Unable to cast double to Array <- 5  0  -2.5  nan  inf  2^40
+Array yields: Unable to cast string to Array <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Array yields: Unable to cast value to Object <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Array yields: Unable to cast Dictionary to Array <- {a=1}  {[2]=1}  {a=print}
+Array yields: Invalid table key type used <- {[true]=1}
+Array yields: Unable to cast Function to Array <- function  lfunction
+Array yields: Unable to cast Instance to Array <- Instance
+Array yields: Unable to cast Vector3 to Array <- Vector3
+Array yields: Unable to cast Vector2 to Array <- Vector2
+Array yields: Unable to cast CoordinateFrame to Array <- CFrame
+Array yields: Unable to cast Material to Array <- EnumItem
+Array yields: Unable to cast null to Array <- Enum  Enums  thread  newproxy
+Array yields: Unable to cast Color3 to Array <- Color3
+Array yields: Unable to cast BrickColor to Array <- BrickColor
+Array yields: Unable to cast UDim2 to Array <- UDim2
+Array yields: Unable to cast UDim to Array <- UDim
+Array yields: Unable to cast NumberRange to Array <- NumberRange
+Array yields: Unable to cast NumberSequence to Array <- NumberSequence
+Array yields: Unable to cast Rect2D to Array <- Rect
+Array yields: Unable to cast Ray to Array <- Ray
+Array yields: Unable to cast Region3 to Array <- Region3
+Array yields: Unable to cast Vector3int16 to Array <- Vector3int16
+Array yields: Unable to cast Font to Array <- Font
+Array yields: Unable to cast TweenInfo to Array <- TweenInfo
+Array yields: Unable to cast Content to Array <- Content
+Array yields: Unable to cast RaycastParams to Array <- RaycastParams
+Array yields: Unable to cast DateTime to Array <- DateTime
+Array yields: Unable to cast SharedTable to Array <- SharedTable
+Array yields: Unable to cast Random to Array <- Random
+Array yields: Unable to cast buffer to Array <- buffer
+Array yields: Unable to cast InstanceRef to Array <- handle
+Array yields: Unable to cast EventInstance to Array <- signal
+Dictionary: Unable to cast Array to HumanoidRigType <- nil  {}  {a=1}  {[2]=1}  {a=print}
+Dictionary: Unable to cast bool to Dictionary <- true
+Dictionary: Unable to cast double to Dictionary <- 5  0  -2.5  nan  inf  2^40
+Dictionary: Unable to cast string to Dictionary <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Dictionary: Unable to cast Array to Dictionary <- {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Dictionary: Invalid table key type used <- {[true]=1}
+Dictionary: Unable to cast Function to Dictionary <- function  lfunction
+Dictionary: Unable to cast Instance to Dictionary <- Instance
+Dictionary: Unable to cast Vector3 to Dictionary <- Vector3
+Dictionary: Unable to cast Vector2 to Dictionary <- Vector2
+Dictionary: Unable to cast CoordinateFrame to Dictionary <- CFrame
+Dictionary: Unable to cast Material to Dictionary <- EnumItem
+Dictionary: Unable to cast null to Dictionary <- Enum  Enums  thread  newproxy
+Dictionary: Unable to cast Color3 to Dictionary <- Color3
+Dictionary: Unable to cast BrickColor to Dictionary <- BrickColor
+Dictionary: Unable to cast UDim2 to Dictionary <- UDim2
+Dictionary: Unable to cast UDim to Dictionary <- UDim
+Dictionary: Unable to cast NumberRange to Dictionary <- NumberRange
+Dictionary: Unable to cast NumberSequence to Dictionary <- NumberSequence
+Dictionary: Unable to cast Rect2D to Dictionary <- Rect
+Dictionary: Unable to cast Ray to Dictionary <- Ray
+Dictionary: Unable to cast Region3 to Dictionary <- Region3
+Dictionary: Unable to cast Vector3int16 to Dictionary <- Vector3int16
+Dictionary: Unable to cast Font to Dictionary <- Font
+Dictionary: Unable to cast TweenInfo to Dictionary <- TweenInfo
+Dictionary: Unable to cast Content to Dictionary <- Content
+Dictionary: Unable to cast RaycastParams to Dictionary <- RaycastParams
+Dictionary: Unable to cast DateTime to Dictionary <- DateTime
+Dictionary: Unable to cast SharedTable to Dictionary <- SharedTable
+Dictionary: Unable to cast Random to Dictionary <- Random
+Dictionary: Unable to cast buffer to Dictionary <- buffer
+Dictionary: Unable to cast InstanceRef to Dictionary <- handle
+Dictionary: Unable to cast EventInstance to Dictionary <- signal
+Dictionary yields: Argument 2 missing or nil <- nil
+Dictionary yields: Unable to cast bool to Dictionary <- true
+Dictionary yields: Unable to cast double to Dictionary <- 5  0  -2.5  nan  inf  2^40
+Dictionary yields: Unable to cast string to Dictionary <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Dictionary yields: Unable to cast value to Object <- {}  {a=1}  {[2]=1}  {a=print}
+Dictionary yields: Unable to cast Array to Dictionary <- {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Dictionary yields: Invalid table key type used <- {[true]=1}
+Dictionary yields: Unable to cast Function to Dictionary <- function  lfunction
+Dictionary yields: Unable to cast Instance to Dictionary <- Instance
+Dictionary yields: Unable to cast Vector3 to Dictionary <- Vector3
+Dictionary yields: Unable to cast Vector2 to Dictionary <- Vector2
+Dictionary yields: Unable to cast CoordinateFrame to Dictionary <- CFrame
+Dictionary yields: Unable to cast Material to Dictionary <- EnumItem
+Dictionary yields: Unable to cast null to Dictionary <- Enum  Enums  thread  newproxy
+Dictionary yields: Unable to cast Color3 to Dictionary <- Color3
+Dictionary yields: Unable to cast BrickColor to Dictionary <- BrickColor
+Dictionary yields: Unable to cast UDim2 to Dictionary <- UDim2
+Dictionary yields: Unable to cast UDim to Dictionary <- UDim
+Dictionary yields: Unable to cast NumberRange to Dictionary <- NumberRange
+Dictionary yields: Unable to cast NumberSequence to Dictionary <- NumberSequence
+Dictionary yields: Unable to cast Rect2D to Dictionary <- Rect
+Dictionary yields: Unable to cast Ray to Dictionary <- Ray
+Dictionary yields: Unable to cast Region3 to Dictionary <- Region3
+Dictionary yields: Unable to cast Vector3int16 to Dictionary <- Vector3int16
+Dictionary yields: Unable to cast Font to Dictionary <- Font
+Dictionary yields: Unable to cast TweenInfo to Dictionary <- TweenInfo
+Dictionary yields: Unable to cast Content to Dictionary <- Content
+Dictionary yields: Unable to cast RaycastParams to Dictionary <- RaycastParams
+Dictionary yields: Unable to cast DateTime to Dictionary <- DateTime
+Dictionary yields: Unable to cast SharedTable to Dictionary <- SharedTable
+Dictionary yields: Unable to cast Random to Dictionary <- Random
+Dictionary yields: Unable to cast buffer to Dictionary <- buffer
+Dictionary yields: Unable to cast InstanceRef to Dictionary <- handle
+Dictionary yields: Unable to cast EventInstance to Dictionary <- signal
+Function: Argument 1 missing or nil <- true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  thread  newproxy  handle  signal
+Function: Invalid table key type used <- {[true]=1}
+Function yields: Argument 2 missing or nil <- nil
+Function yields: Unable to cast bool to Function <- true
+Function yields: Unable to cast double to Function <- 5  0  -2.5  nan  inf  2^40
+Function yields: Unable to cast string to Function <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Function yields: Unable to cast Array to Function <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Function yields: Unable to cast Dictionary to Function <- {a=1}  {[2]=1}  {a=print}
+Function yields: Invalid table key type used <- {[true]=1}
+Function yields: Unable to cast value to Object <- function  lfunction  Enum  Enums  thread  newproxy
+Function yields: Unable to cast Instance to Function <- Instance
+Function yields: Unable to cast Vector3 to Function <- Vector3
+Function yields: Unable to cast Vector2 to Function <- Vector2
+Function yields: Unable to cast CoordinateFrame to Function <- CFrame
+Function yields: Unable to cast Material to Function <- EnumItem
+Function yields: Unable to cast Color3 to Function <- Color3
+Function yields: Unable to cast BrickColor to Function <- BrickColor
+Function yields: Unable to cast UDim2 to Function <- UDim2
+Function yields: Unable to cast UDim to Function <- UDim
+Function yields: Unable to cast NumberRange to Function <- NumberRange
+Function yields: Unable to cast NumberSequence to Function <- NumberSequence
+Function yields: Unable to cast Rect2D to Function <- Rect
+Function yields: Unable to cast Ray to Function <- Ray
+Function yields: Unable to cast Region3 to Function <- Region3
+Function yields: Unable to cast Vector3int16 to Function <- Vector3int16
+Function yields: Unable to cast Font to Function <- Font
+Function yields: Unable to cast TweenInfo to Function <- TweenInfo
+Function yields: Unable to cast Content to Function <- Content
+Function yields: Unable to cast RaycastParams to Function <- RaycastParams
+Function yields: Unable to cast DateTime to Function <- DateTime
+Function yields: Unable to cast SharedTable to Function <- SharedTable
+Function yields: Unable to cast Random to Function <- Random
+Function yields: Unable to cast buffer to Function <- buffer
+Function yields: Unable to cast InstanceRef to Function <- handle
+Function yields: Unable to cast EventInstance to Function <- signal
+Object: Unable to cast Array to int64 <- nil  Instance  Enum  Enums  thread  newproxy
+Object: Unable to cast value to Object <- true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Vector3  Vector2  CFrame  EnumItem  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  handle  signal
+Object: Invalid table key type used <- {[true]=1}
+Object yields: Unable to cast value to Object <- true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  handle  signal
+Object yields: Invalid table key type used <- {[true]=1}
+Object yields: Argument 3 is invalid: expected 'Instance' instance type <- Enum  Enums  thread  newproxy
+Object of a class yields: Argument 1 missing or nil <- nil
+Object of a class yields: Unable to cast value to Object <- true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Vector3  Vector2  CFrame  EnumItem  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  handle  signal
+Object of a class yields: Invalid table key type used <- {[true]=1}
+Object of a class yields: Argument 1 is invalid: expected 'Model' instance type <- Instance  Enum  Enums  thread  newproxy
+Objects: Expected table argument, got nil <- nil
+Objects: Expected table argument, got boolean <- true
+Objects: Expected table argument, got number <- 5  0  -2.5  nan  inf  2^40
+Objects: Expected table argument, got string <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Objects: Unable to cast double to Vector3 <- {}  {a=1}  {[2]=1}  {[true]=1}  {Instance}  {a=print}
+Objects: Unable to cast value to Object <- {1}  {1,a=1}  {nil,1}  {print}
+Objects: Expected table argument, got function <- function  lfunction
+Objects: Expected table argument, got userdata <- Instance  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  newproxy  handle  signal
+Objects: Expected table argument, got vector <- Vector3
+Objects: Expected table argument, got buffer <- buffer
+Objects: Expected table argument, got thread <- thread
+Objects yields: Argument 1 missing or nil <- nil
+Objects yields: Unable to cast value to Objects <- true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {a=1}  {[2]=1}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  thread  newproxy  handle  signal
+Objects yields: Unable to cast value to Object <- {1}  {1,a=1}  {nil,1}  {print}
+Objects yields: Invalid table key type used <- {[true]=1}
+Vector3 yields: Argument 2 missing or nil <- nil
+Vector3 yields: Unable to cast bool to Vector3 <- true
+Vector3 yields: Unable to cast double to Vector3 <- 5  0  -2.5  nan  inf  2^40  Vector3
+Vector3 yields: Unable to cast string to Vector3 <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Vector3 yields: Unable to cast Array to Vector3 <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Vector3 yields: Unable to cast Dictionary to Vector3 <- {a=1}  {[2]=1}  {a=print}
+Vector3 yields: Invalid table key type used <- {[true]=1}
+Vector3 yields: Unable to cast Function to Vector3 <- function  lfunction
+Vector3 yields: Unable to cast Instance to Vector3 <- Instance
+Vector3 yields: Unable to cast Vector2 to Vector3 <- Vector2
+Vector3 yields: Unable to cast CoordinateFrame to Vector3 <- CFrame
+Vector3 yields: Unable to cast Material to Vector3 <- EnumItem
+Vector3 yields: Unable to cast null to Vector3 <- Enum  Enums  thread  newproxy
+Vector3 yields: Unable to cast Color3 to Vector3 <- Color3
+Vector3 yields: Unable to cast BrickColor to Vector3 <- BrickColor
+Vector3 yields: Unable to cast UDim2 to Vector3 <- UDim2
+Vector3 yields: Unable to cast UDim to Vector3 <- UDim
+Vector3 yields: Unable to cast NumberRange to Vector3 <- NumberRange
+Vector3 yields: Unable to cast NumberSequence to Vector3 <- NumberSequence
+Vector3 yields: Unable to cast Rect2D to Vector3 <- Rect
+Vector3 yields: Unable to cast Ray to Vector3 <- Ray
+Vector3 yields: Unable to cast Region3 to Vector3 <- Region3
+Vector3 yields: Unable to cast Vector3int16 to Vector3 <- Vector3int16
+Vector3 yields: Unable to cast Font to Vector3 <- Font
+Vector3 yields: Unable to cast TweenInfo to Vector3 <- TweenInfo
+Vector3 yields: Unable to cast Content to Vector3 <- Content
+Vector3 yields: Unable to cast RaycastParams to Vector3 <- RaycastParams
+Vector3 yields: Unable to cast DateTime to Vector3 <- DateTime
+Vector3 yields: Unable to cast SharedTable to Vector3 <- SharedTable
+Vector3 yields: Unable to cast Random to Vector3 <- Random
+Vector3 yields: Unable to cast buffer to Vector3 <- buffer
+Vector3 yields: Unable to cast InstanceRef to Vector3 <- handle
+Vector3 yields: Unable to cast EventInstance to Vector3 <- signal
+CFrame yields: Argument 3 missing or nil <- nil
+CFrame yields: Unable to cast bool to CoordinateFrame <- true
+CFrame yields: Unable to cast double to CoordinateFrame <- 5  0  -2.5  nan  inf  2^40
+CFrame yields: Unable to cast string to CoordinateFrame <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+CFrame yields: Unable to cast Array to CoordinateFrame <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+CFrame yields: Unable to cast Dictionary to CoordinateFrame <- {a=1}  {[2]=1}  {a=print}
+CFrame yields: Invalid table key type used <- {[true]=1}
+CFrame yields: Unable to cast Function to CoordinateFrame <- function  lfunction
+CFrame yields: Unable to cast Instance to CoordinateFrame <- Instance
+CFrame yields: Unable to cast Vector3 to CoordinateFrame <- Vector3
+CFrame yields: Unable to cast Vector2 to CoordinateFrame <- Vector2
+CFrame yields: Unable to cast double to Vector3 <- CFrame
+CFrame yields: Unable to cast Material to CoordinateFrame <- EnumItem
+CFrame yields: Unable to cast null to CoordinateFrame <- Enum  Enums  thread  newproxy
+CFrame yields: Unable to cast Color3 to CoordinateFrame <- Color3
+CFrame yields: Unable to cast BrickColor to CoordinateFrame <- BrickColor
+CFrame yields: Unable to cast UDim2 to CoordinateFrame <- UDim2
+CFrame yields: Unable to cast UDim to CoordinateFrame <- UDim
+CFrame yields: Unable to cast NumberRange to CoordinateFrame <- NumberRange
+CFrame yields: Unable to cast NumberSequence to CoordinateFrame <- NumberSequence
+CFrame yields: Unable to cast Rect2D to CoordinateFrame <- Rect
+CFrame yields: Unable to cast Ray to CoordinateFrame <- Ray
+CFrame yields: Unable to cast Region3 to CoordinateFrame <- Region3
+CFrame yields: Unable to cast Vector3int16 to CoordinateFrame <- Vector3int16
+CFrame yields: Unable to cast Font to CoordinateFrame <- Font
+CFrame yields: Unable to cast TweenInfo to CoordinateFrame <- TweenInfo
+CFrame yields: Unable to cast Content to CoordinateFrame <- Content
+CFrame yields: Unable to cast RaycastParams to CoordinateFrame <- RaycastParams
+CFrame yields: Unable to cast DateTime to CoordinateFrame <- DateTime
+CFrame yields: Unable to cast SharedTable to CoordinateFrame <- SharedTable
+CFrame yields: Unable to cast Random to CoordinateFrame <- Random
+CFrame yields: Unable to cast buffer to CoordinateFrame <- buffer
+CFrame yields: Unable to cast InstanceRef to CoordinateFrame <- handle
+CFrame yields: Unable to cast EventInstance to CoordinateFrame <- signal
+NumberRange yields: Argument 1 missing or nil <- nil
+NumberRange yields: Unable to cast bool to NumberRange <- true
+NumberRange yields: Unable to cast double to NumberRange <- 5  0  -2.5  nan  inf  2^40
+NumberRange yields: Unable to cast string to NumberRange <- ''
+NumberRange yields: Unable to cast Array to NumberRange <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+NumberRange yields: Unable to cast Dictionary to NumberRange <- {a=1}  {[2]=1}  {a=print}
+NumberRange yields: Invalid table key type used <- {[true]=1}
+NumberRange yields: Unable to cast Function to NumberRange <- function  lfunction
+NumberRange yields: Unable to cast Instance to NumberRange <- Instance
+NumberRange yields: Unable to cast Vector3 to NumberRange <- Vector3
+NumberRange yields: Unable to cast Vector2 to NumberRange <- Vector2
+NumberRange yields: Unable to cast CoordinateFrame to NumberRange <- CFrame
+NumberRange yields: Unable to cast Material to NumberRange <- EnumItem
+NumberRange yields: Unable to cast null to NumberRange <- Enum  Enums  thread  newproxy
+NumberRange yields: Unable to cast Color3 to NumberRange <- Color3
+NumberRange yields: Unable to cast BrickColor to NumberRange <- BrickColor
+NumberRange yields: Unable to cast UDim2 to NumberRange <- UDim2
+NumberRange yields: Unable to cast UDim to NumberRange <- UDim
+NumberRange yields: Unable to cast NumberSequence to NumberRange <- NumberSequence
+NumberRange yields: Unable to cast Rect2D to NumberRange <- Rect
+NumberRange yields: Unable to cast Ray to NumberRange <- Ray
+NumberRange yields: Unable to cast Region3 to NumberRange <- Region3
+NumberRange yields: Unable to cast Vector3int16 to NumberRange <- Vector3int16
+NumberRange yields: Unable to cast Font to NumberRange <- Font
+NumberRange yields: Unable to cast TweenInfo to NumberRange <- TweenInfo
+NumberRange yields: Unable to cast Content to NumberRange <- Content
+NumberRange yields: Unable to cast RaycastParams to NumberRange <- RaycastParams
+NumberRange yields: Unable to cast DateTime to NumberRange <- DateTime
+NumberRange yields: Unable to cast SharedTable to NumberRange <- SharedTable
+NumberRange yields: Unable to cast Random to NumberRange <- Random
+NumberRange yields: Unable to cast buffer to NumberRange <- buffer
+NumberRange yields: Unable to cast InstanceRef to NumberRange <- handle
+NumberRange yields: Unable to cast EventInstance to NumberRange <- signal
+Font yields: Argument 2 missing or nil <- nil
+Font yields: Unable to cast bool to Font <- true
+Font yields: Unable to cast double to Font <- 5  0  -2.5  nan  inf  2^40
+Font yields: Unable to cast string to Font <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Font yields: Unable to cast Array to Font <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Font yields: Unable to cast Dictionary to Font <- {a=1}  {[2]=1}  {a=print}
+Font yields: Invalid table key type used <- {[true]=1}
+Font yields: Unable to cast Function to Font <- function  lfunction
+Font yields: Unable to cast Instance to Font <- Instance
+Font yields: Unable to cast Vector3 to Font <- Vector3
+Font yields: Unable to cast Vector2 to Font <- Vector2
+Font yields: Unable to cast CoordinateFrame to Font <- CFrame
+Font yields: Unable to cast Material to Font <- EnumItem
+Font yields: Unable to cast null to Font <- Enum  Enums  thread  newproxy
+Font yields: Unable to cast Color3 to Font <- Color3
+Font yields: Unable to cast BrickColor to Font <- BrickColor
+Font yields: Unable to cast UDim2 to Font <- UDim2
+Font yields: Unable to cast UDim to Font <- UDim
+Font yields: Unable to cast NumberRange to Font <- NumberRange
+Font yields: Unable to cast NumberSequence to Font <- NumberSequence
+Font yields: Unable to cast Rect2D to Font <- Rect
+Font yields: Unable to cast Ray to Font <- Ray
+Font yields: Unable to cast Region3 to Font <- Region3
+Font yields: Unable to cast Vector3int16 to Font <- Vector3int16
+Font yields: ran <- Font
+Font yields: Unable to cast TweenInfo to Font <- TweenInfo
+Font yields: Unable to cast Content to Font <- Content
+Font yields: Unable to cast RaycastParams to Font <- RaycastParams
+Font yields: Unable to cast DateTime to Font <- DateTime
+Font yields: Unable to cast SharedTable to Font <- SharedTable
+Font yields: Unable to cast Random to Font <- Random
+Font yields: Unable to cast buffer to Font <- buffer
+Font yields: Unable to cast InstanceRef to Font <- handle
+Font yields: Unable to cast EventInstance to Font <- signal
+Region3int16: Argument 1 missing or nil <- nil
+Region3int16: Unable to cast bool to Region3int16 <- true
+Region3int16: Unable to cast double to Region3int16 <- 5  0  -2.5  nan  inf  2^40
+Region3int16: Unable to cast string to Region3int16 <- 'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'
+Region3int16: Unable to cast Array to Region3int16 <- {}  {1}  {1,a=1}  {nil,1}  {Instance}  {print}
+Region3int16: Unable to cast Dictionary to Region3int16 <- {a=1}  {[2]=1}  {a=print}
+Region3int16: Invalid table key type used <- {[true]=1}
+Region3int16: Unable to cast Function to Region3int16 <- function  lfunction
+Region3int16: Unable to cast Instance to Region3int16 <- Instance
+Region3int16: Unable to cast Vector3 to Region3int16 <- Vector3
+Region3int16: Unable to cast Vector2 to Region3int16 <- Vector2
+Region3int16: Unable to cast CoordinateFrame to Region3int16 <- CFrame
+Region3int16: Unable to cast Material to Region3int16 <- EnumItem
+Region3int16: Unable to cast null to Region3int16 <- Enum  Enums  thread  newproxy
+Region3int16: Unable to cast Color3 to Region3int16 <- Color3
+Region3int16: Unable to cast BrickColor to Region3int16 <- BrickColor
+Region3int16: Unable to cast UDim2 to Region3int16 <- UDim2
+Region3int16: Unable to cast UDim to Region3int16 <- UDim
+Region3int16: Unable to cast NumberRange to Region3int16 <- NumberRange
+Region3int16: Unable to cast NumberSequence to Region3int16 <- NumberSequence
+Region3int16: Unable to cast Rect2D to Region3int16 <- Rect
+Region3int16: Unable to cast Ray to Region3int16 <- Ray
+Region3int16: Unable to cast Region3 to Region3int16 <- Region3
+Region3int16: Unable to cast Vector3int16 to Region3int16 <- Vector3int16
+Region3int16: Unable to cast Font to Region3int16 <- Font
+Region3int16: Unable to cast TweenInfo to Region3int16 <- TweenInfo
+Region3int16: Unable to cast Content to Region3int16 <- Content
+Region3int16: Unable to cast RaycastParams to Region3int16 <- RaycastParams
+Region3int16: Unable to cast DateTime to Region3int16 <- DateTime
+Region3int16: Unable to cast SharedTable to Region3int16 <- SharedTable
+Region3int16: Unable to cast Random to Region3int16 <- Random
+Region3int16: Unable to cast buffer to Region3int16 <- buffer
+Region3int16: Unable to cast InstanceRef to Region3int16 <- handle
+Region3int16: Unable to cast EventInstance to Region3int16 <- signal
+Variant: Argument 2 missing or nil <- nil  true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  thread  newproxy  handle  signal
+Variant: Invalid table key type used <- {[true]=1}
+Tuple: Unable to cast double to ChatCallbackType <- nil  true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {Instance}  {print}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  thread  newproxy  handle  signal
+Tuple: Invalid table key type used <- {[true]=1}
+more than it takes: Argument 1 missing or nil <- nil  true  5  0  -2.5  nan  inf  2^40  'x'  ''  '5'  '5.5'  ' 5 '  '1e2'  '0x10'  'true'  'False'  {}  {1}  {a=1}  {1,a=1}  {nil,1}  {[2]=1}  {[true]=1}  {Instance}  {print}  {a=print}  function  lfunction  Instance  Vector3  Vector2  CFrame  EnumItem  Enum  Enums  Color3  BrickColor  UDim2  UDim  NumberRange  NumberSequence  Rect  Ray  Region3  Vector3int16  Font  TweenInfo  Content  RaycastParams  DateTime  SharedTable  Random  buffer  thread  newproxy  handle  signal
+text -5: int Argument 4 missing or nil | float ran | int yields Argument 1 missing or nil | int64 Unable to cast value to Object
+text +5: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 5.: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text .5: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text .: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text -: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text +: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text e5: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 5e: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 5e+: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text inf: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text infx: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text Infinity: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text nanx: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 1e400: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0x: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0xg: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0x.8: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0b1: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 5 5: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 5x: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text x5: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text ?5: int Argument 4 missing or nil | float ran | int yields Argument 1 missing or nil | int64 Unable to cast value to Object
+text 5?: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 5?x: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text ?: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text  : int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 1_000: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text -0x10: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0x1p4: int Argument 4 missing or nil | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0x1p: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 0x1P-2z: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text - 5: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text --5: int Unable to cast string to int | float Unable to cast string to float | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 1,5: int Unable to cast string to int | float ran | int yields Unable to cast string to int | int64 Unable to cast string to int64
+text 1: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 1,2: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 1;2: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 1 2: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text ,: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 1,2,3: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 1,2;3: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text a,b,c: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text ,,: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 1|2|3: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 0,0,0: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 0,0,0,0: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Argument 1 missing or nil | CFrame Unable to cast string to CoordinateFrame
+text {0, 0}, {0, 0}: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Argument 1 missing or nil | CFrame Unable to cast string to CoordinateFrame
+text 0;0;0;0: Vector3 Unable to cast value to Object | Vector3int16 Unable to cast value to Object | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Argument 1 missing or nil | CFrame Unable to cast string to CoordinateFrame
+text #ff0000: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text #gg0000: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text # ff000: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text #fff: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text #ff00000: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text ff0000: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text 0xff0000: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Material | Color3 yields Unable to cast double to Array | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text Really red: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text Arial: Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+text : Vector3 Unable to cast string to Vector3 | Vector3int16 Unable to cast string to Vector3int16 | Color3 Unable to cast string to Color3 | Color3 yields Unable to cast string to Color3 | UDim2 Unable to cast string to UDim2 | CFrame Unable to cast string to CoordinateFrame
+copy key within: Variant Invalid table key type used | Dictionary Invalid table key type used | Object Invalid table key type used | string Invalid table key type used | Tuple Invalid table key type used | Objects Unable to cast double to Vector3
+copy key in a list: Variant Invalid table key type used | Dictionary Invalid table key type used | Object Invalid table key type used | string Invalid table key type used | Tuple Invalid table key type used | Objects Invalid table key type used
+copy key beside a list: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to Dictionary | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast value to Object
+copy thread key: Variant Invalid table key type used | Dictionary Invalid table key type used | Object Invalid table key type used | string Invalid table key type used | Tuple Invalid table key type used | Objects Unable to cast double to Vector3
+copy function key: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+copy Instance key: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+copy vector key: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+copy number keys: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+copy key whose tostring raises: Variant no | Dictionary no | Object no | string no | Tuple no | Objects Unable to cast double to Vector3
+copy cycle: Variant tables cannot be cyclic | Dictionary tables cannot be cyclic | Object tables cannot be cyclic | string tables cannot be cyclic | Tuple tables cannot be cyclic | Objects Unable to cast double to Vector3
+copy metatable: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+copy frozen: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+copy userdata within: Variant Argument 2 missing or nil | Dictionary Unable to cast Array to HumanoidRigType | Object Unable to cast value to Object | string Argument 1 missing or nil | Tuple Unable to cast double to ChatCallbackType | Objects Unable to cast double to Vector3
+deep 294: Argument 2 missing or nil | Unable to cast value to Object
+deep 295: Argument 2 missing or nil | Unable to cast value to Object
+deep 296: Argument 2 missing or nil | Unable to cast value to Object
+deep 297: Argument 2 missing or nil | Unable to cast value to Object
+deep 298: Max lua stack size reached | Unable to cast value to Object
+deep 299: Max lua stack size reached | Unable to cast value to Object
+deep 300: Max lua stack size reached | Max lua stack size reached
+deep dictionary 147: Argument 2 missing or nil | Unable to cast value to Object
+deep dictionary 148: Argument 2 missing or nil | Unable to cast value to Object
+deep dictionary 149: Argument 2 missing or nil | Unable to cast value to Object
+deep dictionary 150: Max lua stack size reached | Unable to cast value to Object
+order two strings: Unable to cast string to AnalyticsProgressionStatus []
+order warned then cast: Unable to cast value to Object [argument #2 expects a string, but table was passed]
+order none past the error: Unable to cast string to int [argument #6 expects a string, but table was passed]
+order all strings: Unable to cast value to Object [argument #6 expects a string, but Instance was passed / argument #4 expects a string, but Vector3 was passed / argument #2 expects a string, but table was passed]
+order missing after a warning: Argument 4 missing or nil [argument #6 expects a string, but Instance was passed]
+order optional ones left out: Unable to cast value to Object []
+order optional ones nil: Unable to cast value to Object []
+order past the last: Unable to cast value to Object []
+order a tuple's last first: tables cannot be cyclic []
+object EquipTool: none Argument 1 missing or nil | nil ran | number Unable to cast value to Object
+object OpenShop: none Argument 1 missing or nil | nil ran | number Unable to cast value to Object
+object GetAudibilityFor: none Argument 1 missing or nil | nil ran | number Unable to cast value to Object
+object yields: none Argument 1 missing or nil | nil Argument 1 missing or nil | Part Argument 1 is invalid: expected 'Model' instance type
+self EquipTool: none Expected ':' not '.' calling member function EquipTool | nil Expected ':' not '.' calling member function EquipTool | number Expected ':' not '.' calling member function EquipTool | another class Expected ':' not '.' calling member function EquipTool
+self AwardBadgeAsync: none Expected ':' not '.' calling member function AwardBadgeAsync | nil Expected ':' not '.' calling member function AwardBadgeAsync | number Expected ':' not '.' calling member function AwardBadgeAsync | another class Expected ':' not '.' calling member function AwardBadgeAsync
+self UnequipTools: none Expected ':' not '.' calling member function UnequipTools | nil Expected ':' not '.' calling member function UnequipTools | number Expected ':' not '.' calling member function UnequipTools | another class Expected ':' not '.' calling member function UnequipTools
+self GetBodyPartR15: none Expected ':' not '.' calling member function GetBodyPartR15 | nil Expected ':' not '.' calling member function GetBodyPartR15 | number Expected ':' not '.' calling member function GetBodyPartR15 | another class Expected ':' not '.' calling member function GetBodyPartR15
+call none: Argument 1 missing or nil
+call number: Unable to cast value to Object
+call lower: Unable to cast value to Object
+call yields: Unable to cast Array to User
+still none: Argument 2 missing or nil
+still cast: Unable to cast Array to User
+still list: Argument 2 missing or nil

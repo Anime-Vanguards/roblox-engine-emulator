@@ -7,8 +7,8 @@ use std::{cell::Cell, rc::Rc};
 use mlua::prelude::*;
 
 use super::{
-    Args, Flow, Ret, convert, encode, instance_id, instance_value, none, raise, raise_at_caller, raw, signal_value, typeof_value,
-    values, wrapped,
+    Args, Flow, Ret, arguments, convert, encode, instance_id, instance_value, none, raise, raise_at_caller, raw, signal_value,
+    typeof_value, values, wrapped,
 };
 use crate::{
     ClassId, Engine, InstanceId, K, NameId, State,
@@ -113,13 +113,18 @@ pub fn call_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameI
     }
     let e = engine.clone();
     let method_name = engine.reflection.name(name).to_string();
+    let signature = stand_in_signature(engine, owner, name);
     let function = super::create_boxed_fn(lua, Box::new(move |lua, args: LuaMultiValue| {
         let args = Args::new(args);
         let outcome = match args.instance(0) {
             Some(id) => {
                 project::before_method(&mut e.state.borrow_mut(), &e.reflection, id, name);
                 reveal_arguments(&e, &args);
-                method(lua, &e, id, &args)
+                match checked(&signature, lua, &e, &args) {
+                    Ok(None) => method(lua, &e, id, &args),
+                    Ok(Some(args)) => method(lua, &e, id, &args),
+                    Err(flow) => Err(flow),
+                }
             }
             None => raise(format!("Expected ':' not '.' calling member function {method_name}")),
         };
@@ -149,6 +154,7 @@ fn method_function_uncached(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name
     // Model.GetPivot(aPart), workspace.Raycast(aWorldModel, ...) and game.FindFirstChild(workspace, "x") run)
     let declaring = engine.reflection.declaring_class(owner, name);
     let label = method_name.clone();
+    let signature = stand_in_signature(engine, owner, name);
     let function = wrapped(lua, engine, &label, move |lua, args| {
         let args = Args::new(args);
         let Some(id) = args.instance(0) else {
@@ -162,7 +168,10 @@ fn method_function_uncached(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name
         reveal_arguments(&e, &args);
         // (priced as its `:` call: raw.rs charge_value_call)
         raw::charge_value_call(&e, id, name);
-        method(lua, &e, id, &args)
+        match checked(&signature, lua, &e, &args)? {
+            None => method(lua, &e, id, &args),
+            Some(args) => method(lua, &e, id, &args),
+        }
     })?;
     engine.lua.borrow_mut().methods.insert((owner, name), function.clone());
     Ok(LuaValue::Function(function))
@@ -192,13 +201,36 @@ fn lua_method(lua: &Lua, engine: &Rc<Engine>, owner: ClassId, name: NameId, func
         function
     } else {
         // (checking its self first, as the Rust methods do: cfunction::over_luau_method)
-        super::cfunction::over_luau_method(lua, engine.reflection.name(name), name, engine.reflection.declaring_class(owner, name), function)?
+        let check = match stand_in_signature(engine, owner, name) {
+            Some(signature) => {
+                let e = engine.clone();
+                Some(super::create_boxed_fn(lua, Box::new(move |lua, args| {
+                    super::encode(lua, signature.check(lua, &e, &Args::new(args)).map(|_| super::none()))
+                }))?)
+            }
+            None => None,
+        };
+        super::cfunction::over_luau_method(lua, engine.reflection.name(name), name, engine.reflection.declaring_class(owner, name), function, check)?
     };
     engine.lua.borrow_mut().lua_methods.insert((owner, name), (body, wrapped.clone()));
     Ok(wrapped)
 }
 
-/// A reflected method no behaviour implements: records the call and returns nil.
+/// The parameters a stand-in's calls are checked against first (lua/arguments.rs CHECKED_STAND_INS); None for a behaviour that looks
+/// at its arguments itself, as every emulated method's does.
+fn stand_in_signature(engine: &Engine, owner: ClassId, name: NameId) -> Option<Rc<arguments::Signature>> {
+    if engine.behaviors.borrow().is_checked(&engine.reflection, owner, name) { arguments::signature(engine, owner, name) } else { None }
+}
+
+fn checked(signature: &Option<Rc<arguments::Signature>>, lua: &Lua, engine: &Engine, args: &Args) -> Result<Option<Args>, Flow> {
+    match signature {
+        Some(signature) => signature.check(lua, engine, args),
+        None => Ok(None),
+    }
+}
+
+/// A reflected method no behaviour implements: checks its self and its arguments as a client's method does (lua/arguments.rs), then
+/// records the call and returns nil.
 pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameId) -> LuaResult<LuaValue> {
     if let Some(existing) = engine.lua.borrow().unimplemented.get(&(class, name)) {
         return Ok(LuaValue::Function(existing.clone()));
@@ -207,10 +239,25 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
     let class_label = engine.reflection.class(class).name.to_string();
     let member = engine.reflection.name(name).to_string();
     let label = member.clone();
-    let function = super::named(lua, &label, super::cfunction::Kind::Library, super::create_boxed_void(lua, Box::new(move |lua| {
+    let signature = arguments::signature(engine, class, name);
+    let declaring = engine.reflection.declaring_class(class, name);
+    let function = super::library_function(lua, &label, move |lua, args| {
+        if let Some(signature) = &signature {
+            let args = Args::new(args);
+            let found = args.instance(0).and_then(|id| e.state.borrow().dom.get(id).map(|instance| (id, instance.class)));
+            let Some((id, _)) = found.filter(|&(_, class)| e.reflection.class(class).is_a(declaring)) else {
+                return raise(format!("Expected ':' not '.' calling member function {member}"));
+            };
+            reveal_arguments(&e, &args);
+            // (called through its value, the method costs what its `:` call does: raw.rs charge_value_call)
+            if !raw::namecalled(name) {
+                raw::charge_value_call(&e, id, name);
+            }
+            signature.check(lua, &e, &args)?;
+        }
         e.missing(Some(lua), &class_label, &member);
-        Ok(())
-    }))?)?;
+        Ok(super::none())
+    })?;
     engine.lua.borrow_mut().unimplemented.insert((class, name), function.clone());
     Ok(LuaValue::Function(function))
 }
