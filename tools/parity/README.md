@@ -11,6 +11,7 @@ node tools/parity/run.mjs --write-known                  # Update known.json wit
 node tools/parity/run.mjs ui_signals --rur <rur-dir>     # Run probes requiring GUI layout via rur
 node tools/parity/run.mjs --server                       # Run server-side probes (expected/server, known-server.json)
 node tools/parity/run.mjs --loopback                     # Run paired client+server probes (expected/loopback, known-loopback.json)
+node tools/parity/run.mjs --no-batch                     # Run each probe in a `ree run` process of its own
 
 # Re-capture expected outputs after a Roblox update
 REE_PARITY_CAPTURE="<command>" node tools/parity/run.mjs --capture [probe ...]
@@ -18,6 +19,7 @@ REE_PARITY_CAPTURE="<command>" node tools/parity/run.mjs --capture [probe ...]
 
 `cargo test --release --test parity` enforces the exact same checks across client, server, and loopback sets: any line that previously matched must keep matching, any remaining discrepancy must be recorded in `known*.json`, and newly matching entries are flagged so you can remove them from `known*.json`.
 
+- **One process:** ree's probes run as the jobs of one `ree run --batch` process (up to four at a time, one more for every twelve probes; each with its own engine, VM and `DataModel`, the arguments and the wall-clock cap a `ree run` of its own would have, and its harness text given with the job, so no file is written). A probe whose job did not end as a run of its own ends with a summary (the cap, a crash of the batch) runs again in a process of its own, so what is reported for it is what `--no-batch` reports. `--no-batch` runs every probe that way; `node --test tools/parity/test.mjs` (in `cargo test --test standalone`) checks both read the same.
 - **`--server`:** Runs eligible probes with `--run-context server` (skipping device/renderer probes).
 - **`--loopback`:** Runs paired probes (`probes/loopback/`) with `--run-context loopback`, testing server+client interaction in one session.
 

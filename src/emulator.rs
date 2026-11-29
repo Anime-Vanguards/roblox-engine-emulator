@@ -66,6 +66,20 @@ impl Emulator {
         Self::start_with_prescan(engine, spec, prescan)
     }
 
+    /// [`Emulator::start`] of a template's project ([`mount::DomTemplate`]): Engine.Start and the project mount, its
+    /// files as the template holds them (listed and read by the template's first mount, not again by this one).
+    pub fn from_template(engine: Rc<Engine>, template: &mount::DomTemplate) -> Result<Emulator, String> {
+        let lua = Lua::new();
+        match template.mount(&lua, &engine, Instant::now()) {
+            Ok(project) => Ok(Emulator { engine, project, lua: ManuallyDrop::new(lua) }),
+            Err(error) => {
+                drop(lua);
+                engine.teardown();
+                Err(error)
+            }
+        }
+    }
+
     pub(crate) fn start_with_prescan(
         engine: Rc<Engine>,
         spec: &ProjectSpec,
@@ -161,8 +175,9 @@ mod tests {
         emulator.output().iter().map(|line| format!("{}: {}", line.kind, line.message)).collect()
     }
 
-    /// The engine's own Luau (prelude, services, server, vector3) compiles once a process (lua::modules::load_engine_luau):
-    /// a second client and a second server compile none of it, and their scripts see what the first ones saw.
+    /// The engine's own Luau (prelude, services, server, vector3) is made ready once a process (lua::modules::load_engine_luau:
+    /// compiled, or read from the module store): a second client and a second server compile none of it, and their scripts
+    /// see what the first ones saw.
     #[test]
     fn a_second_engine_compiles_no_engine_luau_and_runs_the_same() {
         let probe = "local V = Vector3.new(1, 2, 3) print(typeof(V), V.Magnitude, V:Dot(Vector3.one), CFrame.new(V):Inverse().Position) \
@@ -173,7 +188,9 @@ mod tests {
         let compiled = crate::lua::modules::engine_compiles_here();
         let second = (start_and_run(false, probe), start_and_run(true, probe));
         assert_eq!(crate::lua::modules::engine_compiles_here(), compiled, "a second engine compiled engine Luau again");
-        assert!(crate::lua::modules::engine_compiles() >= 4, "the four chunks compiled");
+        // (compiled here, or read from the module store where an earlier process of this build put them)
+        let ready = crate::lua::modules::engine_compiles() + crate::lua::modules::engine_store_reads();
+        assert!(ready >= 4, "the four chunks made ready");
         assert_eq!(first, second);
         assert!(first.0.iter().any(|line| line == "print: false 1") && first.1.iter().any(|line| line == "print: true 0"), "{first:?}");
     }

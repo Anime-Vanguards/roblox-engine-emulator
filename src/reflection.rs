@@ -54,6 +54,39 @@ pub use members::{
 };
 
 pub type ClassId = u32;
+
+/// The classes the engine names in its own code, by a number instead of a string: [`Reflection::k`] answers a class's
+/// id from a table filled once when the reflection loads, where `class_id("ModuleScript")` hashes the name at every
+/// call (a mount asks for a Folder's or a ModuleScript's class at every file, a require at every module).
+macro_rules! well_known_classes {
+    ($($name:ident),* $(,)?) => {
+        /// A class the engine names in its own code ([`Reflection::k`], [`Reflection::is_k`]).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u16)]
+        pub enum KClass {
+            $($name),*
+        }
+
+        impl KClass {
+            /// Every well-known class, in its number's order
+            pub const ALL: &'static [KClass] = &[$(KClass::$name),*];
+
+            /// The class's name, as the reflection and scripts name it
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(KClass::$name => stringify!($name)),*
+                }
+            }
+        }
+    };
+}
+
+well_known_classes!(
+    Instance, DataModel, Workspace, WorldRoot, WorldModel, Model, Folder, BasePart, Part, MeshPart, WedgePart, TrussPart, Terrain,
+    Camera, Attachment, Bone, JointInstance, Motor6D, Weld, Constraint, Light, DataModelMesh, Humanoid, Player, Players, PlayerGui,
+    PlayerScripts, Backpack, StarterGui, ReplicatedStorage, LuaSourceContainer, BaseScript, ModuleScript, Script, LocalScript, Actor,
+    ValueBase, ObjectValue, GuiBase2d, GuiObject, LayerCollector, ScreenGui, Frame, UIComponent, Sound, ParticleEmitter, Tween,
+);
 pub type NameId = u32;
 pub type EnumId = u32;
 pub type EnumItemId = u32;
@@ -378,6 +411,21 @@ pub struct Reflection {
     known_names: OnceLock<FxHashSet<Box<str>>>,
     /// What a property's Read and Write permits need, by its declaring class ([`CAPABILITY_PROPERTIES`], [`Self::restriction`])
     restrictions: FxHashMap<(ClassId, NameId), Restriction>,
+    /// The ids of the well-known classes this reflection has, by [`KClass`]'s number ([`Self::k`])
+    well_known: Vec<Option<ClassId>>,
+    /// What tells this reflection from every other the process made ([`Self::unique`])
+    unique: Unique,
+}
+
+/// A number no other reflection of the process has: drawn when the reflection is made, never given again
+#[derive(Debug)]
+struct Unique(u64);
+
+impl Default for Unique {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Unique(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 /// What a property's Read and Write permits need ([`CAPABILITY_PROPERTIES`]): the capabilities of each (services/reflection_data.rs
@@ -924,6 +972,14 @@ fn lune_script_type(datatype: &str) -> &str {
 pub const ENGINE_ONLY: &[&str] = &["InitialSize"];
 
 impl Reflection {
+    /// A number that names this reflection among all the process ever made: what a cache of things derived from a
+    /// reflection (class ids, defaults, which directories are services) is keyed by. Its address does not do: a
+    /// reflection made after another was dropped may lie where that one lay, and class 12 of one is not class 12 of
+    /// the other.
+    pub fn unique(&self) -> u64 {
+        self.unique.0
+    }
+
     /// The compiled-in database (crate::data), loaded once per process.
     pub fn shared() -> Result<Arc<Reflection>, String> {
         static SHARED: OnceLock<Result<Arc<Reflection>, String>> = OnceLock::new();
@@ -992,50 +1048,65 @@ impl Reflection {
         // Parse the JSON dump and decode rbx-dom's bundled MessagePack database concurrently on a
         // scoped OS thread rather than rayon: `Reflection::shared()` runs inside a `OnceLock`,
         // where a rayon work-stealing wait could re-enter `Reflection::shared()` and deadlock.
-        let (dump, rbx_db) = std::thread::scope(|scope| {
+        // The dump's names, enums and classes are built on this thread meanwhile too: the database
+        // is first read by the supplement, after them, so its decode (the longer of the two) is
+        // waited for only then.
+        let (built, rbx_db) = std::thread::scope(|scope| {
             let rbx_thread = std::thread::Builder::new()
                 .name("ree-rbx-db".into())
                 .spawn_scoped(scope, rbx_reflection_database::get)
                 .ok();
-            let dump = serde_json::from_slice::<members::DumpLoad>(bytes)
-                .map_err(|error| format!("parsing reflection.json: {error}"));
+            let built = (|| {
+                let timer = crate::timing::start("reflection: parse the dump");
+                let dump = serde_json::from_slice::<members::DumpLoad>(bytes)
+                    .map_err(|error| format!("parsing reflection.json: {error}"))?;
+                timer.stop();
+                let timer = crate::timing::start("reflection: names, enums, classes");
+                let mut reflection = Reflection {
+                    names: Vec::with_capacity(6144),
+                    name_ids: FxHashMap::with_capacity_and_hasher(6144, Default::default()),
+                    classes: Vec::with_capacity(1024),
+                    class_ids: FxHashMap::with_capacity_and_hasher(1024, Default::default()),
+                    properties: Vec::with_capacity(8192),
+                    enums: Vec::with_capacity(700),
+                    enum_ids: FxHashMap::with_capacity_and_hasher(700, Default::default()),
+                    enum_items: Vec::with_capacity(16384),
+                    ..Reflection::default()
+                };
+                for name in KNOWN_NAMES {
+                    reflection.intern(name);
+                }
+                // (services port) Behaviour members the dump does not list: the Luau runtime finds
+                // behaviours by string, so they need a name id to be registered and found here
+                for name in BEHAVIOR_ONLY_NAMES {
+                    reflection.intern(name);
+                }
+                reflection.version = dump.version.unwrap_or_default();
+
+                reflection.load_dump_enums(dump.enums);
+                let superclass_names = reflection.load_dump_classes(dump.classes);
+                timer.stop();
+                Ok::<_, String>((reflection, superclass_names))
+            })();
+            let timer = crate::timing::start("reflection: rbx-dom's database (the wait for its decode)");
             let rbx_db = match rbx_thread {
                 Some(handle) => handle.join().unwrap_or_else(|_| rbx_reflection_database::get()),
                 None => rbx_reflection_database::get(),
             };
-            (dump, rbx_db)
+            timer.stop();
+            (built, rbx_db)
         });
-        let dump = dump?;
-        let mut reflection = Reflection {
-            names: Vec::with_capacity(6144),
-            name_ids: FxHashMap::with_capacity_and_hasher(6144, Default::default()),
-            classes: Vec::with_capacity(1024),
-            class_ids: FxHashMap::with_capacity_and_hasher(1024, Default::default()),
-            properties: Vec::with_capacity(8192),
-            enums: Vec::with_capacity(700),
-            enum_ids: FxHashMap::with_capacity_and_hasher(700, Default::default()),
-            enum_items: Vec::with_capacity(16384),
-            ..Reflection::default()
-        };
-        for name in KNOWN_NAMES {
-            reflection.intern(name);
-        }
-        // (services port) Behaviour members the dump does not list: the Luau runtime finds
-        // behaviours by string, so they need a name id to be registered and found here
-        for name in BEHAVIOR_ONLY_NAMES {
-            reflection.intern(name);
-        }
-        reflection.version = dump.version.unwrap_or_default();
+        let (mut reflection, mut superclass_names) = built?;
 
-        reflection.load_dump_enums(dump.enums);
-        let mut superclass_names = reflection.load_dump_classes(dump.classes);
-
+        let timer = crate::timing::start("reflection: rbx-dom supplement, aliases");
         // rbx-dom supplement (LoadLuneSupplement)
         if let Ok(database) = rbx_db {
             reflection.load_lune_supplement(database, &mut superclass_names);
         }
         reflection.apply_supplements(&superclass_names);
         reflection.link_aliases();
+        timer.stop();
+        reflection.well_known = KClass::ALL.iter().map(|class| reflection.class_id(class.name())).collect();
 
         if let Some(bytes) = font_enums {
             if let Ok(fonts) = serde_json::from_slice::<FontEnums>(bytes) {
@@ -1646,6 +1717,22 @@ impl Reflection {
         self.class_ids.get(name).copied()
     }
 
+    /// A well-known class's id ([`KClass`]): read from a table, no name hashed. None when this reflection has no such
+    /// class (a dump of a host's own).
+    #[inline]
+    pub fn k(&self, class: KClass) -> Option<ClassId> {
+        match self.well_known.get(class as usize) {
+            Some(Some(id)) => Some(*id),
+            _ => self.class_id(class.name()),
+        }
+    }
+
+    /// Whether `class` is the well-known class `ancestor` or inherits it ([`ClassInfo::is_a`], without the name's lookup)
+    #[inline]
+    pub fn is_k(&self, class: ClassId, ancestor: KClass) -> bool {
+        self.k(ancestor).is_some_and(|id| self.class(class).is_a(id))
+    }
+
     #[inline]
     pub fn class(&self, id: ClassId) -> &ClassInfo {
         &self.classes[id as usize]
@@ -1794,6 +1881,24 @@ impl Reflection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A well-known class is the class its name names, and `is_k` is `is_a` of it: read from the table the reflection
+    /// filled when it loaded.
+    #[test]
+    fn a_well_known_class_is_the_class_its_name_names() {
+        let reflection = Reflection::shared().unwrap();
+        assert_eq!(reflection.well_known.len(), KClass::ALL.len());
+        for (index, &class) in KClass::ALL.iter().enumerate() {
+            assert_eq!(class as usize, index);
+            assert_eq!(reflection.k(class), reflection.class_id(class.name()), "{class:?}");
+            assert!(reflection.k(class).is_some(), "the dump has no {}", class.name());
+        }
+        let module = reflection.k(KClass::ModuleScript).unwrap();
+        assert!(reflection.is_k(module, KClass::LuaSourceContainer) && reflection.is_k(module, KClass::Instance));
+        assert!(!reflection.is_k(module, KClass::BaseScript) && !reflection.is_k(module, KClass::Folder));
+        // (a reflection with no such table, or no such class: asked by the name)
+        assert_eq!(Reflection::default().k(KClass::Folder), None);
+    }
 
     #[test]
     fn loads_dump_and_supplement() {

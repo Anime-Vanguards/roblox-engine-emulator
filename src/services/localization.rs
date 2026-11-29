@@ -188,16 +188,32 @@ impl Entries {
     }
 }
 
-/// A table's entries as its contents last held them, and its key index (made on the first lookup by key)
+/// A table's entries as its contents last held them, its key index (made on the first lookup by key) and its groups by
+/// their Source (made on the first translation of a text: [`Table::with_source`])
 pub struct Table {
     contents: Str,
     pub entries: Entries,
     keys: OnceCell<FxHashMap<Bytes, At>>,
+    sources: OnceCell<FxHashMap<Bytes, usize>>,
 }
 
 impl Table {
     fn new(contents: Str, entries: Entries) -> Table {
-        Table { contents, entries, keys: OnceCell::new() }
+        Table { contents, entries, keys: OnceCell::new(), sources: OnceCell::new() }
+    }
+
+    /// The entries whose Source is `text`, in their order ([`Entries::with_source`]: the first group of that Source),
+    /// found by the Source's hash: a Translate looks its text up in every table it reads, and going through a table's
+    /// groups for each made 10,000 texts translated from a table of 10,000 Sources 100 million comparisons.
+    fn with_source(&self, text: &[u8]) -> &[Entry] {
+        let sources = self.sources.get_or_init(|| {
+            let mut sources = FxHashMap::default();
+            for (g, group) in self.entries.groups.iter().enumerate() {
+                sources.entry(group.source.clone()).or_insert(g);
+            }
+            sources
+        });
+        sources.get(text).map_or(&[], |&group| self.entries.groups[group].entries.as_slice())
     }
 
     pub fn by_key(&self, key: &[u8]) -> Option<&Entry> {
@@ -923,7 +939,8 @@ fn translate_text(state: &mut State, names: &Names, tables: &[InstanceId], text:
     }
     for &id in tables {
         let table = Localization::table(state, names, id);
-        let candidates = table.entries.with_source(text);
+        let candidates = table.with_source(text);
+        debug_assert!(std::ptr::eq(candidates, table.entries.with_source(text)) || candidates.is_empty() && table.entries.with_source(text).is_empty());
         if candidates.is_empty() {
             continue;
         }

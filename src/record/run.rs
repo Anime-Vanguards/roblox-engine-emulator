@@ -56,6 +56,9 @@ use crate::{
 pub struct RecordArgs {
     pub engine: launch::Args,
     pub harness: String,
+    /// The harness's text when it came with the run instead of in the file [`Self::harness`] names (a `--batch` job's
+    /// `harness`): the path then only names it, as the file would, and no file is read
+    pub harness_text: Option<std::sync::Arc<[u8]>>,
     /// The output directory (`record`; `run` writes nothing)
     pub out: Option<PathBuf>,
     pub seconds: f64,
@@ -75,6 +78,8 @@ pub struct RecordArgs {
     pub script_timeouts: Option<u32>,
     /// `--max-wall-seconds <seconds>`: per-run wall-clock cap (used by `--batch` so a hung job fails alone with exit 124)
     pub max_wall_seconds: Option<f64>,
+    /// `--max-output-bytes <bytes>`: per-run output byte cap (used by `--batch` to bound per-job memory/stdout to 256 MiB)
+    pub max_output_bytes: Option<usize>,
     /// `--timing-check` (or `REE_TIMING_CHECK=1`): record again with the in-frame clock moved and say whether the recording
     /// changed ([`check_timing`])
     pub timing_check: bool,
@@ -263,6 +268,56 @@ pub fn cli(args: &[String], host: &Host, record: bool) -> i32 {
     run_cli(args, host, record, CliOptions { watchdog: true, cpu_pass: true, print: true, leak_emulator: true })
 }
 
+/// The stack of a thread that runs an engine: a service worker's, a batch worker's and a one-shot command's
+pub const RUN_STACK: usize = 64 << 20;
+
+/// Runs `command` on a thread with [`RUN_STACK`] and gives what it returned (101 when it panicked, a panicked
+/// process's exit code). On a process's first thread, with its 1 MiB, a one-shot run ended with a stack overflow where
+/// the same job through the service ran: measured 2026-10-30, GetDescendants, Clone, parenting and Destroy of a
+/// 3,000-deep instance tree, each alone of a 20,000-deep one (the engine's recursion follows the tree). Where no thread
+/// can be started it runs on the caller's.
+///
+/// A command that runs no engine needs none of this and stays on the thread it has: the `ree` binary starts this
+/// thread only for the commands that run one, and a `--service` client only when it runs the command itself.
+pub fn on_run_stack<F: FnOnce() -> i32 + Send>(command: F) -> i32 {
+    let command = std::sync::Mutex::new(Some(command));
+    let run = || command.lock().ok().and_then(|mut command| command.take()).map_or(101, |command| command());
+    std::thread::scope(|scope| match std::thread::Builder::new().name("main".into()).stack_size(RUN_STACK).spawn_scoped(scope, run) {
+        Ok(thread) => thread.join().unwrap_or(101),
+        Err(_) => run(),
+    })
+}
+
+#[cfg(test)]
+mod run_stack_tests {
+    /// A call that keeps 1 KiB on its stack until the calls below it returned
+    #[inline(never)]
+    fn depth(left: u32) -> u32 {
+        let mut pad = [0u8; 1024];
+        pad[left as usize % 1024] = 1;
+        let below = if left == 0 { 0 } else { depth(left - 1) };
+        below + u32::from(std::hint::black_box(&pad)[left as usize % 1024])
+    }
+
+    /// The command runs on a thread of its own, named as a process's first, with the run stack: 16,000 nested calls of
+    /// 1 KiB and more each (16 MiB, which neither a first thread's 1 MiB nor a test thread's 2 MiB holds) return. Its
+    /// value comes back, and a panic in it is a panicked process's exit code.
+    #[test]
+    fn a_command_runs_on_the_run_stack_and_gives_its_value() {
+        let caller = std::thread::current().id();
+        let ran_on = std::sync::Mutex::new(None);
+        let code = super::on_run_stack(|| {
+            *ran_on.lock().unwrap() = Some((std::thread::current().id(), std::thread::current().name().map(str::to_string)));
+            depth(16_000) as i32
+        });
+        assert_eq!(code, 16_001);
+        let (thread, name) = ran_on.into_inner().unwrap().unwrap();
+        assert_ne!(thread, caller);
+        assert_eq!(name.as_deref(), Some("main"));
+        assert_eq!(super::on_run_stack(|| panic!("a command that panics")), 101);
+    }
+}
+
 /// Like [`cli`], for callers that stay alive after the run (integration tests): skips process-wide
 /// watchdogs, child `cpu_pass` spawns, and stdout/stderr summaries, and drops the emulator instead
 /// of leaking it.
@@ -272,6 +327,10 @@ pub fn cli_in_process(args: &[String], host: &Host, record: bool) -> i32 {
 
 /// `ree run --batch <jobs.json>`: runs multiple independent `run` jobs concurrently in one process
 /// while sharing compiled module bytecode, parsed JSON caches, reflection, and directory listings.
+///
+/// `--batch -` reads the jobs from standard input, and a job's `harness` is its harness's text, given with the job
+/// instead of in the file its `--harness` names (which then only names it: [`RecordArgs::harness_text`]): a caller
+/// that makes its harnesses up, as tools/parity/run.mjs does, writes no file for a run.
 pub fn batch_cli(args: &[String], host: &Host) -> i32 {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
@@ -287,6 +346,8 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         args: Vec<String>,
         #[serde(default)]
         dependencies: bool,
+        #[serde(default)]
+        harness: Option<String>,
     }
 
     let args = launch::split_equals(args);
@@ -301,7 +362,13 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         eprintln!("{} run --batch: --batch <jobs.json> is required", host.name);
         return 2;
     };
-    let text = match std::fs::read_to_string(spec_path) {
+    let (spec_path, text) = if spec_path == "-" {
+        let mut text = String::new();
+        ("standard input", std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut text).map(|_| text))
+    } else {
+        (spec_path.as_str(), std::fs::read_to_string(spec_path))
+    };
+    let text = match text {
         Ok(text) => text,
         Err(error) => {
             eprintln!("{} run --batch: {spec_path}: {error}", host.name);
@@ -354,11 +421,24 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
                 let host = Host { name: host_name, repo: host_repo, ..Host::default() };
                 loop {
                     let next = queue.lock().ok().and_then(|mut q| q.pop_front());
-                    let Some((index, job)) = next else { break };
+                    let Some((index, mut job)) = next else { break };
                     let started = std::time::Instant::now();
                     let job_args = launch::split_equals(&job.args);
-                    let outcome = parse(&job_args, false).and_then(|parsed| {
+                    let harness_text = job.harness.take();
+                    let outcome = parse(&job_args, false).and_then(|mut parsed| {
+                        if let Some(text) = harness_text {
+                            if parsed.harness.is_empty() {
+                                return Err("a job's harness text needs --harness <name.luau> to name it".into());
+                            }
+                            parsed.harness_text = Some(Arc::from(text.into_bytes()));
+                        }
+                        // Bound each batch job's in-memory output to 256 MiB (matching one-shot `maxBuffer`) unless explicitly set.
+                        if parsed.max_output_bytes.is_none() {
+                            parsed.max_output_bytes = Some(256 * 1024 * 1024);
+                        }
                         let (done, emulator) = execute_with(&parsed, &host, false, false)?;
+                        let output_capped = emulator.engine.state.borrow().output.cap_exceeded
+                            || emulator.engine.peer_server().is_some_and(|(_, s)| s.state.borrow().output.cap_exceeded);
                         let deps = if job.dependencies {
                             let mut list: Vec<String> = modules::read_files(&emulator.engine).into_iter().collect();
                             crate::sort::ord(&mut list);
@@ -370,6 +450,9 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
                         project::model_assets::stop(&emulator.engine);
                         crate::animation::source::stop(&emulator.engine);
                         drop(emulator);
+                        if output_capped {
+                            return Err("job output exceeded per-job output cap".into());
+                        }
                         Ok((done, deps))
                     });
                     let wall = started.elapsed().as_secs_f64();
@@ -536,8 +619,11 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     let max_wall_seconds = value("--max-wall-seconds")
         .map(|text| text.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0).ok_or("--max-wall-seconds: not a number of seconds"))
         .transpose()?;
+    let max_output_bytes = value("--max-output-bytes")
+        .map(|text| text.parse::<usize>().ok().filter(|&n| n > 0).ok_or("--max-output-bytes: not a positive byte count"))
+        .transpose()?;
     let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || std::env::var("REE_TIMING_CHECK").as_deref() == Ok("1"));
-    Ok(RecordArgs { engine, harness, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, timing_check, clock_probe: None, latency, record_server })
+    Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server })
 }
 
 /// The exit code of a run whose status is `error` (its harness or a frame failed), with its summary printed and
@@ -654,7 +740,7 @@ pub(crate) fn start(args: &RecordArgs, host: &Host, listings: bool) -> Result<(E
                 modules::precompile(files.clone());
                 None
             }
-            Some(files) => Some(modules::Prefetch::start(files.clone())),
+            Some(files) => Some(modules::Prefetch::start_in(&prepared.options.repo, files.clone())),
             None => None,
         }
     };
@@ -671,7 +757,7 @@ pub(crate) fn start(args: &RecordArgs, host: &Host, listings: bool) -> Result<(E
     if options.run_context == crate::RunContext::Loopback {
         return start_loopback(args, host, &options, &spec, prefetch, listings).map(|emulator| (emulator, history));
     }
-    modules::warm_engine_luau(options.server(), false);
+    modules::warm_engine_luau(&options.repo, options.server(), false);
     let place_roots = spec.place_roots();
     let prescan = crate::project::Prescan::start_early(&spec.roots, &place_roots);
     let engine = crate::timing::time("engine (reflection)", || (host.new_engine)(options))?;
@@ -693,7 +779,14 @@ pub(crate) fn start(args: &RecordArgs, host: &Host, listings: bool) -> Result<(E
     // (the thread's CPU time past HOST_BACKSTOP times the limit fires it too, and wall time past the run's cap)
     let wall_cap = args.max_wall_seconds.filter(|&cap| cap > 0.0).unwrap_or(f64::INFINITY);
     let timeout = crate::watchdog::ScriptTimeout::install_with(&emulator.lua, &emulator.engine, limit, crate::watchdog::stop_after(args.script_timeouts), crate::watchdog::HOST_BACKSTOP, wall_cap);
-    emulator.engine.state.borrow_mut().sched.timeout = timeout;
+    {
+        let mut state = emulator.engine.state.borrow_mut();
+        state.sched.timeout = timeout;
+        if let Some(cap) = args.max_output_bytes {
+            state.output.set_byte_cap(cap);
+        }
+    }
+    wall_cap_from(&emulator.engine, Some(std::time::Instant::now()));
     Ok((emulator, history))
 }
 
@@ -723,8 +816,14 @@ fn start_loopback(args: &RecordArgs, host: &Host, options: &crate::Options, spec
     let wall_cap = args.max_wall_seconds.filter(|&cap| cap > 0.0).unwrap_or(f64::INFINITY);
     for (lua, engine) in [(&server_lua, &server), (&*client.lua, &client.engine)] {
         let timeout = crate::watchdog::ScriptTimeout::install_with(lua, engine, limit, crate::watchdog::stop_after(args.script_timeouts), crate::watchdog::HOST_BACKSTOP, wall_cap);
-        engine.state.borrow_mut().sched.timeout = timeout;
+        let mut state = engine.state.borrow_mut();
+        state.sched.timeout = timeout;
+        if let Some(cap) = args.max_output_bytes {
+            state.output.set_byte_cap(cap);
+        }
     }
+    // (the client's watch and, through its link, the server's)
+    wall_cap_from(&client.engine, Some(std::time::Instant::now()));
     Ok(client)
 }
 
@@ -1120,6 +1219,9 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
         // the server alone, until its harness lets the player in
         scheduler::flush_deferred(&server_lua, &server).map_err(|error| error.to_string())?;
         while held.next < schedule.len() && !bridge.join_asked.get() && !engine.state.borrow().output.done {
+            if wall_cap_exceeded(engine, args, held.started).is_some() || engine.state.borrow().output.cap_exceeded {
+                break;
+            }
             let at = schedule[held.next];
             let delta = at - held.previous;
             held.previous = at;
@@ -1215,7 +1317,7 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
     let lua_error = |error: LuaError| error.to_string();
     let starting = crate::timing::start("harness start");
     let harness = std::path::absolute(&args.harness).map_err(|e| format!("{}: {e}", args.harness))?;
-    let module = mount_harness(engine, &harness)?;
+    let module = mount_harness(engine, &harness, args.harness_text.as_deref())?;
     let checkpoint = Rc::new(Checkpoint::default());
     checkpoint.park.set(park);
     *checkpoint.late.borrow_mut() = Late::of(args);
@@ -1332,9 +1434,11 @@ pub(crate) fn finish_run(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, reco
         steps = framed;
         if was_parked {
             steps.started = std::time::Instant::now();
+            wall_cap_from(engine, Some(steps.started));
         }
     } else if checkpoint.parked.get() {
         checkpoint.parked.set(false);
+        wall_cap_from(engine, Some(steps.started));
         let thread = checkpoint.harness.borrow().clone().ok_or("no harness thread")?;
         scheduler::resume(lua, engine, &thread, LuaMultiValue::new());
         checkpoint.armed.set(false);
@@ -1355,7 +1459,12 @@ pub(crate) fn finish_run(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, reco
     crate::luau_profile::mark_frames();
     step_frames(lua, engine, args, recorder, &checkpoint, &mut steps, false)?;
     if steps.code == 0 {
-        if let Some(message) = timeouts_stop(engine, steps.stepped) {
+        if let Some(cap) = wall_cap_exceeded(engine, args, steps.started) {
+            let message = format!("after frame {}: reached wall-clock cap ({cap:.1} s)", steps.stepped);
+            engine.output("error", message.clone(), None);
+            steps.fail(message);
+            steps.code = crate::watchdog::EXIT_CAP;
+        } else if let Some(message) = timeouts_stop(engine, steps.stepped) {
             engine.output("error", message.clone(), None);
             steps.fail(message);
             steps.code = crate::watchdog::EXIT_SCRIPT_TIMEOUTS;
@@ -1436,21 +1545,27 @@ fn step_frames(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opti
         let delta = at - steps.previous;
         steps.previous = at;
         steps.next += 1;
+        // a per-run wall-clock cap (used by `--batch` so one hung job fails alone without hanging the batch)
+        if let Some(cap) = wall_cap_exceeded(engine, args, steps.started) {
+            let message = format!("after frame {}: reached wall-clock cap ({cap:.1} s)", steps.stepped);
+            engine.output("error", message.clone(), None);
+            steps.fail(message);
+            steps.code = crate::watchdog::EXIT_CAP;
+            return Ok(false);
+        }
+        // per-run output byte cap (used by `--batch` so a runaway printing job stops early)
+        if engine.state.borrow().output.cap_exceeded
+            || engine.peer_server().is_some_and(|(_, s)| s.state.borrow().output.cap_exceeded)
+        {
+            steps.fail("output exceeded per-job output cap".into());
+            steps.code = crate::watchdog::EXIT_CAP;
+            return Ok(false);
+        }
         // script timeouts that stop the run (watchdog.rs)
         if let Some(message) = timeouts_stop(engine, steps.stepped) {
             engine.output("error", message.clone(), None);
             steps.fail(message);
             steps.code = crate::watchdog::EXIT_SCRIPT_TIMEOUTS;
-            return Ok(false);
-        }
-        // a per-run wall-clock cap (used by `--batch` so one hung job fails alone without hanging the batch)
-        if let Some(cap) = args.max_wall_seconds.filter(|&seconds| seconds > 0.0)
-            && steps.started.elapsed().as_secs_f64() >= cap
-        {
-            let message = format!("after frame {}: reached wall-clock cap ({cap:.1} s)", steps.stepped);
-            engine.output("error", message.clone(), None);
-            steps.fail(message);
-            steps.code = crate::watchdog::EXIT_CAP;
             return Ok(false);
         }
         // a service's job whose client has gone: nobody waits for the rest of it
@@ -1505,26 +1620,61 @@ pub(crate) fn advance_to_frame_checkpoint(lua: &Lua, engine: &Rc<Engine>, args: 
     Ok(())
 }
 
+/// The run's wall-clock cap (`--max-wall-seconds`) counts from `started` in its VMs' watches (a loopback run's server's
+/// too), or, with None, not at all while the run is parked for a job to come (record/prepare.rs): a parked run that
+/// kept the deadline of its start would be stopped by its own idle time.
+pub(crate) fn wall_cap_from(engine: &Rc<Engine>, started: Option<std::time::Instant>) {
+    let set = |timeout: Option<crate::watchdog::ScriptTimeout>| {
+        if let Some(timeout) = timeout {
+            match started {
+                Some(started) => timeout.run_started(started),
+                None => timeout.run_parked(),
+            }
+        }
+    };
+    set(engine.state.borrow().sched.timeout.clone());
+    if let Some((_, server)) = engine.peer_server() {
+        set(server.state.borrow().sched.timeout.clone());
+    }
+}
+
+/// Whether this run (or either side of a loopback run) hit its per-run wall-clock cap (`--max-wall-seconds`).
+fn wall_cap_exceeded(engine: &Rc<Engine>, args: &RecordArgs, started: std::time::Instant) -> Option<f64> {
+    let cap = args.max_wall_seconds.filter(|&seconds| seconds > 0.0)?;
+    let exceeded = started.elapsed().as_secs_f64() >= cap
+        || engine.state.borrow().sched.timeout.as_ref().is_some_and(|t| t.wall_exceeded())
+        || engine.peer_server().is_some_and(|(_, s)| s.state.borrow().sched.timeout.as_ref().is_some_and(|t| t.wall_exceeded()));
+    exceeded.then_some(cap)
+}
+
 /// The failure of a run its script timeouts stop after frame `stepped` (watchdog.rs `ScriptTimeout::stopped`)
 fn timeouts_stop(engine: &Rc<Engine>, stepped: u32) -> Option<String> {
     // (a loopback run stops at the third timeout of either side's VM)
     if let Some((_, server)) = engine.peer_server()
-        && let Some(why) = server.state.borrow().sched.timeout.clone().and_then(|timeout| timeout.stopped())
+        && let Some(why) = server
+            .state
+            .borrow()
+            .sched
+            .timeout
+            .clone()
+            .filter(|t| !t.wall_exceeded() && !t.output_capped())
+            .and_then(|timeout| timeout.stopped())
     {
         return Some(format!("after frame {stepped}: the server: {why}"));
     }
     let timeout = engine.state.borrow().sched.timeout.clone()?;
+    if timeout.wall_exceeded() || timeout.output_capped() {
+        return None;
+    }
     timeout.stopped().map(|why| format!("after frame {stepped}: {why}"))
 }
 
 /// The harness's module name and the directory holding its own modules: `Foo.luau` is `Foo` with
 /// the `Foo/` directory beside it (when there is one), `Foo/init.luau` is `Foo` with `Foo/`.
 pub fn harness_layout(path: &std::path::Path) -> (String, Option<PathBuf>) {
-    let stem = path.file_name().map(|n| n.to_string_lossy().trim_end_matches(".luau").trim_end_matches(".lua").to_string()).unwrap_or_else(|| "Harness".into());
-    let parent = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let (stem, parent) = harness_stem(path);
     if stem.eq_ignore_ascii_case("init") {
-        let name = parent.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Harness".into());
-        return (name, Some(parent));
+        return (harness_name(path), Some(parent));
     }
     let beside = parent.join(&stem);
     crate::files::note(&beside);
@@ -1532,15 +1682,37 @@ pub fn harness_layout(path: &std::path::Path) -> (String, Option<PathBuf>) {
     (stem, children)
 }
 
+/// A harness path's file name without `.luau` or `.lua`, and its directory
+fn harness_stem(path: &std::path::Path) -> (String, PathBuf) {
+    let stem = path.file_name().map(|n| n.to_string_lossy().trim_end_matches(".luau").trim_end_matches(".lua").to_string()).unwrap_or_else(|| "Harness".into());
+    (stem, path.parent().map(std::path::Path::to_path_buf).unwrap_or_default())
+}
+
+/// The harness's module name alone ([`harness_layout`]'s, with nothing looked for on disk)
+fn harness_name(path: &std::path::Path) -> String {
+    let (stem, parent) = harness_stem(path);
+    if stem.eq_ignore_ascii_case("init") { parent.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Harness".into()) } else { stem }
+}
+
 /// The harness as a ModuleScript under `ReplicatedStorage.RURFixtures` (requires reach the
 /// project through services, as a fixture's do), with its own modules as children
 /// ([`harness_layout`]), so it can require them through `script`.
-fn mount_harness(engine: &Rc<Engine>, path: &std::path::Path) -> Result<crate::InstanceId, String> {
-    crate::files::note(path);
-    // (a loopback run's two sides load the one compile of it)
-    let source = if engine.loopback().is_some() { modules::read_kept(&path.to_string_lossy()) } else { std::fs::read(path) };
-    let source = source.map_err(|e| format!("{}: {e}", path.display()))?;
-    let (name, children) = harness_layout(path);
+///
+/// With `text` (a `--batch` job's `harness`) the module holds that text and `path` only names it, as the file of that
+/// text would: no file is read or looked for beside it, and the module is no file's (it has no source path, so its
+/// bytecode is kept by its text alone and the run's history lists no file for it).
+fn mount_harness(engine: &Rc<Engine>, path: &std::path::Path, text: Option<&[u8]>) -> Result<crate::InstanceId, String> {
+    let (source, name, children) = match text {
+        Some(text) => (text.to_vec(), harness_name(path), None),
+        None => {
+            crate::files::note(path);
+            // (a loopback run's two sides load the one compile of it)
+            let source = if engine.loopback().is_some() { modules::read_kept(&path.to_string_lossy()) } else { std::fs::read(path) };
+            let source = source.map_err(|e| format!("{}: {e}", path.display()))?;
+            let (name, children) = harness_layout(path);
+            (source, name, children)
+        }
+    };
     let game = engine.world().game;
     let storage = services::get_service(engine, game, "ReplicatedStorage").map_err(|_| "ReplicatedStorage")?;
     let module = {
@@ -1559,7 +1731,9 @@ fn mount_harness(engine: &Rc<Engine>, path: &std::path::Path) -> Result<crate::I
         core::raw_set_silent(&mut state, reflection, module, K::Name as NameId, Value::String(Str::from(name)));
         state.dom.at_mut(module).set_source(Some(Rc::from(source.as_slice())));
         core::set_parent(&mut state, reflection, &hooks, module, Some(folder)).map_err(|e| e.message)?;
-        state.dom.at_mut(module).set_source_path(Some(Rc::from(path.to_string_lossy().as_ref())));
+        if text.is_none() {
+            state.dom.at_mut(module).set_source_path(Some(Rc::from(path.to_string_lossy().as_ref())));
+        }
         module
     };
     if let Some(directory) = children {

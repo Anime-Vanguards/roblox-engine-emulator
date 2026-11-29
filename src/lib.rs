@@ -116,7 +116,7 @@ pub use dom::{Dom, InstanceId};
 pub use emulator::Emulator;
 pub use lune_roblox;
 pub use mlua;
-pub use reflection::{ClassId, K, NameId, Reflection};
+pub use reflection::{ClassId, K, KClass, NameId, Reflection};
 pub use value::{Str, Value};
 
 /// The engine's data, compiled in: Studio's ReflectionService dump (`data/reflection.json`,
@@ -1204,6 +1204,11 @@ impl Engine {
             state.sched.log_queue.push(LogLine { kind, text, context });
         }
         state.output.add(kind, message, trace, now);
+        if state.output.cap_exceeded {
+            if let Some(timeout) = state.sched.timeout.as_ref() {
+                timeout.stop_for_output_cap();
+            }
+        }
     }
 
     /// A LogService error table no script caught (LogService:Error, or :Log with MessageError): its method logged the message

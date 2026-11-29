@@ -269,7 +269,7 @@ const COPIED_FLAGS: u16 = flags::STUDIO_ONLY | flags::MATERIALIZED | flags::BUND
 /// instance) and [`COPIED_FLAGS`]
 #[inline]
 fn studio_of(instance: &crate::dom::Instance) -> (crate::dom::StudioNode, u16) {
-    let node = if instance.flags & flags::SCRIPT_CREATED != 0 { crate::dom::StudioNode::None } else { instance.studio_node };
+    let node = if instance.flags & flags::SCRIPT_CREATED != 0 { crate::dom::StudioNode::None } else { instance.studio_node() };
     (node, instance.flags & COPIED_FLAGS)
 }
 
@@ -426,7 +426,9 @@ fn attribute_ref(copy: Option<InstanceId>) -> Value {
 
 /// Gives a copy's attribute `name`, which holds the server's instance, the client's ([`attribute_ref`]), once every copy is made
 fn set_attribute_ref(state: &mut State, copy: InstanceId, name: &Str, target: Option<InstanceId>) {
-    if let Some(slot) = state.dom.at_mut(copy).attributes.own_mut().iter_mut().find(|(held, _)| held.as_bytes() == name.as_bytes()) {
+    if state.dom.at(copy).has_cold()
+        && let Some(slot) = state.dom.at_mut(copy).cold_mut().attributes.own_mut().iter_mut().find(|(held, _)| held.as_bytes() == name.as_bytes())
+    {
         slot.1 = attribute_ref(target);
     }
 }
@@ -457,17 +459,17 @@ fn copy_values(
             props.push((name, value));
         }
     }
-    let attributes: crate::dom::Attributes = source.attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect::<Vec<_>>().into();
+    let attributes: crate::dom::Attributes = source.cold().attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect::<Vec<_>>().into();
     for (name, value) in attributes.iter() {
         if let Value::Instance(target) = value {
             attribute_refs.push((to, name.clone(), *target));
         }
     }
-    let tags = source.tags.clone();
+    let tags = source.cold().tags.clone();
     let json = source.flags & flags::JSON_MODULE;
     let (studio, studio_flags) = studio_of(source);
     let target = client.dom.at_mut(to);
-    target.studio_node = studio;
+    target.set_studio_node(studio);
     target.flags |= studio_flags;
     if fresh {
         target.props = crate::dom::Props::from(props);
@@ -476,15 +478,15 @@ fn copy_values(
             target.store(name, value);
         }
     }
-    target.attributes = attributes;
+    target.set_attributes(attributes);
     for tag in tags.iter() {
-        if !target.tags.contains(tag) {
-            target.tags.push(tag.clone());
+        if !target.cold().tags.contains(tag) {
+            target.cold_mut().tags.push(tag.clone());
         }
     }
     target.flags |= json;
     if let Some(script) = script {
-        target.script = Some(Box::new(script));
+        target.cold_mut().script = Some(Box::new(script));
     }
     // (a paired copy's values changed in place: the spatial queries' broadphase reads it again, world/broadphase.rs)
     if !fresh {
@@ -499,7 +501,7 @@ fn copy_values(
 /// What source a client copy of a script gets: a LocalScript's, a ModuleScript's and a Client-context Script's, not a server
 /// Script's
 fn script_source(reflection: &Reflection, instance: &crate::dom::Instance) -> Option<crate::dom::ScriptSource> {
-    let script = instance.script.as_deref()?;
+    let script = instance.cold().script.as_deref()?;
     let class = &*reflection.class(instance.class).name;
     let runs_on_client = match class {
         "LocalScript" | "ModuleScript" => true,
@@ -660,7 +662,7 @@ pub fn flush(server: &Engine, bridge: &Bridge) {
                 if whole.contains(&id) || !sent_and_replicated(&state, id) || !tagged.insert((id, tag.clone())) {
                     continue;
                 }
-                let added = state.dom.at(id).tags.contains(&tag);
+                let added = state.dom.at(id).cold().tags.contains(&tag);
                 out.push(Msg::Tag { id, tag, added });
             }
         }
@@ -794,7 +796,7 @@ fn re_enter(server: &Engine, state: &mut State, reflection: &Reflection, filter:
                     out.push(Msg::Prop { id: node, name, value, quiet: false });
                 }
             }
-            for (name, value) in state.dom.at(node).attributes.iter() {
+            for (name, value) in state.dom.at(node).cold().attributes.iter() {
                 if let Some(value) = super::wire::portable_attribute(value) {
                     out.push(Msg::Attr { id: node, name: name.clone(), value });
                 }
@@ -826,8 +828,8 @@ fn node_of(state: &State, reflection: &Reflection, filter: &Filter, id: Instance
         class,
         parent,
         props,
-        attributes: instance.attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect(),
-        tags: instance.tags.iter().cloned().collect(),
+        attributes: instance.cold().attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect(),
+        tags: instance.cold().tags.iter().cloned().collect(),
         source: script_source(reflection, instance),
         json: instance.flags & flags::JSON_MODULE != 0,
         studio,
@@ -961,15 +963,15 @@ fn fill_copy(state: &mut State, copy: InstanceId, node: &mut Node, (refs, attrib
     }
     let target = state.dom.at_mut(copy);
     target.props = crate::dom::Props::from(props);
-    target.attributes = std::mem::take(&mut node.attributes).into();
-    target.tags = node.tags.clone().into();
+    target.set_attributes(std::mem::take(&mut node.attributes).into());
+    target.set_tags(node.tags.clone().into());
     if node.json {
         target.flags |= flags::JSON_MODULE;
     }
     if let Some(source) = &node.source {
-        target.script = Some(Box::new(source.clone()));
+        target.cold_mut().script = Some(Box::new(source.clone()));
     }
-    target.studio_node = node.studio;
+    target.set_studio_node(node.studio);
     target.flags |= node.studio_flags;
 }
 

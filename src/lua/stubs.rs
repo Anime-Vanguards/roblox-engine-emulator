@@ -89,7 +89,7 @@ fn profile_fields(lua: &Lua, profile: &crate::client_profile::ClientProfile) -> 
 /// found through `Original(Class, Name)`
 fn load_profile(lua: &Lua, engine: &Rc<Engine>, r: &LuaTable) -> LuaResult<()> {
     let shared = engine.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
-    let chunk = modules::load_engine_luau(lua, PROFILE, "=rur.profile", Some(shared))?;
+    let chunk = modules::load_engine_luau_in(lua, engine, PROFILE, "=rur.profile", Some(shared))?;
     let e = engine.clone();
     let original = super::lua_fn(lua, move |_, (class_name, name): (String, String)| {
         let (Some(class), Some(name)) = (e.reflection.class_id(&class_name), e.reflection.name_id(&name)) else { return Ok(LuaValue::Nil) };
@@ -823,11 +823,11 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     r.set("PlayerMouse", super::lua_fn(lua, move |lua, ()| crate::world::mouse::create(lua, &e))?)?;
 
     let shared = engine.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
-    let services = modules::load_engine_luau(lua, SERVICES, "=rur.services", Some(shared.clone()))?;
+    let services = modules::load_engine_luau_in(lua, engine, SERVICES, "=rur.services", Some(shared.clone()))?;
     crate::cost::engine_luau(lua, services)?.call::<()>(r.clone())?;
     // A server's own services (DataStores, MemoryStores, MessagingService, the server side of remotes)
     if engine.options.server() {
-        let server = modules::load_engine_luau(lua, SERVER, "=rur.server", Some(shared))?;
+        let server = modules::load_engine_luau_in(lua, engine, SERVER, "=rur.server", Some(shared))?;
         crate::cost::engine_luau(lua, server)?.call::<()>(r.clone())?;
         if let LuaValue::Function(set_join_data) = r.get::<LuaValue>("SetJoinData")? {
             lua.set_named_registry_value(SET_JOIN_DATA, set_join_data)?;

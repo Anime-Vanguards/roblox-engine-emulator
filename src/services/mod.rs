@@ -192,7 +192,7 @@ pub fn note_tag(state: &mut State, id: InstanceId, tag: &Str) {
 pub fn tagged_below(state: &mut State, root: InstanceId, tag: &Str) -> Vec<InstanceId> {
     let Some(holders) = state.collection.holders.get_mut(tag) else { return Vec::new() };
     let dom = &state.dom;
-    holders.retain(|&id| dom.get(id).is_some_and(|instance| instance.tags.contains(tag)));
+    holders.retain(|&id| dom.get(id).is_some_and(|instance| instance.cold().tags.contains(tag)));
     let mut seen = rustc_hash::FxHashSet::default();
     let mut found: Vec<(Vec<u32>, InstanceId)> = holders
         .iter()
@@ -244,7 +244,7 @@ pub fn subtree_moved(state: &mut State, root: InstanceId, entered: bool) {
     let mut first: Vec<Str> = Vec::new();
     if let Some(signal) = event {
         for &node in &nodes {
-            for tag in &state.dom.at(node).tags {
+            for tag in &state.dom.at(node).cold().tags {
                 if !first.contains(tag) && !held_elsewhere(state, tag, |holder| holder != root && !state.dom.is_descendant_of(holder, root)) {
                     first.push(tag.clone());
                 }
@@ -257,10 +257,10 @@ pub fn subtree_moved(state: &mut State, root: InstanceId, entered: bool) {
         }
     }
     for node in nodes {
-        if state.dom.at(node).tags.is_empty() {
+        if state.dom.at(node).cold().tags.is_empty() {
             continue;
         }
-        for tag in state.dom.at(node).tags.clone() {
+        for tag in state.dom.at(node).cold().tags.clone() {
             if let Some(&(added, removed)) = state.collection.tags.get(&tag) {
                 core::fire(state, if entered { added } else { removed }, vec![Value::Instance(node)]);
             }
@@ -280,7 +280,7 @@ pub fn subtree_moved(state: &mut State, root: InstanceId, entered: bool) {
 fn tag_event(state: &State, added: bool) -> Option<SignalId> {
     let (class, tag_added, tag_removed) = state.collection.service_events?;
     let service = state.dom.find_child_of_class(state.collection.game?, class)?;
-    let signal = state.dom.at(service).signals.as_ref()?.event(if added { tag_added } else { tag_removed })?;
+    let signal = state.dom.at(service).cold().signals.as_ref()?.event(if added { tag_added } else { tag_removed })?;
     state.signals.has_handlers(signal).then_some(signal)
 }
 
@@ -288,7 +288,7 @@ fn tag_event(state: &State, added: bool) -> Option<SignalId> {
 fn held_elsewhere(state: &State, tag: &Str, counts: impl Fn(InstanceId) -> bool) -> bool {
     state.collection.holders.get(tag).is_some_and(|holders| {
         holders.iter().any(|&holder| {
-            counts(holder) && state.dom.get(holder).is_some_and(|instance| instance.tags.contains(tag)) && in_data_model(state, holder)
+            counts(holder) && state.dom.get(holder).is_some_and(|instance| instance.cold().tags.contains(tag)) && in_data_model(state, holder)
         })
     })
 }
@@ -1585,8 +1585,8 @@ fn install_collection_service(behaviors: &mut Behaviors, reflection: &Reflection
                 let mut tags: Vec<Str> = Vec::new();
                 {
                     let state = engine.state.borrow();
-                    for id in state.dom.descendants_where(game, |instance| !instance.tags.is_empty()) {
-                        for tag in &state.dom.at(id).tags {
+                    for id in state.dom.descendants_where(game, |instance| !instance.cold().tags.is_empty()) {
+                        for tag in &state.dom.at(id).cold().tags {
                             if !tags.contains(tag) {
                                 tags.push(tag.clone());
                             }
@@ -2184,7 +2184,14 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
     // file of a project script, else the stored property)
     if let Some(container) = class(reflection, "LuaSourceContainer") {
         behaviors.add_getter(container, K::Source as NameId, getter(|lua, engine, id| {
-            let text = super::lua::modules::source_of(engine, id).unwrap_or_default();
+            let Some(text) = super::lua::modules::source_of(engine, id) else {
+                // (never another text in place of the one the module was loaded from: lua/modules.rs source_lost)
+                if super::lua::modules::source_lost(engine, id) {
+                    let name = engine.state.borrow().dom.full_name(&engine.reflection, id);
+                    return Err(Flow::Error(crate::ScriptError::at_caller(format!("{name}: {}", super::lua::modules::SOURCE_LOST))));
+                }
+                return Ok(LuaValue::String(lua.create_string("")?));
+            };
             Ok(LuaValue::String(lua.create_string(&text)?))
         }));
     }
@@ -2354,7 +2361,7 @@ pub(crate) fn freeze_heartbeat(engine: &Rc<Engine>) {
 fn fire_frame_event(lua: &Lua, engine: &Rc<Engine>, event: NameId, args: &[Value]) -> LuaResult<()> {
     let game = engine.world().game;
     let Some(run_service) = find_service(engine, game, "RunService") else { return Ok(()) };
-    let signal = engine.state.borrow().dom.at(run_service).signals.as_ref().and_then(|s| s.event(event));
+    let signal = engine.state.borrow().dom.at(run_service).cold().signals.as_ref().and_then(|s| s.event(event));
     if let Some(signal) = signal {
         fire_immediate_costing(lua, engine, signal, args, crate::cost::FRAME_HANDLER)?;
     }

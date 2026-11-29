@@ -120,26 +120,123 @@ pub struct Instance {
     place: u32,
     /// Explicitly stored properties, sorted by name; `Value::Nil` is a stored nil
     pub props: Props,
+    pub flags: u16,
+    /// Where it sits in the place's Studio hierarchy snapshot ([`Instance::studio_node`]), in four bytes
+    studio: u32,
+    /// Bumped on every own property / attribute / tag change
+    pub version: u32,
+    /// Bumped when the child list changes
+    pub child_version: u32,
+    /// What few instances have ([`Cold`]: attributes, tags, a script's source, signals, callbacks, what a model file
+    /// held that the engine does not model), in a block of its own once an instance has any of it
+    cold: Option<Box<Cold>>,
+}
+
+/// The parts of an instance most instances never have: a map's parts, a list's rows and a model's welds have no
+/// attributes, tags, source, signals or callbacks, and held 64 bytes of empty places for them each. They are one pointer
+/// in the instance ([`Instance::cold`], [`Instance::cold_mut`]); an instance that has any holds them in a block of these
+/// 64 bytes, made when the first of them is written.
+#[derive(Default, Debug)]
+pub struct Cold {
     /// Attributes in insertion order (AttributeOrder)
     pub attributes: Attributes,
     /// Tags in the order they were added; a tag given other than through `instance::add_tag` is
     /// recorded with `services::note_tag`
     pub tags: ThinVec<Str>,
-    pub flags: u16,
-    /// Where a script's or module's source comes from (none for every other instance: boxed, so an
-    /// instance holds one pointer for it, not 48 bytes)
+    /// Where a script's or module's source comes from (none for every other instance)
     pub script: Option<Box<ScriptSource>>,
-    pub studio_node: StudioNode,
     pub signals: Option<Box<InstanceSignals>>,
     /// Callback members assigned by scripts (OnInvoke, OnClientInvoke, ...)
     pub callbacks: ThinVec<(NameId, mlua::Value)>,
     /// Properties a model file held that the engine does not model (a MeshPart's InitialSize and
     /// physics data, ...), kept as read so the instance can be written back out (engine::record)
     pub unmodeled: Option<crate::project::Unmodeled>,
-    /// Bumped on every own property / attribute / tag change
-    pub version: u32,
-    /// Bumped when the child list changes
-    pub child_version: u32,
+}
+
+/// What an instance with no [`Cold`] block reads: nothing of each. (It holds no reference count, no Luau value and
+/// nothing that changes, so every thread reads the one.)
+struct NoCold(Cold);
+unsafe impl Sync for NoCold {}
+static NO_COLD: NoCold = NoCold(Cold { attributes: Attributes::Own(ThinVec(None)), tags: ThinVec(None), script: None, signals: None, callbacks: ThinVec(None), unmodeled: None });
+
+const STUDIO_UNKNOWN: u32 = u32::MAX;
+const STUDIO_NONE: u32 = u32::MAX - 1;
+
+impl Instance {
+    /// Its rarely held parts, to read: an instance without any reads empty ones.
+    #[inline]
+    pub fn cold(&self) -> &Cold {
+        match &self.cold {
+            Some(cold) => cold,
+            None => &NO_COLD.0,
+        }
+    }
+
+    /// Its rarely held parts, to write: their block is made now if the instance had none.
+    #[inline]
+    pub fn cold_mut(&mut self) -> &mut Cold {
+        self.cold.get_or_insert_with(Default::default)
+    }
+
+    /// Whether it holds a block of rarely held parts
+    #[inline]
+    pub fn has_cold(&self) -> bool {
+        self.cold.is_some()
+    }
+
+    /// Gives it these attributes. (This and the setters below make no block to hold nothing: a copy of an instance
+    /// that has none of the rarely held parts has no block either.)
+    pub fn set_attributes(&mut self, attributes: Attributes) {
+        if self.cold.is_some() || !matches!(&attributes, Attributes::Own(own) if own.is_empty()) {
+            self.cold_mut().attributes = attributes;
+        }
+    }
+
+    pub fn set_tags(&mut self, tags: ThinVec<Str>) {
+        if self.cold.is_some() || !tags.is_empty() {
+            self.cold_mut().tags = tags;
+        }
+    }
+
+    pub fn set_script(&mut self, script: Option<Box<ScriptSource>>) {
+        if self.cold.is_some() || script.is_some() {
+            self.cold_mut().script = script;
+        }
+    }
+
+    pub fn set_callbacks(&mut self, callbacks: ThinVec<(NameId, mlua::Value)>) {
+        if self.cold.is_some() || !callbacks.is_empty() {
+            self.cold_mut().callbacks = callbacks;
+        }
+    }
+
+    pub fn set_unmodeled(&mut self, unmodeled: Option<crate::project::Unmodeled>) {
+        if self.cold.is_some() || unmodeled.is_some() {
+            self.cold_mut().unmodeled = unmodeled;
+        }
+    }
+
+    /// Where it sits in the place's Studio hierarchy snapshot
+    #[inline]
+    pub fn studio_node(&self) -> StudioNode {
+        match self.studio {
+            STUDIO_UNKNOWN => StudioNode::Unknown,
+            STUDIO_NONE => StudioNode::None,
+            node => StudioNode::Node(node),
+        }
+    }
+
+    #[inline]
+    pub fn set_studio_node(&mut self, node: StudioNode) {
+        self.studio = match node {
+            StudioNode::Unknown => STUDIO_UNKNOWN,
+            StudioNode::None => STUDIO_NONE,
+            StudioNode::Node(node) => {
+                debug_assert!(node < STUDIO_NONE, "a snapshot has no such node");
+                node
+            }
+        };
+    }
 }
 
 /// An instance's children in their order, the order GetChildren lists them in, which is the order a playing client keeps them in
@@ -242,6 +339,15 @@ pub struct ScriptSource {
     /// First-read source bytes borrowed from the process cache (zero-copy `Arc` clone that pins the
     /// module's initial file text across `.Source`, `Clone()`, and Actor VMs without copying into `Rc`)
     pub pinned_source: Option<std::sync::Arc<[u8]>>,
+    /// The module's file as its first require found it, when its content's bytecode was at hand: the text is pinned
+    /// as [`ScriptSource::pinned_source`] pins it, held with the file's name ([`crate::files::FileText`]). A batch,
+    /// whose files stay as they are, pins the file unread and reads the text only when something asks for it
+    /// (`.Source`, a profile's listing, a second compile); the text is then checked against the content the bytecode
+    /// was compiled from and never another's.
+    pub pinned_file: Option<std::sync::Arc<crate::files::FileText>>,
+    /// The pinned text's hash, when its read took one (lua/modules.rs `text_hash`): a later VM of the engine that compiles
+    /// the text matches it by this, without hashing it again
+    pub pinned_hash: Option<u64>,
     /// File the source is read from (project scripts, JSON modules)
     pub source_path: Option<Rc<str>>,
     /// Offline stand-in package file this module's source comes from
@@ -252,54 +358,96 @@ impl Instance {
     /// Its source when held in memory.
     #[inline]
     pub fn source(&self) -> Option<&Rc<[u8]>> {
-        self.script.as_ref()?.source.as_ref()
+        self.cold().script.as_ref()?.source.as_ref()
     }
 
-    /// Its first-read borrowed source bytes kept from the process cache.
+    /// Its first-read borrowed source bytes kept from the process cache: held, or read now from the file a require
+    /// pinned without reading it ([`ScriptSource::pinned_file`]). Only ever the text the require loaded: None when
+    /// the file cannot be read or holds another content by now ([`crate::files::FileText::bytes`]).
     #[inline]
     pub fn pinned_source(&self) -> Option<&std::sync::Arc<[u8]>> {
-        self.script.as_ref()?.pinned_source.as_ref()
+        let script = self.cold().script.as_ref()?;
+        match &script.pinned_source {
+            Some(source) => Some(source),
+            None => script.pinned_file.as_ref()?.bytes(),
+        }
+    }
+
+    /// The file a require pinned as its source without reading it, when it did.
+    #[inline]
+    pub fn pinned_file(&self) -> Option<&std::sync::Arc<crate::files::FileText>> {
+        self.cold().script.as_ref()?.pinned_file.as_ref()
+    }
+
+    /// Its pinned source's hash, when the read that pinned it took one.
+    #[inline]
+    pub fn pinned_hash(&self) -> Option<u64> {
+        self.cold().script.as_ref()?.pinned_hash
     }
 
     /// The file its source is read from.
     #[inline]
     pub fn source_path(&self) -> Option<&Rc<str>> {
-        self.script.as_ref()?.source_path.as_ref()
+        self.cold().script.as_ref()?.source_path.as_ref()
     }
 
     /// The stand-in package file its source comes from.
     #[inline]
     pub fn stand_in(&self) -> Option<&Rc<str>> {
-        self.script.as_ref()?.stand_in.as_ref()
+        self.cold().script.as_ref()?.stand_in.as_ref()
     }
 
     /// Its [`ScriptSource`], made when it has none, to change.
     pub fn script_mut(&mut self) -> &mut ScriptSource {
-        self.script.get_or_insert_with(Default::default)
+        self.cold_mut().script.get_or_insert_with(Default::default)
     }
 
     pub fn set_source(&mut self, source: Option<Rc<[u8]>>) {
-        if source.is_some() || self.script.is_some() {
+        if source.is_some() || self.cold().script.is_some() {
             let script = self.script_mut();
             script.source = source;
             script.pinned_source = None;
+            script.pinned_file = None;
+            script.pinned_hash = None;
         }
     }
 
     pub fn set_pinned_source(&mut self, source: Option<std::sync::Arc<[u8]>>) {
-        if source.is_some() || self.script.is_some() {
-            self.script_mut().pinned_source = source;
+        if source.is_some() || self.cold().script.is_some() {
+            let script = self.script_mut();
+            script.pinned_source = source;
+            script.pinned_file = None;
+            script.pinned_hash = None;
+        }
+    }
+
+    /// Pins the file a require loaded from stored bytecode as the script's source, its text not read
+    /// ([`ScriptSource::pinned_file`]).
+    pub fn set_pinned_file(&mut self, file: Option<std::sync::Arc<crate::files::FileText>>) {
+        if file.is_some() || self.cold().script.is_some() {
+            let script = self.script_mut();
+            script.pinned_source = None;
+            script.pinned_file = file;
+            script.pinned_hash = None;
+        }
+    }
+
+    /// Keeps the hash of the source pinned now ([`Instance::set_pinned_source`] and [`Instance::set_pinned_file`] forget
+    /// it with the text it was of)
+    pub fn set_pinned_hash(&mut self, hash: Option<u64>) {
+        if let Some(script) = self.cold.as_mut().and_then(|cold| cold.script.as_mut()).filter(|script| script.pinned_source.is_some() || script.pinned_file.is_some()) {
+            script.pinned_hash = hash;
         }
     }
 
     pub fn set_source_path(&mut self, path: Option<Rc<str>>) {
-        if path.is_some() || self.script.is_some() {
+        if path.is_some() || self.cold().script.is_some() {
             self.script_mut().source_path = path;
         }
     }
 
     pub fn set_stand_in(&mut self, stand_in: Option<Rc<str>>) {
-        if stand_in.is_some() || self.script.is_some() {
+        if stand_in.is_some() || self.cold().script.is_some() {
             self.script_mut().stand_in = stand_in;
         }
     }
@@ -349,11 +497,11 @@ impl Instance {
     }
 
     pub fn attribute(&self, name: &[u8]) -> Option<&Value> {
-        self.attributes.get(name)
+        self.cold().attributes.get(name)
     }
 
     pub fn callback(&self, name: NameId) -> Option<&mlua::Value> {
-        self.callbacks.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
+        self.cold().callbacks.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
     }
 }
 
@@ -650,45 +798,155 @@ struct Slot {
 }
 
 /// Per-class default values (Reflection.Default), computed when a class is first instantiated.
+///
+/// A class's defaults depend on the reflection alone, so the engines of one thread that use the process's shared
+/// reflection ([`Reflection::shared`]: every engine but a host's with a dump of its own) share one table: a batch's or a
+/// service's worker computes a class's defaults for its first job and reads them for every job after it, where each
+/// engine decoded them again for the classes it made. (A thread's, not the process's: a value holds `Rc`s.)
 #[derive(Default)]
 pub struct Defaults {
     per_class: Vec<Option<Box<FxHashMap<NameId, Value>>>>,
+    /// The thread's table for the shared reflection, once this one is bound to it ([`Defaults::ensure`])
+    shared: Option<Rc<SharedDefaults>>,
+    /// Set once this table was asked with another reflection than the one it was bound to: its own from then on
+    own: bool,
+    /// The reflection unique id that populated `per_class` when using private defaults.
+    own_owner: Option<u64>,
+}
+
+/// A thread's class defaults for the process's shared reflection: each class's computed once, by the first engine of
+/// the thread that makes one
+struct SharedDefaults {
+    /// The reflection these are the defaults of ([`Reflection::unique`]: the process's shared one)
+    owner: u64,
+    per_class: Box<[std::cell::OnceCell<Box<FxHashMap<NameId, Value>>>]>,
+}
+
+thread_local! {
+    static SHARED_DEFAULTS: std::cell::RefCell<Option<Rc<SharedDefaults>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// This thread's defaults table for `reflection`, when it is the process's shared reflection
+fn shared_defaults(reflection: &Reflection) -> Option<Rc<SharedDefaults>> {
+    let shared = Reflection::shared().ok()?;
+    if !std::ptr::eq(&*shared, reflection) {
+        return None;
+    }
+    SHARED_DEFAULTS.with(|table| {
+        let mut table = table.borrow_mut();
+        Some(table.get_or_insert_with(|| Rc::new(SharedDefaults { owner: reflection.unique(), per_class: (0..reflection.class_count()).map(|_| std::cell::OnceCell::new()).collect() })).clone())
+    })
+}
+
+/// A class's defaults for a thread's shared table. In a process that keeps what it made between runs (a service's
+/// worker) they are made in the long-lived heap, away from the pages of the run that happened to ask first. A one-shot
+/// process makes them in the run's heap: a class with many properties has a table of a medium size, and a heap of its
+/// own takes a whole 512 KB page for each such size (a recording committed 1 MiB more).
+fn kept_defaults(reflection: &Reflection, class: ClassId) -> Box<FxHashMap<NameId, Value>> {
+    if crate::lua::modules::keeping_between_runs() {
+        crate::alloc::long_lived(|| Box::new(class_defaults(reflection, class)))
+    } else {
+        Box::new(class_defaults(reflection, class))
+    }
+}
+
+/// A class's defaults table: Reflection.Default(Class, Name) for every name the class records or declares
+fn class_defaults(reflection: &Reflection, class: ClassId) -> FxHashMap<NameId, Value> {
+    let mut names: Vec<NameId> = Vec::new();
+    let mut current = Some(class);
+    while let Some(id) = current {
+        let info = reflection.class(id);
+        if let Some(raw) = &info.raw_defaults {
+            names.extend(raw.keys().copied());
+        }
+        current = info.superclass;
+    }
+    names.extend(reflection.class(class).properties.keys().copied());
+    crate::sort::ord(&mut names);
+    names.dedup();
+    let mut table = FxHashMap::default();
+    for name in names {
+        if let Some(value) = compute_default(reflection, class, name) {
+            table.insert(name, value);
+        }
+    }
+    table
 }
 
 impl Defaults {
     /// Reflection.Default(Class, Name) for every name the class records or declares.
+    ///
+    /// A table bound to the thread's shared one answers from it only for the reflection it is of. Asked with another
+    /// (a host's own dump: its class ids name other classes, with other defaults), it lets go of the shared table and
+    /// keeps its own from there on, instead of writing that reflection's defaults into the shared table's cells or
+    /// reading the shared reflection's for its classes.
     pub fn ensure(&mut self, reflection: &Reflection, class: ClassId) {
+        if self.shared.as_ref().is_some_and(|shared| shared.owner != reflection.unique()) {
+            self.shared = None;
+            self.own = true;
+        }
+        if let Some(shared) = &self.shared {
+            if let Some(cell) = shared.per_class.get(class as usize) {
+                cell.get_or_init(|| kept_defaults(reflection, class));
+                return;
+            }
+        } else if self.per_class.is_empty() && !self.own {
+            // (the first class this table is asked for: bound to the thread's shared table, or its own from here on)
+            if let Some(shared) = shared_defaults(reflection).filter(|shared| (class as usize) < shared.per_class.len()) {
+                shared.per_class[class as usize].get_or_init(|| kept_defaults(reflection, class));
+                self.shared = Some(shared);
+                return;
+            }
+        }
+        if self.own_owner.is_some_and(|owner| owner != reflection.unique()) {
+            self.per_class.clear();
+        }
+        self.own_owner = Some(reflection.unique());
         if self.per_class.len() < reflection.class_count() {
             self.per_class.resize_with(reflection.class_count(), || None);
         }
-        if self.per_class[class as usize].is_some() {
-            return;
+        if self.per_class[class as usize].is_none() {
+            self.per_class[class as usize] = Some(Box::new(class_defaults(reflection, class)));
         }
-        let mut names: Vec<NameId> = Vec::new();
-        let mut current = Some(class);
-        while let Some(id) = current {
-            let info = reflection.class(id);
-            if let Some(raw) = &info.raw_defaults {
-                names.extend(raw.keys().copied());
-            }
-            current = info.superclass;
-        }
-        names.extend(reflection.class(class).properties.keys().copied());
-        crate::sort::ord(&mut names);
-        names.dedup();
-        let mut table = FxHashMap::default();
-        for name in names {
-            if let Some(value) = compute_default(reflection, class, name) {
-                table.insert(name, value);
-            }
-        }
-        self.per_class[class as usize] = Some(Box::new(table));
     }
 
     #[inline]
     pub fn get(&self, class: ClassId, name: NameId) -> Option<&Value> {
+        if let Some(shared) = &self.shared {
+            if let Some(cell) = shared.per_class.get(class as usize) {
+                return cell.get()?.get(&name);
+            }
+        }
         self.per_class.get(class as usize)?.as_ref()?.get(&name)
     }
+}
+
+/// A table bound to the thread's shared defaults answers a reflection of its own from a table of its own.
+#[test]
+fn a_defaults_table_is_shared_only_for_the_reflection_it_is_bound_to() {
+    let shared = Reflection::shared().unwrap();
+    let own = Reflection::load().unwrap();
+    assert_ne!(shared.unique(), own.unique(), "every reflection has a number of its own");
+    assert_ne!(own.unique(), Reflection::load().unwrap().unique());
+    let part = shared.class_id("Part").unwrap();
+    let name = K::Name as NameId;
+    let mut defaults = Defaults::default();
+    defaults.ensure(&shared, part);
+    assert!(defaults.shared.is_some(), "bound to the thread's table for the shared reflection");
+    let named = |defaults: &Defaults, class: ClassId, text: &str| matches!(defaults.get(class, name), Some(Value::String(found)) if found.as_bytes() == text.as_bytes());
+    assert!(named(&defaults, part, "Part"));
+    // the same table asked with another reflection: let go of the shared table, never written into it
+    let folder = own.class_id("Folder").unwrap();
+    let shared_cell_set = |class: ClassId| shared_defaults(&shared).unwrap().per_class[class as usize].get().is_some();
+    let before = shared_cell_set(folder);
+    defaults.ensure(&own, folder);
+    assert!(defaults.shared.is_none() && defaults.own, "its own from here on");
+    assert_eq!(shared_cell_set(folder), before, "the shared table's cell of that class id is not written with another reflection's defaults");
+    assert!(named(&defaults, folder, "Folder"));
+    // and it does not bind again
+    defaults.ensure(&shared, part);
+    assert!(defaults.shared.is_none());
+    assert!(named(&defaults, part, "Part"));
 }
 
 /// Reflection.Default(Class, Name): what a new instance of `class` reads for `name` (`Reflection::default_value`).
@@ -797,6 +1055,146 @@ pub struct Dom {
     home_logged: Vec<bool>,
     home_log: Vec<InstanceId>,
     home_log_full: bool,
+    /// The children of wide parents by name, built for the parents that are searched by name and kept as their lists
+    /// change ([`Dom::find_child_counting`])
+    child_names: std::cell::RefCell<ChildNames>,
+}
+
+/// The fewest children a parent's names are indexed from: below it a search of the list is a handful of compares
+const INDEXED_FROM: usize = 33;
+
+/// The places of wide parents' children by name ([`Dom::find_child_counting`]).
+///
+/// A child is found by name by going through its parent's children, comparing names: FindFirstChild, `parent.Child`,
+/// a require by path. Among a few children nothing is faster. Among 10,000 (a map's parts in one folder, a list's
+/// rows) a find of a late child or of none compares 10,000 names, and 10,000 such finds 100 million.
+///
+/// So a parent of [`INDEXED_FROM`] children or more whose finds have compared twice as many names as it has children
+/// gets an index: by each name's hash, the places of the children of that name in rising order, whose first is the
+/// first child of that name in the list's order, the one a search finds. Building it costs about what those compares
+/// cost, so a parent searched once or twice never pays for one. The index then follows the list: a child added, taken
+/// out as a client takes it out ([`Children::take`]: the last child moved into its place) or renamed moves one or two
+/// entries. It is let go when the list is edited any other way, when it shrinks below the threshold, and when it is
+/// written far more than read (4 writes a child since the last find).
+///
+/// What a find reports stays what the search reports: the child, and how many names the search compared to find it
+/// (its place and one, or the whole list for a miss), which a script's FindFirstChild pays for (cost.rs FIND_CHILD).
+#[derive(Default)]
+struct ChildNames {
+    /// By the parent's slot
+    built: FxHashMap<u32, ChildIndex>,
+    /// By the parent's slot: its generation, and the names its searches compared since
+    debt: FxHashMap<u32, (u32, u32)>,
+}
+
+impl ChildNames {
+    #[inline]
+    fn indexed(&self) -> bool {
+        !self.built.is_empty()
+    }
+}
+
+struct ChildIndex {
+    /// The parent's generation and the child version this is the index of, and how many children it holds
+    generation: u32,
+    child_version: u32,
+    len: u32,
+    /// Edits since a find last used it
+    idle: u32,
+    places: FxHashMap<u64, Places>,
+}
+
+/// The places of the children whose names have one hash, rising
+enum Places {
+    One(u32),
+    Many(Box<Vec<u32>>),
+}
+
+#[inline]
+fn name_key(name: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = rustc_hash::FxHasher::default();
+    hasher.write(name);
+    hasher.finish()
+}
+
+impl ChildIndex {
+    fn of<'a>(generation: u32, child_version: u32, names: impl Iterator<Item = &'a [u8]>) -> ChildIndex {
+        let mut index = ChildIndex { generation, child_version, len: 0, idle: 0, places: FxHashMap::default() };
+        for (place, name) in names.enumerate() {
+            index.insert(name_key(name), place as u32);
+        }
+        index
+    }
+
+    /// Whether the place was not there yet (it never is: an index that says otherwise is let go)
+    fn insert(&mut self, key: u64, place: u32) -> bool {
+        use std::collections::hash_map::Entry;
+        match self.places.entry(key) {
+            Entry::Vacant(entry) => {
+                entry.insert(Places::One(place));
+            }
+            Entry::Occupied(mut entry) => match entry.get_mut() {
+                Places::One(only) => {
+                    let only = *only;
+                    if only == place {
+                        return false;
+                    }
+                    *entry.get_mut() = Places::Many(Box::new(vec![only.min(place), only.max(place)]));
+                }
+                Places::Many(list) => match list.last() {
+                    Some(&last) if last < place => list.push(place),
+                    _ => match list.binary_search(&place) {
+                        Ok(_) => return false,
+                        Err(at) => list.insert(at, place),
+                    },
+                },
+            },
+        }
+        self.len += 1;
+        true
+    }
+
+    /// Whether the place was there (it always is)
+    fn remove(&mut self, key: u64, place: u32) -> bool {
+        use std::collections::hash_map::Entry;
+        let Entry::Occupied(mut entry) = self.places.entry(key) else { return false };
+        match entry.get_mut() {
+            Places::One(only) => {
+                if *only != place {
+                    return false;
+                }
+                entry.remove();
+            }
+            Places::Many(list) => {
+                let Ok(at) = list.binary_search(&place) else { return false };
+                list.remove(at);
+                if let [only] = list[..] {
+                    *entry.get_mut() = Places::One(only);
+                }
+            }
+        }
+        self.len -= 1;
+        true
+    }
+
+    /// The first place of this hash whose child `named` says has the name
+    #[inline]
+    fn first(&self, key: u64, named: impl Fn(u32) -> bool) -> Option<u32> {
+        match self.places.get(&key)? {
+            Places::One(place) => named(*place).then_some(*place),
+            Places::Many(list) => list.iter().copied().find(|&place| named(place)),
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether an indexed find is checked against the search it stands for (every test's finds are, but a test that
+    /// times them)
+    pub(crate) static VERIFY_CHILD_NAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// How many finds this thread's doms answered from an index
+    pub(crate) static INDEXED_FINDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// What is above an instance's home ([`Dom::homes_above`]): the outermost home its homes lead to (the last of them, which is in
@@ -1029,16 +1427,11 @@ impl Dom {
             children: Children::default(),
             place: 0,
             props: Props::default(),
-            attributes: Attributes::default(),
-            tags: ThinVec::default(),
             flags: 0,
-            script: None,
-            studio_node: StudioNode::Unknown,
-            signals: None,
-            callbacks: ThinVec::default(),
-            unmodeled: None,
+            studio: STUDIO_UNKNOWN,
             version: 0,
             child_version: 0,
+            cold: None,
         };
         if let Some(index) = self.free_slots.pop() {
             let slot = &mut self.slots[index as usize];
@@ -1100,12 +1493,11 @@ impl Dom {
         };
         let instance = self.at_mut(id);
         instance.class = class;
+        // (an instance with no stored name reads its class's: it has the name already unless the class's differs)
         let renamed = instance.stored(K::Name as NameId).is_none() && instance.name != default_name;
-        if instance.stored(K::Name as NameId).is_none() {
-            instance.name = default_name;
-        }
         instance.version = instance.version.wrapping_add(1);
         if renamed {
+            self.rename(id, default_name);
             self.name_version = self.name_version.wrapping_add(1);
         }
         self.structure_version += 1;
@@ -1401,6 +1793,11 @@ impl Dom {
         self.pins.remove(&id);
         self.rig_watch.remove(&id);
         self.world_logs.remove(&id);
+        let names = self.child_names.get_mut();
+        if !(names.built.is_empty() && names.debt.is_empty()) {
+            names.built.remove(&id.index);
+            names.debt.remove(&id.index);
+        }
         if !self.home_classes.is_empty() {
             if self.home_classes.get(instance.class as usize).copied().unwrap_or(false) {
                 if let Some(old_home) = self.homes[id.index as usize] {
@@ -1456,8 +1853,8 @@ impl Dom {
             total.0 += instance.props.len();
             total.1 += instance.props.capacity();
             total.2 += instance.children.capacity();
-            total.3 += instance.attributes.len();
-            total.4 += instance.signals.is_some() as usize;
+            total.3 += instance.cold().attributes.len();
+            total.4 += instance.cold().signals.is_some() as usize;
         }
         total
     }
@@ -1658,6 +2055,10 @@ impl Dom {
         let instance = self.at_mut(child);
         instance.parent = Some(parent);
         instance.place = place;
+        if self.child_names.get_mut().indexed() {
+            let key = name_key(self.at(child).name.as_bytes());
+            self.edit_child_names(parent, 1, |index| index.insert(key, place));
+        }
         self.structure_version += 1;
         if self.watched(parent) {
             self.log_moved(child);
@@ -1683,7 +2084,8 @@ impl Dom {
         }
         self.touch_rigs(parent);
         let mut searched = 0;
-        if let Some(place) = self.place_in(parent, child) {
+        let taken = self.place_in(parent, child);
+        if let Some(place) = taken {
             let moved = self.at_mut(parent).children.take(place);
             if !moved.is_empty() {
                 searched = place;
@@ -1695,6 +2097,19 @@ impl Dom {
         }
         let parent_instance = self.at_mut(parent);
         parent_instance.child_version = parent_instance.child_version.wrapping_add(1);
+        if let Some(place) = taken
+            && self.child_names.get_mut().indexed()
+        {
+            // (a list long enough for an index took the child out by moving its last child into the place, unless the
+            // child was the last: a shorter one, which closes the gap, has no index, and [`Dom::edit_child_names`] lets
+            // one go that is left from when the list was longer)
+            let key = name_key(self.at(child).name.as_bytes());
+            let slots = &self.at(parent).children.slots;
+            let last = slots.len() as u32;
+            let moved = slots.get(place).map(|&moved| name_key(self.at(moved).name.as_bytes()));
+            let place = place as u32;
+            self.edit_child_names(parent, 1, |index| index.remove(key, place) && moved.is_none_or(|moved| index.remove(moved, last) && index.insert(moved, place)));
+        }
         self.at_mut(child).parent = None;
         self.structure_version += 1;
         searched
@@ -1710,6 +2125,8 @@ impl Dom {
     /// Hands `from`'s children to `to`, which has none, in their order and at their places (a project mount putting a script in a
     /// folder's place, before [`Dom::replace_child`]: project.rs ensure_child). Moves nothing's version, as the mount's own edit did.
     pub fn hand_children(&mut self, from: InstanceId, to: InstanceId) {
+        self.forget_child_names(from);
+        self.forget_child_names(to);
         let children = std::mem::take(&mut self.at_mut(from).children);
         for &child in &children {
             self.at_mut(child).parent = Some(to);
@@ -1720,6 +2137,7 @@ impl Dom {
     /// Puts `parent`'s children in `order`, a permutation of them (rur replays a place's Studio order: its engine/order.rs), each at
     /// its new place. Moves nothing's version: the caller bumps `child_version` and `structure_version` when anything moved.
     pub fn reorder_children(&mut self, parent: InstanceId, order: &[InstanceId]) {
+        self.forget_child_names(parent);
         let mut children = std::mem::take(&mut self.at_mut(parent).children);
         children.slots.clear();
         children.slots.extend_from_slice(order);
@@ -1732,6 +2150,7 @@ impl Dom {
     /// Replaces `old` by `new` in the same child slot of `parent` (project EnsureChild).
     pub fn replace_child(&mut self, parent: InstanceId, old: InstanceId, new: InstanceId) {
         self.touch_rigs(parent);
+        self.forget_child_names(parent);
         let place = self.place_in(parent, old);
         let parent_instance = self.at_mut(parent);
         if let Some(place) = place {
@@ -2012,12 +2431,58 @@ impl Dom {
     }
 
     /// First child named `name`.
+    #[inline]
     pub fn find_child(&self, parent: InstanceId, name: &[u8]) -> Option<InstanceId> {
-        self.at(parent)
-            .children
-            .iter()
-            .copied()
-            .find(|&child| self.at(child).name.as_bytes() == name)
+        self.find_child_counting(parent, name).0
+    }
+
+    /// The first child named `name`, and how many children's names a search of the list compares to find it: its place
+    /// and one, or every child for a miss (what a script's FindFirstChild pays for, cost.rs FIND_CHILD). A wide parent
+    /// that is searched again and again answers from an index of its children's names ([`ChildNames`]), with the same
+    /// two answers.
+    pub fn find_child_counting(&self, parent: InstanceId, name: &[u8]) -> (Option<InstanceId>, usize) {
+        let instance = self.at(parent);
+        let slots = &instance.children.slots;
+        let search = || match slots.iter().position(|&child| self.at(child).name.as_bytes() == name) {
+            Some(place) => (Some(slots[place]), place + 1),
+            None => (None, slots.len()),
+        };
+        if slots.len() < INDEXED_FROM {
+            return search();
+        }
+        let mut names = self.child_names.borrow_mut();
+        let names = &mut *names;
+        if let Some(index) = names.built.get_mut(&parent.index) {
+            if index.generation == parent.generation && index.child_version == instance.child_version && index.len as usize == slots.len() {
+                index.idle = 0;
+                let found = index.first(name_key(name), |place| slots.get(place as usize).is_some_and(|&child| self.at(child).name.as_bytes() == name));
+                let answer = match found {
+                    Some(place) => (Some(slots[place as usize]), place as usize + 1),
+                    None => (None, slots.len()),
+                };
+                #[cfg(test)]
+                {
+                    INDEXED_FINDS.with(|count| count.set(count.get() + 1));
+                    if VERIFY_CHILD_NAMES.with(std::cell::Cell::get) {
+                        assert_eq!(answer, search(), "the index of {parent:?}'s children's names answers as a search of them");
+                    }
+                }
+                return answer;
+            }
+            names.built.remove(&parent.index);
+        }
+        let answer = search();
+        let debt = names.debt.entry(parent.index).or_insert((parent.generation, 0));
+        if debt.0 != parent.generation {
+            *debt = (parent.generation, 0);
+        }
+        debt.1 = debt.1.saturating_add(answer.1 as u32);
+        if debt.1 as usize >= 2 * slots.len() {
+            names.debt.remove(&parent.index);
+            let index = ChildIndex::of(parent.generation, instance.child_version, slots.iter().map(|&child| self.at(child).name.as_bytes()));
+            names.built.insert(parent.index, index);
+        }
+        answer
     }
 
     pub fn find_child_of_class(&self, parent: InstanceId, class: ClassId) -> Option<InstanceId> {
@@ -2035,8 +2500,56 @@ impl Dom {
                 _ => Str::from(&*reflection.class(instance.class).name),
             },
         };
-        self.at_mut(id).name = name;
+        self.rename(id, name);
         self.name_version = self.name_version.wrapping_add(1);
+    }
+
+    /// Gives `id` the effective name `name`: its parent's index of its children's names follows.
+    fn rename(&mut self, id: InstanceId, name: Str) {
+        if self.child_names.get_mut().indexed()
+            && let Some(parent) = self.at(id).parent
+        {
+            let instance = self.at(id);
+            let (old, new, place) = (name_key(instance.name.as_bytes()), name_key(name.as_bytes()), instance.place);
+            if self.at(parent).children.slots.get(place as usize) != Some(&id) {
+                self.forget_child_names(parent);
+            } else if old != new {
+                self.edit_child_names(parent, 0, |index| index.remove(old, place) && index.insert(new, place));
+            }
+        }
+        self.at_mut(id).name = name;
+    }
+
+    /// Lets go of `parent`'s index of its children's names: its list is edited in a way the index does not follow.
+    fn forget_child_names(&mut self, parent: InstanceId) {
+        let names = self.child_names.get_mut();
+        if names.indexed() {
+            names.built.remove(&parent.index);
+        }
+    }
+
+    /// Takes an edit of `parent`'s children, made just now (its child version moved `bumps` times for it), into its index
+    /// of their names when it has one: `edit` says whether the index held what the edit took for granted. An index of
+    /// another version of the list (an edit this was not told of), one that disagrees, one of a list now too short for
+    /// one and one that is edited and never read are let go: the next finds search the list, and build one again if
+    /// they are many.
+    fn edit_child_names(&mut self, parent: InstanceId, bumps: u32, edit: impl FnOnce(&mut ChildIndex) -> bool) {
+        let instance = self.at(parent);
+        let (after, len) = (instance.child_version, instance.children.slots.len());
+        let names = self.child_names.get_mut();
+        let Some(index) = names.built.get_mut(&parent.index) else { return };
+        index.idle = index.idle.saturating_add(1);
+        if index.generation == parent.generation
+            && index.child_version == after.wrapping_sub(bumps)
+            && len >= INDEXED_FROM
+            && index.idle as usize <= 4 * len + 64
+            && edit(index)
+            && index.len as usize == len
+        {
+            index.child_version = after;
+        } else {
+            names.built.remove(&parent.index);
+        }
     }
 
     /// Stores `value` as RawSet does with one property lookup: (whether RawGet's value changed,
@@ -2108,12 +2621,92 @@ impl Dom {
 mod tests {
     use super::*;
 
-    /// Every instance holds the rarely set parts (a script's source, tags, callbacks) as one pointer
-    /// each, and its properties and attributes in 24 bytes: 176 bytes an instance (it was 248; 168 before each child kept its
-    /// place in its parent's list: Children).
+    /// The engines of one thread that use the process's shared reflection share one table of class defaults, each
+    /// class's computed once and equal to what an engine alone computes; another thread has its own table.
     #[test]
-    fn an_instance_is_176_bytes() {
-        assert_eq!(std::mem::size_of::<Instance>(), 176);
+    fn a_threads_engines_share_the_shared_reflections_class_defaults() {
+        let reflection = Reflection::shared().unwrap();
+        let part = reflection.class_id("Part").unwrap();
+        let frame = reflection.class_id("Frame").unwrap();
+        let (mut first, mut second) = (Defaults::default(), Defaults::default());
+        first.ensure(&reflection, part);
+        second.ensure(&reflection, frame);
+        second.ensure(&reflection, part);
+        let table = |defaults: &Defaults| Rc::as_ptr(defaults.shared.as_ref().expect("bound to the thread's table"));
+        assert_eq!(table(&first), table(&second));
+        for class in [part, frame] {
+            let alone = class_defaults(&reflection, class);
+            assert!(alone.len() > 10);
+            for (name, value) in &alone {
+                let shared = second.get(class, *name).unwrap_or_else(|| panic!("no default for {}", reflection.name(*name)));
+                assert_eq!(format!("{shared:?}"), format!("{value:?}"), "{}", reflection.name(*name));
+            }
+            let held = first.get(class, *alone.keys().next().unwrap());
+            // (a class the first table never ensured itself: the thread's table answers once any engine made one)
+            assert_eq!(held.is_some(), true);
+        }
+        // the values are the same blocks: computed once for the thread
+        let transparency = reflection.name_id("Transparency").unwrap();
+        assert!(std::ptr::eq(first.get(part, transparency).unwrap(), second.get(part, transparency).unwrap()));
+        // another thread: a table of its own
+        let here = table(&first) as usize;
+        let there = std::thread::spawn(move || {
+            let reflection = Reflection::shared().unwrap();
+            let mut defaults = Defaults::default();
+            defaults.ensure(&reflection, reflection.class_id("Part").unwrap());
+            Rc::as_ptr(defaults.shared.as_ref().unwrap()) as usize
+        })
+        .join()
+        .unwrap();
+        assert_ne!(here, there);
+        // a reflection of a host's own: a table of the engine's own
+        let own = Reflection::load().unwrap();
+        let mut defaults = Defaults::default();
+        defaults.ensure(&own, own.class_id("Part").unwrap());
+        assert!(defaults.shared.is_none());
+        assert!(defaults.get(own.class_id("Part").unwrap(), own.name_id("Transparency").unwrap()).is_some());
+    }
+
+    /// Every instance holds the parts few instances have (attributes, tags, a script's source, signals, callbacks, what
+    /// a model file held unmodelled) as one pointer to a block of 64 bytes made when one of them is first written, and
+    /// its place in the Studio snapshot in four bytes: 112 bytes an instance (it was 176 with each of them in the
+    /// instance, and 248 before they were a pointer each). One that has them holds 176 in all, as before.
+    #[test]
+    fn an_instance_is_112_bytes() {
+        assert_eq!((std::mem::size_of::<Instance>(), std::mem::size_of::<Cold>()), (112, 64));
+        let reflection = Reflection::shared().unwrap();
+        let mut dom = Dom::new();
+        let part = dom.create(&reflection, reflection.class_id("Part").unwrap());
+        // read, an instance's rarely held parts are empty and make no block
+        let instance = dom.at(part);
+        assert!(instance.cold().tags.is_empty() && instance.cold().attributes.is_empty() && instance.cold().callbacks.is_empty());
+        assert!(instance.cold().script.is_none() && instance.cold().signals.is_none() && instance.cold().unmodeled.is_none());
+        assert_eq!(instance.studio_node(), StudioNode::Unknown);
+        assert!(!instance.has_cold());
+        // written, they are the instance's own
+        dom.at_mut(part).cold_mut().tags.push(Str::from("T"));
+        dom.at_mut(part).set_studio_node(StudioNode::Node(7));
+        let other = dom.create(&reflection, reflection.class_id("Part").unwrap());
+        assert_eq!((dom.at(part).cold().tags.len(), dom.at(other).cold().tags.len()), (1, 0));
+        assert_eq!((dom.at(part).studio_node(), dom.at(other).studio_node()), (StudioNode::Node(7), StudioNode::Unknown));
+        dom.at_mut(other).set_studio_node(StudioNode::None);
+        assert_eq!(dom.at(other).studio_node(), StudioNode::None);
+        assert!(dom.at(part).has_cold() && !dom.at(other).has_cold());
+        // nothing set makes no block; something does, and nothing set after it clears it
+        let third = dom.create(&reflection, reflection.class_id("Part").unwrap());
+        let instance = dom.at_mut(third);
+        instance.set_attributes(Attributes::default());
+        instance.set_tags(ThinVec::default());
+        instance.set_script(None);
+        instance.set_callbacks(ThinVec::default());
+        instance.set_unmodeled(None);
+        instance.set_source(None);
+        instance.set_pinned_hash(Some(1));
+        assert!(!instance.has_cold());
+        instance.set_tags(vec![Str::from("T")].into());
+        assert!(instance.has_cold() && instance.cold().tags.len() == 1);
+        instance.set_tags(ThinVec::default());
+        assert!(instance.cold().tags.is_empty());
     }
 
     #[test]
@@ -2354,6 +2947,125 @@ mod tests {
         let weld = dom.create(&reflection, class("Weld"));
         dom.attach(weld, service);
         assert_eq!((dom.home(weld), dom.home(service)), (Some(service), None));
+    }
+
+    /// A child is found by name as a search of its parent's list finds it, with the count of names the search compares,
+    /// while the lists grow wide, shrink below the width an index is kept from and grow again: children made under
+    /// names many of them share, taken out from anywhere (the last child then moves into the place), freed, renamed,
+    /// given another class (a default name changes), moved between parents, lists put in another order, and a parent
+    /// replaced with its whole list. Most finds are answered from an index (each is checked against the search).
+    #[test]
+    fn a_wide_parents_children_are_found_by_name_as_a_search_finds_them() {
+        let reflection = Reflection::shared().unwrap();
+        let (folder, frame) = (reflection.class_id("Folder").unwrap(), reflection.class_id("Frame").unwrap());
+        let name = K::Name as NameId;
+        let mut dom = Dom::new();
+        let root = dom.create(&reflection, folder);
+        let mut parents: Vec<InstanceId> = (0..3)
+            .map(|_| {
+                let parent = dom.create(&reflection, folder);
+                dom.attach(parent, root);
+                parent
+            })
+            .collect();
+        let mut seed = 0x5eed_0005u64;
+        let mut next = move |limit: usize| {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            (seed.wrapping_mul(0x2545_f491_4f6c_dd1d) % limit as u64) as usize
+        };
+        let names: Vec<Str> = (0..40).map(|number| Str::from(format!("N{number}"))).collect();
+        let searched = |dom: &Dom, parent: InstanceId, name: &[u8]| {
+            let children = dom.at(parent).children.slice();
+            match children.iter().position(|&child| dom.at(child).name.as_bytes() == name) {
+                Some(place) => (Some(children[place]), place + 1),
+                None => (None, children.len()),
+            }
+        };
+        let indexed_before = INDEXED_FINDS.with(std::cell::Cell::get);
+        let (mut widest, mut finds) = (0, 0u64);
+        for round in 0..90_000 {
+            let at = next(3);
+            let parent = parents[at];
+            let count = dom.at(parent).children.len();
+            widest = widest.max(count);
+            // (the lists grow, hold and shrink in turn)
+            let (make, take) = match (round / 3000) % 3 {
+                0 => (22, 6),
+                1 => (10, 10),
+                _ => (3, 24),
+            };
+            let roll = next(100);
+            if roll < make {
+                let child = dom.create(&reflection, if next(9) == 0 { frame } else { folder });
+                // (one in five keeps its class's name)
+                if next(5) > 0 {
+                    dom.exchange(child, name, Value::String(names[next(names.len())].clone()));
+                    dom.refresh_name(&reflection, child);
+                }
+                dom.attach(child, parent);
+            } else if roll < make + take {
+                if count > 0 {
+                    let child = dom.at(parent).children.slice()[match next(4) {
+                        0 => 0,
+                        1 => count - 1,
+                        _ => next(count),
+                    }];
+                    if next(3) == 0 {
+                        dom.reparent(child, Some(parents[(at + 1) % 3]));
+                    } else {
+                        dom.detach(child);
+                        dom.free(child);
+                    }
+                }
+            } else if roll < make + take + 8 {
+                if count > 0 {
+                    let child = dom.at(parent).children.slice()[next(count)];
+                    match next(4) {
+                        0 => {
+                            let to = if dom.at(child).class == folder { frame } else { folder };
+                            dom.set_class(&reflection, child, to);
+                        }
+                        _ => {
+                            dom.exchange(child, name, Value::String(names[next(names.len())].clone()));
+                            dom.refresh_name(&reflection, child);
+                        }
+                    }
+                }
+            } else if roll < make + take + 9 && round % 7 == 0 {
+                match next(2) {
+                    0 => {
+                        let mut order = dom.at(parent).children.to_vec();
+                        order.reverse();
+                        dom.reorder_children(parent, &order);
+                    }
+                    _ => {
+                        let new = dom.create(&reflection, folder);
+                        dom.hand_children(parent, new);
+                        dom.replace_child(root, parent, new);
+                        dom.free(parent);
+                        parents[at] = new;
+                    }
+                }
+            } else {
+                let wanted: &[u8] = match next(46) {
+                    40 => b"Folder",
+                    41 => b"Frame",
+                    42..=45 => b"Nobody",
+                    number => names[number].as_bytes(),
+                };
+                // (several finds in a row, as a script looks things up: what an index is built for)
+                for _ in 0..1 + next(3) {
+                    assert_eq!(dom.find_child_counting(parent, wanted), searched(&dom, parent, wanted), "round {round}: {:?} among {count}", Str::new(wanted));
+                    assert_eq!(dom.find_child(parent, wanted), searched(&dom, parent, wanted).0);
+                    finds += 2;
+                }
+            }
+        }
+        let indexed = INDEXED_FINDS.with(std::cell::Cell::get) - indexed_before;
+        assert!(widest > 300, "lists as wide as {widest}");
+        assert!(indexed > finds / 2, "{indexed} of {finds} finds were answered from an index");
     }
 
     /// Each instance's children are in the order a client keeps them in (GetChildren's) and each child at its place in its parent's

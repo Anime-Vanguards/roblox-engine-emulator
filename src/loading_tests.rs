@@ -565,8 +565,30 @@ fn a_test_script_is_checked_after_it_waits() {
     run(Options::default(), "task.wait(2) assert(false, 'checked after the wait')");
 }
 
-/// Requiring a file-backed ModuleScript pins the first text read on the instance so overwriting
-/// the file mid-run never changes `.Source`, a later `Clone()` require, or an Actor VM's require.
+/// Where a VM's start goes, over many starts in one process, as a command's profile prints it
+/// (`cargo test --release --lib start_phases -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn start_phases() {
+    // (the process's own first start: the reflection, the engine's bytecode)
+    let _ = run(Options::default(), "print(1)");
+    super::timing::begin(std::time::Instant::now());
+    for _ in 0..300 {
+        let engine = super::timing::time("bench: Engine::new", || Engine::new(Options::default()).expect("engine"));
+        let lua = super::timing::time("bench: Lua::new", Lua::new);
+        super::timing::time("bench: start", || engine_lua::start(&lua, &engine).expect("start"));
+        super::timing::time("bench: drop", move || {
+            drop(lua);
+            drop(engine);
+        });
+    }
+    println!("{}", super::timing::finish().unwrap_or_default());
+}
+
+/// Requiring a file-backed ModuleScript pins the first text read on the instance so overwriting the file mid-run never
+/// changes `.Source`, a later `Clone()` require, or an Actor VM's require: they give the text and run the code the first
+/// require loaded, whether its bytecode was compiled then or came from the module store (lua/modules.rs `Text`), and
+/// whether the file is overwritten before the first `.Source` read or after it.
 #[test]
 fn require_pins_first_read_source_for_source_property_clones_and_actors() {
     let folder = std::env::temp_dir().join(format!(
@@ -588,8 +610,8 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
 
     let overwrite_path = config_file.clone();
     let overwrite_fn = lua
-        .create_function(move |_, ()| {
-            std::fs::write(&overwrite_path, second_text).map_err(LuaError::external)?;
+        .create_function(move |_, text: Option<String>| {
+            std::fs::write(&overwrite_path, text.as_deref().unwrap_or(second_text)).map_err(LuaError::external)?;
             Ok(())
         })
         .unwrap();
@@ -607,6 +629,11 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
         Cloned.Parent = RS
         local FromClone = require(Cloned)
         local SourceProp = Config.Source
+        __overwriteConfig("return \"third\"")
+        local SourceAgain = Config.Source
+        local Late = Config:Clone()
+        Late.Parent = RS
+        local FromLate = require(Late)
         local Actor = Instance.new("Actor")
         local Worker = Instance.new("LocalScript")
         Worker.Source = [[
@@ -616,7 +643,8 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
         Worker.Parent = Actor
         -- (a LocalScript runs in the player's PlayerScripts, as a client runs it: scripts.rs)
         Actor.Parent = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerScripts")
-        print("main", Initial, FromClone, SourceProp)
+        print("main", Initial, FromClone, FromLate, SourceProp)
+        print("again", SourceAgain == SourceProp)
         "##,
     );
     let _ = std::fs::remove_dir_all(&folder);
@@ -624,7 +652,8 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
         &lines,
         // (the Actor's worker starts at its turn in the deferred queue, after the main script's line: scripts.rs)
         &[
-            "main first-read first-read return \"first-read\"",
+            "main first-read first-read first-read return \"first-read\"",
+            "again true",
             "actor first-read",
         ],
     );

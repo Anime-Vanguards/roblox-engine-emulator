@@ -4101,7 +4101,7 @@ fn lazily_made_instances_share_their_nodes_properties_until_written() {
             let torso = state.dom.find_child(unit, b"Torso").unwrap();
             assert!(matches!(state.dom.at(unit).props, Props::Plan(..)));
             assert!(matches!(state.dom.at(torso).props, Props::Plan(..)));
-            assert!(matches!(state.dom.at(torso).attributes, super::dom::Attributes::Plan(..)), "attributes read through the import");
+            assert!(matches!(state.dom.at(torso).cold().attributes, super::dom::Attributes::Plan(..)), "attributes read through the import");
             assert!(matches!(state.dom.at(state.dom.find_child(torso, b"Self").unwrap()).props, Props::Own(_)), "a node with a reference has its own");
         } else {
             plan.instantiate(&engine, Some(folder));
@@ -4114,8 +4114,8 @@ fn lazily_made_instances_share_their_nodes_properties_until_written() {
             let copy = state.dom.find_child(engine.world().workspace, b"Copy").unwrap();
             assert!(matches!(state.dom.at(copy).props, Props::Own(_)), "renamed");
             let copied_torso = state.dom.find_child(copy, b"Torso").unwrap();
-            assert!(matches!(state.dom.at(copied_torso).attributes, super::dom::Attributes::Own(_)), "an attribute set");
-            assert!(matches!(state.dom.at(state.dom.find_child(unit, b"Torso").unwrap()).attributes, super::dom::Attributes::Plan(..)), "untouched by its copy's");
+            assert!(matches!(state.dom.at(copied_torso).cold().attributes, super::dom::Attributes::Own(_)), "an attribute set");
+            assert!(matches!(state.dom.at(state.dom.find_child(unit, b"Torso").unwrap()).cold().attributes, super::dom::Attributes::Plan(..)), "untouched by its copy's");
             let grip = state.dom.find_child(state.dom.find_child(copy, b"Torso").unwrap(), b"Grip").unwrap();
             assert!(matches!(state.dom.at(grip).props, Props::Plan(..)), "an unchanged copy shares");
         }
@@ -4132,8 +4132,8 @@ fn lazily_made_instances_share_their_nodes_properties_until_written() {
                             None => format!("{}={value:?}", engine.reflection.name(name)),
                         })
                         .collect();
-                    let attributes: Vec<String> = instance.attributes.iter().map(|(name, value)| format!("{}={value:?}", name.to_str_lossy())).collect();
-                    listing.push(format!("{} {} {} [{}] {}", state.dom.full_name(&engine.reflection, id), props.join(" "), instance.props.len(), attributes.join(" "), instance.attributes.len()));
+                    let attributes: Vec<String> = instance.cold().attributes.iter().map(|(name, value)| format!("{}={value:?}", name.to_str_lossy())).collect();
+                    listing.push(format!("{} {} {} [{}] {}", state.dom.full_name(&engine.reflection, id), props.join(" "), instance.props.len(), attributes.join(" "), instance.cold().attributes.len()));
                 }
             }
         }

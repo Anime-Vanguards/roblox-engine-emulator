@@ -3206,6 +3206,124 @@ pub struct VmCounters {
     pub coldcode: u64,
 }
 
+/// What [`luau`] reads of a VM's counters as they were at some moment, kept to price that moment later (the script
+/// timeout's start of a resumption: watchdog.rs `begin`).
+///
+/// A copy of the whole struct is 6,360 bytes, made at every resumption for a price that is asked for only when a
+/// resumption runs long. [`luau`] reads less than a third of it: the opcode slots the VM has opcodes for of `ops` and
+/// `nativeops` ([`ACTIVE_OP_SLOTS`]; the slots past them only when one of them counts, which no VM's do), the hostops no
+/// opcode reaches ([`FIRST_SPECIAL_SLOT`] on) and 23 counts beside them. Those are what is copied, 1,928 bytes, and the
+/// price is [`luau`]'s own of them: the same sum of the same numbers.
+pub struct KeptCounters {
+    counters: Box<VmCounters>,
+    /// Whether the kept `ops` and `nativeops` hold counts past [`ACTIVE_OP_SLOTS`]
+    tails: [bool; 2],
+}
+
+impl Default for KeptCounters {
+    fn default() -> Self {
+        // (all integers: zero is a valid VmCounters)
+        KeptCounters { counters: Box::new(unsafe { std::mem::zeroed() }), tails: [false; 2] }
+    }
+}
+
+impl KeptCounters {
+    /// Keeps `live` as it is now.
+    #[inline]
+    pub fn keep(&mut self, live: &VmCounters) {
+        #[inline]
+        fn ops(live: &[u64; 256], kept: &mut [u64; 256], tail: &mut bool) {
+            kept[..ACTIVE_OP_SLOTS].copy_from_slice(&live[..ACTIVE_OP_SLOTS]);
+            if live[ACTIVE_OP_SLOTS..].iter().fold(0u64, |acc, &count| acc | count) != 0 {
+                kept[ACTIVE_OP_SLOTS..].copy_from_slice(&live[ACTIVE_OP_SLOTS..]);
+                *tail = true;
+            } else if *tail {
+                kept[ACTIVE_OP_SLOTS..].fill(0);
+                *tail = false;
+            }
+        }
+        let kept = &mut *self.counters;
+        ops(&live.ops, &mut kept.ops, &mut self.tails[0]);
+        ops(&live.nativeops, &mut kept.nativeops, &mut self.tails[1]);
+        kept.hostops[FIRST_SPECIAL_SLOT..].copy_from_slice(&live.hostops[FIRST_SPECIAL_SLOT..]);
+        kept.ccalls = live.ccalls;
+        kept.hostcalls = live.hostcalls;
+        kept.objects = live.objects;
+        kept.stored = live.stored;
+        kept.rehashed = live.rehashed;
+        kept.hostnanos = live.hostnanos;
+        kept.vectormagnitudes = live.vectormagnitudes;
+        kept.vectorunits = live.vectorunits;
+        kept.vectormethods = live.vectormethods;
+        kept.slowimports = live.slowimports;
+        kept.numtostr = live.numtostr;
+        kept.sortcompares = live.sortcompares;
+        kept.sortcalls = live.sortcalls;
+        kept.createitems = live.createitems;
+        kept.cloneitems = live.cloneitems;
+        kept.concatitems = live.concatitems;
+        kept.splitparts = live.splitparts;
+        kept.formats = live.formats;
+        kept.newstrings = live.newstrings;
+        kept.coldtables = live.coldtables;
+        kept.coldclosures = live.coldclosures;
+        kept.coldprotos = live.coldprotos;
+        kept.coldcode = live.coldcode;
+    }
+
+    /// [`luau`] of the counters as they were kept
+    #[inline]
+    pub fn seconds(&self) -> f64 {
+        luau(&self.counters)
+    }
+}
+
+/// What [`KeptCounters`] keeps is all [`luau`] reads: counters filled with any numbers, slot by slot, price the same kept
+/// as whole, bit for bit, whether or not the slots past the VM's opcodes count, keep after keep.
+#[cfg(test)]
+#[test]
+fn the_kept_part_of_a_vms_counters_prices_as_the_whole() {
+    let slots = std::mem::size_of::<VmCounters>() / 8;
+    let mut seed = 0x5eed_0006u64;
+    let mut next = move || {
+        seed ^= seed >> 12;
+        seed ^= seed << 25;
+        seed ^= seed >> 27;
+        seed.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    };
+    let mut kept = KeptCounters::default();
+    let (mut with_tail, mut without) = (0, 0);
+    for round in 0..4000usize {
+        let mut live: VmCounters = unsafe { std::mem::zeroed() };
+        let words = unsafe { std::slice::from_raw_parts_mut(&mut live as *mut VmCounters as *mut u64, slots) };
+        // (counts of every size, and rounds whose counts are few)
+        let (shift, sparse) = ([0, 20, 40, 52][round % 4], round % 5 == 0);
+        for word in words.iter_mut() {
+            *word = if sparse && next() % 8 != 0 { 0 } else { next() >> shift };
+        }
+        // two rounds in three as a VM counts: nothing past its opcodes; and now and then no native instruction at all
+        if round % 3 != 0 {
+            live.ops[ACTIVE_OP_SLOTS..].fill(0);
+            live.nativeops[ACTIVE_OP_SLOTS..].fill(0);
+        } else if round % 2 == 0 {
+            live.ops[ACTIVE_OP_SLOTS..].fill(0);
+        }
+        if round % 7 == 0 {
+            live.nativeops.fill(0);
+        }
+        kept.keep(&live);
+        assert_eq!(kept.seconds().to_bits(), luau(&live).to_bits(), "round {round}");
+        if kept.tails[0] || kept.tails[1] {
+            with_tail += 1;
+        } else {
+            without += 1;
+        }
+    }
+    assert!(with_tail > 500 && without > 500, "{with_tail} with counts past the opcodes, {without} without");
+    let copied = 2 * ACTIVE_OP_SLOTS + (256 - FIRST_SPECIAL_SLOT) + 23;
+    assert_eq!((std::mem::size_of::<VmCounters>(), copied * 8), (6360, 1928), "what a keep copies of the struct");
+}
+
 unsafe extern "C-unwind" {
     pub fn lua_workcounters(state: *mut mlua::ffi::lua_State) -> *const VmCounters;
     fn lua_setworkexempt(state: *mut mlua::ffi::lua_State, index: std::ffi::c_int);

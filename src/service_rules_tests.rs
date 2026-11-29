@@ -334,3 +334,87 @@ fn a_collection_follows_its_members_at_deferred_points() {
         ]
     );
 }
+
+/// The members that leave a collection in one job leave its ordered list together, and the others stay in the order they
+/// joined in: what a Destroy's OnRemoved calls show. And a subtree of 10,000 members moved out of the root costs its
+/// size (each leaver once went through the whole list: 50 million entries).
+#[test]
+fn a_collections_members_leave_in_one_pass_and_the_rest_keep_their_order() {
+    let source = "local CS = game:GetService('CollectionService')\n\
+         local Root = Instance.new('Folder') Root.Parent = workspace\n\
+         local Boxes = {}\n\
+         for B = 1, 3 do Boxes[B] = Instance.new('Folder') Boxes[B].Name = 'Box' .. B Boxes[B].Parent = Root end\n\
+         for I = 1, 9 do local P = Instance.new('Part') P.Name = 'P' .. I P:AddTag('T') P.Parent = Boxes[(I - 1) % 3 + 1] end\n\
+         local H = CS:CreateCollection('.T', Root)\n\
+         local Log = {}\n\
+         H.OnRemoved = function(I) table.insert(Log, I.Name) end\n\
+         task.wait()\n\
+         Boxes[2].Parent = nil\n\
+         print('moved out', H:GetCount())\n\
+         task.wait()\n\
+         print(table.concat(Log, ' '), H:GetCount())\n\
+         table.clear(Log)\n\
+         Boxes[2].Parent = Root\n\
+         task.wait()\n\
+         print('back', H:GetCount())\n\
+         Root.P1:RemoveTag('T')\n\
+         task.wait()\n\
+         print(table.concat(Log, ' '), H:GetCount())\n\
+         table.clear(Log)\n\
+         H:Destroy()\n\
+         task.wait()\n\
+         print(table.concat(Log, ' '))";
+    let source = source.replace("Root.P1:", "Boxes[1].P1:");
+    let lines = printed(play(), &source, 1.0);
+    assert_eq!(lines, ["moved out 6", "P2 P5 P8 6", "back 9", "P1 8", "P4 P7 P3 P6 P9 P2 P5 P8"]);
+
+    let wide = "local CS = game:GetService('CollectionService')\n\
+         local Root = Instance.new('Folder') Root.Parent = workspace\n\
+         local Box = Instance.new('Folder') Box.Parent = Root\n\
+         for I = 1, 10000 do local P = Instance.new('Folder') P:AddTag('T') P.Parent = Box end\n\
+         local H = CS:CreateCollection('.T', Root)\n\
+         local Removed = 0\n\
+         H.OnRemoved = function() Removed += 1 end\n\
+         task.wait()\n\
+         print(H:GetCount())\n\
+         Box.Parent = nil\n\
+         task.wait()\n\
+         print(H:GetCount(), Removed)\n\
+         Box.Parent = Root\n\
+         task.wait()\n\
+         print(H:GetCount())";
+    let started = std::time::Instant::now();
+    let lines = printed(play(), wide, 1.0);
+    let took = started.elapsed();
+    eprintln!("CollectionService: 10000 members moved out of a collection's root and back, the whole run: {took:?}");
+    assert_eq!(lines, ["10000", "0 10000", "10000"]);
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+}
+
+/// A folder of 10,000 children answers 10,000 finds of its children and 10,000 finds of names it has none of from an
+/// index of their names, each find charged what a search of the list costs: where the search compared 150 million names,
+/// the run takes what making the children takes.
+#[test]
+fn ten_thousand_finds_among_ten_thousand_children_are_answered_from_an_index() {
+    let source = "local Root = Instance.new('Folder') Root.Parent = workspace\n\
+         for I = 1, 10000 do local P = Instance.new('Folder') P.Name = 'Tile' .. I P.Parent = Root end\n\
+         local Found, Missed, Indexed = 0, 0, 0\n\
+         for I = 1, 10000 do local T = Root:FindFirstChild('Tile' .. I) if T and T.Name == 'Tile' .. I then Found += 1 end end\n\
+         for I = 1, 10000 do if not Root:FindFirstChild('None' .. I) then Missed += 1 end end\n\
+         for I = 1, 10000, 100 do if (Root :: any)['Tile' .. I] then Indexed += 1 end end\n\
+         Root.Tile7.Name = 'Tile9000'\n\
+         Root.Tile5000:Destroy()\n\
+         print(Found, Missed, Indexed, Root:FindFirstChild('Tile7'), Root:FindFirstChild('Tile9000') == Root:GetChildren()[7], Root:FindFirstChild('Tile5000'), Root:GetChildren()[5000].Name)";
+    // (a timed run: its finds are not each checked against a search of the list, as every other test's are)
+    let (verified, before) = (super::dom::VERIFY_CHILD_NAMES.with(|verify| verify.replace(false)), super::dom::INDEXED_FINDS.with(std::cell::Cell::get));
+    let started = std::time::Instant::now();
+    let lines = printed(play(), source, 0.1);
+    let took = started.elapsed();
+    super::dom::VERIFY_CHILD_NAMES.with(|verify| verify.set(verified));
+    let indexed = super::dom::INDEXED_FINDS.with(std::cell::Cell::get) - before;
+    eprintln!("FindFirstChild: 20100 finds among 10000 children, the whole run with making them: {took:?}, {indexed} from the index");
+    assert_eq!(lines, ["10000 10000 100 nil true nil Tile10000"]);
+    // (the first 200 finds search the list: they compare twice its length, and then the index is built)
+    assert!(indexed >= 19_800, "{indexed} finds from the index");
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+}

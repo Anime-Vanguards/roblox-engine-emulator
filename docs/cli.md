@@ -26,6 +26,7 @@ ree record --harness path/to/Harness.luau --out out/scene --roots "game/shared;g
 ror video out/scene/scene.rbxm --playback out/scene/playback.json --duration 3
 ree run --harness path/to/Probe.luau --seconds 1     # JSON status + timestamped output (no recording)
 ree run --harness path/to/Server.luau --run-context server --seconds 60   # Play-mode server (`@done` stops early)
+ree run --batch jobs.json                            # Many runs in one process ("Batches" below); `--batch -` reads the jobs from standard input
 ree record --service ...                             # Run via warm background service
 ree record ... --profile                             # Print wall-time phase breakdown to stderr
 ree run ... --profile boundary [--profile-out f.json]  # Price Luau-to-engine boundary crossings per call site
@@ -37,6 +38,10 @@ ree profile render out/scene/profile --view all --out shots   # Render viewer ta
 ree serve --status                                   # Inspect running services (--stop to shut down)
 ree serve --warm --roots "game/shared;game/src" --assets-at ReplicatedStorage.Bundles --assets Models
 ```
+
+**Batches:** `ree run --batch <jobs.json>` runs many independent runs in one process, on `workers` threads (as many as the machine's processors when not given): `{"workers": 4, "jobs": [{"id": "a", "args": ["--harness", "A.luau", "--seconds", "1"]}, ...]}`. Each job is a `ree run` of its own in every way that shows: its own engine, VM and DataModel, the arguments a `ree run` takes, its own summary and exit code, and its own wall-clock cap when its arguments give `--max-wall-seconds`. What the jobs share is what the process read and compiled (module bytecode, parsed JSON, directory listings), which stay as they were read for the whole batch. The batch prints one line, `{"results": [{"id", "code", "wallSeconds", "summary"}, ...]}` in the jobs' order (a job whose arguments were refused has `"error"` and code 1 instead of a summary; `"dependencies": true` on a job adds the files it read), and exits 0 once every job has ended, whatever their codes.
+
+`--batch -` reads the jobs from standard input instead of a file. A job's `"harness"` is its harness's text, given with the job: its `--harness <name.luau>` then only names the harness (the module is named by the file's stem, as a file's would be) and no file is read. A caller that makes its harnesses up, as `tools/parity/run.mjs` does for its probes, so writes no file at all for a batch.
 
 ## Harnesses and `Context`
 
@@ -316,7 +321,7 @@ Each probe diffs `playback.json`, `camera.json`, `events.json`, and per-frame `f
 
 `--service` delegates `ree run` and `ree record` to a warm `ree serve` daemon sharing the same build and environment. The daemon keeps the reflection database, compiled module bytecode, and converted bundle plans in memory (~0.25 GB idle) while isolating every job in its own fresh engine, Luau VM, and `DataModel`.
 
-- **Auto-start & lifecycle:** A lone command runs in-process (avoiding ~0.4 s daemon startup). A second invocation within 10 s starts the daemon detached from a binary copy in `<state dir>/bin` (so Cargo can rebuild `ree` freely; newer builds replace it). With `REE_SERVICE_LINK=1` that file is a hard link to the binary instead (a copy where the volume allows no link), for a binary nothing rebuilds or replaces while its services run, such as a test suite's install: a virus scanner reads every new copy of an executable in full. Runs with CWD = `<state dir>` so git worktrees aren't locked, and exits 20 s after its last job (`--idle`; health checks and pre-warming don't reset idle).
+- **Auto-start & lifecycle:** A lone command runs in-process (avoiding ~0.4 s daemon startup). A second invocation within 10 s starts the daemon detached, with no copy of the binary where the system allows: on Linux and macOS it runs the binary itself (a running program's file can be removed and replaced there), and on Windows a hard link to it in `<state dir>/bin`, so Cargo and installers that remove or rename `ree` before writing the new one still work while a service runs (a newer build's service replaces it; the link is a copy where none can be made, such as a state dir on another volume). What the link gives up is writing over the binary in place while its service runs, which Windows refuses for a running program: `REE_SERVICE_LINK=0` makes the service run from a copy in `<state dir>/bin` for that (a virus scanner reads every new copy of an executable in full), and `REE_SERVICE_LINK=1` asks for the link on every system. Runs with CWD = `<state dir>` so git worktrees aren't locked, and exits 20 s after its last job (`--idle`; health checks and pre-warming don't reset idle).
 - **Concurrency:** Runs `REE_SERVE_WORKERS` parallel workers (default: `clamp(min(threads/4, ram_gb/4), 1, 4)`, or `ree serve --workers <n>`), refusing concurrent starts when free RAM < 2 GB.
 - **Service key & security:** Keyed by build +
   environment variables a run reads (`RUR_*`, `REE_*`, `ROR_*`).

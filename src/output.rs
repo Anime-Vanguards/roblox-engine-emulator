@@ -85,6 +85,13 @@ pub struct Output {
     pub side: Option<&'static str>,
     /// A loopback run's server: its lines go to the client's list, which holds both sides' in the order written
     pub forward: Option<Forward>,
+    /// Optional per-run byte cap on collected output (used by `--batch` jobs so a runaway printing probe cannot
+    /// exhaust memory or exceed the batch stdout buffer; matches one-shot `maxBuffer = 256 MiB`).
+    byte_cap: Option<usize>,
+    /// Approximate serialized bytes accumulated in `entries` so far.
+    bytes_used: usize,
+    /// True once `bytes_used` exceeded `byte_cap`.
+    pub cap_exceeded: bool,
 }
 
 /// The engine whose list a loopback server's lines go to ([`Output::forward`])
@@ -126,10 +133,23 @@ impl Output {
         self.push(entry);
     }
 
+    /// Caps approximate output bytes kept in memory; once exceeded, further lines are dropped and [`Self::cap_exceeded`] is set.
+    pub fn set_byte_cap(&mut self, cap: usize) {
+        self.byte_cap = Some(cap);
+    }
+
     /// Keeps a line written (a loopback server's, forwarded: its `done` counts here too)
     fn push(&mut self, entry: Entry) {
         if entry.kind == "print" && entry.message == DONE {
             self.done = true;
+        }
+        if let Some(cap) = self.byte_cap {
+            let approx = entry.message.len().saturating_add(entry.trace.as_ref().map_or(0, String::len)).saturating_add(64);
+            self.bytes_used = self.bytes_used.saturating_add(approx);
+            if self.bytes_used > cap {
+                self.cap_exceeded = true;
+                return;
+            }
         }
         match &mut self.spool {
             Some(spool) => spool.write(&entry),

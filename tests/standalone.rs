@@ -319,3 +319,72 @@ end
     assert!(lists > 0, "the batch's module lists belong in the redirected state dir {}", state.display());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `ree run --batch -` reads its jobs from standard input, and a job's `harness` is its harness's text: the run is the
+/// one of a file of that text at the job's `--harness` path (the same output, the same script name in an error's text
+/// and traceback), and nothing is read from or written at that path.
+#[test]
+fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() {
+    use std::io::Write;
+    let root = std::env::temp_dir().join(format!("ree-run-batch-text-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let empty = root.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let state = root.join("state");
+    let prints = "return function(Context)\n\tprint(\"from\", script:GetFullName(), Context.Word)\n\tprint(debug.info(1, \"s\"))\n\tprint(\"@done\")\nend\n";
+    let fails = "return function(Context)\n\tprint(\"before\")\n\terror(\"the harness failed\")\nend\n";
+    let job_args = |name: &str| -> Vec<String> {
+        ["--harness", root.join(name).to_str().unwrap(), "--roots", empty.to_str().unwrap(), "--offline", "--seconds", "1", "--context", r#"{"Word":"given"}"#].iter().map(|arg| arg.to_string()).collect()
+    };
+    let spec = serde_json::json!({
+        "workers": 2,
+        "jobs": [
+            { "id": "prints", "args": job_args("Named.luau"), "harness": prints },
+            { "id": "fails", "args": job_args("Failing.luau"), "harness": fails },
+            // (a job's text names nothing by itself: without --harness there is no module name for it)
+            { "id": "unnamed", "args": ["--roots", empty.to_str().unwrap(), "--run-context", "loopback", "--offline", "--seconds", "1"], "harness": prints },
+        ]
+    });
+    let mut batch = Command::new(env!("CARGO_BIN_EXE_ree"))
+        .args(["run", "--batch", "-"])
+        .env("RUR_STATE_DIR", &state)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("ree run --batch - starts");
+    batch.stdin.take().unwrap().write_all(serde_json::to_string(&spec).unwrap().as_bytes()).unwrap();
+    let output = batch.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", describe(&output));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid batch JSON");
+    let results = report["results"].as_array().expect("results array");
+    assert_eq!(results.iter().map(|result| result["id"].as_str().unwrap()).collect::<Vec<_>>(), ["prints", "fails", "unnamed"]);
+    assert!(!root.join("Named.luau").exists() && !root.join("Failing.luau").exists(), "a job's text is no file");
+    assert!(results[2]["error"].as_str().is_some_and(|error| error.contains("--harness")), "{}", results[2]);
+
+    // The same texts as files at those paths, each in a `ree run` of its own
+    for (index, (name, text)) in [("Named.luau", prints), ("Failing.luau", fails)].into_iter().enumerate() {
+        std::fs::write(root.join(name), text).unwrap();
+        let alone = Command::new(env!("CARGO_BIN_EXE_ree")).arg("run").args(job_args(name)).env("RUR_STATE_DIR", &state).output().expect("ree run executes");
+        let summary: serde_json::Value = serde_json::from_slice(String::from_utf8_lossy(&alone.stdout).trim().lines().last().unwrap_or_default().as_bytes()).unwrap_or_else(|_| panic!("{}", describe(&alone)));
+        let job = &results[index];
+        assert_eq!(job["code"].as_i64(), alone.status.code().map(i64::from), "{name}");
+        for field in ["status", "output", "errors", "failure", "done", "frames", "harness"] {
+            assert_eq!(job["summary"][field], summary[field], "{name}: {field}");
+        }
+    }
+    let printed: Vec<&str> = results[0]["summary"]["output"].as_array().unwrap().iter().filter_map(|entry| entry["message"].as_str()).collect();
+    assert_eq!(printed, ["from ReplicatedStorage.RURFixtures.Named given", "ReplicatedStorage.RURFixtures.Named", "@done"]);
+    assert_eq!(results[1]["summary"]["status"], "error");
+    assert!(results[1]["summary"]["failure"].as_str().is_some_and(|failure| failure.contains("ReplicatedStorage.RURFixtures.Failing:3: the harness failed")), "{}", results[1]["summary"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The parity runner's own tests (tools/parity/test.mjs): its line diff, and its probes read from one batch as from a
+/// process each.
+#[test]
+fn the_parity_runner_reads_one_batch_as_it_reads_a_process_for_each_probe() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/parity/test.mjs");
+    let result = Command::new("node").arg("--test").arg(script).env("REE_TEST_BINARY", env!("CARGO_BIN_EXE_ree")).output().expect("Node.js runs the parity runner's tests");
+    assert!(result.status.success(), "{}", describe(&result));
+}

@@ -1550,6 +1550,7 @@ name = "roblox-engine-emulator"
 version = "0.15.0"
 dependencies = [
  "base64",
+ "cc",
  "chrono",
  "dhat",
  "glam",

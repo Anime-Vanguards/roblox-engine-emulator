@@ -1054,6 +1054,7 @@ fn a_harness_requires_its_own_modules() {
         let args = super::run::RecordArgs {
             engine: crate::launch::Args::default(),
             harness: root.join(harness).to_string_lossy().into_owned(),
+            harness_text: None,
             out: None,
             seconds: 1.0 / 60.0,
             fps: 60.0,
@@ -1064,6 +1065,7 @@ fn a_harness_requires_its_own_modules() {
             script_timeout: None,
             script_timeouts: None,
             max_wall_seconds: None,
+            max_output_bytes: None,
             timing_check: false,
             clock_probe: None,
             latency: None,
@@ -2239,6 +2241,7 @@ fn frame_times_replay_a_take_then_go_on_at_the_frame_rate() {
     let args = |frame_times: Option<Vec<f64>>| super::run::RecordArgs {
         engine: crate::launch::Args::default(),
         harness: String::new(),
+        harness_text: None,
         out: None,
         seconds: 0.1,
         fps: 60.0,
@@ -2249,6 +2252,7 @@ fn frame_times_replay_a_take_then_go_on_at_the_frame_rate() {
         script_timeout: None,
         script_timeouts: None,
         max_wall_seconds: None,
+        max_output_bytes: None,
         timing_check: false,
         clock_probe: None,
         latency: None,
@@ -2503,6 +2507,7 @@ fn trace_writes_names_the_line_of_each_write() {
     let args = super::run::RecordArgs {
         engine: crate::launch::Args::default(),
         harness: harness.to_string_lossy().into_owned(),
+        harness_text: None,
         out: None,
         seconds: 1.0 / 60.0,
         fps: 60.0,
@@ -2513,6 +2518,7 @@ fn trace_writes_names_the_line_of_each_write() {
         script_timeout: None,
         script_timeouts: None,
         max_wall_seconds: None,
+        max_output_bytes: None,
         timing_check: false,
         clock_probe: None,
         latency: None,
@@ -2566,6 +2572,7 @@ fn trace_writes_star_names_every_property_and_attribute_write() {
     let args = super::run::RecordArgs {
         engine: crate::launch::Args::default(),
         harness: harness.to_string_lossy().into_owned(),
+        harness_text: None,
         out: None,
         seconds: 1.0 / 60.0,
         fps: 60.0,
@@ -2576,6 +2583,7 @@ fn trace_writes_star_names_every_property_and_attribute_write() {
         script_timeout: None,
         script_timeouts: None,
         max_wall_seconds: None,
+        max_output_bytes: None,
         timing_check: false,
         clock_probe: None,
         latency: None,
@@ -2628,6 +2636,7 @@ fn profile_phase_splits_the_allocation_profile() {
     let args = super::run::RecordArgs {
         engine: crate::launch::Args::default(),
         harness: harness.to_string_lossy().into_owned(),
+        harness_text: None,
         out: None,
         seconds: 1.0,
         fps: 30.0,
@@ -2638,6 +2647,7 @@ fn profile_phase_splits_the_allocation_profile() {
         script_timeout: None,
         script_timeouts: None,
         max_wall_seconds: None,
+        max_output_bytes: None,
         timing_check: false,
         clock_probe: None,
         latency: None,
@@ -2696,6 +2706,7 @@ fn census_names_the_line_behind_what_accumulates() {
     let args = super::run::RecordArgs {
         engine: crate::launch::Args::default(),
         harness: harness.to_string_lossy().into_owned(),
+        harness_text: None,
         out: None,
         seconds: 2.0,
         fps: 60.0,
@@ -2706,6 +2717,7 @@ fn census_names_the_line_behind_what_accumulates() {
         script_timeout: None,
         script_timeouts: None,
         max_wall_seconds: None,
+        max_output_bytes: None,
         timing_check: false,
         clock_probe: None,
         latency: None,
@@ -2778,6 +2790,7 @@ fn holders_name_what_keeps_an_orphan_tree_alive() {
     let args = super::run::RecordArgs {
         engine: crate::launch::Args::default(),
         harness: harness.to_string_lossy().into_owned(),
+        harness_text: None,
         out: None,
         seconds: 1.0,
         fps: 60.0,
@@ -2788,6 +2801,7 @@ fn holders_name_what_keeps_an_orphan_tree_alive() {
         script_timeout: None,
         script_timeouts: None,
         max_wall_seconds: None,
+        max_output_bytes: None,
         timing_check: false,
         clock_probe: None,
         latency: None,
@@ -3040,6 +3054,242 @@ fn studio_only_placeholders_are_not_drawn_whenever_they_are_built() {
     }
     instance(&scene, &["Entities", "Circles", "Circle"]);
     assert!(find(&during["actions"], |a| a["target"].as_str().is_some_and(|t| t.contains("Blur") || t.contains("Highlight"))).is_empty(), "no action for a placeholder");
+}
+
+/// A small generator of the same numbers every run (xorshift64*)
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    /// In [0, 1)
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn below(&mut self, limit: u64) -> u64 {
+        self.next() % limit
+    }
+}
+
+/// Tracks of every kind a recording makes and some it does not: straight and curved motion, noise around a line at
+/// every scale against the allowance (far inside, far outside and exactly on it), still keys, repeated and falling
+/// times, an end key less than a billionth after its anchor, and numbers that are not finite.
+fn reducer_tracks(seed: u64, count: usize) -> Vec<Vec<(f64, [f64; 12])>> {
+    let mut numbers = Numbers(seed | 1);
+    let mut tracks = Vec::new();
+    for track in 0..count {
+        let length = 3 + numbers.below(60) as usize;
+        let kind = track % 9;
+        let scale = [1e-9, 1e-4, 1.0, 400.0, 1e6][numbers.below(5) as usize];
+        let step = [1.0 / 60.0, 1.0 / 240.0, 0.5, 1e-10][if kind == 7 { 3 } else { numbers.below(3) as usize }];
+        let noise = [0.0, 1e-13, 1e-7, 1.9e-3, 2e-3, 2.1e-3, 0.05][numbers.below(7) as usize];
+        let start: [f64; 12] = std::array::from_fn(|_| (numbers.unit() - 0.5) * scale);
+        let slope: [f64; 12] = std::array::from_fn(|_| (numbers.unit() - 0.5) * scale);
+        let mut at = numbers.unit();
+        let mut keys = Vec::with_capacity(length);
+        for index in 0..length {
+            let t = at;
+            let mut cframe: [f64; 12] = std::array::from_fn(|c| match kind {
+                // still
+                0 => start[c],
+                // a curve
+                2 => start[c] + slope[c] * t * t,
+                // a line that turns now and then
+                3 => start[c] + slope[c] * if (index / 7) % 2 == 0 { t } else { -t },
+                _ => start[c] + slope[c] * t,
+            });
+            for (c, value) in cframe.iter_mut().enumerate() {
+                match numbers.below(4) {
+                    0 => {}
+                    // exactly on the allowance of this component, to either side, and a unit in the last place off it
+                    1 if noise > 0.0 => {
+                        let allowance = super::motion_allowance(c, *value);
+                        let edge = *value + if numbers.below(2) == 0 { allowance } else { -allowance };
+                        *value = match numbers.below(3) {
+                            0 => edge,
+                            1 => f64::from_bits(edge.to_bits() + 1),
+                            _ => f64::from_bits(edge.to_bits().wrapping_sub(1)),
+                        };
+                    }
+                    _ => *value += (numbers.unit() - 0.5) * 2.0 * noise,
+                }
+            }
+            if kind == 8 && numbers.below(9) == 0 {
+                cframe[numbers.below(12) as usize] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY][numbers.below(3) as usize];
+            }
+            keys.push((t, cframe));
+            at += match (kind, numbers.below(8)) {
+                // a repeated time, and one that falls
+                (5, 0) => 0.0,
+                (6, 0) => -step,
+                _ => step,
+            };
+        }
+        tracks.push(keys);
+    }
+    tracks
+}
+
+/// The reducer keeps exactly the keys its test decides (`reduce`, which runs the test for every key between, for every
+/// key): over tracks of every kind, the same keys, bit for bit.
+#[test]
+fn the_motion_reducer_keeps_the_keys_its_test_decides() {
+    let tracks = reducer_tracks(0x5eed_0001, 4000);
+    let (mut kept_all, mut dropped) = (0usize, 0usize);
+    for (number, track) in tracks.iter().enumerate() {
+        let json: Vec<Json> = track.iter().map(|(at, cframe)| serde_json::json!({ "at": at, "cframe": cframe.to_vec() })).collect();
+        // (a number that is not finite has no JSON: such a track is compared with the test run on the numbers)
+        let finite = track.iter().all(|(at, cframe)| at.is_finite() && cframe.iter().all(|value| value.is_finite()));
+        let keys: Vec<super::MotionKey> = track.iter().map(|&(at, cframe)| super::MotionKey { at, cframe }).collect();
+        let reduced = super::reduce_motion(keys);
+        let got: Vec<(u64, [u64; 12])> = reduced.iter().map(|key| (key.at.to_bits(), key.cframe.map(f64::to_bits))).collect();
+        let wanted: Vec<(u64, [u64; 12])> = if finite {
+            super::reduce(json, "cframe", super::motion_allowance)
+                .iter()
+                .map(|key| (key["at"].as_f64().unwrap().to_bits(), std::array::from_fn(|c| key["cframe"][c].as_f64().unwrap().to_bits())))
+                .collect()
+        } else {
+            let keys: Vec<super::MotionKey> = track.iter().map(|&(at, cframe)| super::MotionKey { at, cframe }).collect();
+            let mut kept = vec![0usize];
+            let mut anchor = 0usize;
+            for index in 1..keys.len() - 1 {
+                if !super::motion_fits(&keys, anchor, index) {
+                    kept.push(index);
+                    anchor = index;
+                }
+            }
+            kept.push(keys.len() - 1);
+            kept.into_iter().map(|index| (keys[index].at.to_bits(), keys[index].cframe.map(f64::to_bits))).collect()
+        };
+        assert_eq!(got, wanted, "track {number} of {} keys", track.len());
+        kept_all += usize::from(got.len() == track.len());
+        dropped += usize::from(got.len() == 2);
+    }
+    assert!(kept_all > 100 && dropped > 100, "tracks that keep every key ({kept_all}) and tracks that keep two ({dropped})");
+}
+
+/// A tween's reducer keeps the keys its test decides as well: values of any count, keys without numbers and keys of
+/// another count than their anchor's among them.
+#[test]
+fn the_tween_reducer_keeps_the_keys_its_test_decides() {
+    let mut numbers = Numbers(0x5eed_0002);
+    for (number, track) in reducer_tracks(0x5eed_0003, 3000).iter().enumerate() {
+        let dims = 1 + numbers.below(4) as usize;
+        let values: Vec<Option<Vec<f64>>> = track
+            .iter()
+            .map(|(_, cframe)| match numbers.below(40) {
+                0 => None,
+                1 => Some(cframe[..dims + 1].to_vec()),
+                _ => Some(cframe[..dims].to_vec()),
+            })
+            .collect();
+        if values.iter().flatten().flatten().any(|value| !value.is_finite()) || track.iter().any(|(at, _)| !at.is_finite()) {
+            continue;
+        }
+        let json: Vec<Json> = values.iter().map(|value| value.as_ref().map_or(Json::String("none".into()), |value| serde_json::json!(value))).collect();
+        let keyed: Vec<Json> = track.iter().zip(&json).map(|((at, _), value)| serde_json::json!({ "at": at, "value": value })).collect();
+        let wanted: Vec<u64> = super::reduce(keyed, "value", super::tween_allowance).iter().map(|key| key["at"].as_f64().unwrap().to_bits()).collect();
+        let keys: Vec<super::TweenKey> = track.iter().zip(&json).map(|((at, _), value)| super::TweenKey { at: *at, value }).collect();
+        let got: Vec<u64> = super::reduce_tween(keys, &values).iter().map(|key| key.at.to_bits()).collect();
+        // (two keys of one time are told apart by their place: the counts agree, and so do the times in order)
+        assert_eq!(got, wanted, "track {number} of {} keys", track.len());
+    }
+}
+
+/// A long track costs its length: 36,000 keys of a part that moves straight (ten minutes at 60 Hz) are reduced to their
+/// two ends without the test being run for a single key between, where it was run 647,946,001 times; a track that
+/// turns every few keys, and one with noise far inside its allowance, cost their length too.
+#[test]
+fn a_long_motion_track_is_reduced_in_time_proportional_to_its_length() {
+    const KEYS: usize = 36_000;
+    let rotation = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let track = |position: &dyn Fn(usize) -> [f64; 3]| -> Vec<super::MotionKey> {
+        (0..KEYS)
+            .map(|frame| {
+                let mut cframe = [0.0; 12];
+                cframe[..3].copy_from_slice(&position(frame));
+                cframe[3..].copy_from_slice(&rotation);
+                super::MotionKey { at: frame as f64 / 60.0, cframe }
+            })
+            .collect()
+    };
+    let replayed = || super::REPLAYED.with(std::cell::Cell::get);
+    let timed = |keys: Vec<super::MotionKey>| {
+        let (before, started) = (replayed(), std::time::Instant::now());
+        let kept = super::reduce_motion(keys);
+        (kept.len(), replayed() - before, started.elapsed())
+    };
+    // straight: every key fits, which the test answered by going over every key between each time
+    let (kept, tests, took) = timed(track(&|frame| [frame as f64 * 0.25, 10.0, -(frame as f64) * 0.125]));
+    eprintln!("reduce_motion, {KEYS} keys, straight: kept {kept}, {tests} between-key tests, {took:?}");
+    assert_eq!((kept, tests), (2, 0), "a straight track's two ends, and no test of a key between");
+    assert!(took < std::time::Duration::from_millis(250), "{took:?}");
+    // the reference, on a track short enough for it: the same two keys, and what it costs
+    let short: Vec<super::MotionKey> = track(&|frame| [frame as f64 * 0.25, 10.0, -(frame as f64) * 0.125]).into_iter().take(2000).collect();
+    let (mut anchor, mut reference_tests) = (0usize, replayed());
+    for index in 1..short.len() - 1 {
+        if !super::motion_fits(&short, anchor, index) {
+            anchor = index;
+        }
+    }
+    reference_tests = replayed() - reference_tests;
+    assert_eq!((anchor, reference_tests), (0, 1998 * 1999 / 2), "the test alone: (n - 2)(n - 1) / 2 keys between");
+    // still, with noise far inside the allowance
+    let (kept, tests, took) = timed(track(&|frame| [5.0 + ((frame * 37) % 11) as f64 * 1e-6, 2.0, 3.0]));
+    eprintln!("reduce_motion, {KEYS} keys, still with noise: kept {kept}, {tests} between-key tests, {took:?}");
+    assert_eq!((kept, tests), (2, 0));
+    // a zigzag: a key kept at each turn
+    let (kept, tests, took) = timed(track(&|frame| [if (frame / 50) % 2 == 0 { (frame % 50) as f64 } else { 50.0 - (frame % 50) as f64 }, 0.0, 0.0]));
+    eprintln!("reduce_motion, {KEYS} keys, a turn every 50: kept {kept}, {tests} between-key tests, {took:?}");
+    assert_eq!((kept, tests), (KEYS / 50 + 1, 0));
+    assert!(took < std::time::Duration::from_millis(250), "{took:?}");
+}
+
+/// A carrier's history over a span of frames is what the search from its track's end gave for each frame: its last key
+/// at or before the frame, else its rest; keys of one frame, gaps, a track that starts after the span and one whose
+/// keys are out of order among them. And a long one costs its frames and its keys, not their product.
+#[test]
+fn a_carriers_history_is_its_last_key_at_each_frame() {
+    use glam::{Affine3A, Vec3};
+    let place = |x: f32| Affine3A::from_translation(Vec3::new(x, 0.0, 0.0));
+    let searched = |motion: &[(u32, Affine3A)], rest: Option<Affine3A>, from: u32, to: u32| -> Option<Vec<(u32, Affine3A)>> {
+        let at = |f: u32| motion.iter().rev().find(|(key, _)| *key <= f).map(|(_, cframe)| *cframe).or(rest);
+        at(from)?;
+        Some((from..to).filter_map(|f| at(f).map(|cframe| (f, cframe))).collect())
+    };
+    let mut numbers = Numbers(0x5eed_0004);
+    for round in 0..3000 {
+        let mut frame = numbers.below(6) as u32;
+        let mut motion: Vec<(u32, Affine3A)> = (0..numbers.below(12))
+            .map(|key| {
+                // (now and then two keys of one frame, and now and then a gap)
+                frame += [0, 1, 1, 1, 4][numbers.below(5) as usize];
+                (frame, place(key as f32 + round as f32 * 0.5))
+            })
+            .collect();
+        if round % 17 == 0 && motion.len() > 2 {
+            motion.swap(0, 2);
+        }
+        let rest = (numbers.below(3) > 0).then(|| place(-1.0));
+        let from = numbers.below(10) as u32;
+        let to = from + numbers.below(24) as u32;
+        assert_eq!(super::carrier_history(&motion, rest, from, to), searched(&motion, rest, from, to), "round {round}: {from}..{to} of {motion:?}");
+    }
+    // ten minutes at 60 Hz of a carrier with a key a frame
+    let motion: Vec<(u32, Affine3A)> = (0..36_000).map(|frame| (frame, place(frame as f32))).collect();
+    let started = std::time::Instant::now();
+    let history = super::carrier_history(&motion, None, 0, 36_000).unwrap();
+    let took = started.elapsed();
+    eprintln!("carrier_history, 36000 frames of 36000 keys: {took:?}");
+    assert_eq!(history.len(), 36_000);
+    assert!(history.iter().all(|(frame, cframe)| cframe.translation.x == *frame as f32));
+    assert!(took < std::time::Duration::from_millis(100), "{took:?}");
 }
 
 #[test]
@@ -3575,4 +3825,21 @@ end
         assert!(lines[2].starts_with(&format!("write {}", refused("RunContext"))), "{lines:?}");
         assert!(lines[5].starts_with("threads") && !lines[5].contains("=true"), "{lines:?}");
     }
+}
+
+#[test]
+fn reduce_motion_falls_back_on_subnormal_slopes() {
+    let mut c0 = [0.0f64; 12];
+    let mut c1 = [0.0f64; 12];
+    let mut c2 = [0.0f64; 12];
+    c0[3] = 0.0;
+    c1[3] = 1e-6;
+    c2[3] = -0.000265333600000021;
+    let keys = vec![
+        super::MotionKey { at: 0.0, cframe: c0 },
+        super::MotionKey { at: 1.2749999999999999e308, cframe: c1 },
+        super::MotionKey { at: 1.7e308, cframe: c2 },
+    ];
+    let reduced = super::reduce_motion(keys);
+    assert_eq!(reduced.len(), 3, "subnormal cone slope must fall back to exact residual test and keep middle key");
 }

@@ -352,7 +352,7 @@ fn unsimulated_in_stream(state: &State, setup: &Setup, part: InstanceId) -> bool
     };
     let stored = vector(state.dom.raw_get(part, initial)).filter(|v| v.max_element() > 0.0);
     let from_file = || {
-        state.dom.at(part).unmodeled.as_ref().and_then(|unmodeled| {
+        state.dom.at(part).cold().unmodeled.as_ref().and_then(|unmodeled| {
             unmodeled.iter().find(|(name, _)| *name == "InitialSize").and_then(|(_, value)| match value {
                 Variant::Vector3(v) => Some(Vec3::new(v.x, v.y, v.z)),
                 _ => None,

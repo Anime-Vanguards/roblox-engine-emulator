@@ -59,7 +59,7 @@ pub fn materialized(engine: &Engine, id: InstanceId, before: usize) {
     let shared = !server || parent_flags & flags::SENT != 0;
     let mut lazy = endpoint.lazy.borrow_mut();
     for child in made {
-        let node = match state.dom.at(child).studio_node {
+        let node = match state.dom.at(child).studio_node() {
             StudioNode::Node(node) if state.dom.at(child).flags & flags::STUDIO_ONLY != 0 => Some(node),
             _ => None,
         };

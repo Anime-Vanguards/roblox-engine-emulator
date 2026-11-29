@@ -2262,7 +2262,7 @@ pub fn deliver_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let Some(log) = crate::services::find_service(engine, engine.world().game, "LogService") else { return Ok(()) };
     let signal = {
         let state = engine.state.borrow();
-        engine.reflection.name_id("MessageOut").and_then(|event| state.dom.at(log).signals.as_ref().and_then(|signals| signals.event(event)))
+        engine.reflection.name_id("MessageOut").and_then(|event| state.dom.at(log).cold().signals.as_ref().and_then(|signals| signals.event(event)))
     };
     let Some(signal) = signal else { return Ok(()) };
     engine.state.borrow_mut().sched.delivering_log = true;

@@ -470,7 +470,7 @@ pub fn report(lua: &Lua, engine: &Rc<Engine>, filters: Vec<String>, examples: us
         let mut owners: Vec<(u32, InstanceId, String)> = Vec::new();
         for index in 0..state.dom.slot_count() as u32 {
             let Some(id) = state.dom.id_at_slot(index) else { continue };
-            let Some(signals) = state.dom.at(id).signals.as_deref() else { continue };
+            let Some(signals) = state.dom.at(id).cold().signals.as_deref() else { continue };
             for (name, signal) in signals.events.iter() {
                 owners.push((*signal, id, reflection.name(*name).to_string()));
             }

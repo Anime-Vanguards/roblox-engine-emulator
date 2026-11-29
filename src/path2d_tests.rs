@@ -644,6 +644,94 @@ fn lengths_and_inner_bounds_end_in_roblox_digits() {
 
 /// What follows a wait in a test script runs and is checked: the helper steps frames until the script ends (an assert after a
 /// wait past the helper's clock used to pass unchecked, the call left waiting).
+/// A path queried again and again answers from the curve its last query made, and makes it again when what the curve
+/// was made of changes: its points, its closing, its parent. Every answer of a long-lived path, asked three times in
+/// each state, is the answer of a path just made in that state. And a curve's kept lengths walk as the curve's own.
+#[test]
+fn a_path_queried_again_answers_as_one_made_anew() {
+    let lines = printed(
+        r#"
+        local Gui = Instance.new("ScreenGui")
+        local Inner = Instance.new("Frame")
+        Inner.Parent = Gui
+        local function points(seed, count)
+            local list = {}
+            for i = 1, count do
+                list[i] = Path2DControlPoint.new(
+                    UDim2.new(0.1 * ((i * seed) % 7), (i * 13) % 50, 0.05 * (i % 5), (i * seed * 7) % 90),
+                    UDim2.fromOffset(-(i % 3) * 10, 5),
+                    UDim2.fromOffset((i % 4) * 8, -6)
+                )
+            end
+            return list
+        end
+        local function answers(path)
+            local out = { tostring(path:GetLength()), tostring(path:GetBoundingRect()) }
+            for _, t in { 0, 0.3, 0.77, 1 } do
+                table.insert(out, tostring(path:GetPositionOnCurve(t)))
+                table.insert(out, tostring(path:GetTangentOnCurve(t)))
+                table.insert(out, tostring(path:GetPositionOnCurveArcLength(t)))
+                table.insert(out, tostring(path:GetTangentOnCurveArcLength(t)))
+            end
+            return table.concat(out, " | ")
+        end
+        local Path = Instance.new("Path2D")
+        Path.Parent = Gui
+        local Same, Steps, Seen = 0, 0, {}
+        local function check(list, closed, parent)
+            local Fresh = Instance.new("Path2D")
+            Fresh:SetControlPoints(list)
+            Fresh.Closed = closed
+            Fresh.Parent = parent
+            local want = answers(Fresh)
+            Seen[want] = true
+            for _ = 1, 3 do
+                Steps += 1
+                if answers(Path) == want then
+                    Same += 1
+                end
+            end
+            Fresh:Destroy()
+        end
+        Path:SetControlPoints(points(3, 6))
+        check(points(3, 6), false, Gui)
+        Path.Closed = true
+        check(points(3, 6), true, Gui)
+        Path.Parent = Inner
+        check(points(3, 6), true, Inner)
+        Path:SetControlPoints(points(5, 9))
+        check(points(5, 9), true, Inner)
+        Path.Closed = false
+        Path.Parent = Gui
+        check(points(5, 9), false, Gui)
+        Path:SetControlPoints(points(5, 9))
+        check(points(5, 9), false, Gui)
+        Path:SetControlPoints(points(2, 2))
+        check(points(2, 2), false, Gui)
+        local distinct = 0
+        for _ in Seen do
+            distinct += 1
+        end
+        print(Same, Steps, distinct)
+        "#,
+    );
+    assert_eq!(lines, ["21 21 6"]);
+    // the kept lengths: the same walk
+    let frame = Frame::new([3.0, 4.0], [200.0, 100.0]);
+    let points: Vec<ControlPoint> = (0..40).map(|i| ControlPoint { position: udim2(0.01 * i as f32, (i * 37) % 90, 0.0, (i * 53) % 70), left: udim2(0.0, -(i % 3) * 9, 0.0, 4), right: udim2(0.0, (i % 4) * 7, 0.0, -5) }).collect();
+    for closed in [false, true] {
+        let curve = Curve::new(&points, closed, &frame);
+        let measured = path2d::Measured::of(curve.clone());
+        assert_eq!(measured.length().to_bits(), curve.length().to_bits());
+        for step in 0..=400 {
+            let t = step as f32 / 400.0 * 1.2 - 0.1;
+            let (kept, own) = (measured.locate_by_length(t).unwrap(), curve.locate_by_length(t).unwrap());
+            assert_eq!((kept.0, kept.1.to_bits()), (own.0, own.1.to_bits()), "t {t}");
+        }
+        assert!(measured.locate_by_length(f32::NAN).unwrap().1.is_nan());
+    }
+}
+
 #[test]
 #[should_panic(expected = "checked after the wait")]
 fn a_test_script_is_checked_after_it_waits() {

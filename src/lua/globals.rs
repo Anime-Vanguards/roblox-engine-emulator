@@ -643,7 +643,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         "Vector3",
         crate::cost::engine_luau(
             lua,
-            modules::load_engine_luau(lua, VECTOR3, "=rur.vector3", None)?,
+            modules::load_engine_luau_in(lua, engine, VECTOR3, "=rur.vector3", None)?,
         )?,
     )?;
     r.set(
@@ -666,7 +666,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     )?;
 
     let roblox = lune_roblox::module(lua.clone())?;
-    let prelude = modules::load_engine_luau(lua, PRELUDE, "=rur.prelude", None)?;
+    let prelude = modules::load_engine_luau_in(lua, engine, PRELUDE, "=rur.prelude", None)?;
     let exports: LuaTable = crate::cost::engine_luau(lua, prelude)?.call((r, roblox))?;
     name_datatype_methods(lua, &exports)?;
     let prelude = Prelude {
@@ -937,6 +937,8 @@ fn missing_child_in(lua: &Lua, engine: &Rc<Engine>, parent: InstanceId, name: &[
 /// Engine.Start: reflection-backed types, behaviours, the DataModel with its services, the local
 /// player, camera and mouse, and the shared script environment.
 pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+    // (where a start goes, in a command's profile: timing.rs)
+    let timer = crate::timing::start("start: VM setup");
     lua.set_app_data(engine.clone());
     // Scripts flush subnormal results to zero, as Roblox's engine runs them (lua/float_mode.rs)
     super::float_mode::start(lua);
@@ -984,9 +986,15 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // What the VM holds for scripts has a ceiling: past it a script errors, as for an exhausted resource (refs.rs)
     engine.lua.borrow_mut().gauge = refs::Gauge::find(lua);
     refs::quiet_panics();
+    timer.stop();
+    let timer = crate::timing::start("start: prelude");
     load_prelude(lua, engine)?;
+    timer.stop();
+    let timer = crate::timing::start("start: types, instances");
     types::register(lua, engine)?;
     instance::register(lua, engine)?;
+    timer.stop();
+    let timer = crate::timing::start("start: behaviours");
     services::install(engine);
     services::install_capability_calls(lua, engine)?;
     crate::derived::install(engine);
@@ -999,6 +1007,8 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         engine.clear_member_cache();
     }
 
+    timer.stop();
+    let timer = crate::timing::start("start: DataModel, services");
     let reflection = engine.reflection.clone();
     let options = engine.options.clone();
     let class = |name: &str| reflection.class_id(name).unwrap_or_else(|| panic!("class {name}"));
@@ -1060,10 +1070,15 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     }
     instance::lock(lua, engine, game)?;
 
+    timer.stop();
+    let timer = crate::timing::start("start: script environment");
     let shared = build_shared(lua, engine)?;
     shared.raw_set(crate::world::mouse::RECORD, mouse)?;
     engine.lua.borrow_mut().shared = Some(shared.clone());
+    timer.stop();
+    let timer = crate::timing::start("start: stubs");
     super::stubs::load(lua, engine)?;
+    timer.stop();
     if engine.options.native {
         crate::cost::set_safe_global_base(lua, &shared)?;
         #[cfg(feature = "jit")]

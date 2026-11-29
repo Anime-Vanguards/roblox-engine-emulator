@@ -12,7 +12,7 @@ export const METRICS = [
 		meaning: "How much data this run saved to disk (log and pipe output included). Large amounts wear the SSD and make the whole PC stutter while it happens.",
 	},
 	{
-		key: "diskGrowth", label: "Disk space kept", technical: "growth of the run's cache, state, output and temp folders", unit: "bytes", gate: true, ratio: 1.5, slack: 4 << 20,
+		key: "diskGrowth", label: "Disk space kept", technical: "growth of the run's cache, state, output and temp folders (a hard link to a file kept elsewhere takes none)", unit: "bytes", gate: true, ratio: 1.5, slack: 4 << 20,
 		meaning: "How much more disk space the run's caches and outputs take up afterwards. It stays used until someone deletes it.",
 	},
 	{

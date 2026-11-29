@@ -51,6 +51,23 @@ pub struct SignalData {
     pub label: Str,
     pub handlers: Vec<Handler>,
     generation: u32,
+    /// How many of `handlers` are connections disconnected since: a long list keeps them where they are until a fire
+    /// or a sweep takes them out ([`Signals::disconnect`])
+    dead: u32,
+}
+
+/// The longest handler list a disconnect looks its connection up in and closes the gap of. A longer one leaves the
+/// entry where it is ([`Signals::disconnect`]).
+const SEARCHED_HANDLERS: usize = 32;
+
+/// Whether a handler entry is still one: a waiting thread, or a connection that is connected (a disconnected one's slot
+/// has another generation by now, whoever has it)
+#[inline]
+fn live_handler(connections: &[ConnectionData], handler: &Handler) -> bool {
+    match handler {
+        Handler::Connection(id) => connections.get(id.index as usize).is_some_and(|data| data.connected && data.generation == id.generation),
+        Handler::Thread(_) => true,
+    }
 }
 
 #[derive(Debug)]
@@ -166,7 +183,7 @@ impl Signals {
             self.signals[id as usize].label = label;
             return id;
         }
-        self.signals.push(SignalData { name, label, handlers: Vec::new(), generation: 0 });
+        self.signals.push(SignalData { name, label, handlers: Vec::new(), generation: 0, dead: 0 });
         (self.signals.len() - 1) as SignalId
     }
 
@@ -297,7 +314,24 @@ impl Signals {
             return;
         }
         let signal = data.signal;
-        let handlers = &mut self.signals[signal as usize].handlers;
+        let entry = &mut self.signals[signal as usize];
+        let handlers = &mut entry.handlers;
+        if handlers.len() > SEARCHED_HANDLERS {
+            // A long list keeps the entry where it is. Looked up and taken out, each disconnect went through the list
+            // and moved what came after: a signal's 100,000 connections disconnected one by one (a UI of that many
+            // buttons torn down) cost 5 billion steps. The entry is told from a live one by its connection's slot,
+            // whose generation `release` moves on: every reader of the list passes it over, the next fire drops it, and
+            // a sweep drops them all once they are half the list, so a signal that is connected to and disconnected
+            // from without ever firing holds no more than twice its live handlers. Its place among the others, and so
+            // the order they run in and the count of those a frozen signal took after it froze, are as they were.
+            debug_assert!(handlers.iter().any(|h| matches!(h, Handler::Connection(c) if *c == connection)), "a connected connection is among its signal's handlers");
+            entry.dead += 1;
+            self.release(connection.index);
+            if self.signals[signal as usize].dead as usize * 2 >= self.signals[signal as usize].handlers.len() {
+                self.sweep(signal);
+            }
+            return;
+        }
         if let Some(index) = handlers
             .iter()
             .position(|h| matches!(h, Handler::Connection(c) if *c == connection))
@@ -314,9 +348,35 @@ impl Signals {
         self.release(connection.index);
     }
 
+    /// Takes the disconnected connections' entries out of a signal's handlers ([`Self::disconnect`]): those among the
+    /// handlers a frozen signal took after it froze leave that count.
+    fn sweep(&mut self, signal: SignalId) {
+        let connections = &self.connections;
+        let entry = &mut self.signals[signal as usize];
+        let len = entry.handlers.len();
+        let later = match self.frozen {
+            Some((frozen, added)) if frozen == signal => added.min(len),
+            _ => 0,
+        };
+        let (mut index, mut later_gone) = (0, 0);
+        entry.handlers.retain(|handler| {
+            index += 1;
+            let live = live_handler(connections, handler);
+            later_gone += usize::from(!live && index > len - later);
+            live
+        });
+        entry.dead = 0;
+        if let Some((frozen, added)) = &mut self.frozen
+            && *frozen == signal
+        {
+            *added -= later_gone.min(*added);
+        }
+    }
+
     #[inline]
     pub fn has_handlers(&self, signal: SignalId) -> bool {
-        !self.signals[signal as usize].handlers.is_empty()
+        let signal = &self.signals[signal as usize];
+        signal.handlers.len() > signal.dead as usize
     }
 
     /// The next fire of `signal` reaches the handlers it has now, not those added before it fires (RunService.Heartbeat: a
@@ -349,22 +409,33 @@ impl Signals {
             _ => 0,
         };
         let connections = &mut self.connections;
-        let handlers = &mut self.signals[signal as usize].handlers;
+        let entry = &mut self.signals[signal as usize];
+        let handlers = &mut entry.handlers;
         let held = handlers.len() - later.min(handlers.len());
-        let mut result: Vec<Handler> = handlers[..held].iter().rev().cloned().collect();
+        // (a long list's disconnected connections are still in it, where they were: [`Self::disconnect`])
+        let mut result: Vec<Handler> = if entry.dead == 0 {
+            handlers[..held].iter().rev().cloned().collect()
+        } else {
+            handlers[..held].iter().rev().filter(|handler| live_handler(connections, handler)).cloned().collect()
+        };
+        let swept = entry.dead > 0;
         let mut index = 0;
         handlers.retain(|handler| {
             index += 1;
-            index > held || match handler {
-            Handler::Connection(id) => match connections.get_mut(id.index as usize) {
-                Some(data) if data.once && data.connected && data.generation == id.generation => {
-                    data.fired = true;
-                    false
-                }
-                _ => true,
-            },
-            Handler::Thread(_) => false,
-        }});
+            (!swept || live_handler(connections, handler))
+                && (index > held
+                    || match handler {
+                        Handler::Connection(id) => match connections.get_mut(id.index as usize) {
+                            Some(data) if data.once && data.connected && data.generation == id.generation => {
+                                data.fired = true;
+                                false
+                            }
+                            _ => true,
+                        },
+                        Handler::Thread(_) => false,
+                    })
+        });
+        entry.dead = 0;
         if self.parallel_connections > 0 {
             let parallel = |handler: &Handler| matches!(handler, Handler::Connection(id) if self.connection(*id).is_some_and(|data| data.parallel));
             if result.iter().any(parallel) {
@@ -382,6 +453,7 @@ impl Signals {
     /// Disconnects every connection and drops waiting threads.
     pub fn disconnect_all(&mut self, signal: SignalId) {
         let handlers = std::mem::take(&mut self.signals[signal as usize].handlers);
+        self.signals[signal as usize].dead = 0;
         if let Some((frozen, added)) = &mut self.frozen
             && *frozen == signal
         {
@@ -448,5 +520,186 @@ impl Signals {
                 Handler::Thread(_) => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A signal's handlers as they were kept before a long list kept its disconnected connections in place: one list,
+    /// each disconnect looked up and taken out.
+    #[derive(Default)]
+    struct Plain {
+        handlers: Vec<(ConnectionId, bool)>,
+        fired: Vec<ConnectionId>,
+        frozen: Option<usize>,
+    }
+
+    impl Plain {
+        fn connect(&mut self, id: ConnectionId, once: bool) {
+            self.handlers.push((id, once));
+            if let Some(added) = &mut self.frozen {
+                *added += 1;
+            }
+        }
+
+        fn disconnect(&mut self, id: ConnectionId) {
+            if let Some(at) = self.fired.iter().position(|fired| *fired == id) {
+                self.fired.remove(at);
+                return;
+            }
+            if let Some(index) = self.handlers.iter().position(|(handler, _)| *handler == id) {
+                if let Some(added) = &mut self.frozen
+                    && index + *added >= self.handlers.len()
+                {
+                    *added -= 1;
+                }
+                self.handlers.remove(index);
+            }
+        }
+
+        fn take(&mut self) -> Vec<ConnectionId> {
+            let later = self.frozen.take().unwrap_or(0);
+            let held = self.handlers.len() - later.min(self.handlers.len());
+            let result = self.handlers[..held].iter().rev().map(|(id, _)| *id).collect();
+            let mut index = 0;
+            let fired = &mut self.fired;
+            self.handlers.retain(|&(id, once)| {
+                index += 1;
+                if index <= held && once {
+                    fired.push(id);
+                }
+                index > held || !once
+            });
+            result
+        }
+    }
+
+    fn next(seed: &mut u64) -> u64 {
+        *seed ^= *seed >> 12;
+        *seed ^= *seed << 25;
+        *seed ^= *seed >> 27;
+        seed.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    /// A signal with many connections fires, freezes, counts and disconnects exactly as one whose every disconnect is
+    /// looked up and taken out of the list: the same connections in the same order at every fire, the same answer to
+    /// whether it has handlers, through connects, :Once() connections, disconnects in any order (before and after a
+    /// fire), freezes and connection slots reused.
+    #[test]
+    fn a_long_handler_list_fires_as_one_whose_disconnects_are_taken_out() {
+        let lua = mlua::Lua::new();
+        let callback = lua.create_function(|_, ()| Ok(())).unwrap();
+        for round in 0..40u64 {
+            let mut seed = 0x9e37_79b9_7f4a_7c15 ^ (round + 1).wrapping_mul(0x1234_5678_9abc_def1);
+            let mut signals = Signals::default();
+            let signal = signals.create(Str::from("Probe"));
+            let other = signals.create(Str::from("Other"));
+            let mut plain = Plain::default();
+            let mut known: Vec<ConnectionId> = Vec::new();
+            // (rounds that stay short, rounds that grow long, rounds that go back and forth across the threshold)
+            let target = [8, 40, 120, 400][(round % 4) as usize];
+            for step in 0..3000 {
+                let live = plain.handlers.len();
+                let roll = next(&mut seed) % 100;
+                if roll < if live < target { 60 } else { 35 } {
+                    let once = next(&mut seed) % 5 == 0;
+                    let id = signals.connect(signal, callback.clone(), once);
+                    plain.connect(id, once);
+                    known.push(id);
+                    // (now and then a connection of another signal, so slots are shared and reused across signals)
+                    if next(&mut seed) % 7 == 0 {
+                        let stray = signals.connect(other, callback.clone(), false);
+                        signals.disconnect(stray);
+                    }
+                } else if roll < 90 {
+                    if !known.is_empty() {
+                        // (the newest, the oldest or any; some of them disconnected already)
+                        let at = match next(&mut seed) % 3 {
+                            0 => known.len() - 1,
+                            1 => 0,
+                            _ => (next(&mut seed) % known.len() as u64) as usize,
+                        };
+                        let id = if next(&mut seed) % 4 == 0 { known[at] } else { known.swap_remove(at) };
+                        signals.disconnect(id);
+                        plain.disconnect(id);
+                    }
+                } else if roll < 95 {
+                    signals.freeze(signal);
+                    plain.frozen = Some(0);
+                } else {
+                    let taken: Vec<ConnectionId> = signals
+                        .take_handlers(signal)
+                        .into_iter()
+                        .map(|handler| match handler {
+                            Handler::Connection(id) => id,
+                            Handler::Thread(_) => unreachable!(),
+                        })
+                        .collect();
+                    assert_eq!(taken, plain.take(), "round {round}, step {step}: the handlers of a fire, newest first");
+                    // (a :Once() connection's queued handler runs, or it is disconnected first)
+                    for id in taken {
+                        if next(&mut seed) % 2 == 0 && signals.begin_handler(id).is_some() {
+                            plain.disconnect_if_once(id);
+                        }
+                    }
+                }
+                assert_eq!(signals.has_handlers(signal), !plain.handlers.is_empty(), "round {round}, step {step}");
+                let entry = signals.get(signal);
+                assert_eq!(entry.handlers.len() - entry.dead as usize, plain.handlers.len(), "round {round}, step {step}: live handlers");
+                assert!(entry.handlers.len() <= SEARCHED_HANDLERS.max(2 * plain.handlers.len()) + 1, "round {round}, step {step}: no more than twice the live ones are kept");
+                let mut listed = Vec::new();
+                signals.visit_connections(&mut |of, id| {
+                    if of == signal {
+                        listed.push(id);
+                    }
+                });
+                assert_eq!(listed, plain.handlers.iter().map(|(id, _)| *id).collect::<Vec<_>>(), "round {round}, step {step}: the connected ones, oldest first");
+            }
+            for id in known {
+                assert_eq!(signals.is_connected(id), plain.handlers.iter().any(|(handler, _)| *handler == id));
+            }
+        }
+    }
+
+    impl Plain {
+        /// A :Once() connection's handler ran: its connection is gone
+        fn disconnect_if_once(&mut self, id: ConnectionId) {
+            if let Some(at) = self.fired.iter().position(|fired| *fired == id) {
+                self.fired.remove(at);
+            }
+        }
+    }
+
+    /// Disconnecting a signal's connections one by one costs their number, whichever end they are taken from: 100,000
+    /// of them in milliseconds, where each disconnect went through the list and moved the rest of it (5 billion
+    /// steps). The signal then has no handlers and holds no entry.
+    #[test]
+    fn disconnecting_every_connection_of_a_signal_costs_their_number() {
+        const CONNECTIONS: usize = 100_000;
+        let lua = mlua::Lua::new();
+        let callback = lua.create_function(|_, ()| Ok(())).unwrap();
+        for (order, name) in [(0, "oldest first"), (1, "newest first"), (2, "every other, then the rest")] {
+            let mut signals = Signals::default();
+            let signal = signals.create(Str::from("Probe"));
+            let mut ids: Vec<ConnectionId> = (0..CONNECTIONS).map(|_| signals.connect(signal, callback.clone(), false)).collect();
+            match order {
+                1 => ids.reverse(),
+                2 => ids = ids.iter().step_by(2).chain(ids.iter().skip(1).step_by(2)).copied().collect(),
+                _ => {}
+            }
+            let started = std::time::Instant::now();
+            for &id in &ids {
+                signals.disconnect(id);
+            }
+            let took = started.elapsed();
+            eprintln!("Signal: {CONNECTIONS} connections disconnected {name}: {took:?}");
+            assert!(!signals.has_handlers(signal));
+            assert!(signals.get(signal).handlers.len() <= SEARCHED_HANDLERS, "{} entries left", signals.get(signal).handlers.len());
+            assert_eq!(signals.counts().1, 0);
+            assert!(signals.take_handlers(signal).is_empty());
+            assert!(took < std::time::Duration::from_millis(1500), "{name}: {took:?}");
+        }
     }
 }

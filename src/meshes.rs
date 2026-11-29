@@ -1452,7 +1452,7 @@ fn mesh_size_of(state: &State, names: &Names, id: InstanceId) -> Value {
         _ => None,
     };
     let from_file = || {
-        state.dom.at(id).unmodeled.as_ref().and_then(|unmodeled| {
+        state.dom.at(id).cold().unmodeled.as_ref().and_then(|unmodeled| {
             unmodeled.iter().find(|(name, _)| *name == "InitialSize").and_then(|(_, value)| match value {
                 Variant::Vector3(v) => Some(Value::Vector3(v)),
                 _ => None,

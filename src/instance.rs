@@ -318,7 +318,7 @@ pub fn new_instance(
 
 /// The event signal `name` of an instance, created on first use (GetSignal).
 pub fn event_signal(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId) -> SignalId {
-    if let Some(signal) = state.dom.at(id).signals.as_ref().and_then(|s| s.event(name)) {
+    if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.event(name)) {
         return signal;
     }
     let declaring = reflection.declaring_class(state.dom.at(id).class, name);
@@ -327,7 +327,7 @@ pub fn event_signal(state: &mut State, reflection: &Reflection, id: InstanceId, 
     state
         .dom
         .at_mut(id)
-        .signals
+        .cold_mut().signals
         .get_or_insert_with(Box::default)
         .events
         .push((name, signal));
@@ -339,7 +339,7 @@ pub fn event_signal(state: &mut State, reflection: &Reflection, id: InstanceId, 
 
 /// GetPropertyChangedSignal's signal for `name` (created on first use).
 pub fn property_signal(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId) -> SignalId {
-    if let Some(signal) = state.dom.at(id).signals.as_ref().and_then(|s| s.property(name)) {
+    if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.property(name)) {
         return signal;
     }
     // tostring reads "Signal SizeChanged" and diagnostics "Object.SizeChanged" (measured in a playing client, Studio 0.744)
@@ -348,7 +348,7 @@ pub fn property_signal(state: &mut State, reflection: &Reflection, id: InstanceI
     state
         .dom
         .at_mut(id)
-        .signals
+        .cold_mut().signals
         .get_or_insert_with(Box::default)
         .properties
         .push((name, signal));
@@ -356,7 +356,7 @@ pub fn property_signal(state: &mut State, reflection: &Reflection, id: InstanceI
 }
 
 pub fn attribute_signal(state: &mut State, id: InstanceId, name: &Str) -> SignalId {
-    if let Some(signal) = state.dom.at(id).signals.as_ref().and_then(|s| s.attribute(name.as_bytes())) {
+    if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.attribute(name.as_bytes())) {
         return signal;
     }
     // tostring reads "Signal nAttributeChanged" and diagnostics "Instance.nAttributeChanged" (measured in a playing client and a server,
@@ -367,7 +367,7 @@ pub fn attribute_signal(state: &mut State, id: InstanceId, name: &Str) -> Signal
     state
         .dom
         .at_mut(id)
-        .signals
+        .cold_mut().signals
         .get_or_insert_with(Box::default)
         .attributes
         .push((name.clone(), signal));
@@ -376,7 +376,7 @@ pub fn attribute_signal(state: &mut State, id: InstanceId, name: &Str) -> Signal
 
 #[inline]
 fn existing_event(state: &State, id: InstanceId, name: NameId) -> Option<SignalId> {
-    state.dom.at(id).signals.as_ref().and_then(|s| s.event(name))
+    state.dom.at(id).cold().signals.as_ref().and_then(|s| s.event(name))
 }
 
 /// Signal.Fire: queues every handler (deferred) and wakes threads blocked in :Wait(): an event of a kind no bench measured, priced as
@@ -620,12 +620,12 @@ pub fn fire_computed_changed(state: &mut State, reflection: &Reflection, id: Ins
 
 /// Changed alone for `name`, its property signal left out (an Attachment's views: derived::AttachmentEvents).
 fn fire_changed_only(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId) {
-    let Some(signal) = state.dom.at(id).signals.as_deref().and_then(|signals| signals.event(K::Changed as NameId)) else { return };
+    let Some(signal) = state.dom.at(id).cold().signals.as_deref().and_then(|signals| signals.event(K::Changed as NameId)) else { return };
     fire_measured(state, signal, vec![Value::String(Str::from(reflection.name(name)))], SignalKind::Changed);
 }
 
 fn fire_changed(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId) {
-    let Some(signals) = state.dom.at(id).signals.as_deref() else {
+    let Some(signals) = state.dom.at(id).cold().signals.as_deref() else {
         return;
     };
     let changed = signals.event(K::Changed as NameId);
@@ -1183,19 +1183,19 @@ pub fn clone_instance_mapped(state: &mut State, reflection: &Reflection, root: I
     // a client and a server: tools/parity/probes/datatype_edges.luau `clone-attribute`); a lazily imported plan node's attributes
     // come from a file and hold no instance
     for &(_, copy) in &map {
-        let crate::dom::Attributes::Own(attributes) = &state.dom.at(copy).attributes else { continue };
+        let crate::dom::Attributes::Own(attributes) = &state.dom.at(copy).cold().attributes else { continue };
         let remapped: Vec<(usize, InstanceId)> =
             attributes.iter().enumerate().filter_map(|(index, (_, value))| copies.get(&value.as_instance()?).map(|c| (index, *c))).collect();
         if remapped.is_empty() {
             continue;
         }
-        let attributes = state.dom.at_mut(copy).attributes.own_mut();
+        let attributes = state.dom.at_mut(copy).cold_mut().attributes.own_mut();
         for (index, target) in remapped {
             attributes[index].1 = Value::Instance(target);
         }
     }
     for &(_, copy) in &map {
-        let tags = state.dom.at(copy).tags.clone();
+        let tags = state.dom.at(copy).cold().tags.clone();
         for tag in tags {
             super::services::tag_added(state, copy, &tag);
         }
@@ -1261,27 +1261,27 @@ fn copy_one(
     if unsaved.iter().any(|&name| props.get(name).is_some()) {
         props.own_mut().retain(|(name, _)| !unsaved.contains(name));
     }
-    let attributes = source.attributes.copied();
-    let tags = source.tags.clone();
-    let script = source.script.clone();
+    let attributes = source.cold().attributes.copied();
+    let tags = source.cold().tags.clone();
+    let script = source.cold().script.clone();
     let copied_flags = source.flags
         & (flags::SCRIPT_CREATED | flags::STUDIO_ONLY | flags::MATERIALIZED | flags::JSON_MODULE | flags::HOLDS_REFS);
-    let studio_node = source.studio_node;
-    let callbacks = source.callbacks.clone();
-    let unmodeled = source.unmodeled.clone();
+    let studio_node = source.studio_node();
+    let callbacks = source.cold().callbacks.clone();
+    let unmodeled = source.cold().unmodeled.clone();
     let children = source.children.to_vec();
 
     let copy = create(state, reflection, class);
     {
         let target = state.dom.at_mut(copy);
         target.props = props;
-        target.attributes = attributes;
-        target.tags = tags;
-        target.script = script;
+        target.set_attributes(attributes);
+        target.set_tags(tags);
+        target.set_script(script);
         target.flags |= copied_flags;
-        target.studio_node = studio_node;
-        target.callbacks = callbacks;
-        target.unmodeled = unmodeled;
+        target.set_studio_node(studio_node);
+        target.set_callbacks(callbacks);
+        target.set_unmodeled(unmodeled);
     }
     state.dom.refresh_name(reflection, copy);
     map.push((original, copy));
@@ -1330,11 +1330,11 @@ impl KeptTree {
                 props: source.props.copied_without(K::Parent as NameId),
                 children: Vec::new(),
                 parent,
-                attributes: source.attributes.copied(),
-                tags: source.tags.clone(),
+                attributes: source.cold().attributes.copied(),
+                tags: source.cold().tags.clone(),
                 flags: source.flags & (flags::SCRIPT_CREATED | flags::STUDIO_ONLY | flags::MATERIALIZED | flags::JSON_MODULE | flags::HOLDS_REFS),
-                studio_node: source.studio_node,
-                unmodeled: source.unmodeled.clone(),
+                studio_node: source.studio_node(),
+                unmodeled: source.cold().unmodeled.clone(),
             });
             stack.extend(source.children.iter().rev().filter(|&&child| archivable(state, child)).map(|&child| (child, Some(index))));
         }
@@ -1355,12 +1355,12 @@ impl KeptTree {
                 let target = state.dom.at_mut(copy);
                 target.props = node.props.copied_without(if bare { K::Name as NameId } else { K::Parent as NameId });
                 if !bare {
-                    target.attributes = node.attributes.copied();
-                    target.tags = node.tags.clone();
+                    target.set_attributes(node.attributes.copied());
+                    target.set_tags(node.tags.clone());
                 }
                 target.flags |= node.flags;
-                target.studio_node = node.studio_node;
-                target.unmodeled = node.unmodeled.clone();
+                target.set_studio_node(node.studio_node);
+                target.set_unmodeled(node.unmodeled.clone());
             }
             state.dom.refresh_name(reflection, copy);
             if let Some(parent) = node.parent {
@@ -1387,31 +1387,31 @@ pub fn set_attribute(state: &mut State, reflection: &Reflection, id: InstanceId,
     if value.references_instance() {
         instance.flags |= flags::HOLDS_REFS;
     }
-    let index = instance.attributes.iter().position(|(n, _)| *n == name);
+    let index = instance.cold().attributes.iter().position(|(n, _)| *n == name);
     match (index, value.is_nil()) {
-        (Some(index), _) if instance.attributes.as_slice()[index].1.same(&value) => return,
+        (Some(index), _) if instance.cold().attributes.as_slice()[index].1.same(&value) => return,
         (None, true) => return,
         (Some(index), true) => {
-            instance.attributes.own_mut().remove(index);
+            instance.cold_mut().attributes.own_mut().remove(index);
         }
-        (Some(index), false) => instance.attributes.own_mut()[index].1 = value,
-        (None, false) => instance.attributes.own_mut().push((name.clone(), value)),
+        (Some(index), false) => instance.cold_mut().attributes.own_mut()[index].1 = value,
+        (None, false) => instance.cold_mut().attributes.own_mut().push((name.clone(), value)),
     }
     instance.version = instance.version.wrapping_add(1);
     let _ = reflection;
     if let Some(signal) = existing_event(state, id, K::AttributeChanged as NameId) {
         fire_measured(state, signal, vec![Value::String(name.clone())], SignalKind::Attribute);
     }
-    if let Some(signal) = state.dom.at(id).signals.as_ref().and_then(|s| s.attribute(name.as_bytes())) {
+    if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.attribute(name.as_bytes())) {
         fire_measured(state, signal, Vec::new(), SignalKind::Attribute);
     }
 }
 
 pub fn add_tag(state: &mut State, id: InstanceId, tag: Str) {
-    if state.dom.at(id).tags.contains(&tag) {
+    if state.dom.at(id).cold().tags.contains(&tag) {
         return;
     }
-    state.dom.at_mut(id).tags.push(tag.clone());
+    state.dom.at_mut(id).cold_mut().tags.push(tag.clone());
     state.dom.bump_version(id);
     super::services::tag_added(state, id, &tag);
     super::services::collections::tag_changed(state, id);
@@ -1428,10 +1428,11 @@ fn log_tag(state: &mut State, id: InstanceId, tag: &Str) {
 }
 
 pub fn remove_tag(state: &mut State, id: InstanceId, tag: &Str) {
-    let tags = &mut state.dom.at_mut(id).tags;
-    let Some(index) = tags.iter().position(|t| t == tag) else {
+    // (looked for before the tags are taken to change: an instance with none holds no place for them)
+    let Some(index) = state.dom.at(id).cold().tags.iter().position(|t| t == tag) else {
         return;
     };
+    let tags = &mut state.dom.at_mut(id).cold_mut().tags;
     tags.remove(index);
     state.dom.bump_version(id);
     super::services::tag_removed(state, id, tag);
@@ -1510,7 +1511,7 @@ pub fn finish_destroy(state: &mut State, id: InstanceId) {
 
 /// Disconnects every signal of an instance (Destroy's deferred cleanup).
 pub fn disconnect_all(state: &mut State, id: InstanceId) {
-    let Some(signals) = state.dom.at(id).signals.as_deref() else {
+    let Some(signals) = state.dom.at(id).cold().signals.as_deref() else {
         return;
     };
     let ids: Vec<SignalId> = signals.all().collect();
@@ -1521,5 +1522,5 @@ pub fn disconnect_all(state: &mut State, id: InstanceId) {
 
 /// The signals created for an instance (for invalidation-aware ports).
 pub fn instance_signals(state: &State, id: InstanceId) -> Option<&InstanceSignals> {
-    state.dom.at(id).signals.as_deref()
+    state.dom.at(id).cold().signals.as_deref()
 }

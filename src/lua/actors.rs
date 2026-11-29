@@ -345,7 +345,7 @@ fn across(lua: &Lua, engine: &Engine, value: Value) -> LuaResult<Value> {
 /// The signal of an Actor's message topic, made on first use when `create`.
 fn topic_signal(engine: &Engine, actor: InstanceId, topic: &[u8], create: bool) -> Option<SignalId> {
     let mut state = engine.state.borrow_mut();
-    if let Some(signal) = state.dom.at(actor).signals.as_ref().and_then(|signals| signals.message(topic)) {
+    if let Some(signal) = state.dom.at(actor).cold().signals.as_ref().and_then(|signals| signals.message(topic)) {
         return Some(signal);
     }
     if !create {
@@ -353,7 +353,7 @@ fn topic_signal(engine: &Engine, actor: InstanceId, topic: &[u8], create: bool) 
     }
     // (the depth cut names it "Actor.ActorMessageEvent": measured, a 0.747 playing client)
     let signal = state.signals.create_labelled(Str::new(b"ActorMessageEvent"), Str::new(b"Actor.ActorMessageEvent"));
-    state.dom.at_mut(actor).signals.get_or_insert_with(Box::default).messages.push((Str::new(topic), signal));
+    state.dom.at_mut(actor).cold_mut().signals.get_or_insert_with(Box::default).messages.push((Str::new(topic), signal));
     Some(signal)
 }
 

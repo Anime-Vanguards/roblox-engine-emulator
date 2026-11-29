@@ -157,6 +157,8 @@ fn start(args: &RecordArgs, host: &Host, record: bool) -> Result<(Emulator, Opti
     if !begun.parked() && !record {
         run::advance_to_frame_checkpoint(&emulator.lua, &emulator.engine, args, &mut begun)?;
     }
+    // (parked until a job takes it: its wall-clock cap counts from there, run::finish_run)
+    run::wall_cap_from(&emulator.engine, None);
     Ok((emulator, recorder, begun, history))
 }
 

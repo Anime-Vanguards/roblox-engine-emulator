@@ -391,11 +391,20 @@ impl Curve {
     /// length: then no segment takes it and the answer is the path's start (measured on three straight segments).
     /// NaN stays NaN.
     pub fn locate_by_length(&self, t: f32) -> Option<(usize, f32)> {
+        self.locate_among(t, &self.lengths())
+    }
+
+    /// Each segment's length, in order
+    fn lengths(&self) -> Vec<f32> {
+        self.segments.iter().map(Segment::length).collect()
+    }
+
+    /// [`Self::locate_by_length`], given the segments' lengths
+    fn locate_among(&self, t: f32, lengths: &[f32]) -> Option<(usize, f32)> {
         if self.segments.is_empty() {
             return None;
         }
-        let lengths: Vec<f32> = self.segments.iter().map(Segment::length).collect();
-        let mut left = t.clamp(0.0, 1.0) * sum(&lengths);
+        let mut left = t.clamp(0.0, 1.0) * sum(lengths);
         if left.is_nan() {
             return Some((0, f32::NAN));
         }
@@ -409,8 +418,7 @@ impl Curve {
     }
 
     pub fn length(&self) -> f32 {
-        let lengths: Vec<f32> = self.segments.iter().map(Segment::length).collect();
-        sum(&lengths)
+        sum(&self.lengths())
     }
 
     /// The least and greatest corner of the segments (None without one).
@@ -435,6 +443,60 @@ impl Curve {
         }
     }
 }
+
+/// A curve with its segments' lengths, measured once when a query first asks for them: what a path's queries compute on
+/// while its points, its closing and its parent's place stay as they are ([`queried`]). The answers are the curve's own:
+/// the same lengths, summed and walked in the same order.
+pub struct Measured {
+    curve: Curve,
+    lengths: std::cell::OnceCell<Vec<f32>>,
+}
+
+impl Measured {
+    fn new(curve: Curve) -> Measured {
+        Measured { curve, lengths: std::cell::OnceCell::new() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(curve: Curve) -> Measured {
+        Measured::new(curve)
+    }
+
+    fn lengths(&self) -> &[f32] {
+        self.lengths.get_or_init(|| self.curve.lengths())
+    }
+
+    /// [`Curve::length`]
+    pub fn length(&self) -> f32 {
+        sum(self.lengths())
+    }
+
+    /// [`Curve::locate_by_length`]
+    pub fn locate_by_length(&self, t: f32) -> Option<(usize, f32)> {
+        self.curve.locate_among(t, self.lengths())
+    }
+}
+
+impl std::ops::Deref for Measured {
+    type Target = Curve;
+
+    fn deref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
+/// A queried path's curve and what it was made of ([`queried`])
+struct Kept {
+    /// The path's stored points: the value itself, not a copy of it
+    points: Option<Str>,
+    count: usize,
+    closed: bool,
+    frame: Frame,
+    measured: Rc<Measured>,
+}
+
+/// How many paths' curves are kept at most: past it the kept ones are let go (a path queried again makes its curve again)
+const KEPT_CURVES: usize = 256;
 
 /// How far GetBoundingRect reaches past the curve on every side.
 pub fn margin(thickness: f32) -> f32 {
@@ -467,11 +529,15 @@ struct Paths {
     /// The paths that have a parent
     parented: RefCell<FxHashSet<InstanceId>>,
     frames: RefCell<Option<FrameSource>>,
+    /// The curves of the paths queried last, each good while its path's points, closing and parent's place are what it
+    /// was made of ([`queried`])
+    kept: RefCell<FxHashMap<InstanceId, Kept>>,
 }
 
 impl Extension for Paths {
     fn teardown(&self) {
         *self.frames.borrow_mut() = None;
+        self.kept.borrow_mut().clear();
     }
 }
 
@@ -502,11 +568,37 @@ pub fn parented(engine: &Engine) -> Vec<InstanceId> {
 
 /// A path's control points.
 pub fn control_points(state: &State, reflection: &Reflection, path: InstanceId) -> Vec<ControlPoint> {
-    let Some(name) = reflection.name_id("PropertiesSerialize") else { return Vec::new() };
+    stored_points(state, reflection, path).map_or_else(Vec::new, |bytes| decode(bytes.as_bytes()))
+}
+
+/// A path's control points as they are stored: the value itself
+fn stored_points(state: &State, reflection: &Reflection, path: InstanceId) -> Option<Str> {
+    let name = reflection.name_id("PropertiesSerialize")?;
     match state.dom.raw_get(path, name) {
-        Some(Value::String(bytes)) => decode(bytes.as_bytes()),
-        _ => Vec::new(),
+        Some(Value::String(bytes)) => Some(bytes.clone()),
+        _ => None,
     }
+}
+
+/// Whether two stored values are one: the same bytes, not a copy of them (or both none)
+fn same_points(left: &Option<Str>, right: &Option<Str>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left.ptr_eq(right),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// How many control points a path has: its kept curve's count while its points are the ones the curve was made of, else
+/// read from them
+fn point_count(engine: &Engine, path: InstanceId) -> usize {
+    let stored = stored_points(&engine.state.borrow(), &engine.reflection, path);
+    if let Some(kept) = paths(engine).kept.borrow().get(&path)
+        && same_points(&kept.points, &stored)
+    {
+        return kept.count;
+    }
+    stored.map_or(0, |bytes| decode(bytes.as_bytes()).len())
 }
 
 /// Path2D.Transparency: a model file's value (scripts can neither read nor write it), 0 without one. Studio 0.747
@@ -659,16 +751,53 @@ fn has_parent(engine: &Engine, path: InstanceId) -> bool {
 
 /// What a query computes on: the curve, after the checks every query makes in this order (a position or tangent
 /// query: a path of no segment; then the parent), with the spline brought up to date.
-fn queried(engine: &Rc<Engine>, path: InstanceId, segments_for: Option<&str>) -> Result<Curve, Flow> {
-    let count = points_of(engine, path).len();
+///
+/// The curve is the one [`curve`] makes, kept from the path's last query while it is made of the same things: the path's
+/// stored points (the same value, not an equal one), its closing, and its parent's place, which is asked for at every
+/// query as before (a host's layout answers it, and may answer otherwise from one query to the next). A path of 1,000
+/// segments queried 1,000 times read its points, built its segments and measured them 1,000 times over.
+fn queried(engine: &Rc<Engine>, path: InstanceId, segments_for: Option<&str>) -> Result<Rc<Measured>, Flow> {
+    let stored = stored_points(&engine.state.borrow(), &engine.reflection, path);
+    let kept = paths(engine).kept.borrow().get(&path).filter(|kept| same_points(&kept.points, &stored)).map(|kept| (kept.count, kept.closed, kept.frame, kept.measured.clone()));
+    let points = if kept.is_none() { stored.as_ref().map(|bytes| decode(bytes.as_bytes())) } else { None };
+    let count = match (&kept, &points) {
+        (Some((count, ..)), _) => *count,
+        (None, points) => points.as_ref().map_or(0, Vec::len),
+    };
     if let Some(method) = segments_for
         && count < 2
     {
         return raise(format!("Path2D:{method}() attempting to query with zero segments"));
     }
-    let Some(curve) = curve(engine, path) else { return raise(INVALID_PARENT) };
+    // (the parent and its place, as [`curve`] finds them)
+    let Some(names) = names(engine) else { return raise(INVALID_PARENT) };
+    let parent = engine.state.borrow().dom.parent_of(path);
+    let Some(parent) = parent.filter(|_| valid_parent(engine, parent)) else { return raise(INVALID_PARENT) };
+    let source = paths(engine).frames.borrow().clone();
+    let frame = source.and_then(|source| source(engine, parent)).unwrap_or_else(|| static_frame(engine, parent));
+    let closed = matches!(engine.state.borrow().dom.raw_get(path, names.closed), Some(Value::Bool(true)));
+    // (the points as they are now: the frame's source ran since they were read, and what it runs is the host's)
+    let now = stored_points(&engine.state.borrow(), &engine.reflection, path);
+    let unchanged = same_points(&now, &stored);
+    let measured = match kept {
+        Some((_, was_closed, was_at, measured)) if unchanged && was_closed == closed && was_at == frame => measured,
+        _ => {
+            let stored = now;
+            let points = match points {
+                Some(points) if unchanged => points,
+                _ => stored.as_ref().map_or_else(Vec::new, |bytes| decode(bytes.as_bytes())),
+            };
+            let measured = Rc::new(Measured::new(Curve::new(&points, closed, &frame)));
+            let mut kept = paths(engine).kept.borrow_mut();
+            if kept.len() >= KEPT_CURVES && !kept.contains_key(&path) {
+                kept.clear();
+            }
+            kept.insert(path, Kept { points: stored, count: points.len(), closed, frame, measured: measured.clone() });
+            measured
+        }
+    };
     set_spline(engine, path, count);
-    Ok(curve)
+    Ok(measured)
 }
 
 fn vector(point: Point) -> Value {
@@ -842,7 +971,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
 
     // The queries. A path without points answers GetLength and GetBoundingRect before its parent is looked at.
     add("GetLength", method(|_, engine, path, _| {
-        if points_of(engine, path).is_empty() {
+        if point_count(engine, path) == 0 {
             return Ok(values([LuaValue::Number(0.0)]));
         }
         let curve = queried(engine, path, None)?;
@@ -850,8 +979,8 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     }));
     let names = shared.clone();
     add("GetBoundingRect", method(move |lua, engine, path, _| {
-        let curve = if points_of(engine, path).is_empty() { None } else { Some(queried(engine, path, None)?) };
-        let (least, most) = match curve.as_ref().and_then(Curve::bounds) {
+        let curve = if point_count(engine, path) == 0 { None } else { Some(queried(engine, path, None)?) };
+        let (least, most) = match curve.as_ref().and_then(|curve| curve.bounds()) {
             Some((least, most)) => {
                 let thickness = engine.state.borrow().dom.number(path, names.thickness).unwrap_or(1.0) as f32;
                 let margin = margin(thickness);

@@ -133,7 +133,7 @@ pub fn report(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<Json> {
             nodes.extend(state.dom.descendants(id));
             for &node in &nodes {
                 root_of.insert(node, id);
-                let Some(signals) = state.dom.at(node).signals.as_deref() else { continue };
+                let Some(signals) = state.dom.at(node).cold().signals.as_deref() else { continue };
                 let names = signals
                     .events
                     .iter()

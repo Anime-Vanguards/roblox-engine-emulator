@@ -34,6 +34,7 @@ mod heap {
         pub fn mi_heap_malloc_aligned(heap: *mut c_void, size: usize, alignment: usize) -> *mut c_void;
         pub fn mi_heap_zalloc_aligned(heap: *mut c_void, size: usize, alignment: usize) -> *mut c_void;
         pub fn mi_heap_realloc_aligned(heap: *mut c_void, p: *mut c_void, size: usize, alignment: usize) -> *mut c_void;
+        #[cfg(not(all(windows, target_env = "msvc", target_arch = "x86_64")))]
         pub fn mi_option_set_enabled_default(option: i32, enable: bool);
         pub fn mi_option_set_default(option: i32, value: std::ffi::c_long);
         pub fn mi_option_set(option: i32, value: std::ffi::c_long);
@@ -49,6 +50,7 @@ mod heap {
     }
 
     /// mimalloc v2's `mi_option_eager_commit`
+    #[cfg(not(all(windows, target_env = "msvc", target_arch = "x86_64")))]
     pub const MI_OPTION_EAGER_COMMIT: i32 = 3;
     /// mimalloc v2's `mi_option_purge_delay`
     pub const MI_OPTION_PURGE_DELAY: i32 = 15;
@@ -66,6 +68,30 @@ mod heap {
             }
             heap.get()
         })
+    }
+
+    /// mimalloc commits a thread's segments page by page as they fill instead of 32 MiB at once: the same allocations,
+    /// ~28 MB less committed for the `--service` client and each pool thread (MIMALLOC_EAGER_COMMIT still overrides it).
+    /// Asked for before the first allocation, which a C++ static initializer may make before `main` (`src/cpp_heap.cpp`):
+    /// the main thread's first segment is otherwise committed whole (measured: 28 MB more committed by every process).
+    /// Synchronized via `InitOnceExecuteOnce` on Windows x64 MSVC (or `std::sync::Once` elsewhere, called before any
+    /// worker threads start) so concurrent threads never race before eager-commit is disabled.
+    #[inline]
+    pub fn commit_as_filled() {
+        #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))]
+        {
+            unsafe extern "C" {
+                fn ree_mi_commit_as_filled();
+            }
+            unsafe { ree_mi_commit_as_filled() };
+        }
+        #[cfg(not(all(windows, target_env = "msvc", target_arch = "x86_64")))]
+        {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| unsafe {
+                mi_option_set_enabled_default(MI_OPTION_EAGER_COMMIT, false);
+            });
+        }
     }
 
     /// Whether mimalloc's plain functions give this alignment (as the mimalloc crate decides)
@@ -125,6 +151,42 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     }
 }
 
+/// C++'s `operator new` and `operator delete` in this binary live in `src/cpp_heap.cpp` (compiled on 64-bit
+/// Windows MSVC by `build.rs` when `cli` is enabled and `dhat-heap` is disabled), routing scalar, array, sized,
+/// `std::nothrow`, and C++17 over-aligned (`std::align_val_t`) allocations through mimalloc while preserving
+/// standard `std::bad_alloc` / `std::nothrow` OOM behavior.
+#[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", not(feature = "dhat-heap")))]
+mod cpp_heap {
+    #[cfg(test)]
+    use std::ffi::c_void;
+
+    unsafe extern "C" {
+        pub fn ree_cpp_heap_allocations() -> u64;
+        #[cfg(test)]
+        pub fn ree_cpp_test_new(size: usize) -> *mut c_void;
+        #[cfg(test)]
+        pub fn ree_cpp_test_delete(ptr: *mut c_void);
+        #[cfg(test)]
+        pub fn ree_cpp_test_new_aligned(size: usize, align: usize) -> *mut c_void;
+        #[cfg(test)]
+        pub fn ree_cpp_test_delete_aligned(ptr: *mut c_void, align: usize);
+        #[cfg(test)]
+        pub fn ree_cpp_test_nothrow_oom() -> i32;
+        /// 1 when every nothrow form answered nullptr while a new handler threw something that is no `std::bad_alloc`
+        #[cfg(test)]
+        pub fn ree_cpp_test_nothrow_handler_throws() -> i32;
+        #[cfg(test)]
+        pub fn ree_cpp_test_throwing_oom() -> i32;
+    }
+
+    // Touch a symbol from `ree_cpp_heap` so the linker always pulls in `cpp_heap.obj`
+    // and its global `operator new` / `operator delete` overrides before libcmt/msvcrt.
+    #[inline]
+    pub fn link_anchor() -> u64 {
+        unsafe { ree_cpp_heap_allocations() }
+    }
+}
+
 /// `--features dhat-heap`: every allocation recorded for a heap profile (dhat-heap.json)
 #[cfg(feature = "dhat-heap")]
 #[global_allocator]
@@ -132,23 +194,70 @@ static GLOBAL: dhat::Alloc = dhat::Alloc;
 // (mimalloc: the allocator above, and the service's idle collection)
 extern crate mimalloc;
 
-const USAGE: &str = "usage: ree record --harness <file.luau> --out <dir> [--seconds 3] [--fps 60] [--context <json|file>]\n                  [--assets-at <Service.Path>] [--assets <prefix>,...] [engine options]\n       ree run --harness <file.luau> [--seconds 3] [--fps 60] [--context <json|file>] [engine options]\n       ree run --batch <jobs.json>   (run multiple independent jobs in one process sharing compiled bytecode and caches)\n       ree lune <script.luau> [args...] | ree lune --batch <jobs.json>   (run standalone Lune scripts with native JIT)\n       ree record|run --service ...   (run by the warm service, started when missing; --profile prints timings)\n       ree run ... --profile boundary [--profile-out <file.json>] [--profile-phase <a,b|all>] [--profile-top <n>]\n                   (Luau-to-engine crossings per call site, priced; not through --service)\n       ree record|run ... --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-counters <a,b>]\n                   kinds: work, caches, alloc, heap, timeline, cpu, phases, time, hw, boundary, all (docs/cli.md)\n       ree profile diff <before dir> <after dir> [--out <dir>]   |   ree profile report <dir>\n       ree profile try <file.luau> [--sizes a,b] [--variants a,b] [--out <dir>]   (variants side by side)\n       ree serve [--status | --stop] [--idle <s>] [--workers <n>]\nengine options: --roots \"<dir>;<dir>\" [--project <dir>] [--place <name>], --mount Service/Name=<dir|file>,\n                --instance Service/Name=<ClassName>, --rojo <file.project.json> [--rojo-at Service/Name],\n                --snapshot-dir <dir>, --mode play|edit, --player <name>,\n                --place-id <n>, --streaming <radius>, --viewport WxH, --offline, --native, --verbose (docs/cli.md)";
+const USAGE: &str = "usage: ree record --harness <file.luau> --out <dir> [--seconds 3] [--fps 60] [--context <json|file>]\n                  [--assets-at <Service.Path>] [--assets <prefix>,...] [engine options]\n       ree run --harness <file.luau> [--seconds 3] [--fps 60] [--context <json|file>] [engine options]\n       ree run --batch <jobs.json | ->   (run multiple independent jobs in one process sharing compiled bytecode and caches;\n                   - reads the jobs from standard input, and a job's \"harness\" may be its harness's text)\n       ree lune <script.luau> [args...] | ree lune --batch <jobs.json>   (run standalone Lune scripts with native JIT)\n       ree record|run --service ...   (run by the warm service, started when missing; --profile prints timings)\n       ree run ... --profile boundary [--profile-out <file.json>] [--profile-phase <a,b|all>] [--profile-top <n>]\n                   (Luau-to-engine crossings per call site, priced; not through --service)\n       ree record|run ... --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-counters <a,b>]\n                   kinds: work, caches, alloc, heap, timeline, cpu, phases, time, hw, boundary, all (docs/cli.md)\n       ree profile diff <before dir> <after dir> [--out <dir>]   |   ree profile report <dir>\n       ree profile try <file.luau> [--sizes a,b] [--variants a,b] [--out <dir>]   (variants side by side)\n       ree serve [--status | --stop] [--idle <s>] [--workers <n>]\nengine options: --roots \"<dir>;<dir>\" [--project <dir>] [--place <name>], --mount Service/Name=<dir|file>,\n                --instance Service/Name=<ClassName>, --rojo <file.project.json> [--rojo-at Service/Name],\n                --snapshot-dir <dir>, --mode play|edit, --player <name>,\n                --place-id <n>, --streaming <radius>, --viewport WxH, --offline, --native, --verbose (docs/cli.md)";
 
 #[cfg(feature = "dhat-heap")]
 static PROFILER: std::sync::Mutex<Option<dhat::Profiler>> = std::sync::Mutex::new(None);
 
+/// How long mimalloc keeps freed pages committed before it returns them to the system, by command, in milliseconds
+/// (MIMALLOC_PURGE_DELAY still overrides it).
+///
+/// A run, a recording and a `--batch` keep them [`RUN_PURGE_DELAY`]: each frame, and in a batch each job, frees what the
+/// next one allocates again, and a job or a heavy frame under load lasts longer than 100 ms, so its pages were returned
+/// and then touched again one by one (a batch of 30 jobs faulted 4.7 times its own peak memory in). Pages nothing has
+/// used for that long are still returned, so what an outlier job or a mount's decoding needed does not stay for the
+/// rest of a long run. Everything else keeps the 100 ms a heavy cutscene's frames were measured with (mimalloc's own
+/// default is 10 ms; 0 returns them at once, which spent ~10% of a recording in commit calls and page faults for 5-15%
+/// less peak memory); `ree serve` sets its own once it runs (serve/mod.rs).
+#[cfg(not(feature = "dhat-heap"))]
+fn purge_delay(argv: &[String]) -> std::ffi::c_long {
+    match argv.get(1).map(String::as_str) {
+        Some("record" | "run") => RUN_PURGE_DELAY,
+        _ => 100,
+    }
+}
+
+/// What [`purge_delay`] gives a run, a recording and a batch: ten seconds
+#[cfg(not(feature = "dhat-heap"))]
+const RUN_PURGE_DELAY: std::ffi::c_long = 10_000;
+
+/// Whether the command runs no engine on the thread that runs it, so that it can stay on the process's first thread
+/// with no 64 MiB stack reserved and no thread started for it ([`record::run::on_run_stack`]):
+///
+/// - it only prints (`--version`, `--help`, a usage error) or starts the profile viewer;
+/// - it asks a service (`serve --status | --stop | --warm`);
+/// - it is a `--service` client, whose own run of the command, when it comes to that, starts that thread itself
+///   (serve/client.rs);
+/// - it is a `run --batch`, whose jobs run on the batch's worker threads, each with that stack.
+///
+/// `serve` itself, `profile diff | report | try` and `lune` keep the thread: what they do on it is not measured here.
+fn runs_no_engine(argv: &[String], service: bool) -> bool {
+    let rest = argv.get(2..).unwrap_or(&[]);
+    match argv.get(1).map(String::as_str) {
+        Some("record") => service || asks_for_help(argv),
+        Some("run") => service || asks_for_help(argv) || is_batch(argv),
+        Some("serve") => rest.first().is_some_and(|arg| arg == "--warm") || rest.iter().any(|arg| matches!(arg.as_str(), "--status" | "--stop" | "--help" | "-h")),
+        Some("profile") => !matches!(rest.first().map(String::as_str), Some("diff" | "report" | "try")),
+        Some("lune") => false,
+        _ => true,
+    }
+}
+
+/// `ree run --batch <jobs.json>` (or `--batch=<jobs.json>`)
+fn is_batch(argv: &[String]) -> bool {
+    argv.iter().any(|arg| arg == "--batch" || arg.starts_with("--batch="))
+}
+
 fn main() {
-    // mimalloc commits a thread's segments page by page as they fill instead of 32 MiB at once:
-    // the same allocations, ~28 MB less committed for the `--service` client and each pool thread
-    // (MIMALLOC_EAGER_COMMIT still overrides it); and it keeps freed pages 100 ms before
-    // decommitting them (mimalloc's default is 10 ms; 0 decommitted at once): a heavy cutscene's
-    // frames free and reuse the same pages, and decommitting them at once spent ~10% of its
-    // recording in commit calls and page faults, for 5-15% less peak memory
-    // (MIMALLOC_PURGE_DELAY still overrides it)
+    #[cfg(not(feature = "dhat-heap"))]
+    heap::commit_as_filled();
+    #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", not(feature = "dhat-heap")))]
+    let _ = cpp_heap::link_anchor();
+    let argv: Vec<String> = std::env::args().collect();
+    // (and it keeps freed pages a while before it returns them: [`purge_delay`])
     #[cfg(not(feature = "dhat-heap"))]
     unsafe {
-        heap::mi_option_set_enabled_default(heap::MI_OPTION_EAGER_COMMIT, false);
-        heap::mi_option_set_default(heap::MI_OPTION_PURGE_DELAY, 100);
+        heap::mi_option_set_default(heap::MI_OPTION_PURGE_DELAY, purge_delay(&argv));
     }
     // (the service's idle collection and purge delay: the library calls mimalloc through these)
     #[cfg(not(feature = "dhat-heap"))]
@@ -158,7 +267,6 @@ fn main() {
         *PROFILER.lock().unwrap() = Some(dhat::Profiler::new_heap());
         let _ = roblox_engine_emulator::BEFORE_EXIT.set(|| drop(PROFILER.lock().unwrap().take()));
     }
-    let argv: Vec<String> = std::env::args().collect();
     if let Err(error) = select_defaults(&argv) {
         eprintln!("ree: {error}");
         std::process::exit(2);
@@ -171,18 +279,7 @@ fn main() {
     if matches!(argv.get(1).map(String::as_str), Some("record" | "run")) && !service {
         roblox_engine_emulator::serve::size_pool();
     }
-    // The command runs on a thread with a service worker's stack (64 MiB, serve/mod.rs). On the main thread's 1 MiB a
-    // one-shot run ended with a stack overflow where the same job through the service ran: measured 2026-10-30,
-    // GetDescendants, Clone, parenting and Destroy of a 3,000-deep instance tree, each alone of a 20,000-deep one (the
-    // engine's recursion follows the tree)
-    let command = {
-        let argv = argv.clone();
-        move || run_command(&argv, service)
-    };
-    let code = match std::thread::Builder::new().name("main".into()).stack_size(64 << 20).spawn(command) {
-        Ok(thread) => thread.join().unwrap_or(101),
-        Err(_) => run_command(&argv, service),
-    };
+    let code = if runs_no_engine(&argv, service) { run_command(&argv, service) } else { record::run::on_run_stack(|| run_command(&argv, service)) };
     #[cfg(feature = "dhat-heap")]
     drop(PROFILER.lock().unwrap().take());
     std::process::exit(code);
@@ -192,8 +289,8 @@ fn main() {
 /// before anything reads a default repo or a cache folder. Only the `ree` binary does this: a library host
 /// that never calls it keeps the nearest-`Cargo.lock` lookup.
 ///
-/// A service runs from a copy in its state dir, so it takes its defaults from its starter
-/// (`serve --source`), not from where the copy sits. `serve --state-dir` is the cache of a standalone
+/// A service may run from a link or a copy in its state dir, so it takes its defaults from its starter
+/// (`serve --source`), not from where its own file sits. `serve --state-dir` is the cache of a standalone
 /// service.
 fn select_defaults(argv: &[String]) -> Result<(), String> {
     let args = roblox_engine_emulator::launch::split_equals(argv);
@@ -245,7 +342,7 @@ fn run_command(argv: &[String], service: bool) -> i32 {
         println!("{USAGE}");
         return 0;
     }
-    let batch = argv.iter().any(|arg| arg == "--batch" || arg.starts_with("--batch="));
+    let batch = is_batch(argv);
     let host = Host::default();
     let code = match argv.get(1).map(String::as_str) {
         Some("record") if service => serve::client::cli(&argv[2..], true),
@@ -305,6 +402,35 @@ mod tests {
         (controls.collect)();
     }
 
+    /// C++ in this binary allocates from mimalloc: the Luau compiler's blocks come through `operator new` here, a block it
+    /// gives is one of mimalloc's, `operator delete` takes it back, over-aligned `align_val_t` allocations honor alignment
+    /// in mimalloc, and OOM returns `nullptr` for `std::nothrow` and throws `std::bad_alloc` for throwing `new`.
+    #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", not(feature = "dhat-heap")))]
+    #[test]
+    fn the_luau_compilers_allocations_are_mimallocs() {
+        unsafe extern "C" {
+            fn mi_is_in_heap_region(block: *const std::ffi::c_void) -> bool;
+        }
+        let count = || super::cpp_heap::link_anchor();
+        let before = count();
+        let bytecode = mlua::chunk::Compiler::new().compile("local List = {} for Index = 1, 100 do List[Index] = tostring(Index) end return List").expect("compiles");
+        assert!(!bytecode.is_empty());
+        assert!(count() > before, "the compiler allocated through this binary's operator new");
+        let block = unsafe { super::cpp_heap::ree_cpp_test_new(4096) };
+        assert!(!block.is_null() && unsafe { mi_is_in_heap_region(block) }, "a block of mimalloc's");
+        unsafe { std::ptr::write_bytes(block.cast::<u8>(), 0xA5, 4096) };
+        unsafe { super::cpp_heap::ree_cpp_test_delete(block) };
+
+        let aligned = unsafe { super::cpp_heap::ree_cpp_test_new_aligned(256, 64) };
+        assert!(!aligned.is_null() && (aligned as usize) % 64 == 0 && unsafe { mi_is_in_heap_region(aligned) }, "over-aligned mimalloc block");
+        unsafe { std::ptr::write_bytes(aligned.cast::<u8>(), 0x5A, 256) };
+        unsafe { super::cpp_heap::ree_cpp_test_delete_aligned(aligned, 64) };
+
+        assert_eq!(unsafe { super::cpp_heap::ree_cpp_test_nothrow_oom() }, 1, "std::nothrow new must return nullptr on OOM");
+        assert_eq!(unsafe { super::cpp_heap::ree_cpp_test_nothrow_handler_throws() }, 1, "std::nothrow new must return nullptr whatever a new handler throws");
+        assert_eq!(unsafe { super::cpp_heap::ree_cpp_test_throwing_oom() }, 1, "throwing operator new must throw std::bad_alloc on OOM");
+    }
+
     use super::*;
 
     /// `--help` and `-h` after `record` or `run` ask for the usage, not for a run; `serve` and `profile` keep their own.
@@ -316,6 +442,80 @@ mod tests {
         }
         for words in [&[][..], &["run"], &["run", "--harness", "a.luau"], &["serve", "--help"], &["profile", "--help"], &["profile", "try", "--help"], &["profile", "view", "--help"], &["--help"], &["bogus", "--help"]] {
             assert!(!asks(words), "{words:?}");
+        }
+    }
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        std::iter::once("ree").chain(words.iter().copied()).map(String::from).collect()
+    }
+
+    /// A command that prints, asks a service or hands its jobs to worker threads stays on the process's first thread; one
+    /// that runs an engine on its own thread gets the run stack. (`serve --stop` and `--status` are found wherever they
+    /// stand, as `serve` itself finds them.)
+    #[test]
+    fn only_a_command_that_runs_an_engine_gets_the_run_stack() {
+        let thin = |words: &[&str]| {
+            let argv = argv(words);
+            runs_no_engine(&argv, argv.iter().any(|arg| arg == "--service"))
+        };
+        let stays: [&[&str]; 23] = [
+            &[],
+            &["--version"],
+            &["-V"],
+            &["version"],
+            &["--help"],
+            &["help"],
+            &["bogus"],
+            &["run", "--help"],
+            &["record", "-h"],
+            &["run", "--service", "--harness", "a.luau"],
+            &["record", "--harness", "a.luau", "--out", "o", "--service"],
+            &["run", "--batch", "jobs.json"],
+            &["run", "--batch=jobs.json", "--no-parent-watch"],
+            &["serve", "--status"],
+            &["serve", "--stop"],
+            &["serve", "--idle", "5", "--stop"],
+            &["serve", "--warm", "--roots", "a"],
+            &["serve", "--help"],
+            &["serve", "-h"],
+            &["profile"],
+            &["profile", "view", "dir"],
+            &["profile", "render", "dir", "--view", "all", "--out", "o"],
+            &["profile", "bogus"],
+        ];
+        for words in stays {
+            assert!(thin(words), "{words:?}");
+        }
+        let runs: [&[&str]; 13] = [
+            &["run", "--harness", "a.luau"],
+            &["run"],
+            &["record", "--harness", "a.luau", "--out", "o"],
+            &["record", "--batch", "jobs.json"],
+            &["serve"],
+            &["serve", "--idle", "5"],
+            &["serve", "--state-dir", "s", "--build", "b", "--env", "e"],
+            &["profile", "diff", "a", "b"],
+            &["profile", "report", "a"],
+            &["profile", "try", "a.luau"],
+            &["lune", "a.luau"],
+            &["lune", "--batch", "jobs.json"],
+            &["lune", "--help"],
+        ];
+        for words in runs {
+            assert!(!thin(words), "{words:?}");
+        }
+    }
+
+    /// A run, a recording and a batch keep freed pages ten seconds (a `--service` client too: it may run the command
+    /// itself); every other command the 100 ms the service starts from.
+    #[cfg(not(feature = "dhat-heap"))]
+    #[test]
+    fn a_run_keeps_freed_pages_longer_than_other_commands() {
+        for words in [&["run", "--harness", "a.luau"][..], &["record", "--harness", "a.luau", "--out", "o"], &["run", "--batch", "jobs.json"], &["run", "--service", "--harness", "a.luau"]] {
+            assert_eq!(purge_delay(&argv(words)), 10_000, "{words:?}");
+        }
+        for words in [&[][..], &["serve"], &["serve", "--stop"], &["lune", "a.luau"], &["profile", "report", "a"], &["--version"]] {
+            assert_eq!(purge_delay(&argv(words)), 100, "{words:?}");
         }
     }
 }

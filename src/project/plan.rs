@@ -1187,14 +1187,14 @@ impl ModelPlan {
             })
             .collect();
         if !attributes.is_empty() {
-            state.dom.at_mut(target).attributes = attributes.into();
+            state.dom.at_mut(target).cold_mut().attributes = attributes.into();
         }
         let tags: Vec<Str> = self.tags[extra.tags.range()].iter().map(|&tag| texts.get(self, tag)).collect();
         if !tags.is_empty() {
             for tag in &tags {
                 services::note_tag(state, target, tag);
             }
-            state.dom.at_mut(target).tags = tags.into();
+            state.dom.at_mut(target).cold_mut().tags = tags.into();
         }
         if let Some(code) = extra.code() {
             state.dom.at_mut(target).set_source(Some(Rc::from(self.bytes(code))));
@@ -1244,7 +1244,7 @@ impl ModelPlan {
         let instance = state.dom.at_mut(target);
         instance.flags &= !(flags::STUDIO_ONLY | flags::BUNDLE_ROOT);
         instance.flags |= flags::MATERIALIZED;
-        instance.studio_node = crate::dom::StudioNode::None;
+        instance.set_studio_node(crate::dom::StudioNode::None);
         state.project.imports[import as usize].ids[0] = target;
         let ids = std::mem::take(&mut state.project.imports[import as usize].ids);
         let mut texts = std::mem::take(&mut state.project.imports[import as usize].texts);
@@ -1563,10 +1563,10 @@ fn fill(state: &mut State, reflection: &Reflection, plan: &ModelPlan, index: u32
     match table {
         // (read through the import, made when first read: the values a node holds are made of its plan alone)
         Some(table) if !attributes.is_empty() && table.reflection.is_some() && attributes.iter().all(|attribute| attribute.kind == 0) => {
-            instance.attributes = crate::dom::Attributes::Plan(table.clone(), index);
+            instance.cold_mut().attributes = crate::dom::Attributes::Plan(table.clone(), index);
         }
         _ => {
-            instance.attributes = attributes
+            let attributes = attributes
                 .iter()
                 .map(|attribute| {
                     let value = match attribute.get() {
@@ -1578,14 +1578,15 @@ fn fill(state: &mut State, reflection: &Reflection, plan: &ModelPlan, index: u32
                 })
                 .collect::<Vec<_>>()
                 .into();
+            instance.set_attributes(attributes);
         }
     }
-    instance.tags = tags.into();
+    instance.set_tags(tags.into());
     if let Some(code) = extra.code() {
         instance.set_source(Some(Rc::from(plan.bytes(code))));
     }
     if node.unmodeled.len > 0 {
-        instance.unmodeled = Some(Unmodeled { table: plan.unmodeled.clone(), span: node.unmodeled });
+        instance.cold_mut().unmodeled = Some(Unmodeled { table: plan.unmodeled.clone(), span: node.unmodeled });
     }
 }
 
@@ -1697,7 +1698,7 @@ fn make_as(state: &mut State, reflection: &Reflection, import: u32, index: u32, 
     }
     if region {
         instance.flags |= flags::LAZY_REGION | flags::MATERIALIZED;
-        instance.studio_node = crate::dom::StudioNode::None;
+        instance.set_studio_node(crate::dom::StudioNode::None);
     }
     state.project.imports[import as usize].ids[index as usize] = target;
     if pending {

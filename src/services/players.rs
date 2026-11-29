@@ -343,7 +343,7 @@ fn destroy_tree(state: &mut State, reflection: &Reflection, hooks: &Hooks, root:
         if state.dom.get(id).is_none_or(|instance| instance.has(flags::DESTROYED)) {
             continue;
         }
-        if let Some(signal) = state.dom.at(id).signals.as_ref().and_then(|signals| signals.event(K::Destroying as NameId)) {
+        if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|signals| signals.event(K::Destroying as NameId)) {
             core::fire(state, signal, Vec::new());
         }
         let Ok(children) = core::begin_destroy(state, reflection, hooks, id) else { continue };

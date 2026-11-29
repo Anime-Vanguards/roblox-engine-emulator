@@ -18,10 +18,42 @@ unsafe impl Pod for u8 {}
 unsafe impl Pod for u32 {}
 unsafe impl Pod for f32 {}
 
-/// A plan file mapped read-only.
+/// A file, or a range of one, mapped read-only.
 pub(crate) struct Mapping {
     base: *const u8,
     len: usize,
+    /// The view the bytes lie in (a range starts where the system lets a view start, at or before its first byte)
+    view: *const u8,
+    #[cfg_attr(windows, allow(dead_code))]
+    view_len: usize,
+}
+
+/// What a view's offset in its file is a multiple of (Windows' allocation granularity; a multiple of any page size)
+#[cfg(any(windows, all(unix, target_pointer_width = "64")))]
+const VIEW_ALIGN: u64 = 64 * 1024;
+
+#[cfg(windows)]
+mod sys {
+    pub(super) type Handle = *mut std::ffi::c_void;
+    unsafe extern "system" {
+        pub(super) fn CreateFileMappingW(file: Handle, attributes: *const std::ffi::c_void, protect: u32, high: u32, low: u32, name: *const u16) -> Handle;
+        pub(super) fn MapViewOfFile(mapping: Handle, access: u32, high: u32, low: u32, bytes: usize) -> *mut std::ffi::c_void;
+        pub(super) fn UnmapViewOfFile(base: *const std::ffi::c_void) -> i32;
+        pub(super) fn CloseHandle(handle: Handle) -> i32;
+    }
+    pub(super) const PAGE_READONLY: u32 = 0x02;
+    pub(super) const FILE_MAP_READ: u32 = 0x04;
+}
+
+#[cfg(all(unix, target_pointer_width = "64"))]
+mod sys {
+    use std::ffi::{c_int, c_void};
+    unsafe extern "C" {
+        pub(super) fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
+        pub(super) fn munmap(addr: *mut c_void, len: usize) -> c_int;
+    }
+    pub(super) const PROT_READ: c_int = 1;
+    pub(super) const MAP_SHARED: c_int = 1;
 }
 
 // (read-only memory: any thread may read it)
@@ -33,14 +65,7 @@ impl Mapping {
     #[cfg(all(windows, target_endian = "little"))]
     pub(crate) fn open(path: &std::path::Path) -> Option<Arc<Mapping>> {
         use std::os::windows::io::AsRawHandle;
-        type Handle = *mut std::ffi::c_void;
-        unsafe extern "system" {
-            fn CreateFileMappingW(file: Handle, attributes: *const std::ffi::c_void, protect: u32, high: u32, low: u32, name: *const u16) -> Handle;
-            fn MapViewOfFile(mapping: Handle, access: u32, high: u32, low: u32, bytes: usize) -> *mut std::ffi::c_void;
-            fn CloseHandle(handle: Handle) -> i32;
-        }
-        const PAGE_READONLY: u32 = 0x02;
-        const FILE_MAP_READ: u32 = 0x04;
+        use sys::*;
         let file = std::fs::File::open(path).ok()?;
         let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
         if len == 0 {
@@ -57,12 +82,64 @@ impl Mapping {
             if base.is_null() {
                 return None;
             }
-            Some(Arc::new(Mapping { base: base as *const u8, len }))
+            Some(Arc::new(Mapping { base: base as *const u8, len, view: base as *const u8, view_len: len }))
         }
     }
 
     #[cfg(not(all(windows, target_endian = "little")))]
     pub(crate) fn open(_path: &std::path::Path) -> Option<Arc<Mapping>> {
+        None
+    }
+
+    /// The `len` bytes of `file` from `offset`, mapped read-only, or None (nothing to map, a range that is not all in
+    /// the file, a system without mappings here, any failure). The module store reads its payload files so: a file
+    /// that is only ever appended to, whose later bytes are another range's.
+    #[cfg(windows)]
+    pub(crate) fn range(file: &std::fs::File, offset: u64, len: usize) -> Option<Arc<Mapping>> {
+        use std::os::windows::io::AsRawHandle;
+        use sys::*;
+        if len == 0 {
+            return None;
+        }
+        let end = offset.checked_add(len as u64)?;
+        let from = offset - offset % VIEW_ALIGN;
+        let skip = (offset - from) as usize;
+        unsafe {
+            // (a mapping of exactly the file's first `end` bytes: it fails when the file is shorter)
+            let mapping = CreateFileMappingW(file.as_raw_handle() as Handle, std::ptr::null(), PAGE_READONLY, (end >> 32) as u32, end as u32, std::ptr::null());
+            if mapping.is_null() {
+                return None;
+            }
+            // (the view keeps the mapping and the file open)
+            let view = MapViewOfFile(mapping, FILE_MAP_READ, (from >> 32) as u32, from as u32, skip + len);
+            CloseHandle(mapping);
+            if view.is_null() {
+                return None;
+            }
+            Some(Arc::new(Mapping { base: (view as *const u8).add(skip), len, view: view as *const u8, view_len: skip + len }))
+        }
+    }
+
+    #[cfg(all(unix, target_pointer_width = "64"))]
+    pub(crate) fn range(file: &std::fs::File, offset: u64, len: usize) -> Option<Arc<Mapping>> {
+        use std::os::fd::AsRawFd;
+        use sys::*;
+        if len == 0 || offset.checked_add(len as u64)? > file.metadata().ok()?.len() {
+            return None;
+        }
+        let from = offset - offset % VIEW_ALIGN;
+        let skip = (offset - from) as usize;
+        unsafe {
+            let view = mmap(std::ptr::null_mut(), skip + len, PROT_READ, MAP_SHARED, file.as_raw_fd(), from as i64);
+            if view as isize == -1 {
+                return None;
+            }
+            Some(Arc::new(Mapping { base: (view as *const u8).add(skip), len, view: view as *const u8, view_len: skip + len }))
+        }
+    }
+
+    #[cfg(not(any(windows, all(unix, target_pointer_width = "64"))))]
+    pub(crate) fn range(_file: &std::fs::File, _offset: u64, _len: usize) -> Option<Arc<Mapping>> {
         None
     }
 
@@ -73,13 +150,16 @@ impl Mapping {
 
 impl Drop for Mapping {
     fn drop(&mut self) {
-        #[cfg(all(windows, target_endian = "little"))]
+        #[cfg(windows)]
         unsafe {
-            unsafe extern "system" {
-                fn UnmapViewOfFile(base: *const std::ffi::c_void) -> i32;
-            }
-            UnmapViewOfFile(self.base as *const std::ffi::c_void);
+            sys::UnmapViewOfFile(self.view as *const std::ffi::c_void);
         }
+        #[cfg(all(unix, target_pointer_width = "64"))]
+        unsafe {
+            sys::munmap(self.view as *mut std::ffi::c_void, self.view_len);
+        }
+        #[cfg(not(any(windows, all(unix, target_pointer_width = "64"))))]
+        let _ = (self.view, self.view_len);
     }
 }
 

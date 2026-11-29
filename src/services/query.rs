@@ -270,7 +270,7 @@ impl Matcher<'_> {
             let instance = state.dom.at(id);
             let class_ok = compound.classes.iter().all(|c| self.engine.reflection.is_a(instance.class, c));
             let name_ok = compound.names.iter().all(|n| instance.name.as_bytes() == n.as_bytes());
-            let tags_ok = compound.tags.iter().all(|t| instance.tags.iter().any(|x| x.as_bytes() == t.as_bytes()));
+            let tags_ok = compound.tags.iter().all(|t| instance.cold().tags.iter().any(|x| x.as_bytes() == t.as_bytes()));
             (class_ok, name_ok, tags_ok)
         };
         if !class || !name_ok || !tags_ok {
@@ -413,7 +413,7 @@ pub(super) fn may_match(state: &crate::State, reflection: &crate::reflection::Re
             let compound = &step.compound;
             compound.classes.iter().all(|class| reflection.is_a(instance.class, class))
                 && compound.names.iter().all(|name| instance.name.as_bytes() == name.as_bytes())
-                && compound.tags.iter().all(|tag| instance.tags.iter().any(|held| held.as_bytes() == tag.as_bytes()))
+                && compound.tags.iter().all(|tag| instance.cold().tags.iter().any(|held| held.as_bytes() == tag.as_bytes()))
         })
     })
 }

@@ -254,14 +254,20 @@ pub(crate) fn run_job(lua: &Lua, engine: &Rc<Engine>, instance: InstanceId, args
             let joinable = !matches!(args.get(2), Some(Value::Bool(false)));
             let mut joined = Vec::new();
             let mut left = Vec::new();
+            let mut checked = Ok(());
             for node in nodes {
-                let now = matches_now(lua, engine, node, &selectors, root)? && (joinable || node != instance || engine.state.borrow().collection.handles.list[index].held.contains(&node));
+                let now = match matches_now(lua, engine, node, &selectors, root) {
+                    Ok(now) => now && (joinable || node != instance || engine.state.borrow().collection.handles.list[index].held.contains(&node)),
+                    Err(error) => {
+                        checked = Err(error);
+                        break;
+                    }
+                };
                 let mut state = engine.state.borrow_mut();
                 let collection = &mut state.collection.handles.list[index];
                 let held = collection.held.contains(&node);
                 if held && !now {
                     collection.held.remove(&node);
-                    collection.members.retain(|&member| member != node);
                     left.push(node);
                 } else if !held && now {
                     collection.held.insert(node);
@@ -269,6 +275,22 @@ pub(crate) fn run_job(lua: &Lua, engine: &Rc<Engine>, instance: InstanceId, args
                     joined.push(node);
                 }
             }
+            // The members that left go out of the ordered list in one pass, here: the nodes of one job are each looked at
+            // once, so none leaves and joins again, and nothing reads the list between two of them (matching a node runs
+            // no script). Taken out one by one, each went through the whole list: a subtree of 10,000 members moved out of
+            // the root went through 50 million entries.
+            if !left.is_empty() {
+                let mut state = engine.state.borrow_mut();
+                let members = &mut state.collection.handles.list[index].members;
+                match left[..] {
+                    [only] => members.retain(|&member| member != only),
+                    _ => {
+                        let gone: FxHashSet<InstanceId> = left.iter().copied().collect();
+                        members.retain(|member| !gone.contains(member));
+                    }
+                }
+            }
+            checked?;
             let (added, removed) = {
                 let state = engine.state.borrow();
                 let collection = &state.collection.handles.list[index];

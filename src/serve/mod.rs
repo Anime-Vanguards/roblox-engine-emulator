@@ -157,7 +157,7 @@ pub fn cli(argv: &[String]) -> i32 {
         Ok(false) => {}
     }
     let value = |key: &str| args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned();
-    // It runs from a copy in its state dir: its checkout is its starter's. Ree's own binary already chose that
+    // It may run from a link or a copy in its state dir: its checkout is its starter's. Ree's own binary already chose that
     // in `init_binary` (and the first choice stands), so this is for a library host that calls `cli` itself,
     // which finds the starter's checkout the way a host does: the nearest `Cargo.lock`.
     let starter_checkout = value("--source").and_then(|source| crate::checkout_of(std::path::Path::new(&source)));

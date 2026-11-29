@@ -2231,7 +2231,7 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
                     Ok(tag) => tag,
                     Err(out) => return out,
                 };
-                let has = engine.state.borrow().dom.at(id).tags.iter().any(|t| t.as_bytes() == &*tag);
+                let has = engine.state.borrow().dom.at(id).cold().tags.iter().any(|t| t.as_bytes() == &*tag);
                 ffi::lua_pushboolean(state, has as c_int);
                 Out::Ret(1)
             }
@@ -2546,7 +2546,7 @@ pub fn collect(lua: &Lua, engine: &Engine) -> LuaResult<usize> {
         let mut signals = Vec::new();
         for &id in &garbage {
             if let Some(instance) = state.dom.free(id) {
-                if let Some(instance_signals) = &instance.signals {
+                if let Some(instance_signals) = &instance.cold().signals {
                     signals.extend(instance_signals.all());
                 }
             }
@@ -2689,7 +2689,7 @@ fn find_garbage(engine: &Engine, api: &Api, state: &State, dead: &[u32], orphans
             value.visit_instances(&mut |target| targets.push(target));
         }
         // (an attribute holding an Instance keeps it too)
-        for (_, value) in state.dom.at(id).attributes.iter() {
+        for (_, value) in state.dom.at(id).cold().attributes.iter() {
             value.visit_instances(&mut |target| targets.push(target));
         }
         for target in targets {
@@ -2701,7 +2701,7 @@ fn find_garbage(engine: &Engine, api: &Api, state: &State, dead: &[u32], orphans
         for (_, value) in state.dom.at(id).props.iter() {
             value.visit_instances(&mut |target| targets.push(target));
         }
-        for (_, value) in state.dom.at(id).attributes.iter() {
+        for (_, value) in state.dom.at(id).cold().attributes.iter() {
             value.visit_instances(&mut |target| targets.push(target));
         }
         for target in targets {

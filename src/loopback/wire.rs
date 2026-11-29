@@ -296,12 +296,103 @@ fn capture_entries(lua: &Lua, engine: &Engine, table: &LuaTable, ancestors: &mut
         tally.add(key.len() + bytes_of(&item))?;
         let wire = capture(lua, engine, &item, ancestors, item_height(&item, height, false)?, tally)?;
         if !matches!(wire, Wire::Nil) {
-            // (keys that end up equal keep the later one, as a table's set does)
-            entries.retain(|(existing, _): &(Key, Wire)| !matches!(existing, Key::Name(name) if **name == *key));
             entries.push((Key::Name(key.into_boxed_slice()), wire));
         }
     }
+    keep_last_of_each_name(&mut entries);
     Ok(entries)
+}
+
+/// Of the entries whose names are equal, the last, where it is among the others: keys that end up equal keep the later
+/// one, as a table's set does (two keys of a table are equal once they are names: a number and its text).
+///
+/// The names are compared once the table is walked, by sorting their places: looking each new key up among all the
+/// entries before it, a table of 10,000 keys made 50 million comparisons.
+fn keep_last_of_each_name(entries: &mut Vec<(Key, Wire)>) {
+    fn name(entry: &(Key, Wire)) -> &[u8] {
+        match &entry.0 {
+            Key::Name(name) => name,
+            Key::Index(_) => &[],
+        }
+    }
+    let count = entries.len();
+    if count < 2 {
+        return;
+    }
+    let mut gone: Vec<bool> = Vec::new();
+    if count <= 16 {
+        for earlier in 0..count - 1 {
+            if entries[earlier + 1..].iter().any(|later| name(later) == name(&entries[earlier])) {
+                gone.resize(count, false);
+                gone[earlier] = true;
+            }
+        }
+    } else {
+        let mut order: Vec<u32> = (0..count as u32).collect();
+        order.sort_unstable_by(|&a, &b| name(&entries[a as usize]).cmp(name(&entries[b as usize])).then(a.cmp(&b)));
+        for pair in order.windows(2) {
+            if name(&entries[pair[0] as usize]) == name(&entries[pair[1] as usize]) {
+                gone.resize(count, false);
+                gone[pair[0] as usize] = true;
+            }
+        }
+    }
+    if !gone.is_empty() {
+        let mut place = 0;
+        entries.retain(|_| {
+            place += 1;
+            !gone[place - 1]
+        });
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    /// The entries left are those the walk left when it took each earlier entry of a name out as a later one came:
+    /// the same entries in the same order, for tables short and long, with names repeated twice and many times.
+    #[test]
+    fn equal_names_keep_the_later_entry_where_it_is() {
+        let mut seed = 0x5eed_0007u64;
+        let mut next = move |limit: u64| {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            seed.wrapping_mul(0x2545_f491_4f6c_dd1d) % limit
+        };
+        let numbered = |entries: &[(Key, Wire)]| -> Vec<(Vec<u8>, u64)> {
+            entries
+                .iter()
+                .map(|(key, wire)| match (key, wire) {
+                    (Key::Name(name), Wire::Number(number)) => (name.to_vec(), *number as u64),
+                    _ => unreachable!(),
+                })
+                .collect()
+        };
+        for round in 0..600 {
+            let count = [0, 1, 2, 5, 16, 17, 40, 300][round % 8] + next(4) as usize;
+            let names = 1 + next(if round % 3 == 0 { 4 } else { 2 * count as u64 + 1 });
+            let keys: Vec<Vec<u8>> = (0..count).map(|_| format!("k{}", next(names)).into_bytes()).collect();
+            let mut walked: Vec<(Key, Wire)> = Vec::new();
+            let mut entries: Vec<(Key, Wire)> = Vec::new();
+            for (number, key) in keys.iter().enumerate() {
+                walked.retain(|(existing, _)| !matches!(existing, Key::Name(name) if **name == **key));
+                walked.push((Key::Name(key.clone().into_boxed_slice()), Wire::Number(number as f64)));
+                entries.push((Key::Name(key.clone().into_boxed_slice()), Wire::Number(number as f64)));
+            }
+            keep_last_of_each_name(&mut entries);
+            assert_eq!(numbered(&entries), numbered(&walked), "round {round}: {count} keys of {names} names");
+        }
+        // 10,000 keys, each name twice: in milliseconds
+        let mut entries: Vec<(Key, Wire)> = (0..10_000).map(|number| (Key::Name(format!("key{}", number % 5000).into_bytes().into_boxed_slice()), Wire::Number(number as f64))).collect();
+        let started = std::time::Instant::now();
+        keep_last_of_each_name(&mut entries);
+        let took = started.elapsed();
+        eprintln!("wire: 10000 dictionary keys, 5000 names: {took:?}");
+        assert_eq!(numbered(&entries).iter().map(|(_, number)| *number).collect::<Vec<_>>(), (5000..10_000).collect::<Vec<_>>());
+        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+    }
 }
 
 /// A value for the receiver's handlers: a table or buffer as a copy each handler rebuilds ([`Delivered`], copier.rs),

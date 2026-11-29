@@ -4,6 +4,8 @@
 // table and how to capture a new expected set after a Roblox update.
 //
 //   node tools/parity/run.mjs [probe ...] [--ree <exe>] [--diff] [--json <file>] [--write-known]
+//   node tools/parity/run.mjs --no-batch [...]               # each probe in a `ree run` process of its own, instead of
+//                                                            # all of them as the jobs of one `ree run --batch`
 //   node tools/parity/run.mjs --capture [probe ...]          # run the probes in the real engine (REE_PARITY_CAPTURE)
 //   node tools/parity/run.mjs ui_signals --rur <checkout>    # through rur, a host that adds a GUI layout
 //   node tools/parity/run.mjs --server [...]                 # the probes as a server's script: expected/server and
@@ -156,13 +158,11 @@ export const HARNESS_FLUSH = `for _, Line in __ParityLines do
 end
 __ParityRealPrint("@done")`;
 
-// One probe through `ree run`: its printed lines (the run's own `@done` dropped), the errors and warnings scripts and the
-// engine reported (output, not failures: a real engine reports them too), and why the run failed if it did.
-export function runInRee(name, ree, scratch, server = false, realAssets = false) {
+// A probe's `ree run`: the harness's text, the name of the file it is (the harness's module is named by it, so it is the
+// same whether the file is written or the text given with a batch's job), and the run's other arguments.
+export function reeRun(name, scratch, server = false, realAssets = false) {
 	const harness = path.join(scratch, `${name}.luau`);
-	fs.writeFileSync(harness, `return function(Context)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`);
-	const empty = path.join(scratch, "empty");
-	fs.mkdirSync(empty, { recursive: true });
+	const text = `return function(Context)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`;
 	// (the server capture's place has ServerScriptService.LoadStringEnabled on; a probe's "flag=" names an engine flag it needs on;
 	// "context=edit" runs it as a plugin's code, in ree's edit run context: a probe captured at identity 4, which has the
 	// Plugin capability a game script lacks)
@@ -181,20 +181,74 @@ export function runInRee(name, ree, scratch, server = false, realAssets = false)
 	if (options.timeout) context.push("--script-timeout", String(options.timeout), "--max-script-timeouts", "0");
 	if (options.topbar && !server) context.push("--client-profile", options.topbar === "gamepad" ? TOPBAR_GAMEPAD_PROFILE : TOPBAR_PROFILE);
 	// (300 s of the run's clock, the capture's cap on one job: a probe may wait on the engine, ten seconds a translator)
-	const result = spawnSync(ree, ["run", "--harness", harness, "--roots", empty, "--seconds", "300", ...context], {
-		encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true,
-	});
-	return readRun(result);
+	return { harness, text, seconds: 300, args: ["--roots", emptyRoot(scratch), "--seconds", "300", ...context] };
 }
 
-// A `ree run`'s printed lines (its `@done` dropped), the other output lines, and why it failed if it did
-function readRun(result) {
+// A paired probe's `ree run --run-context loopback`: the harness's Server and Client run the probe's two sides; the client
+// prints both sides' lines (loopback.luau), then `@done`.
+export function reeRunLoopback(name, scratch) {
+	const harness = path.join(scratch, `${name}.luau`);
+	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n__LoopbackRealPrint("@done")\nend,\n}\n`;
+	return { harness, text, seconds: 120, args: ["--roots", emptyRoot(scratch), "--seconds", "120", "--run-context", "loopback", "--animations", ANIMATIONS] };
+}
+
+// The probes' project: a folder with nothing in it
+function emptyRoot(scratch) {
+	const empty = path.join(scratch, "empty");
+	fs.mkdirSync(empty, { recursive: true });
+	return empty;
+}
+
+// How long a run in a process of its own may take on the clock before this process stops it, in milliseconds: the
+// process's own cap (its `--max-wall-seconds`, else REE_MAX_WALL_SECONDS, else watchdog.rs's ten minutes and 20 s for
+// each of the run's seconds) and half a minute for its start and its end. A run without a cap of its own (0) is held to
+// the same default: a process that neither ends nor is stopped would hold this one, and whatever runs it, for ever.
+// REE_RUN_TIMEOUT_MS overrides it (tests, callers).
+export function aloneTimeoutMs(run, environment = process.env) {
+	const override = Number(environment.REE_RUN_TIMEOUT_MS?.trim() || NaN);
+	if (Number.isFinite(override) && override > 0) return Math.min(2_147_483_647, Math.ceil(override));
+	const at = run.args.indexOf("--max-wall-seconds");
+	const named = at >= 0 ? Number(run.args[at + 1]) : NaN;
+	const fromEnvironment = Number(environment.REE_MAX_WALL_SECONDS?.trim() || NaN);
+	const fallback = 600 + 20 * run.seconds;
+	const own = Number.isFinite(named) ? named : Number.isFinite(fromEnvironment) ? fromEnvironment : fallback;
+	return Math.min(2_147_483_647, Math.ceil((own > 0 ? own : fallback) * 1000) + 30_000);
+}
+
+// One run (reeRun's or reeRunLoopback's) in a `ree run` process of its own, its harness written to its file: the printed
+// lines (the run's own `@done` dropped), the errors and warnings scripts and the engine reported (output, not failures: a
+// real engine reports them too), and why the run failed if it did. The process is stopped when it outlasts
+// aloneTimeoutMs: the run is then reported as failed, like one that crashed.
+function runAlone(ree, run) {
+	fs.writeFileSync(run.harness, run.text);
+	const timeout = aloneTimeoutMs(run);
+	const result = spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
+		encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout, killSignal: "SIGKILL",
+	});
+	if (result.error?.code === "ETIMEDOUT") {
+		return { lines: [], messages: [], errors: [`ree did not end within ${Math.round(timeout / 100) / 10} s on the clock and was stopped`] };
+	}
 	let summary;
 	try {
-		summary = JSON.parse(result.stdout.trim().split("\n").at(-1));
+		summary = JSON.parse((result.stdout || "").trim().split("\n").at(-1));
 	} catch {
 		return { lines: [], messages: [], errors: [`ree exited ${result.status}: ${(result.stderr || "").trim().split("\n").slice(-3).join(" / ")}`] };
 	}
+	return readSummary(summary);
+}
+
+// One probe through `ree run`, in a process of its own
+export function runInRee(name, ree, scratch, server = false, realAssets = false) {
+	return runAlone(ree, reeRun(name, scratch, server, realAssets));
+}
+
+// One paired probe through `ree run --run-context loopback`, in a process of its own
+export function runInReeLoopback(name, ree, scratch) {
+	return runAlone(ree, reeRunLoopback(name, scratch));
+}
+
+// A run's summary read: its printed lines (its `@done` dropped), the other output lines, and why it failed if it did
+function readSummary(summary) {
 	const lines = [];
 	const errors = [];
 	const messages = [];
@@ -206,17 +260,103 @@ function readRun(result) {
 	return { lines, messages, errors };
 }
 
-// One paired probe through `ree run --run-context loopback`: the harness's Server and Client run the probe's two sides; the
-// client prints both sides' lines (loopback.luau), then `@done`.
-export function runInReeLoopback(name, ree, scratch) {
-	const harness = path.join(scratch, `${name}.luau`);
-	fs.writeFileSync(harness, `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n__LoopbackRealPrint("@done")\nend,\n}\n`);
-	const empty = path.join(scratch, "empty");
-	fs.mkdirSync(empty, { recursive: true });
-	const result = spawnSync(ree, ["run", "--harness", harness, "--roots", empty, "--seconds", "120", "--run-context", "loopback", "--animations", ANIMATIONS], {
-		encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true,
-	});
-	return readRun(result);
+// The exit codes a `ree run` prints its summary with (docs/cli.md "Exit codes"): it finished, its harness or a frame
+// failed, or its script timeouts stopped it. With any other a run of its own prints none (a wall-clock cap, a crash).
+const SUMMARY_EXITS = [0, 1, 126];
+
+// How many of a batch's runs go on at once: the probes do not share a clock or a DataModel (each has its own engine and
+// VM), so they only share the processors. One more for every BATCH_WORKER_RUNS runs, to BATCH_WORKERS: each holds an
+// engine's memory, and with few runs the process's own start is most of the time (measured on 4 processors, 23 probes:
+// 1 worker 0.69 s and 86 MB in the process, 2 workers 0.51 s and 93 MB, 4 workers 0.42 s and 107 MB; all 228 probes with
+// 4 workers 29 s, 67 s as a process each).
+const BATCH_WORKERS = 4;
+const BATCH_WORKER_RUNS = 12;
+export function batchWorkers(runs, processors = os.availableParallelism()) {
+	return Math.max(1, Math.min(BATCH_WORKERS, processors, Math.ceil(runs / BATCH_WORKER_RUNS)));
+}
+
+// A run's arguments without `--max-output-bytes <n>`: what bounds a job's output inside a batch, where every job's
+// output is held in one process and printed on one line
+function withoutOutputCap(args) {
+	const at = args.indexOf("--max-output-bytes");
+	return at < 0 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
+}
+
+// Several runs (reeRun's or reeRunLoopback's, either as an array preserving duplicates or as an object keyed by probe
+// name) through ONE `ree run --batch` process, which reads the jobs from its standard input and each job's harness text
+// from its job: no file is written, and the process starts once (a run of its own takes a process, on Windows a console
+// host with it, and the engine's start for every probe). Each job is a run of its own in every other way: its own engine,
+// VM and DataModel, the arguments a process of its own gets, an independent per-probe wall-clock cap, and a 256 MiB
+// per-probe output cap matching `runAlone`.
+//
+// An explicit supervisor wall-clock timeout guards the batched `spawnSync` call so a stuck batch process cannot hang
+// indefinitely and falls back cleanly to one-shot `runAlone` execution.
+//
+// A probe is read from the batch only when its job ended as a run of its own ends with a summary (SUMMARY_EXITS). Any
+// other probe (its job hit the cap or output cap, the batch timed out, crashed or printed nothing, was killed, or is an
+// older ree's that knows no job text) runs again in a process of its own, so what is reported for it is what `--no-batch`
+// reports.
+export function runBatch(ree, runs) {
+	const asArray = Array.isArray(runs);
+	const items = asArray
+		? runs.map((run, index) => ({ id: String(index), run }))
+		: Object.keys(runs).map(name => ({ id: name, run: runs[name] }));
+	const byId = Object.create(null);
+	if (items.length > 1) {
+		// (a process's own cap, watchdog.rs: REE_MAX_WALL_SECONDS, else ten minutes and 20 s for each of the run's seconds; 0 is none)
+		const fromEnvironment = Number(process.env.REE_MAX_WALL_SECONDS?.trim() || NaN);
+		const workers = batchWorkers(items.length);
+		let maxCapSeconds = 0;
+		const jobs = items.map(({ id, run }) => {
+			const cap = Number.isFinite(fromEnvironment) ? fromEnvironment : 600 + 20 * run.seconds;
+			if (cap > maxCapSeconds) maxCapSeconds = cap;
+			return {
+				id,
+				harness: run.text,
+				args: [
+					"--harness", run.harness,
+					...run.args,
+					...(run.args.includes("--max-output-bytes") ? [] : ["--max-output-bytes", String(256 * 1024 * 1024)]),
+					...(cap > 0 && !run.args.includes("--max-wall-seconds") ? ["--max-wall-seconds", String(cap)] : []),
+				],
+			};
+		});
+		// Explicit supervisor timeout on the batched process: REE_BATCH_TIMEOUT_MS overrides for tests/callers, else
+		// derived from the waves of jobs times the per-job cap plus startup/teardown headroom (minimum 30 s).
+		const envTimeoutMs = Number(process.env.REE_BATCH_TIMEOUT_MS?.trim() || NaN);
+		const waves = Math.ceil(jobs.length / workers);
+		const perJobMs = maxCapSeconds > 0 ? maxCapSeconds * 1000 : 1200 * 1000;
+		const supervisorTimeoutMs = Number.isFinite(envTimeoutMs) && envTimeoutMs > 0
+			? envTimeoutMs
+			: Math.min(2_147_483_647, Math.max(30_000, waves * perJobMs + 30_000));
+		const result = spawnSync(ree, ["run", "--batch", "-"], {
+			input: JSON.stringify({ workers, jobs }),
+			maxBuffer: 1024 * 1024 * 1024,
+			timeout: supervisorTimeoutMs,
+			windowsHide: true,
+			// (Windows: with no console of its own the process needs no console host started for it; ree ends when this
+			// process is gone, which a console's Ctrl+C would otherwise tell it)
+			detached: process.platform === "win32",
+		});
+		let results = [];
+		if (!result.error && result.status === 0 && result.stdout) {
+			try {
+				results = JSON.parse(result.stdout.toString("utf8").trim().split("\n").at(-1)).results || [];
+			} catch {
+				results = [];
+			}
+		}
+		const validIds = new Set(items.map(item => item.id));
+		for (const entry of results) {
+			if (entry && validIds.has(entry.id) && entry.summary && SUMMARY_EXITS.includes(entry.code)) {
+				byId[entry.id] = readSummary(entry.summary);
+			}
+		}
+	}
+	// (a process of its own is bounded by its own buffer, as `--no-batch` runs are: a job's output cap is the batch's)
+	for (const { id, run } of items) byId[id] ??= runAlone(ree, { ...run, args: withoutOutputCap(run.args) });
+	if (asArray) return items.map(({ id }) => byId[id]);
+	return byId;
 }
 
 // One probe through rur (roblox-ui-renderer), which adds a GUI layout and a renderer to ree: `rur render` of the body as
@@ -249,16 +389,26 @@ export function runInRur(name, checkout, scratch) {
 }
 
 // A line diff (longest common subsequence), as [kind, expectedIndex, actualIndex] with kind " ", "-" or "+".
+//
+// The lines the two start with in common are paired first and no table is made for them: the walk below pairs two equal
+// lines it stands at whatever the table says, and the table's other entries are about the lines after them only, so the
+// result is the one a table of all the lines gives. Equal outputs, which nearly every probe's are, take a pass over
+// their lines and no table at all (a table of two 10,000-line outputs was 400 MB).
 export function diffLines(expected, actual) {
 	const n = expected.length, m = actual.length;
-	const table = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-	for (let i = n - 1; i >= 0; i--) {
-		for (let j = m - 1; j >= 0; j--) {
+	let start = 0;
+	while (start < n && start < m && expected[start] === actual[start]) start++;
+	const out = [];
+	for (let index = 0; index < start; index++) out.push([" ", index, index]);
+	if (start === n && start === m) return out;
+	// (rows and columns `start` and after: the entries the walk reads from there on)
+	const table = Array.from({ length: n + 1 }, (_, row) => row < start ? null : new Uint32Array(m + 1));
+	for (let i = n - 1; i >= start; i--) {
+		for (let j = m - 1; j >= start; j--) {
 			table[i][j] = expected[i] === actual[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
 		}
 	}
-	const out = [];
-	let i = 0, j = 0;
+	let i = start, j = start;
 	while (i < n || j < m) {
 		if (i < n && j < m && expected[i] === actual[j]) {
 			out.push([" ", i++, j++]);
@@ -334,11 +484,12 @@ function capture(names, server = false, loopback = false) {
 
 function main() {
 	const args = process.argv.slice(2);
-	const options = { ree: defaultRee(), rur: null, diff: false, json: null, capture: false, writeKnown: false, server: false, loopback: false, realAssets: false, names: [] };
+	const options = { ree: defaultRee(), rur: null, diff: false, json: null, capture: false, writeKnown: false, server: false, loopback: false, realAssets: false, batch: true, names: [] };
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
 		if (arg === "--ree") options.ree = args[++index];
 		else if (arg === "--rur") options.rur = args[++index];
+		else if (arg === "--no-batch") options.batch = false;
 		else if (arg === "--diff") options.diff = true;
 		else if (arg === "--json") options.json = args[++index];
 		else if (arg === "--capture") options.capture = true;
@@ -364,11 +515,17 @@ function main() {
 	const known = options.rur ? {} : readKnown(options.server, options.loopback);
 	const host = options.rur ? "rur" : "ree";
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-"));
+	// (ree's probes go through one process: runBatch; `--no-batch` gives each a process of its own, as rur's have.
+	// Pass an array rather than an object map so duplicate explicit probe names are preserved and run each time.)
+	const batched = options.rur || !options.batch
+		? null
+		: runBatch(options.ree, names.map(name => (options.loopback ? reeRunLoopback(name, scratch) : reeRun(name, scratch, options.server, options.realAssets))));
 	const rows = [];
 	let failed = 0;
-	for (const name of names) {
+	for (let index = 0; index < names.length; index++) {
+		const name = names[index];
 		const expected = readExpected(name, options.server, options.loopback);
-		const ran = options.rur ? runInRur(name, options.rur, scratch) : options.loopback ? runInReeLoopback(name, options.ree, scratch) : runInRee(name, options.ree, scratch, options.server, options.realAssets);
+		const ran = options.rur ? runInRur(name, options.rur, scratch) : batched ? batched[index] : options.loopback ? runInReeLoopback(name, options.ree, scratch) : runInRee(name, options.ree, scratch, options.server, options.realAssets);
 		if (!expected) {
 			rows.push({ name, status: "no expected output", ran });
 			continue;

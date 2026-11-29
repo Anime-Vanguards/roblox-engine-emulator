@@ -436,6 +436,12 @@ impl Grid {
     #[allow(clippy::too_many_arguments)]
     fn visit_cell(levels: &[FxHashMap<Key, Node>; LEVELS], seen: &mut [u32], walk: u32, level: u8, key: Key, first: u8, walked: &mut Walked, visit: &mut impl FnMut(u32) -> bool) -> bool {
         let Some(node) = levels[level as usize].get(&key) else { return true };
+        Self::visit_node(node, seen, walk, first, walked, visit)
+    }
+
+    /// [`Self::visit_cell`] of a cell whose node is at hand
+    #[inline]
+    fn visit_node(node: &Node, seen: &mut [u32], walk: u32, first: u8, walked: &mut Walked, visit: &mut impl FnMut(u32) -> bool) -> bool {
         if !node.holds_parts() {
             return true;
         }
@@ -468,7 +474,11 @@ impl Grid {
         let walk = self.begin(entries);
         let lq = query_level(lo, hi);
         let lr = lq.min(u32::from(top)) as u8;
-        let ranges: Vec<(Key, Key)> = (0..=top).map(|level| cells(lo, hi, level, true)).collect();
+        // (each level's cells in range, up to the top: on the stack, a query allocates nothing for them)
+        let mut ranges = [([0i32; 3], [0i32; 3]); LEVELS];
+        for level in 0..=top.min(LEVELS as u8 - 1) {
+            ranges[level as usize] = cells(lo, hi, level, true);
+        }
         let mut walked = Walked { root_cells: count(ranges[lr as usize]), ..Walked::default() };
         // the root level's cells in range, raster order: cell by cell when few, else the level's nodes in range, sorted
         let mut roots = std::mem::take(&mut self.roots);
@@ -496,14 +506,15 @@ impl Grid {
             stack.clear();
             stack.push((lr, root));
             while let Some((level, key)) = stack.pop() {
-                if !Self::visit_cell(levels, seen, walk, level, key, first, &mut walked, &mut visit) {
+                // (the cell's node looked up once, for its parts and for its children)
+                let Some(node) = levels[level as usize].get(&key) else { continue };
+                if !Self::visit_node(node, seen, walk, first, &mut walked, &mut visit) {
                     going = false;
                     break 'roots;
                 }
                 if level == 0 {
                     continue;
                 }
-                let Some(node) = levels[level as usize].get(&key) else { continue };
                 let below = ranges[level as usize - 1];
                 // (children pushed last first, so they come off the stack in Morton order)
                 for m in (0..8u8).rev() {

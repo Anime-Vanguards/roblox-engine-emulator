@@ -619,9 +619,10 @@ pub fn run_start(lua: &Lua, engine: &Rc<Engine>, key: u32) -> LuaResult<()> {
         (pending, owner)
     };
     let (Pending { script, source }, owner) = pending;
+    // (the text as the script or the process holds it: not copied)
     let source = match source {
-        Some(source) => source.to_vec(),
-        None => match crate::lua::modules::source_of(engine, script) {
+        Some(source) => crate::lua::modules::SourceText::Local(source),
+        None => match crate::lua::modules::source_rc(engine, script) {
             Some(source) => source,
             None => return Ok(()),
         },

@@ -404,6 +404,46 @@ fn a_chunk_carries_the_name_of_the_first_chunk_of_its_text_while_that_lives() {
     );
 }
 
+/// A text read from a file, the same text in a second file and the same text a module holds in memory are one text to the
+/// VM, whichever way each one's hash was taken (with the file's read, from the module store's key of it; kept with the
+/// process's read of the file; from the text itself): each later module carries the first chunk's name, and a file of the
+/// same length that differs in one byte its own. The same in a second engine, which finds the files' texts kept.
+#[test]
+fn a_files_text_and_the_same_text_in_memory_are_one_text() {
+    let folder = std::env::temp_dir().join(format!("ree-chunk-text-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = "shared.ParityKeep[script] = debug.info(1, 'f') return debug.info(1, 's') -- file-share a";
+    std::fs::write(folder.join("First.luau"), text).unwrap();
+    std::fs::write(folder.join("Second.luau"), text).unwrap();
+    std::fs::write(folder.join("Other.luau"), text.replace("file-share a", "file-share b")).unwrap();
+    let source = format!(
+        "{HELPERS}{}",
+        r##"
+        shared.ParityKeep = {}
+        local Mounted = ReplicatedStorage.Mounted
+        local Text = "shared.ParityKeep[script] = debug.info(1, 'f') return debug.info(1, 's') -- file-share a"
+        print("first " .. require(Mounted.First) .. " | second " .. require(Mounted.Second) .. " | memory " .. require(Make("InMemory", Text)) .. " | other " .. require(Mounted.Other))
+        "##
+    );
+    for kept in [false, true] {
+        if kept {
+            engine_lua::modules::reuse_compiled_modules();
+        }
+        let engine = Engine::new(play()).expect("engine");
+        let lua = Lua::new();
+        engine_lua::modules::interpret_modules(&engine);
+        engine_lua::start(&lua, &engine).expect("start");
+        super::project::mount_at(&engine, &super::project::Mount::parse(&format!("ReplicatedStorage/Mounted={}", folder.to_string_lossy()), false).unwrap()).unwrap();
+        let ran = script(&lua, &engine, &source);
+        check(
+            &ran.prints,
+            &["first ReplicatedStorage.Mounted.First | second ReplicatedStorage.Mounted.First | memory ReplicatedStorage.Mounted.First | other ReplicatedStorage.Mounted.Other"],
+        );
+        check(&ran.errors, &[]);
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// debug.loadmodule's chunks are named by their module at each load: they take no earlier chunk's name and give none.
 #[test]
 fn loadmodule_chunks_neither_take_nor_give_a_shared_name() {

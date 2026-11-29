@@ -311,7 +311,7 @@ fn take(engine: &Engine, current: *mut ffi::lua_State, heap: usize) -> Json {
     for index in 0..dom.slot_count() as u32 {
         let Some(id) = dom.id_at_slot(index) else { continue };
         let instance = dom.at(id);
-        if let Some(signals) = &instance.signals {
+        if let Some(signals) = &instance.cold().signals {
             for signal in signals.all() {
                 owner.insert(signal, instance.class);
             }

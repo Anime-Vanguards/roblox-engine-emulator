@@ -227,7 +227,7 @@ fn digest(state: &crate::State, reflection: &crate::Reflection, root: InstanceId
                 None => write!(text, "{}={:?};", entry.0, entry.1),
             };
         }
-        let _ = write!(text, "|{:?}|{:?}", instance.attributes, instance.tags);
+        let _ = write!(text, "|{:?}|{:?}", instance.cold().attributes, instance.cold().tags);
         first.write(text.as_bytes());
         second.write(text.as_bytes());
         stack.extend(instance.children.iter().rev().map(|&child| (child, depth + 1)));

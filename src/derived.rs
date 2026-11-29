@@ -667,7 +667,7 @@ pub fn changed_views(
     if views.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let signals = instance.signals.as_deref();
+    let signals = instance.cold().signals.as_deref();
     // Only signals with handlers can observe a view's event (firing one without handlers does
     // nothing), so views nobody listens to are not read (a BrickColor view is a palette search)
     let handled = |signal: Option<super::signal::SignalId>| signal.is_some_and(|signal| state.signals.has_handlers(signal));

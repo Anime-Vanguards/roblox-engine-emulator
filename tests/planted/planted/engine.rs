@@ -228,3 +228,43 @@ fn a_run_keeps_its_state_in_the_tests_folder() {
     let read = std::fs::read_to_string(&kept[0]).unwrap();
     assert_eq!(read.lines().next(), harness.to_str(), "{read}");
 }
+
+/// Every `.mpack` file under `folder`: a module store's packs, whatever its version's folder is named
+fn packs_under(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut packs = Vec::new();
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "mpack") {
+                packs.push(path);
+            }
+        }
+    }
+    packs
+}
+
+/// A later run of the same harness reads its module files ahead, from the list its first run kept, and what the reading
+/// ahead compiles is the run's own state too: it is kept in the test's folder, where the run's requires look, and none of
+/// it in the module store of ree's default checkout (the folder cargo runs the tests in when the target directory lies
+/// outside the source tree, where two such runs side by side left a pack).
+#[test]
+fn a_run_that_reads_ahead_keeps_its_bytecode_in_the_tests_folder() {
+    let temp = Temp::new("read-ahead");
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    // (a text of this test's alone, named in its bytecode: what other runs left in a store is not taken for it)
+    let marker = format!("read-ahead-{}-{nanos}", std::process::id());
+    let harness = temp.path().join("Sorter.luau");
+    std::fs::write(&harness, HARNESS.replace("local Sorter = {}", &format!("local Sorter = {{ Marker = \"{marker}\" }}"))).unwrap();
+    for run in ["first", "second"] {
+        assert_eq!(run_engine(&harness, &temp.path().join(run)), 0);
+    }
+    let holds = |store: &std::path::Path| {
+        packs_under(store).iter().any(|pack| std::fs::read(pack).unwrap_or_default().windows(marker.len()).any(|window| window == marker.as_bytes()))
+    };
+    assert!(holds(&temp.path().join(".cache").join("module-store")), "the harness's bytecode is in the test's folder");
+    let default = roblox_engine_emulator::state_dir(&roblox_engine_emulator::default_repo()).join("module-store");
+    assert!(!holds(&default), "the run that read ahead kept bytecode in {}", default.display());
+}

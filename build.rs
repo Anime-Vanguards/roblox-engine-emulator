@@ -42,8 +42,73 @@ fn fnv(basis: u64, bytes: impl Iterator<Item = u8>) -> u64 {
     bytes.fold(basis, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+fn write_if_changed(path: &Path, content: &str) {
+    if fs::read_to_string(path).ok().as_deref() != Some(content) {
+        fs::write(path, content).unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+    }
+}
+
+/// Stable 256-bit-style hex digest of the pinned Luau compiler, patches, and bytecode loader so any
+/// compiler or patch change deterministically invalidates cached bytecode (including kind-5 engine chunks).
+fn emit_luau_identity(root: &Path, out_dir: &Path) {
+    const LUAU_INPUTS: &[&str] = &[
+        "patches/luau",
+        "vendor/luau0-src/luau/Compiler",
+        "vendor/luau0-src/luau/Common",
+        "vendor/luau0-src/luau/VM/src/lvmload.cpp",
+    ];
+    let mut list = Vec::new();
+    for input in LUAU_INPUTS {
+        let path = root.join(input);
+        println!("cargo:rerun-if-changed={input}");
+        files(&path, &mut list);
+    }
+    list.sort();
+    let mut material = Vec::new();
+    for file in &list {
+        let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+        let bytes = fs::read(file).unwrap_or_default();
+        material.extend_from_slice(relative.as_bytes());
+        material.push(0);
+        material.extend(bytes.iter().copied().filter(|&byte| byte != b'\r'));
+        material.push(0);
+    }
+    let low = fnv(0xcbf2_9ce4_8422_2325, material.iter().copied());
+    let high = fnv(0x6c62_272e_07bb_0142, material.iter().copied().rev());
+    write_if_changed(&out_dir.join("luau_identity.rs"), &format!("\"{high:016x}{low:016x}\"\n"));
+}
+
+/// Compiles `src/cpp_heap.cpp` on x86-64 Windows MSVC for the `ree` CLI binary (when `dhat-heap` is off). Its object
+/// is linked into the `ree` binary alone (and that binary's own tests), never into the library: a host that links the
+/// crate keeps its own allocator, and the crate's other test targets link no mimalloc for the object to call.
+/// `src/main.rs` declares the object's functions under the same condition (`windows`, `target_env = "msvc"`,
+/// `target_arch = "x86_64"`): on any other target, ARM64 Windows among them, neither side refers to the object.
+fn build_cpp_heap(root: &Path) {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let cli = std::env::var_os("CARGO_FEATURE_CLI").is_some();
+    let dhat = std::env::var_os("CARGO_FEATURE_DHAT_HEAP").is_some();
+    println!("cargo:rerun-if-changed=src/cpp_heap.cpp");
+    if target_os == "windows" && target_env == "msvc" && target_arch == "x86_64" && cli && !dhat {
+        let mut build = cc::Build::new();
+        build
+            .cpp(true)
+            .file(root.join("src/cpp_heap.cpp"))
+            .flag("/std:c++17")
+            .flag("/EHsc")
+            .opt_level(2)
+            .warnings(true)
+            .cargo_metadata(false);
+        for object in build.compile_intermediates() {
+            println!("cargo:rustc-link-arg-bin=ree={}", object.display());
+        }
+    }
+}
+
 fn main() {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let mut list = Vec::new();
     for input in INPUTS {
         let path = root.join(input);
@@ -65,9 +130,7 @@ fn main() {
     // Written to OUT_DIR instead of cargo:rustc-env so editing a watched source file does not
     // change the crate-wide env fingerprint and invalidate rustc's incremental cache for modules
     // that do not read the digest.
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("conversion_digest.rs");
-    let content = format!("\"{high:016x}{low:016x}\"\n");
-    if fs::read_to_string(&out).ok().as_deref() != Some(content.as_str()) {
-        fs::write(&out, content).expect("write conversion_digest.rs");
-    }
+    write_if_changed(&out_dir.join("conversion_digest.rs"), &format!("\"{high:016x}{low:016x}\"\n"));
+    emit_luau_identity(&root, &out_dir);
+    build_cpp_heap(&root);
 }

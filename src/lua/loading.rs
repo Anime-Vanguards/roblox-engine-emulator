@@ -170,7 +170,7 @@ pub fn loadmodule(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue) -> Ret {
             let message = format!("Module {name} exists only in Studio (its source is not in the project)");
             return Ok(values([LuaValue::Nil, LuaValue::String(lua.create_string(message)?)]));
         }
-        None => Rc::from(&[][..]),
+        None => modules::SourceText::Local(Rc::from(&[][..])),
     };
     match modules::compile_for_loadmodule(lua, engine, module, &source) {
         Ok(function) => {

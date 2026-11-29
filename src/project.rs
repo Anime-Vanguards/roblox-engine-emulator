@@ -97,26 +97,78 @@ struct RootListings {
     spare: Vec<Vec<(u32, InstanceId)>>,
 }
 
+thread_local! {
+    /// The tables of this thread's last mount over several roots, emptied, for its next one ([`begin_root_listings`]): a
+    /// batch's or a service's worker mounts job after job, and every mount made three tables of 400 KiB together, grew
+    /// them and handed them to the pool to free
+    static SPARE_ROOT_LISTINGS: std::cell::Cell<Option<Box<RootListings>>> = const { std::cell::Cell::new(None) };
+}
+
 impl RootListings {
+    /// How many directories' runs and listings the tables start with room for: a project of two roots lists thousands
+    const DIRECTORIES: usize = 4096;
+    /// How many children's entries
+    const CHILDREN: usize = 16384;
+    /// A mount that grew a table past this many times its first size does not leave it to its thread
+    const KEPT_GROWTH: usize = 8;
+
+    /// Empty tables. They are the long-lived heap's (alloc.rs): a thread keeps them across its runs
+    fn new() -> Box<Self> {
+        crate::alloc::long_lived(|| Box::new(RootListings { runs: FxHashMap::with_capacity_and_hasher(Self::DIRECTORIES, Default::default()), made: Vec::with_capacity(Self::CHILDREN), listings: Vec::with_capacity(Self::DIRECTORIES), spare: Vec::new() }))
+    }
+
     fn name(&self, (listing, index, _): (u32, u32, InstanceId)) -> &str {
         &self.listings[listing as usize][index as usize]
+    }
+
+    /// Room for one more listing, one more run and `children` more entries of [`Self::made`], taken from the long-lived
+    /// heap where a table has to grow
+    fn reserve(&mut self, children: usize) {
+        if self.made.capacity() - self.made.len() < children || self.listings.len() == self.listings.capacity() || self.runs.len() == self.runs.capacity() {
+            crate::alloc::long_lived(|| {
+                self.made.reserve(children);
+                self.listings.reserve(1);
+                self.runs.reserve(1);
+            });
+        }
+    }
+
+    /// Whether the tables are small enough for their thread to keep
+    fn keeps(&self) -> bool {
+        // (a map has room for 7/8 of its buckets, twice what was asked for at most)
+        self.made.capacity() <= Self::KEPT_GROWTH * Self::CHILDREN && self.listings.capacity() <= Self::KEPT_GROWTH * Self::DIRECTORIES && self.runs.capacity() <= 2 * Self::KEPT_GROWTH * Self::DIRECTORIES
     }
 }
 
 /// From here to [`end_root_listings`], directories several roots mount (layout roots, a Rojo project file's tree, data
 /// roots) list their children as one listing of all their entries would, in Rojo's order ([`merge_listed`])
 pub fn begin_root_listings(engine: &Engine) {
-    let listings = RootListings { runs: FxHashMap::with_capacity_and_hasher(4096, Default::default()), made: Vec::with_capacity(16384), listings: Vec::with_capacity(4096), spare: Vec::new() };
-    engine.state.borrow_mut().project.listed = Some(Box::new(listings));
+    let listings = SPARE_ROOT_LISTINGS.take().unwrap_or_else(RootListings::new);
+    engine.state.borrow_mut().project.listed = Some(listings);
 }
 
-/// Ends [`begin_root_listings`]: later mounts (`--mount`, project nodes) put their instances after what is there
+/// Ends [`begin_root_listings`]: later mounts (`--mount`, project nodes) put their instances after what is there. The
+/// tables stay with this thread, emptied, for its next mount.
 pub fn end_root_listings(engine: &Engine) {
-    let listed = engine.state.borrow_mut().project.listed.take();
-    // (freed on the pool: the mount goes on meanwhile)
-    if let Some(listed) = listed {
+    let Some(mut listed) = engine.state.borrow_mut().project.listed.take() else { return };
+    // (what is freed is freed on the pool: the mount goes on meanwhile)
+    if !listed.keeps() {
         rayon::spawn(move || drop(listed));
+        return;
     }
+    // A listing the process keeps (a batch's, a service's) only loses a reference here; the entries of one this mount
+    // holds the last reference to are freed
+    if listed.listings.iter().any(|entries| std::sync::Arc::strong_count(entries) == 1) {
+        let entries: Vec<std::sync::Arc<[String]>> = listed.listings.drain(..).collect();
+        rayon::spawn(move || drop(entries));
+    } else {
+        listed.listings.clear();
+    }
+    listed.made.clear();
+    listed.runs.clear();
+    // (the lists of the directories on the way down are the run's own heap's)
+    listed.spare = Vec::new();
+    SPARE_ROOT_LISTINGS.set(Some(listed));
 }
 
 /// A directory tree as a mount listed it: what a later [`Listing::unchanged`] compares the directory
@@ -647,16 +699,17 @@ fn find_child(state: &State, parent: InstanceId, name: &str) -> Option<InstanceI
 /// thread's stack holds frames for.
 fn studio_node_of(state: &mut State, id: InstanceId) -> Option<u32> {
     let settle = |state: &mut State, id: InstanceId, node: Option<u32>| {
-        state.dom.at_mut(id).studio_node = match node {
+        let found = match node {
             Some(node) => StudioNode::Node(node),
             None => StudioNode::None,
         };
+        state.dom.at_mut(id).set_studio_node(found);
     };
     // (the instances whose node comes from their parent's, the nearest to `id` first)
     let mut below: Vec<InstanceId> = Vec::new();
     let mut at = id;
     let mut node = loop {
-        match state.dom.at(at).studio_node {
+        match state.dom.at(at).studio_node() {
             StudioNode::Node(node) => break Some(node),
             StudioNode::None => break None,
             StudioNode::Unknown => {}
@@ -731,7 +784,7 @@ pub fn materialize(state: &mut State, reflection: &Reflection, id: InstanceId) {
         let placeholder = core::create(state, reflection, create_class);
         core::raw_set_silent(state, reflection, placeholder, K::Name as NameId, Value::String(name.clone()));
         let instance = state.dom.at_mut(placeholder);
-        instance.studio_node = StudioNode::Node(child_node);
+        instance.set_studio_node(StudioNode::Node(child_node));
         instance.set_flag(flags::STUDIO_ONLY, true);
         if let Some(file) = stand_in {
             if let Some(source) = state.project.stand_in_sources.get(file).cloned() {
@@ -866,6 +919,14 @@ fn kept_read_json(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
 /// A JSON file of the project's (a project file, ree's own settings), read as Rojo reads its JSON files (lenient JSONC,
 /// data_files.rs; strict JSON reads as serde_json reads it); None when it does not read
 fn read_json(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
+    if let Some(files) = template_files() {
+        return files.json(path);
+    }
+    read_json_now(path)
+}
+
+/// [`read_json`], of the file as it is now
+fn read_json_now(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
     if crate::lua::modules::is_batch_frozen() {
         crate::files::note(Path::new(path));
         return batch_read_json(path);
@@ -1352,7 +1413,7 @@ fn has_meta_files(entries: &[String]) -> bool {
 /// U+FF61 before U+1F600), so a directory's children come in the order of the names of the entries that made them, not of
 /// their instance names (`a-b.luau`, `a.b.luau`, `a.luau`, `a.server.luau`, `a_b.luau`; `zz.project.json` named "AAA" among
 /// the z's). `rojo build` 7.6.1 and 7.7.0 on Windows; NTFS lists names by their UTF-16 code units with case folded.
-fn sort_listing(entries: &mut Vec<String>, kinds: &mut Vec<Option<std::fs::FileType>>, stamps: &mut Vec<Option<crate::files::Stamp>>) {
+fn sort_listing(entries: &mut Vec<String>, kinds: &mut Vec<Option<crate::files::EntryKind>>, stamps: &mut Vec<Option<crate::files::Stamp>>) {
     if entries.is_sorted() {
         return;
     }
@@ -1419,7 +1480,22 @@ fn scan_below(path: String, up: Option<&Above>) -> ScanNode {
     let mut kinds = Vec::new();
     let mut stamps = Vec::new();
     let stamped = crate::lua::modules::keeping_between_runs() && !crate::lua::modules::is_batch_frozen();
-    if let Ok(read) = std::fs::read_dir(&path) {
+    // (Windows: the directory's own listing, read in large blocks, holds every entry's name, kind, length and times:
+    // files::list_directory, with no query per entry and no 8.3 names looked up. Where a directory cannot be listed
+    // so, and on other systems, std lists it.)
+    #[cfg(windows)]
+    let listed = crate::files::list_directory(Path::new(&path));
+    #[cfg(not(windows))]
+    let listed: Option<Vec<crate::files::Listed>> = None;
+    if let Some(listed) = listed {
+        for entry in listed {
+            kinds.push(Some(entry.kind));
+            if stamped {
+                stamps.push(entry.plain);
+            }
+            entries.push(entry.name);
+        }
+    } else if let Ok(read) = std::fs::read_dir(&path) {
         let mut valid = true;
         for entry in read {
             let Ok(entry) = entry else {
@@ -1428,7 +1504,7 @@ fn scan_below(path: String, up: Option<&Above>) -> ScanNode {
             };
             match entry.file_name().into_string() {
                 Ok(name) => {
-                    kinds.push(entry.file_type().ok());
+                    kinds.push(entry.file_type().ok().map(crate::files::EntryKind::of));
                     if stamped {
                         stamps.push(crate::files::entry_stamp(&entry));
                     }
@@ -1533,6 +1609,152 @@ fn a_scan_lists_dot_directories_but_not_what_a_git_directory_below_holds() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// One scan per key for a whole batch (`ree run --batch` keeps the filesystem frozen): the first thread that asks for a
+/// key makes its value, the threads that ask meanwhile wait for it, and every later one is answered with what was kept.
+struct ScanFlights<V> {
+    slots: std::sync::Mutex<FxHashMap<String, ScanSlot<V>>>,
+}
+
+/// A key's flight: where it stands, and what its waiters wait on
+type ScanSlot<V> = std::sync::Arc<(std::sync::Mutex<ScanFlight<V>>, std::sync::Condvar)>;
+
+enum ScanFlight<V> {
+    /// Its owner is scanning
+    Running,
+    /// Scanned: the value kept for the batch
+    Done(V),
+    /// Its owner unwound before it had a value (a panic in the scan): the key is free again
+    Abandoned,
+}
+
+/// A flight's owner. When it goes without having kept a value, unwinding from a panic in its scan, the flight is marked
+/// abandoned, its waiters are woken and the key is taken out of the map: a waiter then scans for itself, and so does
+/// every later run. Without it the waiters stayed on the condition variable for ever, and every later mount of the key
+/// behind them.
+struct ScanOwner<'a, V> {
+    flights: &'a ScanFlights<V>,
+    key: &'a str,
+    slot: ScanSlot<V>,
+}
+
+impl<V> Drop for ScanOwner<'_, V> {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.slot;
+        {
+            let mut flight = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if !matches!(*flight, ScanFlight::Running) {
+                return;
+            }
+            *flight = ScanFlight::Abandoned;
+        }
+        cvar.notify_all();
+        // (only this flight's own entry: a later owner of the key has another slot)
+        let mut slots = self.flights.slots.lock().unwrap_or_else(|e| e.into_inner());
+        if slots.get(self.key).is_some_and(|current| std::sync::Arc::ptr_eq(current, &self.slot)) {
+            slots.remove(self.key);
+        }
+    }
+}
+
+impl<V: Clone> ScanFlights<V> {
+    fn new() -> Self {
+        ScanFlights { slots: std::sync::Mutex::new(FxHashMap::default()) }
+    }
+
+    /// The value of `key`: made now by `make` when no thread made it yet (`keep` gives the copy kept for the batch, in
+    /// the heap that outlives the run: crate::alloc), else the kept one, waited for while its owner scans.
+    fn run(&self, key: &str, make: impl Fn() -> V, keep: impl Fn(&V) -> V) -> V {
+        use std::sync::{Arc, Condvar, Mutex};
+        loop {
+            let (slot, owner) = {
+                let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+                match slots.get(key) {
+                    Some(existing) => (existing.clone(), false),
+                    None => {
+                        let created: ScanSlot<V> = crate::alloc::long_lived(|| Arc::new((Mutex::new(ScanFlight::Running), Condvar::new())));
+                        crate::alloc::long_lived(|| slots.insert(key.to_string(), created.clone()));
+                        (created, true)
+                    }
+                }
+            };
+            if owner {
+                // (dropped at the end of this block, or by a panic in `make`: then the waiters wake and the key is free)
+                let owner = ScanOwner { flights: self, key, slot };
+                let made = make();
+                let kept = keep(&made);
+                let (lock, cvar) = &*owner.slot;
+                *lock.lock().unwrap_or_else(|e| e.into_inner()) = ScanFlight::Done(kept);
+                cvar.notify_all();
+                return made;
+            }
+            let (lock, cvar) = &*slot;
+            let mut flight = lock.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                match &*flight {
+                    ScanFlight::Done(value) => return value.clone(),
+                    // (its owner unwound: this thread asks again, and scans itself when no other took the key)
+                    ScanFlight::Abandoned => break,
+                    ScanFlight::Running => flight = cvar.wait(flight).unwrap_or_else(|e| e.into_inner()),
+                }
+            }
+        }
+    }
+}
+
+/// A flight whose owner panics in its scan wakes its waiters, which scan for themselves, and leaves the key free for
+/// the runs after it.
+#[test]
+fn a_scan_flight_whose_owner_panics_wakes_its_waiters_and_frees_the_key() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let flights: std::sync::Arc<ScanFlights<u32>> = std::sync::Arc::new(ScanFlights::new());
+    let (started, wait_started) = std::sync::mpsc::channel();
+    let owner = {
+        let flights = flights.clone();
+        std::thread::spawn(move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                flights.run(
+                    "root",
+                    || {
+                        started.send(()).unwrap();
+                        // (until the waiters wait on this flight's slot: its map entry, this owner and the two of them)
+                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                        while flights.slots.lock().unwrap().get("root").is_some_and(|slot| std::sync::Arc::strong_count(slot) < 4) && std::time::Instant::now() < deadline {
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        panic!("the scan panics (expected by this test)")
+                    },
+                    |made: &u32| *made,
+                )
+            }))
+            .is_err()
+        })
+    };
+    wait_started.recv().unwrap();
+    let scans = std::sync::Arc::new(AtomicUsize::new(0));
+    let waiters: Vec<_> = (0..2)
+        .map(|_| {
+            let (flights, scans) = (flights.clone(), scans.clone());
+            std::thread::spawn(move || {
+                flights.run(
+                    "root",
+                    || {
+                        scans.fetch_add(1, Ordering::SeqCst);
+                        7
+                    },
+                    |made| *made,
+                )
+            })
+        })
+        .collect();
+    assert!(owner.join().unwrap(), "the owner's scan panicked");
+    for waiter in waiters {
+        assert_eq!(waiter.join().unwrap(), 7, "a waiter of a flight whose owner panicked gets a value");
+    }
+    assert_eq!(scans.load(Ordering::SeqCst), 1, "one of the waiters scanned, the other waited for it");
+    assert_eq!(flights.run("root", || unreachable!("the key is kept"), |made| *made), 7);
+    assert_eq!(flights.slots.lock().unwrap().len(), 1);
+}
+
 /// Single-flight directory scan cache used while `ree run --batch` keeps the filesystem frozen:
 /// parallel workers share one scan per root (including symlink/junction stages on Windows and Linux).
 fn batch_listed(path: String) -> std::sync::Arc<ScanNode> {
@@ -1540,39 +1762,168 @@ fn batch_listed(path: String) -> std::sync::Arc<ScanNode> {
     if rayon::current_thread_index().is_some() {
         return std::sync::Arc::new(scan(path));
     }
-    use std::sync::{Arc, Condvar, Mutex, OnceLock};
-    type Slot = Arc<(Mutex<Option<Arc<ScanNode>>>, Condvar)>;
-    static BATCH_LISTINGS: OnceLock<Mutex<FxHashMap<String, Slot>>> = OnceLock::new();
-    let map = BATCH_LISTINGS.get_or_init(Default::default);
-    let (slot, owner) = {
-        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(existing) = guard.get(&path) {
-            (existing.clone(), false)
-        } else {
-            let created: Slot = Arc::new((Mutex::new(None), Condvar::new()));
-            guard.insert(path.clone(), created.clone());
-            (created, true)
-        }
-    };
-    if owner {
-        let node = scan(path);
-        let shared = crate::alloc::long_lived(|| Arc::new(node.clone()));
-        let (lock, cvar) = &*slot;
-        *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(shared.clone());
-        cvar.notify_all();
-        shared
-    } else {
-        let (lock, cvar) = &*slot;
-        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        while guard.is_none() {
-            guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
-        }
-        guard.as_ref().unwrap().clone()
+    static BATCH_LISTINGS: std::sync::OnceLock<ScanFlights<std::sync::Arc<ScanNode>>> = std::sync::OnceLock::new();
+    let flights = BATCH_LISTINGS.get_or_init(|| crate::alloc::long_lived(ScanFlights::new));
+    flights.run(
+        &path,
+        || {
+            let node = scan(path.clone());
+            crate::alloc::long_lived(|| std::sync::Arc::new(node.clone()))
+        },
+        Clone::clone,
+    )
+}
+
+/// A project's files as a mount found them, kept for the mounts after it ([`crate::mount::DomTemplate`]): each mounted
+/// tree's listing, each layout root's service directories, the project's JSON files (parsed), its data roots, whether a
+/// mounted path names a directory, and the small files a mount reads whole (meta files, text, TOML, YAML and CSV
+/// files). Each is taken from the file system the first time a mount asks for it and answered from here from then on:
+/// what no mount reaches is never listed or read, and what one reached is not looked at again.
+///
+/// It is what `ree run --batch` keeps for its process while the file system is frozen, owned by a value instead: any
+/// thread's mounts share it, and it goes when its last holder does.
+#[derive(Default)]
+pub struct TemplateFiles {
+    listings: std::sync::Mutex<FxHashMap<String, std::sync::Arc<ScanNode>>>,
+    /// By the root and the reflection that told which of its directories are services ([`Reflection::unique`]: not its
+    /// address, which a later reflection of other classes may have)
+    layout_roots: std::sync::Mutex<FxHashMap<(String, u64), Vec<(String, std::sync::Arc<ScanNode>)>>>,
+    json: std::sync::Mutex<FxHashMap<String, Option<std::sync::Arc<serde_json::Value>>>>,
+    data_roots: std::sync::Mutex<FxHashMap<String, CachedDataRoot>>,
+    directories: std::sync::Mutex<FxHashMap<String, Result<bool, (std::io::ErrorKind, String)>>>,
+    files: std::sync::Mutex<FxHashMap<String, Result<std::sync::Arc<[u8]>, (std::io::ErrorKind, String)>>>,
+    taken: std::sync::atomic::AtomicUsize,
+    served: std::sync::atomic::AtomicUsize,
+}
+
+thread_local! {
+    /// The template whose files this thread's mount reads now ([`TemplateFiles::using`])
+    static TEMPLATE_FILES: std::cell::RefCell<Option<std::sync::Arc<TemplateFiles>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The template whose files this thread's mount reads ([`TemplateFiles::using`]). None while the thread notes what its
+/// engine reads (crate::files: a noted run reads the files themselves, and its notes tell every one).
+fn template_files() -> Option<std::sync::Arc<TemplateFiles>> {
+    TEMPLATE_FILES.with(|files| files.borrow().clone()).filter(|_| !crate::files::is_noting())
+}
+
+/// A file a mount reads whole (a meta file, a text, TOML, YAML or CSV file): a template's copy, for a mount of one
+fn read_mounted(path: &str) -> std::io::Result<Vec<u8>> {
+    match template_files() {
+        Some(files) => files.file(path),
+        None => std::fs::read(path),
     }
 }
 
-/// [`scan`] of a mounted tree, kept between VMs in a process that keeps compiled modules ([`kept_listing`]).
+impl TemplateFiles {
+    /// A file larger than this is read each time, not kept
+    const KEPT_FILE: usize = 1 << 20;
+
+    /// Runs `f`, a mount or a part of one, with this thread's mount code reading the project's files through `self`
+    pub fn using<T>(self: &std::sync::Arc<Self>, f: impl FnOnce() -> T) -> T {
+        struct Restore(Option<std::sync::Arc<TemplateFiles>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let previous = self.0.take();
+                TEMPLATE_FILES.with(|files| *files.borrow_mut() = previous);
+            }
+        }
+        let _restore = Restore(TEMPLATE_FILES.with(|files| files.borrow_mut().replace(self.clone())));
+        f()
+    }
+
+    /// How many answers were taken from the file system (a tree listed, a file read)
+    pub fn taken(&self) -> usize {
+        self.taken.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// How many answers were given from what was kept
+    pub fn served(&self) -> usize {
+        self.served.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The kept answer for `key`, or `take`'s, kept (in the long-lived heap: it outlives the run that took it)
+    fn answer<K: std::hash::Hash + Eq, V: Clone>(&self, map: &std::sync::Mutex<FxHashMap<K, V>>, key: K, take: impl FnOnce(&K) -> V) -> V {
+        if let Some(found) = map.lock().unwrap_or_else(|poison| poison.into_inner()).get(&key) {
+            self.served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return found.clone();
+        }
+        let taken = take(&key);
+        self.taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // (two threads that asked at once: the first answer kept is both's)
+        crate::alloc::long_lived(|| map.lock().unwrap_or_else(|poison| poison.into_inner()).entry(key).or_insert(taken).clone())
+    }
+
+    fn listing(&self, path: String) -> std::sync::Arc<ScanNode> {
+        self.answer(&self.listings, path, |path| {
+            let node = listed_now(path.clone());
+            crate::alloc::long_lived(|| std::sync::Arc::new((*node).clone()))
+        })
+    }
+
+    fn layout_root(&self, root: &str, reflection: &Reflection) -> Vec<(String, std::sync::Arc<ScanNode>)> {
+        self.answer(&self.layout_roots, (root.to_string(), reflection.unique()), |_| {
+            let listed = scan_layout_root_uncached(root, reflection);
+            crate::alloc::long_lived(|| listed.iter().map(|(name, node)| (name.clone(), std::sync::Arc::new((**node).clone()))).collect())
+        })
+    }
+
+    fn json(&self, path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
+        self.answer(&self.json, path.to_string(), |path| {
+            let read = read_json_now(path);
+            crate::alloc::long_lived(|| read.map(|value| std::sync::Arc::new((*value).clone())))
+        })
+    }
+
+    fn data_root(&self, project_root: &str) -> CachedDataRoot {
+        self.answer(&self.data_roots, project_root.to_string(), |root| {
+            let roots = project_data_roots(root);
+            crate::alloc::long_lived(|| roots.clone())
+        })
+    }
+
+    fn is_dir(&self, path: &str) -> std::io::Result<bool> {
+        self.answer(&self.directories, path.to_string(), |path| {
+            let kind = std::fs::metadata(path).map(|metadata| metadata.is_dir()).map_err(|error| (error.kind(), error.to_string()));
+            crate::alloc::long_lived(|| kind.clone())
+        })
+        .map_err(|(kind, message)| std::io::Error::new(kind, message))
+    }
+
+    fn file(&self, path: &str) -> std::io::Result<Vec<u8>> {
+        let kept = self.files.lock().unwrap_or_else(|poison| poison.into_inner()).get(path).cloned();
+        let kept = match kept {
+            Some(kept) => {
+                self.served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                kept
+            }
+            None => {
+                let read = std::fs::read(path);
+                self.taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                match read {
+                    Ok(bytes) if bytes.len() > Self::KEPT_FILE => return Ok(bytes),
+                    read => {
+                        let kept = crate::alloc::long_lived(|| read.map(|bytes| std::sync::Arc::<[u8]>::from(bytes)).map_err(|error| (error.kind(), error.to_string())));
+                        crate::alloc::long_lived(|| self.files.lock().unwrap_or_else(|poison| poison.into_inner()).entry(path.to_string()).or_insert(kept).clone())
+                    }
+                }
+            }
+        };
+        kept.map(|bytes| bytes.to_vec()).map_err(|(kind, message)| std::io::Error::new(kind, message))
+    }
+}
+
+/// [`scan`] of a mounted tree: a template's, for a mount of one ([`TemplateFiles`]); else kept between VMs in a process
+/// that keeps compiled modules ([`kept_listing`]).
 fn listed(path: String) -> std::sync::Arc<ScanNode> {
+    if let Some(files) = template_files() {
+        return files.listing(path);
+    }
+    listed_now(path)
+}
+
+/// [`listed`], of the file system as it is now
+fn listed_now(path: String) -> std::sync::Arc<ScanNode> {
     if crate::lua::modules::is_batch_frozen() {
         return batch_listed(path);
     }
@@ -1926,10 +2277,12 @@ fn merge_listed(engine: &Engine, node: &ScanNode, instance: InstanceId, made: &[
     let mut state = engine.state.borrow_mut();
     let state = &mut *state;
     let Some(listed) = state.project.listed.as_deref_mut() else { return };
+    let earlier = listed.runs.get(&instance).copied();
+    listed.reserve(made.len() + earlier.map_or(0, |(_, length)| length as usize));
     let listing = listed.listings.len() as u32;
     listed.listings.push(node.entries.clone());
     let start = listed.made.len();
-    let Some((earlier, length)) = listed.runs.get(&instance).copied() else {
+    let Some((earlier, length)) = earlier else {
         listed.made.extend(made.iter().map(|&(index, child)| (listing, index, child)));
         listed.runs.insert(instance, (start as u32, made.len() as u32));
         return;
@@ -2259,7 +2612,7 @@ fn adjacent_meta_file(folder: Option<&ScanNode>, directory: &str, name: &str) ->
 /// refuses ("File contained malformed .meta.json data")
 fn read_meta(engine: &Engine, path: &str, directory: bool) -> Option<json_model::Meta> {
     crate::files::note(Path::new(path));
-    let read = std::fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| json_model::Meta::read(&bytes, directory));
+    let read = read_mounted(path).map_err(|error| error.to_string()).and_then(|bytes| json_model::Meta::read(&bytes, directory));
     match read {
         Ok(meta) => Some(meta),
         Err(problem) => {
@@ -2387,7 +2740,7 @@ fn mount_file_rule<'a>(
     } else if file_name.ends_with(".txt") {
         // Rojo's text file: a StringValue named by the file's stem holding the file's text as it is (its line endings and a
         // byte order mark kept). Rojo refuses a file that is not UTF-8 (`rojo build` 7.6.1: "File was not valid UTF-8").
-        let text = match std::fs::read(full_path).map(String::from_utf8) {
+        let text = match read_mounted(full_path).map(String::from_utf8) {
             Ok(Ok(text)) => text,
             Ok(Err(_)) => {
                 engine.warn(format!("{full_path}: a text file that is not UTF-8 (Rojo refuses it); not mounted"));
@@ -2448,7 +2801,7 @@ fn mount_file_rule<'a>(
     } else if let Some(toml) = [(".toml", true), (".yaml", false), (".yml", false)].into_iter().find_map(|(suffix, toml)| file_name.ends_with(suffix).then_some(toml)) {
         // Rojo's TOML and YAML modules: a ModuleScript named by the file's stem whose source returns the file's data, the source
         // Rojo writes (data_files.rs); one Rojo refuses is reported and not mounted
-        let source = std::fs::read(full_path).map_err(|error| error.to_string()).and_then(|bytes| if toml { data_files::toml_module_source(&bytes) } else { data_files::yaml_module_source(&bytes) });
+        let source = read_mounted(full_path).map_err(|error| error.to_string()).and_then(|bytes| if toml { data_files::toml_module_source(&bytes) } else { data_files::yaml_module_source(&bytes) });
         let source = match source {
             Ok(source) => source,
             Err(problem) => {
@@ -2480,7 +2833,7 @@ fn mount_file_rule<'a>(
 /// The Contents of the LocalizationTable a CSV file makes (localization_csv.rs), or None, reported, for one Rojo refuses or
 /// that does not read
 fn localization_contents(engine: &Engine, path: &str, mount: &mut MountCounts) -> Option<String> {
-    let problem = match std::fs::read(path) {
+    let problem = match read_mounted(path) {
         Ok(bytes) => match localization_csv::contents(&bytes) {
             Ok(contents) => return Some(contents),
             Err(problem) => format!("not a valid LocalizationTable CSV file ({problem}; Rojo refuses the build)"),
@@ -2709,8 +3062,11 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
         MountTarget::Path(path) => {
             let path = normalize(path).trim_end_matches('/').to_string();
             crate::files::note(Path::new(&path));
-            let metadata = std::fs::metadata(&path).map_err(|e| format!("{}={path}: {e}", spec.segments.join("/")))?;
-            if metadata.is_dir() {
+            let is_dir = match template_files() {
+                Some(files) => files.is_dir(&path),
+                None => std::fs::metadata(&path).map(|metadata| metadata.is_dir()),
+            };
+            if is_dir.map_err(|e| format!("{}={path}: {e}", spec.segments.join("/")))? {
                 let node = listed(path);
                 engine.state.borrow_mut().dom.reserve(node.approx_instances);
                 match last {
@@ -2759,42 +3115,19 @@ pub fn mount_layout_root(engine: &Engine, root: &str) -> MountCounts {
 
 /// Single-flight layout root cache used while `ree run --batch` keeps the filesystem frozen.
 fn batch_layout_root(root: &str, reflection: &Reflection) -> Vec<(String, std::sync::Arc<ScanNode>)> {
-    use std::sync::{Arc, Condvar, Mutex, OnceLock};
-    type Slot = Arc<(Mutex<Option<Vec<(String, Arc<ScanNode>)>>>, Condvar)>;
-    static BATCH_ROOTS: OnceLock<Mutex<FxHashMap<String, Slot>>> = OnceLock::new();
-    let map = BATCH_ROOTS.get_or_init(|| crate::alloc::long_lived(Default::default));
-    let (slot, owner) = {
-        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(existing) = guard.get(root) {
-            (existing.clone(), false)
-        } else {
-            let created: Slot = crate::alloc::long_lived(|| Arc::new((Mutex::new(None), Condvar::new())));
-            crate::alloc::long_lived(|| guard.insert(root.to_string(), created.clone()));
-            (created, true)
-        }
-    };
-    if owner {
-        let scanned = scan_layout_root_uncached(root, reflection);
-        let copy = crate::alloc::long_lived(|| scanned.clone());
-        let (lock, cvar) = &*slot;
-        *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(copy);
-        cvar.notify_all();
-        scanned
-    } else {
-        let (lock, cvar) = &*slot;
-        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(scanned) = guard.as_ref() {
-                return scanned.clone();
-            }
-            guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
-        }
-    }
+    static BATCH_ROOTS: std::sync::OnceLock<ScanFlights<Vec<(String, std::sync::Arc<ScanNode>)>>> = std::sync::OnceLock::new();
+    let flights = BATCH_ROOTS.get_or_init(|| crate::alloc::long_lived(ScanFlights::new));
+    // (by the root and the reflection that tells which of its directories are services: [`Reflection::unique`])
+    let key = format!("{}\u{0}{root}", reflection.unique());
+    flights.run(&key, || scan_layout_root_uncached(root, reflection), |scanned| crate::alloc::long_lived(|| scanned.clone()))
 }
 
 /// Layout root `root`'s service directories, listed: what [`mount_layout_root`] mounts, in its order.
 fn scan_layout_root(root: &str, reflection: &Reflection) -> Vec<(String, std::sync::Arc<ScanNode>)> {
     crate::files::note_listing(Path::new(root));
+    if let Some(files) = template_files() {
+        return files.layout_root(root, reflection);
+    }
     if crate::lua::modules::is_batch_frozen() && rayon::current_thread_index().is_none() {
         return batch_layout_root(root, reflection);
     }
@@ -2968,6 +3301,12 @@ pub struct Prescan {
 }
 
 impl Prescan {
+    /// A prescan that lists nothing ahead: [`Prescan::mount`] and [`Prescan::mount_data`] list what they mount (a
+    /// template's mount, whose listings are the template's)
+    pub(crate) fn none() -> Prescan {
+        Prescan { roots: Vec::new(), early_roots: Vec::new(), data: None }
+    }
+
     pub fn start(roots: &[String], reflection: &std::sync::Arc<Reflection>) -> Prescan {
         Prescan::start_for(roots, roots, reflection)
     }
@@ -3144,6 +3483,7 @@ pub fn data_roots(roots: &[String]) -> Vec<(String, Vec<String>)> {
     use std::sync::{Mutex, OnceLock};
     static BATCH_DATA_ROOTS: OnceLock<Mutex<FxHashMap<String, CachedDataRoot>>> = OnceLock::new();
     let frozen = crate::lua::modules::is_batch_frozen();
+    let template = template_files();
     let mut result = Vec::new();
     let mut seen = FxHashSet::default();
     for root in roots {
@@ -3151,7 +3491,9 @@ pub fn data_roots(roots: &[String]) -> Vec<(String, Vec<String>)> {
         if project_root.is_empty() || !seen.insert(project_root.clone()) {
             continue;
         }
-        if frozen {
+        if let Some(files) = &template {
+            result.extend(files.data_root(&project_root).entries);
+        } else if frozen {
             let cache = BATCH_DATA_ROOTS.get_or_init(|| crate::alloc::long_lived(Default::default));
             if let Some(cached) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&project_root).cloned() {
                 crate::files::note(Path::new(&format!("{project_root}/{DATA_ROOTS_FILE}")));
@@ -3500,7 +3842,7 @@ pub fn mount_place_content(engine: &Engine, hierarchy: &str) -> usize {
         }
         let mut state = engine.state.borrow_mut();
         for &root in &roots {
-            state.dom.at_mut(root).studio_node = StudioNode::None;
+            state.dom.at_mut(root).set_studio_node(StudioNode::None);
         }
         mounted += roots.len();
     }
@@ -3820,6 +4162,70 @@ pub fn find_module_by_path(engine: &Engine, path: &str) -> Option<InstanceId> {
 
 pub fn repo_path(engine: &Engine, relative: &str) -> PathBuf {
     engine.options.repo.join(relative)
+}
+
+#[cfg(test)]
+mod root_listing_tests {
+    use super::*;
+    use crate::{Emulator, Options, mount::ProjectSpec};
+
+    /// This thread's spare tables: where their children's entries are kept and whether every table is empty
+    fn spare() -> Option<(*const (u32, u32, InstanceId), bool)> {
+        let tables = SPARE_ROOT_LISTINGS.take()?;
+        let seen = (tables.made.as_ptr(), tables.made.is_empty() && tables.runs.is_empty() && tables.listings.is_empty() && tables.spare.is_empty());
+        SPARE_ROOT_LISTINGS.set(Some(tables));
+        Some(seen)
+    }
+
+    /// A thread's mounts over several roots use the same tables one after another, emptied in between: a second mount of
+    /// two roots that share a directory orders its children as the first did (as one listing of both roots' entries
+    /// would), in the first mount's tables. Tables a mount grew far past their first size are freed, and the next mount
+    /// starts with new ones.
+    #[test]
+    fn a_threads_mounts_reuse_their_listing_tables_emptied() {
+        let dir = std::env::temp_dir().join(format!("ree-root-listings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        for (root, names) in [("a", ["Alpha", "Epsilon", "Gamma"]), ("b", ["Beta", "Delta", "Zeta"])] {
+            let shared = dir.join(root).join("ReplicatedStorage/Shared");
+            std::fs::create_dir_all(&shared).unwrap();
+            for name in names {
+                std::fs::write(shared.join(format!("{name}.luau")), "return 1").unwrap();
+            }
+        }
+        let roots: Vec<String> = ["a", "b"].iter().map(|root| dir.join(root).to_string_lossy().replace('\\', "/")).collect();
+        let mount = || {
+            let spec = ProjectSpec { roots: roots.clone(), ..ProjectSpec::default() };
+            let emulator = Emulator::start(Engine::new(Options::default()).unwrap(), &spec).unwrap();
+            emulator
+                .run(
+                    "Check",
+                    r#"
+                    local Names = {}
+                    for _, Child in game:GetService("ReplicatedStorage").Shared:GetChildren() do
+                        table.insert(Names, Child.Name)
+                    end
+                    assert(table.concat(Names, " ") == "Alpha Beta Delta Epsilon Gamma Zeta", table.concat(Names, " "))
+                    "#,
+                )
+                .unwrap();
+        };
+        assert!(spare().is_none(), "a thread has no tables before its first mount");
+        mount();
+        let (first, emptied) = spare().expect("the first mount's tables stay with its thread");
+        assert!(emptied);
+        mount();
+        let (second, emptied) = spare().expect("and the second's");
+        assert!(emptied);
+        assert_eq!(first, second, "the second mount filled the first's tables");
+
+        let engine = Engine::new(Options::default()).unwrap();
+        begin_root_listings(&engine);
+        engine.state.borrow_mut().project.listed.as_mut().unwrap().made.reserve(RootListings::KEPT_GROWTH * RootListings::CHILDREN + 1);
+        end_root_listings(&engine);
+        assert!(spare().is_none(), "tables grown that far are not kept");
+        mount();
+        assert!(spare().is_some_and(|(_, emptied)| emptied));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

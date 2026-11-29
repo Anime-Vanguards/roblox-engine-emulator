@@ -38,7 +38,7 @@ use std::{
     rc::Rc,
     ffi::{CStr, c_int},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -92,11 +92,6 @@ fn tick_of(limit: f64) -> f64 {
     (limit / 8.0).clamp(MIN_TICK, TICK)
 }
 
-/// How long the watchdog thread sleeps: the shortest tick of the running VMs'
-fn tick(limits: impl Iterator<Item = f64>) -> Duration {
-    Duration::from_secs_f64(limits.map(tick_of).fold(TICK, f64::min))
-}
-
 /// A charge of the engine's of at least this share of the limit arms the running resumption's timeout at once ([`ScriptTimeout::charged`]),
 /// so the resumption's next safepoint weighs it however briefly the call ran in host time
 const ARM_SHARE: f64 = 1.0 / 8.0;
@@ -140,12 +135,21 @@ pub struct Watch {
     callbacks: AtomicPtr<lua_Callbacks>,
     /// Serializes writes of the interrupt slot
     slot: Mutex<()>,
-    /// Seconds of the work clock a resumption may run without yielding
+    /// Seconds of the work clock a resumption may run without yielding (0.0 disables work-clock timeouts)
     limit: f64,
     /// The thread's CPU time that fires the timeout too, in multiples of the limit ([`HOST_BACKSTOP`])
     backstop: f64,
     /// Wall time that fires it too, in seconds: the run's wall-clock cap (infinite: none)
     wall_cap: f64,
+    /// The run's wall-clock deadline across all its resumptions and frames, as nanoseconds after [`deadline_base`] plus one
+    /// (0: none now). Set from the run's start ([`ScriptTimeout::run_started`]), not from the VM's install: a prepared run
+    /// parks before its job comes ([`ScriptTimeout::run_parked`]) and gets the job's whole cap when it goes on, and a VM
+    /// no run steps (a test's) has none, so its cap fires as a timeout of the resumption that outlasts it, as before.
+    wall_deadline: AtomicU64,
+    /// True once `wall_deadline` fired (so the run exits with [`EXIT_CAP`])
+    wall_exceeded: AtomicBool,
+    /// True once a per-run output byte cap was exceeded (batch isolation)
+    output_capped: AtomicBool,
     /// Script timeouts after which the process exits (0: never)
     stop_after: u32,
     /// Script timeouts so far
@@ -259,22 +263,43 @@ struct Local {
 struct PointStart {
     epoch: u64,
     engine: f64,
-    counters: Box<crate::cost::VmCounters>,
+    counters: crate::cost::KeptCounters,
     priced: Option<f64>,
     counted: bool,
 }
 
-/// The work a resumption began with ([`enter`]): its epoch, the engine calls' charges so far and a copy of the VM's counters,
-/// priced only when the resumption runs long enough for the watchdog ([`start_work`])
+/// The work a resumption began with ([`enter`]): its epoch, the engine calls' charges so far and what the VM's counters
+/// were (the part of them their price reads: cost.rs `KeptCounters`), priced only when the resumption runs long enough for
+/// the watchdog ([`start_work`])
 struct Start {
     epoch: u64,
     engine: f64,
-    counters: Box<crate::cost::VmCounters>,
+    counters: crate::cost::KeptCounters,
+    /// The resumption began its resumption point: the counters it began with are the point's ([`PointStart::counters`]), kept
+    /// once for both
+    with_point: bool,
 }
 
 /// The script timeout of one VM: [`ScriptTimeout::install`] makes it, the engine's scheduler holds it.
 #[derive(Clone)]
 pub struct ScriptTimeout(Arc<Watch>);
+
+/// The instant the runs' wall-clock deadlines are counted from ([`Watch::wall_deadline`])
+fn deadline_base() -> Instant {
+    static BASE: OnceLock<Instant> = OnceLock::new();
+    *BASE.get_or_init(Instant::now)
+}
+
+impl Watch {
+    /// The run's wall-clock deadline, when one runs now
+    #[inline]
+    fn deadline(&self) -> Option<Instant> {
+        match self.wall_deadline.load(Ordering::Acquire) {
+            0 => None,
+            nanos => Some(deadline_base() + Duration::from_nanos(nanos - 1)),
+        }
+    }
+}
 
 impl ScriptTimeout {
     /// Times the resumptions of `engine`'s VM `lua` on this thread from now on, `limit` seconds of the work clock each
@@ -287,9 +312,12 @@ impl ScriptTimeout {
 
     /// [`ScriptTimeout::install`] with the thread's CPU time past `backstop` times the limit firing the timeout too (infinite:
     /// only the work clock fires it, as a test that weighs work exactly needs), and wall time past `wall_cap` seconds (a run's
-    /// wall-clock cap, `--max-wall-seconds`, so a single non-yielding frame cannot outlast it; infinite: none)
+    /// wall-clock cap, `--max-wall-seconds`, enforced independently across all resumptions/frames even if `limit == 0` or
+    /// `stop_after == 0`; infinite: none)
     pub(crate) fn install_with(lua: &mlua::Lua, engine: &crate::Engine, limit: f64, stop_after: u32, backstop: f64, wall_cap: f64) -> Option<ScriptTimeout> {
-        if !(limit > 0.0 && limit.is_finite()) {
+        let has_limit = limit > 0.0 && limit.is_finite();
+        let has_wall_cap = wall_cap > 0.0 && wall_cap.is_finite();
+        if !has_limit && !has_wall_cap {
             return None;
         }
         let mut callbacks = std::ptr::null_mut();
@@ -313,9 +341,12 @@ impl ScriptTimeout {
             point_armed: AtomicU64::new(0),
             callbacks: AtomicPtr::new(callbacks),
             slot: Mutex::new(()),
-            limit,
+            limit: if has_limit { limit } else { 0.0 },
             backstop,
             wall_cap,
+            wall_deadline: AtomicU64::new(0),
+            wall_exceeded: AtomicBool::new(false),
+            output_capped: AtomicBool::new(false),
             stop_after,
             timeouts: AtomicU32::new(0),
             host_timeouts: AtomicU32::new(0),
@@ -327,9 +358,8 @@ impl ScriptTimeout {
             let state = engine.state.borrow();
             (state.sched.work.clone(), state.sched.work_drained.clone())
         };
-        // (all integers: zero is a valid VmCounters)
-        let start = Start { epoch: 0, engine: 0.0, counters: Box::new(unsafe { std::mem::zeroed() }) };
-        let point = PointStart { epoch: 0, engine: 0.0, counters: Box::new(unsafe { std::mem::zeroed() }), priced: None, counted: false };
+        let start = Start { epoch: 0, engine: 0.0, counters: Default::default(), with_point: false };
+        let point = PointStart { epoch: 0, engine: 0.0, counters: Default::default(), priced: None, counted: false };
         LOOKED.with(|looked| looked.set(Looked { counters: 0, work: std::ptr::null(), drained: std::ptr::null(), ..looked.get() }));
         WATCHES.with(|watches| {
             let mut watches = watches.borrow_mut();
@@ -369,12 +399,60 @@ impl ScriptTimeout {
     /// however briefly the call ran in host time (the timeout fires only past the limit; arming only makes the check look)
     #[inline]
     pub fn charged(&self, seconds: f64) {
-        if seconds >= self.0.limit * ARM_SHARE {
+        if self.0.limit > 0.0 && seconds >= self.0.limit * ARM_SHARE {
             let watch = &*self.0;
             let epoch = watch.epoch.load(Ordering::Acquire);
             if epoch % 2 == 1 && watch.due.load(Ordering::Acquire) != epoch {
                 arm(watch, epoch);
             }
+        }
+    }
+
+    /// Whether this VM's independent wall-clock deadline has been exceeded.
+    pub fn wall_exceeded(&self) -> bool {
+        if self.0.wall_exceeded.load(Ordering::Acquire) {
+            return true;
+        }
+        if self.0.deadline().is_some_and(|deadline| Instant::now() >= deadline) {
+            self.0.wall_exceeded.store(true, Ordering::Release);
+            self.0.stopped.store(true, Ordering::Release);
+            return true;
+        }
+        false
+    }
+
+    /// The run this VM's scripts belong to started at `started` (or goes on from where it was parked): its wall-clock
+    /// deadline, when it has a cap, is the cap after that.
+    pub fn run_started(&self, started: Instant) {
+        let watch = &*self.0;
+        if watch.wall_cap > 0.0 && watch.wall_cap.is_finite() {
+            let deadline = started + Duration::from_secs_f64(watch.wall_cap);
+            let nanos = deadline.saturating_duration_since(deadline_base()).as_nanos().min(u128::from(u64::MAX - 1)) as u64;
+            watch.wall_deadline.store(nanos + 1, Ordering::Release);
+            // (the watchdog thread sleeps no longer than to the nearest deadline)
+            if let Some(thread) = &REGISTRY.lock().unwrap_or_else(|poison| poison.into_inner()).thread {
+                thread.unpark();
+            }
+        }
+    }
+
+    /// The run is parked until a job takes it (record/prepare.rs): no wall-clock deadline runs meanwhile.
+    pub fn run_parked(&self) {
+        self.0.wall_deadline.store(0, Ordering::Release);
+    }
+
+    /// Whether this VM was stopped because its output exceeded the per-job byte cap.
+    pub fn output_capped(&self) -> bool {
+        self.0.output_capped.load(Ordering::Acquire)
+    }
+
+    /// Stops this VM immediately because its output exceeded the per-job byte cap.
+    pub fn stop_for_output_cap(&self) {
+        let watch = &*self.0;
+        if !watch.output_capped.swap(true, Ordering::AcqRel) {
+            watch.stopped.store(true, Ordering::Release);
+            let epoch = watch.epoch.load(Ordering::Acquire);
+            arm(watch, if epoch % 2 == 1 { epoch } else { epoch.saturating_add(1) });
         }
     }
 
@@ -421,10 +499,11 @@ pub fn enter(timeout: Option<&ScriptTimeout>) -> Entered {
     Entered(watch)
 }
 
-/// Keeps the work the outermost resumption `epoch` of `watch` begins with: the engine calls' charges so far and a copy of the
-/// VM's counters (6 KB: a fraction of a resumption's own cost; pricing them is the watchdog's, for the few that run long). The
-/// first resumption of a resumption point begins the point too ([`point`]: its work is the point's start), and a later one of a
-/// point the watchdog armed is armed at once, so its first safepoint weighs the point's work.
+/// Keeps the work the outermost resumption `epoch` of `watch` begins with: the engine calls' charges so far and what the VM's
+/// counters are, as much of them as their price reads (cost.rs `KeptCounters`: 1.9 KB of their 6.2 KB; pricing them is the
+/// watchdog's, for the few resumptions that run long). The first resumption of a resumption point begins the point too
+/// ([`point`]: its work is the point's start, kept once for both, where the whole struct was copied twice), and a later one of
+/// a point the watchdog armed is armed at once, so its first safepoint weighs the point's work.
 fn begin(watch: &Watch, epoch: u64) {
     let mut point = 0;
     if watch.point_depth.load(Ordering::Relaxed) > 0 {
@@ -440,14 +519,17 @@ fn begin(watch: &Watch, epoch: u64) {
             local.start.epoch = epoch;
             local.start.engine = local.work.get() + local.drained.get();
             // (the VM's own thread: nothing else writes its counters)
-            unsafe { std::ptr::copy_nonoverlapping(local.counters, &mut *local.start.counters, 1) };
-            if point != 0 && local.point.epoch != point {
-                let Local { start, point: begun, .. } = local;
+            let live = unsafe { &*local.counters };
+            let Local { start, point: begun, .. } = local;
+            start.with_point = point != 0 && begun.epoch != point;
+            if start.with_point {
                 begun.epoch = point;
                 begun.engine = start.engine;
-                unsafe { std::ptr::copy_nonoverlapping(&*start.counters, &mut *begun.counters, 1) };
+                begun.counters.keep(live);
                 begun.priced = None;
                 begun.counted = false;
+            } else {
+                start.counters.keep(live);
             }
         }
     });
@@ -505,7 +587,7 @@ fn point_work(callbacks: usize, point: u64) -> Option<f64> {
             return None;
         }
         if begun.priced.is_none() {
-            begun.priced = Some(begun.engine + crate::cost::luau(&begun.counters));
+            begun.priced = Some(begun.engine + begun.counters.seconds());
         }
         begun.priced
     })
@@ -528,7 +610,9 @@ fn start_work(callbacks: usize, epoch: u64) -> Option<f64> {
     WATCHES.with(|watches| {
         let watches = watches.try_borrow().ok()?;
         let local = watches.iter().find(|local| local.callbacks == callbacks)?;
-        (local.start.epoch == epoch).then(|| local.start.engine + crate::cost::luau(&local.start.counters))
+        // (a resumption that began its point reads the point's counters: the two began as one)
+        let counters = if local.start.with_point { &local.point.counters } else { &local.start.counters };
+        (local.start.epoch == epoch).then(|| local.start.engine + counters.seconds())
     })
 }
 
@@ -568,7 +652,7 @@ unsafe fn interrupt_slot(callbacks: *mut lua_Callbacks) -> &'static AtomicUsize 
 /// Removes [`timeout_interrupt`] from the slot when it is there (another interrupt, a profile's or a host's, stays)
 unsafe fn clear_timeout_interrupt(callbacks: *mut lua_Callbacks) {
     let slot = unsafe { interrupt_slot(callbacks) };
-    let _ = slot.compare_exchange(timeout_interrupt as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
+    let _ = slot.compare_exchange(timeout_interrupt as *const () as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
 }
 
 /// Arms `watch`'s timeout for its resumption `epoch`: the check looks at its next safepoint, from the timeout's own interrupt
@@ -583,7 +667,7 @@ fn arm(watch: &Watch, epoch: u64) {
     if !callbacks.is_null() {
         // (a profile's interrupt, already there, checks `due` itself: luau_profile)
         let slot = unsafe { interrupt_slot(callbacks) };
-        let _ = slot.compare_exchange(0, timeout_interrupt as usize, Ordering::AcqRel, Ordering::Relaxed);
+        let _ = slot.compare_exchange(0, timeout_interrupt as *const () as usize, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
 
@@ -604,6 +688,22 @@ fn watchdog() {
         for watch in &watches {
             let key = watch.serial;
             let epoch = watch.epoch.load(Ordering::Acquire);
+            // Independent per-run wall-clock deadline: trips even when limit == 0 or stop_after == 0.
+            if let Some(deadline) = watch.deadline()
+                && now >= deadline
+            {
+                watch.wall_exceeded.store(true, Ordering::Release);
+                watch.stopped.store(true, Ordering::Release);
+                if epoch % 2 == 1 && watch.due.load(Ordering::Acquire) != epoch {
+                    arm(watch, epoch);
+                }
+                next.push((key, epoch, now));
+                continue;
+            }
+            if watch.limit <= 0.0 {
+                next.push((key, epoch, now));
+                continue;
+            }
             let since = seen.iter().find(|(k, e, _)| *k == key && *e == epoch).map_or(now, |(_, _, since)| *since);
             let mut ran = now.duration_since(since).as_secs_f64();
             // a resumption point that ran a tick: its later resumptions are armed as they begin (begin), the running one now
@@ -625,7 +725,18 @@ fn watchdog() {
         seen = next;
         seen_points = next_points;
         // (a new VM unparks it early, so a shorter limit's tick applies at once)
-        std::thread::park_timeout(tick(watches.iter().map(|watch| watch.limit)));
+        let sleep = watches
+            .iter()
+            .map(|watch| {
+                let mut d = if watch.limit > 0.0 { Duration::from_secs_f64(tick_of(watch.limit)) } else { Duration::from_secs_f64(TICK) };
+                if let Some(deadline) = watch.deadline() {
+                    let rem = deadline.saturating_duration_since(now);
+                    d = d.min(rem.max(Duration::from_secs_f64(MIN_TICK)));
+                }
+                d
+            })
+            .fold(Duration::from_secs_f64(TICK), Duration::min);
+        std::thread::park_timeout(sleep);
     }
 }
 
@@ -669,13 +780,21 @@ pub unsafe fn check(state: *mut lua_State) {
     };
     // the work clock so far: the VM's own work and what the engine calls charged (cost.rs)
     let work = |state| work(state) + charged.get() + drained.get();
-    if watch.stopped.load(Ordering::Relaxed) {
+    let past_deadline = watch.deadline().is_some_and(|deadline| Instant::now() >= deadline);
+    if watch.stopped.load(Ordering::Relaxed) || past_deadline {
+        if past_deadline {
+            watch.wall_exceeded.store(true, Ordering::Release);
+            watch.stopped.store(true, Ordering::Release);
+        }
         // the run stops: every script safepoint raises until the frame loop ends it (record/run.rs)
         set_eager(&watch, true);
         if !in_engine_luau(state) {
             drop(watch);
             unsafe { raise(state, false) }
         }
+        return;
+    }
+    if watch.limit <= 0.0 {
         return;
     }
     let due = watch.due.load(Ordering::Acquire);
@@ -1069,34 +1188,30 @@ pub fn caller_gone() -> bool {
 mod platform {
     use std::ffi::c_void;
 
-    const TH32CS_SNAPPROCESS: u32 = 0x2;
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const INFINITE: u32 = 0xFFFF_FFFF;
     const WAIT_OBJECT_0: u32 = 0;
-    const INVALID_HANDLE_VALUE: isize = -1;
 
+    /// Windows' PROCESS_BASIC_INFORMATION (ProcessBasicInformation, class 0)
     #[repr(C)]
-    struct ProcessEntry32W {
-        size: u32,
-        usage: u32,
-        process_id: u32,
-        default_heap_id: usize,
-        module_id: u32,
-        threads: u32,
-        parent_process_id: u32,
-        priority_base: i32,
-        flags: u32,
-        exe_file: [u16; 260],
+    struct ProcessBasicInformation {
+        exit_status: isize,
+        peb_base_address: *mut c_void,
+        affinity_mask: usize,
+        base_priority: isize,
+        unique_process_id: usize,
+        inherited_from_unique_process_id: usize,
+    }
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtQueryInformationProcess(process: *mut c_void, class: u32, information: *mut c_void, length: u32, returned: *mut u32) -> i32;
     }
 
     unsafe extern "system" {
-        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
-        fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
-        fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
         fn GetCurrentProcess() -> *mut c_void;
-        fn GetCurrentProcessId() -> u32;
         fn GetProcessTimes(process: *mut c_void, creation: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
         fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
         fn CloseHandle(handle: *mut c_void) -> i32;
@@ -1105,27 +1220,21 @@ mod platform {
 
     const ERROR_INVALID_PARAMETER: u32 = 87;
 
-    fn parent_id() -> Option<u32> {
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snapshot as isize == INVALID_HANDLE_VALUE || snapshot.is_null() {
-                return None;
-            }
-            let me = GetCurrentProcessId();
-            let mut entry: ProcessEntry32W = std::mem::zeroed();
-            entry.size = std::mem::size_of::<ProcessEntry32W>() as u32;
-            let mut found = None;
-            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
-            while more {
-                if entry.process_id == me {
-                    found = Some(entry.parent_process_id);
-                    break;
-                }
-                more = Process32NextW(snapshot, &mut entry) != 0;
-            }
-            CloseHandle(snapshot);
-            found
+    /// The id of the process this one was started by, as the kernel recorded it at creation: this process's own basic
+    /// information, one system call. (A snapshot of every process on the machine, which is what the Toolhelp functions
+    /// take to answer the same, cost each `ree` start 5-20 ms and a few hundred page faults.) The id may since belong
+    /// to another process: [`watch_parent`] compares creation times.
+    pub(super) fn parent_id() -> Option<u32> {
+        let mut information = std::mem::MaybeUninit::<ProcessBasicInformation>::zeroed();
+        let mut returned = 0u32;
+        // SAFETY: the buffer is a PROCESS_BASIC_INFORMATION of the length given, and the handle is this process's own
+        let status = unsafe { NtQueryInformationProcess(GetCurrentProcess(), 0, information.as_mut_ptr().cast(), std::mem::size_of::<ProcessBasicInformation>() as u32, &mut returned) };
+        if status < 0 {
+            return None;
         }
+        // SAFETY: a successful query filled the structure (and it was zeroed before)
+        let parent = unsafe { information.assume_init() }.inherited_from_unique_process_id;
+        u32::try_from(parent).ok()
     }
 
     fn created(process: *mut c_void) -> Option<u64> {
@@ -1197,6 +1306,54 @@ mod tests {
         Engine, Options,
         lua::{self as engine_lua, globals::CallOutcome},
     };
+
+    /// The parent the process's own basic information names is the one a snapshot of the machine's processes lists for
+    /// it (what the watch read before): the same process is watched, without the snapshot.
+    #[cfg(windows)]
+    #[test]
+    fn the_parent_id_is_the_one_a_process_snapshot_lists() {
+        use std::ffi::c_void;
+        #[repr(C)]
+        struct ProcessEntry32W {
+            size: u32,
+            usage: u32,
+            process_id: u32,
+            default_heap_id: usize,
+            module_id: u32,
+            threads: u32,
+            parent_process_id: u32,
+            priority_base: i32,
+            flags: u32,
+            exe_file: [u16; 260],
+        }
+        unsafe extern "system" {
+            fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
+            fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+            fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+        const TH32CS_SNAPPROCESS: u32 = 0x2;
+        let listed = unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            assert!(!snapshot.is_null() && snapshot as isize != -1, "a snapshot");
+            let mut entry: ProcessEntry32W = std::mem::zeroed();
+            entry.size = std::mem::size_of::<ProcessEntry32W>() as u32;
+            let mut found = None;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                if entry.process_id == std::process::id() {
+                    found = Some(entry.parent_process_id);
+                    break;
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            found
+        };
+        let parent = super::platform::parent_id();
+        assert!(parent.is_some_and(|pid| pid != 0), "a test process has a parent: {parent:?}");
+        assert_eq!(parent, listed);
+    }
 
     fn start(limit: f64, stop_after: u32) -> (Lua, Rc<Engine>, ScriptTimeout) {
         start_with(limit, stop_after, super::HOST_BACKSTOP, f64::INFINITY)

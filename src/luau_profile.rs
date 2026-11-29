@@ -380,6 +380,20 @@ thread_local! {
     static ALLOCATIONS: RefCell<Option<Allocations>> = const { RefCell::new(None) };
 }
 
+/// Whether this thread samples a time or an allocation profile now ([`begin`], [`begin_allocations`]): the profiles
+/// that came before the profiling suite (crate::profiler), which a VM's loader asks of as well (lua/modules.rs
+/// `lazy_chunks`: a function built lazily is in none of a profile's listings).
+pub fn active_here() -> bool {
+    LOCAL_ENABLED.with(Cell::get) || LOCAL_ALLOC_ENABLED.with(Cell::get)
+}
+
+/// Test hook: this thread's time and allocation profile switches as given, without a profile behind them; what they
+/// were before.
+#[cfg(test)]
+pub(crate) fn set_active_here(time: bool, allocations: bool) -> (bool, bool) {
+    (LOCAL_ENABLED.with(|enabled| enabled.replace(time)), LOCAL_ALLOC_ENABLED.with(|enabled| enabled.replace(allocations)))
+}
+
 /// Starts sampling on this thread when `RUR_LUAU_PROFILE` (time) or `RUR_LUAU_ALLOC_PROFILE`
 /// (allocations) names an output file.
 pub fn begin() -> Option<ProfileGuard> {

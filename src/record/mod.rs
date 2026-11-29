@@ -1283,7 +1283,7 @@ fn snapshot(state: &State, engine: &Engine, id: InstanceId, plan: &SnapshotPlan)
     }
     let instance = state.dom.at(id);
     // what the model it came from held that the engine does not model (a mesh's InitialSize, ...)
-    if let Some(unmodeled) = &instance.unmodeled {
+    if let Some(unmodeled) = &instance.cold().unmodeled {
         for (name, mut value) in unmodeled.iter() {
             if !properties.iter().any(|(property, _)| property.as_str() == name) {
                 encode::localize(engine, &mut value);
@@ -1292,17 +1292,17 @@ fn snapshot(state: &State, engine: &Engine, id: InstanceId, plan: &SnapshotPlan)
         }
     }
     // rbx-binary writes attributes and tags only through its database's Instance entry
-    if plan.known_attrs && !instance.attributes.is_empty() {
+    if plan.known_attrs && !instance.cold().attributes.is_empty() {
         let mut attributes = dom::Attributes::new();
-        for (key, value) in &instance.attributes {
+        for (key, value) in &instance.cold().attributes {
             if let Some(variant) = attribute_variant(engine, value) {
                 attributes.insert(key.to_str_lossy().into_owned(), variant);
             }
         }
         properties.push((ustr("Attributes"), Variant::Attributes(attributes)));
     }
-    if plan.known_attrs && !instance.tags.is_empty() {
-        let tags: Vec<String> = instance.tags.iter().map(|t| t.to_str_lossy().into_owned()).collect();
+    if plan.known_attrs && !instance.cold().tags.is_empty() {
+        let tags: Vec<String> = instance.cold().tags.iter().map(|t| t.to_str_lossy().into_owned()).collect();
         properties.push((ustr("Tags"), Variant::Tags(tags.into())));
     }
     (properties, references)
@@ -1373,6 +1373,34 @@ fn add_motion(record: &mut Record, frame: u32, cframe: Affine3A, warnings: &mut 
     record.motion.push((frame, cframe));
 }
 
+/// Where a carrier was at each frame of `from..to`: its track's last key at or before the frame, else its rest (a
+/// frame it has neither for is left out). None when it has neither at `from`, where the carried offset is taken.
+///
+/// The key before `from` is found by halving and the keys after it are walked once, forward: the frames and the keys
+/// are each passed once. Looked for from the track's end for every frame, a carrier with a key a frame cost the frames
+/// times the keys (an attachment that starts its own track ten minutes into a recording, on a part that moved all the
+/// while: 36,000 frames against 36,000 keys). A track's keys are in the order of their frames; one that is not is
+/// searched as before.
+fn carrier_history(motion: &[(u32, Affine3A)], rest: Option<Affine3A>, from: u32, to: u32) -> Option<Vec<(u32, Affine3A)>> {
+    if !motion.windows(2).all(|pair| pair[0].0 <= pair[1].0) {
+        let at = |f: u32| motion.iter().rev().find(|(key, _)| *key <= f).map(|(_, cframe)| *cframe).or(rest);
+        at(from)?;
+        return Some((from..to).filter_map(|f| at(f).map(|cframe| (f, cframe))).collect());
+    }
+    // (the first key after `from`: of several keys of one frame the last is the frame's, as the search from the end found it)
+    let mut next = motion.partition_point(|(key, _)| *key <= from);
+    let mut current = if next > 0 { motion[next - 1].1 } else { rest? };
+    let mut history = Vec::with_capacity(to.saturating_sub(from) as usize);
+    for f in from..to {
+        while next < motion.len() && motion[next].0 <= f {
+            current = motion[next].1;
+            next += 1;
+        }
+        history.push((f, current));
+    }
+    Some(history)
+}
+
 /// An attachment or bone whose own track starts after it appeared (a Transform first set later, an
 /// AnimationTrack starting mid-recording): until then it rode what carries it (the nearest ancestor
 /// part, or an ancestor attachment with a track of its own) at the offset it appeared at. Its track
@@ -1405,10 +1433,10 @@ fn backfill_carried(inner: &mut Inner, state: &State, engine: &Engine, index: us
     if carried.motion.is_empty() {
         return;
     }
-    let at = |f: u32| carried.motion.iter().rev().find(|(key, _)| *key <= f).map(|(_, cframe)| *cframe).or(carried.rest);
-    let Some(base) = at(appear) else { return };
+    let Some(history) = carrier_history(&carried.motion, carried.rest, appear, frame) else { return };
+    let Some(&(_, base)) = history.first() else { return };
     let offset = base.inverse() * rest;
-    let keys: Vec<(u32, Affine3A)> = (appear..frame).filter_map(|f| at(f).map(|cframe| (f, cframe * offset))).collect();
+    let keys: Vec<(u32, Affine3A)> = history.into_iter().map(|(f, cframe)| (f, cframe * offset)).collect();
     let mut warnings = std::mem::take(&mut inner.warnings);
     for (f, cframe) in keys {
         add_motion(&mut inner.records[index], f, cframe, &mut warnings);
@@ -2488,27 +2516,214 @@ struct StillMotionTrack<'a> {
     target: &'a str,
 }
 
-/// Drops motion keys a straight line between their neighbours reproduces, directly on `[f64; 12]`.
+/// Whether the keys strictly between `anchor` and `index + 1` all lie on the straight line between those two, each
+/// within its allowance: the reducers' test, as it is written. Everything else in them only answers it sooner.
+#[inline]
+fn motion_fits(keys: &[MotionKey], anchor: usize, index: usize) -> bool {
+    #[cfg(test)]
+    REPLAYED.with(|count| count.set(count.get() + (index - anchor) as u64));
+    let a = &keys[anchor].cframe;
+    let b = &keys[index + 1].cframe;
+    let ta = keys[anchor].at;
+    let tb = keys[index + 1].at;
+    (anchor + 1..=index).all(|between| {
+        let v = &keys[between].cframe;
+        let alpha = (keys[between].at - ta) / (tb - ta).max(1e-9);
+        (0..12).all(|c| (a[c] + (b[c] - a[c]) * alpha - v[c]).abs() <= motion_allowance(c, v[c]))
+    })
+}
+
+/// [`motion_fits`] of a tween's keys, whose values are `values` (a key without numbers, or with another count of them
+/// than the anchor's, fits nothing)
+#[inline]
+fn tween_fits(keys: &[TweenKey], values: &[Option<Vec<f64>>], anchor: usize, index: usize) -> bool {
+    #[cfg(test)]
+    REPLAYED.with(|count| count.set(count.get() + (index - anchor) as u64));
+    let (a, b) = (&values[anchor], &values[index + 1]);
+    let (ta, tb) = (keys[anchor].at, keys[index + 1].at);
+    match (a, b) {
+        (Some(a), Some(b)) if a.len() == b.len() => (anchor + 1..=index).all(|between| {
+            let Some(v) = &values[between] else { return false };
+            if v.len() != a.len() {
+                return false;
+            }
+            let alpha = (keys[between].at - ta) / (tb - ta).max(1e-9);
+            v.iter().zip(a.iter().zip(b.iter())).all(|(v, (a, b))| (a + (b - a) * alpha - v).abs() <= tween_allowance(0, *v))
+        }),
+        _ => false,
+    }
+}
+
+/// What a tween key's numbers may stray by: a proportion
+#[inline]
+fn tween_allowance(_component: usize, value: f64) -> f64 {
+    1e-4 * (1.0 + value.abs())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many between-keys this thread's reducers tested by the test itself ([`motion_fits`], [`tween_fits`]): what
+    /// the cone could not answer
+    static REPLAYED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// What answers a reducer's test ([`motion_fits`]) for a run of keys after one anchor without testing every key between
+/// again: for each component, the slopes of the lines from the anchor that pass every between-key within its allowance.
+///
+/// A reducer keeps an anchor and asks, for each next key, whether the line from the anchor to it passes all the keys
+/// between. Asked by the test, a run of n keys that all fit costs n²/2 tests of a between-key (a part that moves
+/// straight, or stands still under a carrier, for ten minutes at 60 Hz: 36,000 keys, 648 million tests). But a
+/// between-key (t, v ± e) only bounds the slope of the line: (v - e - a) / (t - ta) <= s <= (v + e - a) / (t - ta),
+/// and the bounds of all the keys between are one interval, which takes each new key in constant time.
+///
+/// The test's answer is one of floating point: it is the sign of a rounded sum against a rounded allowance, and the
+/// slope form rounds otherwise. So the cone keeps two intervals a component, one inside the exact one by a margin and
+/// one outside it, and answers only what both rounding paths agree on: a slope in every inner interval fits, a slope
+/// outside an outer interval does not, and anything between is not answered here: the caller runs the test itself.
+/// The margin is far above what either path's rounding can move the compared value by (a few units in the last place
+/// of the largest value of the component and of its allowance: [`Cone::over`]) and far below any allowance, so an
+/// unanswered test takes a key within about 1e-12 of its allowance. Keys whose times do not rise, an end key less than
+/// the test's own 1e-9 after the anchor, and numbers that are not finite are not answered either.
+struct Cone {
+    /// Each component's margin
+    margin: Vec<f64>,
+    /// The anchor's time, and the time of the last key taken in
+    anchor_at: f64,
+    last_at: f64,
+    inner_low: Vec<f64>,
+    inner_high: Vec<f64>,
+    outer_low: Vec<f64>,
+    outer_high: Vec<f64>,
+    /// Nothing is answered for this anchor any more
+    unsure: bool,
+    /// Nothing is answered at all: a margin that is not finite
+    unusable: bool,
+}
+
+impl Cone {
+    /// A cone for keys of `dims` components whose values are `values` (every key's, of the whole track) and whose
+    /// allowances `allowance` gives.
+    ///
+    /// The margin of a component is 128 epsilon (256 units of rounding) of three times its largest magnitude plus its
+    /// largest allowance. The test's compared value, `a + (b - a) * ((t - ta) / (tb - ta)) - v`, is off its exact value
+    /// by less than 9 units of rounding of `|a| + |b| + |v|` (seven roundings, each of a term no larger than that), and
+    /// the slope form's comparison, taken to the same scale, by less than 8 units of `|a| + |b| + |v| + e`: under 17
+    /// in all where the margin is 256.
+    fn over<'a>(dims: usize, values: impl Iterator<Item = &'a [f64]>, allowance: fn(usize, f64) -> f64) -> Cone {
+        let mut largest = vec![0.0f64; dims];
+        let mut allowed = vec![0.0f64; dims];
+        let mut unusable = false;
+        for value in values {
+            for (component, &number) in value.iter().enumerate().take(dims) {
+                let allowance = allowance(component, number);
+                unusable |= !number.is_finite() || !allowance.is_finite();
+                largest[component] = largest[component].max(number.abs());
+                allowed[component] = allowed[component].max(allowance.abs());
+            }
+        }
+        let margin: Vec<f64> = (0..dims).map(|component| 128.0 * f64::EPSILON * (3.0 * largest[component] + allowed[component]) + 1e-300).collect();
+        unusable |= margin.iter().any(|margin| !margin.is_finite());
+        Cone {
+            margin,
+            anchor_at: 0.0,
+            last_at: 0.0,
+            inner_low: vec![f64::NEG_INFINITY; dims],
+            inner_high: vec![f64::INFINITY; dims],
+            outer_low: vec![f64::NEG_INFINITY; dims],
+            outer_high: vec![f64::INFINITY; dims],
+            unsure: unusable,
+            unusable,
+        }
+    }
+
+    /// A new anchor, at the time `at`: no key between yet
+    fn reset(&mut self, at: f64) {
+        self.anchor_at = at;
+        self.last_at = at;
+        self.unsure = self.unusable || !at.is_finite();
+        self.inner_low.fill(f64::NEG_INFINITY);
+        self.inner_high.fill(f64::INFINITY);
+        self.outer_low.fill(f64::NEG_INFINITY);
+        self.outer_high.fill(f64::INFINITY);
+    }
+
+    /// Takes in the between-key `value` at the time `at`, for the anchor whose value is `anchor`
+    fn add(&mut self, anchor: &[f64], at: f64, value: &[f64], allowance: fn(usize, f64) -> f64) {
+        if self.unsure {
+            return;
+        }
+        let elapsed = at - self.anchor_at;
+        if !(at > self.last_at && elapsed > 0.0 && elapsed.is_finite()) {
+            self.unsure = true;
+            return;
+        }
+        self.last_at = at;
+        let normal_or_zero = |v: f64| v.is_finite() && (v == 0.0 || v.abs() >= f64::MIN_POSITIVE);
+        for component in 0..anchor.len().min(self.margin.len()) {
+            let (allowed, margin) = (allowance(component, value[component]), self.margin[component]);
+            let offset = value[component] - anchor[component];
+            let inner = ((offset - allowed + margin) / elapsed, (offset + allowed - margin) / elapsed);
+            let outer = ((offset - allowed - margin) / elapsed, (offset + allowed + margin) / elapsed);
+            if !(normal_or_zero(inner.0) && normal_or_zero(inner.1) && normal_or_zero(outer.0) && normal_or_zero(outer.1)) {
+                self.unsure = true;
+                return;
+            }
+            self.inner_low[component] = self.inner_low[component].max(inner.0);
+            self.inner_high[component] = self.inner_high[component].min(inner.1);
+            self.outer_low[component] = self.outer_low[component].max(outer.0);
+            self.outer_high[component] = self.outer_high[component].min(outer.1);
+        }
+    }
+
+    /// Whether the line from the anchor (`anchor`) to the key `end` at the time `at` passes every key taken in, as the
+    /// test itself answers; None where that is not certain
+    fn decide(&self, anchor: &[f64], at: f64, end: &[f64]) -> Option<bool> {
+        if self.unsure {
+            return None;
+        }
+        let span = at - self.anchor_at;
+        // (the test's own floor on the span, and keys in the order of their times: a between-key is then no later than
+        // the end, which the margin's bound takes for granted)
+        if !(at > self.last_at && span > 1e-9 && span.is_finite()) {
+            return None;
+        }
+        let mut fits = true;
+        for component in 0..anchor.len().min(self.margin.len()) {
+            let slope = (end[component] - anchor[component]) / span;
+            if !(slope.is_finite() && (slope == 0.0 || slope.abs() >= f64::MIN_POSITIVE)) {
+                return None;
+            }
+            if slope < self.outer_low[component] || slope > self.outer_high[component] {
+                return Some(false);
+            }
+            fits &= slope >= self.inner_low[component] && slope <= self.inner_high[component];
+        }
+        fits.then_some(true)
+    }
+}
+
+/// Drops motion keys a straight line between their neighbours reproduces, directly on `[f64; 12]`. The keys kept are
+/// those [`motion_fits`] decides, key by key; a [`Cone`] answers it for all but the keys at the very edge of their
+/// allowance, so a track costs its length and not its length squared.
 fn reduce_motion(keys: Vec<MotionKey>) -> Vec<MotionKey> {
     if keys.len() <= 2 {
         return keys;
     }
-    let mut kept = Vec::with_capacity(keys.len());
+    let mut cone = Cone::over(12, keys.iter().map(|key| &key.cframe[..]), motion_allowance);
+    let mut kept = Vec::with_capacity(keys.len().min(64));
     kept.push(MotionKey { at: keys[0].at, cframe: keys[0].cframe });
     let mut anchor = 0usize;
+    cone.reset(keys[0].at);
     for index in 1..keys.len() - 1 {
-        let a = &keys[anchor].cframe;
-        let b = &keys[index + 1].cframe;
-        let ta = keys[anchor].at;
-        let tb = keys[index + 1].at;
-        let fits = (anchor + 1..=index).all(|between| {
-            let v = &keys[between].cframe;
-            let alpha = (keys[between].at - ta) / (tb - ta).max(1e-9);
-            (0..12).all(|c| (a[c] + (b[c] - a[c]) * alpha - v[c]).abs() <= motion_allowance(c, v[c]))
-        });
+        cone.add(&keys[anchor].cframe, keys[index].at, &keys[index].cframe, motion_allowance);
+        let fits = match cone.decide(&keys[anchor].cframe, keys[index + 1].at, &keys[index + 1].cframe) {
+            Some(fits) => fits,
+            None => motion_fits(&keys, anchor, index),
+        };
         if !fits {
             kept.push(MotionKey { at: keys[index].at, cframe: keys[index].cframe });
             anchor = index;
+            cone.reset(keys[index].at);
         }
     }
     let last = &keys[keys.len() - 1];
@@ -2516,31 +2731,40 @@ fn reduce_motion(keys: Vec<MotionKey>) -> Vec<MotionKey> {
     kept
 }
 
-/// Drops tween keys a straight line between their neighbours reproduces, without cloning `Json` values.
+/// Drops tween keys a straight line between their neighbours reproduces, without cloning `Json` values: the keys
+/// [`tween_fits`] decides, answered by a [`Cone`] as [`reduce_motion`]'s are.
 fn reduce_tween<'a>(keys: Vec<TweenKey<'a>>, values: &[Option<Vec<f64>>]) -> Vec<TweenKey<'a>> {
     if keys.len() <= 2 {
         return keys;
     }
-    let mut kept = Vec::with_capacity(keys.len());
+    let dims = values.iter().flatten().map(Vec::len).max().unwrap_or(0);
+    let mut cone = Cone::over(dims, values.iter().flatten().map(|value| &value[..]), tween_allowance);
+    let mut kept = Vec::with_capacity(keys.len().min(64));
     kept.push(TweenKey { at: keys[0].at, value: keys[0].value });
     let mut anchor = 0usize;
+    // (a run whose anchor, or one of whose between-keys, has no numbers or another count of them: nothing fits it)
+    let mut dead = values[0].is_none();
+    cone.reset(keys[0].at);
     for index in 1..keys.len() - 1 {
-        let (a, b) = (&values[anchor], &values[index + 1]);
-        let (ta, tb) = (keys[anchor].at, keys[index + 1].at);
-        let fits = match (a, b) {
-            (Some(a), Some(b)) if a.len() == b.len() => (anchor + 1..=index).all(|between| {
-                let Some(v) = &values[between] else { return false };
-                if v.len() != a.len() {
-                    return false;
-                }
-                let alpha = (keys[between].at - ta) / (tb - ta).max(1e-9);
-                v.iter().zip(a.iter().zip(b.iter())).all(|(v, (a, b))| (a + (b - a) * alpha - v).abs() <= 1e-4 * (1.0 + v.abs()))
-            }),
-            _ => false,
-        };
+        if !dead {
+            match (&values[anchor], &values[index]) {
+                (Some(a), Some(v)) if v.len() == a.len() => cone.add(a, keys[index].at, v, tween_allowance),
+                _ => dead = true,
+            }
+        }
+        let fits = !dead
+            && match (&values[anchor], &values[index + 1]) {
+                (Some(a), Some(b)) if a.len() == b.len() => match cone.decide(a, keys[index + 1].at, b) {
+                    Some(fits) => fits,
+                    None => tween_fits(&keys, values, anchor, index),
+                },
+                _ => false,
+            };
         if !fits {
             kept.push(TweenKey { at: keys[index].at, value: keys[index].value });
             anchor = index;
+            dead = values[index].is_none();
+            cone.reset(keys[index].at);
         }
     }
     let last = &keys[keys.len() - 1];

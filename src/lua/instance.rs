@@ -509,7 +509,7 @@ pub fn assign(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue, va
             crate::loopback::remotes::setting_callback(engine, name)?;
             {
                 let mut state = engine.state.borrow_mut();
-                let callbacks = state.dom.at_mut(id).callbacks.vec_mut();
+                let callbacks = state.dom.at_mut(id).cold_mut().callbacks.vec_mut();
                 match callbacks.iter_mut().find(|(n, _)| *n == name) {
                     Some(entry) => entry.1 = value.clone(),
                     None => callbacks.push((name, value.clone())),
@@ -1070,7 +1070,7 @@ fn destroy_subtree(engine: &Rc<Engine>, id: InstanceId) -> Result<(), Flow> {
             if instance.has(flags::DESTROYED) {
                 continue;
             }
-            instance.signals.as_ref().and_then(|s| s.event(K::Destroying as NameId))
+            instance.cold().signals.as_ref().and_then(|s| s.event(K::Destroying as NameId))
         };
         // (a GUI object or a part in the DataModel pays more to destroy than its leaving: cost.rs DESTROYED_GUI, DESTROYED_PART)
         let extra = {
@@ -1235,14 +1235,14 @@ pub fn find_first_child_counting(engine: &Engine, id: InstanceId, name: Option<&
         materialize(engine, id);
         let found = {
             let state = engine.state.borrow();
-            let mut found = None;
-            for &child in &state.dom.at(id).children {
-                *looked += 1;
-                if name_equals(&state, child, name) {
-                    found = Some(child);
-                    break;
-                }
-            }
+            // (the first child of the name and the names a search compares to find it, from the parent's index of them when
+            // it is wide and searched often: dom.rs `find_child_counting`. No name: a value that is no string, which no
+            // child's name equals.)
+            let (found, compared) = match name {
+                Some(name) => state.dom.find_child_counting(id, name),
+                None => (None, state.dom.at(id).children.len()),
+            };
+            *looked += compared;
             found
         };
         if let Some(child) = found {
@@ -1920,7 +1920,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         }]))
     })));
     behaviors.add_method(base, K::GetAttributes as NameId, method(|lua, engine, id, _| {
-        let attributes = engine.state.borrow().dom.at(id).attributes.as_slice().to_vec();
+        let attributes = engine.state.borrow().dom.at(id).cold().attributes.as_slice().to_vec();
         let listed = attributes.len() as f64 * crate::cost::ATTRIBUTE_LISTED;
         engine.state.borrow().sched.charge(listed);
         crate::boundary::add_cost(listed);
@@ -1988,13 +1988,13 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         Ok(none())
     })));
     behaviors.add_method(base, K::HasTag as NameId, strings(NAME, method(|_, engine, id, args| {
-        let has = string_arg(args, 1).is_some_and(|tag| engine.state.borrow().dom.at(id).tags.contains(&tag));
+        let has = string_arg(args, 1).is_some_and(|tag| engine.state.borrow().dom.at(id).cold().tags.contains(&tag));
         Ok(values([LuaValue::Boolean(has)]))
     })));
     // (sorted by their bytes, whatever order they were added in: "B,C,a", "1,10,100,2,9"; measured, 0.747, a playing client and a
     // server, tools/parity/probes/collection_tags.luau. The instance keeps them in the order added, which the tag signals follow)
     behaviors.add_method(base, K::GetTags as NameId, method(|lua, engine, id, _| {
-        let mut tags = engine.state.borrow().dom.at(id).tags.clone();
+        let mut tags = engine.state.borrow().dom.at(id).cold().tags.clone();
         crate::sort::by(&mut tags, |a, b| a.as_bytes().cmp(b.as_bytes()));
         let table = lua.create_table()?;
         for tag in tags {

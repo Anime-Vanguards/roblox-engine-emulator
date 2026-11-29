@@ -30,7 +30,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
     }
     // (a profile is of this process: the client runs the command itself)
     if ["RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) || crate::profiler::requested(&args) {
-        return command::cli(&args, &host, record);
+        return run_here(&args, record);
     }
     let Some(state_dir) = super::default_state_dir("ree") else { return 2 };
     let name = if record { "record" } else { "run" };
@@ -45,7 +45,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
         Err(_) if burst => ensure(&state_dir).and_then(|port| post(port, body.as_bytes())),
         Err(_) => {
             super::size_pool();
-            return command::cli(&args, &host, record);
+            return run_here(&args, record);
         }
     };
     match replied {
@@ -60,9 +60,22 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
         Err(error) => {
             eprintln!("ree: no service ({error}); running here");
             super::size_pool();
-            command::cli(&args, &host, record)
+            run_here(&args, record)
         }
     }
+}
+
+/// The command run by this process after all, on a thread with an engine's stack ([`command::on_run_stack`]): the client
+/// itself asks a service and prints its reply, which the thread it was called on is enough for (the `ree` binary calls
+/// it on the process's first thread, with 1 MiB). The charge tally (`RUR_CHARGE_TALLY`) is the thread's that ran the
+/// engine, so it is printed from there.
+fn run_here(args: &[String], record: bool) -> i32 {
+    command::on_run_stack(|| {
+        // (a host is its thread's: it holds the engine's constructor)
+        let code = command::cli(args, &launch::Host::default(), record);
+        crate::cost::dump_tally();
+        code
+    })
 }
 
 /// A job comes in a burst when one with this build and environment came within [`BURST`] before it
@@ -263,41 +276,209 @@ pub fn ensure(state_dir: &Path) -> Result<u16, String> {
     result
 }
 
-/// The service runs from a copy of the binary `exe` (`<state dir>/bin/ree-<build>.exe`), so the
-/// original can be rebuilt while it runs; copies of other builds are removed once not running.
-/// With `link` (`REE_SERVICE_LINK=1`) it is a hard link to the binary instead, where the volume allows
-/// one: for a binary nothing rebuilds or replaces while its services run, such as a test suite's
-/// install, since a virus scanner reads every new copy of an executable in full (Windows Defender:
-/// half a second of CPU and of wall time for each copy of ree) and a link to a file it has read is no
-/// new file to it.
+/// Where a service's process gets its program from, so that the binary can be rebuilt, removed or renamed while the
+/// service runs, without a copy of it where the system allows ([`ServiceBinary::chosen`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServiceBinary {
+    /// The binary itself, at its own path. Unix: a running program's file can be removed and replaced, and the
+    /// process keeps the file it started from.
+    Itself,
+    /// Another name of the binary's file in the state dir (`<state dir>/bin/ree-<build>.exe`, a hard link), and a
+    /// copy where no link can be made (another volume, a file system without links). Windows keeps the last name of a
+    /// running program's file and lets every other name go: Cargo and an installer that remove or rename the binary
+    /// before they write the new one go on working, and the service's own name keeps the old file until it exits
+    /// (measured 2026-11-28 on NTFS and ReFS: with a process running from one of three names of a file, the other two
+    /// were deleted and made again as new files, as a build does; the running name itself could be renamed, not
+    /// deleted). What a link gives up is writing over the binary in place while its service runs: the system refuses
+    /// that for every name of a running program's file.
+    Link,
+    /// A copy in the state dir, the binary's own file left alone: for a binary something writes over in place while
+    /// its services run. A virus scanner reads every new copy of an executable in full (Windows Defender: half a
+    /// second of CPU and of wall time for each copy of ree), and a link to a file it has read is no new file to it.
+    Copy,
+}
+
+impl ServiceBinary {
+    /// `REE_SERVICE_LINK`: `0` a copy, `1` a link, and otherwise what costs no copy on the system (`unix`: the binary
+    /// itself; Windows: a link).
+    fn chosen(setting: Option<&str>, unix: bool) -> ServiceBinary {
+        match setting {
+            Some("0") => ServiceBinary::Copy,
+            Some("1") => ServiceBinary::Link,
+            _ if unix => ServiceBinary::Itself,
+            _ => ServiceBinary::Link,
+        }
+    }
+}
+
+/// Whether the file `target` in a state dir's `bin` is the binary `exe` as a service asked for it: with `link` a name
+/// of the binary's own file, or a file of its own with the binary's bytes (where no link could be made); without, only
+/// a file of its own with the binary's bytes. A file that merely has the name is not taken for the binary: a link is
+/// no independent copy, and a file of other bytes is not this build.
+fn usable(target: &Path, exe: &Path, link: bool) -> bool {
+    match crate::files::same_file_checked(target, exe) {
+        Some(true) => link,
+        Some(false) => same_bytes(target, exe),
+        None => link && same_bytes(target, exe),
+    }
+}
+
+/// Whether two files hold the same bytes (their lengths first, then their content, block by block)
+fn same_bytes(left: &Path, right: &Path) -> bool {
+    use std::io::Read;
+    let (Ok(left_meta), Ok(right_meta)) = (std::fs::metadata(left), std::fs::metadata(right)) else { return false };
+    if left_meta.len() != right_meta.len() || !left_meta.is_file() || !right_meta.is_file() {
+        return false;
+    }
+    let (Ok(mut left), Ok(mut right)) = (std::fs::File::open(left), std::fs::File::open(right)) else { return false };
+    let (mut left_block, mut right_block) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    let mut remaining = left_meta.len();
+    while remaining > 0 {
+        let take = remaining.min(left_block.len() as u64) as usize;
+        if left.read_exact(&mut left_block[..take]).is_err() || right.read_exact(&mut right_block[..take]).is_err() || left_block[..take] != right_block[..take] {
+            return false;
+        }
+        remaining -= take as u64;
+    }
+    true
+}
+
+/// Publishes `exe` to `target` (linking when `link` is true and supported, else copying) via a unique temp file.
+fn publish_binary(exe: &Path, directory: &Path, name: &str, target: &Path, link: bool) -> Result<PathBuf, String> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = directory.join(format!("{name}.{}-{seq}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&temporary);
+    // (the link names the file itself: a link to a symbolic link would start whatever it pointed at later)
+    let linked = link && std::fs::canonicalize(exe).and_then(|file| std::fs::hard_link(file, &temporary)).is_ok();
+    if !linked {
+        std::fs::copy(exe, &temporary).map_err(|e| {
+            let _ = std::fs::remove_file(&temporary);
+            format!("copying the service binary: {e}")
+        })?;
+    }
+    match std::fs::rename(&temporary, target) {
+        Ok(()) => Ok(target.to_path_buf()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&temporary);
+            // (a file in the way that a running service holds: taken only when it is the binary as asked for)
+            if target.exists() && usable(target, exe, link) {
+                return Ok(target.to_path_buf());
+            }
+            Err(format!("publishing the service binary {}: {error}", target.display()))
+        }
+    }
+}
+
+/// The lock on a state dir's service binaries (`<state dir>/services/bin.lock`, outside `bin/`), held while one
+/// starter publishes its binary, removes other builds' and starts its service: released when dropped.
+struct BinLock(#[allow(dead_code)] std::fs::File);
+
+/// Takes the lock on the state dir's service binaries, waiting for another starter's. A lock that cannot be taken is
+/// an error: without it this starter would publish and remove files while another does, so it does neither.
+fn lock_bin(state_dir: &Path) -> Result<BinLock, String> {
+    let dir = services_dir(state_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("making {}: {e}", dir.display()))?;
+    let path = dir.join("bin.lock");
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("opening {}: {e}", path.display()))?;
+    file.lock().map_err(|e| format!("locking {}: {e}", path.display()))?;
+    Ok(BinLock(file))
+}
+
+/// The file a service of `build` runs in the state dir (`<state dir>/bin/ree-<build>.exe`), made when missing: with
+/// `link` a hard link to the binary `exe` where one can be made, else a copy of it ([`ServiceBinary`]). Other builds'
+/// files there are removed once not running.
+#[cfg(test)]
 fn service_binary(exe: &Path, state_dir: &Path, build: &str, link: bool) -> Result<PathBuf, String> {
+    service_binary_held(exe, state_dir, build, link).map(|(path, _lock)| path)
+}
+
+/// [`service_binary`]'s file and the lock it was published under ([`BinLock`]). The caller keeps the lock until its
+/// service's process is started from the file: another starter, of another build, removes every file in `bin` that is
+/// no build's on record, and a file published a moment ago has no record yet. Released before the start, the file
+/// could be gone when the process is made; a running program's file stays (Windows refuses to remove the name a
+/// process runs from, and elsewhere the process keeps the file whatever happens to its name).
+///
+/// A file already there under the build's name is used only when it is the binary as asked for ([`usable`]); else it
+/// is replaced, or, when a running service holds it, the build's second name (`ree-<build>-copy.exe`) is used the
+/// same way.
+fn service_binary_held(exe: &Path, state_dir: &Path, build: &str, link: bool) -> Result<(PathBuf, BinLock), String> {
+    let bin_lock = lock_bin(state_dir)?;
     let directory = state_dir.join("bin");
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let extension = exe.extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
-    let name = format!("ree-{build}{extension}");
-    let target = directory.join(&name);
-    if !target.exists() {
-        let temporary = directory.join(format!("{name}.{}.tmp", std::process::id()));
-        let _ = std::fs::remove_file(&temporary);
-        // (the link names the file itself: a link to a symbolic link would start whatever it pointed at later)
-        let linked = link && std::fs::canonicalize(exe).and_then(|file| std::fs::hard_link(file, &temporary)).is_ok();
-        if !linked {
-            std::fs::copy(exe, &temporary).map_err(|e| format!("copying the service binary: {e}"))?;
+    let mut chosen = None;
+    let mut failure = None;
+    for name in [format!("ree-{build}{extension}"), format!("ree-{build}-copy{extension}")] {
+        let target = directory.join(&name);
+        if target.exists() && usable(&target, exe, link) {
+            chosen = Some((target, name));
+            break;
         }
-        if std::fs::rename(&temporary, &target).is_err() {
-            let _ = std::fs::remove_file(&temporary);
+        match publish_binary(exe, &directory, &name, &target, link) {
+            Ok(path) => {
+                chosen = Some((path, name));
+                break;
+            }
+            Err(error) => failure = failure.or(Some(error)),
         }
     }
-    if let Ok(entries) = std::fs::read_dir(&directory) {
+    let Some((chosen_path, chosen_name)) = chosen else {
+        return Err(failure.unwrap_or_else(|| "publishing the service binary".into()));
+    };
+    remove_other_builds(&directory, Some(&chosen_name), &kept_builds(state_dir));
+    Ok((chosen_path, bin_lock))
+}
+
+/// The builds whose files in a state dir's `bin` stay: those with a service on record, and those a starter is
+/// starting now (its start lock in `services`, `<build>-<env>.lock`, not stale: [`ensure`]), whose service has no
+/// record yet.
+fn kept_builds(state_dir: &Path) -> Vec<String> {
+    let mut builds: Vec<String> = recorded(state_dir).into_iter().map(|info| info.build).collect();
+    if let Ok(entries) = std::fs::read_dir(services_dir(state_dir)) {
+        let now = SystemTime::now();
         for entry in entries.flatten() {
-            let file = entry.file_name().to_string_lossy().into_owned();
-            if file != name && file.starts_with("ree-") {
-                // fails while that build still runs; it goes on a later start
-                let _ = std::fs::remove_file(entry.path());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // (`<build>-<env>.lock`: the build's own name holds `-` too, the environment's digest none)
+            let Some((build, _env)) = name.strip_suffix(".lock").and_then(|stem| stem.rsplit_once('-')) else { continue };
+            let stale = entry.metadata().ok().and_then(|meta| meta.modified().ok()).and_then(|time| now.duration_since(time).ok()).is_some_and(|age| age > START_TIMEOUT);
+            if !stale {
+                builds.push(build.to_string());
             }
         }
     }
-    Ok(target)
+    builds
+}
+
+/// Removes the service binaries in a state dir's `bin` but `keep` (and any build in `live_builds`: one with a service
+/// on record or being started, [`kept_builds`]; and an in-flight `.tmp` file from a concurrent starter): other builds'
+/// (one that still runs stays on Windows and goes on a later start), and every non-live one when the service runs the
+/// binary itself. The caller holds the state dir's [`BinLock`].
+fn remove_other_builds(directory: &Path, keep: Option<&str>, live_builds: &[String]) {
+    let Ok(entries) = std::fs::read_dir(directory) else { return };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if Some(file.as_str()) == keep || !file.starts_with("ree-") {
+            continue;
+        }
+        // Never delete another concurrent starter's fresh temp file; only reap genuinely stale ones.
+        if file.ends_with(".tmp") {
+            let stale = entry
+                .metadata()
+                .ok()
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|time| now.duration_since(time).ok())
+                .is_some_and(|age| age > START_TIMEOUT);
+            if !stale {
+                continue;
+            }
+        }
+        if live_builds.iter().any(|build| file.starts_with(&format!("ree-{build}")) && (file.len() == 4 + build.len() || matches!(file.as_bytes()[4 + build.len()], b'.' | b'-'))) {
+            continue;
+        }
+        let _ = std::fs::remove_file(entry.path());
+    }
 }
 
 fn source() -> Option<String> {
@@ -323,7 +504,20 @@ fn start(state_dir: &Path, build: &str, env: &str) -> Result<u16, String> {
     // (the service runs in its state dir: a relative one is the caller's)
     let state_dir = &std::path::absolute(state_dir).map_err(|e| format!("{}: {e}", state_dir.display()))?;
     let running = std::env::current_exe().map_err(|e| format!("locating ree: {e}"))?;
-    let exe = service_binary(&running, state_dir, build, std::env::var_os("REE_SERVICE_LINK").is_some_and(|value| value == "1"))?;
+    // (the binaries' lock is kept until the service's process is started from its file: service_binary_held)
+    let (exe, bin_lock) = match ServiceBinary::chosen(std::env::var("REE_SERVICE_LINK").ok().as_deref(), cfg!(unix)) {
+        ServiceBinary::Itself => {
+            // (what an earlier start left in the state dir; a service that still runs from one, or is being started
+            // from one, keeps its file. Without the lock nothing is removed: the files go on a later start.)
+            let bin_lock = lock_bin(state_dir).ok();
+            if bin_lock.is_some() {
+                remove_other_builds(&state_dir.join("bin"), None, &kept_builds(state_dir));
+            }
+            (running, bin_lock)
+        }
+        ServiceBinary::Link => service_binary_held(&running, state_dir, build, true).map(|(exe, lock)| (exe, Some(lock)))?,
+        ServiceBinary::Copy => service_binary_held(&running, state_dir, build, false).map(|(exe, lock)| (exe, Some(lock)))?,
+    };
     let log = OpenOptions::new().create(true).append(true).open(state_dir.join("serve.log")).map_err(|e| format!("opening serve.log: {e}"))?;
     let source = source();
     let mut command = std::process::Command::new(&exe);
@@ -341,6 +535,7 @@ fn start(state_dir: &Path, build: &str, env: &str) -> Result<u16, String> {
     }
     command.stdin(std::process::Stdio::null()).stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
     let child = spawn_detached(&mut command).map_err(|e| format!("starting the service: {e}"))?;
+    drop(bin_lock);
     let pid = child.id();
     let deadline = Instant::now() + START_TIMEOUT;
     let record = record_path(state_dir, build, env);
@@ -443,6 +638,165 @@ mod tests {
         assert_eq!(service_binary(&exe, &linked, "b", true).unwrap(), link, "made once");
         let left: Vec<String> = std::fs::read_dir(linked.join("bin")).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(left, [link.file_name().unwrap().to_string_lossy().into_owned()], "no other build's file nor a temporary one");
+        // Switching from link=true to link=false (REE_SERVICE_LINK=0) must produce an independent copy rather than reusing the hard link.
+        let copy_after_link = service_binary(&exe, &linked, "b", false).unwrap();
+        assert!(!crate::files::same_file(&copy_after_link, &exe), "REE_SERVICE_LINK=0 must not reuse an existing hard link");
+        assert_eq!(std::fs::read(&copy_after_link).unwrap(), b"the running binary");
+        // Cleanup must not delete another concurrent starter's fresh .tmp file.
+        let fresh_tmp = linked.join("bin").join("ree-other.99999-0.tmp");
+        std::fs::write(&fresh_tmp, "in-flight").unwrap();
+        let _ = service_binary(&exe, &linked, "b", false).unwrap();
+        assert!(fresh_tmp.exists(), "cleanup must preserve another starter's fresh temp file");
+        // A rename failure when target does not exist must return Err, never silently succeed.
+        let bad_target = linked.join("bin").join("missing-dir").join("ree-z.exe");
+        assert!(publish_binary(&exe, &linked.join("bin"), "ree-z.exe", &bad_target, false).is_err());
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    /// A file that is already there under the build's name is the service's binary only when it is the binary as asked
+    /// for: a copy must be a file of its own with the binary's bytes, a link the binary's own file (or such a copy,
+    /// where no link can be made). Any other file of that name is replaced, not started.
+    #[test]
+    fn a_file_under_the_builds_name_is_used_only_when_it_is_the_binary() {
+        let state = std::env::temp_dir().join(format!("ree-service-verify-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let bin = state.join("state").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = state.join("ree.exe");
+        std::fs::write(&exe, "the running binary").unwrap();
+        let target = bin.join("ree-b.exe");
+        for link in [false, true] {
+            // another file of the build's name: the same length and other bytes, then another length
+            for other in ["the running binarx", "something else entirely"] {
+                // (a file of its own: written through a link left by the round before, it would be the binary's own file)
+                let _ = std::fs::remove_file(&target);
+                std::fs::write(&target, other).unwrap();
+                assert!(!usable(&target, &exe, link));
+                let chosen = service_binary(&exe, &state.join("state"), "b", link).unwrap();
+                assert_eq!(chosen, target, "replaced in place");
+                assert_eq!(std::fs::read(&chosen).unwrap(), b"the running binary", "a file that only has the name is not started (link {link})");
+                assert_eq!(crate::files::same_file(&chosen, &exe), link && crate::files::same_file(&chosen, &exe));
+                assert!(usable(&chosen, &exe, link));
+            }
+        }
+        // a copy that is the binary's bytes is kept as it is, for a copy and for a link alike
+        std::fs::remove_file(&target).unwrap();
+        std::fs::copy(&exe, &target).unwrap();
+        let id = crate::files::file_id(&target);
+        for link in [false, true] {
+            assert_eq!(service_binary(&exe, &state.join("state"), "b", link).unwrap(), target);
+            assert_eq!(crate::files::file_id(&target), id, "not made again (link {link})");
+        }
+        // a link is no independent copy
+        std::fs::remove_file(&target).unwrap();
+        std::fs::hard_link(&exe, &target).unwrap();
+        assert!(usable(&target, &exe, true) && !usable(&target, &exe, false));
+        assert!(!same_bytes(&target, &state.join("missing")) && same_bytes(&target, &exe));
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    /// A starter keeps the binaries' lock from the moment its binary is published until its service's process is
+    /// started, and another starter's cleanup leaves the files of a build that is being started (its start lock) or
+    /// has a service on record. Before, the lock was let go as soon as the file was published: another build's starter
+    /// then removed it, a file no record named yet, before the first one's process was made.
+    #[test]
+    fn a_binary_published_a_moment_ago_is_not_removed_by_another_builds_start() {
+        let state = std::env::temp_dir().join(format!("ree-service-race-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = state.join("state");
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = state.join("ree.exe");
+        std::fs::write(&exe, "the running binary").unwrap();
+        // (build names hold `-`, as build_id's do)
+        let (first_build, second_build) = ("0.1.0-18-1000", "0.1.0-18-2000");
+        // the first starter publishes its binary and still holds the lock: its process is not started yet
+        let (first, held) = service_binary_held(&exe, &dir, first_build, true).unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let second = {
+            let (exe, dir) = (exe.clone(), dir.clone());
+            std::thread::spawn(move || {
+                let published = service_binary(&exe, &dir, second_build, true).unwrap();
+                sender.send(()).unwrap();
+                published
+            })
+        };
+        assert!(receiver.recv_timeout(Duration::from_millis(300)).is_err(), "another build's starter waits for the lock");
+        assert!(first.exists(), "the binary is there while its starter holds the lock");
+        // (a stand-in for the start: the first starter's process is made, then the lock is let go)
+        drop(held);
+        receiver.recv_timeout(Duration::from_secs(20)).expect("the second starter goes on once the lock is free");
+        let second = second.join().unwrap();
+        assert!(second.exists() && !first.exists(), "a build with no service and no start under way is removed, as before");
+        // a build that is being started (its start lock) keeps its file through another build's start
+        let (first, held) = service_binary_held(&exe, &dir, first_build, true).unwrap();
+        drop(held);
+        let start_lock = services_dir(&dir).join(format!("{first_build}-0123456789abcdef.lock"));
+        std::fs::write(&start_lock, "").unwrap();
+        assert_eq!(kept_builds(&dir), [first_build.to_string()]);
+        let second = service_binary(&exe, &dir, second_build, true).unwrap();
+        assert!(first.exists() && second.exists(), "the file of a build that is being started stays");
+        std::fs::remove_file(&start_lock).unwrap();
+        assert!(kept_builds(&dir).is_empty());
+        let _ = service_binary(&exe, &dir, second_build, true).unwrap();
+        assert!(!first.exists(), "and goes once its start is over and it has no service");
+        // a lock that cannot be taken fails the start: nothing is published or removed without it
+        let blocked = state.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::write(blocked.join("services"), "a file where the folder of the lock should be").unwrap();
+        assert!(lock_bin(&blocked).is_err());
+        assert!(service_binary(&exe, &blocked, first_build, true).is_err(), "no binary without the lock");
+        assert!(!blocked.join("bin").exists());
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    /// With no setting a service's binary costs no copy: the binary itself on Unix, a link on Windows. `REE_SERVICE_LINK`
+    /// asks for a copy (0) or a link (1) on either.
+    #[test]
+    fn a_services_binary_is_no_copy_unless_one_is_asked_for() {
+        for unix in [false, true] {
+            assert_eq!(ServiceBinary::chosen(Some("0"), unix), ServiceBinary::Copy);
+            assert_eq!(ServiceBinary::chosen(Some("1"), unix), ServiceBinary::Link);
+        }
+        for setting in [None, Some(""), Some("yes")] {
+            assert_eq!(ServiceBinary::chosen(setting, true), ServiceBinary::Itself);
+            assert_eq!(ServiceBinary::chosen(setting, false), ServiceBinary::Link);
+        }
+    }
+
+    /// What lets a service run from a link to a binary that is rebuilt meanwhile (Windows): while a process runs from
+    /// the link, the binary's own name is removed and made again as a new file, as Cargo and an installer do, and the
+    /// process goes on with the old file, whose last name it keeps until it exits. Writing over the binary in place is
+    /// what the system refuses meanwhile.
+    #[cfg(all(windows, feature = "bundles"))]
+    #[test]
+    fn a_binary_is_removed_and_built_again_while_a_service_runs_from_its_link() {
+        use std::process::Stdio;
+        let state = std::env::temp_dir().join(format!("ree-service-link-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let install = state.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        // (a small program that runs a minute: the system's ping, as the binary)
+        let ping = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32").join("ping.exe");
+        let exe = install.join("ree.exe");
+        std::fs::copy(ping, &exe).unwrap();
+        let link = service_binary(&exe, &state.join("state"), "b", true).unwrap();
+        assert!(crate::files::same_file(&link, &exe));
+        let mut service = std::process::Command::new(&link).args(["-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        assert!(OpenOptions::new().write(true).open(&exe).is_err(), "a running program's file is not written over, under any of its names");
+        std::fs::remove_file(&exe).expect("the binary's own name is removed while a service runs from the link");
+        std::fs::write(&exe, "the next build").expect("and made again");
+        assert!(!crate::files::same_file(&link, &exe), "the service keeps the file it started from");
+        assert!(std::fs::remove_file(&link).is_err(), "whose last name stays while it runs");
+        assert!(service.try_wait().unwrap().is_none(), "the service runs on");
+        service.kill().unwrap();
+        service.wait().unwrap();
+        // (the system lets a program's file go a moment after its process ended)
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let next = loop {
+            let next = service_binary(&exe, &state.join("state"), "c", true).unwrap();
+            if !link.exists() || Instant::now() > deadline {
+                break next;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(next.exists() && !link.exists(), "once it exited its file goes, as another build's does");
         let _ = std::fs::remove_dir_all(&state);
     }
 

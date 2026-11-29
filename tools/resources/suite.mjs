@@ -2,10 +2,11 @@
 //
 // The batch, stress and service workloads run a project this file generates into the run's folder: a library of
 // modules every job requires (its compiled bytecode fills the module store, as a real game project's does) and a few
-// modules of each job's own (so every job publishes a new pack to the store, and the store compacts every 16 packs).
+// modules of each job's own (so every job publishes new bytecode to the store's journal).
 // The sizes are chosen so the store matters to the figures: a store that rewrote itself on every flush multiplies the
-// data written, and processes that read each new compacted pack whole raise the summed memory and the page faults well
-// past their budgets. The recording runs a scene of its own (fixtures/Scene.luau), the parity probes what the repository
+// data written, processes that each compile and write what another already did multiply both, and processes that read
+// the journal whole instead of the payloads they load raise the summed memory and the page faults well past their
+// budgets. The recording runs a scene of its own (fixtures/Scene.luau), the parity probes what the repository
 // already has (tools/parity/probes: 23 of them in CI, chosen by name, all of them in the full suite).
 //
 // Options: --ree <exe> (default: target/release/ree beside this checkout, or REE_BIN).
@@ -100,9 +101,9 @@ function project(context, size) {
 }
 
 // Job `job` requires the core, its own slice, the slice before it (another process compiles that one, so it usually comes
-// from a pack) and `size.wide + 1` older slices (by then in the newest compacted pack): so each process keeps loading
-// from the newest packs, as a long-lived worker over a real project does, and holds them mapped while it keeps their
-// bytecode
+// from the store) and `size.wide + 1` older slices (by then in the store too): so each process keeps loading
+// what the others published, as a long-lived worker over a real project does, and holds the journal's views mapped
+// while it keeps their bytecode
 function jobArgs(root, job, size) {
 	const older = Array.from({ length: Math.min((size.wide || 0) + 1, job) }, (_, index) => (job * 37 + index * 13) % job);
 	const slices = [...new Set([job, ...(job > 0 ? [job - 1] : []), ...older])];
@@ -200,7 +201,7 @@ export function workloads() {
 	return [
 		batchWorkload({
 			id: "batch-cold", title: "Batch, cold module store",
-			about: "144 jobs in 3 `ree run --batch` processes of 2 workers each, on a new state folder: every module is compiled and saved to the module store (about 37 MB), which compacts every 16 new packs.",
+			about: "144 jobs in 3 `ree run --batch` processes of 2 workers each, on a new state folder: every module is compiled and appended to the module store's journal (about 37 MB), once.",
 			size: CI_SIZE, processes: 3, workers: 2, stateOf: "batch-state", fresh: true,
 		}),
 		batchWorkload({
@@ -210,7 +211,7 @@ export function workloads() {
 		}),
 		batchWorkload({
 			id: "store-stress", title: "Many processes sharing one cold store",
-			about: "360 jobs over 12 `ree run --batch` processes of one worker each, all starting together on one new state folder, each job also loading 14 older slices from the store: where compactions pile up and every process maps every new pack, as many render workers do.",
+			about: "360 jobs over 12 `ree run --batch` processes of one worker each, all starting together on one new state folder, each job also loading 14 older slices from the store: where every process would compile and write what the others did unless it finds their publications, as many render workers do.",
 			size: STRESS_SIZE, processes: 12, workers: 1, stateOf: "stress-state", fresh: true,
 		}),
 		batchWorkload({
@@ -266,12 +267,12 @@ export function workloads() {
 		},
 		parityWorkload({
 			id: "parity-sample", title: "A sample of the parity probes",
-			about: "`node tools/parity/run.mjs` with 23 of the probes in tools/parity/probes (chosen by name, so the sample keeps its size as probes are added, and a new probe moves only itself in and one other out), each in a `ree run` process of its own, compared with what a Roblox client printed.",
+			about: "`node tools/parity/run.mjs` with 23 of the probes in tools/parity/probes (chosen by name, so the sample keeps its size as probes are added, and a new probe moves only itself in and one other out), all of them the jobs of one `ree run --batch` process, compared with what a Roblox client printed.",
 			sample: 23,
 		}),
 		parityWorkload({
 			id: "parity-probes", title: "The parity probes",
-			about: "`node tools/parity/run.mjs`: every probe in tools/parity/probes, each in a `ree run` process of its own, compared with what a Roblox client printed.",
+			about: "`node tools/parity/run.mjs`: every probe in tools/parity/probes, all of them the jobs of one `ree run --batch` process, compared with what a Roblox client printed.",
 		}),
 	];
 }
