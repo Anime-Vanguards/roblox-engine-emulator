@@ -377,6 +377,10 @@ pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaRe
     };
     let bridge = &link.bridge;
     bridge.seal(Side::Client);
+    // (a frame of the pair lasts as long as the longer side's work)
+    if bridge.joined.get() && !bridge.left.get() {
+        crate::scheduler::share_frame(&link.server.engine, client, duration);
+    }
     crate::scheduler::step_one(&link.server.lua, &link.server.engine, duration)?;
     replicate::flush(&link.server.engine, bridge);
     bridge.seal(Side::Server);

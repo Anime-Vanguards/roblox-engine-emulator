@@ -16090,6 +16090,181 @@ fn distributed_game_time_is_the_game_time_of_the_last_simulation_step() {
     assert_eq!(output, ["print: 0 0"]);
 }
 
+/// A frame with more work than it lasts (a playing client's and a server's alike, Studio 0.747 and 0.748:
+/// tools/parity/probes/long_frame.luau): every clock goes on from the work, the waits count from their call on the clock os.clock reads
+/// and return what it moved, the next Heartbeat is as long as the frame was, and the game's time moves 1/15 s at most. The clock ran
+/// ahead and the waits stayed on the frames' time before: a wait() and a Debris lifetime begun after the work ended early, a task.wait
+/// the work's length late, and the Heartbeats, the tweens and time() took a frame's 1/60 s.
+#[test]
+fn a_long_frame_moves_every_clock_and_every_wait_on() {
+    use super::RunContext;
+    let script = r#"
+        local RunService = game:GetService("RunService")
+        local TweenService = game:GetService("TweenService")
+        local Server = RunService:IsServer()
+        local Held = Instance.new("Folder")
+        local function Work(Seconds)
+            local From = os.clock()
+            while os.clock() - From < Seconds do
+                for _ = 1, 100 do
+                    local _ = Held.Name
+                end
+            end
+        end
+        local function Near(Label, Value, Wanted, Off)
+            assert(math.abs(Value - Wanted) <= (Off or 0.002), string.format("%s: %.5f, not %.5f", Label, Value, Wanted))
+        end
+        task.wait(0.1)
+        RunService.Heartbeat:Wait()
+        local Clock, Server0, Time, Game = os.clock(), workspace:GetServerTimeNow(), time(), workspace.DistributedGameTime
+        local Notes, Beats, Steps, Frames = {}, {}, {}, {}
+        local function Begin(Tag)
+            task.spawn(function()
+                local From = os.clock()
+                local Waited = task.wait(0.05)
+                Notes[Tag .. "task.wait"] = { os.clock() - From, Waited }
+            end)
+            task.spawn(function()
+                local From = os.clock()
+                local Waited = wait(0.05)
+                Notes[Tag .. "wait"] = { os.clock() - From, Waited }
+            end)
+            local From = os.clock()
+            task.delay(0.05, function() Notes[Tag .. "task.delay"] = { os.clock() - From } end)
+            delay(0.05, function(Waited) Notes[Tag .. "delay"] = { os.clock() - From, Waited } end)
+            local Item = Instance.new("Folder")
+            Item.Parent = workspace
+            game:GetService("Debris"):AddItem(Item, 0.05)
+            Item.Destroying:Once(function() Notes[Tag .. "Debris"] = { os.clock() - From } end)
+            task.spawn(function()
+                local From = os.clock()
+                workspace:WaitForChild("None", 0.05)
+                Notes[Tag .. "WaitForChild"] = { os.clock() - From }
+            end)
+        end
+        Begin("before ")
+        local Values, Tweens = {}, {}
+        for _, When in { "before", "after" } do
+            local Value = Instance.new("NumberValue")
+            Values[When] = {}
+            Value.Changed:Connect(function(New) table.insert(Values[When], New) end)
+            Tweens[When] = TweenService:Create(Value, TweenInfo.new(1, Enum.EasingStyle.Linear), { Value = 1 })
+        end
+        Tweens.before:Play()
+        Work(0.14)
+        Near("the clock after the work", os.clock() - Clock, 0.14)
+        Near("the server's clock", workspace:GetServerTimeNow() - Server0, 0.14)
+        assert(time() == Time and workspace.DistributedGameTime == Game, "the game's time moved in the frame")
+        Begin("after ")
+        Tweens.after:Play()
+        local Last = os.clock()
+        local A = RunService.Heartbeat:Connect(function(Delta)
+            assert(os.clock() >= Last, "the clock went back")
+            Last = os.clock()
+            table.insert(Beats, Delta)
+        end)
+        local B = RunService.PreSimulation:Connect(function(Delta)
+            table.insert(Steps, { Delta, time() - Time, os.clock() - Clock })
+        end)
+        local C = not Server and RunService.RenderStepped:Connect(function(Delta)
+            table.insert(Frames, Delta)
+        end)
+        task.wait(0.2)
+        A:Disconnect()
+        B:Disconnect()
+        if C then C:Disconnect() end
+        Near("the Heartbeat after it", Beats[1], 0.14)
+        Near("the one after", Beats[2], 1 / 60)
+        Near("the simulation step after it", Steps[1][1], 1 / 15, 1e-6)
+        Near("the game's time at it", Steps[1][2], 1 / 15, 1e-6)
+        Near("the clock at it", Steps[1][3], 0.14)
+        Near("the step after", Steps[2][1], 1 / 60, 1e-6)
+        Near("the game's time at it", Steps[2][2], 1 / 15 + 1 / 60, 1e-6)
+        Near("the clock at it", Steps[2][3], 0.14 + 1 / 60)
+        assert(workspace.DistributedGameTime - Game == time() - Time, "DistributedGameTime is not time()")
+        for _, Name in { "task.wait", "task.delay", "wait", "delay", "Debris", "WaitForChild" } do
+            local First, Second = Notes["before " .. Name], Notes["after " .. Name]
+            Near("before: " .. Name, First[1], 0.14)
+            assert(Second[1] >= 0.05 and Second[1] < 0.05 + 1 / 60 + 0.002, string.format("after: %s %.5f", Name, Second[1]))
+            if Second[2] then
+                Near("returned: " .. Name, Second[2], Second[1], 0.0002)
+                Near("returned before: " .. Name, First[2], First[1], 0.0002)
+            end
+        end
+        -- (a server's tweens step before its Heartbeat handlers, a client's in its render step, which comes after them: the long frame's own)
+        if Server then
+            Near("a tween", Values.before[1], 0.14)
+            Near("a tween played after the work", Values.after[1], 0.14)
+            Near("its second step", Values.after[2] - Values.after[1], 1 / 60)
+        else
+            Near("the render step behind the work", Frames[1], 0.14 + 1 / 60, 0.004)
+            Near("a tween", Values.before[1], 0.14 + 1 / 60, 0.004)
+            Near("a tween played after the work", Values.after[1], 0.14 + 1 / 60, 0.004)
+        end
+        -- work before the Heartbeat step lengthens that frame's Heartbeat, not the next one's
+        RunService.PreSimulation:Wait()
+        Work(0.1)
+        local First = RunService.Heartbeat:Wait()
+        local Second = RunService.Heartbeat:Wait()
+        Near("the same frame's Heartbeat", First, 0.1 + 1 / 60)
+        Near("the next one's", Second, 0.001, 0.0005)
+        -- a frame whose work fits it moves nothing
+        RunService.Heartbeat:Wait()
+        Work(0.01)
+        local Fits = RunService.Heartbeat:Wait()
+        assert(Fits == math.abs(string.unpack("<f", string.pack("<f", 1 / 60))), "a frame that fits")
+        print("done")
+    "#;
+    for run_context in [RunContext::Client, RunContext::Server] {
+        let (lua, engine) = start_with(Options { mode: "play".into(), run_context, ..Options::default() });
+        assert_eq!(run(&lua, &engine, script), ["print: done"], "{run_context:?}");
+    }
+}
+
+/// What a busy loop's clock reads add to a clock that stands still (a build's, before the first frame) is time that passed: the next
+/// frame starts from there, and a wait begun after it counts from there. Dropped at the build's end, the clock fell back and the wait
+/// ended that much early against GetServerTimeNow (0.140 s of 1 s here; a lobby's rift windows opened 28 ms before the hour).
+#[test]
+fn a_busy_loop_before_the_first_frame_leaves_the_clock_where_it_took_it() {
+    use super::RunContext;
+    let script = r#"
+        local function Now() return workspace:GetServerTimeNow() end
+        local Clock, Server = os.clock(), Now()
+        while os.clock() - Clock < 0.14 do end
+        local Reached = os.clock()
+        local Target = Now() + 1
+        local Late, Elapsed
+        task.spawn(function()
+            Elapsed = task.wait(1)
+            Late = Now() - Target
+        end)
+        local Last = os.clock()
+        game:GetService("RunService").Heartbeat:Connect(function()
+            assert(os.clock() >= Last, "the clock went back")
+            Last = os.clock()
+        end)
+        task.wait()
+        assert(os.clock() >= Reached and os.clock() < Reached + 0.002, "the first frame's clock: " .. os.clock() - Reached)
+        task.wait(1.5)
+        assert(Late >= -1e-6 and Late < 1 / 60 + 0.001, "the wait ended " .. Late .. " s past its time")
+        assert(Elapsed >= 1 - 1e-6 and Elapsed < 1 + 1 / 60 + 0.001, "the wait returned " .. Elapsed)
+        assert(math.abs((Now() - Server) - (os.clock() - Clock)) < 1e-5, "the clocks are apart")
+        print("done")
+    "#;
+    for run_context in [RunContext::Client, RunContext::Server] {
+        let (lua, engine) = start_with(Options { mode: "play".into(), run_context, ..Options::default() });
+        assert_eq!(run(&lua, &engine, script), ["print: done"], "{run_context:?}");
+    }
+    // (the edit context's too, whose timers run on the frames' time)
+    let (lua, engine) = start_with(Options { mode: "edit".into(), run_context: RunContext::Edit, ..Options::default() });
+    let output = run(
+        &lua,
+        &engine,
+        "local C = os.clock() while os.clock() - C < 0.14 do end local R = os.clock() local E = task.wait(0.1) assert(os.clock() - R >= 0.1 and E >= 0.1, os.clock() - R) print('done')",
+    );
+    assert_eq!(output, ["print: done"]);
+}
+
 /// A thread wait(), delay() or spawn() resumes, and what it defers or fires, run at a running game's frame start, before
 /// PreAnimation, and read the last frame's time() (the time() of the Heartbeat before them), equal to DistributedGameTime there;
 /// time() moves at PreAnimation, so a task.wait thread reads the frame's. A playing client's and a server's alike (Studio 0.747,

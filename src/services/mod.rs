@@ -1374,7 +1374,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         }));
         let sim_bindings = step_bindings;
         state.sched.add_hook(Phase::Simulation, Rc::new(move |lua, engine, delta| {
-            let now = engine.state.borrow().sched.now;
+            let now = engine.state.borrow().sched.time();
             // (each engine event's handlers and the flush after them share the script timeout's timer; Stepped and PreSimulation
             // share one: measured, a 0.747 headless client and a server, tools/parity/probes/timeout_points.luau)
             let point = super::scheduler::resumption_point(engine);

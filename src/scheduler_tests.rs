@@ -516,8 +516,8 @@ fn a_task_delay_counts_from_the_moment_of_its_call() {
     // Measured in roblox-sim's Studio 0.746 client and server (tools/parity/probes/task_delay_time.luau and 5,000 delays
     // and waits timed with os.clock): a task.delay / task.wait counts from the call, and resumes at the first resumption
     // phase at least that far on. A delay of whole frames started in a RenderStepped handler (late in its frame) or after
-    // a Heartbeat handler's work takes one frame more; 3 ms short of whole frames it does not. The legacy delay keeps the
-    // frame's time.
+    // a Heartbeat handler's work takes one frame more; 3 ms short of whole frames it does not. (A legacy wait or delay counts
+    // from its call as well: tests.rs a_long_frame_moves_every_clock_and_every_wait_on.)
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");

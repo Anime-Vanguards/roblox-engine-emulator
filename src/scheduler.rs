@@ -38,6 +38,13 @@ use super::{
 /// tools/parity/probes/deferred_chains.luau, deferred_points.luau).
 pub const MAX_REENTRANCY: u32 = 80;
 
+/// The longest simulation step of a running game ([`Scheduler::game_delta`]): 16 of Roblox's 240 a second.
+const LONGEST_GAME_STEP: f64 = 1.0 / 15.0;
+
+/// The shortest dt a step begun right behind a late one gets ([`Scheduler::step_delta`]; a client's read 0 to 0.001 s there, and ree's
+/// would be 0 exactly, which a script's division by it would not expect).
+const SHORTEST_STEP: f64 = 0.001;
+
 /// A job that belongs to no signal.
 pub const NO_SIGNAL: SignalId = SignalId::MAX;
 
@@ -298,6 +305,18 @@ pub struct Scheduler {
     stretch: f64,
     /// Where the clock had reached when the current frame began (its first read starts no earlier)
     carry: f64,
+    /// How far time() is ahead of the virtual time: what a running game's frames that ran over their length added to it
+    /// ([`Scheduler::game_delta`])
+    game_ahead: f64,
+    /// A running game's frame: its length in virtual time, and how much longer than it the frame before lasted, which is how much
+    /// later than the virtual time says this one began ([`Scheduler::open_frame`]; 0 where the work fitted the frame)
+    frame_length: f64,
+    over: f64,
+    /// How long after their frame's start the last simulation step, Heartbeat step and render step began, where the work before them
+    /// had run past the frame's length (0 elsewhere): [`Scheduler::step_delta`]
+    late: [f64; 3],
+    /// What the Heartbeat handlers get for their dt where it is not the frame's length (run_timers to heartbeat_handlers)
+    beat: Option<f64>,
     /// Whether work is charged: from the first frame on
     charging: bool,
     /// REE_FROZEN_CLOCK=1: os.clock and elapsedTime follow the frames only, as before the first frame. Work moves no clock reading,
@@ -460,6 +479,11 @@ impl Scheduler {
             cpu: f64::NEG_INFINITY,
             stretch: 0.0,
             carry: f64::NEG_INFINITY,
+            game_ahead: 0.0,
+            frame_length: 0.0,
+            over: 0.0,
+            late: [0.0; 3],
+            beat: None,
             charging: false,
             frozen_clock: std::env::var("REE_FROZEN_CLOCK").as_deref() == Ok("1"),
             timeout: None,
@@ -557,8 +581,87 @@ impl Scheduler {
 
     fn begin_phase(&mut self) {
         self.phase_clock_calls = 0;
-        self.clock_drift = 0.0;
+        self.settle_drift();
         self.last_clock = f64::NEG_INFINITY;
+    }
+
+    /// Whether what a busy loop's reads add to a clock that stands still is time that passed. A frozen clock's and a recorded one's
+    /// values are the frames' and Studio's: what their reads add is gone at the next phase
+    fn keeps_drift(&self) -> bool {
+        !self.frozen_clock && self.recorded.is_none()
+    }
+
+    /// The clock goes on from where a busy loop's reads took it (it never runs backwards): the loop's time is the frame's, as work is.
+    /// (Dropped at the phase's end, a build that read the clock 3,000 times ran 28 ms ahead, the first frame fell back by them, and a
+    /// wait begun meanwhile ended that much early against GetServerTimeNow.)
+    fn settle_drift(&mut self) {
+        let drift = std::mem::take(&mut self.clock_drift);
+        if drift > 0.0 && self.keeps_drift() {
+            let reached = self.last_clock + drift;
+            if self.charging {
+                self.cpu = self.cpu.max(reached);
+            } else {
+                self.carry = self.carry.max(reached);
+            }
+        }
+    }
+
+    /// Whether a running game's frames last as long as the work in them (a frame's length at least): a clock that takes charges
+    fn runs_on_work(&self) -> bool {
+        self.charging && !self.edit_mode && !self.frozen_clock && self.recorded.is_none() && !self.build_clock
+    }
+
+    /// A running game's frame begins, `length` of virtual time after the last: a frame lasts as long as its work, so after one that ran
+    /// over its length this one starts that much later ([`Scheduler::over`]) and the clock is ahead of the virtual time by it from here
+    /// on. A playing client, a server and Studio's edit mode alike start the next frame as soon as the long one's work ends (Studio
+    /// 0.747 and 0.748: tools/parity/probes/long_frame.luau). The frames themselves stay where the host steps them.
+    fn open_frame(&mut self, length: f64) {
+        self.frame_length = length;
+        self.over = 0.0;
+        if !self.runs_on_work() {
+            return;
+        }
+        let base = self.now + self.stretch;
+        let reached = std::mem::replace(&mut self.carry, f64::NEG_INFINITY);
+        if reached > base + 1e-9 {
+            self.over = reached - base;
+            self.stretch += self.over;
+        }
+        self.cpu = self.now + self.stretch;
+    }
+
+    /// The dt a step of the frame gets (`step`: the place of its last start in `late`), where it is not `delta`, the frame's length:
+    /// the real time since the step before it began, as a client's and a server's Heartbeat, render step and simulation step each
+    /// measure it. A frame after one that ran over its length is longer by that; a step that starts late, behind work that had already
+    /// run past the frame's length, is longer by its lateness, and the next one shorter by it (Studio 0.747: 140 ms of work in a
+    /// PreSimulation handler gives that frame's Heartbeat 0.156 s and the next one's 0 to 0.001 s; in a Heartbeat handler, the next
+    /// Heartbeat 0.140 s).
+    fn step_delta(&mut self, step: usize, delta: f64) -> Option<f64> {
+        if !self.runs_on_work() {
+            return None;
+        }
+        let late = self.work_clock() + self.clock_drift - (self.now + self.stretch);
+        let late = if late > self.frame_length { late } else { 0.0 };
+        let before = std::mem::replace(&mut self.late[step], late);
+        if self.over == 0.0 && late == 0.0 && before == 0.0 {
+            return None;
+        }
+        Some((delta + self.over + late - before).max(SHORTEST_STEP))
+    }
+
+    /// The simulation step's dt (PreAnimation, Stepped, PreSimulation, PostSimulation, the Animator, free flight), and time() moves by
+    /// it: the real time since the last one, but never more than 1/15 s. A client's and a server's game time so falls behind os.clock in
+    /// a frame longer than that (measured as in [`Self::step_delta`]: after 0.14 s, 0.45 s and 1.3 s of work alike time() and
+    /// DistributedGameTime moved 1/15 s, an AnimationTrack's TimePosition too).
+    fn game_delta(&mut self, delta: f64) -> f64 {
+        match self.step_delta(0, self.frame_length) {
+            Some(real) => {
+                let step = real.min(LONGEST_GAME_STEP.max(self.frame_length));
+                self.game_ahead += step - self.frame_length;
+                f32r(step)
+            }
+            None => delta,
+        }
     }
 
     /// All script work charged so far, in seconds of Studio's time (cost.rs): the engine calls' and the VM's
@@ -650,10 +753,11 @@ impl Scheduler {
     /// A frame begins: its first read starts from its own time, unless the work before it ran past
     /// that; then the clock is stretched by as much from there on (Studio's frame would have lasted
     /// that long; the frames themselves stay at their fixed or replayed times), so it never runs
-    /// backwards.
+    /// backwards. A running game's frame takes it in at its start ([`Self::open_frame`]), an edit-mode one at its first read.
     /// Work before the first frame (a story's or harness's build) is not charged: Studio's build
     /// takes time ree does not model (a recorded clock's build placement does).
     fn begin_frame_work(&mut self) {
+        self.settle_drift();
         let end = self.cpu.max(self.now + self.stretch) + self.take_work();
         if self.charging {
             self.carry = self.carry.max(end);
@@ -700,15 +804,21 @@ impl Scheduler {
         }
     }
 
-    /// When a call made now is made, on the frames' time: the frame's time plus the script work charged in it so far
-    /// (what os.clock has moved on since the frame's first read, less a stretch an overrun before it left). A clock that
-    /// takes no charges (recorded, frozen, before the first frame, a placed build) gives the frame's time.
+    /// When a call made now is made, on the timers' time: in a running game the clock os.clock reads, so a wait lasts what the clock
+    /// says, whatever a frame's work; edit mode's timers run on the frames' time (its clock's lead over it left out). A clock that takes
+    /// no charges (recorded, frozen, before the first frame, a placed build) gives the frame's time.
     fn call_time(&mut self) -> f64 {
         if self.build_clock {
             return self.now;
         }
         let clock = self.work_clock();
-        self.now + (clock - (self.now + self.stretch)).max(0.0)
+        let time = self.now + (clock - (self.now + self.stretch)).max(0.0) + if self.keeps_drift() { self.clock_drift } else { 0.0 };
+        if self.edit_mode { time } else { time + self.stretch }
+    }
+
+    /// The frame's time on the timers' time ([`Self::call_time`])
+    fn frame_time(&self) -> f64 {
+        if self.edit_mode { self.now } else { self.now + self.stretch }
     }
 
     /// A frozen clock also stops the wall clock at the hour the run began (tick(), os.time(), DateTime.now(), GetServerTimeNow): two
@@ -724,9 +834,10 @@ impl Scheduler {
     /// time() in a running game: the time of the frame's simulation step, which moves at PreAnimation. Until then (the frame's
     /// start: what the other side sent, the legacy wait / delay / spawn resumptions and the deferred work they leave) it reads the
     /// last frame's, as a playing client and a server do (Studio 0.747, tools/parity/probes/resumption_time.luau and
-    /// probes/loopback/remote_time.luau), equal to Workspace.DistributedGameTime there; the frame's clock is `now` all along
+    /// probes/loopback/remote_time.luau), equal to Workspace.DistributedGameTime there; the frame's clock is `now` all along. A frame
+    /// that ran over its length moves it on by no more than 1/15 s ([`Self::game_delta`])
     pub fn time(&self) -> f64 {
-        self.time_behind.unwrap_or(self.now)
+        self.time_behind.unwrap_or(self.now + self.game_ahead)
     }
 
     /// os.clock() at the frame's time, before the work charged in the frame, without taking a reading (a reading moves the clock's
@@ -960,10 +1071,11 @@ impl Scheduler {
         }
     }
 
-    /// A timer of the task queue counted from the frame's time (the engine's own: Debris, WaitForChild's warning, ...)
+    /// The engine's own timer of the task queue (Debris, WaitForChild's timeout and warning, ...): it counts from the moment of the call
+    /// too (Studio 0.747 and 0.748: Debris lifetimes run on a coarser clock than the waits, 18 of 560 ending up to 11 ms before theirs
+    /// against os.clock, but the 56 begun after 60 to 160 ms of work in their frame count from the call, one of them 3 ms early)
     pub fn schedule_task(&mut self, kind: TimerKind, delay: f64, thread: LuaThread, args: Vec<Value>) {
-        let started = self.now;
-        self.schedule(false, kind, delay, thread, args, started);
+        self.schedule_call(kind, delay, thread, args);
     }
 
     /// A script's task.delay / task.wait: it counts from the moment of the call and resumes at the first resumption
@@ -982,10 +1094,12 @@ impl Scheduler {
         wait.max(self.legacy_minimum_wait)
     }
 
-    /// wait() / spawn() / delay(): resume at the first Heartbeat at least 0.03 s after the call
+    /// wait() / spawn() / delay(): resume at the first frame's start at least 0.03 s after the call, counted from the moment of the call
+    /// as task.wait's is (Studio 0.747, a client and a server: of 560 waits begun after 0 to 160 ms of work in their frame none ended
+    /// early against os.clock, and wait() returned what os.clock had moved)
     pub fn schedule_legacy(&mut self, kind: TimerKind, duration: Option<f64>, thread: LuaThread) {
         let delay = self.legacy_delay(duration);
-        let started = self.now;
+        let started = self.call_time();
         self.schedule(true, kind, delay, thread, Vec::new(), started);
     }
 
@@ -2022,7 +2136,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
         // The task queue's phase reads its time once, just before its first thread (measured with the task.delay
         // calls, [`Scheduler::schedule_call`]): the frame's time plus the work run in the frame before it (a thread the
         // legacy phase resumed that calls task.delay(0) is resumed in this frame's phase, tools/parity frame_phases)
-        let phase = if legacy { state.sched.now } else { state.sched.call_time() };
+        let phase = if legacy { state.sched.frame_time() } else { state.sched.call_time() };
         let mut until = phase + 1e-9;
         if let Some(limit) = limit {
             if limit + 1e-9 < until {
@@ -2165,11 +2279,13 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
         drop(point);
         // (a running game's time() reads the last frame's until the simulation step: Scheduler::time)
         if !state.sched.edit_mode {
-            state.sched.time_behind = Some(state.sched.now);
+            state.sched.time_behind = Some(state.sched.time());
         }
+        let length = at - state.sched.now;
         state.sched.now = at;
         state.sched.heartbeat_count += 1;
         state.sched.begin_phase();
+        state.sched.open_frame(length);
         profile::count("heartbeats", 1);
         state.sched.edit_mode
     };
@@ -2200,19 +2316,31 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
     // (the paths asked for since the last frame: services/pathfinding.rs)
     crate::services::pathfinding::take_up(engine);
     // time() moves here, at PreAnimation
-    engine.state.borrow_mut().sched.time_behind = None;
+    let game_delta = {
+        let mut state = engine.state.borrow_mut();
+        state.sched.time_behind = None;
+        state.sched.game_delta(delta)
+    };
     start?;
     if !edit_mode {
-        run_hooks(lua, engine, Phase::Simulation, delta)?;
+        run_hooks(lua, engine, Phase::Simulation, game_delta)?;
         // (departed players' characters and Players whose time came, destroyed where task.delay threads resume: services/players.rs)
         crate::services::players::destroy_due(lua, engine, at)?;
+        // (the Heartbeat step begins with the task.wait resumptions: work in them lengthens the next frame's dt, work before them this
+        // one's, measured)
+        let beat = {
+            let mut state = engine.state.borrow_mut();
+            let beat = state.sched.step_delta(1, delta).map(f32r);
+            state.sched.beat = beat;
+            beat
+        };
         run_timers(lua, engine, false, limit, TimerFlush::OncePass)?;
         // A server has no render step: it steps its tweens after the task.wait resumptions and before the Heartbeat
         // handlers (measured, a Studio 0.744 server's game script: tools/parity/probes/tween.luau; a tween played at a
         // resumption point has moved by the first Heartbeat and a 0.09 s tween ends at the sixth, a frame before a
         // client's), its events delivered after the Heartbeat handlers. Not measured: where among the simulation events.
         if engine.options.server() {
-            step_tweens(lua, engine, delta)?;
+            step_tweens(lua, engine, beat.unwrap_or(delta))?;
         }
         return Ok(());
     }
@@ -2248,8 +2376,9 @@ fn step_tweens_held(lua: &Lua, engine: &Rc<Engine>, phases: &[Phase], delta: f64
     result
 }
 
-/// A Heartbeat's handlers (after its resumptions), with delta `delta` (float32).
+/// A Heartbeat's handlers (after its resumptions), with delta `delta` (float32), or the real one of a frame that ran over.
 fn heartbeat_handlers(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
+    let delta = engine.state.borrow_mut().sched.beat.take().unwrap_or(delta);
     run_hooks(lua, engine, Phase::Heartbeat, delta)?;
     flush_deferred(lua, engine)?;
     // (Heartbeat's parallel point, before the log's delivery: lua/actors.rs)
@@ -2345,7 +2474,7 @@ impl Drop for Muted {
 /// bindings, tween step and flush, then RenderStepped / PreRender (a server's tweens step in heartbeat_timers); then the render
 /// hooks (input, layout).
 fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
-    {
+    let delta = {
         let mut state = engine.state.borrow_mut();
         state.sched.frame += 1;
         let frame = state.sched.frame;
@@ -2353,7 +2482,10 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         crate::boundary::begin_frame(delta);
         state.sched.begin_phase();
         profile::count("renderSteps", 1);
-    }
+        // (the real time since the last render step where a frame ran over: RenderStepped's, PreRender's and the bindings' dt and the
+        // client's tween step, measured in a Studio 0.748 playtest's client: roblox-sim's clients render with a fixed 1/60 s)
+        state.sched.step_delta(2, delta).map_or(delta, f32r)
+    };
     // A client's and edit mode's render step keeps subnormals, where the rest of the frame flushes them (lua/float_mode.rs); a
     // server has none
     let _float_mode = (!engine.options.server()).then(|| crate::lua::float_mode::RenderStep::enter(lua));
@@ -2533,6 +2665,30 @@ pub fn step(lua: &Lua, engine: &Rc<Engine>, duration: Option<f64>) -> LuaResult<
         return crate::loopback::step_pair(lua, engine, duration);
     }
     step_one(lua, engine, duration)
+}
+
+/// The two engines of a loopback pair share the real time: a frame of the pair lasts as long as the longer of its two sides' work, so
+/// both sides' clocks (os.clock, GetServerTimeNow) stay together, as in Studio's play solo, where the two share a process and a long
+/// frame on one holds the other's up (Studio 0.748: a client's frame after 0.14 s of work of its own began only once its server's 0.14 s
+/// were over too). `duration`: the frame the pair is about to step.
+pub(crate) fn share_frame(a: &Rc<Engine>, b: &Rc<Engine>, duration: Option<f64>) {
+    let (mut a, mut b) = (a.state.borrow_mut(), b.state.borrow_mut());
+    let (a, b) = (&mut a.sched, &mut b.sched);
+    let mut lead = f64::NEG_INFINITY;
+    for sched in [&mut *a, &mut *b] {
+        sched.begin_frame_work();
+        if !sched.runs_on_work() {
+            return;
+        }
+        let target = sched.now + duration.unwrap_or(sched.frame_duration);
+        lead = lead.max(sched.stretch).max(sched.carry - target);
+    }
+    for sched in [a, b] {
+        if lead > sched.stretch + 1e-9 {
+            let target = sched.now + duration.unwrap_or(sched.frame_duration);
+            sched.carry = sched.carry.max(target + lead);
+        }
+    }
 }
 
 /// [`step`] of this engine alone (a loopback pair steps each of its engines this way)

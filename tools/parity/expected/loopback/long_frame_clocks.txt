@@ -1,0 +1,6 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+server: a wait begun in the long frame ended early false, a tenth late false; the clock went back false
+server: the work and the wait on the clock true
+client: the server's stamp after its long frame: in the past true, a quarter of a second old false
+client: after the client's long frame: in the past true, a quarter of a second old false; the clock went back false

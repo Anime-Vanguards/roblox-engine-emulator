@@ -1,0 +1,35 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+Heartbeat: the clock after the work true, the server's with it true, the game's time within the frame true
+Heartbeat: a clock went back false, a Heartbeat as long as the work true, the longest simulation step 1/15 s true, no step past it true, the Heartbeats add up true
+Heartbeat: the game's time fell behind true, DistributedGameTime with it true
+Heartbeat: task.wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+Heartbeat: task.delay begun before the work ended with it true, begun after it early false, two frames late false
+Heartbeat: wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+Heartbeat: delay begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+Heartbeat: Debris begun before the work ended with it true, begun after it early false, two frames late false
+PreSimulation: the clock after the work true, the server's with it true, the game's time within the frame true
+PreSimulation: a clock went back false, a Heartbeat as long as the work true, the longest simulation step 1/15 s true, no step past it true, the Heartbeats add up true
+PreSimulation: the game's time fell behind true, DistributedGameTime with it true
+PreSimulation: task.wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+PreSimulation: task.delay begun before the work ended with it true, begun after it early false, two frames late false
+PreSimulation: wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+PreSimulation: delay begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+PreSimulation: Debris begun before the work ended with it true, begun after it early false, two frames late false
+task.wait: the clock after the work true, the server's with it true, the game's time within the frame true
+task.wait: a clock went back false, a Heartbeat as long as the work true, the longest simulation step 1/15 s true, no step past it true, the Heartbeats add up true
+task.wait: the game's time fell behind true, DistributedGameTime with it true
+task.wait: task.wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+task.wait: task.delay begun before the work ended with it true, begun after it early false, two frames late false
+task.wait: wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+task.wait: delay begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+task.wait: Debris begun before the work ended with it true, begun after it early false, two frames late false
+wait: the clock after the work true, the server's with it true, the game's time within the frame true
+wait: a clock went back false, a Heartbeat as long as the work true, the longest simulation step 1/15 s true, no step past it true, the Heartbeats add up true
+wait: the game's time fell behind true, DistributedGameTime with it true
+wait: task.wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+wait: task.delay begun before the work ended with it true, begun after it early false, two frames late false
+wait: wait begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+wait: delay begun before the work ended with it true, begun after it early false, two frames late false, returned what the clock moved true
+wait: Debris begun before the work ended with it true, begun after it early false, two frames late false
+a server's tween's first step after the work true
