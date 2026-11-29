@@ -8,7 +8,8 @@
 //!   `//` and `/* */` comments, trailing commas, missing commas, unquoted keys that are words or numbers (`a`, `a-b`, `é`, `1`,
 //!   `2.5`; not `$a`, `1a` or `true`), single-quoted strings, raw control characters and line breaks in strings, hex numbers
 //!   (`0x10`, `-0x10`, `+0x1F`; one past i64 is the string of its text, `"0xFFFFFFFFFFFFFFFFF"`), a leading `+`, and a number
-//!   serde_json can't hold as the string of its text (`1e400` is `"1e400"`). Refused: `NaN`, `Infinity`, `.5`, `1.`, `01`,
+//!   serde_json can't hold as the string of its text (`1e400` is `"1e400"`). A number past 15 digits or with an exponent is
+//!   the double serde_json's quick reading gives, at times the next one up or down ([`rojo_number`]). Refused: `NaN`, `Infinity`, `.5`, `1.`, `01`,
 //!   `[,]`, `[1,,2]`, two values, a byte order mark, an empty file or one of comments alone ("File contains no JSON value"),
 //!   and any `\u` escape of a UTF-16 surrogate, a valid pair too (`"\ud83d\ude00"`; 7.7.0 reads pairs). Objects read as
 //!   serde_json's map: a later key wins, keys in byte order.
@@ -20,7 +21,7 @@
 //!   `1e3`, `.5`); `~` / `null` / nothing is nil; anchors are copied where an alias stands (`<<` is a key like any other);
 //!   mappings keep the document's key order and any key (`1`, `true`, `[1, 2]`, `{a: 1}`), but a null key crashes Rojo; a
 //!   value an explicit tag can't read (`!!int abc`) is refused; a byte order mark is part of the first key.
-//! - **The module's source** is `return <expression>`: a table one entry a line, tab-indented, `key = value,` for a key that
+//! - **The module's source** (a TOML or YAML module's, and a JSON module's `Source`) is `return <expression>`: a table one entry a line, tab-indented, `key = value,` for a key that
 //!   is a Luau identifier and not a keyword (`["end"] = `, `["a-b"] = ` otherwise, `[1] = ` for a number, `[{...}] = ` for a
 //!   table), an array `{1, 2, 3}` on one line (a null in it is `nil`, a hole), numbers as Rust prints them (all digits, no
 //!   exponent), `0/0`, `math.huge`, `-math.huge`, strings with only `"`, `\`, CR, LF and tab escaped. So a string holding
@@ -39,7 +40,9 @@ pub(crate) const MAX_DEPTH: usize = 1000;
 const SHALLOW: usize = 128;
 
 /// A JSON module's value, or None when the module runs the source Rojo writes for it instead (a string holding NUL, or
-/// nesting past [`SHALLOW`]): that source is what a client runs, and it doesn't compile ([`json_module_source`]).
+/// nesting past [`SHALLOW`]): that source is what a client runs, and it doesn't compile ([`json_module_source`]). Its numbers
+/// keep subnormals, as Rojo's do: the source Rojo writes holds them, and a client's compiler reads them as they are (a 0.747
+/// client and server: `4.9406564584124654e-324` written out in 326 digits is 2^-1074, which its `%.17g` prints as 0).
 pub(crate) fn json_module(bytes: &[u8]) -> Result<Option<serde_json::Value>, String> {
     let value = read_json(bytes)?;
     // (a NUL is `\u0000` in strict JSON, a raw byte or that escape in JSONC: no source without either holds one)
@@ -53,7 +56,15 @@ pub(crate) fn json_module(bytes: &[u8]) -> Result<Option<serde_json::Value>, Str
 
 /// The Luau source `rojo build` writes for a JSON module (`return ...`)
 pub(crate) fn json_module_source(bytes: &[u8]) -> Result<String, String> {
-    let value = read_json(bytes)?;
+    json_source(read_json(bytes)?)
+}
+
+/// The Luau source `rojo build` writes for a JSON module's value
+pub(crate) fn json_source(value: serde_json::Value) -> Result<String, String> {
+    crate::lua::float_mode::default_mode(|| json_source_now(value))
+}
+
+fn json_source_now(value: serde_json::Value) -> Result<String, String> {
     on_deep_stack(json_depth(&value) > SHALLOW, move || {
         let source = source_of(&json_expression(&value))?;
         drop(value);
@@ -62,13 +73,18 @@ pub(crate) fn json_module_source(bytes: &[u8]) -> Result<String, String> {
 }
 
 /// A JSON file read as Rojo's src/json.rs reads every JSON file (`parse_value`): its value, or Rojo's reason it refuses it.
-/// Strict JSON reads through serde_json at its speed, as jsonc-parser would read it; anything else, and any `\u` escape of
-/// a surrogate, through jsonc-parser itself.
+/// Strict JSON reads through serde_json at its speed, as jsonc-parser would read it; anything else, any `\u` escape of a
+/// surrogate and any long number through jsonc-parser itself. In the default float mode, as Rojo reads it, whatever mode a
+/// script's call runs in.
 pub(crate) fn read_json(bytes: &[u8]) -> Result<serde_json::Value, String> {
+    crate::lua::float_mode::default_mode(|| read_json_now(bytes))
+}
+
+fn read_json_now(bytes: &[u8]) -> Result<serde_json::Value, String> {
     // (strict JSON jsonc-parser reads alike: the same numbers through serde_json's Number, the same strings, a later key
-    // winning; but for a surrogate escape, which it refuses. Nesting past 128 serde_json refuses.)
+    // winning; but for a surrogate escape, which it refuses, and a long number. Nesting past 128 serde_json refuses.)
     if let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) {
-        if !has_surrogate_escape(bytes) {
+        if !has_surrogate_escape(bytes) && !has_long_number(bytes) {
             return Ok(value);
         }
     }
@@ -77,11 +93,162 @@ pub(crate) fn read_json(bytes: &[u8]) -> Result<serde_json::Value, String> {
     if depth > MAX_DEPTH {
         return Err(too_deep());
     }
-    on_deep_stack(depth > SHALLOW, || match jsonc_parser::parse_to_serde_value(text, &Default::default()) {
-        Ok(Some(value)) => Ok(value),
-        Ok(None) => Err("File contains no JSON value".to_string()),
-        Err(error) => Err(format!("JSONC parse error ({error})")),
-    })
+    on_deep_stack(depth > SHALLOW, || Ok(jsonc_value(parse_jsonc(text)?)))
+}
+
+/// JSONC text as jsonc-parser reads it, or its reason to refuse it
+fn parse_jsonc(text: &str) -> Result<jsonc_parser::ast::Value<'_>, String> {
+    let collect = jsonc_parser::CollectOptions { comments: jsonc_parser::CommentCollectionStrategy::Off, tokens: false };
+    let parsed = jsonc_parser::parse_to_ast(text, &collect, &Default::default()).map_err(|error| format!("JSONC parse error ({error})"))?;
+    parsed.value.ok_or_else(|| "File contains no JSON value".to_string())
+}
+
+/// A JSONC value as jsonc-parser makes it serde_json's in Rojo's build
+fn jsonc_value(value: jsonc_parser::ast::Value) -> serde_json::Value {
+    use jsonc_parser::ast::Value;
+    match value {
+        Value::Object(object) => serde_json::Value::Object(object.properties.into_iter().map(|property| (property.name.into_string(), jsonc_value(property.value))).collect()),
+        Value::Array(array) => serde_json::Value::Array(array.elements.into_iter().map(jsonc_value).collect()),
+        Value::NumberLit(number) if !number.value.contains(['x', 'X']) => match rojo_number(number.value.trim_start_matches('+').as_bytes()) {
+            Some(read) => serde_json::Value::Number(read),
+            None => serde_json::Value::String(number.value.to_string()),
+        },
+        leaf => leaf.into(),
+    }
+}
+
+/// Whether strict JSON text has a number ree's serde_json may read as another double than Rojo's does ([`rojo_number`]): one
+/// with an exponent, more than 15 digits and a fraction, or more digits than a u64 holds
+fn has_long_number(json: &[u8]) -> bool {
+    let mut at = 0;
+    while at < json.len() {
+        match json[at] {
+            b'"' => {
+                at += 1;
+                while json[at] != b'"' {
+                    at += if json[at] == b'\\' { 2 } else { 1 };
+                }
+                at += 1;
+            }
+            b'0'..=b'9' => {
+                let (mut digits, mut fraction) = (0, false);
+                loop {
+                    match json.get(at) {
+                        Some(b'0'..=b'9') => digits += 1,
+                        Some(b'.') => fraction = true,
+                        Some(b'e' | b'E') => return true,
+                        _ => break,
+                    }
+                    at += 1;
+                }
+                if digits > if fraction { 15 } else { 19 } {
+                    return true;
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    false
+}
+
+/// A number as Rojo's serde_json reads its text: 1.0.145 without its `float_roundtrip` feature, which ree's has. A whole number
+/// that fits 64 bits is itself; any other is its first digits, as many as fit a u64, as a double, times or over a power of
+/// ten: the nearest double for up to 15 digits, often the next one for 17 (`422.85714285714283` reads 422.8571428571428, as
+/// `rojo build` 7.6.1 writes it). None for what it refuses: no JSON number, or one out of a double's range.
+fn rojo_number(text: &[u8]) -> Option<serde_json::Number> {
+    let (positive, digits) = match text {
+        [b'-', rest @ ..] => (false, rest),
+        _ => (true, text),
+    };
+    let digit = |at: usize| digits.get(at).filter(|byte| byte.is_ascii_digit()).map(|byte| u64::from(byte - b'0'));
+    let append = |significand: u64, digit: u64| significand.checked_mul(10)?.checked_add(digit);
+    let mut significand = digit(0)?;
+    let (mut at, mut exponent, mut full) = (1, 0i32, false);
+    while let Some(next) = digit(at) {
+        if significand == 0 {
+            return None;
+        }
+        // (the digits past what fits are only counted)
+        match append(significand, next).filter(|_| !full) {
+            Some(longer) => significand = longer,
+            None => {
+                full = true;
+                exponent = exponent.saturating_add(1);
+            }
+        }
+        at += 1;
+    }
+    if at == digits.len() && !full {
+        let negative = (significand as i64).wrapping_neg();
+        return match (positive, negative < 0) {
+            (true, _) => Some(significand.into()),
+            (false, true) => Some(negative.into()),
+            (false, false) => serde_json::Number::from_f64(-(significand as f64)),
+        };
+    }
+    if digits.get(at) == Some(&b'.') {
+        at += 1;
+        digit(at)?;
+        // (those of the fraction count for nothing)
+        full = false;
+        while let Some(next) = digit(at) {
+            match append(significand, next).filter(|_| !full) {
+                Some(longer) => {
+                    significand = longer;
+                    exponent = exponent.saturating_sub(1);
+                }
+                None => full = true,
+            }
+            at += 1;
+        }
+    }
+    if let Some(b'e' | b'E') = digits.get(at) {
+        at += 1;
+        let up = digits.get(at) != Some(&b'-');
+        if let Some(b'+' | b'-') = digits.get(at) {
+            at += 1;
+        }
+        digit(at)?;
+        let mut power = Some(0i32);
+        while let Some(next) = digit(at) {
+            power = power.and_then(|power| power.checked_mul(10)?.checked_add(next as i32));
+            at += 1;
+        }
+        exponent = match power {
+            Some(power) if up => exponent.saturating_add(power),
+            Some(power) => exponent.saturating_sub(power),
+            None if significand != 0 && up => return None,
+            None => {
+                significand = 0;
+                0
+            }
+        };
+    }
+    if at != digits.len() {
+        return None;
+    }
+    let mut value = significand as f64;
+    loop {
+        match powers_of_ten().get(exponent.unsigned_abs() as usize) {
+            Some(power) if exponent >= 0 => value *= power,
+            Some(power) => value /= power,
+            None if value == 0.0 => {}
+            None if exponent >= 0 => return None,
+            None => {
+                value /= 1e308;
+                exponent += 308;
+                continue;
+            }
+        }
+        break;
+    }
+    // (None for an infinity)
+    serde_json::Number::from_f64(if positive { value } else { -value })
+}
+
+fn powers_of_ten() -> &'static [f64; 309] {
+    static POWERS: std::sync::OnceLock<[f64; 309]> = std::sync::OnceLock::new();
+    POWERS.get_or_init(|| std::array::from_fn(|power| format!("1e{power}").parse().unwrap_or(f64::INFINITY)))
 }
 
 /// A JSON file read as [`read_json`] reads it, as strict JSON text that keeps its keys in the file's order (a reader that
@@ -97,11 +264,8 @@ pub(crate) fn read_json_text(bytes: &[u8]) -> Result<std::borrow::Cow<'_, str>, 
         return Err(too_deep());
     }
     on_deep_stack(depth > SHALLOW, || {
-        let collect = jsonc_parser::CollectOptions { comments: jsonc_parser::CommentCollectionStrategy::Off, tokens: false };
-        let parsed = jsonc_parser::parse_to_ast(text, &collect, &Default::default()).map_err(|error| format!("JSONC parse error ({error})"))?;
-        let value = parsed.value.ok_or("File contains no JSON value")?;
         let mut out = String::with_capacity(text.len());
-        write_strict(&value, &mut out);
+        write_strict(&parse_jsonc(text)?, &mut out);
         Ok(std::borrow::Cow::Owned(out))
     })
 }
@@ -153,8 +317,10 @@ pub(crate) fn toml_module_source(bytes: &[u8]) -> Result<String, String> {
         return Err(too_deep());
     }
     on_deep_stack(true, || {
-        let value: toml::Value = toml::from_slice(bytes).map_err(|error| error.to_string())?;
-        source_of(&toml_expression(value))
+        crate::lua::float_mode::default_mode(|| {
+            let value: toml::Value = toml::from_slice(bytes).map_err(|error| error.to_string())?;
+            source_of(&toml_expression(value))
+        })
     })
 }
 
@@ -162,7 +328,7 @@ pub(crate) fn toml_module_source(bytes: &[u8]) -> Result<String, String> {
 pub(crate) fn yaml_module_source(bytes: &[u8]) -> Result<String, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "File was not valid UTF-8".to_string())?;
     let text = text.to_string();
-    on_deep_stack(true, move || {
+    on_deep_stack(true, move || crate::lua::float_mode::default_mode(|| {
         let mut documents = yaml_rust2::YamlLoader::load_from_str(&text).map_err(|error| error.to_string())?;
         let document = documents.pop().ok_or("all YAML documents must contain a document")?;
         if !documents.is_empty() {
@@ -172,7 +338,7 @@ pub(crate) fn yaml_module_source(bytes: &[u8]) -> Result<String, String> {
             return Err(too_deep());
         }
         source_of(&yaml_expression(document)?)
-    })
+    }))
 }
 
 /// Whether a reason this module gives is ree's nesting limit ([`MAX_DEPTH`]) rather than one of Rojo's
@@ -553,6 +719,29 @@ mod tests {
         // (a project file's keys in the file's order)
         assert_eq!(read_json_text(b"{\"z\": 1, \"a\": 2}").unwrap(), "{\"z\": 1, \"a\": 2}");
         assert_eq!(read_json_text(b"{z: 0x10, 'a': [1e400, +1,], /* c */}").unwrap(), "{\"z\":16,\"a\":[\"1e400\",1]}");
+    }
+
+    /// Numbers as Rojo's serde_json reads them (without `float_roundtrip`): fifteen digits exactly, more as their first digits
+    /// times a power of ten (each as `rojo build` 7.6.1 wrote it into a JSON module's source)
+    #[test]
+    fn numbers_read_as_rojos_serde_json_reads_them() {
+        let read = |text: &str| rojo_number(text.as_bytes()).map(|number| number.to_string());
+        assert_eq!(read("422.85714285714283").as_deref(), Some("422.8571428571428"));
+        assert_eq!(read("1e-23").as_deref(), Some("1.0000000000000001e-23"));
+        assert_eq!(read("4.9406564584124654e-324").as_deref(), Some("5e-324"));
+        assert_eq!(read("18446744073709551615").as_deref(), Some("18446744073709551615"));
+        assert_eq!(read("-9223372036854775808").as_deref(), Some("-9223372036854775808"));
+        assert_eq!(read("18446744073709551616").as_deref(), Some("1.8446744073709552e19"));
+        assert_eq!(read("-0").as_deref(), Some("-0.0"));
+        assert_eq!(read("1e400"), None);
+        assert_eq!(read("1e-400").as_deref(), Some("0.0"));
+        assert_eq!(read("01"), None);
+        assert_eq!(read("1."), None);
+        // (a document with a long number reads through jsonc-parser, as Rojo's does; one without through serde_json)
+        assert!(has_long_number(br#"{"a": 1e5}"#) && has_long_number(b"[0.1234567890123456]") && has_long_number(b"[123456789012345678901]"));
+        assert!(!has_long_number(br#"{"1e5": 123456789012345678, "b": "0.12345678901234567"}"#));
+        assert_eq!(read_json(b"[422.85714285714283, 0.1]").unwrap(), serde_json::json!([422.8571428571428, 0.1]));
+        assert_eq!(json_module_source(b"[1e-23]").unwrap(), "return {0.000000000000000000000010000000000000001}");
     }
 
     #[test]

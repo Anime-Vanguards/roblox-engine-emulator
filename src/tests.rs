@@ -2978,6 +2978,66 @@ fn rojo_data_and_meta_files_mount_as_rojo_builds_them() {
     ]);
 }
 
+/// A JSON module's Source is the Luau `rojo build` 7.6.1 writes for it (each text below as it wrote it: keys in byte order,
+/// identifiers bare, nulls `nil`, numbers as Rojo's serde_json reads them, `422.85714285714283` its 422.8571428571428), and
+/// require, debug.loadmodule and loadstring of that Source give one value; a meta file's Source is the module's instead. One
+/// Rojo refuses has no Source: reading it raises what its require raises.
+#[test]
+fn json_modules_hold_the_source_rojo_writes() {
+    use super::project::{Mount, mount_at};
+    let tiny = format!("{}", f64::from_bits(1));
+    let cases: [(&str, &str, String); 6] = [
+        ("obj", r#"{"z": 1, "a": {"end": [1, null, "x\ty"]}, "B": {}, "e": [], "n": null, "é": "é"}"#,"return {\n\tB = {\n\t},\n\ta = {\n\t\t[\"end\"] = {1, nil, \"x\\ty\"},\n\t},\n\te = {},\n\tn = nil,\n\tz = 1,\n\t[\"é\"] = \"é\",\n}".into()),
+        ("numbers", "[422.85714285714283, 1e-23, 4.9406564584124654e-324, 1e21, -0, 18446744073709551615, 0.1]", format!("return {{422.8571428571428, 0.000000000000000000000010000000000000001, {tiny}, 1000000000000000000000, -0, 18446744073709552000, 0.1}}")),
+        ("lenient", "// c\n{b: [1 2,], 'a': 0x10, c: 1e400,}", "return {\n\ta = 16,\n\tb = {1, 2},\n\tc = \"1e400\",\n}".into()),
+        ("top", "true", "return true".into()),
+        ("text", r#""a\"b\\c""#, r#"return "a\"b\\c""#.into()),
+        ("meta", "[1]", "return 'meta'".into()),
+    ];
+    let dir = std::env::temp_dir().join(format!("ree-json-source-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, json, _) in &cases {
+        std::fs::write(dir.join(format!("{name}.json")), json).unwrap();
+    }
+    std::fs::write(dir.join("meta.meta.json"), r#"{"properties": {"Source": "return 'meta'"}}"#).unwrap();
+    std::fs::write(dir.join("bad.json"), r#"{"a": NaN}"#).unwrap();
+    let (lua, engine) = start_with(Options { run_context: super::RunContext::Server, local_player: false, load_module: true, load_string: true, ..Options::default() });
+    mount_at(&engine, &Mount::parse(&format!("ReplicatedStorage/A={}", dir.to_string_lossy()), false).unwrap()).unwrap();
+    let expected: Vec<String> = cases.iter().map(|(name, _, source)| format!("{{ {name:?}, {source:?} }}")).collect();
+    let output = run(&lua, &engine, &format!("{}{}{}", "local Expected = {", expected.join(", "), r#"}
+        local function same(a, b)
+            if type(a) ~= "table" or type(b) ~= "table" then
+                return a == b or a ~= a and b ~= b
+            end
+            for key, value in a do
+                if not same(value, b[key]) then return false end
+            end
+            for key in b do
+                if a[key] == nil then return false end
+            end
+            return true
+        end
+        local A = game:GetService("ReplicatedStorage").A
+        for _, case in Expected do
+            local module = A[case[1]]
+            local value = require(module)
+            print(case[1], module.Source == case[2], same(value, loadstring(module.Source)()), same(value, debug.loadmodule(module)()), same(value, debug.loadmodule(module:Clone())()))
+        end
+        for _, read in { function() return A.bad.Source end, function() return require(A.bad) end } do
+            local ok, message = pcall(read)
+            print("bad", ok, (string.gsub(message, "^.-:%d+: ", "")))
+        end
+    "#));
+    drop(lua);
+    let _ = std::fs::remove_dir_all(&dir);
+    let error = "ReplicatedStorage.A.bad: invalid JSON module (File contains malformed JSON: JSONC parse error (Unexpected token on line 1 column 7); Rojo refuses the build)";
+    let mut wanted: Vec<String> = cases.iter().map(|(name, ..)| format!("print: {name} true true true true")).collect();
+    wanted.push(format!("print: bad false {error}"));
+    wanted.push(format!("print: bad false {error}"));
+    assert_eq!(output, wanted);
+}
+
 /// An init.meta.json className the engine has no class for: `rojo build` 7.6.1 builds an instance of that class name, which
 /// ree cannot make, so the directory is a Folder, reported (ree panicked); a service's class is made as Rojo makes it, a
 /// child like any other

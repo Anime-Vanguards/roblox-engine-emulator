@@ -1017,14 +1017,15 @@ pub fn compile_deferred(lua: &Lua, engine: &Engine) -> bool {
     engine.modules.borrow().deferred.as_ref().is_some_and(|queue| !queue.is_empty())
 }
 
-/// Every source file this engine has read so far (modules required, JSON modules, Source reads).
+/// Every source file this engine has read so far (modules required, JSON modules, Source reads, TOML and YAML modules as they
+/// mount).
 pub fn read_files(engine: &Engine) -> rustc_hash::FxHashSet<String> {
     engine.modules.borrow().read.clone()
 }
 
 /// Notes that the engine read source file `path` ([`read_files`]). File metadata noting for
 /// prepared runs happens once on the actual stamp lookup (`files::note_stamp` / `files::note`).
-fn note_read(engine: &Engine, path: &str) {
+pub(crate) fn note_read(engine: &Engine, path: &str) {
     engine.modules.borrow_mut().read.insert(path.to_string());
 }
 
@@ -2249,14 +2250,15 @@ impl SourceText {
 }
 
 /// A script's source text, shared and not copied ([`SourceText`]): the text it holds in memory, the text a require pinned,
-/// its file under the mounted roots (read once, then held in memory), else its Source property.
+/// its file under the mounted roots (read once, then held in memory; a JSON file's is the Luau Rojo writes for it:
+/// [`json_source`]), else its Source property.
 /// When `compile_bytecode` is false, reading from disk skips eager standard-`require` bytecode compilation.
 pub fn source_rc_opts(engine: &Engine, module: InstanceId, compile_bytecode: bool) -> Option<SourceText> {
-    let (source, pinned, lost, path) = {
+    let (source, pinned, lost, path, json) = {
         let state = engine.state.borrow();
         let instance = state.dom.at(module);
         let pinned = instance.pinned_source().cloned();
-        (instance.source().cloned(), pinned, instance.pinned_file().is_some_and(|file| file.is_lost()), instance.source_path().cloned())
+        (instance.source().cloned(), pinned, instance.pinned_file().is_some_and(|file| file.is_lost()), instance.source_path().cloned(), instance.has(flags::JSON_MODULE))
     };
     if let Some(source) = source {
         return Some(SourceText::Local(source));
@@ -2272,6 +2274,10 @@ pub fn source_rc_opts(engine: &Engine, module: InstanceId, compile_bytecode: boo
             engine.warn(format!("{name}: {SOURCE_LOST}"));
         }
         return None;
+    }
+    if let (true, Some(path)) = (json, &path) {
+        // (one Rojo refuses has none: [`json_refused`])
+        return json_source(engine, module, path).ok().map(SourceText::Local);
     }
     if let Some(path) = path {
         note_read(engine, &path);
@@ -2551,6 +2557,31 @@ pub fn json_wrapper_bytecode() -> &'static [u8] {
 /// The error a require of a JSON module that does not read raises: the reason `rojo build` refuses it
 pub(crate) fn invalid_json_module(name: &str, reason: &str) -> String {
     format!("{name}: invalid JSON module (File contains malformed JSON: {reason}; Rojo refuses the build)")
+}
+
+/// A JSON module's source: what `rojo build` writes for the value the module's require gives, whichever of the two is asked
+/// for first. It is made when something reads it, and the module keeps it from then on, as a script keeps its file's text.
+fn json_source(engine: &Engine, module: InstanceId, path: &str) -> Result<Rc<[u8]>, String> {
+    let value = match parse_bjson(engine, path) {
+        Ok(value) => value,
+        Err(message) if message == JSON_RUNS_SOURCE => return json_source_instead(engine, module, path),
+        Err(message) => return Err(message),
+    };
+    let source: Rc<[u8]> = Rc::from(crate::project::data_files::json_source(store::bjson_to_json(&value))?.into_bytes());
+    engine.state.borrow_mut().dom.at_mut(module).set_source(Some(source.clone()));
+    Ok(source)
+}
+
+/// Why `module` has no source: it is a JSON module Rojo refuses, or whose file does not read. A read of its Source raises
+/// what its require raises.
+pub(crate) fn json_refused(engine: &Engine, module: InstanceId) -> Option<String> {
+    let (name, path) = {
+        let state = engine.state.borrow();
+        let instance = state.dom.at(module);
+        let path = instance.source_path().filter(|_| instance.has(flags::JSON_MODULE) && instance.source().is_none())?.clone();
+        (state.dom.full_name(&engine.reflection, module), path)
+    };
+    json_source(engine, module, &path).err().map(|message| invalid_json_module(&name, &message))
 }
 
 /// The source Rojo writes for a JSON module that runs it ([`JSON_RUNS_SOURCE`]), which the module keeps from now on: its

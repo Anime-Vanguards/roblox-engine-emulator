@@ -48,9 +48,9 @@ use crate::project::plan::Mapping;
 
 pub(crate) const KIND_STD_BYTECODE: u8 = 1;
 pub(crate) const KIND_LOADMODULE_BYTECODE: u8 = 2;
-/// 4: a JSON module read as `rojo build` 7.6.1 reads it (project/data_files.rs: lenient JSONC, and a surrogate escape, a NUL
-/// or deep nesting no longer read as strict JSON's value), so no entry 3, of strict JSON, is read again
-pub(crate) const KIND_BINARY_JSON: u8 = 4;
+/// 8: a JSON module read as `rojo build` 7.6.1 reads it (project/data_files.rs: its numbers, in the default float mode), each
+/// object's nulls kept, so no entry of an older reading (4, without them, or 3, of strict JSON) is read again
+pub(crate) const KIND_BINARY_JSON: u8 = 8;
 /// 5: a chunk of the engine's own Luau, compiled by the engine's compiler (modules.rs `engine_store_key`: the key holds
 /// what that compiler makes of a probe, beside the chunk's text)
 pub(crate) const KIND_ENGINE_BYTECODE: u8 = 5;
@@ -1040,7 +1040,7 @@ unsafe fn read_varint_unchecked(bytes: &[u8], pos: &mut usize) -> usize {
 }
 
 /// Encodes a parsed `serde_json::Value` into a compact, sequential binary representation preserving
-/// exact key order (`BTreeMap`), float bits, array capacity/sparse nulls, and object capacity.
+/// exact key order (`BTreeMap`), float bits and nulls ([`bjson_to_json`] gives the value back).
 pub(crate) fn encode_bjson(value: &serde_json::Value) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
     out.extend_from_slice(BJSON_MAGIC);
@@ -1072,14 +1072,10 @@ fn encode_bjson_value(value: &serde_json::Value, out: &mut Vec<u8>) {
         serde_json::Value::Object(entries) => {
             out.push(TAG_OBJECT);
             write_varint(out, entries.len());
-            let non_null = entries.values().filter(|v| !v.is_null()).count();
-            write_varint(out, non_null);
             for (key, item) in entries {
-                if !item.is_null() {
-                    write_varint(out, key.len());
-                    out.extend_from_slice(key.as_bytes());
-                    encode_bjson_value(item, out);
-                }
+                write_varint(out, key.len());
+                out.extend_from_slice(key.as_bytes());
+                encode_bjson_value(item, out);
             }
         }
     }
@@ -1130,7 +1126,6 @@ fn validate_bjson_node(bytes: &[u8], pos: &mut usize, depth: usize) -> bool {
             true
         }
         TAG_OBJECT => {
-            let Some(_cap) = read_varint_checked(bytes, pos) else { return false };
             let Some(count) = read_varint_checked(bytes, pos) else { return false };
             for _ in 0..count {
                 let Some(klen) = read_varint_checked(bytes, pos) else { return false };
@@ -1201,13 +1196,16 @@ unsafe fn push_bjson_node(state: *mut ffi::lua_State, bytes: &[u8], pos: &mut us
             }
             TAG_OBJECT => {
                 ffi::lua_rawcheckstack(state, 4);
-                let cap = read_varint_unchecked(bytes, pos);
                 let count = read_varint_unchecked(bytes, pos);
-                ffi::lua_createtable(state, 0, cap.min(c_int::MAX as usize) as c_int);
+                ffi::lua_createtable(state, 0, count.min(c_int::MAX as usize) as c_int);
                 for _ in 0..count {
                     let klen = read_varint_unchecked(bytes, pos);
                     let kptr = bytes.as_ptr().add(*pos) as *const c_char;
                     *pos += klen;
+                    if *bytes.get_unchecked(*pos) == TAG_NULL {
+                        *pos += 1;
+                        continue;
+                    }
                     ffi::lua_pushlstring_(state, kptr, klen);
                     push_bjson_node(state, bytes, pos);
                     ffi::lua_rawset(state, -3);
@@ -1215,6 +1213,42 @@ unsafe fn push_bjson_node(state: *mut ffi::lua_State, bytes: &[u8], pos: &mut us
             }
             _ => ffi::lua_pushnil(state),
         }
+    }
+}
+
+/// The value a validated `BinaryJson` slice was encoded from ([`encode_bjson`]; each number as the double it is in Luau)
+pub(crate) fn bjson_to_json(bytes: &[u8]) -> serde_json::Value {
+    bjson_node_to_json(bytes, &mut 4)
+}
+
+fn bjson_node_to_json(bytes: &[u8], pos: &mut usize) -> serde_json::Value {
+    let length = |pos: &mut usize| read_varint_checked(bytes, pos).unwrap_or_default();
+    let text = |pos: &mut usize| {
+        let length = length(pos);
+        *pos += length;
+        String::from_utf8_lossy(&bytes[*pos - length..*pos]).into_owned()
+    };
+    let tag = bytes[*pos];
+    *pos += 1;
+    match tag {
+        TAG_FALSE => serde_json::Value::Bool(false),
+        TAG_TRUE => serde_json::Value::Bool(true),
+        TAG_NUMBER => {
+            *pos += 8;
+            let bits: [u8; 8] = bytes[*pos - 8..*pos].try_into().unwrap_or_default();
+            serde_json::Number::from_f64(f64::from_le_bytes(bits)).map_or(serde_json::Value::Null, serde_json::Value::Number)
+        }
+        TAG_STRING => serde_json::Value::String(text(pos)),
+        TAG_ARRAY => serde_json::Value::Array((0..length(pos)).map(|_| bjson_node_to_json(bytes, pos)).collect()),
+        TAG_OBJECT => serde_json::Value::Object(
+            (0..length(pos))
+                .map(|_| {
+                    let key = text(pos);
+                    (key, bjson_node_to_json(bytes, pos))
+                })
+                .collect(),
+        ),
+        _ => serde_json::Value::Null,
     }
 }
 
@@ -1845,6 +1879,8 @@ mod tests {
         let encoded = encode_bjson(&parsed);
         assert!(validate_bjson(&encoded));
         assert!(!validate_bjson(&encoded[..encoded.len() - 1]));
+        let floats = |value: &serde_json::Value| value.to_string().replace(".0", "");
+        assert_eq!(floats(&bjson_to_json(&encoded)), floats(&parsed));
 
         let lua = Lua::new();
         let val = bjson_to_lua(&lua, &encoded).unwrap();

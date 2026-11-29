@@ -53,6 +53,35 @@ pub fn supported() -> bool {
     cfg!(target_arch = "x86_64")
 }
 
+/// Runs `f` in the default float mode, which keeps subnormal results: Rust that works out what a tool outside the engine made (a
+/// data file's numbers as `rojo build` reads them, project/data_files.rs) gives that tool's answer when a script's call reaches it.
+/// The caller's mode is put back after `f`, also when it panics.
+pub fn default_mode<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(target_arch = "x86_64")]
+    {
+        /// MXCSR's flush-to-zero and denormals-are-zero bits
+        const FLUSHING: u32 = 0x8040;
+        struct Restore(u32);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                // SAFETY: puts back the mode register's value read below
+                unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &self.0, options(nostack, readonly, preserves_flags)) };
+            }
+        }
+        let mut saved: u32 = 0;
+        // SAFETY: stores the mode register into a local
+        unsafe { std::arch::asm!("stmxcsr [{}]", in(reg) &mut saved, options(nostack, preserves_flags)) };
+        if saved & FLUSHING != 0 {
+            let default = saved & !FLUSHING;
+            let _restore = Restore(saved);
+            // SAFETY: clears the two bits Rust's code generation assumes clear
+            unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &default, options(nostack, readonly, preserves_flags)) };
+            return f();
+        }
+    }
+    f()
+}
+
 /// A client's or edit mode's render step, while it lives: its scripts keep subnormals (scheduler.rs render); the flushing mode again
 /// when it ends, also when the step fails.
 pub struct RenderStep<'a> {

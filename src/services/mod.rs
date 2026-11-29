@@ -2177,6 +2177,9 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
                     let name = engine.state.borrow().dom.full_name(&engine.reflection, id);
                     return Err(Flow::Error(crate::ScriptError::at_caller(format!("{name}: {}", super::lua::modules::SOURCE_LOST))));
                 }
+                if let Some(refused) = super::lua::modules::json_refused(engine, id) {
+                    return Err(Flow::Error(crate::ScriptError::at_caller(refused)));
+                }
                 return Ok(LuaValue::String(lua.create_string("")?));
             };
             Ok(LuaValue::String(lua.create_string(&text)?))

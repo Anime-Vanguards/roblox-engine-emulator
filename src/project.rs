@@ -3050,6 +3050,7 @@ fn mount_file_rule<'a>(
     } else if let Some(toml) = [(".toml", true), (".yaml", false), (".yml", false)].into_iter().find_map(|(suffix, toml)| file_name.ends_with(suffix).then_some(toml)) {
         // Rojo's TOML and YAML modules: a ModuleScript named by the file's stem whose source returns the file's data, the source
         // Rojo writes (data_files.rs); one Rojo refuses is reported and not mounted
+        crate::lua::modules::note_read(engine, full_path);
         let source = read_mounted(full_path).map_err(|error| error.to_string()).and_then(|bytes| if toml { data_files::toml_module_source(&bytes) } else { data_files::yaml_module_source(&bytes) });
         let source = match source {
             Ok(source) => source,
