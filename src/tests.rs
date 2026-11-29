@@ -3038,6 +3038,65 @@ fn json_modules_hold_the_source_rojo_writes() {
     assert_eq!(output, wanted);
 }
 
+/// A Rojo project's `globIgnorePaths` leave out what they name as `rojo build` 7.6.1 leaves it out: each glob matches the path of
+/// a listed entry from the project file's folder on, as the `$path`s spell it (`../shared/x.luau` below `"$path": "../shared"`);
+/// what matches makes nothing, nor does anything below it; a `$path`'s own target and the files Rojo opens by path (init files,
+/// meta files, a folder's `default.project.json`) are kept; a project inside the project (a `$path`'s, a folder's) adds its own
+/// globs, from its own folder on, to its part of the tree. A glob globset refuses refuses the project.
+#[test]
+fn rojo_glob_ignore_paths_leave_out_what_rojo_leaves_out() {
+    use super::project::mount_at;
+    let dir = std::env::temp_dir().join(format!("ree-glob-ignore-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let files = [
+        ("game/game.project.json", r#"{"name": "G", "globIgnorePaths": ["**/*.spec.luau", "src/dir/**", "src/gone", "src/a?.luau", "../shared/z.luau"],
+            "tree": {"$className": "DataModel", "ReplicatedStorage": {"$className": "ReplicatedStorage",
+                "S": {"$path": "src"}, "Kept": {"$path": "src/kept.spec.luau"}, "In": {"$path": "inner/in.project.json"}, "Up": {"$path": "../shared"}}}}"#),
+        ("game/src/a.luau", "return 1"),
+        ("game/src/ab.luau", "return 1"),
+        ("game/src/x.spec.luau", "return 1"),
+        ("game/src/kept.spec.luau", "return 1"),
+        ("game/src/dir/init.luau", "return 1"),
+        ("game/src/dir/k.luau", "return 1"),
+        ("game/src/gone/g.luau", "return 1"),
+        ("game/src/pkg/default.project.json", r#"{"name": "Pkg", "globIgnorePaths": ["lib/no.luau"], "tree": {"$path": "lib"}}"#),
+        ("game/src/pkg/lib/no.luau", "return 1"),
+        ("game/src/pkg/lib/yes.luau", "return 1"),
+        ("game/src/pkg/lib/t.spec.luau", "return 1"),
+        ("game/inner/in.project.json", r#"{"name": "In", "globIgnorePaths": ["../../shared/x.luau"], "tree": {"$path": "../../shared"}}"#),
+        ("shared/x.luau", "return 1"),
+        ("shared/y.luau", "return 1"),
+        ("shared/z.luau", "return 1"),
+        ("bad/bad.project.json", r#"{"name": "B", "globIgnorePaths": ["src/[a"], "tree": {"$path": "src"}}"#),
+    ];
+    for (relative, text) in files {
+        let file = dir.join(relative);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let tree = crate::rojo::Tree::read(&dir.join("game/game.project.json"), None).unwrap();
+    let (lua, engine) = start();
+    for mount in &tree.mounts {
+        mount_at(&engine, mount).unwrap();
+    }
+    let output = run(&lua, &engine, r#"
+        local names = {}
+        for _, name in { "In", "Kept", "S", "Up" } do
+            local root = game:GetService("ReplicatedStorage")[name]
+            for _, instance in { root, unpack(root:GetDescendants()) } do
+                table.insert(names, instance:GetFullName():sub(#"ReplicatedStorage." + 1) .. " " .. instance.ClassName)
+            end
+        end
+        table.sort(names)
+        print(table.concat(names, ", "))
+    "#);
+    drop(lua);
+    let refused = crate::rojo::Tree::read(&dir.join("bad/bad.project.json"), None).unwrap_err();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(output, ["print: In Folder, In.y ModuleScript, In.z ModuleScript, Kept ModuleScript, S Folder, S.Pkg Folder, S.Pkg.yes ModuleScript, S.a ModuleScript, S.dir ModuleScript, Up Folder, Up.x ModuleScript, Up.y ModuleScript"]);
+    assert!(refused.ends_with("bad.project.json: not a valid Rojo project (globIgnorePaths: error parsing glob 'src/[a': unclosed character class; missing ']')"), "{refused}");
+}
+
 /// An init.meta.json className the engine has no class for: `rojo build` 7.6.1 builds an instance of that class name, which
 /// ree cannot make, so the directory is a Folder, reported (ree panicked); a service's class is made as Rojo makes it, a
 /// child like any other

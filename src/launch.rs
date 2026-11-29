@@ -383,7 +383,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         .mounts
         .iter()
         .map(|mount| match &mount.target {
-            project::MountTarget::Path(path) => project::Mount { segments: mount.segments.clone(), target: project::MountTarget::Path(absolute(path)) },
+            project::MountTarget::Path(path) => project::Mount { target: project::MountTarget::Path(absolute(path)), ..mount.clone() },
             _ => mount.clone(),
         })
         .collect();

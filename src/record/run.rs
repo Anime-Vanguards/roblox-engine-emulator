@@ -2045,7 +2045,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             if !std::path::Path::new(&file).is_absolute() {
                 return Err(LuaError::runtime(format!("Context.Mount: {file} is not an absolute path")));
             }
-            let mount = project::Mount { segments: segments.clone(), target: project::MountTarget::Path(file) };
+            let mount = project::Mount { segments: segments.clone(), target: project::MountTarget::Path(file), ignored: Vec::new() };
             crate::timing::time("harness: Context.Mount", || project::mount_at(&e, &mount)).map_err(|error| LuaError::runtime(format!("Context.Mount: {error}")))?;
             let game = e.world().game;
             let mut found = services::find_service(&e, game, &segments[0]);

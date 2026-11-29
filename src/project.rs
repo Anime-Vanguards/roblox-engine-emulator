@@ -19,8 +19,10 @@ use super::{
     instance as core, services,
     value::{Str, Value},
 };
+use ignore_paths::{IgnoreRule, LeftOut};
 
 pub(crate) mod data_files;
+pub(crate) mod ignore_paths;
 pub mod json_model;
 mod localization_csv;
 #[cfg(feature = "bundles")]
@@ -77,6 +79,8 @@ pub struct ProjectState {
     /// The directory listings the mount made, kept when a prepared run will check them again
     /// (record/prepare.rs: Some before the mount)
     pub listings: Option<Vec<Listing>>,
+    /// The `globIgnorePaths` of the projects the mount at hand is in ([`mount_directory`] leaves out the entries they name)
+    ignored: Option<Rc<[IgnoreRule]>>,
     /// While roots mount over one another ([`begin_root_listings`]): the children each directory's listings made, by the
     /// names of the entries that made them, so that a later root's entries take their places among an earlier root's
     listed: Option<Box<RootListings>>,
@@ -2468,7 +2472,12 @@ fn mount_directory(engine: &Engine, node: &ScanNode, instance: InstanceId, mount
     full_path.push_str(&node.path);
     full_path.push('/');
     let prefix_len = full_path.len();
+    let ignored = engine.state.borrow().project.ignored.clone();
+    let mut left_out = ignored.as_deref().map(|rules| LeftOut::new(rules, &node.path));
     for (index, entry) in node.entries.iter().enumerate() {
+        if left_out.as_mut().is_some_and(|left_out| left_out.has(entry)) {
+            continue;
+        }
         if has_loops {
             if let Some((_, above)) = node.loops.iter().find(|(name, _)| name == entry) {
                 engine.warn(format!("{}/{entry}: a link back to {above}, which would hold itself; not mounted", node.path));
@@ -2590,11 +2599,35 @@ fn mount_directory_as(
 fn nested_project(engine: &Engine, node: &ScanNode) -> Option<std::sync::Arc<serde_json::Value>> {
     let file = node.entries.iter().find(|entry| opens_as(entry, "default.project.json"))?;
     let path = format!("{}/{file}", node.path);
-    let project = read_json(&path).filter(|project| project.get("tree").is_some_and(serde_json::Value::is_object));
-    if project.is_none() {
+    let Some(project) = read_json(&path).filter(|project| project.get("tree").is_some_and(serde_json::Value::is_object)) else {
         engine.warn(format!("{path}: not a project ree can read (JSON with a \"tree\" object); the directory mounts as it is"));
+        return None;
+    };
+    if let Err(problem) = ignore_paths::project_globs(&project) {
+        engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); the directory mounts as it is"));
+        return None;
     }
-    project
+    Some(project)
+}
+
+/// Runs `f`, a part of a mount, with what `ignored` names left out
+fn with_ignored<T>(engine: &Engine, ignored: Option<Rc<[IgnoreRule]>>, f: impl FnOnce() -> T) -> T {
+    let before = std::mem::replace(&mut engine.state.borrow_mut().project.ignored, ignored);
+    let result = f();
+    engine.state.borrow_mut().project.ignored = before;
+    result
+}
+
+/// Runs `f`, which mounts `project` (a file in `folder`), with what the project's own `globIgnorePaths` name left out too
+fn with_project_ignored<T>(engine: &Engine, project: &serde_json::Value, folder: &str, f: impl FnOnce() -> T) -> T {
+    let globs = ignore_paths::project_globs(project).unwrap_or_default();
+    if globs.is_empty() {
+        return f();
+    }
+    let around = engine.state.borrow().project.ignored.clone();
+    let own = globs.into_iter().map(|glob| IgnoreRule::of_project(glob, folder));
+    let ignored = around.as_deref().unwrap_or_default().iter().cloned().chain(own).collect();
+    with_ignored(engine, Some(ignored), f)
 }
 
 /// How many projects a project can sit inside, the depth where roblox-ui-renderer's cli/rojo.mjs stops
@@ -2630,10 +2663,10 @@ fn mount_nested_project(
     mount.projects += 1;
     mount.project_depth += 1;
     let project_file = format!("{}/default.project.json", node.path);
-    let mounted = project
-        .get("tree")
-        .and_then(serde_json::Value::as_object)
-        .and_then(|tree| mount_project_node(engine, node, &project_file, tree, parent, name, mount, relative, parent_index.as_deref_mut()));
+    let mounted = with_project_ignored(engine, project, &node.path, || {
+        let tree = project.get("tree").and_then(serde_json::Value::as_object)?;
+        mount_project_node(engine, node, &project_file, tree, parent, name, mount, relative, parent_index.as_deref_mut())
+    });
     let instance = match mounted {
         Some(instance) => instance,
         None => mount_plain_directory_as(engine, node, parent, name, mount, relative, parent_index),
@@ -2648,31 +2681,36 @@ fn leaves_project_folder(path: &str, segments: &[&str]) -> bool {
     path.starts_with(['/', '\\']) || matches!(path.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()) || segments.contains(&"..")
 }
 
-/// The target of a `$path` split into `segments`, mounted as the child `name` of `parent`. It is looked up only in `base`'s
-/// listing, which holds nothing outside the project's folder. None when the listing has no such target.
+/// The target of a `$path` (`path`, split into `segments`), mounted as the child `name` of `parent`. It is looked up only in
+/// `base`'s listing, which holds nothing outside the project's folder. None when the listing has no such target.
 #[allow(clippy::too_many_arguments)]
 fn mount_listed_path(
     engine: &Engine,
     base: &ScanNode,
+    path: &str,
     segments: &[&str],
     parent: InstanceId,
     name: &str,
     mount: &mut MountCounts,
     relative: &str,
-    mut parent_index: Option<&mut ChildIndex>,
+    parent_index: Option<&mut ChildIndex>,
 ) -> Option<InstanceId> {
+    // (the projects' `globIgnorePaths` as they are where the `$path` leads)
+    let along = |path: &Path, target: &ScanNode| engine.state.borrow().project.ignored.as_deref().map(|rules| ignore_paths::along(rules, &base.path, path, &target.path));
+    let path = Path::new(path);
     let Some((last, folders)) = segments.split_last() else {
-        return Some(mount_plain_directory_as(engine, base, parent, name, mount, relative, parent_index));
+        return Some(with_ignored(engine, along(path, base), || mount_plain_directory_as(engine, base, parent, name, mount, relative, parent_index)));
     };
     let folder = folders.iter().try_fold(base, |dir, segment| dir.dirs.get(*segment))?;
     if let Some(dir) = folder.dirs.get(*last) {
-        return Some(mount_directory_as(engine, dir, parent, name, mount, relative, parent_index));
+        return Some(with_ignored(engine, along(path, dir), || mount_directory_as(engine, dir, parent, name, mount, relative, parent_index)));
     }
     if !folder.entries.iter().any(|entry| entry == last) {
         return None;
     }
     let full_path = format!("{}/{last}", folder.path);
-    mount_file(engine, &full_path, last, Some(name), parent, mount, parent_index.as_deref_mut(), Some(folder))
+    let ignored = along(path.parent().unwrap_or(Path::new("")), folder);
+    with_ignored(engine, ignored, || mount_file(engine, &full_path, last, Some(name), parent, mount, parent_index, Some(folder)))
 }
 
 /// A node of a nested project's tree (`$path`s relative to `base`, the folder of `project_file`) mounted as the child `name` of
@@ -2703,7 +2741,7 @@ fn mount_project_node(
                 engine.warn(format!("{project_file}: $path {path} leaves the project's folder; not mounted"));
                 return None;
             }
-            let found = mount_listed_path(engine, base, &segments, parent, name, mount, relative, parent_index);
+            let found = mount_listed_path(engine, base, path, &segments, parent, name, mount, relative, parent_index);
             if found.is_none() && optional.is_none() {
                 engine.warn(format!("{project_file}: $path {path} names nothing ree can mount; not mounted"));
             }
@@ -3124,8 +3162,14 @@ fn mount_project_file(
         mount.skipped += 1;
         return None;
     };
+    let project = project.as_deref()?;
+    if let Err(problem) = ignore_paths::project_globs(project) {
+        engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); not mounted"));
+        mount.skipped += 1;
+        return None;
+    }
     let stem = &file_name[..file_name.len() - ".project.json".len()];
-    let name = name.or_else(|| project.as_ref()?.get("name")?.as_str()).unwrap_or(stem);
+    let name = name.or_else(|| project.get("name")?.as_str()).unwrap_or(stem);
     let stopped = if mount.project_depth > MAX_PROJECT_NESTING {
         Some(format!("project nesting too deep (past {MAX_PROJECT_NESTING} levels)"))
     } else if mount.projects >= MAX_PROJECTS_PER_MOUNT {
@@ -3140,7 +3184,7 @@ fn mount_project_file(
     }
     mount.projects += 1;
     mount.project_depth += 1;
-    let instance = mount_project_node(engine, folder, path, tree, parent, name, mount, "", parent_index);
+    let instance = with_project_ignored(engine, project, &folder.path, || mount_project_node(engine, folder, path, tree, parent, name, mount, "", parent_index));
     mount.project_depth -= 1;
     instance
 }
@@ -3258,6 +3302,8 @@ fn mounted_plan(engine: &Engine, path: &str) -> Option<std::sync::Arc<ModelPlan>
 pub struct Mount {
     pub segments: Vec<String>,
     pub target: MountTarget,
+    /// What a Rojo project file's `globIgnorePaths` leave out of a directory ([`crate::rojo::Tree`])
+    pub(crate) ignored: Vec<IgnoreRule>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -3278,7 +3324,7 @@ impl Mount {
             return Err(format!("{flag} {text}: an instance path and a value are needed"));
         }
         let target = if class { MountTarget::Class(value.trim().to_string()) } else { MountTarget::Path(value.to_string()) };
-        Ok(Mount { segments, target })
+        Ok(Mount { segments, target, ignored: Vec::new() })
     }
 }
 
@@ -3331,12 +3377,13 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
             if is_dir.map_err(|e| format!("{}={path}: {e}", spec.segments.join("/")))? {
                 let node = listed(path);
                 engine.state.borrow_mut().dom.reserve(node.approx_instances);
-                match last {
+                let ignored = (!spec.ignored.is_empty()).then(|| spec.ignored.iter().map(|rule| rule.clone().at(&node.path)).collect());
+                with_ignored(engine, ignored, || match last {
                     Some(last) => {
                         mount_directory_as(engine, &node, parent, last, &mut mount, &relative, None);
                     }
                     None => mount_directory(engine, &node, service, &mut mount, service_name),
-                }
+                });
                 keep_listing(engine, node);
             } else {
                 let Some(last) = last else {

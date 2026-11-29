@@ -15,13 +15,20 @@
 //!   beside it, is a DataModel tree. Project files whose `$path`s form a cycle are refused.
 //! - `{ "optional": path }` is skipped when missing; `$properties`, `$attributes` and `$ignoreUnknownInstances` are
 //!   ignored.
+//! - `globIgnorePaths` (this file's and a `$path`ed project file's) goes with the engine's mounts ([`Tree::mounts`]), which
+//!   leave out what it names ([`crate::project::ignore_paths`]); [`mounts`]' text has no place for it.
 //!
 //! What a mounted file or folder becomes (scripts by suffix, `init` files, `.model.json`, `.rbxm` / `.rbxmx`, JSON
 //! modules, a folder's own `default.project.json`) is the mount's business ([`crate::project::mount_at`]), the same for a
 //! file a project maps as for one below a `--roots` folder.
-use std::path::{Component, Path, PathBuf};
+use std::{
+    path::{Component, Path, PathBuf},
+    sync::Arc,
+};
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+
+use crate::project::ignore_paths::{self, Glob, IgnoreRule};
 
 /// The file name a folder's Rojo project has when it has several
 pub const DEFAULT_PROJECT_FILE: &str = "default.project.json";
@@ -92,6 +99,7 @@ pub fn missing_path(file: &Path, at: &str, source: &Path) -> String {
 /// node's children in Rojo's order)
 enum Node {
     Object(Vec<(String, Node)>),
+    Array(Vec<Node>),
     String(String),
     Other,
 }
@@ -116,8 +124,11 @@ impl<'de> Deserialize<'de> for Node {
                 Ok(Node::Object(entries))
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Node, A::Error> {
-                while seq.next_element::<Node>()?.is_some() {}
-                Ok(Node::Other)
+                let mut items = Vec::new();
+                while let Some(item) = seq.next_element()? {
+                    items.push(item);
+                }
+                Ok(Node::Array(items))
             }
             fn visit_str<E>(self, value: &str) -> Result<Node, E> {
                 Ok(Node::String(value.to_string()))
@@ -160,6 +171,15 @@ impl Node {
         }
     }
 
+    /// A project file's `globIgnorePaths`, or why Rojo refuses the project
+    fn ignored(&self) -> Result<Vec<Arc<Glob>>, String> {
+        match self.get("globIgnorePaths") {
+            Some(Node::Array(items)) => ignore_paths::globs(items.iter().map(|item| if let Node::String(text) = item { Some(text.as_str()) } else { None }).collect()),
+            Some(_) => ignore_paths::globs(None),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// The children a tree node names: its keys without `$`, with object values, in Rojo's order: a project node keeps its
     /// children by name (Rojo's ProjectNode `children` is a BTreeMap: byte by byte, `1n`, `ANode`, `_n`, `zNode`; `rojo build`
     /// 7.6.1 and 7.7.0), after what its `$path` makes
@@ -193,7 +213,7 @@ impl Mount {
     pub fn engine_mount(&self) -> crate::project::Mount {
         use crate::project::MountTarget;
         let target = if self.instance { MountTarget::Class(self.value.clone()) } else { MountTarget::Path(self.value.clone()) };
-        crate::project::Mount { segments: self.path.split('/').map(str::to_string).collect(), target }
+        crate::project::Mount { segments: self.path.split('/').map(str::to_string).collect(), target, ignored: Vec::new() }
     }
 }
 
@@ -227,8 +247,12 @@ fn read_project(file: &Path) -> Result<Node, String> {
     crate::files::note(file);
     let bytes = std::fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     // (read as `rojo build` reads a project file, lenient JSONC (project/data_files.rs))
-    let text = crate::project::data_files::read_json_text(&bytes).map_err(|error| format!("{}: not a valid Rojo project ({error})", file.display()))?;
+    let text = crate::project::data_files::read_json_text(&bytes).map_err(|error| not_valid(file, &error))?;
     serde_json::from_str::<Node>(&text).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+fn not_valid(file: &Path, reason: &str) -> String {
+    format!("{}: not a valid Rojo project ({reason})", file.display())
 }
 
 /// A top-level name of a DataModel tree that can be a service (the engine checks the rest)
@@ -252,15 +276,15 @@ pub fn mounts_with(
     source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>,
 ) -> Result<Vec<Mount>, String> {
     let walk = walk(project_file, at, source)?;
-    warnings.extend(walk.missing.iter().map(|mount| missing_path(&walk.file, &mount.path, Path::new(&mount.value))));
-    Ok(walk.mounts)
+    warnings.extend(walk.missing_lines());
+    Ok(walk.mounts.into_iter().map(|(mount, _)| mount).collect())
 }
 
 /// Every `$path` of a project file, also the ones that do not exist: (instance path `a/b`, file or folder, exists)
 pub fn mappings(project_file: &Path) -> Result<Vec<(String, PathBuf, bool)>, String> {
     let mut unchanged = |path| Ok(path);
     let walk = walk(project_file, None, &mut unchanged)?;
-    let present = walk.mounts.into_iter().filter(|mount| !mount.instance).map(|mount| (mount.path, PathBuf::from(mount.value), true));
+    let present = walk.mounts.into_iter().map(|(mount, _)| mount).filter(|mount| !mount.instance).map(|mount| (mount.path, PathBuf::from(mount.value), true));
     Ok(present.chain(walk.missing.into_iter().map(|mount| (mount.path, PathBuf::from(mount.value), false))).collect())
 }
 
@@ -276,12 +300,13 @@ fn walk<'a>(project_file: &Path, at: Option<&str>, source: &'a mut dyn FnMut(Pat
     let Some(tree @ Node::Object(_)) = project.get("tree") else {
         return Err(format!("{}: not a Rojo project (no \"tree\")", file.display()));
     };
-    let mut walk = Walk { file: file.clone(), mounts: Vec::new(), missing: Vec::new(), source };
+    let mut walk = Walk { file: file.clone(), mounts: Vec::new(), missing: Vec::new(), ignored: Vec::new(), source };
     let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    walk.ignore(&project, &file, &base)?;
     let mut files = vec![(file.clone(), identity(&file))];
     // (the root's class is the one its project files give: a tree that is a `$path` to a DataModel project, with more
     // services beside it, is a DataModel tree)
-    let tree = walk.build(tree, "tree", &base, &mut files)?;
+    let tree = walk.build(tree, "tree", (&base, &base), &mut files)?;
     if tree.class.as_deref() == Some("DataModel") {
         for (name, child) in tree.children {
             if !is_service(&name) {
@@ -324,8 +349,8 @@ enum Source {
     /// No `$path`: the node is an instance of its class
     #[default]
     None,
-    /// A file or folder that exists, mounted at the node
-    Found(PathBuf),
+    /// A file or folder that exists, mounted at the node, with the globs that leave out what is in it
+    Found(PathBuf, Vec<IgnoreRule>),
     /// A plain `$path` that doesn't exist, reported
     Missing(PathBuf),
     /// An optional `$path` that doesn't exist, left out quietly
@@ -334,19 +359,33 @@ enum Source {
 
 struct Walk<'a> {
     file: PathBuf,
-    mounts: Vec<Mount>,
+    mounts: Vec<(Mount, Vec<IgnoreRule>)>,
     /// The non-optional `$path`s that do not exist
     missing: Vec<Mount>,
+    /// The `globIgnorePaths` of the project files the node being built sits in, each with its project file's folder
+    ignored: Vec<(Arc<Glob>, PathBuf)>,
     /// What each `$path` stands for ([`mounts_with`])
     source: &'a mut dyn FnMut(PathBuf) -> Result<PathBuf, String>,
 }
 
 impl Walk<'_> {
-    /// Node `name` (its `$path`s relative to `base`) as Rojo builds it (snapshot_project_node in Rojo's
-    /// src/snapshot_middleware/project.rs, 7.x): a `$path` to another project file makes the node that project's tree, its
-    /// class, `$path` and children (paths relative to that file), and the node's own children follow those. `files` are the
-    /// project files the node sits in, the outermost first.
-    fn build(&mut self, node: &Node, name: &str, base: &Path, files: &mut Vec<(PathBuf, PathBuf)>) -> Result<Built, String> {
+    /// What to say about the `$path`s that do not exist ([`missing_path`])
+    fn missing_lines(&self) -> Vec<String> {
+        self.missing.iter().map(|mount| missing_path(&self.file, &mount.path, Path::new(&mount.value))).collect()
+    }
+
+    /// Adds the `globIgnorePaths` of `project`, read from `file`, whose folder is `folder` as the `$path`s to it spell it
+    fn ignore(&mut self, project: &Node, file: &Path, folder: &Path) -> Result<(), String> {
+        let globs = project.ignored().map_err(|reason| not_valid(file, &reason))?;
+        self.ignored.extend(globs.into_iter().map(|glob| (glob, folder.to_path_buf())));
+        Ok(())
+    }
+
+    /// Node `name` (its `$path`s relative to `base`, which the project files' `$path`s spell `spelled`) as Rojo builds it
+    /// (snapshot_project_node in Rojo's src/snapshot_middleware/project.rs, 7.x): a `$path` to another project file makes the
+    /// node that project's tree, its class, `$path` and children (paths relative to that file), and the node's own children
+    /// follow those. `files` are the project files the node sits in, the outermost first.
+    fn build(&mut self, node: &Node, name: &str, (base, spelled): (&Path, &Path), files: &mut Vec<(PathBuf, PathBuf)>) -> Result<Built, String> {
         let mut built = Built { class: node.string("$className").map(str::to_string), ..Built::default() };
         let (path_value, optional) = match node.get("$path") {
             Some(Node::String(path)) => (Some(path.as_str()), false),
@@ -360,24 +399,27 @@ impl Walk<'_> {
             if !source.exists() {
                 built.source = if optional { Source::Skipped } else { Source::Missing(source) };
             } else if source.to_string_lossy().ends_with(".project.json") {
-                let project = self.build_project(&source, files)?;
+                let project = self.build_project(&source, &spelled.join(path_value), files)?;
                 built.class = self.combined_class(name, built.class, project.class, &source, files)?;
                 built.source = project.source;
                 built.children = project.children;
             } else {
-                built.source = Source::Found(source);
+                let spelled = spelled.join(path_value);
+                let ignored = self.ignored.iter().filter_map(|(glob, folder)| IgnoreRule::spelled(glob.clone(), folder, &spelled)).collect();
+                built.source = Source::Found(source, ignored);
             }
         }
         for (child_name, child) in node.children() {
-            let child = self.build(child, child_name, base, files)?;
+            let child = self.build(child, child_name, (base, spelled), files)?;
             built.children.push((child_name.clone(), child));
         }
         Ok(built)
     }
 
     /// The tree of project file `file`, which a `$path` names, as [`Walk::build`] builds it; nothing for a file without a
-    /// tree. A file that is already one of `files` is refused: a project can't include itself.
-    fn build_project(&mut self, file: &Path, files: &mut Vec<(PathBuf, PathBuf)>) -> Result<Built, String> {
+    /// tree. A file that is already one of `files` is refused: a project can't include itself. `spelled`: the file as the
+    /// `$path`s to it spell it.
+    fn build_project(&mut self, file: &Path, spelled: &Path, files: &mut Vec<(PathBuf, PathBuf)>) -> Result<Built, String> {
         let real = identity(file);
         if let Some(first) = files.iter().position(|(_, seen)| *seen == real) {
             let dir = self.file.parent().unwrap_or(Path::new(""));
@@ -392,9 +434,13 @@ impl Walk<'_> {
             return Ok(Built::default());
         };
         let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let spelled = spelled.parent().unwrap_or(&base);
+        let outer = self.ignored.len();
+        self.ignore(&project, file, spelled)?;
         files.push((file.to_path_buf(), real));
-        let built = self.build(tree, "tree", &base, files);
+        let built = self.build(tree, "tree", (&base, spelled), files);
         files.pop();
+        self.ignored.truncate(outer);
         built
     }
 
@@ -417,13 +463,13 @@ impl Walk<'_> {
     fn place(&mut self, node: Built, segments: &mut Vec<String>) {
         match node.source {
             // (Rojo reads no Roblox archive: a $path to a .rbx file makes nothing, though `--mount` reads one)
-            Source::Found(source) if source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rbx")) && !source.is_dir() => {}
-            Source::Found(source) => self.mounts.push(Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }),
+            Source::Found(source, _) if source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rbx")) && !source.is_dir() => {}
+            Source::Found(source, ignored) => self.mounts.push((Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }, ignored)),
             Source::Missing(source) => self.missing.push(Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }),
             Source::Skipped => {}
             Source::None => {
                 if let (Some(class), true) = (node.class, segments.len() > 1) {
-                    self.mounts.push(Mount { instance: true, path: segments.join("/"), value: class });
+                    self.mounts.push((Mount { instance: true, path: segments.join("/"), value: class }, Vec::new()));
                 }
             }
         }
@@ -451,14 +497,21 @@ impl Tree {
     /// The tree of project file `file` (relative to the current directory); `at` places a tree that is not a DataModel
     /// (`--rojo-at Service/Name`; else ReplicatedStorage/<project name>)
     pub fn read(file: &Path, at: Option<&str>) -> Result<Tree, String> {
+        Tree::read_with(file, at, &mut |path| Ok(path))
+    }
+
+    /// [`Tree::read`], each `$path` first handed to `source`, which can stand another file or folder in for it ([`mounts_with`]).
+    /// Its mounts carry the project files' `globIgnorePaths`, which [`mounts_with`]' do not.
+    pub fn read_with(file: &Path, at: Option<&str>, source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>) -> Result<Tree, String> {
         let file = resolve(Path::new(""), &file.to_string_lossy());
         if !file.is_file() {
             crate::files::note(&file);
             return Err(format!("Rojo project {}: no such file", file.display()));
         }
-        let mut missing = Vec::new();
-        let mounts = mounts(&file, at, &mut missing)?;
-        Ok(Tree { mounts: mounts.iter().map(Mount::engine_mount).collect(), file, missing })
+        let walk = walk(&file, at, source)?;
+        let missing = walk.missing_lines();
+        let mounts = walk.mounts.into_iter().map(|(mount, ignored)| crate::project::Mount { ignored, ..mount.engine_mount() }).collect();
+        Ok(Tree { mounts, file, missing })
     }
 
     /// The project file's folder: the folder content paths are read from unless `--project` names one, and the place's
@@ -621,8 +674,8 @@ mod tests {
         assert_eq!(
             tree.mounts,
             vec![
-                EngineMount { segments: vec!["ServerScriptService".into(), "Server".into()], target: MountTarget::Path(dir.join("src").join("server").to_string_lossy().into_owned()) },
-                EngineMount { segments: vec!["Workspace".into(), "Spawn".into()], target: MountTarget::Class("SpawnLocation".into()) },
+                EngineMount { segments: vec!["ServerScriptService".into(), "Server".into()], target: MountTarget::Path(dir.join("src").join("server").to_string_lossy().into_owned()), ignored: Vec::new() },
+                EngineMount { segments: vec!["Workspace".into(), "Spawn".into()], target: MountTarget::Class("SpawnLocation".into()), ignored: Vec::new() },
             ]
         );
         assert_eq!(tree.missing, ["game.project.json maps ServerScriptService.Gone to gone, which doesn't exist"]);
