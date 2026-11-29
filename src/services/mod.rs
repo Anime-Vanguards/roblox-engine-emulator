@@ -18,6 +18,9 @@ pub mod input_actions;
 pub mod json;
 pub mod localization;
 pub mod context_actions;
+pub(crate) mod core_settings;
+#[cfg(test)]
+mod core_settings_tests;
 #[cfg(test)]
 mod context_actions_tests;
 pub mod pathfinding;
@@ -1458,12 +1461,16 @@ pub struct CoreGuiSwitches {
     topbar_off: bool,
     /// The booleans SetCore gave the core scripts' other switches ([`CORE_SWITCHES`]), by place in that list
     settings: [Option<bool>; CORE_SWITCHES.len()],
+    /// What SetCore gave ChatActive, as a copy (each GetCore answers another), and what it gave that the deferred queue has yet to reach
+    /// (core_settings.rs)
+    chat_active: Option<crate::lua::bindable::Sent>,
+    chat_sent: std::collections::VecDeque<crate::lua::bindable::Sent>,
 }
 
 /// The switches of Roblox's core scripts that StarterGui:SetCore sets and GetCore reads back as a boolean, and where each starts. All
 /// but two take true or false only, any other value (nil and none too) changing nothing, as TopbarEnabled; ResetButtonCallback takes
 /// a BindableEvent too, which turns it on, and AvatarContextMenuEnabled takes any value, on unless false or nil. ChatActive keeps
-/// whatever it is given, AvatarContextMenuTarget nothing (GetCore nil), and the six Player*Event names are a BindableEvent each
+/// a copy of whatever it is given (read from the next place in the deferred queue on), AvatarContextMenuTarget nothing (GetCore nil), and the six Player*Event names are a BindableEvent each
 /// (`Event`, parentless, the same at each call). Measured in 0.747 clients running their core scripts, two sessions alike
 /// (tools/parity/probes/core_settings.luau).
 const CORE_SWITCHES: [(&str, bool); 5] = [("ResetButtonCallback", true), ("PointsNotificationsActive", true), ("BadgesNotificationsActive", true), ("AvatarContextMenuEnabled", false), ("DevConsoleVisible", false)];
@@ -1869,15 +1876,6 @@ fn install_gui_and_input(behaviors: &mut Behaviors, reflection: &Reflection, opt
     }
 }
 
-/// The settings StarterGui's SetCore takes on a client: those Roblox's core scripts register (Roblox's StarterGui documentation,
-/// its SetCore list and the GetCore names it marks settable). Any other raises "SetCore: <name> has not been registered by the
-/// CoreScripts" (measured, 0.747; the sim's clients run no core scripts, so there every name raises: service_answers.luau).
-const SET_CORE: &[&str] = &[
-    "ChatActive", "PointsNotificationsActive", "BadgesNotificationsActive", "ResetButtonCallback", "ChatMakeSystemMessage", "SendNotification",
-    "TopbarEnabled", "DevConsoleVisible", "PromptSendFriendRequest", "PromptUnfriend", "PromptBlockPlayer", "PromptUnblockPlayer",
-    "AvatarContextMenuEnabled", "AvatarContextMenuTarget", "AddAvatarContextMenuOption", "RemoveAvatarContextMenuOption", "AvatarContextMenuTheme",
-    "CoreGuiChatConnections", "ChatWindowSize", "ChatWindowPosition", "ChatBarDisabled",
-];
 /// The settings GetCore reads on a client (Roblox's StarterGui documentation; VRRotationIntensity only with VR on, which no
 /// client profile here turns on; TopbarEnabled, ResetButtonCallback and AvatarContextMenuTarget measured in 0.747 clients running
 /// their core scripts, [`CORE_SWITCHES`]). Any other raises "GetCore: <name> has not been registered by the CoreScripts" (measured likewise).
@@ -1886,9 +1884,6 @@ const GET_CORE: &[&str] = &[
     "ChatBarDisabled", "GetBlockedUserIds", "PlayerBlockedEvent", "PlayerUnblockedEvent", "PlayerMutedEvent", "PlayerUnmutedEvent",
     "PlayerFriendedEvent", "PlayerUnfriendedEvent", "DevConsoleVisible", "TopbarEnabled", "ResetButtonCallback", "AvatarContextMenuTarget",
 ];
-/// The named registry value holding ChatActive's value once SetCore gave one (a table of it: the value may be nil)
-const CHAT_ACTIVE: &str = "ree.chatactive";
-
 /// A script value's name in "Unable to cast X to Y" as a method's argument cast writes it: "double", "bool", "Array" or
 /// "Dictionary" for a table, "Function", an enum item's enum (measured, 0.747: SetCoreGuiEnabled, GetPlayerByUserId,
 /// GetAssetFetchStatus; tools/parity/probes/service_answers.luau).
@@ -1988,55 +1983,9 @@ fn install_starter_debris_sound(behaviors: &mut Behaviors, reflection: &Reflecti
     // StarterGui / Debris / Sound
     if let Some(starter) = class(reflection, "StarterGui") {
         let server = options.server();
-        // (Roblox's own UI is not emulated: SetCore of a name the core scripts register reports itself, but TopbarEnabled, which
-        // the engine keeps for GetCore and the recorder; GetCore keeps its first answers. A server's SetCore warns "StarterGui:SetCore must be called from a local script." and does nothing: measured,
-        // 0.747, tools/parity/probes/service_answers.luau)
+        // (core_settings.rs)
         if let Some(n) = name(reflection, "SetCore") {
-            behaviors.add_method(starter, n, strings(FIRST, method(move |lua, engine, _, args| {
-                let name = args.string(1).map(|s| s.to_string_lossy()).unwrap_or_default();
-                if server {
-                    engine.output("warn", "StarterGui:SetCore must be called from a local script.", None);
-                    return Ok(none());
-                }
-                if !SET_CORE.contains(&name.as_str()) {
-                    return raise(format!("SetCore: {name} has not been registered by the CoreScripts"));
-                }
-                // (the top bar's player list: `true` shows it, `false` hides it, and any other value, nil and none too, changes
-                // nothing and raises nothing; GetCore reads it back, a boolean. Measured in 0.747 clients running their core
-                // scripts, two sessions alike. The recorder keeps it for ror: record/mod.rs `~StarterGui`)
-                if name == "TopbarEnabled" {
-                    if let LuaValue::Boolean(on) = args.get(2) {
-                        engine.state.borrow_mut().core_gui.topbar_off = !*on;
-                    }
-                    return Ok(none());
-                }
-                if let Some(index) = CORE_SWITCHES.iter().position(|(switch, _)| *switch == name) {
-                    let on = match (name.as_str(), args.get(2)) {
-                        ("AvatarContextMenuEnabled", value) => Some(!matches!(value, LuaValue::Nil | LuaValue::Boolean(false))),
-                        (_, LuaValue::Boolean(on)) => Some(*on),
-                        ("ResetButtonCallback", value) => {
-                            let event = super::lua::instance_id(value).is_some_and(|id| engine.reflection.is_a(engine.state.borrow().dom.at(id).class, "BindableEvent"));
-                            event.then_some(true)
-                        }
-                        _ => None,
-                    };
-                    if let Some(on) = on {
-                        engine.state.borrow_mut().core_gui.settings[index] = Some(on);
-                    }
-                    return Ok(none());
-                }
-                if name == "ChatActive" {
-                    let kept = lua.create_table()?;
-                    kept.raw_set(1, args.get(2).clone())?;
-                    lua.set_named_registry_value(CHAT_ACTIVE, kept)?;
-                    return Ok(none());
-                }
-                if name == "AvatarContextMenuTarget" {
-                    return Ok(none());
-                }
-                engine.missing(Some(lua), "StarterGui", "SetCore");
-                Ok(none())
-            })));
+            behaviors.add_method(starter, n, method(move |lua, engine, _, args| core_settings::set_core(lua, engine, args, server)));
         }
         // (GetCore yields on a server until the core scripts register the name: a client casts its name without the warning)
         if let Some(n) = name(reflection, "GetCore") {
@@ -2063,8 +2012,8 @@ fn install_starter_debris_sound(behaviors: &mut Behaviors, reflection: &Reflecti
                     let on = engine.state.borrow().core_gui.settings[index].unwrap_or(CORE_SWITCHES[index].1);
                     return Ok(values([LuaValue::Boolean(on)]));
                 }
-                if !server && name == "ChatActive" && let Ok(LuaValue::Table(kept)) = lua.named_registry_value::<LuaValue>(CHAT_ACTIVE) {
-                    return Ok(values([kept.raw_get::<LuaValue>(1)?]));
+                if !server && name == "ChatActive" && let Some(kept) = &engine.state.borrow().core_gui.chat_active {
+                    return Ok(values([crate::lua::bindable::rebuild(lua, kept)?]));
                 }
                 if !server && name.starts_with("Player") && name.ends_with("Event") {
                     let key = format!("ree.coreevent.{name}");

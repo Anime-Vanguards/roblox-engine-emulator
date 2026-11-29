@@ -22,6 +22,8 @@ local function Get(Name)
 end
 local function Set(Name, Label, ...)
 	local Ok, Problem = pcall(StarterGui.SetCore, StarterGui, Name, ...)
+	-- (ChatActive reads its value once the deferred queue reaches it: set_core.luau)
+	P.sync()
 	print(`{Name} {Label} | {Ok} {P.err(Problem)} | {Get(Name)}`)
 end
 for _, Name in { "ResetButtonCallback", "AvatarContextMenuEnabled", "AvatarContextMenuTarget", "DevConsoleVisible", "ChatActive", "PointsNotificationsActive", "BadgesNotificationsActive", "ChatWindowPosition", "ChatWindowSize", "ChatBarDisabled", "SendNotification", "AvatarContextMenuTheme" } do

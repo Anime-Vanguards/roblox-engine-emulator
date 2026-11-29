@@ -1100,6 +1100,16 @@ pub const ACTION_ACTIVATE_KEY: f64 = 0.62e-6;
 pub const ACTION_EMPTY_NAME_REFUSED: f64 = 2.3e-6;
 pub const ACTION_HOTKEY_REFUSED: f64 = 4.6e-6;
 pub const ACTION_KEY_CODE_REFUSED: f64 = 1.5e-6;
+/// StarterGui:SetCore (services/core_settings.rs) beyond its price in [`method`] (roblox-sim 0.747, rendered clients running their core
+/// scripts, two sessions, the median of 15 samples of two calls; a switch set warm 2.1 to 3.3, cold 6 to 10): a notification with a
+/// Title and a Text 397 to 412 us, ChatActive 97 to 124, AvatarContextMenuTarget 29 to 37, ResetButtonCallback 30 to 40,
+/// DevConsoleVisible 42 to 56, a value refused 80 to 134 (its two logged lines).
+pub const NOTIFICATION_SENT: f64 = 390.0e-6;
+pub const CHAT_ACTIVE_SET: f64 = 90.0e-6;
+pub const MENU_TARGET_SET: f64 = 21.0e-6;
+pub const RESET_BUTTON_SET: f64 = 22.0e-6;
+pub const DEV_CONSOLE_SET: f64 = 35.0e-6;
+pub const SET_CORE_REFUSED: f64 = 80.0e-6;
 /// LocalizationTable and Translator calls (services/localization.rs) beyond their prices in [`method`], measured in a headless 0.747
 /// playing client (the median of 15 samples less an empty loop; two sessions, one on a loaded machine): SetEntries of 1, 10 and 100
 /// entries with no values 3.9, 20.7 and 201 us, 295 and 364 with two and four values each (and 3,009 for 1,000 entries with two);
@@ -3030,7 +3040,7 @@ pub fn method(name: &str) -> f64 {
         "FilterStringForBroadcast" => 0.18,
         "GetNonChatStringForBroadcastAsync" => 0.066,
         "GetNonChatStringForUserAsync" | "GetChatForUserAsync" => 0.13,
-        // (ContextActionService: [`ACTION_INPUT`])
+        // (ContextActionService: [`ACTION_INPUT`]; SetCore: [`NOTIFICATION_SENT`])
         "BindAction" | "BindActionAtPriority" | "BindActionToInputTypes" => 0.1,
         "UnbindAction" => 0.05,
         "UnbindAllActions" | "UnbindActivate" => 0.036,
@@ -3041,6 +3051,7 @@ pub fn method(name: &str) -> f64 {
         "GetButton" => 0.145,
         "BindActivate" => 0.078,
         "GetCurrentLocalToolIcon" => 0.07,
+        "SetCore" => 2.1,
         _ => return CALL,
     }
 }
@@ -3066,7 +3077,7 @@ pub fn method_kinds(name: &str) -> u8 {
         | "GetNonChatStringForUserAsync"
         | "BindAction" | "BindActionAtPriority" | "BindActionToInputTypes" | "UnbindAction" | "UnbindAllActions"
         | "UnbindActivate" | "GetBoundActionInfo" | "GetAllBoundActionInfo" | "SetTitle" | "SetImage" | "SetDescription"
-        | "GetButton" | "BindActivate" | "GetCurrentLocalToolIcon" => 0,
+        | "GetButton" | "BindActivate" | "GetCurrentLocalToolIcon" | "SetCore" => 0,
         "Shapecast" => kind::DEFAULTED,
         "IsDescendantOf" | "IsAncestorOf" | "GetVertexBoneWeights" | "GetVertexBones" | "GetFaceVertices" | "GetFaceColors" | "GetFaceNormals"
         | "GetFaceUVs" | "GetPosition" | "GetNormal" | "GetUV" | "GetBoneName" | "GetColor" | "GetColorAlpha" | "SetColorAlpha" | "SetColor"

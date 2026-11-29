@@ -432,6 +432,15 @@ The bindings as a playing client has them, and what an input runs (measured in 0
 - **Tools:** `LocalToolEquipped` and `LocalToolUnequipped` fire for a `Tool` that becomes, or ceases to be, a child of the local player's character, queued before its `ChildAdded` / `ChildRemoved`; `GetCurrentLocalToolIcon` is the `TextureId` of the character's first `Tool`. `BindActivate` and `UnbindActivate` check their arguments; that a bound input activates the equipped `Tool` is not emulated, and `BindActivate` reports it.
 - **Prices (calm):** a bind 2.95 µs and 0.9 for each input, a `Cancel` 1.75 and its handler, an unbind 1.9, `GetBoundActionInfo` 0.9.
 
+## StarterGui:SetCore (`src/services/core_settings.rs`)
+
+Each name Roblox's core scripts register takes, keeps or refuses its value as on a client that runs them; nothing is drawn, so nothing a player would press happens (measured in rendered 0.747 clients running their core scripts, `core_settings.luau` and `set_core.luau`; the casts on a client and a server, `set_core_args.luau`):
+
+- The value is cast first, copied as a `BindableEvent`'s argument is (`tables cannot be cyclic`, `Invalid table key type used`), then the name. Then a server warns `StarterGui:SetCore must be called from a local script.`, and a name no core script registered raises `SetCore: <name> has not been registered by the CoreScripts`. A registered name raises nothing and does not yield.
+- A refused value changes nothing and is logged: `SetCore: Unexpected error while invoking callback: <text>` (a client's line has the core script's own place before the text, which changes with Roblox's releases). `SendNotification`, `ChatMakeSystemMessage` and the chat window's names take any value without a word, a notification without a `Title` too.
+- `ChatActive` keeps a copy, which `GetCore` reads (a copy each time) once the deferred queue reaches the `SetCore`'s place; the other switches read at once.
+- Prompts for another player are Roblox's dialogs: they report themselves. The names are registered from the start, where a client's are before its first frame but `ResetButtonCallback`, about 3 seconds after the core scripts start.
+
 ## PhysicsService and WorldRoot collision groups (`src/services/physics.rs`)
 
 A registry per DataModel, and one per WorldModel, that remembers collision groups and which pairs collide. ree simulates no collisions (it has no rigid-body contacts): nothing reads the registries but scripts. Measured on a 0.747 client and server (`collision_groups.luau`, `collision_group_args.luau`, `loopback/collision_groups.luau`), WorldRoot's methods and the name warning on a 0.748 playing client and its server (`world_root_groups.luau`, `world_root_group_args.luau`, `world_model_groups.luau`, `world_model_group_places.luau`, `world_model_group_corners.luau`, `collision_group_warnings.luau`, `loopback/world_model_groups.luau`):

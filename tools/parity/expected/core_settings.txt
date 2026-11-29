@@ -1,5 +1,5 @@
 # engine: Roblox Studio 0.747.0.7471481, a rendered 1280 x 720 playing client running its core scripts (StarterScript; script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-28
+# captured: 2026-11-29
 ResetButtonCallback start | boolean true
 AvatarContextMenuEnabled start | boolean false
 AvatarContextMenuTarget start | nil nil

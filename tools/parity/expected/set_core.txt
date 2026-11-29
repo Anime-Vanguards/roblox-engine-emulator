@@ -1,0 +1,572 @@
+# engine: Roblox Studio 0.747.0.7471481, a rendered 1280 x 720 playing client running its core scripts (StarterScript; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+ChatActive at once boolean true
+ChatActive in the queue {1=number 1,2=number 2}
+ChatActive false false {1=number 1,2=number 2}
+after writes {1=number 1,2=number 2}
+mixed {1=number 5}
+keys {1=number 1,<Instance> (Part)=number 2}
+two number 2
+SendNotification nil | true (0)  
+SendNotification true | true (0)  
+SendNotification 5 | true (0)  
+SendNotification text | true (0)  
+SendNotification {} | true (0)  
+SendNotification array | true (0)  
+SendNotification dict | true (0)  
+SendNotification event | true (0)  
+SendNotification player | true (0)  
+SendNotification part | true (0)  
+SendNotification Color3 | true (0)  
+SendNotification item | true (0)  
+SendNotification proxy | true (0)  
+SendNotification cyclic | false (1) tables cannot be cyclic 
+SendNotification bool keys | false (1) Invalid table key type used 
+SendNotification instance keys | true (0)  
+SendNotification nothing | true (0)  
+SendNotification Title | true (0)  
+SendNotification Title and Text | true (0)  
+SendNotification numbers | true (0)  
+SendNotification all | true (0)  
+SendNotification wrong types | true (0)  
+ChatMakeSystemMessage nil | true (0)  
+ChatMakeSystemMessage true | true (0)  
+ChatMakeSystemMessage 5 | true (0)  
+ChatMakeSystemMessage text | true (0)  
+ChatMakeSystemMessage {} | true (0)  
+ChatMakeSystemMessage array | true (0)  
+ChatMakeSystemMessage dict | true (0)  
+ChatMakeSystemMessage event | true (0)  
+ChatMakeSystemMessage player | true (0)  
+ChatMakeSystemMessage part | true (0)  
+ChatMakeSystemMessage Color3 | true (0)  
+ChatMakeSystemMessage item | true (0)  
+ChatMakeSystemMessage proxy | true (0)  
+ChatMakeSystemMessage cyclic | false (1) tables cannot be cyclic 
+ChatMakeSystemMessage bool keys | false (1) Invalid table key type used 
+ChatMakeSystemMessage instance keys | true (0)  
+ChatMakeSystemMessage nothing | true (0)  
+ChatMakeSystemMessage Text | true (0)  
+ChatMakeSystemMessage all | true (0)  
+ChatMakeSystemMessage wrong types | true (0)  
+PromptSendFriendRequest nil | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest true | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest 5 | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest text | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest {} | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest array | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest dict | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest event | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest player | true (0)  refused: PromptSendFriendRequest: A user can not friend themselves!
+PromptSendFriendRequest part | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest Color3 | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest item | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest proxy | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest cyclic | false (1) tables cannot be cyclic 
+PromptSendFriendRequest bool keys | false (1) Invalid table key type used 
+PromptSendFriendRequest instance keys | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptSendFriendRequest nothing | true (0)  refused: Invalid argument to PromptSendFriendRequest
+PromptUnfriend nil | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend true | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend 5 | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend text | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend {} | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend array | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend dict | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend event | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend player | true (0)  refused: PromptUnfriend: A user can not unfriend themselves!
+PromptUnfriend part | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend Color3 | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend item | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend proxy | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend cyclic | false (1) tables cannot be cyclic 
+PromptUnfriend bool keys | false (1) Invalid table key type used 
+PromptUnfriend instance keys | true (0)  refused: Invalid argument to PromptUnfriend
+PromptUnfriend nothing | true (0)  refused: Invalid argument to PromptUnfriend
+PromptBlockPlayer nil | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer true | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer 5 | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer text | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer {} | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer array | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer dict | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer event | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer player | true (0)  refused: PromptBlockPlayer: A user can not block themselves!
+PromptBlockPlayer part | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer Color3 | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer item | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer proxy | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer cyclic | false (1) tables cannot be cyclic 
+PromptBlockPlayer bool keys | false (1) Invalid table key type used 
+PromptBlockPlayer instance keys | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptBlockPlayer nothing | true (0)  refused: Invalid argument to PromptBlockPlayer
+PromptUnblockPlayer nil | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer true | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer 5 | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer text | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer {} | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer array | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer dict | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer event | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer player | true (0)  refused: PromptUnblockPlayer: A user can not block themselves!
+PromptUnblockPlayer part | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer Color3 | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer item | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer proxy | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer cyclic | false (1) tables cannot be cyclic 
+PromptUnblockPlayer bool keys | false (1) Invalid table key type used 
+PromptUnblockPlayer instance keys | true (0)  refused: Invalid argument to PromptUnblockPlayer
+PromptUnblockPlayer nothing | true (0)  refused: Invalid argument to PromptUnblockPlayer
+AddAvatarContextMenuOption nil | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption true | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption 5 | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption text | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption {} | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption array | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption dict | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption event | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption player | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption part | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption Color3 | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption item | true (0)  refused: AddAvatarContextMenuOption given EnumItem is not valid
+AddAvatarContextMenuOption proxy | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption cyclic | false (1) tables cannot be cyclic 
+AddAvatarContextMenuOption bool keys | false (1) Invalid table key type used 
+AddAvatarContextMenuOption instance keys | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption nothing | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption name, event | true (0)  
+AddAvatarContextMenuOption event, name | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption name | true (0)  refused: AddAvatarContextMenuOption second table entry must be a BindableEvent
+AddAvatarContextMenuOption name, function | true (0)  refused: AddAvatarContextMenuOption second table entry must be a BindableEvent
+AddAvatarContextMenuOption number, event | true (0)  refused: AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption
+AddAvatarContextMenuOption more | true (0)  
+AddAvatarContextMenuOption item | true (0)  
+AddAvatarContextMenuOption empty name | true (0)  
+RemoveAvatarContextMenuOption nil | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption true | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption 5 | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption text | true (0)  
+RemoveAvatarContextMenuOption {} | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption array | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption dict | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption event | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption player | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption part | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption Color3 | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption item | true (0)  refused: RemoveAvatarContextMenuOption given EnumItem is not valid
+RemoveAvatarContextMenuOption proxy | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption cyclic | false (1) tables cannot be cyclic 
+RemoveAvatarContextMenuOption bool keys | false (1) Invalid table key type used 
+RemoveAvatarContextMenuOption instance keys | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption nothing | true (0)  refused: RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption
+RemoveAvatarContextMenuOption item | true (0)  
+RemoveAvatarContextMenuOption none | true (0)  
+RemoveAvatarContextMenuOption empty | true (0)  
+AvatarContextMenuTheme nil | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme true | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme 5 | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme text | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme {} | true (0)  
+AvatarContextMenuTheme array | true (0)  refused: AvatarContextMenuTheme got invalid key: 1
+AvatarContextMenuTheme dict | true (0)  refused: AvatarContextMenuTheme got invalid key: a
+AvatarContextMenuTheme event | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme player | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme part | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme Color3 | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme item | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme proxy | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme cyclic | false (1) tables cannot be cyclic 
+AvatarContextMenuTheme bool keys | false (1) Invalid table key type used 
+AvatarContextMenuTheme instance keys | true (0)  refused: AvatarContextMenuTheme got invalid key: <Instance> (Part)
+AvatarContextMenuTheme nothing | true (0)  refused: AvatarContextMenuTheme argument must be a table
+AvatarContextMenuTheme Font | true (0)  
+AvatarContextMenuTheme another enum | true (0)  
+AvatarContextMenuTheme BackgroundTransparency | true (0)  
+AvatarContextMenuTheme text | true (0)  refused: AvatarContextMenuTheme wrong type for key BackgroundTransparency: string. Expected type number
+AvatarContextMenuTheme unknown | true (0)  refused: AvatarContextMenuTheme got invalid key: Nope
+AvatarContextMenuTarget nil | true (0)  
+AvatarContextMenuTarget true | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget 5 | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget text | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget {} | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget array | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget dict | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget event | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget player | true (0)  
+AvatarContextMenuTarget part | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget Color3 | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget item | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget proxy | true (0)  
+AvatarContextMenuTarget cyclic | false (1) tables cannot be cyclic 
+AvatarContextMenuTarget bool keys | false (1) Invalid table key type used 
+AvatarContextMenuTarget instance keys | true (0)  refused: AvatarContextMenuTarget argument must be a Player or nil
+AvatarContextMenuTarget nothing | true (0)  
+ChatWindowSize nil | true (0)  
+ChatWindowSize true | true (0)  
+ChatWindowSize 5 | true (0)  
+ChatWindowSize text | true (0)  
+ChatWindowSize {} | true (0)  
+ChatWindowSize array | true (0)  
+ChatWindowSize dict | true (0)  
+ChatWindowSize event | true (0)  
+ChatWindowSize player | true (0)  
+ChatWindowSize part | true (0)  
+ChatWindowSize Color3 | true (0)  
+ChatWindowSize item | true (0)  
+ChatWindowSize proxy | true (0)  
+ChatWindowSize cyclic | false (1) tables cannot be cyclic 
+ChatWindowSize bool keys | false (1) Invalid table key type used 
+ChatWindowSize instance keys | true (0)  
+ChatWindowSize nothing | true (0)  
+ChatWindowPosition nil | true (0)  
+ChatWindowPosition true | true (0)  
+ChatWindowPosition 5 | true (0)  
+ChatWindowPosition text | true (0)  
+ChatWindowPosition {} | true (0)  
+ChatWindowPosition array | true (0)  
+ChatWindowPosition dict | true (0)  
+ChatWindowPosition event | true (0)  
+ChatWindowPosition player | true (0)  
+ChatWindowPosition part | true (0)  
+ChatWindowPosition Color3 | true (0)  
+ChatWindowPosition item | true (0)  
+ChatWindowPosition proxy | true (0)  
+ChatWindowPosition cyclic | false (1) tables cannot be cyclic 
+ChatWindowPosition bool keys | false (1) Invalid table key type used 
+ChatWindowPosition instance keys | true (0)  
+ChatWindowPosition nothing | true (0)  
+ChatBarDisabled nil | true (0)  
+ChatBarDisabled true | true (0)  
+ChatBarDisabled 5 | true (0)  
+ChatBarDisabled text | true (0)  
+ChatBarDisabled {} | true (0)  
+ChatBarDisabled array | true (0)  
+ChatBarDisabled dict | true (0)  
+ChatBarDisabled event | true (0)  
+ChatBarDisabled player | true (0)  
+ChatBarDisabled part | true (0)  
+ChatBarDisabled Color3 | true (0)  
+ChatBarDisabled item | true (0)  
+ChatBarDisabled proxy | true (0)  
+ChatBarDisabled cyclic | false (1) tables cannot be cyclic 
+ChatBarDisabled bool keys | false (1) Invalid table key type used 
+ChatBarDisabled instance keys | true (0)  
+ChatBarDisabled nothing | true (0)  
+CoreGuiChatConnections nil | true (0)  
+CoreGuiChatConnections true | true (0)  
+CoreGuiChatConnections 5 | true (0)  
+CoreGuiChatConnections text | true (0)  
+CoreGuiChatConnections {} | true (0)  refused: Table 'ChatWindow' must be provided!
+CoreGuiChatConnections array | true (0)  refused: Table 'ChatWindow' must be provided!
+CoreGuiChatConnections dict | true (0)  refused: Table 'ChatWindow' must be provided!
+CoreGuiChatConnections event | true (0)  
+CoreGuiChatConnections player | true (0)  
+CoreGuiChatConnections part | true (0)  
+CoreGuiChatConnections Color3 | true (0)  
+CoreGuiChatConnections item | true (0)  
+CoreGuiChatConnections proxy | true (0)  
+CoreGuiChatConnections cyclic | false (1) tables cannot be cyclic 
+CoreGuiChatConnections bool keys | false (1) Invalid table key type used 
+CoreGuiChatConnections instance keys | true (0)  refused: Table 'ChatWindow' must be provided!
+CoreGuiChatConnections nothing | true (0)  
+CoreGuiChatConnections ChatWindow | true (0)  
+CoreGuiChatConnections ChatWindow text | true (0)  refused: Table 'ChatWindow' must be provided!
+CoreGuiChatConnections ChatWindow, SetCore | true (0)  refused: Both 'SetCore' and 'GetCore' must be tables if provided!
+CoreGuiChatConnections ChatWindow, GetCore | true (0)  refused: Both 'SetCore' and 'GetCore' must be tables if provided!
+TopbarEnabled nil | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled true | true (0)  
+TopbarEnabled 5 | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled text | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled {} | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled array | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled dict | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled event | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled player | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled part | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled Color3 | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled item | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled proxy | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled cyclic | false (1) tables cannot be cyclic 
+TopbarEnabled bool keys | false (1) Invalid table key type used 
+TopbarEnabled instance keys | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+TopbarEnabled nothing | true (0)  refused: SetCore TopbarEnabled argument must be a boolean
+ResetButtonCallback nil | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback true | true (0)  
+ResetButtonCallback 5 | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback text | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback {} | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback array | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback dict | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback event | true (0)  
+ResetButtonCallback player | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback part | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback Color3 | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback item | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback proxy | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback cyclic | false (1) tables cannot be cyclic 
+ResetButtonCallback bool keys | false (1) Invalid table key type used 
+ResetButtonCallback instance keys | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+ResetButtonCallback nothing | true (0)  warned: ResetButtonCallback must be set to a BindableEvent or a boolean
+DevConsoleVisible nil | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible true | true (0)  
+DevConsoleVisible 5 | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible text | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible {} | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible array | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible dict | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible event | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible player | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible part | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible Color3 | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible item | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible proxy | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible cyclic | false (1) tables cannot be cyclic 
+DevConsoleVisible bool keys | false (1) Invalid table key type used 
+DevConsoleVisible instance keys | true (0)  refused: DevConsoleVisible must be given a boolean value.
+DevConsoleVisible nothing | true (0)  refused: DevConsoleVisible must be given a boolean value.
+PointsNotificationsActive nil | true (0)  
+PointsNotificationsActive true | true (0)  
+PointsNotificationsActive 5 | true (0)  
+PointsNotificationsActive text | true (0)  
+PointsNotificationsActive {} | true (0)  
+PointsNotificationsActive array | true (0)  
+PointsNotificationsActive dict | true (0)  
+PointsNotificationsActive event | true (0)  
+PointsNotificationsActive player | true (0)  
+PointsNotificationsActive part | true (0)  
+PointsNotificationsActive Color3 | true (0)  
+PointsNotificationsActive item | true (0)  
+PointsNotificationsActive proxy | true (0)  
+PointsNotificationsActive cyclic | false (1) tables cannot be cyclic 
+PointsNotificationsActive bool keys | false (1) Invalid table key type used 
+PointsNotificationsActive instance keys | true (0)  
+PointsNotificationsActive nothing | true (0)  
+BadgesNotificationsActive nil | true (0)  
+BadgesNotificationsActive true | true (0)  
+BadgesNotificationsActive 5 | true (0)  
+BadgesNotificationsActive text | true (0)  
+BadgesNotificationsActive {} | true (0)  
+BadgesNotificationsActive array | true (0)  
+BadgesNotificationsActive dict | true (0)  
+BadgesNotificationsActive event | true (0)  
+BadgesNotificationsActive player | true (0)  
+BadgesNotificationsActive part | true (0)  
+BadgesNotificationsActive Color3 | true (0)  
+BadgesNotificationsActive item | true (0)  
+BadgesNotificationsActive proxy | true (0)  
+BadgesNotificationsActive cyclic | false (1) tables cannot be cyclic 
+BadgesNotificationsActive bool keys | false (1) Invalid table key type used 
+BadgesNotificationsActive instance keys | true (0)  
+BadgesNotificationsActive nothing | true (0)  
+AvatarContextMenuEnabled nil | true (0)  
+AvatarContextMenuEnabled true | true (0)  
+AvatarContextMenuEnabled 5 | true (0)  
+AvatarContextMenuEnabled text | true (0)  
+AvatarContextMenuEnabled {} | true (0)  
+AvatarContextMenuEnabled array | true (0)  
+AvatarContextMenuEnabled dict | true (0)  
+AvatarContextMenuEnabled event | true (0)  
+AvatarContextMenuEnabled player | true (0)  
+AvatarContextMenuEnabled part | true (0)  
+AvatarContextMenuEnabled Color3 | true (0)  
+AvatarContextMenuEnabled item | true (0)  
+AvatarContextMenuEnabled proxy | true (0)  
+AvatarContextMenuEnabled cyclic | false (1) tables cannot be cyclic 
+AvatarContextMenuEnabled bool keys | false (1) Invalid table key type used 
+AvatarContextMenuEnabled instance keys | true (0)  
+AvatarContextMenuEnabled nothing | true (0)  
+VREnableControllerModels nil | true (0)  
+VREnableControllerModels true | true (0)  
+VREnableControllerModels 5 | true (0)  
+VREnableControllerModels text | true (0)  
+VREnableControllerModels {} | true (0)  
+VREnableControllerModels array | true (0)  
+VREnableControllerModels dict | true (0)  
+VREnableControllerModels event | true (0)  
+VREnableControllerModels player | true (0)  
+VREnableControllerModels part | true (0)  
+VREnableControllerModels Color3 | true (0)  
+VREnableControllerModels item | true (0)  
+VREnableControllerModels proxy | true (0)  
+VREnableControllerModels cyclic | false (1) tables cannot be cyclic 
+VREnableControllerModels bool keys | false (1) Invalid table key type used 
+VREnableControllerModels instance keys | true (0)  
+VREnableControllerModels nothing | true (0)  
+VRLaserPointerMode nil | true (0)  
+VRLaserPointerMode true | true (0)  
+VRLaserPointerMode 5 | true (0)  
+VRLaserPointerMode text | true (0)  
+VRLaserPointerMode {} | true (0)  
+VRLaserPointerMode array | true (0)  
+VRLaserPointerMode dict | true (0)  
+VRLaserPointerMode event | true (0)  
+VRLaserPointerMode player | true (0)  
+VRLaserPointerMode part | true (0)  
+VRLaserPointerMode Color3 | true (0)  
+VRLaserPointerMode item | true (0)  
+VRLaserPointerMode proxy | true (0)  
+VRLaserPointerMode cyclic | false (1) tables cannot be cyclic 
+VRLaserPointerMode bool keys | false (1) Invalid table key type used 
+VRLaserPointerMode instance keys | true (0)  
+VRLaserPointerMode nothing | true (0)  
+PromptFriend nil | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend true | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend 5 | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend text | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend {} | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend array | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend dict | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend event | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend player | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend part | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend Color3 | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend item | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend proxy | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend cyclic | false (1) tables cannot be cyclic 
+PromptFriend bool keys | false (1) Invalid table key type used 
+PromptFriend instance keys | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+PromptFriend nothing | false (1) SetCore: PromptFriend has not been registered by the CoreScripts 
+VRRotationIntensity nil | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity true | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity 5 | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity text | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity {} | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity array | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity dict | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity event | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity player | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity part | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity Color3 | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity item | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity proxy | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity cyclic | false (1) tables cannot be cyclic 
+VRRotationIntensity bool keys | false (1) Invalid table key type used 
+VRRotationIntensity instance keys | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+VRRotationIntensity nothing | false (1) SetCore: VRRotationIntensity has not been registered by the CoreScripts 
+PlayerBlockedEvent nil | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent true | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent 5 | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent text | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent {} | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent array | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent dict | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent event | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent player | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent part | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent Color3 | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent item | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent proxy | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent cyclic | false (1) tables cannot be cyclic 
+PlayerBlockedEvent bool keys | false (1) Invalid table key type used 
+PlayerBlockedEvent instance keys | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+PlayerBlockedEvent nothing | false (1) SetCore: PlayerBlockedEvent has not been registered by the CoreScripts 
+GetBlockedUserIds nil | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds true | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds 5 | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds text | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds {} | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds array | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds dict | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds event | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds player | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds part | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds Color3 | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds item | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds proxy | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds cyclic | false (1) tables cannot be cyclic 
+GetBlockedUserIds bool keys | false (1) Invalid table key type used 
+GetBlockedUserIds instance keys | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+GetBlockedUserIds nothing | false (1) SetCore: GetBlockedUserIds has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme nil | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme true | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme 5 | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme text | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme {} | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme array | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme dict | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme event | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme player | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme part | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme Color3 | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme item | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme proxy | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme cyclic | false (1) tables cannot be cyclic 
+SetAvatarContextMenuTheme bool keys | false (1) Invalid table key type used 
+SetAvatarContextMenuTheme instance keys | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+SetAvatarContextMenuTheme nothing | false (1) SetCore: SetAvatarContextMenuTheme has not been registered by the CoreScripts 
+ nil | false (1) SetCore:  has not been registered by the CoreScripts 
+ true | false (1) SetCore:  has not been registered by the CoreScripts 
+ 5 | false (1) SetCore:  has not been registered by the CoreScripts 
+ text | false (1) SetCore:  has not been registered by the CoreScripts 
+ {} | false (1) SetCore:  has not been registered by the CoreScripts 
+ array | false (1) SetCore:  has not been registered by the CoreScripts 
+ dict | false (1) SetCore:  has not been registered by the CoreScripts 
+ event | false (1) SetCore:  has not been registered by the CoreScripts 
+ player | false (1) SetCore:  has not been registered by the CoreScripts 
+ part | false (1) SetCore:  has not been registered by the CoreScripts 
+ Color3 | false (1) SetCore:  has not been registered by the CoreScripts 
+ item | false (1) SetCore:  has not been registered by the CoreScripts 
+ proxy | false (1) SetCore:  has not been registered by the CoreScripts 
+ cyclic | false (1) tables cannot be cyclic 
+ bool keys | false (1) Invalid table key type used 
+ instance keys | false (1) SetCore:  has not been registered by the CoreScripts 
+ nothing | false (1) SetCore:  has not been registered by the CoreScripts 
+5 nil | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 true | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 5 | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 text | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 {} | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 array | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 dict | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 event | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 player | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 part | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 Color3 | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 item | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 proxy | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 cyclic | false (1) tables cannot be cyclic 
+5 bool keys | false (1) Invalid table key type used 
+5 instance keys | false (1) SetCore: 5 has not been registered by the CoreScripts 
+5 nothing | false (1) SetCore: 5 has not been registered by the CoreScripts 
+AvatarContextMenuTheme BackgroundImage | true (0)  refused: AvatarContextMenuTheme wrong type for key BackgroundImage: boolean. Expected type string
+AvatarContextMenuTheme BackgroundTransparency | true (0)  refused: AvatarContextMenuTheme wrong type for key BackgroundTransparency: boolean. Expected type number
+AvatarContextMenuTheme BackgroundColor | true (0)  refused: AvatarContextMenuTheme wrong type for key BackgroundColor: boolean. Expected type Color3
+AvatarContextMenuTheme BackgroundImageScaleType | true (0)  refused: AvatarContextMenuTheme wrong type for key BackgroundImageScaleType: boolean. Expected type EnumItem
+AvatarContextMenuTheme BackgroundImageSliceCenter | true (0)  refused: AvatarContextMenuTheme wrong type for key BackgroundImageSliceCenter: boolean. Expected type Rect
+AvatarContextMenuTheme NameTagColor | true (0)  refused: AvatarContextMenuTheme wrong type for key NameTagColor: boolean. Expected type Color3
+AvatarContextMenuTheme NameUnderlineColor | true (0)  refused: AvatarContextMenuTheme wrong type for key NameUnderlineColor: boolean. Expected type Color3
+AvatarContextMenuTheme ButtonFrameColor | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonFrameColor: boolean. Expected type Color3
+AvatarContextMenuTheme ButtonFrameTransparency | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonFrameTransparency: boolean. Expected type number
+AvatarContextMenuTheme ButtonColor | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonColor: boolean. Expected type Color3
+AvatarContextMenuTheme ButtonTransparency | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonTransparency: boolean. Expected type number
+AvatarContextMenuTheme ButtonHoverColor | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonHoverColor: boolean. Expected type Color3
+AvatarContextMenuTheme ButtonHoverTransparency | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonHoverTransparency: boolean. Expected type number
+AvatarContextMenuTheme ButtonUnderlineColor | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonUnderlineColor: boolean. Expected type Color3
+AvatarContextMenuTheme ButtonImage | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonImage: boolean. Expected type string
+AvatarContextMenuTheme ButtonImageScaleType | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonImageScaleType: boolean. Expected type EnumItem
+AvatarContextMenuTheme ButtonImageSliceCenter | true (0)  refused: AvatarContextMenuTheme wrong type for key ButtonImageSliceCenter: boolean. Expected type Rect
+AvatarContextMenuTheme ButtonHoverImage | true (0)  refused: AvatarContextMenuTheme got invalid key: ButtonHoverImage
+AvatarContextMenuTheme Font | true (0)  refused: AvatarContextMenuTheme wrong type for key Font: boolean. Expected type EnumItem
+AvatarContextMenuTheme TextColor | true (0)  refused: AvatarContextMenuTheme wrong type for key TextColor: boolean. Expected type Color3
+AvatarContextMenuTheme TextScale | true (0)  refused: AvatarContextMenuTheme wrong type for key TextScale: boolean. Expected type number
+AvatarContextMenuTheme LeftScrollImage | true (0)  refused: AvatarContextMenuTheme got invalid key: LeftScrollImage
+AvatarContextMenuTheme ScrollLeftImage | true (0)  refused: AvatarContextMenuTheme wrong type for key ScrollLeftImage: boolean. Expected type string
+AvatarContextMenuTheme ScrollRightImage | true (0)  refused: AvatarContextMenuTheme wrong type for key ScrollRightImage: boolean. Expected type string
+AvatarContextMenuTheme SelectedCharacterIndicator | true (0)  refused: AvatarContextMenuTheme wrong type for key SelectedCharacterIndicator: boolean. Expected type Instance
+AvatarContextMenuTheme Size | true (0)  refused: AvatarContextMenuTheme wrong type for key Size: boolean. Expected type UDim2
+AvatarContextMenuTheme MinSize | true (0)  refused: AvatarContextMenuTheme wrong type for key MinSize: boolean. Expected type Vector2
+AvatarContextMenuTheme MaxSize | true (0)  refused: AvatarContextMenuTheme wrong type for key MaxSize: boolean. Expected type Vector2
+AvatarContextMenuTheme AspectRatio | true (0)  refused: AvatarContextMenuTheme wrong type for key AspectRatio: boolean. Expected type number
+AvatarContextMenuTheme AnchorPoint | true (0)  refused: AvatarContextMenuTheme wrong type for key AnchorPoint: boolean. Expected type Vector2
+AvatarContextMenuTheme OnScreenPosition | true (0)  refused: AvatarContextMenuTheme wrong type for key OnScreenPosition: boolean. Expected type UDim2
+AvatarContextMenuTheme OffScreenPosition | true (0)  refused: AvatarContextMenuTheme wrong type for key OffScreenPosition: boolean. Expected type UDim2
+AvatarContextMenuTheme TextSize | true (0)  refused: AvatarContextMenuTheme got invalid key: TextSize
+AvatarContextMenuTheme Position | true (0)  refused: AvatarContextMenuTheme got invalid key: Position
+no name | false Argument 1 missing or nil
+nil name | false Argument 1 missing or nil
+number name | false SetCore: 5 has not been registered by the CoreScripts
+nil name, cyclic | false tables cannot be cyclic
+unregistered, cyclic | false tables cannot be cyclic
+unregistered, bool keys | false Invalid table key type used
+callback invoked 0
+in a sort true

@@ -81,6 +81,8 @@ pub enum JobTarget {
     DisconnectRun(u32),
     /// A CollectionService collection's update for an instance (services/collections.rs run_job; the job's arguments say which)
     Collection(InstanceId),
+    /// SetCore("ChatActive")'s value becomes what GetCore reads (services/core_settings.rs chat_active)
+    ChatActive,
 }
 
 pub struct Job {
@@ -1863,6 +1865,7 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, job: Job) -> LuaResult<()> {
         JobTarget::Start(key) => crate::scripts::run_start(lua, engine, key)?,
         JobTarget::DisconnectRun(key) => crate::scripts::disconnect_run(&mut engine.state.borrow_mut(), key),
         JobTarget::Collection(id) => crate::services::collections::run_job(lua, engine, id, &job.args)?,
+        JobTarget::ChatActive => crate::services::core_settings::chat_active(&mut engine.state.borrow_mut()),
     }
     Ok(())
 }

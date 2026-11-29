@@ -274,7 +274,7 @@ fn a_loopback_run_lists_both_sides() {
 		local Humanoid = Instance.new("Humanoid")
 		Humanoid:UnequipTools()
 		Humanoid:UnequipTools()
-		game:GetService("StarterGui"):SetCore("SendNotification", { Title = "a", Text = "b" })
+		game:GetService("ContextActionService"):BindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.F)
 	end,
 }
 "#,
@@ -283,11 +283,11 @@ fn a_loopback_run_lists_both_sides() {
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let sides: Vec<String> = summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] == "missing").map(|line| format!("{} {}", line["side"].as_str().unwrap(), line["message"].as_str().unwrap())).collect();
-    assert_eq!(sides, ["server Humanoid.UnequipTools is not emulated", "client Humanoid.UnequipTools is not emulated", "client StarterGui.SetCore is not emulated"]);
+    assert_eq!(sides, ["server Humanoid.UnequipTools is not emulated", "client Humanoid.UnequipTools is not emulated", "client ContextActionService.BindActivate is not emulated"]);
     let list = summary["unemulated"].as_array().unwrap();
     assert_eq!(list[0]["member"], "Humanoid.UnequipTools");
     assert_eq!(list[0]["count"], 3);
-    assert_eq!(list[1], json!({ "member": "StarterGui.SetCore", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:9" }));
+    assert_eq!(list[1], json!({ "member": "ContextActionService.BindActivate", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:9" }));
 }
 
 /// Stand-ins for what a client fetches from the web (another account's name, an avatar, a badge) answer as before and report

@@ -1,0 +1,23 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-29
+no arguments | false (1) Argument 1 missing or nil 
+nil | false (1) Argument 1 missing or nil 
+nil, nil | false (1) Argument 1 missing or nil 
+name | false (1) SetCore: Nope has not been registered by the CoreScripts 
+name, nil | false (1) SetCore: Nope has not been registered by the CoreScripts 
+name, value | false (1) SetCore: Nope has not been registered by the CoreScripts 
+number | false (1) SetCore: 5 has not been registered by the CoreScripts 
+bool | false (1) SetCore: true has not been registered by the CoreScripts argument #1 expects a string, but boolean was passed
+table | false (1) SetCore: {} has not been registered by the CoreScripts argument #1 expects a string, but table was passed
+nil, value | false (1) Argument 1 missing or nil 
+nil, cyclic | false (1) tables cannot be cyclic 
+name, cyclic | false (1) tables cannot be cyclic 
+name, bool keys | false (1) Invalid table key type used 
+name, deep | false (1) Max lua stack size reached 
+name, function | false (1) SetCore: Nope has not been registered by the CoreScripts 
+name, table of functions | false (1) SetCore: Nope has not been registered by the CoreScripts 
+name, proxy | false (1) SetCore: Nope has not been registered by the CoreScripts 
+name, instance keys | false (1) SetCore: Nope has not been registered by the CoreScripts 
+name, mixed | false (1) SetCore: Nope has not been registered by the CoreScripts 
+bool, cyclic | false (1) tables cannot be cyclic 
+name, value, cyclic | false (1) SetCore: Nope has not been registered by the CoreScripts 
