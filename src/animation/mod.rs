@@ -38,7 +38,14 @@ mod curve_tests;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use glam::{Affine3A, Quat, Vec3A, Vec4};
 use mlua::prelude::*;
@@ -101,6 +108,14 @@ struct Track {
     /// pair: [`replicate`])
     asset: Str,
     relay: Relay,
+    /// Instance version when `cached_looped`, `cached_priority_rank` and the stored values below were last synced.
+    prop_version: u32,
+    prop_cached: bool,
+    cached_looped: bool,
+    cached_priority_rank: u32,
+    stored_time: f64,
+    stored_weight: f32,
+    stored_playing: bool,
 }
 
 /// Where a track's changes go in a loopback pair ([`replicate`]): a script's own track sends them when it replicates; a copy of
@@ -157,6 +172,124 @@ struct Animations {
     played: u64,
     /// The copies of the other side's tracks ([`receive`]) by Animator: each asset's one track, kept (pinned) as long as the Animator
     copies: FxHashMap<InstanceId, Vec<(Str, InstanceId)>>,
+    /// Cached [`placement`] results valid while `state.dom.structure_version == placement_version`
+    placement_version: u64,
+    placement_cache: FxHashMap<InstanceId, Placement>,
+    /// Last written finite pose per animator, so unchanged frames (frozen, held, weight-0) skip sampling and writes
+    last_poses: FxHashMap<InstanceId, LastPose>,
+    /// Reused scratch storage for [`step_of`] and [`pose`]
+    scratch: StepScratch,
+}
+
+#[derive(Default)]
+struct LastPose {
+    rig_id: u64,
+    /// `(clip_id, time_bits, weight_bits, priority_rank)`
+    tracks: Vec<(u64, u32, u32, u32)>,
+    /// `state.dom.get(joint).map(|i| i.version)` for each joint in `rig.all`
+    joint_versions: Vec<Option<u32>>,
+    /// `(face_id, version)` when `rig.face` was written
+    face_version: Option<(InstanceId, u32)>,
+}
+
+/// Up to 4 layers stored inline for multi-track joint blending without heap allocations.
+struct SmallLayers {
+    inline: [Layer; 4],
+    len: u8,
+    spill: Vec<Layer>,
+}
+
+impl SmallLayers {
+    fn new() -> Self {
+        SmallLayers { inline: [(0, 0.0, Quat::IDENTITY, Vec3A::ZERO); 4], len: 0, spill: Vec::new() }
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.len = 0;
+        if !self.spill.is_empty() {
+            self.spill.clear();
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, layer: Layer) {
+        if (self.len as usize) < 4 {
+            self.inline[self.len as usize] = layer;
+            self.len += 1;
+        } else {
+            if self.spill.is_empty() {
+                self.spill.extend_from_slice(&self.inline);
+            }
+            self.spill.push(layer);
+        }
+    }
+
+    #[inline]
+    fn as_mut_slice(&mut self) -> &mut [Layer] {
+        if !self.spill.is_empty() { &mut self.spill } else { &mut self.inline[..self.len as usize] }
+    }
+
+    fn clone_into(&self, dst: &mut SmallLayers) {
+        dst.len = self.len;
+        dst.inline = self.inline;
+        dst.spill.clear();
+        if !self.spill.is_empty() {
+            dst.spill.extend_from_slice(&self.spill);
+        }
+    }
+}
+
+struct JointSlot {
+    layers: SmallLayers,
+    has_turning: bool,
+    turning: SmallLayers,
+}
+
+impl JointSlot {
+    fn new() -> Self {
+        JointSlot { layers: SmallLayers::new(), has_turning: false, turning: SmallLayers::new() }
+    }
+}
+
+#[derive(Default)]
+struct PoseScratch {
+    slot_epoch: Vec<u32>,
+    epoch: u32,
+    posed_order: Vec<u32>,
+    slots: Vec<JointSlot>,
+    face_values: Vec<(NameId, Vec<(u32, f32, f32)>)>,
+}
+
+impl PoseScratch {
+    fn begin(&mut self, rig_joints: usize) -> u32 {
+        if self.epoch == u32::MAX {
+            self.slot_epoch.fill(0);
+            self.epoch = 1;
+        } else {
+            self.epoch += 1;
+        }
+        if self.slot_epoch.len() < rig_joints {
+            self.slot_epoch.resize(rig_joints, 0);
+        }
+        if self.slots.len() < rig_joints {
+            self.slots.resize_with(rig_joints, JointSlot::new);
+        }
+        self.posed_order.clear();
+        self.epoch
+    }
+}
+
+#[derive(Default)]
+struct StepScratch {
+    active: Vec<InstanceId>,
+    held: FxHashMap<InstanceId, bool>,
+    rigs: FxHashMap<InstanceId, Option<Rc<Rig>>>,
+    animators: Vec<(InstanceId, Vec<PosingTrack>)>,
+    track_pool: Vec<Vec<PosingTrack>>,
+    animator_at: FxHashMap<InstanceId, usize>,
+    fired: Vec<Fire>,
+    pose: PoseScratch,
 }
 
 type Shared = Rc<RefCell<Animations>>;
@@ -200,6 +333,8 @@ struct Names {
     data_model: ClassId,
     /// Enum.AnimationPriority items by value
     priorities: Vec<(u32, crate::reflection::EnumItemId)>,
+    /// Reusable identity CFrame value for unposed rig joints
+    identity_cframe: Value,
 }
 
 impl Names {
@@ -247,6 +382,7 @@ impl Names {
             world_root: c("WorldRoot")?,
             data_model: c("DataModel")?,
             priorities,
+            identity_cframe: crate::world::frame::cframe_value(&Affine3A::IDENTITY),
         })
     }
 
@@ -456,6 +592,13 @@ fn load_track(engine: &Rc<Engine>, shared: &Shared, names: &Names, animator: Ins
         markers: Vec::new(),
         asset: Str::from(uri.as_str()),
         relay,
+        prop_version: 0,
+        prop_cached: false,
+        cached_looped: false,
+        cached_priority_rank: priority_rank(clip::PRIORITY_ACTION),
+        stored_time: 0.0,
+        stored_weight: 0.0,
+        stored_playing: false,
     });
     Ok(track)
 }
@@ -496,6 +639,7 @@ fn clip_changed(animations: &mut Animations, names: &Names, reflection: &Reflect
             for &track in tracks {
                 let Some(kept) = animations.tracks.get_mut(&track) else { continue };
                 kept.stale = true;
+                kept.prop_cached = false;
                 if state.dom.get(track).is_none() {
                     continue;
                 }
@@ -602,6 +746,7 @@ fn play(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, fade: f
             track.weight = 0.0;
         }
         track.playing = true;
+        track.prop_cached = false;
         // (measured: a track played backwards starts at the last key)
         track.time = track.clip.as_ref().filter(|_| speed < 0.0).map_or(0.0, |clip| clip.length as f64);
         track.speed = speed;
@@ -649,6 +794,7 @@ fn stop(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, fade: f
             return;
         }
         track.playing = false;
+        track.prop_cached = false;
         fade_to(track, 0.0, fade);
     }
     {
@@ -694,6 +840,7 @@ fn write_time(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, t
     let looped = engine.state.borrow().dom.boolean(id, names.looped).unwrap_or(false);
     if let Some(track) = shared.borrow_mut().tracks.get_mut(&id) {
         track.written = Some(time);
+        track.prop_cached = false;
         if let Some(clip) = track.clip.as_ref().filter(|clip| clip.length > 0.0 && track.pending.is_none()) {
             let (time, length) = (time as f32, clip.length);
             if time.is_finite() {
@@ -710,6 +857,7 @@ fn write_time(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, t
 fn write_flag(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, property: NameId, value: Value) {
     let looped = property == names.looped;
     if let Some(track) = shared.borrow_mut().tracks.get_mut(&id) {
+        track.prop_cached = false;
         if looped { track.set_looped = true } else { track.set_priority = true }
     }
     let op = match &value {
@@ -877,6 +1025,15 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             for (_, track) in copies {
                 state.dom.unpin(track);
             }
+        }
+        if !animations.rigs.is_empty() {
+            animations.rigs.remove(&id);
+        }
+        if !animations.last_poses.is_empty() {
+            animations.last_poses.remove(&id);
+        }
+        if !animations.placement_cache.is_empty() {
+            animations.placement_cache.remove(&id);
         }
     }));
 
@@ -1128,6 +1285,7 @@ impl crate::Extension for AnimationExtension {
     fn teardown(&self) {
         drop(self.state.borrow_mut().take());
         drop(std::mem::take(&mut *self.loader.borrow_mut()));
+        clear_pose_cache();
     }
 }
 
@@ -1303,6 +1461,7 @@ fn arrive(engine: &Rc<Engine>, shared: &Shared, names: &Names) {
             }
             let Some((_, clip)) = track.pending.take_if(|(at, _)| *at <= now + 1e-9) else { return track.pending.is_some() };
             track.clip = Some(clip.clone());
+            track.prop_cached = false;
             if track.playing {
                 track.weight = 0.0;
             }
@@ -1370,61 +1529,95 @@ fn placement(state: &State, reflection: &Reflection, names: &Names, animator: In
 /// [`step`] for every animator, or for `only` (Animator:StepAnimations).
 fn step_of(engine: &Rc<Engine>, delta: f64, only: Option<InstanceId>) {
     let Some((shared, names)) = engine.extension::<AnimationExtension>().and_then(|found| found.state.borrow().clone()) else { return };
+    {
+        let animations = shared.borrow();
+        if animations.pending.is_empty() && animations.active.is_empty() {
+            return;
+        }
+    }
     if !shared.borrow().pending.is_empty() {
         arrive(engine, &shared, &names);
     }
     if shared.borrow().active.is_empty() {
         return;
     }
+    let reflection = &engine.reflection;
+    let mut scratch = std::mem::take(&mut shared.borrow_mut().scratch);
+    scratch.active.clear();
+    scratch.held.clear();
+    scratch.rigs.clear();
+    for (_, mut tracks) in scratch.animators.drain(..) {
+        tracks.clear();
+        scratch.track_pool.push(tracks);
+    }
+    scratch.animator_at.clear();
     // (the frame's step passes over the animators outside a WorldRoot, but for a destroyed one, which stops its tracks;
     // Animator:StepAnimations steps the one it is called on)
-    let mut held: FxHashMap<InstanceId, bool> = FxHashMap::default();
-    let active: Vec<InstanceId> = {
-        let animations = shared.borrow();
+    let has_live = {
+        let mut animations = shared.borrow_mut();
         let state = engine.state.borrow();
-        animations
-            .active
-            .iter()
-            .copied()
-            .filter(|id| {
-                let animator = animations.tracks[id].animator;
-                match only {
-                    Some(only) => animator == only,
-                    None => {
+        let structure_version = state.dom.structure_version;
+        if animations.placement_version != structure_version {
+            animations.placement_version = structure_version;
+            animations.placement_cache.clear();
+        }
+        let Animations { active, tracks, placement_cache, live, .. } = &mut *animations;
+        for &id in active.iter() {
+            let animator = tracks[&id].animator;
+            let include = match only {
+                Some(only) => animator == only,
+                None => {
+                    let skipped = *scratch.held.entry(animator).or_insert_with(|| {
                         let destroyed = state.dom.get(animator).is_none_or(|instance| instance.has(crate::dom::flags::DESTROYED));
-                        let skipped = *held.entry(animator).or_insert_with(|| !destroyed && placement(&state, &engine.reflection, &names, animator) != Placement::World);
-                        !skipped
-                    }
+                        if destroyed {
+                            return false;
+                        }
+                        let where_is = *placement_cache.entry(animator).or_insert_with(|| placement(&state, reflection, &names, animator));
+                        where_is != Placement::World
+                    });
+                    !skipped
                 }
-            })
-            .collect()
+            };
+            if include {
+                scratch.active.push(id);
+            }
+        }
+        !live.is_empty()
     };
-    held.retain(|_, skipped| *skipped);
-    // (measured: the tracks of an animator whose rig has no Motor6D, no Bone and no AnimationConstraint neither move nor take
-    // weight, and a stop still ends them: animation_stepping.luau; one whose joints are AnimationConstraints alone, kinematic or
-    // not, steps: animation_constraints.luau)
-    let mut jointless: FxHashMap<InstanceId, bool> = FxHashMap::default();
-    for id in active {
-        refresh(engine, &shared, id);
-        let mut fired = Vec::new();
-        let (alive, looped, set_time) = {
-            let state = engine.state.borrow();
-            let track = &shared.borrow().tracks[&id];
-            // (a destroyed rig stops its tracks; a destroyed track plays on, measured: its pose stays and moves)
-            let alive = state.dom.get(track.animator).is_some_and(|instance| !instance.has(crate::dom::flags::DESTROYED)) && state.dom.get(id).is_some();
-            let looped = state.dom.boolean(id, names.looped).unwrap_or(false);
-            let set_time = track.written.or_else(|| state.dom.number(id, names.time_position).filter(|&t| t != track.time && !(t.is_nan() && track.time.is_nan())));
-            (alive, looped, set_time)
-        };
-        let animator = shared.borrow().tracks[&id].animator;
-        let still = only.is_none()
-            && *jointless.entry(animator).or_insert_with(|| {
-                let mut state = engine.state.borrow_mut();
-                cached_rig(&shared, &mut state, &engine.reflection, &names, animator).is_some_and(|rig| rig.all.is_empty())
-            });
-        let (finished, time, weight, playing, waiting) = {
-            let mut animations = shared.borrow_mut();
+    if has_live {
+        for &id in &scratch.active {
+            refresh(engine, &shared, id);
+        }
+    }
+    // Advance every active track under one borrow of `shared` and `state` (no hooks run here: only raw_set_silent and
+    // deferred event queueing).
+    let mut last_poses = {
+        let mut animations = shared.borrow_mut();
+        let mut state = engine.state.borrow_mut();
+        for &id in &scratch.active {
+            scratch.fired.clear();
+            let animator = animations.tracks[&id].animator;
+            let still = only.is_none()
+                && scratch
+                    .rigs
+                    .entry(animator)
+                    .or_insert_with(|| cached_rig_in(&mut animations.rigs, &mut state, reflection, &names, animator))
+                    .as_ref()
+                    .is_some_and(|rig| rig.all.is_empty());
+            let alive_animator = state.dom.get(animator).is_some_and(|instance| !instance.has(crate::dom::flags::DESTROYED));
+            let track_inst = state.dom.get(id);
+            let alive = alive_animator && track_inst.is_some();
+            let inst_version = track_inst.map(|i| i.version);
             let track = animations.tracks.get_mut(&id).expect("active track");
+            let cache_valid = track.prop_cached && inst_version == Some(track.prop_version);
+            let (looped, priority_rank_val, set_time) = if cache_valid {
+                (track.cached_looped, track.cached_priority_rank, track.written)
+            } else {
+                let looped = state.dom.boolean(id, names.looped).unwrap_or(false);
+                let priority = state.dom.raw_get(id, names.priority).and_then(Value::as_enum).map_or(clip::PRIORITY_ACTION, |item| reflection.enum_item_info(item).value as u32);
+                let set_time = track.written.or_else(|| state.dom.number(id, names.time_position).filter(|&t| t != track.time && !(t.is_nan() && track.time.is_nan())));
+                (looped, priority_rank(priority), set_time)
+            };
             track.written = None;
             // (a track whose asset is on the way holds: TimePosition as set, weight 0)
             let waiting = track.pending.is_some();
@@ -1448,7 +1641,7 @@ fn step_of(engine: &Rc<Engine>, delta: f64, only: Option<InstanceId>) {
                         } else if looped {
                             let inside = time.rem_euclid(length);
                             if clip.curve && time < 0.0 && inside == 0.0 {
-                                fired.push(Fire::Keyframe("End".to_string()));
+                                scratch.fired.push(Fire::Keyframe("End".to_string()));
                             }
                             inside
                         } else {
@@ -1458,112 +1651,215 @@ fn step_of(engine: &Rc<Engine>, delta: f64, only: Option<InstanceId>) {
                     if !still {
                         fade_step(track, delta);
                         if let Some(clip) = clip {
-                            if track.playing { advance(track, &clip, delta, looped, &mut fired) } else { drift(track, &clip, delta, looped) }
+                            if track.playing { advance(track, &clip, delta, looped, &mut scratch.fired) } else { drift(track, &clip, delta, looped) }
                         }
                     }
                 }
             }
-            (finished, track.time, track.weight, track.playing, waiting)
-        };
-        if finished {
-            {
-                let mut animations = shared.borrow_mut();
-                let track = animations.tracks.get_mut(&id).expect("active track");
+            let (time, weight, mut playing) = (track.time, track.weight, track.playing);
+            let (prev_time, prev_weight, prev_playing) = (track.stored_time, track.stored_weight, track.stored_playing);
+            if finished {
                 track.active = false;
+                track.prop_cached = false;
                 if track.playing {
                     // (it was faded to nothing, or its rig was destroyed)
                     track.playing = false;
-                    fired.push(Fire::Stopped);
+                    playing = false;
+                    scratch.fired.push(Fire::Stopped);
                 }
+                scratch.fired.push(Fire::Ended);
                 animations.active.retain(|&active| active != id);
             }
-            fired.push(Fire::Ended);
-        }
-        let markers = shared.borrow().tracks[&id].markers.clone();
-        let reflection = &engine.reflection;
-        let mut state = engine.state.borrow_mut();
-        if state.dom.get(id).is_none() {
-            continue;
-        }
-        if !finished {
-            if !waiting {
-                set(&mut state, reflection, id, names.time_position, Value::Number(time));
-            }
-            set(&mut state, reflection, id, names.weight_current, Value::Number(weight as f64));
-        }
-        set(&mut state, reflection, id, names.is_playing, Value::Bool(playing && !finished));
-        for fire in fired {
-            match fire {
-                Fire::Keyframe(name) => core::fire_event(&mut state, id, names.keyframe_reached, vec![Value::String(Str::from(name.as_str()))]),
-                Fire::Marker(name, value) => {
-                    if let Some((_, signal)) = markers.iter().find(|(n, _)| *n == name) {
-                        core::fire(&mut state, *signal, vec![Value::String(Str::new(&value))]);
-                    }
-                }
-                Fire::DidLoop => core::fire_event(&mut state, id, names.did_loop, Vec::new()),
-                Fire::Stopped => {
-                    set(&mut state, reflection, id, names.weight_target, Value::Number(0.0));
-                    core::fire_event(&mut state, id, names.stopped, Vec::new());
-                }
-                Fire::Ended => core::fire_event(&mut state, id, names.ended, Vec::new()),
-            }
-        }
-        if finished {
-            state.dom.unpin(id);
-        }
-    }
-    // Each animator's tracks that are still stepped, gathered in one pass over the active ones (every animator looked through
-    // all of them: with 60 enemies of two tracks each 7,000 track lookups and clip clones a step), the animators in
-    // creation order, not the map's: a joint two animators pose is written by the later one, and a slot is reused when
-    // the collector frees an instance, so slot order differs between two runs of one scene
-    let mut animators: Vec<(InstanceId, Vec<PosingTrack>)> = Vec::new();
-    {
-        let animations = shared.borrow();
-        let state = engine.state.borrow();
-        let mut at: FxHashMap<InstanceId, usize> = FxHashMap::default();
-        for id in &animations.active {
-            let track = &animations.tracks[id];
-            if only.is_some_and(|only| track.animator != only) || held.contains_key(&track.animator) {
+            if inst_version.is_none() {
                 continue;
             }
-            let index = *at.entry(track.animator).or_insert_with(|| {
-                animators.push((track.animator, Vec::new()));
-                animators.len() - 1
+            if !finished {
+                if !waiting && (!cache_valid || time.to_bits() != prev_time.to_bits()) {
+                    set(&mut state, reflection, id, names.time_position, Value::Number(time));
+                }
+                if !cache_valid || weight.to_bits() != prev_weight.to_bits() {
+                    set(&mut state, reflection, id, names.weight_current, Value::Number(weight as f64));
+                }
+            }
+            let new_playing = playing && !finished;
+            if !cache_valid || new_playing != prev_playing {
+                set(&mut state, reflection, id, names.is_playing, Value::Bool(new_playing));
+            }
+            if !scratch.fired.is_empty() {
+                let markers = &animations.tracks[&id].markers;
+                for fire in scratch.fired.drain(..) {
+                    match fire {
+                        Fire::Keyframe(name) => core::fire_event(&mut state, id, names.keyframe_reached, vec![Value::String(Str::from(name.as_str()))]),
+                        Fire::Marker(name, value) => {
+                            if let Some((_, signal)) = markers.iter().find(|(n, _)| *n == name) {
+                                core::fire(&mut state, *signal, vec![Value::String(Str::new(&value))]);
+                            }
+                        }
+                        Fire::DidLoop => core::fire_event(&mut state, id, names.did_loop, Vec::new()),
+                        Fire::Stopped => {
+                            set(&mut state, reflection, id, names.weight_target, Value::Number(0.0));
+                            core::fire_event(&mut state, id, names.stopped, Vec::new());
+                        }
+                        Fire::Ended => core::fire_event(&mut state, id, names.ended, Vec::new()),
+                    }
+                }
+            }
+            if finished {
+                state.dom.unpin(id);
+            } else if !waiting && time.is_finite() && weight.is_finite() {
+                let track = animations.tracks.get_mut(&id).expect("active track");
+                track.prop_version = state.dom.at(id).version;
+                track.prop_cached = true;
+                track.cached_looped = looped;
+                track.cached_priority_rank = priority_rank_val;
+                track.stored_time = time;
+                track.stored_weight = weight;
+                track.stored_playing = new_playing;
+            } else {
+                animations.tracks.get_mut(&id).expect("active track").prop_cached = false;
+            }
+        }
+        // Each animator's tracks that are still stepped, gathered in one pass over the active ones (every animator looked through
+        // all of them: with 60 enemies of two tracks each 7,000 track lookups and clip clones a step), the animators in
+        // creation order, not the map's: a joint two animators pose is written by the later one, and a slot is reused when
+        // the collector frees an instance, so slot order differs between two runs of one scene
+        for &id in &animations.active {
+            let track = &animations.tracks[&id];
+            if only.is_some_and(|only| track.animator != only) || scratch.held.get(&track.animator) == Some(&true) {
+                continue;
+            }
+            let index = *scratch.animator_at.entry(track.animator).or_insert_with(|| {
+                let buf = scratch.track_pool.pop().unwrap_or_default();
+                scratch.animators.push((track.animator, buf));
+                scratch.animators.len() - 1
             });
             let Some(clip) = track.clip.clone() else { continue };
             // (a weight that is no number poses nothing either, nor does a CurveAnimation at a time that is none)
             if !(track.weight >= POSING_WEIGHT) || clip.curve && track.time.is_nan() {
                 continue;
             }
-            let priority = state.dom.raw_get(*id, names.priority).and_then(Value::as_enum).map_or(clip::PRIORITY_ACTION, |item| engine.reflection.enum_item_info(item).value as u32);
-            animators[index].1.push((clip, track.time as f32, track.weight, priority_rank(priority)));
+            let rank = if track.prop_cached && state.dom.get(id).is_some_and(|i| i.version == track.prop_version) {
+                track.cached_priority_rank
+            } else {
+                let priority = state.dom.raw_get(id, names.priority).and_then(Value::as_enum).map_or(clip::PRIORITY_ACTION, |item| reflection.enum_item_info(item).value as u32);
+                priority_rank(priority)
+            };
+            scratch.animators[index].1.push((clip, track.time as f32, track.weight, rank));
         }
-        crate::sort::by_key(&mut animators, |(id, _)| state.dom.get(*id).map_or(0, |instance| instance.serial));
+        if scratch.animators.len() > 1 {
+            crate::sort::by_key(&mut scratch.animators, |(id, _)| state.dom.get(*id).map_or(0, |instance| instance.serial));
+        }
+        // Ensure every posing animator has its rig resolved before releasing the `shared` borrow (so hooks running
+        // during `pose` never collide with a held borrow on `shared`).
+        for &(animator, _) in &scratch.animators {
+            scratch.rigs.entry(animator).or_insert_with(|| cached_rig_in(&mut animations.rigs, &mut state, reflection, &names, animator));
+        }
+        std::mem::take(&mut animations.last_poses)
+    };
+    let should_cache = engine.loopback.borrow().is_some() || scratch.animators.len() > 1;
+    {
+        let hooks = engine.hooks.borrow();
+        let mut state = engine.state.borrow_mut();
+        for &(animator, ref tracks) in &scratch.animators {
+            let Some(rig) = scratch.rigs.get(&animator).and_then(|r| r.as_ref()) else { continue };
+            pose_rig(&mut state, reflection, &hooks, &names, animator, rig, tracks, should_cache, &mut last_poses, &mut scratch.pose);
+        }
     }
-    for (animator, tracks) in animators {
-        pose(engine, &shared, &names, animator, tracks);
-    }
+    let mut animations = shared.borrow_mut();
+    animations.last_poses = last_poses;
+    animations.scratch = scratch;
 }
 
 /// A playing track as `pose` blends it: its clip, time, weight and priority rank.
 type PosingTrack = (Arc<Clip>, f32, f32, u32);
 
+static NEXT_RIG_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Pre-resolved mapping from one [`Clip`]'s joints (and FaceControls channels) into one [`Rig`]'s slots.
+struct ClipBinding {
+    /// `(clip_joint_index, rig_all_slot, rotates)` in `clip.joints` order
+    joints: Box<[(u32, u32, bool)]>,
+    /// True when no two entries in `joints` map to the same rig slot
+    unique_slots: bool,
+    /// Number of distinct rig slots matched by `joints`
+    matched_slots: usize,
+    /// Parallel to `rig.all`: true for slots matched by `joints`
+    matched_mask: Box<[bool]>,
+    /// `(clip_face_index, prop_name_id)` resolved for `rig.face_class`
+    face: Box<[(u32, NameId)]>,
+}
+
 /// A rig's joints by the names an animation's Poses give them.
 struct Rig {
-    /// The Motor6Ds and AnimationConstraints by their parts' names (a constraint's parts are its attachments' parents), the first
-    /// in the model's order of each pair
-    motors: FxHashMap<(Str, Str), InstanceId>,
-    bones: FxHashMap<(Str, Str), InstanceId>,
-    /// The joints by the one name a CurveAnimation gives them: a Motor6D or AnimationConstraint by its Part1's name, else a Bone by
-    /// its own
-    named: FxHashMap<Str, InstanceId>,
+    id: u64,
+    /// The Motor6Ds and AnimationConstraints by their parts' names (slot index in `all`), the first in the model's order of each pair
+    motors: FxHashMap<(Str, Str), u32>,
+    bones: FxHashMap<(Str, Str), u32>,
+    /// The joints by the one name a CurveAnimation gives them (slot index in `all`): a Motor6D or AnimationConstraint by its Part1's name, else a Bone by its own
+    named: FxHashMap<Str, u32>,
     /// Every Motor6D, AnimationConstraint and Bone of the rig, in the model's order
     all: Vec<InstanceId>,
-    /// The AnimationConstraints among them ([`write_transform`])
-    constraints: rustc_hash::FxHashSet<InstanceId>,
-    /// The rig's FaceControls: the first instance of that class and name in the model
-    face: Option<InstanceId>,
+    /// Parallel to `all`: whether each joint is an AnimationConstraint ([`pose_rig`])
+    is_constraint: Vec<bool>,
+    has_constraints: bool,
+    all_constraints: bool,
+    /// The rig's FaceControls: the first instance of that class and name in the model, and its class when built
+    face: Option<(InstanceId, ClassId)>,
     scale: f32,
+    /// Cached per-clip joint bindings, keyed by [`Clip::id`]
+    bindings: RefCell<FxHashMap<u64, Rc<ClipBinding>>>,
+}
+
+impl Rig {
+    fn binding(&self, clip: &Clip, reflection: &Reflection) -> Rc<ClipBinding> {
+        if let Some(found) = self.bindings.borrow().get(&clip.id) {
+            return found.clone();
+        }
+        let mut joints = Vec::with_capacity(clip.joints.len());
+        let mut matched_mask = vec![false; self.all.len()];
+        let mut matched_slots = 0usize;
+        let mut unique_slots = true;
+        for (ci, joint) in clip.joints.iter().enumerate() {
+            let target = if clip.curve {
+                self.named.get(&Str::from(joint.name.as_str())).copied()
+            } else {
+                let key = (Str::from(joint.parent.as_str()), Str::from(joint.name.as_str()));
+                self.motors.get(&key).or_else(|| self.bones.get(&key)).copied()
+            };
+            if let Some(slot) = target {
+                if matched_mask[slot as usize] {
+                    unique_slots = false;
+                } else {
+                    matched_mask[slot as usize] = true;
+                    matched_slots += 1;
+                }
+                joints.push((ci as u32, slot, joint.rotation));
+            }
+        }
+        let mut face = Vec::new();
+        if let Some((_, class)) = self.face {
+            for (fi, channel) in clip.face.iter().enumerate() {
+                let Some(name) = reflection.name_id(&channel.name) else { continue };
+                if reflection.class_property(class, name).is_some_and(|info| info.owner == class && !info.read_only) {
+                    face.push((fi as u32, name));
+                }
+            }
+        }
+        let binding = Rc::new(ClipBinding {
+            joints: joints.into_boxed_slice(),
+            unique_slots,
+            matched_slots,
+            matched_mask: matched_mask.into_boxed_slice(),
+            face: face.into_boxed_slice(),
+        });
+        let mut bindings = self.bindings.borrow_mut();
+        // Keep bounded if active:// clips generate many distinct Clip ids on one rig
+        if bindings.len() >= 64 {
+            bindings.clear();
+        }
+        bindings.insert(clip.id, binding.clone());
+        binding
+    }
 }
 
 #[cfg(test)]
@@ -1574,22 +1870,21 @@ thread_local! {
 
 /// `animator`'s rig maps: kept while nothing inside its model changed (the walk over every descendant ran per animator per
 /// step: 0.046 host ms a frame for 60 enemies).
-fn cached_rig(shared: &Shared, state: &mut State, reflection: &Reflection, names: &Names, animator: InstanceId) -> Option<Rc<Rig>> {
+fn cached_rig_in(rigs: &mut FxHashMap<InstanceId, (InstanceId, u32, Rc<Rig>)>, state: &mut State, reflection: &Reflection, names: &Names, animator: InstanceId) -> Option<Rc<Rig>> {
     let owner = state.dom.get(animator)?.parent?;
     let model = state.dom.get(owner)?.parent?;
     let version = state.dom.watch_rig(model, [crate::K::Name as NameId, names.part0, names.part1, names.scale, names.attachment0.unwrap_or(names.part0), names.attachment1.unwrap_or(names.part1)]);
-    if let Some((cached_model, cached_version, rig)) = shared.borrow().rigs.get(&animator) {
+    if let Some((cached_model, cached_version, rig)) = rigs.get(&animator) {
         if *cached_model == model && *cached_version == version {
             return Some(rig.clone());
         }
     }
     let rig = Rc::new(rig_of(state, reflection, names, animator)?);
-    let mut animations = shared.borrow_mut();
     // (animators that are gone leave their entry behind: swept now and then)
-    if animations.rigs.len() >= 512 && animations.rigs.len().is_power_of_two() {
-        animations.rigs.retain(|id, _| state.dom.get(*id).is_some());
+    if rigs.len() >= 512 && rigs.len().is_power_of_two() {
+        rigs.retain(|id, _| state.dom.get(*id).is_some());
     }
-    animations.rigs.insert(animator, (model, version, rig.clone()));
+    rigs.insert(animator, (model, version, rig.clone()));
     Some(rig)
 }
 
@@ -1603,8 +1898,20 @@ fn rig_of(state: &State, reflection: &Reflection, names: &Names, animator: Insta
     } else {
         1.0
     };
-    let mut rig = Rig { motors: FxHashMap::default(), bones: FxHashMap::default(), named: FxHashMap::default(), all: Vec::new(), constraints: Default::default(), face: None, scale };
-    let mut named_bones: Vec<(Str, InstanceId)> = Vec::new();
+    let mut rig = Rig {
+        id: NEXT_RIG_ID.fetch_add(1, Ordering::Relaxed),
+        motors: FxHashMap::default(),
+        bones: FxHashMap::default(),
+        named: FxHashMap::default(),
+        all: Vec::new(),
+        is_constraint: Vec::new(),
+        has_constraints: false,
+        all_constraints: false,
+        face: None,
+        scale,
+        bindings: RefCell::new(FxHashMap::default()),
+    };
+    let mut named_bones: Vec<(Str, u32)> = Vec::new();
     let descendants = state.dom.descendants(model);
     // A model inside this one with its own Humanoid or AnimationController is a rig of its own: its joints are not this rig's,
     // however they are named
@@ -1628,45 +1935,228 @@ fn rig_of(state: &State, reflection: &Reflection, names: &Names, animator: Insta
         false
     };
     for id in descendants {
-        let class = reflection.class(state.dom.at(id).class);
-        if rig.face.is_none() && Some(state.dom.at(id).class) == names.face_controls && state.dom.at(id).name.as_bytes() == b"FaceControls" && !in_carried_rig(id) {
-            rig.face = Some(id);
+        let inst = state.dom.at(id);
+        let class = reflection.class(inst.class);
+        if rig.face.is_none() && Some(inst.class) == names.face_controls && inst.name.as_bytes() == b"FaceControls" && !in_carried_rig(id) {
+            rig.face = Some((id, inst.class));
         }
         let constraint = names.animation_constraint.is_some_and(|attached| class.is_a(attached));
         if !(class.is_a(names.motor6d) || class.is_a(names.bone) || constraint) || in_carried_rig(id) {
             continue;
         }
+        let slot = rig.all.len() as u32;
         rig.all.push(id);
+        rig.is_constraint.push(constraint);
+        if constraint {
+            rig.has_constraints = true;
+        }
         if class.is_a(names.motor6d) || constraint {
             let instance = |name| state.dom.raw_get(id, name).and_then(Value::as_instance).and_then(|target| state.dom.get(target).map(|_| target));
             // (a Motor6D names its parts; an AnimationConstraint's are its attachments' parents, by the names the poses give them as a
             // Motor6D's: measured, 13 joints of an R15 rig posed alike either way, animation_constraints.luau)
             let ends = if constraint {
-                rig.constraints.insert(id);
                 [names.attachment0, names.attachment1].map(|name| name.and_then(instance).and_then(|attachment| state.dom.parent_of(attachment)))
             } else {
                 [instance(names.part0), instance(names.part1)]
             };
             let name = |end: Option<InstanceId>| end.and_then(|part| state.dom.get(part)).map(|part| part.name.clone());
             if let (Some(part0), Some(part1)) = (name(ends[0]), name(ends[1])) {
-                rig.named.entry(part1.clone()).or_insert(id);
-                rig.motors.entry((part0, part1)).or_insert(id);
+                rig.named.entry(part1.clone()).or_insert(slot);
+                rig.motors.entry((part0, part1)).or_insert(slot);
             }
         } else if class.is_a(names.bone) {
-            named_bones.push((state.dom.at(id).name.clone(), id));
+            named_bones.push((inst.name.clone(), slot));
             if let Some(parent) = state.dom.parent_of(id).and_then(|parent| state.dom.get(parent)) {
-                rig.bones.entry((parent.name.clone(), state.dom.at(id).name.clone())).or_insert(id);
+                rig.bones.entry((parent.name.clone(), inst.name.clone())).or_insert(slot);
             }
         }
     }
-    for (name, id) in named_bones {
-        rig.named.entry(name).or_insert(id);
+    rig.all_constraints = rig.has_constraints && rig.is_constraint.iter().all(|&c| c);
+    for (name, slot) in named_bones {
+        rig.named.entry(name).or_insert(slot);
     }
     Some(rig)
 }
 
+/// Bounded thread-local 2-way set-associative cache sharing decoded clip samples and single-track poses across
+/// identical rigs and across server/client sides in a loopback pair.
+const CACHE_SETS: usize = 128;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SinglePoseKey {
+    clip_id: u64,
+    time_bits: u32,
+    weight_bits: u32,
+    scale_bits: u32,
+    constraint: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SampleKey {
+    clip_id: u64,
+    time_bits: u32,
+}
+
+struct PoseCache {
+    single: Box<[(Option<SinglePoseKey>, Option<(Rc<[Value]>, bool)>)]>,
+    single_lru: [u8; CACHE_SETS],
+    samples: Box<[(Option<SampleKey>, Option<Rc<[(Quat, Vec3A)]>>)]>,
+    samples_lru: [u8; CACHE_SETS],
+}
+
+impl PoseCache {
+    fn new() -> Self {
+        PoseCache {
+            single: vec![(None, None); CACHE_SETS * 2].into_boxed_slice(),
+            single_lru: [0; CACHE_SETS],
+            samples: vec![(None, None); CACHE_SETS * 2].into_boxed_slice(),
+            samples_lru: [0; CACHE_SETS],
+        }
+    }
+
+    #[inline]
+    fn single_set(key: &SinglePoseKey) -> usize {
+        let h = key.clip_id.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ (u64::from(key.time_bits).wrapping_mul(0xbf58_476d_1ce4_e5b9))
+            ^ (u64::from(key.weight_bits) << 17)
+            ^ (u64::from(key.scale_bits) << 3)
+            ^ u64::from(key.constraint);
+        ((h ^ (h >> 32)) as usize) & (CACHE_SETS - 1)
+    }
+
+    #[inline]
+    fn sample_set(key: &SampleKey) -> usize {
+        let h = key.clip_id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(key.time_bits).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        ((h ^ (h >> 32)) as usize) & (CACHE_SETS - 1)
+    }
+
+    fn get_single(&mut self, key: SinglePoseKey) -> Option<(Rc<[Value]>, bool)> {
+        let set = Self::single_set(&key);
+        let base = set * 2;
+        for way in 0..2 {
+            if self.single[base + way].0 == Some(key) {
+                self.single_lru[set] = (way ^ 1) as u8;
+                return self.single[base + way].1.clone();
+            }
+        }
+        None
+    }
+
+    fn put_single(&mut self, key: SinglePoseKey, value: (Rc<[Value]>, bool)) {
+        let set = Self::single_set(&key);
+        let way = self.single_lru[set] as usize;
+        self.single[set * 2 + way] = (Some(key), Some(value));
+        self.single_lru[set] = (way ^ 1) as u8;
+    }
+
+    fn get_samples(&mut self, key: SampleKey) -> Option<Rc<[(Quat, Vec3A)]>> {
+        let set = Self::sample_set(&key);
+        let base = set * 2;
+        for way in 0..2 {
+            if self.samples[base + way].0 == Some(key) {
+                self.samples_lru[set] = (way ^ 1) as u8;
+                return self.samples[base + way].1.clone();
+            }
+        }
+        None
+    }
+
+    fn put_samples(&mut self, key: SampleKey, value: Rc<[(Quat, Vec3A)]>) {
+        let set = Self::sample_set(&key);
+        let way = self.samples_lru[set] as usize;
+        self.samples[set * 2 + way] = (Some(key), Some(value));
+        self.samples_lru[set] = (way ^ 1) as u8;
+    }
+}
+
+thread_local! {
+    static POSE_CACHE: RefCell<Option<Box<PoseCache>>> = const { RefCell::new(None) };
+}
+
+fn clear_pose_cache() {
+    let _ = POSE_CACHE.try_with(|cache| {
+        if let Ok(mut slot) = cache.try_borrow_mut() {
+            *slot = None;
+        }
+    });
+}
+
+fn cached_single_pose(clip: &Clip, time: f32, weight: f32, scale: f32, constraint: bool) -> (Rc<[Value]>, bool) {
+    let key = SinglePoseKey {
+        clip_id: clip.id,
+        time_bits: time.to_bits(),
+        weight_bits: weight.to_bits(),
+        scale_bits: scale.to_bits(),
+        constraint,
+    };
+    if let Some(hit) = POSE_CACHE.with(|cache| cache.borrow_mut().as_mut().and_then(|c| c.get_single(key))) {
+        return hit;
+    }
+    let bracket = clip.bracket(time);
+    let mut all_finite = true;
+    let mut values = Vec::with_capacity(clip.joints.len());
+    for joint in &clip.joints {
+        let (q, t) = clip::sample_bracketed(&joint.keys, time, clip.even, bracket);
+        let (mut rot, trans) = blend_single(weight, q, t);
+        if !joint.rotation {
+            rot = Quat::IDENTITY;
+        }
+        if constraint {
+            rot = clip::through_angle(rot);
+        }
+        let affine = Affine3A::from_rotation_translation(rot, (trans * scale).into());
+        all_finite &= affine.is_finite();
+        values.push(crate::world::frame::cframe_value(&affine));
+    }
+    let entry = (Rc::from(values), all_finite);
+    POSE_CACHE.with(|cache| {
+        let mut slot = cache.borrow_mut();
+        slot.get_or_insert_with(|| Box::new(PoseCache::new())).put_single(key, entry.clone());
+    });
+    entry
+}
+
+fn cached_clip_samples(clip: &Clip, time: f32) -> Rc<[(Quat, Vec3A)]> {
+    let key = SampleKey { clip_id: clip.id, time_bits: time.to_bits() };
+    if let Some(hit) = POSE_CACHE.with(|cache| cache.borrow_mut().as_mut().and_then(|c| c.get_samples(key))) {
+        return hit;
+    }
+    let bracket = clip.bracket(time);
+    let mut out = Vec::with_capacity(clip.joints.len());
+    for joint in &clip.joints {
+        out.push(clip::sample_bracketed(&joint.keys, time, clip.even, bracket));
+    }
+    let entry: Rc<[(Quat, Vec3A)]> = Rc::from(out);
+    POSE_CACHE.with(|cache| {
+        let mut slot = cache.borrow_mut();
+        slot.get_or_insert_with(|| Box::new(PoseCache::new())).put_samples(key, entry.clone());
+    });
+    entry
+}
+
 /// One track's sample of a joint: (priority rank, weight, rotation, translation).
 pub type Layer = (u32, f32, Quat, Vec3A);
+
+/// [`blend`] for a single posing track (bit-identical to `blend(&mut [(rank, weight, q, t)])`).
+#[inline]
+pub(crate) fn blend_single(weight: f32, q: Quat, t: Vec3A) -> (Quat, Vec3A) {
+    let align = |q: Quat| if q.w < 0.0 { -q } else { q };
+    let mut remaining = 1.0f32;
+    let mut rotation = Vec4::ZERO;
+    let mut translation = Vec3A::ZERO;
+    let total = 0.0f32 + weight.max(0.0);
+    if total > 0.0 {
+        let level_rotation = Vec4::ZERO + Vec4::from(align(q)) * total;
+        let level_translation = Vec3A::ZERO + t * total;
+        let share = total.min(remaining);
+        rotation += level_rotation.normalize_or_zero() * share;
+        translation += level_translation / total * share;
+        remaining -= share;
+    }
+    rotation += Vec4::from(Quat::IDENTITY) * remaining.max(0.0);
+    let rotation = Quat::from_vec4(rotation.normalize_or_zero());
+    (if rotation.length_squared() > 0.0 { rotation } else { Quat::IDENTITY }, translation)
+}
 
 /// The blended offset of a joint: priorities from the highest down each take their summed weight, at most what is
 /// left of 1, blending their tracks by weight; the rest stays at the rest pose. Measured in Studio 0.747 (13 mixes of
@@ -1711,85 +2201,216 @@ pub fn blend(layers: &mut [Layer]) -> (Quat, Vec3A) {
 /// Writes `animator`'s blended pose into its rig's joints, and the rest pose into every other joint of the rig
 /// (measured: while a track of the animator is stepped, a Transform a script wrote to a joint no track poses is back
 /// at the identity after the step, a Bone's too; `tracks` are the ones that pose, possibly none).
-fn pose(engine: &Rc<Engine>, shared: &Shared, names: &Names, animator: InstanceId, tracks: Vec<PosingTrack>) {
-    let reflection = &engine.reflection;
-    // (joints in the order the tracks first pose them: hash order follows slots, which differ between two runs of one scene)
-    // (with each joint, the layers of the tracks that turn it, once a track that does not has posed it: a CurveAnimation's
-    // joint without a Rotation curve)
-    let mut joints: Vec<(InstanceId, Vec<Layer>, Option<Vec<Layer>>)> = Vec::new();
-    let mut joint_at: FxHashMap<InstanceId, usize> = FxHashMap::default();
-    let hooks = engine.hooks.borrow();
-    let mut state = engine.state.borrow_mut();
-    let Some(rig) = cached_rig(shared, &mut state, reflection, names, animator) else { return };
+#[allow(clippy::too_many_arguments)]
+fn pose_rig(
+    state: &mut State,
+    reflection: &Reflection,
+    hooks: &crate::Hooks,
+    names: &Names,
+    animator: InstanceId,
+    rig: &Rig,
+    tracks: &[PosingTrack],
+    should_cache: bool,
+    last_poses: &mut FxHashMap<InstanceId, LastPose>,
+    scratch: &mut PoseScratch,
+) {
+    if let Some(last) = last_poses.get(&animator)
+        && last.rig_id == rig.id
+        && last.tracks.len() == tracks.len()
+        && last.joint_versions.len() == rig.all.len()
+        && last.tracks.iter().zip(tracks).all(|(&(cid, tb, wb, rk), (clip, time, weight, rank))| {
+            cid == clip.id && tb == time.to_bits() && wb == weight.to_bits() && rk == *rank
+        })
+        && last.joint_versions.iter().zip(&rig.all).all(|(&ver, &joint)| state.dom.get(joint).map(|i| i.version) == ver)
+        && last.face_version.is_none_or(|(face, fver)| state.dom.get(face).is_some_and(|i| i.version == fver))
+    {
+        return;
+    }
     let scale = rig.scale;
-    for &(ref clip, time, weight, rank) in &tracks {
-        for joint in &clip.joints {
-            let target = if clip.curve {
-                rig.named.get(&Str::from(joint.name.as_str())).copied()
-            } else {
-                let key = (Str::from(joint.parent.as_str()), Str::from(joint.name.as_str()));
-                rig.motors.get(&key).or_else(|| rig.bones.get(&key)).copied()
-            };
-            if let Some(target) = target {
-                let (q, t) = clip::sample(&joint.keys, time, clip.even);
-                let at = *joint_at.entry(target).or_insert_with(|| {
-                    joints.push((target, Vec::new(), None));
-                    joints.len() - 1
-                });
-                let (_, layers, turning) = &mut joints[at];
-                if !joint.rotation && turning.is_none() {
-                    *turning = Some(layers.clone());
-                }
-                if let Some(turning) = turning.as_mut().filter(|_| joint.rotation) {
-                    turning.push((rank, weight, q, t));
-                }
-                layers.push((rank, weight, q, t));
+    let mut all_finite = scale.is_finite() && tracks.iter().all(|(_, time, weight, _)| time.is_finite() && weight.is_finite());
+
+    if tracks.is_empty() {
+        for &joint in &rig.all {
+            if state.dom.get(joint).is_some() {
+                write_transform_value(state, reflection, hooks, names, joint, names.identity_cframe.clone());
             }
         }
+    } else if tracks.len() == 1 {
+        let (ref clip, time, weight, _) = tracks[0];
+        let binding = rig.binding(clip, reflection);
+        if binding.unique_slots {
+            let uniform_constraint = !rig.has_constraints || rig.all_constraints;
+            if should_cache && all_finite && uniform_constraint && binding.joints.len() * 2 >= clip.joints.len() {
+                let (values, pose_finite) = cached_single_pose(clip, time, weight, scale, rig.all_constraints);
+                all_finite &= pose_finite;
+                for &(ci, slot, _) in &binding.joints {
+                    write_transform_value(state, reflection, hooks, names, rig.all[slot as usize], values[ci as usize].clone());
+                }
+            } else {
+                let bracket = clip.bracket(time);
+                for &(ci, slot, rotates) in &binding.joints {
+                    let (q, t) = clip::sample_bracketed(&clip.joints[ci as usize].keys, time, clip.even, bracket);
+                    let (mut rot, trans) = blend_single(weight, q, t);
+                    if !rotates {
+                        rot = Quat::IDENTITY;
+                    }
+                    if rig.is_constraint[slot as usize] {
+                        rot = clip::through_angle(rot);
+                    }
+                    let affine = Affine3A::from_rotation_translation(rot, (trans * scale).into());
+                    all_finite &= affine.is_finite();
+                    write_transform(state, reflection, hooks, names, rig.all[slot as usize], affine);
+                }
+            }
+            if binding.matched_slots < rig.all.len() {
+                for (slot, &joint) in rig.all.iter().enumerate() {
+                    if !binding.matched_mask[slot] && state.dom.get(joint).is_some() {
+                        write_transform_value(state, reflection, hooks, names, joint, names.identity_cframe.clone());
+                    }
+                }
+            }
+        } else {
+            all_finite &= pose_multi(state, reflection, hooks, names, rig, tracks, should_cache, scratch);
+        }
+    } else {
+        all_finite &= pose_multi(state, reflection, hooks, names, rig, tracks, should_cache, scratch);
     }
-    for (joint, mut layers, turning) in joints {
-        let (mut rotation, translation) = blend(&mut layers);
-        if let Some(mut turning) = turning {
-            rotation = blend(&mut turning).0;
+
+    // The rig's FaceControls: each property a posing track has a channel for takes the tracks' blend, held in 0 to 1.
+    // A property no posing track has is not written, so unlike a joint it keeps what it last had (measured: 0.9
+    // fading out over 0.3 s reads 0.6, 0.3 and then stays 0.3).
+    let mut face_version = None;
+    if let Some((face, cached_class)) = rig.face
+        && tracks.iter().any(|(clip, ..)| !clip.face.is_empty())
+        && let Some(face_inst) = state.dom.get(face)
+    {
+        let class = face_inst.class;
+        scratch.face_values.clear();
+        for &(ref clip, time, weight, rank) in tracks {
+            if clip.face.is_empty() {
+                continue;
+            }
+            if class == cached_class {
+                let binding = rig.binding(clip, reflection);
+                for &(fi, name) in &binding.face {
+                    let value = clip::sample_value(&clip.face[fi as usize].keys, time, clip.even);
+                    match scratch.face_values.iter_mut().find(|(kept, _)| *kept == name) {
+                        Some((_, layers)) => layers.push((rank, weight, value)),
+                        None => scratch.face_values.push((name, vec![(rank, weight, value)])),
+                    }
+                }
+            } else {
+                for channel in &clip.face {
+                    let Some(name) = reflection.name_id(&channel.name) else { continue };
+                    if !reflection.class_property(class, name).is_some_and(|info| info.owner == class && !info.read_only) {
+                        continue;
+                    }
+                    let value = clip::sample_value(&channel.keys, time, clip.even);
+                    match scratch.face_values.iter_mut().find(|(kept, _)| *kept == name) {
+                        Some((_, layers)) => layers.push((rank, weight, value)),
+                        None => scratch.face_values.push((name, vec![(rank, weight, value)])),
+                    }
+                }
+            }
+        }
+        if !scratch.face_values.is_empty() {
+            for (name, mut layers) in scratch.face_values.drain(..) {
+                let value = blend_values(&mut layers).clamp(0.0, 1.0);
+                all_finite &= value.is_finite();
+                core::raw_set_unsignalled(state, reflection, hooks, face, name, Value::Number(value as f64));
+            }
+            face_version = state.dom.get(face).map(|i| (face, i.version));
+        }
+    }
+
+    if all_finite {
+        let entry = last_poses.entry(animator).or_default();
+        entry.rig_id = rig.id;
+        entry.tracks.clear();
+        entry.tracks.extend(tracks.iter().map(|(clip, time, weight, rank)| (clip.id, time.to_bits(), weight.to_bits(), *rank)));
+        entry.joint_versions.clear();
+        entry.joint_versions.extend(rig.all.iter().map(|&joint| state.dom.get(joint).map(|i| i.version)));
+        entry.face_version = face_version;
+    } else {
+        last_poses.remove(&animator);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pose_multi(
+    state: &mut State,
+    reflection: &Reflection,
+    hooks: &crate::Hooks,
+    names: &Names,
+    rig: &Rig,
+    tracks: &[PosingTrack],
+    should_cache: bool,
+    scratch: &mut PoseScratch,
+) -> bool {
+    let epoch = scratch.begin(rig.all.len());
+    for &(ref clip, time, weight, rank) in tracks {
+        let binding = rig.binding(clip, reflection);
+        if binding.joints.is_empty() {
+            continue;
+        }
+        let samples = if should_cache && time.is_finite() && binding.joints.len() * 2 >= clip.joints.len() {
+            Some(cached_clip_samples(clip, time))
+        } else {
+            None
+        };
+        let bracket = if samples.is_none() { clip.bracket(time) } else { clip::ClipBracket::General };
+        for &(ci, slot, rotates) in &binding.joints {
+            let (q, t) = match &samples {
+                Some(sampled) => sampled[ci as usize],
+                None => clip::sample_bracketed(&clip.joints[ci as usize].keys, time, clip.even, bracket),
+            };
+            let s = slot as usize;
+            if scratch.slot_epoch[s] != epoch {
+                scratch.slot_epoch[s] = epoch;
+                scratch.posed_order.push(slot);
+                let cell = &mut scratch.slots[s];
+                cell.layers.clear();
+                cell.has_turning = false;
+            }
+            let cell = &mut scratch.slots[s];
+            if !rotates && !cell.has_turning {
+                cell.layers.clone_into(&mut cell.turning);
+                cell.has_turning = true;
+            }
+            if cell.has_turning && rotates {
+                cell.turning.push((rank, weight, q, t));
+            }
+            cell.layers.push((rank, weight, q, t));
+        }
+    }
+    let scale = rig.scale;
+    let mut all_finite = true;
+    for &slot in &scratch.posed_order {
+        let s = slot as usize;
+        let cell = &mut scratch.slots[s];
+        let (mut rotation, translation) = blend(cell.layers.as_mut_slice());
+        if cell.has_turning {
+            rotation = blend(cell.turning.as_mut_slice()).0;
         }
         // An AnimationConstraint takes the blended rotation once more through the axis and angle a sampled rotation goes through
         // (Studio 0.747, a playing client and its server: each of 15 joints of an R15 rig, held, blending two tracks and at weight
         // 0.3, reads its Motor6D twin's Transform so turned, within 2.1e-7 per entry, where the two differ by up to 1.2e-5; the
         // translation is the same to the bit; animation_constraints.luau). A Transform a script writes is kept as written.
-        if !rig.constraints.is_empty() && rig.constraints.contains(&joint) {
+        if rig.is_constraint[s] {
             rotation = clip::through_angle(rotation);
         }
-        write_transform(&mut state, reflection, &hooks, names, joint, Affine3A::from_rotation_translation(rotation, (translation * scale).into()));
+        let affine = Affine3A::from_rotation_translation(rotation, (translation * scale).into());
+        all_finite &= affine.is_finite();
+        write_transform(state, reflection, hooks, names, rig.all[s], affine);
     }
-    for &joint in &rig.all {
-        if !joint_at.contains_key(&joint) && state.dom.get(joint).is_some() {
-            write_transform(&mut state, reflection, &hooks, names, joint, Affine3A::IDENTITY);
-        }
-    }
-    // The rig's FaceControls: each property a posing track has a channel for takes the tracks' blend, held in 0 to 1.
-    // A property no posing track has is not written, so unlike a joint it keeps what it last had (measured: 0.9
-    // fading out over 0.3 s reads 0.6, 0.3 and then stays 0.3).
-    let Some(face) = rig.face.filter(|&face| state.dom.get(face).is_some()) else { return };
-    let class = state.dom.at(face).class;
-    let mut values: Vec<(NameId, Vec<(u32, f32, f32)>)> = Vec::new();
-    for &(ref clip, time, weight, rank) in &tracks {
-        for channel in &clip.face {
-            let Some(name) = reflection.name_id(&channel.name) else { continue };
-            // (the class's own properties, all numbers: a curve named Name or after nothing drives nothing)
-            if !reflection.class_property(class, name).is_some_and(|info| info.owner == class && !info.read_only) {
-                continue;
-            }
-            let value = clip::sample_value(&channel.keys, time, clip.even);
-            match values.iter_mut().find(|(kept, _)| *kept == name) {
-                Some((_, layers)) => layers.push((rank, weight, value)),
-                None => values.push((name, vec![(rank, weight, value)])),
+    if scratch.posed_order.len() < rig.all.len() {
+        for (s, &joint) in rig.all.iter().enumerate() {
+            if scratch.slot_epoch[s] != epoch && state.dom.get(joint).is_some() {
+                write_transform_value(state, reflection, hooks, names, joint, names.identity_cframe.clone());
             }
         }
     }
-    for (name, mut layers) in values {
-        let value = blend_values(&mut layers).clamp(0.0, 1.0);
-        core::raw_set_unsignalled(&mut state, reflection, &hooks, face, name, Value::Number(value as f64));
-    }
+    all_finite
 }
 
 /// [`blend`] for a number whose rest is 0 (a FaceControls property; measured with the same mixes: 0.8 and 0.2 at
@@ -1818,8 +2439,13 @@ pub fn blend_values(layers: &mut [(u32, f32, f32)]) -> f32 {
 
 /// Sets a joint's Transform as an Animator does: no Changed event (measured: animation_writes.luau), a Motor6D's
 /// joining the batch applied after PreSimulation.
+#[inline]
 fn write_transform(state: &mut State, reflection: &Reflection, hooks: &crate::Hooks, names: &Names, joint: InstanceId, transform: Affine3A) {
-    let value = crate::world::frame::cframe_value(&transform);
+    write_transform_value(state, reflection, hooks, names, joint, crate::world::frame::cframe_value(&transform));
+}
+
+#[inline]
+fn write_transform_value(state: &mut State, reflection: &Reflection, hooks: &crate::Hooks, names: &Names, joint: InstanceId, value: Value) {
     if core::raw_set_unsignalled(state, reflection, hooks, joint, names.transform, value) {
         crate::world::joints::property_changed(state, reflection, hooks, joint, names.transform, None);
     }

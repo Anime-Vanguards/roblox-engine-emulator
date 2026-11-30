@@ -12,7 +12,15 @@
 //! other way round from TweenService's; CubicV2 fixed it for Cubic) is ported from an earlier
 //! renderer of ours that poses idle animations as Roblox plays them.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use glam::{Affine3A, Quat, Vec3A};
+
+static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn next_clip_id() -> u64 {
+    NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 /// Enum.AnimationPriority values (Core is the lowest priority despite its value).
 pub const PRIORITY_ACTION: u32 = 2;
@@ -92,8 +100,12 @@ pub struct Marker {
     pub curve: u32,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Clip {
+    /// Unique id of this decoded clip (for rig bindings and pose/sample caches)
+    pub id: u64,
+    /// Every joint track shares identical key count and times (so [`ClipBracket`] computes the bracket once per clip)
+    pub uniform_times: bool,
     /// The last keyframe's time
     pub length: f32,
     /// KeyframeSequence.Loop
@@ -115,6 +127,25 @@ pub struct Clip {
     /// that is in the clip, each named after its property; a KeyframeSequence's NumberPoses in such a Folder in a
     /// Pose (measured, Studio 0.747: the rig's FaceControls instance, the one of that name, takes them)
     pub face: Vec<ValueTrack>,
+}
+
+impl Default for Clip {
+    fn default() -> Self {
+        Clip {
+            id: next_clip_id(),
+            uniform_times: false,
+            length: 0.0,
+            looped: false,
+            priority: 0,
+            joints: Vec::new(),
+            keyframes: Vec::new(),
+            names: Vec::new(),
+            markers: Vec::new(),
+            curve: false,
+            even: false,
+            face: Vec::new(),
+        }
+    }
 }
 
 /// What a clip is read from: a model file's instances or the engine's.
@@ -265,7 +296,63 @@ impl Clip {
         if clip.even {
             pack(&mut clip);
         }
+        clip.uniform_times = clip.even
+            && clip.joints.first().is_some_and(|first| {
+                !first.keys.is_empty()
+                    && first.keys.iter().all(|key| key.style == PACKED)
+                    && clip.joints[1..].iter().all(|joint| {
+                        joint.keys.len() == first.keys.len()
+                            && joint.keys.iter().zip(&first.keys).all(|(a, b)| a.time.to_bits() == b.time.to_bits() && a.style == PACKED)
+                    })
+            });
         clip
+    }
+
+    /// Precomputed keyframe bracket for `self` at `time` when all joints share identical key times.
+    #[inline]
+    pub fn bracket(&self, time: f32) -> ClipBracket {
+        if !self.uniform_times {
+            return ClipBracket::General;
+        }
+        let Some(first) = self.joints.first() else { return ClipBracket::General };
+        let keys = &first.keys;
+        if keys.is_empty() {
+            return ClipBracket::General;
+        }
+        if keys[0].style == SAMPLED {
+            let place = time * super::curve_clip::SAMPLE_RATE;
+            let whole = place.floor();
+            let last = keys.len() - 1;
+            if !(whole >= 0.0) {
+                return ClipBracket::Sampled { a: 0, b: 0, mix: 0.0, hold_first: true };
+            }
+            let mut mix = place - whole;
+            if mix < 1e-5 {
+                mix = 0.0;
+            }
+            let index = (whole as usize).min(last);
+            return ClipBracket::Sampled { a: index, b: (index + 1).min(last), mix, hold_first: false };
+        }
+        if !self.even {
+            return ClipBracket::General;
+        }
+        if time.is_nan() {
+            return ClipBracket::EvenHold { idx: keys.len() - 1 };
+        }
+        let next = keys.partition_point(|key| key.time <= time);
+        if next == 0 {
+            return ClipBracket::EvenHold { idx: 0 };
+        }
+        if next == keys.len() {
+            return ClipBracket::EvenHold { idx: keys.len() - 1 };
+        }
+        let (a, b) = (&keys[next - 1], &keys[next]);
+        let span = b.time - a.time;
+        if span <= 0.0 {
+            return ClipBracket::EvenHold { idx: next };
+        }
+        let alpha = ((time - a.time) / span).clamp(0.0, 1.0);
+        ClipBracket::EvenMix { a: next - 1, b: next, alpha }
     }
 
     /// The earliest keyframe named `name`.
@@ -421,6 +508,40 @@ pub fn sample_value(keys: &[ValueKey], time: f32, even: bool) -> f32 {
     }
     let fraction = if even || a.style == SAMPLED_COARSE { (time - a.time) / span } else { 1.0 - (b.time - time) / span };
     a.value + (b.value - a.value) * ease(a.style, a.direction, fraction.clamp(0.0, 1.0))
+}
+
+/// Precomputed keyframe bracket for a clip at one time ([`Clip::bracket`]).
+#[derive(Clone, Copy)]
+pub enum ClipBracket {
+    Sampled { a: usize, b: usize, mix: f32, hold_first: bool },
+    EvenHold { idx: usize },
+    EvenMix { a: usize, b: usize, alpha: f32 },
+    General,
+}
+
+/// [`sample`] using a [`ClipBracket`] computed once for the clip (bit-identical to [`sample`]).
+#[inline]
+pub fn sample_bracketed(keys: &[Key], time: f32, even: bool, bracket: ClipBracket) -> (Quat, Vec3A) {
+    match bracket {
+        ClipBracket::Sampled { a, b, mix, hold_first } => {
+            if hold_first {
+                return (through_angle(keys[0].rotation), keys[0].translation);
+            }
+            let (a, b) = (&keys[a], &keys[b]);
+            let translation = a.translation * (1.0 - mix) + b.translation * mix;
+            let towards = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
+            let rotation = if mix == 0.0 { a.rotation } else { (a.rotation * (1.0 - mix) + towards * mix).normalize() };
+            (through_angle(rotation), translation)
+        }
+        ClipBracket::EvenHold { idx } => (through_angle(keys[idx].rotation), keys[idx].translation),
+        ClipBracket::EvenMix { a, b, alpha } => {
+            let (a, b) = (&keys[a], &keys[b]);
+            let towards = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
+            let rotation = if alpha == 0.0 { a.rotation } else { (a.rotation * (1.0 - alpha) + towards * alpha).normalize() };
+            (through_angle(rotation), a.translation + (b.translation - a.translation) * alpha)
+        }
+        ClipBracket::General => sample(keys, time, even),
+    }
 }
 
 /// A joint's offset (rotation, translation) at `time` seconds; `even` is the clip's ([`Clip::even`]). A time that

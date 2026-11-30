@@ -68,6 +68,9 @@ pub(crate) struct Loader {
     clip_copies: FxHashMap<String, InstanceId>,
     /// What each id that is not Active plays: the clip as it was when registered, None for an instance that is no clip
     snapshots: FxHashMap<String, Option<Arc<Clip>>>,
+    /// File-backed AnimationIds already resolved cleanly in this engine (avoids re-statting disk and
+    /// locking the process clip cache when many rigs load the same asset)
+    resolved_files: FxHashMap<String, Arc<Clip>>,
     /// The id of each content registered ([`digest`])
     digests: FxHashMap<u128, String>,
     /// When each animation asset asked for arrives (by asset id)
@@ -84,7 +87,9 @@ pub(crate) fn loader(engine: &Engine) -> &RefCell<Loader> {
 
 /// Turns keyframe loading on for `engine` (before scripts load animations).
 pub fn enable(engine: &Engine, loading: Loading) {
-    loader(engine).borrow_mut().loading = Some(loading);
+    let mut slot = loader(engine).borrow_mut();
+    slot.loading = Some(loading);
+    slot.resolved_files.clear();
 }
 
 /// What was made of model files, per process, by file and stamp.
@@ -92,13 +97,13 @@ type Kept<T> = Mutex<HashMap<PathBuf, (files::Stamp, Result<Arc<T>, String>)>>;
 
 /// `make`'s result for model file `path`, made once per process while the file is unchanged. What reading it noted
 /// (an archive's content that reads as empty: project::decode_model) is warned about in `engine`, and such a file is
-/// read again next time, so every engine that loads it says so.
-fn kept<T>(engine: &Engine, cache: &Kept<T>, path: &Path, make: impl FnOnce(&WeakDom) -> Result<T, String>) -> Result<Arc<T>, String> {
+/// read again next time, so every engine that loads it says so. Returns the value and whether it is clean (cacheable).
+fn kept_checked<T>(engine: &Engine, cache: &Kept<T>, path: &Path, make: impl FnOnce(&WeakDom) -> Result<T, String>) -> Result<(Arc<T>, bool), String> {
     files::note(path);
     let stamp = files::stamp(path).ok_or_else(|| format!("{}: not found", path.display()))?;
     if let Some((kept, made)) = cache.lock().unwrap().get(path) {
         if *kept == stamp {
-            return made.clone();
+            return made.clone().map(|value| (value, true));
         }
     }
     let mut notes = Vec::new();
@@ -111,16 +116,25 @@ fn kept<T>(engine: &Engine, cache: &Kept<T>, path: &Path, make: impl FnOnce(&Wea
         })
         .map(Arc::new);
     crate::project::warn_notes(engine, &path.to_string_lossy(), &notes);
-    if notes.is_empty() {
+    let clean = notes.is_empty();
+    if clean {
         cache.lock().unwrap().insert(path.to_path_buf(), (stamp, made.clone()));
     }
-    made
+    made.map(|value| (value, clean))
+}
+
+fn kept<T>(engine: &Engine, cache: &Kept<T>, path: &Path, make: impl FnOnce(&WeakDom) -> Result<T, String>) -> Result<Arc<T>, String> {
+    kept_checked(engine, cache, path, make).map(|(value, _)| value)
 }
 
 /// The clip in model file `path` (decoded once per process while the file is unchanged).
 pub fn clip_from_file(engine: &Engine, path: &Path) -> Result<Arc<Clip>, String> {
+    clip_from_file_checked(engine, path).map(|(clip, _)| clip)
+}
+
+fn clip_from_file_checked(engine: &Engine, path: &Path) -> Result<(Arc<Clip>, bool), String> {
     static CLIPS: std::sync::OnceLock<Kept<Clip>> = std::sync::OnceLock::new();
-    kept(engine, CLIPS.get_or_init(Default::default), path, |dom| Clip::find(&FileTree(dom), dom.root_ref()))
+    kept_checked(engine, CLIPS.get_or_init(Default::default), path, |dom| Clip::find(&FileTree(dom), dom.root_ref()))
 }
 
 /// The KeyframeSequence in model file `path` as a plan to make it of (converted once per process
@@ -319,8 +333,14 @@ pub const NEVER: &str = "never";
 /// What the AnimationId `uri` plays: Ok(None) when there is nothing to load (an empty id, or loading
 /// is off), Err when it could not load.
 pub(crate) fn resolve(engine: &Engine, uri: &str) -> Result<Option<Arc<Clip>>, String> {
-    if let Some(kept) = loader(engine).borrow().snapshots.get(uri.trim()) {
-        return Ok(kept.clone());
+    {
+        let slot = loader(engine).borrow();
+        if let Some(kept) = slot.snapshots.get(uri.trim()) {
+            return Ok(kept.clone());
+        }
+        if let Some(cached) = slot.resolved_files.get(uri) {
+            return Ok(Some(cached.clone()));
+        }
     }
     match locate(engine, uri)? {
         Found::Nothing => Ok(None),
@@ -329,7 +349,13 @@ pub(crate) fn resolve(engine: &Engine, uri: &str) -> Result<Option<Arc<Clip>>, S
             let tree = EngineTree { state: &state, reflection: &engine.reflection };
             Ok(Some(Arc::new(Clip::of(&tree, registered, is_curve(engine, &state, registered)))))
         }
-        Found::File(file) => clip_from_file(engine, &file).map(Some),
+        Found::File(file) => {
+            let (clip, clean) = clip_from_file_checked(engine, &file)?;
+            if clean {
+                loader(engine).borrow_mut().resolved_files.insert(uri.to_string(), clip.clone());
+            }
+            Ok(Some(clip))
+        }
     }
 }
 

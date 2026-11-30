@@ -285,6 +285,8 @@ pub fn clip<T: Tree>(tree: &T, node: T::Node) -> Clip {
         face.push(ValueTrack { name: name.clone(), keys });
     }
     Clip {
+        id: super::clip::next_clip_id(),
+        uniform_times: style == SAMPLED && !times.is_empty(),
         length,
         face,
         looped: tree.boolean(node, "Loop").unwrap_or(true),

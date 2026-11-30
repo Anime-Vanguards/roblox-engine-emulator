@@ -877,7 +877,7 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
     hooks.property_changed.push(Box::new(move |state, id, name| {
         // (a styled value the style pass changed is no write: each side resolves its own, styles/resolve.rs; nor is a part placed
         // where its joints put it: each side places its assemblies from what replicates of them, world/joints.rs settle)
-        if state.dom.at(id).flags & flags::REPLICATED == 0 || name == K::Parent as NameId || state.styled_write || state.joints.placing() || unsent.contains(&name) {
+        if state.joints.placing() || state.styled_write || name == K::Parent as NameId || unsent.contains(&name) || state.dom.at(id).flags & flags::REPLICATED == 0 {
             return;
         }
         let quiet = state.quiet_write;

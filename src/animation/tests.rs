@@ -1371,3 +1371,146 @@ fn track_and_curve_writes_cost_what_a_client_and_a_server_spend_once() {
         near("curve name", ns(measured_write("FloatCurve", "Name", server).unwrap() - WRITE_QUIET), 1.0);
     }
 }
+
+/// `blend_single` matches `blend` bit-for-bit on every component, including negative zeros, weights above 1,
+/// zero/subnormal weights and non-finite inputs.
+#[test]
+fn blend_single_is_bit_identical_to_blend() {
+    let mut seed: u64 = 0x517c_c1b7_2722_0a95;
+    let next_u32 = |s: &mut u64| {
+        *s ^= *s << 13;
+        *s ^= *s >> 7;
+        *s ^= *s << 17;
+        (*s >> 32) as u32
+    };
+    let next_f32 = |s: &mut u64| (next_u32(s) as f32 / u32::MAX as f32) * 4.0 - 2.0;
+    let weights = [-1.0f32, -0.0, 0.0, 1e-6, 0.001, 0.3, 0.5, 1.0, 1.5, 2.5, f32::INFINITY, f32::NAN];
+    let special_quats = [
+        Quat::IDENTITY,
+        Quat::from_xyzw(-0.0, -0.0, -0.0, 1.0),
+        Quat::from_xyzw(-0.0, 0.0, -0.0, -1.0),
+        Quat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+        Quat::from_rotation_x(1.2345),
+        -Quat::from_rotation_y(2.3456),
+        Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0),
+    ];
+    let special_trans = [
+        Vec3A::ZERO,
+        Vec3A::new(-0.0, -0.0, -0.0),
+        Vec3A::new(1.5, -2.25, 0.125),
+        Vec3A::new(f32::NAN, 1.0, -1.0),
+    ];
+    let assert_bits = |w: f32, q: Quat, t: Vec3A| {
+        let mut layers = [(3u32, w, q, t)];
+        let (bq, bt) = blend(&mut layers);
+        let (sq, st) = super::blend_single(w, q, t);
+        let eq = |a: f32, b: f32| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
+        assert!(
+            eq(bq.x, sq.x) && eq(bq.y, sq.y) && eq(bq.z, sq.z) && eq(bq.w, sq.w),
+            "quat mismatch for w={w:?} q={q:?}: blend={bq:?} single={sq:?}"
+        );
+        assert!(
+            eq(bt.x, st.x) && eq(bt.y, st.y) && eq(bt.z, st.z),
+            "trans mismatch for w={w:?} t={t:?}: blend={bt:?} single={st:?}"
+        );
+    };
+    for &w in &weights {
+        for &q in &special_quats {
+            for &t in &special_trans {
+                assert_bits(w, q, t);
+            }
+        }
+    }
+    for _ in 0..2000 {
+        let w = (next_u32(&mut seed) as f32 / u32::MAX as f32) * 2.5;
+        let raw = Quat::from_xyzw(
+            next_f32(&mut seed),
+            next_f32(&mut seed),
+            next_f32(&mut seed),
+            next_f32(&mut seed),
+        );
+        let q = if raw.length_squared() > 0.0 {
+            raw.normalize()
+        } else {
+            Quat::IDENTITY
+        };
+        let t = Vec3A::new(next_f32(&mut seed), next_f32(&mut seed), next_f32(&mut seed));
+        assert_bits(w, q, t);
+    }
+}
+
+/// `sample_bracketed` matches `sample` bit-for-bit for packed evenly-keyed clips and 30 Hz sampled CurveAnimations.
+#[test]
+fn sample_bracketed_is_bit_identical_to_sample() {
+    let mut packed = clip::Clip::default();
+    packed.even = true;
+    packed.uniform_times = true;
+    packed.length = 1.0;
+    packed.joints.push(clip::JointTrack {
+        parent: "HumanoidRootPart".into(),
+        name: "Torso".into(),
+        rotation: true,
+        keys: vec![
+            Key { time: 0.0, translation: Vec3A::new(0.0, 0.0, 0.0), rotation: Quat::IDENTITY, style: clip::PACKED, direction: 0 },
+            Key { time: 0.5, translation: Vec3A::new(1.0, -2.0, 3.0), rotation: Quat::from_rotation_x(1.0), style: clip::PACKED, direction: 0 },
+            Key { time: 1.0, translation: Vec3A::new(-1.5, 4.0, 0.5), rotation: -Quat::from_rotation_y(2.0), style: clip::PACKED, direction: 0 },
+        ],
+    });
+    let mut sampled = clip::Clip::default();
+    sampled.curve = true;
+    sampled.uniform_times = true;
+    sampled.length = 0.5;
+    sampled.joints.push(clip::JointTrack {
+        parent: String::new(),
+        name: "Torso".into(),
+        rotation: true,
+        keys: (0..=16)
+            .map(|i| Key {
+                time: (i as f32 / 30.0).min(0.5),
+                translation: Vec3A::new(i as f32 * 0.1, -(i as f32) * 0.05, 0.25),
+                rotation: Quat::from_rotation_z(i as f32 * 0.2),
+                style: clip::SAMPLED,
+                direction: 0,
+            })
+            .collect(),
+    });
+    let times = [-1.0f32, -0.0, 0.0, 1e-7, 1e-5, 0.0333333, 0.25, 0.5, 0.75, 1.0, 2.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+    for clip in [&packed, &sampled] {
+        for &time in &times {
+            let bracket = clip.bracket(time);
+            let (q1, t1) = clip::sample(&clip.joints[0].keys, time, clip.even);
+            let (q2, t2) = clip::sample_bracketed(&clip.joints[0].keys, time, clip.even, bracket);
+            assert_eq!(q1.to_array().map(f32::to_bits), q2.to_array().map(f32::to_bits), "quat at time={time:?}");
+            assert_eq!(t1.to_array().map(f32::to_bits), t2.to_array().map(f32::to_bits), "trans at time={time:?}");
+        }
+    }
+}
+
+/// A script writing Motor6D.Transform while an animator's tracks are frozen or at weight 0 is overwritten on the
+/// next step (the unchanged-pose skip invalidates when any joint's version changes).
+#[test]
+fn frozen_and_zero_weight_rigs_reapply_after_script_transform_write() {
+    check(
+        r#"
+        local Model, Animator, Shoulder = Rig()
+        local Track = Animator:LoadAnimation(Sequence({ {0, 0}, {1, 2} }, true))
+        Track:Play(0, 1, 0)
+        Track.TimePosition = 0.5
+        task.wait(0.1)
+        local Posed = angle(Shoulder.Transform)
+        assert(near(Posed, 1, 2e-2), "frozen track posed: " .. tostring(Posed))
+        -- Script overwrites Transform while track is frozen; next step must restore the track's pose
+        Shoulder.Transform = CFrame.new(99, 0, 0)
+        task.wait(0.05)
+        assert(near(angle(Shoulder.Transform), 1, 2e-2) and math.abs(Shoulder.Transform.X) < 1e-4, "frozen track restored: " .. tostring(Shoulder.Transform))
+        -- Weight 0.0005 (< POSING_WEIGHT) holds rest pose; script write must be reset back to identity
+        Track:AdjustWeight(0.0005, 0)
+        task.wait(0.05)
+        assert(Shoulder.Transform == CFrame.identity, "weight-0 holds identity")
+        Shoulder.Transform = CFrame.new(5, 6, 7)
+        task.wait(0.05)
+        assert(Shoulder.Transform == CFrame.identity, "weight-0 resets script write back to identity")
+        "#,
+        0.5,
+    );
+}
