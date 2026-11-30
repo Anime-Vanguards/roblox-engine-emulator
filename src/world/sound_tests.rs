@@ -1,12 +1,12 @@
 //! The Sound rules of sound.rs as a 0.747 client and server showed them (each test names what it keeps), run as `ree run`
-//! harnesses on own Ogg Vorbis tones (tests/data/sounds) placed in the run's download cache, so no asset is fetched.
+//! harnesses on own Ogg Vorbis and MP3 tones (tests/data/sounds) placed in the run's download cache, so no asset is fetched.
 
 use std::path::Path;
 
 use crate::{launch::Host, record::run};
 
 /// The tones a test can name, as `rbxassetid://<id>`: the file, and its id in the cache
-const TONES: [(&str, u64); 7] = [
+const TONES: [(&str, u64); 8] = [
     ("half_44k_mono.ogg", 9100000006),
     ("two_44k_mono.ogg", 9100000007),
     ("odd_44k_mono.ogg", 9100000002),
@@ -14,11 +14,13 @@ const TONES: [(&str, u64); 7] = [
     ("odd_22k_mono.ogg", 9100000005),
     ("tiny_44k_mono.ogg", 9100000008),
     ("shifted_44k_mono.ogg", 9100000016),
+    ("lame_cbr_44k_stereo.mp3", 9100000020),
 ];
 
 const PRELUDE: &str = r#"
 local HALF, TWO, ODD, ODD48, ODD22, TINY, SHIFTED = "rbxassetid://9100000006", "rbxassetid://9100000007", "rbxassetid://9100000002",
 	"rbxassetid://9100000003", "rbxassetid://9100000005", "rbxassetid://9100000008", "rbxassetid://9100000016"
+local MP3 = "rbxassetid://9100000020"
 local function Say(...)
 	local Parts = table.pack(...)
 	for I = 1, Parts.n do
@@ -175,6 +177,43 @@ Say("still", St(S))
     assert_eq!(lines.iter().filter(|line| line.contains("event Ended")).count(), 1, "{lines:#?}");
     let after = index_of(&lines, "s event Ended rbxassetid://9100000006");
     assert!(!lines[after + 1].contains("changed"), "{lines:#?}");
+}
+
+/// An MP3 (LAME, an Info first frame, 12 frames after it) loads every frame a client plays, 13 x 1,152 at 44.1 kHz, and plays to
+/// that end (the sound kit's mp3_lengths.luau: Ended 20 or 21 frames after Play on a client)
+#[test]
+fn an_mp3_plays_every_frame_a_client_plays() {
+    let lines = lines_of("mp3", "client", r#"
+local S = New(MP3, "s")
+Frames(1)
+Say("length", S.TimeLength, S.IsLoaded)
+local Start = time()
+S:Play()
+S.Ended:Wait()
+local Took = math.round((time() - Start) * 60)
+Say("ended after 20 or 21 frames", Took == 20 or Took == 21)
+"#);
+    assert_in_order(&lines, &["s event Loaded rbxassetid://9100000020", "length 0.3395918367346939 true", "ended after 20 or 21 frames true"]);
+}
+
+/// A TimePosition written before Play() while the asset loads, in the game's SoundHandler order (id, TimePosition, then parent
+/// and Play in the same frame): Play starts there and the playhead runs on from it once loaded (the sound kit's seek_load.luau,
+/// client: 1.95 held, then 1.971, 1.993...)
+#[test]
+fn a_time_position_written_while_loading_is_where_play_starts() {
+    let lines = lines_of("seek-loading", "client", r#"
+local S = Instance.new("Sound")
+S.SoundId = TWO
+S.TimePosition = 1.5
+S.Parent = workspace
+S:Play()
+Say("at play", St(S))
+Frames(2)
+Say("on", S.TimePosition > 1.5 and S.TimePosition < 1.6, S.IsLoaded)
+S.Ended:Wait()
+Say("ended")
+"#);
+    assert_in_order(&lines, &["at play TP=1.5 Playing=true IsPlaying=true IsPaused=false IsLoaded=false TL=0", "on true true", "ended"]);
 }
 
 /// The methods' events and when they do nothing (control.luau, extra.luau): Pause at rest nothing, Resume at rest plays

@@ -1,17 +1,29 @@
 //! A Sound's length from its asset's bytes: the sample frames a client plays, at the stream's rate.
 //!
 //! Roblox delivers sounds as Ogg Vorbis: one logical stream, at the rate it was uploaded with (44.1, 48 and 96 kHz seen; every
-//! audio object in a client's HTTP cache, 117 of them, and six of a game's own sounds fetched by id were Ogg Vorbis, 2026-11-29). A
-//! client's TimeLength is the stream's playable frames over its rate, in double precision: measured exactly (to the bit, `%.17g`)
-//! on a 0.747 client and server for 16 streams, own tones of 100 to 576,007 frames at 22.05 to 96 kHz, mono and stereo, a
-//! single-page stream whose end granule trims it and one whose granules sit past what its packets hold, and the six game sounds.
-//! The playable frames are what the packets decode to with the stream's start and end trims applied: the end granule's count for
-//! a stream starting at 0 (every one Roblox delivered), the packets' own count where the end granule asks for more than they hold.
+//! audio object in a client's HTTP cache, 117 of them, and 1,228 of a game's 1,229 sounds fetched by id were Ogg Vorbis,
+//! 2026-11-29/30), and an older upload as the MP3 it was uploaded as (the 1,229th: an emote's song, LAME 3.99 at 128 kb/s with an
+//! Info tag). A client's TimeLength is the frames it plays over the stream's rate, in double precision: measured exactly (to the
+//! bit, `%.17g`) on a 0.747 client and server.
 //!
-//! Read with Symphonia's Ogg demuxer, which walks the pages and packets and works out each packet's frames from the Vorbis
-//! headers' block sizes, without decoding the audio. Anything else (another container, Opus or FLAC in Ogg, several logical
-//! streams, a stream that does not read to its end) has no length here: such a sound stays unloaded and says why, rather than
-//! taking a length the client may not give it.
+//! - **Ogg Vorbis** (16 streams: own tones of 100 to 576,007 frames at 22.05 to 96 kHz, mono and stereo, a single-page stream
+//!   whose end granule trims it and one whose granules sit past what its packets hold, and six game sounds): what the packets
+//!   decode to with the stream's start and end trims applied, the end granule's count for a stream starting at 0 (every one Roblox
+//!   delivered), the packets' own count where the end granule asks for more than they hold. Read with Symphonia's Ogg demuxer
+//!   (or [`fast_read`], its single-pass equal), which walks the pages and packets and works out each packet's frames from the
+//!   Vorbis headers' block sizes, without decoding the audio.
+//! - **MP3** ([`read_mp3`]; 31 files: own tones of LAME, shine and Media Foundation at 11.025 to 48 kHz, CBR and VBR, with and
+//!   without an ID3v2 tag, an Info, Xing or VBRI first frame, tag frame counts made wrong, junk before the first frame, a Xing frame
+//!   in the middle, an ID3v1 tag after the last frame, a last frame cut short, and the emote's song as delivered): every MPEG audio
+//!   frame, at 1,152 frames each (MPEG-1) or 576 (MPEG-2 and 2.5), with no gapless trims: a client plays the encoder's delay and
+//!   padding and its decoder's 529-frame lag (where the audio starts, from PlaybackLoudness's block RMS: a tone after 1 s of silence
+//!   is heard 1105 frames late, 2,257 behind an Info frame, as a decoder that plays every frame from the first puts it). A first
+//!   frame holding a Xing tag is not played; one holding an Info or VBRI tag plays as a frame of silence; no tag's frame count is
+//!   read (a Xing count of 30 or 60 for 45 frames reads 45).
+//!
+//! Anything else (another container, Opus or FLAC in Ogg, several logical streams, a stream that does not read to its end, MPEG
+//! layer I or II, an MP3 with bytes between its frames) has no length here: such a sound stays unloaded and says why, rather
+//! than taking a length the client may not give it.
 
 use std::{
     io::Cursor,
@@ -45,13 +57,113 @@ impl Length {
 
 /// The length of the sound in `bytes`, or why there is none.
 pub fn read(bytes: Vec<u8>) -> Result<Length, String> {
-    if !bytes.starts_with(b"OggS") {
-        return Err(format!("not an Ogg stream ({}), which is all Roblox delivers sounds as", kind_of(&bytes)));
+    if bytes.starts_with(b"OggS") {
+        if let Some(length) = fast_read(&bytes) {
+            return Ok(length);
+        }
+        return read_symphonia(bytes);
     }
-    if let Some(length) = fast_read(&bytes) {
-        return Ok(length);
+    read_mp3(&bytes).map_err(|why| why.unwrap_or_else(|| format!("neither Ogg Vorbis nor MP3 ({}), the formats Roblox delivers sounds in", kind_of(&bytes))))
+}
+
+/// An MPEG audio Layer III frame's header: what the walk needs of it.
+#[derive(Clone, Copy)]
+struct Mp3Frame {
+    /// The header's version bits: 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+    version: u8,
+    rate: u32,
+    /// Bytes from this header to the next one
+    size: usize,
+    /// Bytes of side information after the header (where a first frame's Xing, Info tag starts)
+    side: usize,
+}
+
+impl Mp3Frame {
+    /// The frame whose header starts at `at`, if one does (Layer III only; no free-format bitrate, whose size is unknown).
+    #[inline]
+    fn at(bytes: &[u8], at: usize) -> Option<Mp3Frame> {
+        const KBPS: [[u16; 15]; 2] = [[0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]];
+        let &[sync, flags, rates, mode] = bytes.get(at..at.checked_add(4)?)? else { return None };
+        let version = (flags >> 3) & 3;
+        let (bitrate, rate_index) = (usize::from(rates >> 4), usize::from((rates >> 2) & 3));
+        if sync != 0xFF || flags & 0xE0 != 0xE0 || version == 1 || (flags >> 1) & 3 != 1 || bitrate == 0 || bitrate == 15 || rate_index == 3 {
+            return None;
+        }
+        let mpeg1 = version == 3;
+        let rate = [44_100, 48_000, 32_000][rate_index] >> [2, 0, 1, 0][usize::from(version)];
+        let bytes_per_kbps = if mpeg1 { 144_000 } else { 72_000 };
+        let size = bytes_per_kbps * usize::from(KBPS[usize::from(!mpeg1)][bitrate]) / rate as usize + usize::from((rates >> 1) & 1);
+        let side = match (mpeg1, mode >> 6 == 3) {
+            (true, false) => 32,
+            (true, true) | (false, false) => 17,
+            (false, true) => 9,
+        };
+        Some(Mp3Frame { version, rate, size, side })
     }
-    read_symphonia(bytes)
+
+    /// Whether `next` continues this frame's stream (a VBR stream's bitrate changes from frame to frame; its version and rate do not).
+    #[inline]
+    fn same_stream(self, next: Mp3Frame) -> bool {
+        next.version == self.version && next.rate == self.rate
+    }
+}
+
+/// Bytes a client was seen to skip before an MP3's first frame (100 of junk, measured) are looked through up to this far, so the
+/// bytes of an image or a model never read as a sound.
+const MP3_LEAD: usize = 64 * 1024;
+
+/// The first frame of a stream at or after `from` (within `limit` bytes): one right at `from`, or after junk one followed by a
+/// frame of the same stream, so that two headers chance together before anything is taken as a stream.
+fn mp3_stream_at(bytes: &[u8], from: usize, limit: usize) -> Option<(usize, Mp3Frame)> {
+    if let Some(frame) = Mp3Frame::at(bytes, from) {
+        return Some((from, frame));
+    }
+    let end = bytes.len().min(from.saturating_add(limit));
+    (from + 1..end).find_map(|at| {
+        let frame = Mp3Frame::at(bytes, at)?;
+        let next = Mp3Frame::at(bytes, at + frame.size)?;
+        frame.same_stream(next).then_some((at, frame))
+    })
+}
+
+/// An MP3's length as a client plays it (module notes): every frame after the ID3v2 tags (and any junk before the first), the
+/// first one only when it holds no Xing tag. `Err(None)` for bytes that are no MP3; `Err(Some(why))` for one ree reads no length
+/// of.
+fn read_mp3(bytes: &[u8]) -> Result<Length, Option<String>> {
+    // ID3v2 tags (one or more, each a 10-byte header, a syncsafe size and an optional 10-byte footer)
+    let mut at = 0usize;
+    while let Some(&[b'I', b'D', b'3', _, _, flags, a, b, c, d]) = bytes.get(at..at + 10) {
+        if (a | b | c | d) & 0x80 != 0 {
+            return Err(Some("an MP3 whose ID3v2 tag has a broken size".to_string()));
+        }
+        let size = (usize::from(a) << 21) | (usize::from(b) << 14) | (usize::from(c) << 7) | usize::from(d);
+        at += 10 + size + if flags & 0x10 != 0 { 10 } else { 0 };
+    }
+    let tagged = at > 0;
+    let Some((start, first)) = mp3_stream_at(bytes, at, MP3_LEAD) else {
+        return Err(tagged.then(|| "an MP3 tag with no MPEG audio layer III frames after it (layers I and II are not measured)".to_string()));
+    };
+    let mut frames = 0u64;
+    at = start;
+    while let Some(frame) = Mp3Frame::at(bytes, at).filter(|frame| first.same_stream(*frame)) {
+        frames += 1;
+        // (a last frame cut short still plays)
+        at = at.saturating_add(frame.size);
+    }
+    // (after the frames: nothing, a cut frame's end, or a trailer a client does not play, as an ID3v1 tag; frames of the stream
+    // again after bytes that are not one are not measured)
+    if at < bytes.len() && mp3_stream_at(bytes, at, usize::MAX).is_some_and(|(_, frame)| first.same_stream(frame)) {
+        return Err(Some("an MP3 with bytes between its frames that are no frame (not measured)".to_string()));
+    }
+    let tag = bytes.get(start + 4 + first.side..start + 8 + first.side);
+    if tag == Some(b"Xing") {
+        frames -= 1;
+    }
+    if frames == 0 {
+        return Err(Some("an MP3 with no audio frames".to_string()));
+    }
+    let per_frame = if first.version == 3 { 1152 } else { 576 };
+    Ok(Length { frames: frames * per_frame, rate: first.rate })
 }
 
 /// Fallback through Symphonia's full Ogg demuxer (errors, multi-stream, chained, non-Vorbis or unusual pages).
@@ -629,11 +741,69 @@ mod tests {
         assert_eq!(read(headers_only.clone()), read_symphonia(headers_only));
     }
 
+    /// Own MP3 tones (ffmpeg 7.1's libmp3lame, 440 Hz; some edited as named) and the frames a 0.747 client and server gave them
+    /// (TimeLength x rate, exact; each twice): tests/data/sounds/*.mp3. `audio` is what the encoder was given, for contrast.
+    #[test]
+    #[allow(clippy::excessive_precision)] // (the client's TimeLength as `%.17g` printed it)
+    fn mp3_lengths_are_every_frame_a_client_plays() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("sounds");
+        for (file, frames, rate, seconds, audio) in [
+            // (12 frames after an Info frame, which plays: 13 x 1152, not the 12,345 frames encoded)
+            ("lame_cbr_44k_stereo.mp3", 14976, 44100, 0.3395918367346939, 12345),
+            ("lame_cbr_48k_mono.mp3", 10368, 48000, 0.216, 7777),
+            // (MPEG-2.5: 576 frames each)
+            ("lame_cbr_11k_mono.mp3", 6912, 11025, 0.62693877551020405, 5000),
+            // (a Xing frame, which does not play, then 45; the second one's Xing count says 60)
+            ("lame_vbr_44k_mono.mp3", 51840, 44100, 1.1755102040816328, 50001),
+            ("xing_long_44k_mono.mp3", 51840, 44100, 1.1755102040816328, 50001),
+            // (MPEG-2 without a tag or ID3v2: every frame)
+            ("noxing_cbr_22k_mono.mp3", 9216, 22050, 0.4179591836734694, 7777),
+            // (a VBRI first frame plays, its count of 7 unread)
+            ("vbri_44k_stereo.mp3", 14976, 44100, 0.3395918367346939, 12345),
+            // (two VBR streams back to back: the first Xing frame does not play, the second does)
+            ("concat_xing_44k_stereo.mp3", 28800, 44100, 0.65306122448979587, 24690),
+            // (100 bytes of junk before the first frame; an ID3v1 tag after the last; a last frame cut by 60 bytes)
+            ("junk_lead_44k_stereo.mp3", 14976, 44100, 0.3395918367346939, 12345),
+            ("lame_id3v1_44k_stereo.mp3", 14976, 44100, 0.3395918367346939, 12345),
+            ("cut_vbr_44k_mono.mp3", 51840, 44100, 1.1755102040816328, 50001),
+        ] {
+            let bytes = std::fs::read(data.join(file)).unwrap();
+            let length = read(bytes).unwrap_or_else(|why| panic!("{file}: {why}"));
+            assert_eq!(length, Length { frames, rate }, "{file} (encoded from {audio})");
+            assert_eq!(length.seconds().to_bits(), f64::to_bits(seconds), "{file}");
+        }
+    }
+
+    #[test]
+    fn mp3s_ree_cannot_count_have_no_length() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("sounds");
+        let valid = std::fs::read(data.join("noxing_cbr_22k_mono.mp3")).unwrap();
+        let frame = Mp3Frame::at(&valid, 0).unwrap().size;
+        // bytes between frames, with more frames after them
+        let third = (0..3).fold(0, |at, _| at + Mp3Frame::at(&valid, at).unwrap().size);
+        let mut gap = valid[..third].to_vec();
+        gap.extend_from_slice(b"junk between frames");
+        gap.extend_from_slice(&valid[third..]);
+        assert!(read(gap).unwrap_err().contains("between its frames"));
+        // a lone Xing frame plays nothing
+        let mut xing = valid[..frame].to_vec();
+        let side = Mp3Frame::at(&xing, 0).unwrap().side;
+        xing[4..].fill(0);
+        xing[4 + side..8 + side].copy_from_slice(b"Xing");
+        assert!(read(xing).unwrap_err().contains("no audio frames"));
+        // an ID3v2 tag before something else; layer II frames (MPEG-1, 128 kb/s, 44.1 kHz)
+        let mut tagged = b"ID3\x04\0\0\0\0\0\x04".to_vec();
+        tagged.extend_from_slice(b"\0\0\0\0RIFF");
+        assert!(read(tagged).unwrap_err().contains("no MPEG audio layer III frames"));
+        let layer2 = [0xFF, 0xFD, 0x90, 0x00].repeat(8);
+        assert!(read(layer2).unwrap_err().contains("neither Ogg Vorbis nor MP3 (MPEG audio)"));
+    }
+
     #[test]
     fn other_bytes_have_no_length() {
         for (bytes, why) in [
-            (b"ID3\x04\0\0\0\0\0\0".to_vec(), "MP3"),
-            (b"RIFF\0\0\0\0WAVEfmt ".to_vec(), "WAVE"),
+            (b"ID3\x04\0\0\0\0\0\0".to_vec(), "an MP3 tag with no MPEG audio layer III frames"),
+            (b"RIFF\0\0\0\0WAVEfmt ".to_vec(), "neither Ogg Vorbis nor MP3 (WAVE)"),
             (b"OggS\0\x02".to_vec(), "does not read"),
             (Vec::new(), "unknown bytes"),
         ] {
