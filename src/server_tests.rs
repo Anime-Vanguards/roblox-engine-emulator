@@ -944,6 +944,71 @@ fn a_server_loads_characters_by_itself() {
     assert!(has(&lines, "print: off true"), "{lines:?}");
 }
 
+/// Humanoid:EquipTool / UnequipTools and a Tool's Equipped / Unequipped and grip (services/tools.rs; measured:
+/// tools/parity/probes/loopback/character_tools.luau), on a server's model holding an R6 Humanoid that can hold a handle.
+#[test]
+fn a_humanoid_equips_and_unequips_tools() {
+    let lines = run(
+        RunContext::Server,
+        r#"
+        local Players = game:GetService("Players")
+        Players.CharacterAutoLoads = false
+        local Rig = Instance.new("Model")
+        local function Part(Name, Position)
+            local P = Instance.new("Part")
+            P.Name = Name
+            P.Position = Position
+            P.Parent = Rig
+            return P
+        end
+        local Torso, Arm = Part("Torso", Vector3.new(0, 3, 0)), Part("Right Arm", Vector3.new(1.5, 3, 0))
+        local Shoulder = Instance.new("Motor6D")
+        Shoulder.Name = "Right Shoulder"
+        Shoulder.Part0, Shoulder.Part1 = Torso, Arm
+        Shoulder.Parent = Torso
+        local Humanoid = Instance.new("Humanoid")
+        Humanoid.Parent = Rig
+        Rig.Parent = workspace
+        local Order = {}
+        local function Tool(Name, Handle)
+            local T = Instance.new("Tool")
+            T.Name = Name
+            T.RequiresHandle = Handle
+            if Handle then
+                Instance.new("Part", T).Name = "Handle"
+            end
+            T.Grip = CFrame.new(0, 0, -1)
+            T.Equipped:Connect(function(Mouse) table.insert(Order, Name .. " Equipped " .. Mouse.ClassName) end)
+            T.Unequipped:Connect(function() table.insert(Order, Name .. " Unequipped") end)
+            T.Activated:Connect(function() table.insert(Order, Name .. " Activated") end)
+            return T
+        end
+        local A, B = Tool("A", true), Tool("B", false)
+        A.Parent = workspace
+        Humanoid:EquipTool(A)
+        local Grip = Arm:FindFirstChild("RightGrip")
+        print("grip", Grip and Grip.ClassName, Grip and Grip.Part1 == A.Handle, Grip and tostring(Grip.C0.Position), Grip and tostring(Grip.C1.Position))
+        A:Activate()
+        Humanoid:EquipTool(B)
+        print("after B", A.Parent, B.Parent, Arm:FindFirstChild("RightGrip"))
+        Humanoid:UnequipTools()
+        print("unequipped", B.Parent)
+        Humanoid:EquipTool(Instance.new("Folder"))
+        Humanoid:EquipTool(nil)
+        print("argument", pcall(Humanoid.EquipTool, Humanoid))
+        task.wait()
+        print("order", table.concat(Order, ", "))
+        "#,
+        0.1,
+    );
+    assert!(has(&lines, "print: grip Weld true 0, -1, 0 0, 0, -1"), "{lines:?}");
+    // (the model is no player's character: UnequipTools leaves its tools where they are, EquipTool adds the second)
+    assert!(has(&lines, "print: after B Model Model RightGrip"), "{lines:?}");
+    assert!(has(&lines, "print: unequipped Model"), "{lines:?}");
+    assert!(has(&lines, "print: argument false Argument 1 missing or nil"), "{lines:?}");
+    assert!(has(&lines, "print: order A Equipped Mouse, A Activated, B Equipped Mouse"), "{lines:?}");
+}
+
 #[test]
 fn a_live_server_is_not_studio_and_its_players_carry_join_data() {
     let options = Options { mode: "play".into(), run_context: RunContext::Server, local_player: false, studio: false, ..Options::default() };

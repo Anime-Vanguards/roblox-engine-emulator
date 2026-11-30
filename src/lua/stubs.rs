@@ -442,6 +442,8 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(table)
         })?,
     )?;
+    // Tools: equipped or not, Activate, EquipTool, UnequipTools (services/tools.rs)
+    crate::services::tools::functions(lua, engine, &r)?;
     // The engine's Luau that prices its own methods (services.luau Priced): Mute(true) drops the Instance API's
     // charges until Mute(false), Charge adds the method's own cost
     let e = engine.clone();

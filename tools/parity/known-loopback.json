@@ -224,5 +224,59 @@
 			"line": "server: spawn 1 3 1: centred 6/6, within the root's reach 0/6, heights 12.500007629394531",
 			"why": "a spawn too small for the root takes its centre and lifts the character clear of it as Model:MoveTo does, a client's landing a few float steps higher (12.500008 for 12.5), as MoveTo's own lift (services.luau Lift) does not follow"
 		}
+	],
+	"character_tools": [
+		{
+			"line": "client: equip T1 after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1",
+			"why": "a player's own tool from its Backpack is gripped by its client, whose C0 keeps the -0 that a replicated copy reads as 0 (the server's line); ree's server makes the grip and the loopback client takes its copy (services/tools.rs)"
+		},
+		{
+			"line": "client: equip T2 over T1 events: character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing, character ChildAdded T2, T2 AncestryChanged Model, T2 Equipped Instance in Model",
+			"why": "a client removes the grip it made itself after the tool's AncestryChanged; ree's loopback client gets the server's grip, whose removal comes before the tool's move (services/tools.rs)"
+		},
+		{
+			"line": "client: equip T1 again after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1",
+			"why": "a player's own tool from its Backpack is gripped by its client, whose C0 keeps the -0 that a replicated copy reads as 0 (the server's line); ree's server makes the grip and the loopback client takes its copy (services/tools.rs)"
+		},
+		{
+			"line": "client: equip T1 while equipped events: character ChildRemoved T1, T1 Unequipped in Model, T1 AncestryChanged Model, grip removing, character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model",
+			"why": "a client removes the grip it made itself after the tool's AncestryChanged; ree's loopback client gets the server's grip, whose removal comes before the tool's move (services/tools.rs)"
+		},
+		{
+			"line": "client: equip T1 while equipped after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1",
+			"why": "a player's own tool from its Backpack is gripped by its client, whose C0 keeps the -0 that a replicated copy reads as 0 (the server's line); ree's server makes the grip and the loopback client takes its copy (services/tools.rs)"
+		},
+		{
+			"line": "client: activate T1 after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1",
+			"why": "a player's own tool from its Backpack is gripped by its client, whose C0 keeps the -0 that a replicated copy reads as 0 (the server's line); ree's server makes the grip and the loopback client takes its copy (services/tools.rs)"
+		},
+		{
+			"line": "client: deactivate T1 after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1",
+			"why": "a player's own tool from its Backpack is gripped by its client, whose C0 keeps the -0 that a replicated copy reads as 0 (the server's line); ree's server makes the grip and the loopback client takes its copy (services/tools.rs)"
+		},
+		{
+			"line": "client: T1 to the Backpack by Parent events: character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing",
+			"why": "a client removes the grip it made itself after the tool's AncestryChanged; ree's loopback client gets the server's grip, whose removal comes before the tool's move (services/tools.rs)"
+		},
+		{
+			"line": "client: T1 in as well after: Backpack [T3], character [T2 T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1",
+			"why": "a player's own tool from its Backpack is gripped by its client, whose C0 keeps the -0 that a replicated copy reads as 0 (the server's line); ree's server makes the grip and the loopback client takes its copy (services/tools.rs)"
+		},
+		{
+			"line": "client: unequip both events: character ChildRemoved T2, T2 Unequipped in Backpack, T2 AncestryChanged Backpack, character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing",
+			"why": "a client removes the grip it made itself after the tool's AncestryChanged; ree's loopback client gets the server's grip, whose removal comes before the tool's move (services/tools.rs)"
+		},
+		{
+			"line": "client: unequip it events: character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing",
+			"why": "a client removes the grip it made itself after the tool's AncestryChanged; ree's loopback client gets the server's grip, whose removal comes before the tool's move (services/tools.rs)"
+		},
+		{
+			"line": "client: unequip that events: Loose Equipped Instance in Model, character ChildRemoved Loose, Loose Unequipped in Backpack, Loose AncestryChanged Backpack",
+			"why": "a tool that comes into the character as a new instance fires Equipped on a real client a frame or more after it arrives (after the probe's handler is connected); ree's client fires it as the copy arrives"
+		},
+		{
+			"line": "client: client hears T4: T4 Equipped Instance in Model, T4 Activated, character ChildRemoved T4, T4 Unequipped in Backpack, T4 AncestryChanged Backpack, grip removing",
+			"why": "a tool that comes into the character as a new instance fires Equipped on a real client a frame or more after it arrives (after the probe's handler is connected); ree's client fires it as the copy arrives"
+		}
 	]
 }

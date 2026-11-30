@@ -39,6 +39,7 @@ pub mod studio_view;
 #[cfg(test)]
 mod starting_tests;
 pub mod teams;
+pub(crate) mod tools;
 mod text_filter;
 #[cfg(test)]
 mod text_filter_tests;
@@ -219,6 +220,8 @@ pub struct CollectionState {
     holders: FxHashMap<Str, Vec<InstanceId>>,
     /// Players leaving: what the leave reads, and the departed characters and Players waiting to be destroyed (players.rs)
     pub(crate) departures: players::Departures,
+    /// Tools equipped and their grips (tools.rs)
+    pub(crate) tools: tools::Tools,
     /// CollectionService's class and its TagAdded and TagRemoved events ([`tag_event`])
     service_events: Option<(ClassId, NameId, NameId)>,
     /// CreateCollection's collections (collections.rs)
@@ -1193,6 +1196,7 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
             let reflection_for_enter = engine.reflection.clone();
             let server = options.server();
             players::install(&mut engine.state.borrow_mut(), reflection, server);
+            tools::install(&mut engine.state.borrow_mut(), reflection, server);
             let mut hooks = engine.hooks.borrow_mut();
             // Joining player setup (containers, team auto-assignment + Team.PlayerAdded, Players.PlayerAdded) runs before
             // Players.ChildAdded (measured in Studio 0.747, tools/parity/probes/loopback/team_join.luau).

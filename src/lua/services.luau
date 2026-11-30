@@ -2383,21 +2383,21 @@ Method("MaterialService", "GetMaterialVariant", function(Self, ...)
 	return Found
 end)
 
--- A Tool's Activate and Deactivate fire Activated and Deactivated when it is equipped (in a player's character) and enabled
--- (ManualActivationOnly does not stop them; a disabled tool's Activate fires nothing, its Deactivate taken alike, not measured);
--- unequipped, in the Workspace or in a model with a Humanoid that is no player's character, nothing.
+-- A Tool's Activate and Deactivate fire Activated and Deactivated when it is equipped (in a model with a Humanoid that holds it:
+-- services/tools.rs) and enabled (ManualActivationOnly does not stop them; a disabled tool's Activate fires nothing, its Deactivate
+-- taken alike, not measured); unequipped, in the Workspace or in a model whose Humanoid cannot hold it, nothing.
 local function Equipped(Tool)
-	local Parent = Tool.Parent
-	return Parent ~= nil and game:GetService("Players"):GetPlayerFromCharacter(Parent) ~= nil and RawGet(Tool, "Enabled") ~= false
+	-- (equipped in a model with a Humanoid, services/tools.rs; R.ToolActivate looks at Enabled too, and fires on a server's client)
+	return R.ToolEquipped(Tool)
 end
 Method("Tool", "Activate", function(Self)
 	if Equipped(Self) then
-		R.FireEvent(Self, "Activated")
+		R.ToolActivate(Self, "Activated")
 	end
 end)
 Method("Tool", "Deactivate", function(Self)
 	if Equipped(Self) then
-		R.FireEvent(Self, "Deactivated")
+		R.ToolActivate(Self, "Deactivated")
 	end
 end)
 
@@ -3203,6 +3203,14 @@ do
 	-- guarded, lua/capabilities.rs EMULATED)
 	Method("Player", "LoadCharacterBlocking", function()
 		error("The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)", 0)
+	end)
+	-- Humanoid:EquipTool and UnequipTools (services/tools.rs), after a client's casts of their arguments (lua/arguments.rs
+	-- CHECKED_STAND_INS); the moves they make are the caller's to pay
+	Method("Humanoid", "EquipTool", function(Self, Tool)
+		R.EquipTool(Self, Tool)
+	end)
+	Method("Humanoid", "UnequipTools", function(Self)
+		R.UnequipTools(Self)
 	end)
 end
 

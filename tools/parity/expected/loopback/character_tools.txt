@@ -1,0 +1,119 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: defaults: CanBeDropped true, Enabled true, ManualActivationOnly false, Grip 0 0 0 1 0 0 0 1 0 0 0 1
+server: equip T1: ok , Backpack [T2 T3], character [T1]
+server: equip T1 events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+server: equip T1 after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: equip T2 over T1: ok , Backpack [T3 T1], character [T2]
+server: equip T2 over T1 events: character ChildRemoved T1, grip removing, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, character ChildAdded T2, T2 AncestryChanged Model, T2 Equipped Instance in Model
+server: equip T2 over T1 after: no grip
+server: unequip: ok , Backpack [T3 T1 T2], character []
+server: unequip events: character ChildRemoved T2, T2 Unequipped in Backpack, T2 AncestryChanged Backpack
+server: unequip after: no grip
+server: unequip with none: ok , Backpack [T3 T1 T2], character []
+server: unequip with none events: 
+server: unequip with none after: no grip
+server: equip T3, no handle: ok , Backpack [T1 T2], character [T3]
+server: equip T3, no handle events: character ChildAdded T3, T3 AncestryChanged Model
+server: equip T3, no handle after: no grip
+server: unequip T3: ok , Backpack [T1 T2 T3], character []
+server: unequip T3 events: character ChildRemoved T3, T3 AncestryChanged Backpack
+server: unequip T3 after: no grip
+server: equip T1 again: ok , Backpack [T2 T3], character [T1]
+server: equip T1 again events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+server: equip T1 again after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: equip T1 while equipped: ok , Backpack [T2 T3], character [T1]
+server: equip T1 while equipped events: character ChildRemoved T1, grip removing, T1 Unequipped in Model, T1 AncestryChanged Model, character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+server: equip T1 while equipped after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: activate T1: ok , Backpack [T2 T3], character [T1]
+server: activate T1 events: T1 Activated
+server: activate T1 after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: deactivate T1: ok , Backpack [T2 T3], character [T1]
+server: deactivate T1 events: T1 Deactivated
+server: deactivate T1 after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: T1 to the Backpack by Parent: ok , Backpack [T2 T3 T1], character []
+server: T1 to the Backpack by Parent events: character ChildRemoved T1, grip removing, T1 Unequipped in Backpack, T1 AncestryChanged Backpack
+server: T1 to the Backpack by Parent after: no grip
+server: T2 into the character by Parent: ok , Backpack [T3 T1], character [T2]
+server: T2 into the character by Parent events: character ChildAdded T2, T2 AncestryChanged Model, T2 Equipped Instance in Model
+server: T2 into the character by Parent after: no grip
+server: T1 in as well: ok , Backpack [T3], character [T2 T1]
+server: T1 in as well events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+server: T1 in as well after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: unequip both: ok , Backpack [T3 T2 T1], character []
+server: unequip both events: character ChildRemoved T2, T2 Unequipped in Backpack, T2 AncestryChanged Backpack, character ChildRemoved T1, grip removing, T1 Unequipped in Backpack, T1 AncestryChanged Backpack
+server: unequip both after: no grip
+server: T1 into the Workspace: ok , Backpack [T3 T2], character []
+server: T1 into the Workspace events: T1 AncestryChanged Workspace
+server: T1 into the Workspace after: no grip
+server: equip T1 from the Workspace: ok , Backpack [T3 T2], character [T1]
+server: equip T1 from the Workspace events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+server: equip T1 from the Workspace after: Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: unequip it: ok , Backpack [T3 T2 T1], character []
+server: unequip it events: character ChildRemoved T1, grip removing, T1 Unequipped in Backpack, T1 AncestryChanged Backpack
+server: unequip it after: no grip
+server: equip a Part: ok , Backpack [T3 T2 T1], character []
+server: equip a Part events: 
+server: equip a Part after: no grip
+server: equip nil: ok , Backpack [T3 T2 T1], character []
+server: equip nil events: 
+server: equip nil after: no grip
+server: equip a tool of no parent: ok , Backpack [T3 T2 T1], character [Loose]
+server: equip a tool of no parent events: character ChildAdded Loose, Loose AncestryChanged Model, Loose Equipped Instance in Model
+server: equip a tool of no parent after: no grip
+server: unequip that: ok , Backpack [T3 T2 T1 Loose], character []
+server: unequip that events: character ChildRemoved Loose, Loose Unequipped in Backpack, Loose AncestryChanged Backpack
+server: unequip that after: no grip
+server: arguments: none error Argument 1 missing or nil, 5 error Unable to cast value to Object, dot error Expected ':' not '.' calling member function EquipTool
+server: model with a Humanoid alone: H AncestryChanged Model, H no grip, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with a root: H AncestryChanged Model, H no grip, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with a root and a Right Arm: H AncestryChanged Model, H no grip, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with R6 with its Right Shoulder: H AncestryChanged Model, H Equipped Instance in Model, H Activated, H Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 0 1 0 0 0 1 0 0 0 1, H Unequipped in nil, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with R6 with its Right Shoulder, no root: H AncestryChanged Model, H Equipped Instance in Model, H Activated, H Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 0 1 0 0 0 1 0 0 0 1, H Unequipped in nil, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with R15 with a RightHand: H AncestryChanged Model, H Equipped Instance in Model, H Activated, H Weld in RightHand RightHand>Handle C0 0 -0.20000000298023224 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 0 1 0 0 0 1 0 0 0 1, H Unequipped in nil, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with R15 with a RightHand and its attachment: H AncestryChanged Model, H Equipped Instance in Model, H Activated, H Weld in RightHand RightHand>Handle C0 0.10000000149011612 -0.89999997615814209 0.20000000298023224 1 0 0 0 1 0 0 0 1 C1 0 0 0 1 0 0 0 1 0 0 0 1, H Unequipped in nil, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with R15 with a RightHand, no root: H AncestryChanged Model, H no grip, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+server: model with R6 with a RightHand: H AncestryChanged Model, H no grip, H AncestryChanged nil, N AncestryChanged Model, N Equipped Instance in Model, N Activated, N no grip, N Unequipped in nil, N AncestryChanged nil
+client: equip T1 events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+client: equip T1 after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: equip T2 over T1 events: character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing, character ChildAdded T2, T2 AncestryChanged Model, T2 Equipped Instance in Model
+client: equip T2 over T1 after: Backpack [T3 T1], character [T2], no grip
+client: unequip events: character ChildRemoved T2, T2 Unequipped in Backpack, T2 AncestryChanged Backpack
+client: unequip after: Backpack [T3 T1 T2], character [], no grip
+client: unequip with none events: 
+client: unequip with none after: Backpack [T3 T1 T2], character [], no grip
+client: equip T3, no handle events: character ChildAdded T3, T3 AncestryChanged Model
+client: equip T3, no handle after: Backpack [T1 T2], character [T3], no grip
+client: unequip T3 events: character ChildRemoved T3, T3 AncestryChanged Backpack
+client: unequip T3 after: Backpack [T1 T2 T3], character [], no grip
+client: equip T1 again events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+client: equip T1 again after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: equip T1 while equipped events: character ChildRemoved T1, T1 Unequipped in Model, T1 AncestryChanged Model, grip removing, character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+client: equip T1 while equipped after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: activate T1 events: T1 Activated
+client: activate T1 after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: deactivate T1 events: T1 Deactivated
+client: deactivate T1 after: Backpack [T2 T3], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: T1 to the Backpack by Parent events: character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing
+client: T1 to the Backpack by Parent after: Backpack [T2 T3 T1], character [], no grip
+client: T2 into the character by Parent events: character ChildAdded T2, T2 AncestryChanged Model, T2 Equipped Instance in Model
+client: T2 into the character by Parent after: Backpack [T3 T1], character [T2], no grip
+client: T1 in as well events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+client: T1 in as well after: Backpack [T3], character [T2 T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: unequip both events: character ChildRemoved T2, T2 Unequipped in Backpack, T2 AncestryChanged Backpack, character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing
+client: unequip both after: Backpack [T3 T2 T1], character [], no grip
+client: T1 into the Workspace events: T1 AncestryChanged Workspace
+client: T1 into the Workspace after: Backpack [T3 T2], character [], no grip
+client: equip T1 from the Workspace events: character ChildAdded T1, T1 AncestryChanged Model, T1 Equipped Instance in Model
+client: equip T1 from the Workspace after: Backpack [T3 T2], character [T1], Weld in Right Arm Right Arm>Handle C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: unequip it events: character ChildRemoved T1, T1 Unequipped in Backpack, T1 AncestryChanged Backpack, grip removing
+client: unequip it after: Backpack [T3 T2 T1], character [], no grip
+client: equip a Part events: 
+client: equip a Part after: Backpack [T3 T2 T1], character [], no grip
+client: equip nil events: 
+client: equip nil after: Backpack [T3 T2 T1], character [], no grip
+client: equip a tool of no parent events: character ChildAdded Loose
+client: equip a tool of no parent after: Backpack [T3 T2 T1], character [Loose], no grip
+client: unequip that events: Loose Equipped Instance in Model, character ChildRemoved Loose, Loose Unequipped in Backpack, Loose AncestryChanged Backpack
+client: unequip that after: Backpack [T3 T2 T1 Loose], character [], no grip
+client: client hears T4: T4 Equipped Instance in Model, T4 Activated, character ChildRemoved T4, T4 Unequipped in Backpack, T4 AncestryChanged Backpack, grip removing

@@ -51,7 +51,8 @@ pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("Chat", "FilterStringAsync"), ("Chat", "FilterStringForBroadcast"), ("Chat", "FilterStringForPlayerAsync"),
     ("GroupService", "GetGroupInfoAsync"), ("GroupService", "GetGroupsAsync"), ("GroupService", "GetRolesInGroupAsync"),
     ("GuiService", "AddSelectionParent"), ("GuiService", "Select"), ("GuiService", "SetEmotesMenuOpen"),
-    ("Humanoid", "ApplyDescription"), ("Humanoid", "ApplyDescriptionAsync"), ("Humanoid", "ApplyDescriptionReset"), ("Humanoid", "Move"),
+    ("Humanoid", "ApplyDescription"), ("Humanoid", "ApplyDescriptionAsync"), ("Humanoid", "ApplyDescriptionReset"), ("Humanoid", "EquipTool"),
+    ("Humanoid", "Move"),
     ("InsertService", "LoadAsset"), ("InsertService", "LoadAssetVersion"),
     ("MarketplaceService", "GetProductInfo"), ("MarketplaceService", "GetProductInfoAsync"), ("MarketplaceService", "PlayerOwnsAsset"),
     ("MarketplaceService", "PlayerOwnsBundle"), ("MarketplaceService", "PromptBundlePurchase"), ("MarketplaceService", "PromptGamePassPurchase"),
@@ -635,7 +636,7 @@ mod tests {
         let reflection = engine.reflection.clone();
         let checked = |class: &str, method: &str| engine.behaviors.borrow().is_checked(&reflection, engine.class_id(class).unwrap(), reflection.name_id(method).unwrap());
         assert!(checked("UserInputService", "IsKeyDown") && checked("MarketplaceService", "PromptPurchase"));
-        assert!(!checked("Workspace", "Raycast") && !checked("Humanoid", "EquipTool"));
+        assert!(!checked("Workspace", "Raycast") && !checked("Humanoid", "TakeDamage"));
         let (class, name) = (engine.class_id("UserInputService").unwrap(), reflection.name_id("IsKeyDown").unwrap());
         engine.behaviors.borrow_mut().add_method(class, name, Rc::new(|_, _, _, _| Ok(super::super::none())));
         assert!(!checked("UserInputService", "IsKeyDown"));

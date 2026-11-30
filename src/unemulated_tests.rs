@@ -58,18 +58,18 @@ fn other_lines(summary: &Json) -> Vec<String> {
     summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] != "missing").map(|line| format!("{}: {}", line["kind"].as_str().unwrap(), line["message"].as_str().unwrap())).collect()
 }
 
-/// A reflected method nothing implements that returns nothing (Humanoid:UnequipTools) changes nothing and says so: its
+/// A reflected method nothing implements that returns nothing (Humanoid:RemoveAccessories) changes nothing and says so: its
 /// first call writes a `missing` line naming the script's line, and the summary lists it with every call counted and the
 /// first call's position
 #[test]
 fn an_unimplemented_method_reports_its_first_call_and_counts_the_rest() {
     let summary = run_harness(
-        "UnequipTools",
+        "RemoveAccessories",
         r##"return function(Context)
 	local Humanoid = Instance.new("Humanoid")
-	print(select("#", Humanoid:UnequipTools()), Humanoid.Health)
+	print(select("#", Humanoid:RemoveAccessories()), Humanoid.Health)
 	for _ = 1, 2 do
-		Humanoid:UnequipTools()
+		Humanoid:RemoveAccessories()
 	end
 end
 "##,
@@ -77,9 +77,9 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     assert_eq!(summary["errors"], 0);
-    assert_eq!(missing_lines(&summary), ["Humanoid.UnequipTools is not emulated @ ReplicatedStorage.RURFixtures.UnequipTools:3"]);
+    assert_eq!(missing_lines(&summary), ["Humanoid.RemoveAccessories is not emulated @ ReplicatedStorage.RURFixtures.RemoveAccessories:3"]);
     assert_eq!(other_lines(&summary), ["print: 0 100"]);
-    assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.UnequipTools", "count": 3, "first": "ReplicatedStorage.RURFixtures.UnequipTools:3" }]));
+    assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.RemoveAccessories", "count": 3, "first": "ReplicatedStorage.RURFixtures.RemoveAccessories:3" }]));
 }
 
 /// An unemulated method answers a value of the type the reflection says it returns, a new one each call, and reports itself as before;
@@ -128,7 +128,7 @@ fn an_unemulated_method_answers_a_value_of_its_type() {
 	Is("nil nil", game:GetService("UserInputService"):GetDeviceGravity())
 	Is("nil nil", Instance.new("TextChannel"):DisplaySystemMessage("x"))
 	Is("", Terrain:GetWaterCell(1, 1, 1))
-	Is("", Humanoid:UnequipTools())
+	Is("", Humanoid:RemoveAccessories())
 	-- switched off in Roblox: no script has its value
 	Is("", Instance.new("AudioStreamReader"):Read(1))
 	Is("", game:GetService("AssetService"):CreateTextureAsync({}))
@@ -340,7 +340,7 @@ fn a_missing_line_is_not_logged_to_scripts() {
 	local LogService = game:GetService("LogService")
 	local Seen = {}
 	LogService.MessageOut:Connect(function(Message) table.insert(Seen, Message) end)
-	Instance.new("Humanoid"):UnequipTools()
+	Instance.new("Humanoid"):RemoveAccessories()
 	task.wait(0.05)
 	local History = 0
 	for _, Entry in LogService:GetLogHistory() do
@@ -361,12 +361,12 @@ end
 fn a_recording_lists_the_unemulated_members_too() {
     let dir = scratch("record");
     let out = dir.join("out");
-    let harness = "return function(Context)\n\tInstance.new(\"Humanoid\"):UnequipTools()\nend\n";
+    let harness = "return function(Context)\n\tInstance.new(\"Humanoid\"):RemoveAccessories()\nend\n";
     let args = args(&dir, "Recorded", harness, &["--out", &out.to_string_lossy()]);
     let summary = run::record(&args, &Host::default()).unwrap();
     let written: Json = serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    let expected = json!([{ "member": "Humanoid.UnequipTools", "count": 1, "first": "ReplicatedStorage.RURFixtures.Recorded:2" }]);
+    let expected = json!([{ "member": "Humanoid.RemoveAccessories", "count": 1, "first": "ReplicatedStorage.RURFixtures.Recorded:2" }]);
     assert_eq!(summary["unemulated"], expected, "{summary}");
     assert_eq!(written["unemulated"], expected);
 }
@@ -412,12 +412,12 @@ fn a_loopback_run_lists_both_sides() {
         r#"return {
 	Server = function(Context)
 		game:GetService("Players").CharacterAutoLoads = false
-		Instance.new("Humanoid"):UnequipTools()
+		Instance.new("Humanoid"):RemoveAccessories()
 	end,
 	Client = function(Context)
 		local Humanoid = Instance.new("Humanoid")
-		Humanoid:UnequipTools()
-		Humanoid:UnequipTools()
+		Humanoid:RemoveAccessories()
+		Humanoid:RemoveAccessories()
 		game:GetService("ContextActionService"):BindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.F)
 	end,
 }
@@ -427,9 +427,9 @@ fn a_loopback_run_lists_both_sides() {
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let sides: Vec<String> = summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] == "missing").map(|line| format!("{} {}", line["side"].as_str().unwrap(), line["message"].as_str().unwrap())).collect();
-    assert_eq!(sides, ["server Humanoid.UnequipTools is not emulated", "client Humanoid.UnequipTools is not emulated", "client ContextActionService.BindActivate is not emulated"]);
+    assert_eq!(sides, ["server Humanoid.RemoveAccessories is not emulated", "client Humanoid.RemoveAccessories is not emulated", "client ContextActionService.BindActivate is not emulated"]);
     let list = summary["unemulated"].as_array().unwrap();
-    assert_eq!(list[0]["member"], "Humanoid.UnequipTools");
+    assert_eq!(list[0]["member"], "Humanoid.RemoveAccessories");
     assert_eq!(list[0]["count"], 3);
     assert_eq!(list[1], json!({ "member": "ContextActionService.BindActivate", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:10" }));
 }
@@ -545,10 +545,10 @@ fn an_unemulated_method_refuses_the_arguments_a_client_refuses() {
 		local Ok, Message = pcall(Method, ...)
 		assert(not Ok and Message == Expected, `{Ok} {Message}, not {Expected}`)
 	end
-	Refused("Argument 1 missing or nil", Humanoid.EquipTool, Humanoid)
-	Refused("Unable to cast value to Object", Humanoid.EquipTool, Humanoid, 5)
-	Refused("Expected ':' not '.' calling member function EquipTool", Humanoid.EquipTool, workspace, 5)
-	Refused("Expected ':' not '.' calling member function EquipTool", Humanoid.EquipTool)
+	Refused("Argument 1 missing or nil", Humanoid.AddAccessory, Humanoid)
+	Refused("Unable to cast value to Object", Humanoid.AddAccessory, Humanoid, 5)
+	Refused("Expected ':' not '.' calling member function AddAccessory", Humanoid.AddAccessory, workspace, 5)
+	Refused("Expected ':' not '.' calling member function AddAccessory", Humanoid.AddAccessory)
 	local Badges = game:GetService("BadgeService")
 	Refused("Argument 2 missing or nil", Badges.AwardBadgeAsync, Badges)
 	Refused("Argument 1 missing or nil", Badges.AwardBadgeAsync, Badges, nil, 1)
@@ -558,12 +558,12 @@ fn an_unemulated_method_refuses_the_arguments_a_client_refuses() {
 	Refused("Argument 1 missing or nil", Creation.PrepareAvatarForPreviewAsync, Creation, nil)
 	Refused("Argument 1 is invalid: expected 'Model' instance type", Creation.PrepareAvatarForPreviewAsync, Creation, Humanoid)
 	Refused("Invalid table key type used", Humanoid.AddAccessory, Humanoid, { [true] = 1 })
-	local Ok, Message = pcall(function() Humanoid:EquipTool("x") end)
+	local Ok, Message = pcall(function() Humanoid:AddAccessory("x") end)
 	assert(not Ok and Message == "Unable to cast value to Object", Message)
 	assert(#game:GetService("LogService"):GetLogHistory() == 0)
 	-- what a client runs
-	Humanoid:EquipTool(nil)
-	Humanoid.EquipTool(Humanoid, Instance.new("Folder"))
+	Humanoid:AddAccessory(nil)
+	Humanoid.AddAccessory(Humanoid, Instance.new("Folder"))
 	Badges:IsLegal("1")
 	Badges:IsLegal(1.5, {})
 	game:GetService("AnalyticsService"):FireCustomEvent(nil, 5)
@@ -574,7 +574,7 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
-    assert_eq!(missing, ["Humanoid.EquipTool", "BadgeService.IsLegal", "AnalyticsService.FireCustomEvent", "Humanoid.AddCustomStatus"]);
+    assert_eq!(missing, ["Humanoid.AddAccessory", "BadgeService.IsLegal", "AnalyticsService.FireCustomEvent", "Humanoid.AddCustomStatus"]);
     assert_eq!(summary["unemulated"][0]["count"], 2, "{summary}");
     assert_eq!(summary["unemulated"][1]["count"], 2);
     assert_eq!(other_lines(&summary), ["warn: argument #1 expects a string, but table was passed"]);
@@ -636,13 +636,13 @@ fn a_refused_argument_costs_what_a_client_spends() {
 		local Cost = (os.clock() - Start) / 100 * 1e6
 		assert(Cost >= Low and Cost <= High, `{Label}: {Cost} us`)
 	end
-	Costs("missing", 3.2, 3.6, function() pcall(Humanoid.EquipTool, Humanoid) end)
-	Costs("self", 3.2, 3.6, function() pcall(Humanoid.EquipTool, workspace, 5) end)
-	Costs("cast", 3.7, 4.0, function() pcall(Humanoid.EquipTool, Humanoid, 5) end)
-	Costs("call", 3.7, 4.1, function() pcall(function() Humanoid:EquipTool(5) end) end)
+	Costs("missing", 3.2, 3.6, function() pcall(Humanoid.AddAccessory, Humanoid) end)
+	Costs("self", 3.2, 3.6, function() pcall(Humanoid.AddAccessory, workspace, 5) end)
+	Costs("cast", 3.7, 4.0, function() pcall(Humanoid.AddAccessory, Humanoid, 5) end)
+	Costs("call", 3.7, 4.1, function() pcall(function() Humanoid:AddAccessory(5) end) end)
 	Costs("yields", 4.3, 4.7, function() pcall(Badges.AwardBadgeAsync, Badges, 1, "x") end)
-	Costs("1,000 numbers", 14.5, 16.5, function() pcall(Humanoid.EquipTool, Humanoid, Thousand) end)
-	Costs("100 keys", 10.5, 12, function() pcall(Humanoid.EquipTool, Humanoid, Keys) end)
+	Costs("1,000 numbers", 14.5, 16.5, function() pcall(Humanoid.AddAccessory, Humanoid, Thousand) end)
+	Costs("100 keys", 10.5, 12, function() pcall(Humanoid.AddAccessory, Humanoid, Keys) end)
 end
 "##,
         &[],

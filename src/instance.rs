@@ -1225,6 +1225,8 @@ fn reparent(
     if let Some(old) = old_parent {
         super::services::context_actions::tool_moved(state, reflection, id, old, false);
         fire_event_measured(state, old, K::ChildRemoved as NameId, vec![Value::Instance(id)], SignalKind::ChildRemoved);
+        // (an equipped tool leaving its model: its grip and Unequipped, before its AncestryChanged: services/tools.rs)
+        super::services::tools::left(state, reflection, hooks, id, old);
     }
     if let Some(parent) = new_parent {
         // (Studio: every DescendantAdded of the subtree, then any before-child-added setup such as Players.PlayerAdded, then ChildAdded)
@@ -1259,6 +1261,10 @@ fn reparent(
     }
     for hook in &hooks.hierarchy_changed {
         hook(state, id, old_parent, new_parent);
+    }
+    // (a Tool coming into a model with a Humanoid: Equipped, then its grip: services/tools.rs)
+    if let Some(parent) = new_parent {
+        super::services::tools::entered(state, reflection, hooks, id, old_parent, parent);
     }
     // Joints and parts entering a WorldRoot link up, and those leaving every world leave their parts' lists of active joints
     // (world::joints)

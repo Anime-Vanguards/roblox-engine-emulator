@@ -267,6 +267,7 @@ fn connect(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc<
     bridge.ids.borrow_mut().pair(server_player, client_player);
     // (the client's own player leaves as any player when the server's removal of it arrives: services/players.rs)
     crate::services::players::set_loopback_client(&mut client.state.borrow_mut());
+    crate::services::tools::set_loopback_client(&mut client.state.borrow_mut());
     Ok(())
 }
 

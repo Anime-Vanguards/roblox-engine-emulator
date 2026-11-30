@@ -216,6 +216,21 @@ pub(crate) fn leaving(state: &State, id: InstanceId, old_parent: InstanceId) -> 
     })
 }
 
+/// The character of the player whose Backpack `backpack` is (services/tools.rs: a player's own tool coming into its character)
+pub(crate) fn backpack_holder(state: &State, backpack: InstanceId) -> Option<InstanceId> {
+    let names = state.collection.departures.names?;
+    let spawn = names.spawn?;
+    let instance = state.dom.get(backpack)?;
+    if instance.class != spawn.backpack {
+        return None;
+    }
+    let player = instance.parent.filter(|&player| state.dom.at(player).class == names.player)?;
+    match state.dom.at(player).stored(names.character) {
+        Some(Value::Instance(character)) => Some(*character),
+        _ => None,
+    }
+}
+
 /// Whether `player` is in Players (a loopback run's check that its server took the player out)
 pub(crate) fn in_players(state: &State, player: InstanceId) -> bool {
     let Some(names) = state.collection.departures.names else { return true };
