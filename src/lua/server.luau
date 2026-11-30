@@ -1911,6 +1911,18 @@ do
 		end
 	end
 
+	local AnimateTemplates = {}
+	local function DefaultAnimate(Rigged6)
+		local Key = if Rigged6 then "R6" else "R15"
+		local Template = AnimateTemplates[Key]
+		if not Template then
+			Template = Make("LocalScript", "Animate", nil)
+			AnimateValues(Template, if Rigged6 then R6_ANIMATIONS else R15_ANIMATIONS)
+			AnimateTemplates[Key] = Template
+		end
+		return Template:Clone()
+	end
+
 	-- What the default Health script does (ree's own Luau; measured: a Humanoid below MaxHealth gains 1 % of MaxHealth for each
 	-- second its one-second waits take, 40 to 41.0166 after 61 frames, until it is full, and waits for a change of Health then)
 	local HEALTH = [[
@@ -1927,7 +1939,7 @@ while true do
 end
 ]]
 
-	local function R6Rig()
+	local function BuildR6()
 		local Model = Create("Model")
 		local function Body(Name, Size, Position, Collides, Bottom, Top)
 			return Make("Part", Name, Model, { Size = Size, CFrame = CFrame.new(Position), CanCollide = Collides, Locked = true, BottomSurface = Bottom, TopSurface = Top })
@@ -1974,7 +1986,13 @@ end
 		Joint("Neck", Torso, Torso, Head, CFrame.new(0, 1, 0) * Up, CFrame.new(0, -0.5, 0) * Up)
 		Joint("RootJoint", Root, Root, Torso, Up, Up)
 		Model.PrimaryPart = Head
-		return Model, Humanoid
+		return Model
+	end
+	local R6Template
+	local function R6Rig()
+		R6Template = R6Template or BuildR6()
+		local Model = R6Template:Clone()
+		return Model, Model:FindFirstChildOfClass("Humanoid")
 	end
 
 	-- The default R15 body (StarterPlayer.GameSettingsAvatar R15, no StarterCharacter): what a 0.747 server builds without the
@@ -2328,12 +2346,12 @@ end
 		end
 		return if #Found == 0 then nil else Found[math.min(#Found, 1 + math.floor(Draw() * #Found))]
 	end
-	-- Each part's box across the world's axes: its lowest and highest points
-	local function Span(Part)
+	-- Each part's box across the world's axes: its lowest point
+	local function SpanLow(Part)
 		local Frame, Size = Part.CFrame, Part.Size
-		local _, _, _, _, _, _, R10, R11, R12 = Frame:GetComponents()
+		local _, Y, _, _, _, _, R10, R11, R12 = Frame:GetComponents()
 		local Half = (math.abs(R10) * Size.X + math.abs(R11) * Size.Y + math.abs(R12) * Size.Z) / 2
-		return Frame.Position.Y - Half, Frame.Position.Y + Half
+		return Y - Half
 	end
 	-- Where the character goes (measured: character_spawn.luau). The model is turned to the spawn's heading about its pivot, then
 	-- moved so the lowest point of its parts is 0.01 above the spawn's top: at a random point of it, the root part within the top,
@@ -2353,11 +2371,16 @@ end
 			end
 		end
 		Model:PivotTo(CFrame.new(Pivot.Position) * Heading)
-		local Bottom, High = math.huge, -math.huge
+		local Bottom, Lowest = math.huge, math.huge
 		for _, Part in Model:GetDescendants() do
 			if Part:IsA("BasePart") then
-				local Low, Up = Span(Part)
-				Bottom, High = math.min(Bottom, Low), math.max(High, Up)
+				local Low = SpanLow(Part)
+				if Low < Bottom then
+					Bottom = Low
+				end
+				if Part.CanCollide and Low < Lowest then
+					Lowest = Low
+				end
 			end
 		end
 		if Bottom == math.huge then
@@ -2376,17 +2399,8 @@ end
 		end
 		Pivot = Model:GetPivot()
 		local Rise = Base.Y + 0.01 - Bottom
-		if Centred then
-			-- (lifted clear of the spawn by the parts that can collide)
-			local Lowest = math.huge
-			for _, Part in Model:GetDescendants() do
-				if Part:IsA("BasePart") and Part.CanCollide then
-					Lowest = math.min(Lowest, (Span(Part)))
-				end
-			end
-			if Lowest + Rise < Top then
-				Rise += Top - (Lowest + Rise)
-			end
+		if Centred and Lowest + Rise < Top then
+			Rise += Top - (Lowest + Rise)
 		end
 		Model:PivotTo(Pivot + Vector3.new(Base.X - Pivot.X, Rise, Base.Z - Pivot.Z))
 	end
@@ -2450,9 +2464,15 @@ end
 			Model, Humanoid = R15Rig()
 		end
 		local Parts = 0
-		for _, Part in if Model then Model:GetDescendants() else {} do
-			if Part:IsA("BasePart") then
-				Parts += 1
+		if Model and Kind ~= "auto" then
+			if Template then
+				for _, Part in Model:GetDescendants() do
+					if Part:IsA("BasePart") then
+						Parts += 1
+					end
+				end
+			elseif R6 then
+				Parts = 7
 			end
 		end
 		Mute(false)
@@ -2517,16 +2537,16 @@ end
 			RawSet(Health, "Source", HEALTH, true)
 			R.SetParent(Health, Model)
 		end
-		local Animate = Own.Animate or Make("LocalScript", "Animate", Model)
 		-- (the Animate's values are its Humanoid's rig's: a StarterCharacter's R6 Humanoid gets R6's in an R15 game)
 		local Rigged6 = if Humanoid then Humanoid.RigType == Enum.HumanoidRigType.R6 else R6
 		if Own.Animate then
+			local Animate = Own.Animate
 			if not Rigged6 then
 				Make("StringValue", "mood", Animate)
 			end
 			Make("NumberValue", "ScaleDampeningPercent", Animate, { Value = 1 })
 		else
-			AnimateValues(Animate, if Rigged6 then R6_ANIMATIONS else R15_ANIMATIONS)
+			R.SetParent(DefaultAnimate(Rigged6), Model)
 		end
 		if Avatar and not R6 then
 			Dress(Model, Humanoid, Avatar, false)
