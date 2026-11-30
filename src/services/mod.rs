@@ -2301,7 +2301,7 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
         }
         // No request leaves a run: ree has no network. With HttpEnabled off a request raises Roblox's refusal; with it on (a place
         // that allows HTTP, as the game's do) it raises what a Roblox server raises for a host that does not resolve, as on a
-        // machine with no network. Measured in a Studio 0.748 play server with HttpEnabled on (2026-11-30, two sessions alike):
+        // machine with no network. Measured in a Studio 0.747 play server with HttpEnabled on (2026-11-30, two sessions alike):
         // GetAsync, PostAsync and RequestAsync raise "HttpError: DnsResolve" for an unresolvable host, "HttpError: ConnectFail"
         // for a closed local port (after about 2 s), "HttpService is not allowed to access that Roblox resource" for a Roblox
         // domain; the last two are not emulated (every host is an unreachable one here, and the request does not yield).
