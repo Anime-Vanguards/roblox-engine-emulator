@@ -350,10 +350,39 @@ pub struct Heard {
     pub loop_region: Option<(f64, f64)>,
 }
 
+/// Borrowed view of [`Heard`] for in-crate hot paths (record/mod.rs): avoids cloning `sound_id`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HeardRef<'a> {
+    pub sound_id: Option<&'a Str>,
+    pub volume: f64,
+    pub group_volume: f64,
+    pub speed: f64,
+    pub position: f64,
+    pub looped: bool,
+    pub playback_region: Option<(f64, f64)>,
+    pub loop_region: Option<(f64, f64)>,
+}
+
 /// What `id`'s playback plays now ([`Heard`]); None for no Sound.
 pub fn heard(state: &State, id: InstanceId, change: Change) -> Option<Heard> {
+    let h = heard_ref(state, id, change)?;
+    Some(Heard {
+        sound_id: h.sound_id.cloned().unwrap_or_else(|| Str::from("")),
+        volume: h.volume,
+        group_volume: h.group_volume,
+        speed: h.speed,
+        position: h.position,
+        looped: h.looped,
+        playback_region: h.playback_region,
+        loop_region: h.loop_region,
+    })
+}
+
+/// Borrowed form of [`heard`]: single instance lookup, single `window` calculation, no `Str` clone.
+pub(crate) fn heard_ref<'a>(state: &'a State, id: InstanceId, change: Change) -> Option<HeardRef<'a>> {
     let names = state.sounds.names.as_deref()?;
-    if !is_sound(state, names, id) {
+    let inst = state.dom.get(id)?;
+    if inst.class != names.sound {
         return None;
     }
     let kept = state.sounds.kept.get(&id);
@@ -361,23 +390,23 @@ pub fn heard(state: &State, id: InstanceId, change: Change) -> Option<Heard> {
         Some(Load::Loaded(length)) => Some(length),
         _ => None,
     };
-    let inst = state.dom.at(id);
     let enabled = matches!(inst.stored(names.regions_enabled), Some(Value::Bool(true)));
     let looped = matches!(inst.stored(names.looped), Some(Value::Bool(true)));
-    let (playback_region, loop_region) = match (enabled, length) {
-        (false, _) => (None, None),
+    let (win, playback_region, loop_region) = match (enabled, length) {
+        (false, _) => (None, None, None),
         (true, Some(length)) => {
-            let (start, end, loop_start, loop_end) = window(state, names, id, length);
-            let played = range(state, id, names.playback_region).filter(|(min, max)| max > min).map(|_| (start, end));
-            let looping = range(state, id, names.loop_region).filter(|(min, max)| max > min && max.min(end) > min.max(start)).map(|_| (loop_start, loop_end));
-            (played, looping)
+            let win = window_of(state, inst, names, length);
+            let (start, end, loop_start, loop_end) = win;
+            let played = range_of(state, inst, names.playback_region).filter(|(min, max)| max > min).map(|_| (start, end));
+            let looping = range_of(state, inst, names.loop_region).filter(|(min, max)| max > min && max.min(end) > min.max(start)).map(|_| (loop_start, loop_end));
+            (Some(win), played, looping)
         }
         // (not loaded: the regions as written, the played part from 0 and the looped part within it)
         (true, None) => {
-            let played = range(state, id, names.playback_region).filter(|(min, max)| max > min).map(|(min, max)| (min.max(0.0), max));
+            let played = range_of(state, inst, names.playback_region).filter(|(min, max)| max > min).map(|(min, max)| (min.max(0.0), max));
             let (start, end) = played.unwrap_or((0.0, f64::INFINITY));
-            let looping = range(state, id, names.loop_region).filter(|(min, max)| max > min && max.min(end) > min.max(start)).map(|(min, max)| (min.max(start), max.min(end)));
-            (played, looping)
+            let looping = range_of(state, inst, names.loop_region).filter(|(min, max)| max > min && max.min(end) > min.max(start)).map(|(min, max)| (min.max(start), max.min(end)));
+            (None, played, looping)
         }
     };
     let position = match (change, kept) {
@@ -386,7 +415,7 @@ pub fn heard(state: &State, id: InstanceId, change: Change) -> Option<Heard> {
             let at = kept.position_at(state.sched.time());
             match length {
                 Some(length) => {
-                    let (start, end, loop_start, loop_end) = window(state, names, id, length);
+                    let (start, end, loop_start, loop_end) = win.unwrap_or((0.0, length, 0.0, length));
                     let at = if at < start { start } else { at };
                     if looped && loop_end > loop_start {
                         if at >= loop_end { loop_start + (at - loop_end) % (loop_end - loop_start) } else { at }
@@ -398,7 +427,10 @@ pub fn heard(state: &State, id: InstanceId, change: Change) -> Option<Heard> {
             }
         }
         // (a held playhead is the TimePosition stored: where it stopped, or what a script wrote since)
-        _ => stored_time_position(state, names.time_position, id),
+        _ => match inst.stored(names.time_position) {
+            Some(Value::Number(number)) => *number,
+            _ => 0.0,
+        },
     };
     let volume = match inst.stored(names.volume) {
         Some(Value::Number(number)) => *number,
@@ -408,10 +440,14 @@ pub fn heard(state: &State, id: InstanceId, change: Change) -> Option<Heard> {
         Some(Value::Number(number)) => *number,
         _ => 1.0,
     };
-    Some(Heard {
-        sound_id: sound_id(state, names, id),
+    let sound_id = match inst.stored(names.sound_id) {
+        Some(Value::String(text)) => Some(text),
+        _ => None,
+    };
+    Some(HeardRef {
+        sound_id,
         volume,
-        group_volume: group_gain(state, names, id),
+        group_volume: group_gain_of(state, names, inst),
         speed,
         position,
         looped,
@@ -431,12 +467,16 @@ pub fn group_volume(state: &State, id: InstanceId) -> f64 {
 /// three at 0.5 give 0.125); a headless client cannot show it (PlaybackLoudness reads the source before any gain, the Sound's own
 /// Volume included: a 0.747 client read 88.9 at Volume 0.5 and 0.25 alike).
 fn group_gain(state: &State, names: &Names, id: InstanceId) -> f64 {
-    let Some(class) = names.group.filter(|_| state.dom.get(id).is_some()) else { return 1.0 };
+    let Some(inst) = state.dom.get(id) else { return 1.0 };
+    group_gain_of(state, names, inst)
+}
+
+#[inline]
+fn group_gain_of(state: &State, names: &Names, inst: &crate::dom::Instance) -> f64 {
+    let Some(&Value::Instance(first)) = inst.stored(names.sound_group) else { return 1.0 };
+    let Some(class) = names.group else { return 1.0 };
     let mut gain = 1.0;
-    let mut group = match state.dom.at(id).stored(names.sound_group) {
-        Some(&Value::Instance(group)) => Some(group),
-        _ => None,
-    };
+    let mut group = Some(first);
     while let Some(at) = group.filter(|&at| state.dom.get(at).is_some_and(|instance| instance.class == class)) {
         let inst = state.dom.at(at);
         gain *= match inst.stored(names.volume) {
@@ -634,27 +674,32 @@ fn set_advancing(kept: &mut Playback, advancing_count: &mut u32, on: bool) {
     }
 }
 
-fn range(state: &State, id: InstanceId, name: NameId) -> Option<(f64, f64)> {
-    match state.dom.raw_get(id, name) {
+#[inline]
+fn range_of(state: &State, inst: &crate::dom::Instance, name: NameId) -> Option<(f64, f64)> {
+    match inst.stored(name).or_else(|| state.dom.defaults.get(inst.class, name)) {
         Some(Value::NumberRange(range)) => Some((f64::from(range.min), f64::from(range.max))),
         _ => None,
     }
 }
 
 /// The part played and the part looped: (start, end, loop start, loop end), in source seconds.
-fn window(state: &State, names: &Names, id: InstanceId, length: f64) -> (f64, f64, f64, f64) {
-    if !matches!(state.dom.at(id).stored(names.regions_enabled), Some(Value::Bool(true))) {
+fn window_of(state: &State, inst: &crate::dom::Instance, names: &Names, length: f64) -> (f64, f64, f64, f64) {
+    if !matches!(inst.stored(names.regions_enabled), Some(Value::Bool(true))) {
         return (0.0, length, 0.0, length);
     }
-    let (start, end) = match range(state, id, names.playback_region) {
+    let (start, end) = match range_of(state, inst, names.playback_region) {
         Some((min, max)) if max > min => (min.max(0.0).min(length), max.min(length)),
         _ => (0.0, length),
     };
-    let (loop_start, loop_end) = match range(state, id, names.loop_region) {
+    let (loop_start, loop_end) = match range_of(state, inst, names.loop_region) {
         Some((min, max)) if max > min && max.min(end) > min.max(start) => (min.max(start), max.min(end)),
         _ => (start, end),
     };
     (start, end, loop_start, loop_end)
+}
+
+fn window(state: &State, names: &Names, id: InstanceId, length: f64) -> (f64, f64, f64, f64) {
+    window_of(state, state.dom.at(id), names, length)
 }
 
 /// The Sound's state, made at its first use.
@@ -1164,17 +1209,23 @@ fn complete_load(engine: &Rc<Engine>, names: &Names, uri: &Str, now: f64, id: In
 /// Steps one loaded Sound: checks cached window/looped state, advances or wraps/ends it.
 #[allow(clippy::too_many_arguments)]
 fn step_loaded(state: &mut State, reflection: &Reflection, names: &Names, now: f64, id: InstanceId, version: u32, length: f64, fired: &mut bool) -> StepOut {
-    let (needs_window, advancing) = match state.sounds.kept.get(&id) {
-        Some(kept) => (!kept.window_valid || kept.window_version != version, kept.advancing),
-        None => return StepOut::Drop,
+    let (win, looped) = {
+        let Some(kept) = state.sounds.kept.get(&id) else { return StepOut::Drop };
+        if !kept.advancing {
+            return StepOut::Drop;
+        }
+        if !kept.window_valid || kept.window_version != version {
+            let inst = state.dom.at(id);
+            let win = window_of(state, inst, names, length);
+            let looped = matches!(inst.stored(names.looped), Some(Value::Bool(true)));
+            (Some(win), looped)
+        } else {
+            (None, false)
+        }
     };
-    if !advancing {
-        return StepOut::Drop;
-    }
-    if needs_window {
-        let (start, end, loop_start, loop_end) = window(state, names, id, length);
-        let looped = matches!(state.dom.at(id).stored(names.looped), Some(Value::Bool(true)));
-        if let Some(kept) = state.sounds.kept.get_mut(&id) {
+    {
+        let Some(kept) = state.sounds.kept.get_mut(&id) else { return StepOut::Drop };
+        if let Some((start, end, loop_start, loop_end)) = win {
             kept.win_start = start;
             kept.active_end = if looped { loop_end } else { end };
             kept.loop_start = loop_start;
@@ -1182,9 +1233,6 @@ fn step_loaded(state: &mut State, reflection: &Reflection, names: &Names, now: f
             kept.window_version = version;
             kept.window_valid = true;
         }
-    }
-    {
-        let Some(kept) = state.sounds.kept.get_mut(&id) else { return StepOut::Drop };
         let raw_at = kept.position_at(now);
         // (a playhead written before the region plays from its start)
         let at = if raw_at < kept.win_start { kept.win_start } else { raw_at };
@@ -1377,17 +1425,33 @@ pub(super) fn install(engine: &Rc<Engine>) {
     ];
     let (n, weak) = (names.clone(), Rc::downgrade(engine));
     hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
-        if state.dom.at(id).class != sound || state.sounds.writing {
+        let inst = state.dom.at(id);
+        if inst.class != sound || state.sounds.writing {
             return;
         }
         if name == n.sound_id || name == n.playing || name == n.time_position || name == n.playback_speed {
             if let Some(engine) = weak.upgrade() {
                 property_changed(&engine, state, &n, id, name);
             }
-        } else if state.sounds.observer.is_some()
-            && (name == n.volume || name == n.looped || name == n.regions_enabled || name == n.playback_region || name == n.loop_region || name == n.sound_group)
-        {
-            report(state, id, Change::Set);
+        } else {
+            // Volume and SoundGroup cannot change playback/loop regions or Looped: carry the cached window across the
+            // single version bump this write made so per-frame fades stay on step_one's fast path.
+            if (name == n.volume || name == n.sound_group)
+                && state.sounds.advancing_count > 0
+            {
+                let version = inst.version;
+                if let Some(kept) = state.sounds.kept.get_mut(&id)
+                    && kept.window_valid
+                    && kept.window_version.wrapping_add(1) == version
+                {
+                    kept.window_version = version;
+                }
+            }
+            if state.sounds.observer.is_some()
+                && (name == n.volume || name == n.looped || name == n.regions_enabled || name == n.playback_region || name == n.loop_region || name == n.sound_group)
+            {
+                report(state, id, Change::Set);
+            }
         }
     }));
     let (n, weak) = (names.clone(), Rc::downgrade(engine));
