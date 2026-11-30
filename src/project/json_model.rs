@@ -225,14 +225,52 @@ impl UnresolvedValue {
     }
 }
 
+/// `values` (properties of an instance of `class_name`, in name order) without those another of them writes over, as `rojo build`
+/// 7.6.1 writes them: rbx-dom writes an alias as the property it stands for (`size` as `Size`) and a migrated property as its new
+/// one (`Font` as `FontFace`, `BrickColor` as `Color`), and the value given under that property's own name is the one kept
+/// (rbx_binary 2.0.1 panics on two values for one property)
+fn one_per_written(class_name: &str, mut values: Vec<(String, Variant)>) -> Vec<(String, Variant)> {
+    use rbx_reflection::{PropertyKind, PropertySerialization};
+    let written_as = |property: &str| -> Option<String> {
+        match &crate::record::encode::dom_property(class_name, property)?.kind {
+            PropertyKind::Alias { alias_for } => Some(alias_for.to_string()),
+            PropertyKind::Canonical { serialization: PropertySerialization::Migrate(migration) } => Some(migration.new_property_name.clone()),
+            _ => None,
+        }
+    };
+    if values.len() < 2 {
+        return values;
+    }
+    let targets: Vec<Option<String>> = values.iter().map(|(property, _)| written_as(property).filter(|target| target != property)).collect();
+    if targets.iter().all(Option::is_none) {
+        return values;
+    }
+    // (the properties given under their own names first, then each other one unless an earlier one writes its property)
+    let mut written: Vec<String> = values.iter().zip(&targets).filter(|(_, target)| target.is_none()).map(|((property, _), _)| property.clone()).collect();
+    let mut targets = targets.into_iter();
+    values.retain(|_| match targets.next().flatten() {
+        None => true,
+        Some(target) if written.contains(&target) => false,
+        Some(target) => {
+            written.push(target);
+            true
+        }
+    });
+    values
+}
+
 /// The instance `model` describes, named `name`.
 fn build(model: JsonModel, name: String) -> Result<InstanceBuilder, String> {
     let JsonModel { class_name, children, properties, attributes, .. } = model;
     let mut builder = InstanceBuilder::new(class_name.as_str()).with_name(name);
     let mut properties: Vec<(String, UnresolvedValue)> = properties.into_iter().collect();
     crate::sort::by(&mut properties, |(a, _), (b, _)| a.cmp(b));
+    let mut values = Vec::with_capacity(properties.len());
     for (property, value) in properties {
         let value = value.resolve(&class_name, &property)?;
+        values.push((property, value));
+    }
+    for (property, value) in one_per_written(&class_name, values) {
         builder.add_property(property.as_str(), value);
     }
     if !attributes.is_empty() {
@@ -354,9 +392,24 @@ impl Meta {
     /// property types, then through rbx_binary): a decoded model whose root holds that one instance. Its attributes replace
     /// a property `Attributes` it also gives, as Rojo inserts them after the properties.
     pub(crate) fn model(self, class_name: &str, name: &str) -> Result<WeakDom, MetaError> {
+        self.model_skipping(class_name, name, &[]).map(|(dom, _)| dom)
+    }
+
+    /// [`Meta::model`] without the properties named in `skipped`, each resolved first (so one Rojo can't resolve is refused
+    /// alike); with the names it gave of those
+    fn model_skipping(self, class_name: &str, name: &str, skipped: &[&str]) -> Result<(WeakDom, Vec<String>), MetaError> {
         let mut builder = InstanceBuilder::new(class_name).with_name(name);
+        let mut left_out = Vec::new();
+        let mut values = Vec::with_capacity(self.properties.len());
         for (property, value) in self.properties {
             let value = value.resolve(class_name, &property).map_err(MetaError::Property)?;
+            if skipped.contains(&property.as_str()) {
+                left_out.push(property);
+                continue;
+            }
+            values.push((property, value));
+        }
+        for (property, value) in one_per_written(class_name, values) {
             builder.add_property(property.as_str(), value);
         }
         if !self.attributes.is_empty() {
@@ -366,6 +419,75 @@ impl Meta {
             }
             builder.add_property("Attributes", list);
         }
-        written(builder).map_err(MetaError::Write)
+        written(builder).map(|dom| (dom, left_out)).map_err(MetaError::Write)
+    }
+}
+
+/// A Rojo project node's `$properties` and `$attributes` (its ProjectNode's), as the project file `file` gives them. Checked
+/// when the project is read ([`NodeValues::new`], [`check_tree`]), resolved where the node's instance is made, by its class
+/// ([`NodeValues::model`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NodeValues {
+    /// The project file, as messages name it
+    pub file: String,
+    properties: Vec<(String, serde_json::Value)>,
+    attributes: Vec<(String, serde_json::Value)>,
+}
+
+impl NodeValues {
+    /// The values of node `node` (its path in the tree, for messages) of project file `file`; None when it gives none. Err: why
+    /// Rojo refuses the project (7.6.1: "Error parsing Rojo project", "Failed to deserialize JSON"): either is not an object,
+    /// or a value has none of the forms a value takes (null, `[[0, 1], [0, 2]]`, an attribute `{"x": 1}`).
+    pub(crate) fn new(properties: Option<&serde_json::Value>, attributes: Option<&serde_json::Value>, node: &str, file: &str) -> Result<Option<NodeValues>, String> {
+        let read = |field: &str, value: Option<&serde_json::Value>| -> Result<Vec<(String, serde_json::Value)>, String> {
+            let Some(value) = value else { return Ok(Vec::new()) };
+            let serde_json::Value::Object(entries) = value else {
+                return Err(format!("Failed to deserialize JSON: {node}'s {field} is not an object"));
+            };
+            let mut entries: Vec<(String, serde_json::Value)> = entries.iter().map(|(key, value)| (key.clone(), value.clone())).collect();
+            for (key, value) in &entries {
+                if let Err(error) = UnresolvedValue::deserialize(value) {
+                    return Err(format!("Failed to deserialize JSON: {node}'s {field}: {key}: {error}"));
+                }
+            }
+            // (Rojo keeps them in hash maps, which it drains in no order: in name order here, so the first error is always the same one)
+            crate::sort::by(&mut entries, |(a, _), (b, _)| a.cmp(b));
+            Ok(entries)
+        };
+        let properties = read("$properties", properties)?;
+        let attributes = read("$attributes", attributes)?;
+        Ok((!properties.is_empty() || !attributes.is_empty()).then(|| NodeValues { file: file.to_string(), properties, attributes }))
+    }
+
+    /// Its values on an instance of class `class_name` named `name`, as `rojo build` 7.6.1 writes them (snapshot_project_node):
+    /// as a meta file's ([`Meta::model`]), with `Name` and `Parent` resolved and then left out, which Rojo warns about. The
+    /// names of those it gave.
+    pub(crate) fn model(&self, class_name: &str, name: &str) -> Result<(WeakDom, Vec<String>), MetaError> {
+        // (each value deserialized when the project was read)
+        let read = |entries: &[(String, serde_json::Value)]| entries.iter().filter_map(|(key, value)| Some((key.clone(), UnresolvedValue::deserialize(value).ok()?))).collect();
+        let meta = Meta { class_name: None, properties: read(&self.properties), attributes: read(&self.attributes) };
+        meta.model_skipping(class_name, name, &["Name", "Parent"])
+    }
+}
+
+/// Whether every node of project tree `tree` (`file`'s) gives `$properties` and `$attributes` Rojo reads ([`NodeValues::new`]);
+/// Err: why Rojo refuses the project
+pub(crate) fn check_tree(tree: &serde_json::Value, file: &str) -> Result<(), String> {
+    fn check(node: &serde_json::Map<String, serde_json::Value>, path: &mut String, file: &str) -> Result<(), String> {
+        NodeValues::new(node.get("$properties"), node.get("$attributes"), path, file)?;
+        for (name, child) in node {
+            if let (false, Some(child)) = (name.starts_with('$'), child.as_object()) {
+                let length = path.len();
+                path.push('.');
+                path.push_str(name);
+                check(child, path, file)?;
+                path.truncate(length);
+            }
+        }
+        Ok(())
+    }
+    match tree.as_object() {
+        Some(tree) => check(tree, &mut String::from("tree"), file),
+        None => Ok(()),
     }
 }

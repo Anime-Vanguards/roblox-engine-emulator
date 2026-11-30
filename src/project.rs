@@ -691,6 +691,15 @@ pub(crate) fn emits_legacy_scripts(project: &serde_json::Value) -> Result<bool, 
     }
 }
 
+/// A project file's (`path`'s) `emitLegacyScripts`, or why Rojo refuses the project: its `globIgnorePaths`, that setting, or a
+/// node's `$properties` or `$attributes` ([`json_model::check_tree`])
+fn project_problem(project: &serde_json::Value, path: &str) -> Result<bool, String> {
+    ignore_paths::project_globs(project)?;
+    let emit = emits_legacy_scripts(project)?;
+    json_model::check_tree(project.get("tree").unwrap_or(&serde_json::Value::Null), path)?;
+    Ok(emit)
+}
+
 /// Runs `f`, which mounts the tree of a project file whose `emitLegacyScripts` is `emit`, with that setting for its scripts
 fn with_legacy_scripts<T>(mount: &mut MountCounts, emit: bool, f: impl FnOnce(&mut MountCounts) -> T) -> T {
     let outer = std::mem::replace(&mut mount.emit_legacy_scripts, emit);
@@ -2668,7 +2677,7 @@ fn nested_project(engine: &Engine, node: &ScanNode) -> Option<std::sync::Arc<ser
         engine.warn(format!("{path}: not a project ree can read (JSON with a \"tree\" object); the directory mounts as it is"));
         return None;
     };
-    if let Err(problem) = ignore_paths::project_globs(&project).and_then(|_| emits_legacy_scripts(&project)) {
+    if let Err(problem) = project_problem(&project, &path) {
         engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); the directory mounts as it is"));
         return None;
     }
@@ -2781,7 +2790,7 @@ fn mount_listed_path(
 }
 
 /// A node of a nested project's tree (`$path`s relative to `base`, the folder of `project_file`) mounted as the child `name` of
-/// `parent`, then its child nodes; `$properties` and `$attributes` are ignored, as cli/rojo.mjs does. A `$className` beside a
+/// `parent`, its `$properties` and `$attributes` given to it ([`apply_node_values`]), then its child nodes. A `$className` beside a
 /// `$path` gives the class when the `$path` makes a Folder, as Rojo's snapshot_project_node does (a project file's `$path` to an
 /// empty folder with `"$className": "Configuration"` is a Configuration; with another class Rojo refuses the build, and the
 /// `$path`'s class is kept, reported). None when its `$path` is refused or names nothing, reported unless Rojo allows that
@@ -2813,28 +2822,46 @@ fn mount_project_node(
                 engine.warn(format!("{project_file}: $path {path} names nothing ree can mount; not mounted"));
             }
             let found = found?;
-            if let Some(class_name) = class_name {
-                let mut state = engine.state.borrow_mut();
-                let made = reflection.class(state.dom.at(found).class).name.clone();
-                if &*made == "Folder" {
-                    let class = reflection.class_id(class_name).expect("a class");
-                    state.dom.set_class(reflection, found, class);
-                    state.project.implicit_dirs.retain(|&dir| dir != found);
-                } else if &*made != class_name {
-                    drop(state);
-                    engine.warn(format!("{project_file}: {name} has \"$className\": \"{class_name}\" and a $path to {path}, which is a {made}: Rojo takes both only when the $path is a Folder; mounted as the {made}"));
-                }
+            if let Some(class_name) = class_name
+                && let Err(made) = take_node_class(engine, found, class_name)
+            {
+                engine.warn(class_refused(project_file, name, class_name, path, &made));
             }
             found
         }
         None => ensure_child_indexed(&mut engine.state.borrow_mut(), reflection, parent, name, class_name.unwrap_or("Folder"), mount, parent_index),
     };
+    // (checked when the project was read: nested_project, mount_project_file)
+    if let Ok(Some(values)) = json_model::NodeValues::new(tree.get("$properties"), tree.get("$attributes"), relative, project_file) {
+        apply_node_values(engine, instance, &values);
+    }
     for (child_name, child) in tree {
         if let (false, Some(child)) = (child_name.starts_with('$'), child.as_object()) {
             mount_project_node(engine, base, project_file, child, instance, child_name, mount, &format!("{relative}/{child_name}"), None);
         }
     }
     Some(instance)
+}
+
+/// Gives `found`, what a Rojo project node's `$path` made, the node's `$className`, as Rojo's snapshot_project_node takes the pair:
+/// a Folder becomes an instance of that class; anything else keeps its class, which Err names (Rojo refuses the build, the same
+/// class too). A class ree doesn't know, or a service's, gives nothing (a node of its own would be a Folder).
+fn take_node_class(engine: &Engine, found: InstanceId, class_name: &str) -> Result<(), String> {
+    let reflection = &engine.reflection;
+    let Some(class) = reflection.class_id(class_name).filter(|&class| !reflection.class(class).service) else { return Ok(()) };
+    let mut state = engine.state.borrow_mut();
+    let made = &reflection.class(state.dom.at(found).class).name;
+    if &**made != "Folder" {
+        return Err(made.to_string());
+    }
+    state.dom.set_class(reflection, found, class);
+    state.project.implicit_dirs.retain(|&dir| dir != found);
+    Ok(())
+}
+
+/// What to say about a node `name` of `project_file` whose `$className` and `$path` Rojo refuses together ([`take_node_class`])
+fn class_refused(project_file: &str, name: &str, class_name: &str, path: &str, made: &str) -> String {
+    format!("{project_file}: {name} has \"$className\": \"{class_name}\" and a $path to {path}, which is a {made}: Rojo takes both only when the $path is a Folder (Rojo refuses the build); mounted as the {made}")
 }
 
 /// A scanned directory mounted as the child `name` of `parent` (its init script, else its `init.csv`, else its init.meta.json
@@ -2994,22 +3021,58 @@ fn apply_meta(engine: &Engine, target: InstanceId, meta: json_model::Meta, path:
         (engine.reflection.class(instance.class).name.to_string(), String::from_utf8_lossy(instance.name.as_bytes()).into_owned())
     };
     let problem = match meta.model(&class_name, &name) {
-        Ok(dom) => {
-            let plan = ModelPlan::new(&engine.reflection, &dom, dom.root().children());
-            let mut state = engine.state.borrow_mut();
-            plan.merge_root_into(&mut state, &engine.reflection, target);
-            // (a meta file's Source is the module's, over the file it came from: a JSON module that has one is a script)
-            let instance = state.dom.at_mut(target);
-            if instance.source().is_some() {
-                instance.set_flag(flags::JSON_MODULE, false);
-            }
-            return;
-        }
+        Ok(dom) => return merge_values(engine, target, &dom),
         Err(json_model::MetaError::Property(problem)) => format!("error applying meta file ({problem}; Rojo refuses the build)"),
         Err(json_model::MetaError::Attribute(problem)) => format!("{problem} (Rojo refuses the build)"),
-        Err(json_model::MetaError::Write(problem)) => problem,
+        Err(json_model::MetaError::Write(problem)) => written_where(engine, target, &name, problem),
     };
     engine.warn(format!("{path}: {problem}; not applied"));
+}
+
+/// rbx_binary's `problem` writing a lone instance named `name` (json_model's written), naming `target`, the instance it stands
+/// for, by its full name, as `rojo build` 7.7.0 names it ("on instance ReplicatedStorage.Part", not "DataModel.Part")
+fn written_where(engine: &Engine, target: InstanceId, name: &str, problem: String) -> String {
+    let full_name = engine.state.borrow().dom.full_name(&engine.reflection, target);
+    problem.replace(&format!("DataModel.{name}"), &full_name)
+}
+
+/// Gives `target` the values of the one instance `dom`'s root holds (a meta file's or a project node's, as `rojo build` writes
+/// them): each property over the target's own, its attributes and tags, when it has some, in place of the target's
+fn merge_values(engine: &Engine, target: InstanceId, dom: &WeakDom) {
+    let plan = ModelPlan::new(&engine.reflection, dom, dom.root().children());
+    let mut state = engine.state.borrow_mut();
+    plan.merge_root_into(&mut state, &engine.reflection, target);
+    // (a Source given so is the module's, over the file it came from: a JSON module that has one is a script)
+    let instance = state.dom.at_mut(target);
+    if instance.source().is_some() {
+        instance.set_flag(flags::JSON_MODULE, false);
+    }
+}
+
+/// Gives `target`, the instance a Rojo project node made, the node's `$properties` and `$attributes`, as `rojo build` 7.6.1
+/// writes them (snapshot_project_node): resolved by the instance's class (its `$path`'s, else its `$className`, else the
+/// service's or the place's own), each property over what the `$path` made (its meta files' values too), and `$attributes`
+/// in place of every attribute it had. `Name` and `Parent` are left out, reported as Rojo warns of them; values Rojo refuses
+/// are reported and none of the node's are applied.
+fn apply_node_values(engine: &Engine, target: InstanceId, values: &json_model::NodeValues) {
+    let (class_name, name) = {
+        let state = engine.state.borrow();
+        let instance = state.dom.at(target);
+        (engine.reflection.class(instance.class).name.to_string(), String::from_utf8_lossy(instance.name.as_bytes()).into_owned())
+    };
+    let file = &values.file;
+    let problem = match values.model(&class_name, &name) {
+        Ok((dom, left_out)) => {
+            for property in left_out {
+                engine.warn(format!("Property '{property}' cannot be set manually, ignoring. Attempted to set in '{name}' at {file}"));
+            }
+            return merge_values(engine, target, &dom);
+        }
+        Err(json_model::MetaError::Property(problem)) => format!("Unresolvable property in project at path {file} ({problem}; Rojo refuses the build)"),
+        Err(json_model::MetaError::Attribute(problem)) => format!("Unresolvable attribute in project at path {file} ({problem}; Rojo refuses the build)"),
+        Err(json_model::MetaError::Write(problem)) => format!("{file}: {} (Rojo refuses the build)", written_where(engine, target, &name, problem)),
+    };
+    engine.warn(format!("{problem}; the $properties and $attributes of {name} not applied"));
 }
 
 /// The name Rojo gives the instance of a file a rule without a suffix of its own takes (`.txt`, `.rbxm`, `.rbxmx`): the file's
@@ -3233,7 +3296,7 @@ fn mount_project_file(
         return None;
     };
     let project = project.as_deref()?;
-    let emit = match ignore_paths::project_globs(project).and_then(|_| emits_legacy_scripts(project)) {
+    let emit = match project_problem(project, path) {
         Ok(emit) => emit,
         Err(problem) => {
             engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); not mounted"));
@@ -3380,6 +3443,20 @@ pub struct Mount {
     /// The `emitLegacyScripts` of the Rojo project file that maps the path ([`crate::rojo::Tree`]; true for `--mount`): false makes
     /// `.server` / `.client` files Scripts with RunContext Server / Client ([`ScriptKind::class`])
     pub(crate) emit_legacy_scripts: bool,
+    /// The `$properties` and `$attributes` of the Rojo project nodes the mounted instance stands for ([`crate::rojo::Tree`]; none
+    /// for `--mount`), given to it in order once it is mounted ([`apply_node_values`]): a `$path`ed project file's root's, then
+    /// the node's own
+    pub(crate) values: Vec<std::sync::Arc<json_model::NodeValues>>,
+    /// The `$className` of the Rojo project node whose `$path` this mounts, which what the `$path` makes takes when it is a Folder
+    /// ([`take_node_class`])
+    pub(crate) class: Option<NodeClass>,
+}
+
+/// A Rojo project node's `$className` beside its `$path`, and the project file that gives it ([`Mount::class`])
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NodeClass {
+    pub class_name: String,
+    pub file: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -3400,13 +3477,13 @@ impl Mount {
             return Err(format!("{flag} {text}: an instance path and a value are needed"));
         }
         let target = if class { MountTarget::Class(value.trim().to_string()) } else { MountTarget::Path(value.to_string()) };
-        Ok(Mount { segments, target, ignored: Vec::new(), emit_legacy_scripts: true })
+        Ok(Mount { segments, target, ignored: Vec::new(), emit_legacy_scripts: true, values: Vec::new(), class: None })
     }
 }
 
 /// The class of a place's own instance that a project's tree names without one, by the class it is in: Rojo's rule (`rojo build` 7.6.1:
 /// a node with neither `$className` nor `$path` is one of these, or a service, or refused)
-fn place_class(parent_class: &str, name: &str) -> Option<&'static str> {
+pub(crate) fn place_class(parent_class: &str, name: &str) -> Option<&'static str> {
     match (parent_class, name) {
         ("StarterPlayer", "StarterPlayerScripts") => Some("StarterPlayerScripts"),
         ("StarterPlayer", "StarterCharacterScripts") => Some("StarterCharacterScripts"),
@@ -3435,14 +3512,17 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
         parent = ensure_child(&mut state, reflection, parent, segment, class, &mut mount);
     }
     let relative = spec.segments.join("/");
-    match &spec.target {
-        MountTarget::Class(class_name) => {
-            let Some(last) = last else { return Ok(mount) };
-            let class = reflection.class_id(class_name).filter(|&c| !reflection.class(c).service);
-            let class_name = if class.is_some() { class_name.as_str() } else { "Folder" };
-            let mut state = engine.state.borrow_mut();
-            ensure_child(&mut state, reflection, parent, last, class_name, &mut mount);
-        }
+    // (the instance the mount stands for, which its project nodes' values go to)
+    let mounted = match &spec.target {
+        MountTarget::Class(class_name) => match last {
+            None => Some(service),
+            Some(last) => {
+                let class = reflection.class_id(class_name).filter(|&c| !reflection.class(c).service);
+                let class_name = if class.is_some() { class_name.as_str() } else { "Folder" };
+                let mut state = engine.state.borrow_mut();
+                Some(ensure_child(&mut state, reflection, parent, last, class_name, &mut mount))
+            }
+        },
         MountTarget::Path(path) => {
             let path = normalize(path).trim_end_matches('/').to_string();
             crate::files::note(Path::new(&path));
@@ -3454,13 +3534,15 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
                 let node = listed(path);
                 engine.state.borrow_mut().dom.reserve(node.approx_instances);
                 let ignored = (!spec.ignored.is_empty()).then(|| spec.ignored.iter().map(|rule| rule.clone().at(&node.path)).collect());
-                with_ignored(engine, ignored, || match last {
-                    Some(last) => {
-                        mount_directory_as(engine, &node, parent, last, &mut mount, &relative, None);
+                let mounted = with_ignored(engine, ignored, || match last {
+                    Some(last) => mount_directory_as(engine, &node, parent, last, &mut mount, &relative, None),
+                    None => {
+                        mount_directory(engine, &node, service, &mut mount, service_name);
+                        service
                     }
-                    None => mount_directory(engine, &node, service, &mut mount, service_name),
                 });
                 keep_listing(engine, node);
+                Some(mounted)
             } else {
                 let Some(last) = last else {
                     return Err(format!("{service_name}={path}: a file cannot be mounted as a service"));
@@ -3469,13 +3551,21 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
                 if ends_with_ignore_ascii_case(&file_name, ".rbx") {
                     // a Roblox archive mounted on its own, as a model file is (a Rojo tree holds none: Rojo does not
                     // read them, so mount_file leaves them out of directories)
-                    if let Some(plan) = mounted_plan(engine, &path) {
-                        instantiate_model(engine, &plan, Some(last), parent, None);
-                    }
+                    mounted_plan(engine, &path).and_then(|plan| instantiate_model(engine, &plan, Some(last), parent, None))
                 } else {
-                    mount_file(engine, &path, &file_name, Some(last), parent, &mut mount, None, None);
+                    mount_file(engine, &path, &file_name, Some(last), parent, &mut mount, None, None)
                 }
             }
+        }
+    };
+    if let (Some(mounted), Some(class), MountTarget::Path(path)) = (mounted, &spec.class, &spec.target)
+        && let Err(made) = take_node_class(engine, mounted, &class.class_name)
+    {
+        engine.warn(class_refused(&class.file, last.map_or(service_name, |last| last), &class.class_name, path, &made));
+    }
+    if let Some(mounted) = mounted {
+        for values in &spec.values {
+            apply_node_values(engine, mounted, values);
         }
     }
     Ok(mount)

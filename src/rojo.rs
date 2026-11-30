@@ -13,8 +13,11 @@
 //!   `$path` and children (paths relative to that file), then the node's own children; the node's `$className` wins
 //!   only over a Folder. The tree's root too, so a root that is a `$path` to a DataModel project, with more services
 //!   beside it, is a DataModel tree. Project files whose `$path`s form a cycle are refused.
-//! - `{ "optional": path }` is skipped when missing; `$properties`, `$attributes` and `$ignoreUnknownInstances` are
-//!   ignored.
+//! - `{ "optional": path }` is skipped when missing; `$ignoreUnknownInstances` is ignored.
+//! - A node's `$properties` and `$attributes` go with the mount of its instance ([`Tree::mounts`]; a service's or a place's own
+//!   instance's alone when the node maps nothing), which gives them to the instance once it is mounted, as `rojo build` writes
+//!   them ([`crate::project::mount_at`]); a `$path`ed project file's root's come first. A value no form reads refuses the
+//!   project, as Rojo refuses it. [`mounts`]' text has no place for them.
 //! - `globIgnorePaths` (this file's and a `$path`ed project file's) goes with the engine's mounts ([`Tree::mounts`]), which
 //!   leave out what it names ([`crate::project::ignore_paths`]); [`mounts`]' text has no place for it.
 //! - `emitLegacyScripts` (true when absent or null) goes with them too: each `$path` takes the setting of the project file
@@ -31,7 +34,10 @@ use std::{
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
-use crate::project::ignore_paths::{self, Glob, IgnoreRule};
+use crate::project::{
+    ignore_paths::{self, Glob, IgnoreRule},
+    json_model::NodeValues,
+};
 
 /// The file name a folder's Rojo project has when it has several
 pub const DEFAULT_PROJECT_FILE: &str = "default.project.json";
@@ -99,9 +105,10 @@ pub fn missing_path(file: &Path, at: &str, source: &Path) -> String {
 }
 
 /// A JSON value with its objects' keys in file order (a repeated key keeps its first place; [`Node::children`] lists a
-/// node's children in Rojo's order)
+/// node's children in Rojo's order); a `$properties` or `$attributes` value as it is, read where its node's instance is made
 enum Node {
     Object(Vec<(String, Node)>),
+    Json(serde_json::Value),
     Array(Vec<Node>),
     String(String),
     Bool(bool),
@@ -119,7 +126,8 @@ impl<'de> Deserialize<'de> for Node {
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Node, A::Error> {
                 let mut entries: Vec<(String, Node)> = Vec::new();
-                while let Some((key, value)) = map.next_entry::<String, Node>()? {
+                while let Some(key) = map.next_key::<String>()? {
+                    let value = if key == "$properties" || key == "$attributes" { Node::Json(map.next_value()?) } else { map.next_value::<Node>()? };
                     // JSON.parse keeps a repeated key at its first place with the last value
                     match entries.iter_mut().find(|(name, _)| *name == key) {
                         Some(entry) => entry.1 = value,
@@ -165,6 +173,14 @@ impl Node {
     fn get(&self, key: &str) -> Option<&Node> {
         match self {
             Node::Object(entries) => entries.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            _ => None,
+        }
+    }
+
+    /// The JSON value of `key` (`$properties`, `$attributes`)
+    fn json(&self, key: &str) -> Option<&serde_json::Value> {
+        match self.get(key) {
+            Some(Node::Json(value)) => Some(value),
             _ => None,
         }
     }
@@ -227,7 +243,7 @@ impl Mount {
     pub fn engine_mount(&self) -> crate::project::Mount {
         use crate::project::MountTarget;
         let target = if self.instance { MountTarget::Class(self.value.clone()) } else { MountTarget::Path(self.value.clone()) };
-        crate::project::Mount { segments: self.path.split('/').map(str::to_string).collect(), target, ignored: Vec::new(), emit_legacy_scripts: true }
+        crate::project::Mount { segments: self.path.split('/').map(str::to_string).collect(), target, ignored: Vec::new(), emit_legacy_scripts: true, values: Vec::new(), class: None }
     }
 }
 
@@ -291,7 +307,7 @@ pub fn mounts_with(
 ) -> Result<Vec<Mount>, String> {
     let walk = walk(project_file, at, source)?;
     warnings.extend(walk.missing_lines());
-    Ok(walk.mounts.into_iter().map(|placed| placed.mount).collect())
+    Ok(walk.mounts.into_iter().filter(|placed| !placed.values_only).map(|placed| placed.mount).collect())
 }
 
 /// Every `$path` of a project file, also the ones that do not exist: (instance path `a/b`, file or folder, exists)
@@ -354,8 +370,12 @@ fn identity(file: &Path) -> PathBuf {
 #[derive(Default)]
 struct Built {
     class: Option<String>,
+    /// The project file of the node, as messages name it
+    file: String,
     source: Source,
     children: Vec<(String, Built)>,
+    /// The `$properties` and `$attributes` its instance takes, in order
+    values: Vec<Arc<NodeValues>>,
 }
 
 /// What a node's `$path` (one that isn't a project file) names
@@ -378,6 +398,11 @@ struct Placed {
     mount: Mount,
     ignored: Vec<IgnoreRule>,
     emit_legacy_scripts: bool,
+    values: Vec<Arc<NodeValues>>,
+    class: Option<crate::project::NodeClass>,
+    /// A mount only of values, given to a service or a place's own instance that the node maps nothing to: no mount of
+    /// [`mounts`]
+    values_only: bool,
 }
 
 struct Walk<'a> {
@@ -411,7 +436,8 @@ impl Walk<'_> {
     /// node that project's tree, its class, `$path` and children (paths relative to that file), and the node's own children
     /// follow those. `files` are the project files the node sits in, the outermost first.
     fn build(&mut self, node: &Node, name: &str, (base, spelled): (&Path, &Path), files: &mut Vec<(PathBuf, PathBuf)>) -> Result<Built, String> {
-        let mut built = Built { class: node.string("$className").map(str::to_string), ..Built::default() };
+        let file = files.last().map_or(self.file.as_path(), |(file, _)| file.as_path()).display().to_string();
+        let mut built = Built { class: node.string("$className").map(str::to_string), file, ..Built::default() };
         let (path_value, optional) = match node.get("$path") {
             Some(Node::String(path)) => (Some(path.as_str()), false),
             Some(optional @ Node::Object(_)) => (optional.string("optional"), true),
@@ -428,12 +454,15 @@ impl Walk<'_> {
                 built.class = self.combined_class(name, built.class, project.class, &source, files)?;
                 built.source = project.source;
                 built.children = project.children;
+                built.values = project.values;
             } else {
                 let spelled = spelled.join(path_value);
                 let ignored = self.ignored.iter().filter_map(|(glob, folder)| IgnoreRule::spelled(glob.clone(), folder, &spelled)).collect();
                 built.source = Source::Found(source, ignored, self.emit_legacy_scripts);
             }
         }
+        let values = NodeValues::new(node.json("$properties"), node.json("$attributes"), name, &built.file).map_err(|reason| not_valid(Path::new(&built.file), &reason))?;
+        built.values.extend(values.map(Arc::new));
         for (child_name, child) in node.children() {
             let child = self.build(child, child_name, (base, spelled), files)?;
             built.children.push((child_name.clone(), child));
@@ -495,13 +524,28 @@ impl Walk<'_> {
             Source::Found(source, ..) if source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rbx")) && !source.is_dir() => {}
             Source::Found(source, ignored, emit_legacy_scripts) => {
                 let mount = Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() };
-                self.mounts.push(Placed { mount, ignored, emit_legacy_scripts });
+                let class = node.class.map(|class_name| crate::project::NodeClass { class_name, file: node.file });
+                self.mounts.push(Placed { mount, ignored, emit_legacy_scripts, values: node.values, values_only: false, class });
             }
             Source::Missing(source) => self.missing.push(Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }),
             Source::Skipped => {}
             Source::None => {
-                if let (Some(class), true) = (node.class, segments.len() > 1) {
-                    self.mounts.push(Placed { mount: Mount { instance: true, path: segments.join("/"), value: class }, ignored: Vec::new(), emit_legacy_scripts: true });
+                let path = segments.join("/");
+                match (node.class, segments.as_slice()) {
+                    (Some(class), [_, _, ..]) => self.mounts.push(Placed { mount: Mount { instance: true, path, value: class }, ignored: Vec::new(), emit_legacy_scripts: true, values: node.values, values_only: false, class: None }),
+                    // (the values of a service, or of a place's own instance Rojo names by its parent's class, StarterPlayerScripts and the
+                    // like: an instance there already, which the mount finds)
+                    _ if !node.values.is_empty() => {
+                        let class = match segments.as_slice() {
+                            [service] => Some(service.clone()),
+                            [service, name] => crate::project::place_class(service, name).map(str::to_string),
+                            _ => None,
+                        };
+                        if let Some(class) = class {
+                            self.mounts.push(Placed { mount: Mount { instance: true, path, value: class }, ignored: Vec::new(), emit_legacy_scripts: true, values: node.values, values_only: true, class: None });
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -533,7 +577,8 @@ impl Tree {
     }
 
     /// [`Tree::read`], each `$path` first handed to `source`, which can stand another file or folder in for it ([`mounts_with`]).
-    /// Its mounts carry the project files' `globIgnorePaths` and `emitLegacyScripts`, which [`mounts_with`]' do not.
+    /// Its mounts carry the project files' `globIgnorePaths` and `emitLegacyScripts` and the nodes' `$properties` and
+    /// `$attributes`, which [`mounts_with`]' do not.
     pub fn read_with(file: &Path, at: Option<&str>, source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>) -> Result<Tree, String> {
         let file = resolve(Path::new(""), &file.to_string_lossy());
         if !file.is_file() {
@@ -545,7 +590,7 @@ impl Tree {
         let mounts = walk
             .mounts
             .into_iter()
-            .map(|placed| crate::project::Mount { ignored: placed.ignored, emit_legacy_scripts: placed.emit_legacy_scripts, ..placed.mount.engine_mount() })
+            .map(|placed| crate::project::Mount { ignored: placed.ignored, emit_legacy_scripts: placed.emit_legacy_scripts, values: placed.values, class: placed.class, ..placed.mount.engine_mount() })
             .collect();
         Ok(Tree { mounts, file, missing })
     }
@@ -710,8 +755,8 @@ mod tests {
         assert_eq!(
             tree.mounts,
             vec![
-                EngineMount { segments: vec!["ServerScriptService".into(), "Server".into()], target: MountTarget::Path(dir.join("src").join("server").to_string_lossy().into_owned()), ignored: Vec::new(), emit_legacy_scripts: true },
-                EngineMount { segments: vec!["Workspace".into(), "Spawn".into()], target: MountTarget::Class("SpawnLocation".into()), ignored: Vec::new(), emit_legacy_scripts: true },
+                EngineMount { segments: vec!["ServerScriptService".into(), "Server".into()], target: MountTarget::Path(dir.join("src").join("server").to_string_lossy().into_owned()), ignored: Vec::new(), emit_legacy_scripts: true, values: Vec::new(), class: None },
+                EngineMount { segments: vec!["Workspace".into(), "Spawn".into()], target: MountTarget::Class("SpawnLocation".into()), ignored: Vec::new(), emit_legacy_scripts: true, values: Vec::new(), class: None },
             ]
         );
         assert_eq!(tree.missing, ["game.project.json maps ServerScriptService.Gone to gone, which doesn't exist"]);

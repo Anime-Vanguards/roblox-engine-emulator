@@ -43,7 +43,7 @@ fn run_words(words: &[&str]) -> (serde_json::Value, Vec<String>) {
 /// ModuleScript, `.server` / `.client` files make Scripts and LocalScripts, a `.model.json` one instance named by its node, a
 /// folder under a node with no `$path` of its own, StarterPlayerScripts its class); `$className` nodes become instances, a
 /// nested project file's tree mounts at its node; a require crosses the mapped tree; an optional `$path` that is missing is
-/// left out quietly and a required one is reported; `$properties` change nothing
+/// left out quietly and a required one is reported; a service's `$properties` are its own (rojo_properties_tests.rs has the rest)
 #[test]
 fn a_rojo_project_mounts_its_tree_where_rojo_puts_it() {
     let root = scratch("tree");
@@ -125,8 +125,7 @@ fn a_rojo_project_mounts_its_tree_where_rojo_puts_it() {
     ] {
         assert!(lines.iter().any(|line| line == wanted), "{wanted}: {lines:?}");
     }
-    // the default gravity: $properties are not applied
-    assert!(lines.iter().any(|line| line.starts_with("print: gravity ") && line != "print: gravity 100"), "{lines:?}");
+    assert!(lines.iter().any(|line| line == "print: gravity 100"), "{lines:?}");
     let warnings: Vec<&String> = lines.iter().filter(|line| line.starts_with("warn:")).collect();
     assert_eq!(warnings, ["warn: default.project.json maps ServerStorage.Gone to gone, which doesn't exist; not mounted"], "{lines:?}");
 }
@@ -339,3 +338,205 @@ fn a_rojo_project_folder_is_the_place_root_for_studio_names() {
         assert!(printed.iter().any(|line| line == wanted), "{wanted}: {printed:?}");
     }
 }
+
+/// tests/data/rojo-properties: Rojo projects whose nodes give `$properties` and `$attributes` (every value form, services,
+/// `$className` and `$path` nodes, meta files, model files, nested projects, emitLegacyScripts), each with the values of the place
+/// `rojo build` 7.6.1 made of it (expected.txt: the fixture's dump.luau run on that place in Lune 0.10.5, as spec.json says)
+fn properties_data() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/rojo-properties")
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            std::fs::create_dir_all(&target).unwrap();
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// The model file `x.rbxm` the paths fixtures `$path` to, as Rojo built it for the probe (a Part, Anchored, Transparency 0.75,
+/// attribute m = 1): fixtures keep no built files
+fn write_part_model(file: &Path) {
+    use rbx_dom_weak::{
+        InstanceBuilder, WeakDom,
+        types::{Attributes, Variant},
+    };
+    let mut attributes = Attributes::new();
+    attributes.insert("m".into(), Variant::Float64(1.0));
+    let part = InstanceBuilder::new("Part").with_name("X").with_property("Anchored", true).with_property("Transparency", 0.75f32).with_property("Attributes", attributes);
+    let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+    let top = dom.insert(dom.root_ref(), part);
+    let mut bytes = Vec::new();
+    rbx_binary::to_writer(&mut bytes, &dom, &[top]).unwrap();
+    std::fs::write(file, bytes).unwrap();
+}
+
+/// A fixture case copied to a scratch folder, with the model file it names
+fn properties_case(case: &str) -> PathBuf {
+    let root = scratch(&format!("properties-{case}"));
+    copy_tree(&properties_data().join(case), &root);
+    match case {
+        "paths" => write_part_model(&root.join("x.rbxm")),
+        "nested" => write_part_model(&root.join("nest/x.rbxm")),
+        _ => {}
+    }
+    root
+}
+
+/// Each fixture's project mounted by `ree run --rojo` has the values `rojo build` 7.6.1 wrote into its place, property by
+/// property (the --rojo mounts, and a folder's own default.project.json that a `$path` names: "nested"), and says what Rojo warns
+/// of (a `Name` given)
+#[test]
+fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
+    let data = properties_data();
+    let dump = std::fs::read_to_string(data.join("dump.luau")).unwrap().replace("\r\n", "\n");
+    let dump = dump.trim_end().strip_suffix("return dump").expect("dump.luau returns dump");
+    let cases: [(&str, &[&str]); 10] = [
+        ("implicit", &[]),
+        ("explicit", &[]),
+        ("attributes", &[]),
+        ("errors", &["NameExplicit", "NameProp"]),
+        ("paths", &["F14"]),
+        ("nested", &["F14"]),
+        ("emitFalse", &[]),
+        ("emitTrue", &[]),
+        ("modelRoot", &[]),
+        ("modelClass", &[]),
+    ];
+    for (case, named) in cases {
+        let root = properties_case(case);
+        let spec = std::fs::read_to_string(root.join("spec.json")).unwrap();
+        let harness = format!(
+            "{dump}\nreturn function(Context)\n\tlocal spec = game:GetService(\"HttpService\"):JSONDecode([==[{spec}]==])\n\tlocal root = if spec.root then game:GetService(spec.root) else game\n\tfor _, line in dump(root, spec) do\n\t\tprint(\"@@\" .. line)\n\tend\nend\n"
+        );
+        std::fs::write(root.join("Dump.luau"), harness).unwrap();
+        let harness = root.join("Dump.luau").to_string_lossy().into_owned();
+        let project = root.join("default.project.json").to_string_lossy().into_owned();
+        let (summary, lines) = run_words(&["--harness", &harness, "--rojo", &project, "--mode", "edit", "--seconds", "0.05"]);
+        let expected = std::fs::read_to_string(root.join("expected.txt")).unwrap().replace("\r\n", "\n");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(summary["status"], "ok", "{case}: {lines:?}");
+        // (compared where Rojo's place says something: ree's own instances (a Camera, the run's player) and the properties Lune
+        // reads none of (a part's Position, which its CFrame holds; ContentId properties) are left out)
+        let key = |line: &str| -> String { if line.contains(" = ") { line.split(" = ").next().unwrap_or(line).to_string() } else { line.split(' ').next().unwrap_or(line).to_string() } };
+        let expected: Vec<&str> = expected.lines().collect();
+        let keys: std::collections::HashSet<String> = expected.iter().map(|line| key(line)).collect();
+        let dumped: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: @@")).filter(|line| keys.contains(&key(line))).collect();
+        assert_eq!(dumped, expected, "{case}");
+        // (Rojo warns of a Name it ignores, and of nothing else these projects give)
+        let warnings: Vec<&String> = lines.iter().filter(|line| line.starts_with("warn:")).collect();
+        assert_eq!(warnings.len(), named.len(), "{case}: {warnings:?}");
+        for (warning, name) in warnings.iter().zip(named) {
+            assert!(warning.starts_with(&format!("warn: Property 'Name' cannot be set manually, ignoring. Attempted to set in '{name}' at ")), "{case}: {warning}");
+        }
+    }
+}
+
+/// What a script can't read (a client refuses it too) is on the instances as Rojo wrote it: services' values and a Model's,
+/// those the engine models as properties and the one it keeps for the recorder (Lighting's Technology)
+#[test]
+fn a_rojo_projects_values_no_script_reads_are_on_the_instances() {
+    let root = properties_case("implicit");
+    let tree = crate::rojo::Tree::read(&root.join("default.project.json"), None).unwrap();
+    let engine = crate::Engine::new(crate::Options::default()).unwrap();
+    let lua = mlua::Lua::new();
+    crate::lua::start(&lua, &engine).unwrap();
+    for mount in &tree.mounts {
+        crate::project::mount_at(&engine, mount).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    let game = engine.world().game;
+    let state = engine.state.borrow();
+    let reflection = &engine.reflection;
+    let value = |path: &[&str], property: &str| -> String {
+        let id = path.iter().fold(game, |parent, name| state.dom.find_child(parent, name.as_bytes()).unwrap_or_else(|| panic!("{path:?}")));
+        let kept = state.dom.at(id).cold().unmodeled.as_ref().and_then(|unmodeled| unmodeled.iter().find(|(name, _)| *name == property).map(|(_, value)| value));
+        if let Some(kept) = kept {
+            return match kept {
+                rbx_dom_weak::types::Variant::Enum(item) => format!("enum {}", item.to_u32()),
+                other => format!("{other:?}"),
+            };
+        }
+        match reflection.name_id(property).and_then(|name| state.dom.raw_get(id, name)) {
+            Some(crate::value::Value::EnumItem(item)) => reflection.enum_item_info(*item).name.to_string(),
+            Some(crate::value::Value::Bool(value)) => value.to_string(),
+            other => format!("{other:?}"),
+        }
+    };
+    // (Enum.Technology.Future is 4)
+    assert_eq!(value(&["Lighting"], "Technology"), "enum 4");
+    assert_eq!(value(&["Workspace"], "SignalBehavior"), "Deferred");
+    assert_eq!(value(&["ServerScriptService"], "LoadStringEnabled"), "true");
+    assert_eq!(value(&["ReplicatedStorage", "ModelI"], "LevelOfDetail"), "Disabled");
+    assert_eq!(value(&["Players"], "CharacterAutoLoads"), "false");
+}
+
+/// The values Rojo refuses (tests/data/rojo-properties/refused.json, each refused alone by `rojo build` 7.6.1) are reported in
+/// Rojo's words: one it resolves as it builds (an unknown property, a wrong type, an attribute it can't tell the type of, one
+/// rbx_binary won't write) names the project file and Rojo's reason, and the node's other values are not applied; one no value
+/// form reads ("Failed to deserialize JSON") refuses the project: a `--rojo` file, and a folder's own default.project.json, whose
+/// folder then mounts as it is
+#[test]
+fn a_rojo_projects_values_rojo_refuses_are_reported_in_its_words() {
+    let data = properties_data();
+    let refused: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(data.join("refused.json")).unwrap()).unwrap();
+    let root = scratch("properties-refused");
+    // (the files a $path names: emitFalse's)
+    copy_tree(&data.join("emitFalse"), &root);
+    let place = |entries: &[&serde_json::Value]| -> serde_json::Value {
+        let mut tree = serde_json::json!({ "$className": "DataModel" });
+        for entry in entries {
+            let name = entry["name"].as_str().unwrap();
+            match entry["at"].as_str() {
+                None => tree[name] = entry["node"].clone(),
+                Some(at) => {
+                    if tree.get(at).is_none() {
+                        tree[at] = serde_json::json!({});
+                    }
+                    tree[at][name] = entry["node"].clone();
+                }
+            }
+        }
+        serde_json::json!({ "name": "Probe", "tree": tree })
+    };
+    let (resolved, read): (Vec<&serde_json::Value>, Vec<&serde_json::Value>) = refused.iter().partition(|entry| entry["kind"] != "project");
+    let project = root.join("default.project.json");
+    std::fs::write(&project, place(&resolved).to_string()).unwrap();
+    std::fs::write(root.join("Harness.luau"), "return function() end").unwrap();
+    let harness = root.join("Harness.luau").to_string_lossy().into_owned();
+    let (summary, lines) = run_words(&["--harness", &harness, "--rojo", &project.to_string_lossy(), "--mode", "edit", "--seconds", "0.05"]);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    let file = crate::rojo::resolve(Path::new(""), &project.to_string_lossy()).display().to_string();
+    for entry in &resolved {
+        let name = entry["name"].as_str().unwrap();
+        let reason = entry["reason"].as_str().unwrap();
+        let wanted = match entry["kind"].as_str().unwrap() {
+            "property" => format!("warn: Unresolvable property in project at path {file} ({reason}; Rojo refuses the build); the $properties and $attributes of {name} not applied"),
+            "attribute" => format!("warn: Unresolvable attribute in project at path {file} ({reason}; Rojo refuses the build); the $properties and $attributes of {name} not applied"),
+            _ => format!("warn: {file}: {reason} (Rojo refuses the build); the $properties and $attributes of {name} not applied"),
+        };
+        assert!(lines.contains(&wanted), "{wanted}\n{lines:#?}");
+    }
+    assert_eq!(lines.iter().filter(|line| line.starts_with("warn:")).count(), resolved.len(), "{lines:#?}");
+    for entry in read {
+        std::fs::write(&project, place(&[entry]).to_string()).unwrap();
+        let refused = crate::rojo::Tree::read(&project, None).unwrap_err();
+        assert!(refused.contains("default.project.json: not a valid Rojo project (Failed to deserialize JSON: "), "{refused}");
+    }
+    std::fs::create_dir_all(root.join("pkg/src")).unwrap();
+    std::fs::write(root.join("pkg/default.project.json"), r#"{"name": "Pkg", "tree": {"$path": "src", "$properties": 5}}"#).unwrap();
+    std::fs::write(root.join("pkg/src/m.luau"), "return 1").unwrap();
+    std::fs::write(&project, r#"{"name": "Probe", "tree": {"$className": "DataModel", "ReplicatedStorage": {"Pkg": {"$path": "pkg"}}}}"#).unwrap();
+    std::fs::write(root.join("Harness.luau"), "return function() print('pkg', game:GetService('ReplicatedStorage').Pkg.src.m.ClassName) end").unwrap();
+    let (_, lines) = run_words(&["--harness", &harness, "--rojo", &project.to_string_lossy(), "--mode", "edit", "--seconds", "0.05"]);
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(lines.iter().any(|line| line == "print: pkg ModuleScript"), "{lines:?}");
+    let refusal = "default.project.json: not a valid Rojo project (Failed to deserialize JSON: tree's $properties is not an object; Rojo refuses the build); the directory mounts as it is";
+    assert!(lines.iter().any(|line| line.starts_with("warn: ") && line.ends_with(refusal)), "{lines:?}");
+}
+

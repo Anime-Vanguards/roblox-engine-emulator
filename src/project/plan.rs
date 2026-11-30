@@ -1172,8 +1172,9 @@ impl ModelPlan {
     }
 
     /// Gives `target` the values of the plan's one root: its properties over the target's (one the root lacks is kept), its
-    /// attributes and tags when it has any, its Source in memory. The target keeps its class, name, children and identity, and
-    /// no event fires: what a Rojo meta file sets on the instance its file or directory made (project.rs apply_meta).
+    /// attributes and tags when it has any, its Source in memory, and the values the engine doesn't model over the target's.
+    /// The target keeps its class, name, children and identity, and no event fires: what a Rojo meta file or project node sets
+    /// on the instance its file, directory or `$path` made (project.rs merge_values).
     pub fn merge_root_into(&self, state: &mut State, reflection: &Reflection, target: InstanceId) {
         debug_assert_eq!(self.root_count(), 1);
         let mut texts = Texts::default();
@@ -1206,6 +1207,20 @@ impl ModelPlan {
         }
         if let Some(code) = extra.code() {
             state.dom.at_mut(target).set_source(Some(Rc::from(self.bytes(code))));
+        }
+        // (what the engine doesn't model goes with the target too, as a made node's does: the recorder writes it, Lighting's
+        // Technology; one of a name it held already is replaced)
+        if node.unmodeled.len > 0 {
+            let given = Unmodeled { table: self.unmodeled.clone(), span: node.unmodeled };
+            let merged = match &state.dom.at(target).cold().unmodeled {
+                Some(held) => {
+                    let mut entries: Vec<(String, Variant)> = held.iter().filter(|(name, _)| !given.iter().any(|(own, _)| own == *name)).map(|(name, value)| (name.to_string(), value)).collect();
+                    entries.extend(given.iter().map(|(name, value)| (name.to_string(), value)));
+                    Unmodeled::of(&entries)
+                }
+                None => given,
+            };
+            state.dom.at_mut(target).cold_mut().unmodeled = Some(merged);
         }
     }
 
@@ -1396,6 +1411,26 @@ pub struct Unmodeled {
 }
 
 impl Unmodeled {
+    /// `entries` (name, value), in their order, as values an instance holds
+    fn of(entries: &[(String, Variant)]) -> Unmodeled {
+        let mut text = Text::default();
+        let mut floats: Vec<f32> = Vec::new();
+        let mut values: Vec<FlatVariant> = Vec::new();
+        let mut list: Vec<UnmodeledEntry> = Vec::with_capacity(entries.len());
+        for (name, value) in entries {
+            let value = match value {
+                Variant::UniqueId(id) => UnmodeledValue::Id(*id),
+                other => {
+                    values.push(FlatVariant::new(other, &mut text, &mut floats));
+                    UnmodeledValue::Shared(values.len() as u32 - 1)
+                }
+            };
+            list.push(UnmodeledEntry::new(text.add(name.as_bytes()), &value));
+        }
+        let span = Span { start: 0, len: list.len() as u32 };
+        Unmodeled { table: Arc::new(UnmodeledTable { entries: list.into(), values: values.into(), text: text.bytes.into(), floats: floats.into() }), span }
+    }
+
     /// (name, value) of each, in the file's order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, Variant)> + '_ {
         self.table.entries[self.span.range()].iter().map(|entry| {
