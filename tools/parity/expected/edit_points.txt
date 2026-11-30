@@ -24,3 +24,5 @@ task-due-together wait-a delay-a wait-b delay-b wait-a-d1 delay-a-d1 wait-b-d1 |
 legacy-due-together lwait-a ldelay-a lwait-b lwait-a-d1 ldelay-a-d1 lwait-b-d1 lwait-a-d2
 handler-error fired handler | error
 deferred-error deferred | error
+connected-in-pass pass-handler+1 pass-wait+1 resumption-handler+0 resumption-wait+0
+tween-step H B R* P c H B R* P c H

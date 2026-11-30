@@ -354,7 +354,7 @@ Instances expose 16-byte tagged Luau userdata (`slot`, `generation`, API table p
 2. Due `task.wait` / `task.delay` threads (in scheduled order) → single deferred pass (newly deferred work waits, and so does a `ScriptContext.Error` handler queued by a deferred handler's error)
 3. `Heartbeat` → full deferred flush → `LogService.MessageOut` flush
 
-The render step: `BindToRenderStep` callbacks → `TweenService` step → single deferred pass → `RenderStepped` / `PreRender` → full deferred flush (the tween step's events first).
+The render step: `BindToRenderStep` callbacks → `TweenService` step → single deferred pass → `RenderStepped` / `PreRender` → full deferred flush (the tween step's events first): a tween has moved when `RenderStepped` reads it and not yet when a binding does. A `Heartbeat` handler or `Heartbeat:Wait()` begun at a `task.wait` resumption runs at that frame's `Heartbeat`, one begun in the pass after the resumptions at the next, as on a playing client.
 
 ### Timer, TweenService, and re-entrancy rules
 

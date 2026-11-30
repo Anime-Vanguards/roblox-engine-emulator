@@ -309,3 +309,86 @@ end)
 Show("deferred-error")
 Heard:Disconnect()
 Beat:Disconnect()
+
+-- 7. a Heartbeat handler and a Heartbeat:Wait() begun at a task.wait resumption and in the pass after it: the Heartbeat each
+-- first runs at (+0 that one, +1 the next)
+P.sync()
+local Count = 0
+local Counter = RunService.Heartbeat:Connect(function()
+	Count += 1
+end)
+local Seen = {}
+task.spawn(function()
+	task.wait()
+	local At = Count
+	RunService.Heartbeat:Once(function()
+		table.insert(Seen, "resumption-handler+" .. (Count - At))
+	end)
+	task.spawn(function()
+		RunService.Heartbeat:Wait()
+		table.insert(Seen, "resumption-wait+" .. (Count - At))
+	end)
+	task.defer(function()
+		RunService.Heartbeat:Once(function()
+			table.insert(Seen, "pass-handler+" .. (Count - At))
+		end)
+		task.spawn(function()
+			RunService.Heartbeat:Wait()
+			table.insert(Seen, "pass-wait+" .. (Count - At))
+		end)
+	end)
+end)
+local Since = os.clock()
+repeat
+	task.wait()
+until #Seen >= 4 or os.clock() - Since > 2
+Counter:Disconnect()
+table.sort(Seen)
+print("connected-in-pass " .. table.concat(Seen, " "))
+
+-- 8. where the tween step falls: a tween's value read by a binding (B), RenderStepped (R), PreRender (P) and Heartbeat (H)
+-- handlers and its Changed handler (c), "*" where it moved since the read before, a run of one mark kept once, from its Play
+-- to the third binding
+P.sync()
+local Number = Instance.new("NumberValue")
+local Trace = {}
+local Last, Binds = 0, 0
+local function Read(Tag)
+	if Binds > 2 then
+		return
+	end
+	local Value = Number.Value
+	local Entry = Tag .. (if Value ~= Last then "*" else "")
+	Last = Value
+	if Trace[#Trace] ~= Entry then
+		table.insert(Trace, Entry)
+	end
+end
+local Tracked = {
+	Number.Changed:Connect(function()
+		Read("c")
+	end),
+	RunService.RenderStepped:Connect(function()
+		Read("R")
+	end),
+	RunService.PreRender:Connect(function()
+		Read("P")
+	end),
+	RunService.Heartbeat:Connect(function()
+		Read("H")
+	end),
+}
+RunService:BindToRenderStep("parity-edit-tween", 100, function()
+	Binds += 1
+	Read("B")
+end)
+game:GetService("TweenService"):Create(Number, TweenInfo.new(1, Enum.EasingStyle.Linear), { Value = 1 }):Play()
+Since = os.clock()
+repeat
+	task.wait()
+until Binds > 2 or os.clock() - Since > 2
+RunService:UnbindFromRenderStep("parity-edit-tween")
+for _, Connection in Tracked do
+	Connection:Disconnect()
+end
+print("tween-step " .. table.concat(Trace, " "))

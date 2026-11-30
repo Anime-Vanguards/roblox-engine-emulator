@@ -2323,7 +2323,8 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             // heartbeat_handlers closes it)
             let point = resumption_point(engine);
             engine.state.borrow_mut().sched.heartbeat_point = Some(point);
-            // (Heartbeat's handlers are those it has now: what the pass connects runs from the next frame, services/mod.rs)
+            // (Heartbeat's handlers are those it has now: what the pass connects runs from the next frame, services/mod.rs; Studio's
+            // edit session alike, a handler and a Heartbeat:Wait() begun in the pass: tools/parity/probes/edit_points.luau)
             crate::services::freeze_heartbeat(engine);
             let flushed = flush_deferred_once(lua, engine);
             // (the style pass's signals, for after the Heartbeat handlers)
@@ -2679,7 +2680,7 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         // A server (its tweens step before its Heartbeat handlers: heartbeat_timers) and edit mode: the tween step after the
         // bindings, its events after the RenderStepped and PreRender handlers, one pass for the bindings' deferred work before
         // RenderStepped, the rest after PreRender (edit mode measured: Studio 0.748, a plugin's binding that begins a task.defer
-        // chain, tools/parity/probes/edit_points.luau)
+        // chain, and a tween's value read in a binding, RenderStepped, PreRender and its Changed: tools/parity/probes/edit_points.luau)
         if !server {
             step_tweens_held(lua, engine, &[Phase::TweenStep, Phase::Tween], delta)?;
         }

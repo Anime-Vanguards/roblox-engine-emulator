@@ -392,7 +392,8 @@ impl Signals {
 
     /// The next fire of `signal` reaches the handlers it has now, not those added before it fires (RunService.Heartbeat: a
     /// client takes its handlers between the wait step's resumptions and the deferred pass after them; a connection or a Wait
-    /// that pass makes waits for the next frame's. Measured, a 0.747 playing client and server, the scripts' and a job's alike)
+    /// that pass makes waits for the next frame's. Measured, a 0.747 playing client and server, the scripts' and a job's alike,
+    /// and Studio 0.748's edit session: tools/parity/probes/edit_points.luau)
     pub fn freeze(&mut self, signal: SignalId) {
         self.frozen = Some((signal, 0));
     }
