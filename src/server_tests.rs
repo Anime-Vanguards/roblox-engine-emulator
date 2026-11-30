@@ -1698,3 +1698,23 @@ fn lighting_time_matches_the_sim() {
         }
     }
 }
+
+/// HttpService's requests never leave a run: with the place's HttpEnabled off they raise Roblox's refusal, with it on what a
+/// Roblox play server raises for a host that does not resolve (measured, Studio 0.748, services/mod.rs's HttpService)
+#[test]
+fn http_requests_answer_as_a_server_with_no_network() {
+    for (enabled, expected) in [(false, "Http requests are not enabled. Enable via game settings"), (true, "HttpError: DnsResolve")] {
+        let (lua, engine) = start(RunContext::Server);
+        let http = super::services::get_service(&engine, engine.world().game, "HttpService").expect("HttpService");
+        let name = engine.reflection.name_id("HttpEnabled").unwrap();
+        super::instance::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, http, name, super::value::Value::Bool(enabled));
+        let lines = run_in(&lua, &engine, r#"
+            local Http = game:GetService("HttpService")
+            print(select(2, pcall(function() return Http:GetAsync("https://example.com/") end)))
+            print(select(2, pcall(function() return Http:PostAsync("http://127.0.0.1:9/", "x") end)))
+            print(select(2, pcall(function() return Http:RequestAsync({ Url = "https://www.roblox.com/", Method = "GET" }) end)))
+        "#, 0.1);
+        let printed: Vec<&String> = lines.iter().filter(|line| line.starts_with("print: ")).collect();
+        assert_eq!(printed, vec![&format!("print: {expected}"); 3], "HttpEnabled {enabled}");
+    }
+}
