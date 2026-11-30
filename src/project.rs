@@ -84,6 +84,9 @@ pub struct ProjectState {
     /// While roots mount over one another ([`begin_root_listings`]): the children each directory's listings made, by the
     /// names of the entries that made them, so that a later root's entries take their places among an earlier root's
     listed: Option<Box<RootListings>>,
+    /// The names of what a Rojo tree node's `$path` made below its instance, kept for the node's child nodes: one of those names
+    /// is another instance ([`mount_at`], [`RojoNode::beside_path`])
+    rojo_made: FxHashMap<InstanceId, FxHashSet<Box<[u8]>>>,
 }
 
 /// The children the listings of the directories made while roots mount over one another ([`begin_root_listings`]), by the
@@ -757,6 +760,23 @@ fn is_a(reflection: &Reflection, class: ClassId, ancestor: &str) -> bool {
 
 fn find_child(state: &State, parent: InstanceId, name: &str) -> Option<InstanceId> {
     state.dom.find_child(parent, name.as_bytes())
+}
+
+/// The last child of `parent` named `name`
+fn last_child(state: &State, parent: InstanceId, name: &str) -> Option<InstanceId> {
+    state.dom.children_of(parent).iter().rev().copied().find(|&child| state.dom.at(child).name.as_bytes() == name.as_bytes())
+}
+
+/// The name a project node's instance mounts under while one of its name that its parent's `$path` made stands beside it, so that
+/// it is an instance of its own ([`rename`] gives it its name after): no file or node is named so
+fn beside_name(name: &str) -> String {
+    format!("\u{1}{name}")
+}
+
+/// Gives `id`, a project node's instance mounted under [`beside_name`], the node's name
+fn rename(engine: &Engine, id: InstanceId, name: &str) {
+    let mut state = engine.state.borrow_mut();
+    core::raw_set_silent(&mut state, &engine.reflection, id, K::Name as NameId, Value::String(Str::from(name)));
 }
 
 // Studio-only instances
@@ -2810,6 +2830,13 @@ fn mount_project_node(
     let reflection = &engine.reflection;
     let class_name = tree.get("$className").and_then(|value| value.as_str()).filter(|class_name| reflection.class_id(class_name).is_some_and(|class| !reflection.class(class).service));
     let optional = tree.get("$path").and_then(|value| value.get("optional")?.as_str());
+    // (what was below the node's instance before its `$path` mounted, when it has child nodes: the rest its `$path` made, whose
+    // names are other instances than the child nodes', as `rojo build` 7.6.1 makes them)
+    let has_child_nodes = tree.iter().any(|(key, value)| !key.starts_with('$') && value.is_object());
+    let before: Option<FxHashSet<InstanceId>> = (has_child_nodes && tree.contains_key("$path")).then(|| {
+        let state = engine.state.borrow();
+        find_child(&state, parent, name).map(|existing| state.dom.children_of(existing).iter().copied().collect()).unwrap_or_default()
+    });
     let instance = match optional.or_else(|| tree.get("$path")?.as_str()) {
         Some(path) => {
             let segments: Vec<&str> = path.split(['/', '\\']).filter(|segment| !segment.is_empty() && *segment != ".").collect();
@@ -2842,9 +2869,21 @@ fn mount_project_node(
     if let Ok(Some(values)) = json_model::NodeValues::new(tree.get("$properties"), tree.get("$attributes"), relative, project_file) {
         apply_node_values(engine, instance, &values);
     }
+    let made: FxHashSet<Box<[u8]>> = match before {
+        Some(before) => {
+            let state = engine.state.borrow();
+            state.dom.children_of(instance).iter().filter(|child| !before.contains(child)).map(|&child| Box::from(state.dom.at(child).name.as_bytes())).collect()
+        }
+        None => FxHashSet::default(),
+    };
     for (child_name, child) in tree {
         if let (false, Some(child)) = (child_name.starts_with('$'), child.as_object()) {
-            mount_project_node(engine, base, project_file, child, instance, child_name, mount, &format!("{relative}/{child_name}"), None);
+            let beside = made.contains(child_name.as_bytes());
+            let mounted_as = if beside { beside_name(child_name) } else { child_name.clone() };
+            let made = mount_project_node(engine, base, project_file, child, instance, &mounted_as, mount, &format!("{relative}/{child_name}"), None);
+            if let (true, Some(made)) = (beside, made) {
+                rename(engine, made, child_name);
+            }
         }
     }
     Some(instance)
@@ -3455,13 +3494,26 @@ pub struct Mount {
     /// The `emitLegacyScripts` of the Rojo project file that maps the path ([`crate::rojo::Tree`]; true for `--mount`): false makes
     /// `.server` / `.client` files Scripts with RunContext Server / Client ([`ScriptKind::class`])
     pub(crate) emit_legacy_scripts: bool,
-    /// The `$properties` and `$attributes` of the Rojo project nodes the mounted instance stands for ([`crate::rojo::Tree`]; none
-    /// for `--mount`), given to it in order once it is mounted ([`apply_node_values`]): a `$path`ed project file's root's, then
-    /// the node's own
-    pub(crate) values: Vec<std::sync::Arc<json_model::NodeValues>>,
-    /// The `$className` of the Rojo project node whose `$path` this mounts, which what the `$path` makes takes when it is a Folder
-    /// ([`take_node_class`])
-    pub(crate) class: Option<NodeClass>,
+    /// What the Rojo project tree node the mount stands for brings to it ([`crate::rojo::Tree`]; nothing for `--mount`)
+    pub(crate) node: RojoNode,
+}
+
+/// What a Rojo project tree's node brings to its mount ([`Mount::node`])
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RojoNode {
+    /// The `$properties` and `$attributes` of the nodes the mounted instance stands for, given to it in order once it is mounted
+    /// ([`apply_node_values`]): a `$path`ed project file's root's, then the node's own
+    pub values: Vec<std::sync::Arc<json_model::NodeValues>>,
+    /// The node's `$className` beside its `$path`, which what the `$path` makes takes when it is a Folder ([`take_node_class`])
+    pub class: Option<NodeClass>,
+    /// The mount is a tree's: each middle segment is the last instance of its name, as a node's instance comes after what its
+    /// parent's `$path` made (`rojo build` 7.6.1)
+    pub in_tree: bool,
+    /// The node's parent has a `$path`: an instance of the node's name that `$path` made is another than the node's own, which is
+    /// made beside it ([`ProjectState::rojo_made`])
+    pub beside_path: bool,
+    /// The node has child nodes: the names its `$path` makes below its instance are kept for them
+    pub has_child_nodes: bool,
 }
 
 /// A Rojo project node's `$className` beside its `$path`, and the project file that gives it ([`Mount::class`])
@@ -3489,7 +3541,7 @@ impl Mount {
             return Err(format!("{flag} {text}: an instance path and a value are needed"));
         }
         let target = if class { MountTarget::Class(value.trim().to_string()) } else { MountTarget::Path(value.to_string()) };
-        Ok(Mount { segments, target, ignored: Vec::new(), emit_legacy_scripts: true, values: Vec::new(), class: None })
+        Ok(Mount { segments, target, ignored: Vec::new(), emit_legacy_scripts: true, node: RojoNode::default() })
     }
 }
 
@@ -3520,10 +3572,29 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
     let mut parent = service;
     for segment in middle {
         let mut state = engine.state.borrow_mut();
+        // (a tree's node is the last instance of its name: what its parent's `$path` made comes before it)
+        if let Some(node) = spec.node.in_tree.then(|| last_child(&state, parent, segment)).flatten() {
+            parent = node;
+            continue;
+        }
         let class = place_class(&reflection.class(state.dom.at(parent).class).name, segment).unwrap_or("Folder");
         parent = ensure_child(&mut state, reflection, parent, segment, class, &mut mount);
     }
     let relative = spec.segments.join("/");
+    // (a node beside an instance of its name that its parent's `$path` made is another instance: it mounts under a name of its own,
+    // then takes its name, as `rojo build` 7.6.1 makes both)
+    let beside = last.filter(|last| spec.node.beside_path && engine.state.borrow().project.rojo_made.get(&parent).is_some_and(|made| made.contains(last.as_bytes()))).map(|last| beside_name(last));
+    let named = last;
+    let last = beside.as_ref().or(last);
+    // (what was below the node's instance before its `$path` mounted, when the node has child nodes: the rest its `$path` made)
+    let before: Option<FxHashSet<InstanceId>> = (spec.node.has_child_nodes && matches!(spec.target, MountTarget::Path(_))).then(|| {
+        let state = engine.state.borrow();
+        let target = match last {
+            Some(last) => find_child(&state, parent, last),
+            None => Some(service),
+        };
+        target.map(|target| state.dom.children_of(target).iter().copied().collect()).unwrap_or_default()
+    });
     // (the instance the mount stands for, which its project nodes' values go to)
     let mounted = match &spec.target {
         MountTarget::Class(class_name) => match last {
@@ -3570,13 +3641,23 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
             }
         }
     };
-    if let (Some(mounted), Some(class), MountTarget::Path(path)) = (mounted, &spec.class, &spec.target)
+    if let (Some(mounted), Some(_), Some(named)) = (mounted, &beside, named) {
+        rename(engine, mounted, named);
+    }
+    if let (Some(mounted), Some(before)) = (mounted, before) {
+        let mut state = engine.state.borrow_mut();
+        let made: FxHashSet<Box<[u8]>> = state.dom.children_of(mounted).iter().filter(|child| !before.contains(child)).map(|&child| Box::from(state.dom.at(child).name.as_bytes())).collect();
+        if !made.is_empty() {
+            state.project.rojo_made.insert(mounted, made);
+        }
+    }
+    if let (Some(mounted), Some(class), MountTarget::Path(path)) = (mounted, &spec.node.class, &spec.target)
         && let Err(made) = take_node_class(engine, mounted, &class.class_name)
     {
-        engine.warn(class_refused(&class.file, last.map_or(service_name, |last| last), &class.class_name, path, &made));
+        engine.warn(class_refused(&class.file, named.map_or(service_name, |last| last), &class.class_name, path, &made));
     }
     if let Some(mounted) = mounted {
-        for values in &spec.values {
+        for values in &spec.node.values {
             apply_node_values(engine, mounted, values);
         }
     }

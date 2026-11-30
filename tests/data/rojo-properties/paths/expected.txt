@@ -47,6 +47,11 @@ ReplicatedStorage/F13b .Source = "print('a3')"
 ReplicatedStorage/F13b @n = number:2
 ReplicatedStorage/F14 ModuleScript
 ReplicatedStorage/F14 .Source = "return 1"
+ReplicatedStorage/F15 Folder
+ReplicatedStorage/F15/x StringValue
+ReplicatedStorage/F15/x .Value = "from file"
+ReplicatedStorage/F15/x#2 StringValue
+ReplicatedStorage/F15/x#2 .Value = "from node"
 ReplicatedStorage/F16 Folder
 ReplicatedStorage/F16/Inner BoolValue
 ReplicatedStorage/F16/Inner .Value = true

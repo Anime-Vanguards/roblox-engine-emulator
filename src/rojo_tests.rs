@@ -392,13 +392,14 @@ fn properties_case(case: &str) -> PathBuf {
 /// Each fixture's project mounted by `ree run --rojo` has the values `rojo build` 7.6.1 wrote into its place, property by
 /// property (the --rojo mounts, and a folder's own default.project.json that a `$path` names: "nested"), and says what Rojo warns
 /// of (a `Name` given); an empty Tags or Attributes given over a meta or model file's empties them ("emptyValues"); a node
-/// whose optional `$path` is missing is its `$className`'s instance, or a service's, with its values and children ("optional")
+/// whose optional `$path` is missing is its `$className`'s instance, or a service's, with its values and children ("optional");
+/// a node named as something its parent's `$path` made is another instance, after it ("sameName", "paths" F15, "nested")
 #[test]
 fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
     let data = properties_data();
     let dump = std::fs::read_to_string(data.join("dump.luau")).unwrap().replace("\r\n", "\n");
     let dump = dump.trim_end().strip_suffix("return dump").expect("dump.luau returns dump");
-    let cases: [(&str, &[&str]); 12] = [
+    let cases: [(&str, &[&str]); 13] = [
         ("implicit", &[]),
         ("explicit", &[]),
         ("attributes", &[]),
@@ -411,6 +412,7 @@ fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
         ("modelClass", &[]),
         ("emptyValues", &[]),
         ("optional", &[]),
+        ("sameName", &[]),
     ];
     for (case, named) in cases {
         let root = properties_case(case);

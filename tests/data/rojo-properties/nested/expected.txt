@@ -50,6 +50,11 @@ ReplicatedStorage/Nest/F13b .Source = "print('a3')"
 ReplicatedStorage/Nest/F13b @n = number:2
 ReplicatedStorage/Nest/F14 ModuleScript
 ReplicatedStorage/Nest/F14 .Source = "return 1"
+ReplicatedStorage/Nest/F15 Folder
+ReplicatedStorage/Nest/F15/x StringValue
+ReplicatedStorage/Nest/F15/x .Value = "from file"
+ReplicatedStorage/Nest/F15/x#2 StringValue
+ReplicatedStorage/Nest/F15/x#2 .Value = "from node"
 ReplicatedStorage/Nest/F16 Folder
 ReplicatedStorage/Nest/F16/Inner BoolValue
 ReplicatedStorage/Nest/F16/Inner .Value = true

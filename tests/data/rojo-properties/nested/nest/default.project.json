@@ -175,6 +175,15 @@
 				"Name": "Renamed"
 			}
 		},
+		"F15": {
+			"$path": "d4",
+			"x": {
+				"$className": "StringValue",
+				"$properties": {
+					"Value": "from node"
+				}
+			}
+		},
 		"F16": {
 			"$className": "Folder",
 			"Inner": {
