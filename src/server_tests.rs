@@ -1677,3 +1677,24 @@ fn a_servers_core_gui_calls_warn() {
         "{lines:?}"
     );
 }
+
+/// Lighting's time of day as a server and a client of roblox-sim 0.747 keep it (services/clock.rs): each write of
+/// tests/data/lighting-time/probeN.luau (ClockTime, TimeOfDay, SetMinutesAfterMidnight, from TimeOfDay 13:42:36 as the place
+/// stores it) reads back, and fires the change events, as simN.txt's lines say (NaN's text left out: the C library's)
+#[test]
+fn lighting_time_matches_the_sim() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/lighting-time");
+    let nan = |line: &str| line.replace("-nan(ind)", "nan").replace("-nan", "nan");
+    for probe in ["1", "2"] {
+        let source = std::fs::read_to_string(dir.join(format!("probe{probe}.luau"))).unwrap();
+        let sim = std::fs::read_to_string(dir.join(format!("sim{probe}.txt"))).unwrap();
+        for (run_context, side) in [(RunContext::Server, "s"), (RunContext::Client, "c")] {
+            let script = format!("game:GetService(\"Lighting\").TimeOfDay = \"13:42:36\"\ntask.wait()\n{source}\nRun(print, \"{side}\")");
+            let lines: Vec<String> = run(run_context, &script, 5.0).iter().filter_map(|line| line.strip_prefix("print: ").map(nan)).collect();
+            // (the client's start reads the server's last write in the session)
+            let expected: Vec<String> = sim.lines().filter(|line| line.starts_with(&format!("{side} ")) && *line != "c start" && !line.starts_with("c start ")).map(nan).collect();
+            let got: Vec<String> = lines.into_iter().filter(|line| !line.starts_with("c start ")).collect();
+            assert_eq!(got, expected, "probe{probe} {side}");
+        }
+    }
+}

@@ -973,11 +973,11 @@ for ClassName, Properties in IMAGE_CONTENT do
 	end
 end
 
--- Lighting: the sun and moon by ClockTime and GeographicLatitude (ror's fit to Studio's
--- GetSunDirection, within 1e-4: the sun circles the Z axis on a circle tilted latitude - 23.5
+-- Lighting: the sun and moon by ClockTime (a view of TimeOfDay's second, services/clock.rs) and GeographicLatitude (ror's fit to
+-- Studio's GetSunDirection, within 1e-4: the sun circles the Z axis on a circle tilted latitude - 23.5
 -- degrees; the moon mirrors it in X and Y)
 local function SunDirection(Self)
-	local HourAngle = ((RawGet(Self, "ClockTime") or 14) - 12) / 24 * math.pi * 2
+	local HourAngle = (Self.ClockTime - 12) / 24 * math.pi * 2
 	local Tilt = math.rad((RawGet(Self, "GeographicLatitude") or 0) - 23.5)
 	return Vector3.new(-math.sin(HourAngle) * math.cos(Tilt), math.cos(HourAngle) * math.cos(Tilt), math.sin(Tilt))
 end
@@ -986,12 +986,12 @@ Method("Lighting", "GetMoonDirection", function(Self)
 	local Sun = SunDirection(Self)
 	return Vector3.new(-Sun.X, -Sun.Y, Sun.Z)
 end)
-Method("Lighting", "GetMinutesAfterMidnight", function(Self)
-	return (RawGet(Self, "ClockTime") or 14) * 60
-end)
-Method("Lighting", "SetMinutesAfterMidnight", function(Self, Minutes)
-	Self.ClockTime = (Minutes / 60) % 24
-end)
+-- Lighting's GetMinutesAfterMidnight and SetMinutesAfterMidnight are services/clock.rs's, with TimeOfDay
+-- and ClockTime: one second of the day (measured, roblox-sim 0.747, a server and a client). These lines keep
+-- the count of the two methods that stood here, so the lines below keep their numbers in recorded traces.
+--
+--
+--
 
 -- Player
 Method("Player", "GetMouse", function()

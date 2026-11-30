@@ -13,6 +13,7 @@
 //! social mocks) are Luau (lua/services.luau). The UI Labs package is the Luau
 //! runtime's own file (runtime/engine/packages/ui-labs.luau, mounted by project.rs).
 
+pub mod clock;
 pub mod encoding;
 pub mod input_actions;
 pub mod json;

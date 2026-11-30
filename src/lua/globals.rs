@@ -1028,6 +1028,8 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let timer = crate::timing::start("start: behaviours");
     services::install(engine);
     crate::derived::install(engine);
+    // Lighting's time of day: TimeOfDay, and ClockTime a view of it (services/clock.rs)
+    services::clock::install(engine);
     // The 3D world's views, queries and reported calls (engine::world; after the derived views)
     crate::world::install(engine);
     services::install_gui_behaviors(engine);

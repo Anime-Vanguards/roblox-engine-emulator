@@ -2627,7 +2627,16 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         let clouds = inner.terrain_clouds.is_some_and(|found| found.holds(state, id));
         if Some(id) == lighting_id || clouds {
             if let Some(mut record) = if clouds { inner.clouds.take() } else { inner.lighting.take() } {
-                if let Some(&(_, track)) = tracked(inner, engine, record.class).iter().find(|(n, _)| *n == name) {
+                // (ClockTime is a view of TimeOfDay, which a write of either stores: services/clock.rs; ror plays ClockTime)
+                let clock_time = engine.reflection.name_id("ClockTime");
+                if !clouds && Some(name) == engine.reflection.name_id("TimeOfDay") && let Some(clock_time) = clock_time {
+                    if tracked(inner, engine, record.class).iter().any(|(n, _)| *n == clock_time) {
+                        let hours = crate::services::clock::clock(crate::services::clock::seconds(state.dom.raw_get(id, name)));
+                        if let Some(value) = to_json(engine, &Value::Number(hours)) {
+                            change(&mut record, clock_time, Track::Plain, value, frame);
+                        }
+                    }
+                } else if let Some(&(_, track)) = tracked(inner, engine, record.class).iter().find(|(n, _)| *n == name) {
                     match current(&state, engine, id, name, track) {
                         Some(value) => change(&mut record, name, track, value, frame),
                         None => {

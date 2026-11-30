@@ -1223,7 +1223,10 @@ impl ModelPlan {
             .filter(|prop| prop.value & NODE_REF == 0 && prop.name != K::Name as NameId)
             .map(|prop| (prop.name, self.value(reflection, &mut texts, prop.value)))
             .collect();
+        let class = state.dom.at(target).class;
         for (name, value) in values {
+            // (a file's Lighting.ClockTime sets the time of day, which TimeOfDay holds: services/clock.rs)
+            let (name, value) = crate::services::clock::mounted(reflection, class, name, value);
             core::raw_set_silent(state, reflection, target, name, value);
         }
         let attributes: Vec<(Str, Value)> = self.attributes[extra.attributes.range()]

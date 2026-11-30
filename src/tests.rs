@@ -13823,6 +13823,30 @@ fn place_content_gives_a_places_services_their_stored_values() {
     assert!(warnings.iter().any(|line| line.contains("init.meta.json goes in the folder of its instance's path")), "{warnings:?}");
 }
 
+/// A place file's Lighting time loads as Roblox loads it (services/clock.rs; roblox-sim 0.747, a server and a client): a ClockTime
+/// (`rojo build` writes a project's as ClockTime) sets the time of day, 14.5 reading 14:30:00, and a TimeOfDay "7" reads 07:00:00
+#[test]
+fn place_content_gives_lighting_its_time_of_day() {
+    for (meta, expected) in [(r#"{ "properties": { "ClockTime": 14.5 } }"#, "print: 14.5 14:30:00 870"), (r#"{ "properties": { "TimeOfDay": "7" } }"#, "print: 7 07:00:00 420")] {
+        let repo = std::env::temp_dir().join(format!("ree-place-time-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        let file = repo.join("data/place-content/Game/Lighting/init.meta.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, meta).unwrap();
+        let engine = Engine::new(Options { repo: repo.clone(), ..Options::default() }).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        super::project::mount_place_content(&engine, "Game.json");
+        let output = run(&lua, &engine, r#"
+            local Lighting = game:GetService("Lighting")
+            print(Lighting.ClockTime, Lighting.TimeOfDay, Lighting:GetMinutesAfterMidnight())
+        "#);
+        drop(lua);
+        let _ = std::fs::remove_dir_all(&repo);
+        assert!(output.contains(&expected.to_string()), "{meta}: {output:?}");
+    }
+}
+
 /// Place content's walk leaves out a link back up its way down, as a mount does.
 #[test]
 fn place_content_leaves_out_a_link_back_up_its_way_down() {
