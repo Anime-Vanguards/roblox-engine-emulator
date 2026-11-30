@@ -1264,119 +1264,119 @@
 	"style_pseudo": [
 		{
 			"line": "size constraint 50, 40 | children 2 descendants 2 added 0 | find nil nil | query ok 0",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "with a real constraint 30, 200",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "list layout 200, 200 | B 0, 0 | L1 0, 105",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "no rule makes it 200, 200 | B 0, 0 | L1 0, 0 | getstyled error GetStyled: Selector segment 'UIListLayout' not found (pseudo-instance does not exist)",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		}
 	],
 	"style_queries": [
 		{
 			"line": "Small max 50 in F | active false | F L at the pass 0.25 0.5 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Small no conditions in F | active true | F L at the pass 0 0 | a frame later 0.25 0.5 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide min 150, F 160x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide min 150, F 150x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide min 100x50, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide min 100x51, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide max 101x51, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide max 101x50, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide max 100.5x50.5, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 2.5-4, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 2-3, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 1-2, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 0-1, F 0x0 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "renamed Other | active true | F L at the pass 0.75 0 | a frame later 0 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "renamed Wide | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "min 150, F 100x50 under UIScale 2 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "  F under UIScale 2 200, 100",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "min half the gui, F scale 0.5 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Frame@Wide > TextLabel, @Wide:Idle | active true | F L at the pass 0.375 0.125 | a frame later 0.375 0.125 active true",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide max 100x50, F 100x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 2-2, F 100x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 0-1, F 100x0 | active false | F L at the pass 0 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		},
 		{
 			"line": "Wide aspect 0-1e9, F 100x0 | active false | F L at the pass 0 0 | a frame later 0 0 active false",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's sizes are 0 x 0 (a ScreenGui's 800 x 600), so a size condition and what follows from it differ (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		}
 	],
 	"style_values": [
 		{
 			"line": "L TextBounds = Vector2:1, 1 | set ok  | get ok Vector2:1, 1 | styled ok Vector2:27, 12 | own ok Vector2:27, 12",
-			"why": "GetStyled reads TextBounds as a property read does: the text's measured size, which needs a GUI layout (run.mjs --rur)"
+			"why": "GetStyled reads TextBounds as a property read does: the text's measured size, which needs a GUI layout, which plain ree has none of (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		}
 	],
 	"table_breadth": [
@@ -1578,7 +1578,7 @@
 	"style_extras": [
 		{
 			"line": "conditions that fail false false | changed IsActive,IsActive 2",
-			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout (run.mjs --rur; UI styling package ST4): plain ree's is 0 x 0, where the client's Frame is 100 x 50"
+			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's is 0 x 0, where the client's Frame is 100 x 50 (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		}
 	]
 }
