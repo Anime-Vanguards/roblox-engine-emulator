@@ -451,10 +451,13 @@ struct RowPlace {
     roll_off: Option<(&'static str, f64, f64, f64, f64, f64)>,
 }
 
+#[cfg(test)]
 struct SoundRowSer<'a>(&'a SoundRow, &'a Inner);
 
+#[cfg(test)]
 struct EmitterSer<'a>(&'a Emitter, &'a SoundStrings);
 
+#[cfg(test)]
 impl Serialize for EmitterSer<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -466,6 +469,7 @@ impl Serialize for EmitterSer<'_> {
     }
 }
 
+#[cfg(test)]
 impl Serialize for SoundRowSer<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -655,6 +659,8 @@ struct SnapshotPlan {
     tracked: Vec<TrackedProp>,
 }
 
+type TrackedList = Arc<[(NameId, Track, Option<NameId>)]>;
+
 #[derive(Default)]
 struct Inner {
     /// The copies of the recorded instances' pseudo-instances (styles::pseudo), by instance: (class, record, shown)
@@ -734,7 +740,7 @@ struct Inner {
     /// Precomputed per-class snapshot & tracking plans
     plans: FxHashMap<ClassId, Arc<SnapshotPlan>>,
     /// Tracked properties cached per class: `(name, track, content_sibling)`.
-    tracked: FxHashMap<ClassId, Arc<[(NameId, Track, Option<NameId>)]>>,
+    tracked: FxHashMap<ClassId, TrackedList>,
     /// The instance references the scene file holds, per class
     reference_names: FxHashMap<ClassId, Arc<[NameId]>>,
     /// Property names by id, for the playback
@@ -996,7 +1002,6 @@ impl Recorder {
         if !inner.listener.is_empty() {
             events["listener"] = Json::Array(inner.listener.iter().map(|(time, cframe)| json!({ "time": time, "cframe": cframe })).collect());
         }
-        let sounds = sound_rows(&inner);
         let counts = {
             let state = engine.state.borrow();
             let count = |kind: &str| state.output.entries.iter().filter(|entry| entry.kind == kind).count();
@@ -1007,11 +1012,11 @@ impl Recorder {
                 // (none are kept beside a spool: `events` holds only the sounds)
                 let counts = (counts.0 + spool.errors(), counts.1 + spool.warnings());
                 let lines = spool.lines();
-                write_events(&out.join("events.json"), &events, &sounds, (lines > 0).then_some(spool.finish()?))?;
+                write_events(&out.join("events.json"), &events, &inner, (lines > 0).then_some(spool.finish()?))?;
                 counts
             }
             None => {
-                write_events(&out.join("events.json"), &events, &sounds, None)?;
+                write_events(&out.join("events.json"), &events, &inner, None)?;
                 counts
             }
         };
@@ -1032,11 +1037,14 @@ fn write_json(path: &Path, value: &Json) -> Result<(), String> {
     file.flush().map_err(|e| fail(&e))
 }
 
+type ElementStream<'a> = Box<dyn FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()> + 'a>;
+
 /// What goes into one of a top-level object's arrays left empty in its JSON: the elements' bytes, with
 /// `,\n` between them ([`element`]).
 enum Elements<'a> {
     File(std::fs::File),
     Bytes(Box<dyn Iterator<Item = &'a [u8]> + 'a>),
+    Stream(ElementStream<'a>),
 }
 
 /// Writes `top` as JSON to `path` (`compact` for `playback.json`, pretty for `events.json`) with the
@@ -1079,23 +1087,18 @@ fn write_filled(path: &Path, top: &Json, arrays: Vec<(&str, Elements)>, compact:
                     file.write_all(if compact { b"]" } else { b"\n  ]" }).map_err(fail)?;
                 }
             },
+            Elements::Stream(write_fn) => write_fn(&mut file).map_err(fail)?,
         }
     }
     file.write_all(text[written..].as_bytes()).map_err(fail)?;
     file.flush().map_err(fail)
 }
 
-/// events.json: `events` with the sound log's rows (`sounds`, [`sound_rows`]) in its `sounds` array and the spooled output
-/// lines (`lines`, [`event_line`]s with `,\n` between) in its `output` array, which `events` holds empty: the bytes
-/// [`write_json`] writes of it holding them.
-fn write_events(path: &Path, events: &Json, sounds: &(Vec<u8>, Vec<usize>), lines: Option<std::fs::File>) -> Result<(), String> {
-    let (bytes, ends) = sounds;
-    let rows = ends.iter().scan(0, move |start, &end| {
-        let row = &bytes[*start..end];
-        *start = end;
-        Some(row)
-    });
-    let mut arrays = vec![("sounds", Elements::Bytes(Box::new(rows)))];
+/// events.json: `events` with the sound log's rows (`inner`, streamed via [`write_sound_rows_to`]) in its `sounds` array
+/// and the spooled output lines (`lines`, [`event_line`]s with `,\n` between) in its `output` array, which `events` holds
+/// empty: the bytes [`write_json`] writes of it holding them.
+fn write_events(path: &Path, events: &Json, inner: &Inner, lines: Option<std::fs::File>) -> Result<(), String> {
+    let mut arrays: Vec<(&str, Elements)> = vec![("sounds", Elements::Stream(Box::new(move |file| write_sound_rows_to(inner, file))))];
     if let Some(lines) = lines {
         arrays.push(("output", Elements::File(lines)));
     }
@@ -1373,12 +1376,12 @@ impl Inner {
                     (self.sound_strings.intern_owned(state.dom.full_name(reflection, id)), true)
                 };
                 let sound_id = self.intern_sound_id(cached_sid, heard.sound_id);
-                if updated_name || sound_id != cached_sid {
-                    if let Some(voice) = self.voices.get_mut(&id) {
-                        voice.sound_name = sound_name;
-                        voice.sound_name_stamp = now_stamp;
-                        voice.sound_id = sound_id;
-                    }
+                if (updated_name || sound_id != cached_sid)
+                    && let Some(voice) = self.voices.get_mut(&id)
+                {
+                    voice.sound_name = sound_name;
+                    voice.sound_name_stamp = now_stamp;
+                    voice.sound_id = sound_id;
                 }
                 let playback_region = self.push_region(heard.playback_region);
                 let loop_region = self.push_region(heard.loop_region);
@@ -1857,7 +1860,7 @@ fn is_a(engine: &Engine, class: ClassId, name: &str) -> bool {
 }
 
 /// The tracked properties of a class, each paired with its precomputed `content_sibling` (if any).
-fn tracked(inner: &mut Inner, engine: &Engine, class: ClassId) -> Arc<[(NameId, Track, Option<NameId>)]> {
+fn tracked(inner: &mut Inner, engine: &Engine, class: ClassId) -> TrackedList {
     if let Some(found) = inner.tracked.get(&class) {
         return found.clone();
     }
@@ -3180,7 +3183,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         };
         if has_views {
             for (view, track) in content_views(inner, engine, class, name) {
-                if let Some(value) = current(&state, engine, id, view, track) {
+                if let Some(value) = current(state, engine, id, view, track) {
                     change(&mut inner.records[index], view, track, value, frame);
                 }
             }
@@ -4181,7 +4184,7 @@ fn playback(inner: &Inner) -> Playback {
     Playback { actions, tweens, motion, frames }
 }
 
-/// events.json without its sound log (`sounds` holds `[]`: [`write_events`] fills it from [`sound_rows`]).
+/// events.json without its sound log (`sounds` holds `[]`: [`write_events`] fills it via [`write_sound_rows_to`]).
 #[inline(never)]
 fn events(engine: &Engine) -> Json {
     let state = engine.state.borrow();
@@ -4189,15 +4192,192 @@ fn events(engine: &Engine) -> Json {
     json!({ "output": output, "soundVersion": SOUND_VERSION, "sounds": [] })
 }
 
-/// The sound log's rows as events.json holds them (pretty, 4 spaces in), one buffer, and where each ends.
-fn sound_rows(inner: &Inner) -> (Vec<u8>, Vec<usize>) {
-    let mut bytes = Vec::with_capacity(inner.sound_log.len() * 400);
-    let mut ends = Vec::with_capacity(inner.sound_log.len());
-    for row in &inner.sound_log {
-        indented_serialize(&SoundRowSer(row, inner), &mut bytes);
-        ends.push(bytes.len());
+/// Formats `f64` identically to `serde_json::Serializer::serialize_f64` (`CompactFormatter` + non-finite as `null`),
+/// fast-pathing exact bit patterns for `0.0`, `0.5`, and `1.0` (preserving `-0.0` via `CompactFormatter`).
+#[inline]
+fn write_json_f64(buf: &mut Vec<u8>, value: f64) {
+    use serde_json::ser::Formatter;
+    let bits = value.to_bits();
+    if bits == 0.0f64.to_bits() {
+        buf.extend_from_slice(b"0.0");
+    } else if bits == 1.0f64.to_bits() {
+        buf.extend_from_slice(b"1.0");
+    } else if bits == 0.5f64.to_bits() {
+        buf.extend_from_slice(b"0.5");
+    } else if value.is_finite() {
+        let _ = serde_json::ser::CompactFormatter.write_f64(buf, value);
+    } else {
+        buf.extend_from_slice(b"null");
     }
-    (bytes, ends)
+}
+
+#[inline]
+fn write_json_u32(buf: &mut Vec<u8>, value: u32) {
+    use serde_json::ser::Formatter;
+    let _ = serde_json::ser::CompactFormatter.write_u32(buf, value);
+}
+
+#[inline]
+fn write_sound_region(buf: &mut Vec<u8>, idx: u32, regions: &[[f64; 2]]) {
+    if idx == NO_INDEX {
+        buf.extend_from_slice(b"null");
+    } else {
+        let [min, max] = regions[idx as usize];
+        buf.extend_from_slice(b"[\n        ");
+        write_json_f64(buf, min);
+        buf.extend_from_slice(b",\n        ");
+        write_json_f64(buf, max);
+        buf.extend_from_slice(b"\n      ]");
+    }
+}
+
+/// Direct pretty-JSON sound row formatter producing byte-identical output to `indented_serialize(&SoundRowSer)` while
+/// reusing pre-escaped unique strings and caching repeated per-frame `(time, frame)`, `(groupVolume, playbackSpeed)`,
+/// and `rollOff*`/`dopplerScale`/`distanceFactor` tails across adjacent rows.
+struct SoundRowWriter {
+    escaped: Vec<Vec<u8>>,
+    time_frame_key: Option<(u64, u32)>,
+    time_frame_buf: Vec<u8>,
+    group_speed_key: Option<(u64, u64)>,
+    group_speed_buf: Vec<u8>,
+    roll_off_key: Option<(&'static str, u64, u64, u64, u64, u64)>,
+    roll_off_buf: Vec<u8>,
+}
+
+impl SoundRowWriter {
+    fn new(strings: &SoundStrings) -> Self {
+        let escaped = strings.list.iter().map(|s| serde_json::to_vec(s).unwrap_or_else(|_| b"\"\"".to_vec())).collect();
+        SoundRowWriter {
+            escaped,
+            time_frame_key: None,
+            time_frame_buf: Vec::with_capacity(96),
+            group_speed_key: None,
+            group_speed_buf: Vec::with_capacity(96),
+            roll_off_key: None,
+            roll_off_buf: Vec::with_capacity(256),
+        }
+    }
+
+    fn write_row(&mut self, buf: &mut Vec<u8>, row: &SoundRow, inner: &Inner) {
+        let tf_key = (row.time.to_bits(), row.frame);
+        if self.time_frame_key != Some(tf_key) {
+            self.time_frame_key = Some(tf_key);
+            self.time_frame_buf.clear();
+            self.time_frame_buf.extend_from_slice(b"    {\n      \"time\": ");
+            write_json_f64(&mut self.time_frame_buf, row.time);
+            self.time_frame_buf.extend_from_slice(b",\n      \"frame\": ");
+            write_json_u32(&mut self.time_frame_buf, row.frame);
+            self.time_frame_buf.extend_from_slice(b",\n      \"event\": \"");
+        }
+        buf.extend_from_slice(&self.time_frame_buf);
+        buf.extend_from_slice(row.event.as_str().as_bytes());
+        buf.extend_from_slice(b"\",\n      \"voice\": ");
+        write_json_u32(buf, row.voice);
+        buf.extend_from_slice(if row.local {
+            b",\n      \"local\": true,\n      \"sound\": "
+        } else {
+            b",\n      \"local\": false,\n      \"sound\": "
+        });
+        buf.extend_from_slice(&self.escaped[row.sound as usize]);
+        buf.extend_from_slice(b",\n      \"soundId\": ");
+        buf.extend_from_slice(&self.escaped[row.sound_id as usize]);
+        buf.extend_from_slice(b",\n      \"volume\": ");
+        write_json_f64(buf, row.volume);
+        let gs_key = (row.group_volume.to_bits(), row.speed.to_bits());
+        if self.group_speed_key != Some(gs_key) {
+            self.group_speed_key = Some(gs_key);
+            self.group_speed_buf.clear();
+            self.group_speed_buf.extend_from_slice(b",\n      \"groupVolume\": ");
+            write_json_f64(&mut self.group_speed_buf, row.group_volume);
+            self.group_speed_buf.extend_from_slice(b",\n      \"playbackSpeed\": ");
+            write_json_f64(&mut self.group_speed_buf, row.speed);
+            self.group_speed_buf.extend_from_slice(b",\n      \"timePosition\": ");
+        }
+        buf.extend_from_slice(&self.group_speed_buf);
+        write_json_f64(buf, row.position);
+        if row.playback_region == NO_INDEX && row.loop_region == NO_INDEX {
+            buf.extend_from_slice(if row.looped {
+                b",\n      \"looped\": true,\n      \"playbackRegion\": null,\n      \"loopRegion\": null"
+            } else {
+                b",\n      \"looped\": false,\n      \"playbackRegion\": null,\n      \"loopRegion\": null"
+            });
+        } else {
+            buf.extend_from_slice(if row.looped {
+                b",\n      \"looped\": true,\n      \"playbackRegion\": "
+            } else {
+                b",\n      \"looped\": false,\n      \"playbackRegion\": "
+            });
+            write_sound_region(buf, row.playback_region, &inner.sound_regions);
+            buf.extend_from_slice(b",\n      \"loopRegion\": ");
+            write_sound_region(buf, row.loop_region, &inner.sound_regions);
+        }
+        if row.place != NO_INDEX {
+            let place = &inner.sound_places[row.place as usize];
+            match &place.emitter {
+                None => buf.extend_from_slice(b",\n      \"emitter\": null"),
+                Some(emitter) => {
+                    buf.extend_from_slice(b",\n      \"emitter\": {\n        \"kind\": \"");
+                    buf.extend_from_slice(emitter.kind.as_bytes());
+                    buf.extend_from_slice(b"\",\n        \"path\": ");
+                    buf.extend_from_slice(&self.escaped[emitter.path as usize]);
+                    buf.extend_from_slice(b",\n        \"position\": [\n          ");
+                    write_json_f64(buf, emitter.position[0]);
+                    buf.extend_from_slice(b",\n          ");
+                    write_json_f64(buf, emitter.position[1]);
+                    buf.extend_from_slice(b",\n          ");
+                    write_json_f64(buf, emitter.position[2]);
+                    buf.extend_from_slice(b"\n        ]\n      }");
+                }
+            }
+            if let Some((mode, min, max, scale, doppler, factor)) = place.roll_off {
+                let ro_key = (mode, min.to_bits(), max.to_bits(), scale.to_bits(), doppler.to_bits(), factor.to_bits());
+                if self.roll_off_key != Some(ro_key) {
+                    self.roll_off_key = Some(ro_key);
+                    self.roll_off_buf.clear();
+                    self.roll_off_buf.extend_from_slice(b",\n      \"rollOffMode\": \"");
+                    self.roll_off_buf.extend_from_slice(mode.as_bytes());
+                    self.roll_off_buf.extend_from_slice(b"\",\n      \"rollOffMinDistance\": ");
+                    write_json_f64(&mut self.roll_off_buf, min);
+                    self.roll_off_buf.extend_from_slice(b",\n      \"rollOffMaxDistance\": ");
+                    write_json_f64(&mut self.roll_off_buf, max);
+                    self.roll_off_buf.extend_from_slice(b",\n      \"rollOffScale\": ");
+                    write_json_f64(&mut self.roll_off_buf, scale);
+                    self.roll_off_buf.extend_from_slice(b",\n      \"dopplerScale\": ");
+                    write_json_f64(&mut self.roll_off_buf, doppler);
+                    self.roll_off_buf.extend_from_slice(b",\n      \"distanceFactor\": ");
+                    write_json_f64(&mut self.roll_off_buf, factor);
+                }
+                buf.extend_from_slice(&self.roll_off_buf);
+            }
+        }
+        buf.extend_from_slice(b"\n    }");
+    }
+}
+
+/// Streams the sound log's rows directly into `file` as the JSON `sounds` array (`[]` when empty, else pretty 4-space
+/// indented elements) using a reusable 256 KB buffer instead of materializing the whole file in memory.
+#[inline(never)]
+fn write_sound_rows_to(inner: &Inner, file: &mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()> {
+    use std::io::Write;
+    if inner.sound_log.is_empty() {
+        return file.write_all(b"[]");
+    }
+    const FLUSH_AT: usize = 256 * 1024;
+    let mut writer = SoundRowWriter::new(&inner.sound_strings);
+    let mut buf = Vec::with_capacity(FLUSH_AT + 2048);
+    buf.extend_from_slice(b"[\n");
+    for (index, row) in inner.sound_log.iter().enumerate() {
+        if index > 0 {
+            buf.extend_from_slice(b",\n");
+        }
+        writer.write_row(&mut buf, row, inner);
+        if buf.len() >= FLUSH_AT {
+            file.write_all(&buf)?;
+            buf.clear();
+        }
+    }
+    buf.extend_from_slice(b"\n  ]");
+    file.write_all(&buf)
 }
 
 /// The summary; `(errors, warns)`: the output lines of those kinds.
@@ -4254,4 +4434,91 @@ fn summary(inner: &Inner, (errors, warns): (usize, usize), playback: &Playback, 
     extra.insert("unsupported".into(), json!(unsupported));
     extra.insert("activity".into(), Json::Array(activity.into_iter().map(|(frame, count)| json!({ "at": time_of(inner, frame), "count": count })).collect()));
     Json::Object(extra)
+}
+
+#[cfg(test)]
+mod sound_writer_tests {
+    use super::*;
+
+    /// Verifies that `SoundRowWriter` produces bytes identical to `indented_serialize(&SoundRowSer)` across every
+    /// event variant, region combination, spatial/null emitter, roll-off mode, escaped string, special float, and
+    /// cache hit/miss transition.
+    #[test]
+    fn sound_row_writer_matches_serde_json_byte_for_byte() {
+        let mut inner = Inner::default();
+        let s_plain = inner.sound_strings.intern("Workspace.Speaker.Tone");
+        let s_escaped = inner.sound_strings.intern("Workspace.\"Quote\"\\Slash\nLine\tTab\x01End");
+        let s_id = inner.sound_strings.intern("rbxassetid://9100000101");
+        let s_part = inner.sound_strings.intern("Workspace.Part\"1\"\\A");
+        let s_att = inner.sound_strings.intern("Workspace.Post.Bell");
+        let r0 = inner.push_region(Some((0.1, 0.4)));
+        let r1 = inner.push_region(Some((0.2, 0.33)));
+        let p_null = inner.sound_places.len() as u32;
+        inner.sound_places.push(RowPlace { emitter: None, roll_off: None });
+        let p_part = inner.sound_places.len() as u32;
+        inner.sound_places.push(RowPlace {
+            emitter: Some(Emitter { kind: "BasePart", path: s_part, position: [0.0, -0.0, -20.12345] }),
+            roll_off: Some(("Linear", 4.0, 40.0, 1.0, 1.0, 3.33)),
+        });
+        let p_att = inner.sound_places.len() as u32;
+        inner.sound_places.push(RowPlace {
+            emitter: Some(Emitter { kind: "Attachment", path: s_att, position: [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] }),
+            roll_off: Some(("InverseTapered", 10.0, 10000.0, 0.5, 2.0, 10.0)),
+        });
+
+        let rows = vec![
+            SoundRow {
+                time: 0.01667, volume: 0.5, group_volume: 1.0, speed: 1.0, position: 0.0,
+                frame: 1, voice: 1, sound: s_plain, sound_id: s_id,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX,
+                event: SoundEvent::Play, local: false, looped: false,
+            },
+            // Same (time, frame), (group_volume, speed), and flat: exercises cache hits.
+            SoundRow {
+                time: 0.01667, volume: 0.25, group_volume: 1.0, speed: 1.0, position: -0.0,
+                frame: 1, voice: 2, sound: s_escaped, sound_id: 0,
+                playback_region: r0, loop_region: r1, place: p_part,
+                event: SoundEvent::Set, local: true, looped: true,
+            },
+            // Same roll_off and time/frame: exercises roll_off cache hit.
+            SoundRow {
+                time: 0.01667, volume: 1.0, group_volume: 1.0, speed: 1.0, position: 1.5,
+                frame: 1, voice: 3, sound: s_plain, sound_id: s_id,
+                playback_region: r0, loop_region: NO_INDEX, place: p_part,
+                event: SoundEvent::Resume, local: false, looped: true,
+            },
+            // Changed (time, frame), (group_volume, speed), roll_off, and non-finite floats.
+            SoundRow {
+                time: 0.03333, volume: f64::NAN, group_volume: 0.5, speed: 2.0, position: f64::INFINITY,
+                frame: 2, voice: 4, sound: s_plain, sound_id: s_id,
+                playback_region: NO_INDEX, loop_region: r1, place: p_att,
+                event: SoundEvent::Pause, local: false, looped: false,
+            },
+            SoundRow {
+                time: 0.05, volume: 0.0, group_volume: 0.5, speed: 2.0, position: 12.34567,
+                frame: 3, voice: 5, sound: s_escaped, sound_id: s_id,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_null,
+                event: SoundEvent::Stop, local: false, looped: false,
+            },
+            SoundRow {
+                time: 0.06667, volume: 0.5, group_volume: 1.0, speed: 1.0, position: 2.0,
+                frame: 4, voice: 6, sound: s_plain, sound_id: s_id,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX,
+                event: SoundEvent::End, local: false, looped: false,
+            },
+        ];
+
+        let mut writer = SoundRowWriter::new(&inner.sound_strings);
+        for (i, row) in rows.iter().enumerate() {
+            let mut expected = Vec::new();
+            indented_serialize(&SoundRowSer(row, &inner), &mut expected);
+            let mut got = Vec::new();
+            writer.write_row(&mut got, row, &inner);
+            assert_eq!(
+                String::from_utf8_lossy(&got),
+                String::from_utf8_lossy(&expected),
+                "row {i} mismatch"
+            );
+        }
+    }
 }
