@@ -592,14 +592,25 @@ fn own_or_styled(state: &State, id: InstanceId, name: NameId) -> Option<&Value> 
 /// ```ignore
 /// let bt = styles::styled(state, id, K::BackgroundTransparency as NameId).or(state.dom.raw_get(id, K::BackgroundTransparency as NameId));
 /// ```
+#[inline]
 pub fn styled(state: &State, id: InstanceId, name: NameId) -> Option<&Value> {
     if state.styles.pass.store.is_empty() {
         return None;
     }
+    styled_lookup(state, id, name)
+}
+
+#[inline(never)]
+fn styled_lookup(state: &State, id: InstanceId, name: NameId) -> Option<&Value> {
     let entry = state.styles.pass.store.get(&id)?;
-    let instance = state.dom.at(id);
-    let name = state.styles.names.map_or(name, |names| view(&names, instance.class, name));
+    let name = if name == crate::reflection::K::CornerRadius as NameId {
+        let instance = state.dom.at(id);
+        state.styles.names.as_ref().map_or(name, |names| view(names, instance.class, name))
+    } else {
+        name
+    };
     let value = entry.get(name)?;
+    let instance = state.dom.at(id);
     match instance.stored(name) {
         Some(own) if !own.is_nil() && !state.dom.defaults.get(instance.class, name).is_some_and(|default| default.same(own)) => None,
         _ => Some(value),
@@ -614,10 +625,16 @@ pub fn styled(state: &State, id: InstanceId, name: NameId) -> Option<&Value> {
 /// ```ignore
 /// for pseudo in styles::pseudo(state, id) { layout.add_component(pseudo.class, &pseudo.values); }
 /// ```
+#[inline]
 pub fn pseudo(state: &State, id: InstanceId) -> &[Pseudo] {
     if state.styles.pass.store.is_empty() {
         return &[];
     }
+    pseudo_lookup(state, id)
+}
+
+#[inline(never)]
+fn pseudo_lookup(state: &State, id: InstanceId) -> &[Pseudo] {
     match state.styles.pass.store.get(&id) {
         Some(entry) => &entry.pseudo,
         None => &[],
@@ -627,14 +644,24 @@ pub fn pseudo(state: &State, id: InstanceId) -> &[Pseudo] {
 /// For a layer: `id`'s AbsoluteSize changed (the layer stores it, `dom.raw_get(id, AbsoluteSize)`), which the StyleQueries under it
 /// compare at the next pass. Plain ree lays nothing out: a client's queries compare the class's AbsoluteSize (0 x 0, a ScreenGui's
 /// 800 x 600), a server's 0 x 0 (query.rs). One branch while no StyleQuery exists.
+#[inline]
 pub fn size_changed(state: &mut State, id: InstanceId) {
     if !state.styles.queries.live {
         return;
     }
-    let Some(names) = state.styles.names else { return };
+    size_changed_live(state, id);
+}
+
+#[inline(never)]
+fn size_changed_live(state: &mut State, id: InstanceId) {
+    let Some(names) = state.styles.names.as_ref() else { return };
     let Some(instance) = state.dom.get(id) else { return };
+    if instance.children.is_empty() {
+        return;
+    }
+    let query = names.query;
     for &child in instance.children.iter() {
-        if state.dom.at(child).class == names.query {
+        if state.dom.at(child).class == query {
             state.styles.queries.dirty.insert(child);
         }
     }

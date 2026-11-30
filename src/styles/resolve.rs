@@ -202,6 +202,8 @@ pub(crate) struct RuleCache {
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
     pub link: InstanceId,
+    /// 64-bit bloom mask of styled `NameId`s in `values` (`1u64 << (name & 63)`): rejects unstyled reads in 2 instructions
+    pub mask: u64,
     /// By name id (where a transition runs, the value it is at)
     pub values: Vec<(NameId, Value)>,
     /// Its pseudo-instances, by class
@@ -209,10 +211,40 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    #[inline]
+    pub fn name_bit(name: NameId) -> u64 {
+        1u64 << (name & 63)
+    }
+
+    #[inline]
+    pub fn compute_mask(values: &[(NameId, Value)]) -> u64 {
+        let mut mask = 0u64;
+        for &(name, _) in values {
+            mask |= Self::name_bit(name);
+        }
+        mask
+    }
+
+    #[inline]
+    pub fn new(link: InstanceId, values: Vec<(NameId, Value)>, pseudo: Vec<Pseudo>) -> Entry {
+        let mask = Self::compute_mask(&values);
+        Entry { link, mask, values, pseudo }
+    }
+
+    #[inline]
+    pub fn recompute_mask(&mut self) {
+        self.mask = Self::compute_mask(&self.values);
+    }
+
+    #[inline]
     pub fn get(&self, name: NameId) -> Option<&Value> {
+        if self.mask & Self::name_bit(name) == 0 {
+            return None;
+        }
         get(&self.values, name)
     }
 
+    #[inline]
     pub fn pseudo(&self, class: ClassId) -> Option<&Pseudo> {
         self.pseudo.iter().find(|pseudo| pseudo.class == class)
     }
@@ -233,7 +265,88 @@ impl Entry {
     }
 }
 
+/// Per-instance styled store keyed by arena slot (`InstanceId::index`) with dense contiguous entries.
+/// Empty runs allocate nothing; lookups take two array loads and a generation check with zero hashing.
+#[derive(Default)]
+pub(crate) struct StyleStore {
+    sparse: Vec<u32>,
+    entries: Vec<(InstanceId, Entry)>,
+}
+
+impl StyleStore {
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub fn get(&self, id: &InstanceId) -> Option<&Entry> {
+        let idx = *self.sparse.get(id.index as usize)? as usize;
+        let (stored, entry) = self.entries.get(idx)?;
+        if *stored == *id { Some(entry) } else { None }
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, id: &InstanceId) -> Option<&mut Entry> {
+        let idx = *self.sparse.get(id.index as usize)? as usize;
+        let (stored, entry) = self.entries.get_mut(idx)?;
+        if *stored == *id { Some(entry) } else { None }
+    }
+
+    #[inline]
+    pub fn contains_key(&self, id: &InstanceId) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub fn insert(&mut self, id: InstanceId, entry: Entry) -> Option<Entry> {
+        let slot = id.index as usize;
+        if let Some(&idx) = self.sparse.get(slot)
+            && let Some((stored, held)) = self.entries.get_mut(idx as usize)
+        {
+            if *stored == id {
+                return Some(std::mem::replace(held, entry));
+            }
+            *stored = id;
+            *held = entry;
+            return None;
+        }
+        if slot >= self.sparse.len() {
+            self.sparse.resize(slot + 1, u32::MAX);
+        }
+        let idx = self.entries.len() as u32;
+        self.entries.push((id, entry));
+        self.sparse[slot] = idx;
+        None
+    }
+
+    pub fn remove(&mut self, id: &InstanceId) -> Option<Entry> {
+        let slot = id.index as usize;
+        let idx = *self.sparse.get(slot)? as usize;
+        if self.entries.get(idx).is_none_or(|(stored, _)| *stored != *id) {
+            return None;
+        }
+        self.sparse[slot] = u32::MAX;
+        let (_, removed) = self.entries.swap_remove(idx);
+        if let Some((moved, _)) = self.entries.get(idx) {
+            self.sparse[moved.index as usize] = idx as u32;
+        } else if self.entries.is_empty() {
+            self.sparse.clear();
+        }
+        Some(removed)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &InstanceId> {
+        self.entries.iter().map(|(id, _)| id)
+    }
+}
+
 /// A value by name in a sorted list
+#[inline]
 fn get(values: &[(NameId, Value)], name: NameId) -> Option<&Value> {
     values.binary_search_by_key(&name, |(id, _)| *id).ok().map(|index| &values[index].1)
 }
@@ -465,7 +578,7 @@ pub(crate) struct Pass {
     pub links_dirty: bool,
     /// StyleLink count observed at the last pass (catches cloned/freed links without hierarchy hooks)
     pub last_link_count: usize,
-    pub store: FxHashMap<InstanceId, Entry>,
+    pub store: StyleStore,
     pub rules: FxHashMap<InstanceId, RuleCache>,
     /// By linked sheet
     pub cascades: FxHashMap<InstanceId, Rc<Cascade>>,
@@ -1212,53 +1325,50 @@ impl Cx<'_> {
         // The common path (no transition can start or run): update the store entry in place without freeing/allocating Vecs
         let moving = !pass.running.is_empty() || wl.cascade.transitions;
         if !moving {
-            match pass.store.entry(id) {
-                std::collections::hash_map::Entry::Occupied(mut slot) => {
-                    let existing = slot.get_mut();
-                    let mut own = std::mem::take(&mut self.buf.own_buf);
-                    let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
-                    self.record_raw(id, Some((existing.link, &existing.values, &existing.pseudo)), Some((wl.link, &own, &pseudo)));
-                    existing.link = wl.link;
-                    existing.values.clear();
-                    existing.values.extend(own.drain(..));
-                    self.buf.own_buf = own;
-                    if !existing.pseudo.is_empty() || !pseudo.is_empty() {
-                        let new_len = pseudo.len();
-                        while existing.pseudo.len() > new_len {
-                            if let Some(mut old_p) = existing.pseudo.pop() {
-                                old_p.values.clear();
-                                self.buf.pseudo_pool.push(old_p.values);
-                            }
-                        }
-                        for (i, mut new_p) in pseudo.drain(..).enumerate() {
-                            if i < existing.pseudo.len() {
-                                existing.pseudo[i].class = new_p.class;
-                                existing.pseudo[i].values.clear();
-                                existing.pseudo[i].values.extend(new_p.values.drain(..));
-                                self.buf.pseudo_pool.push(new_p.values);
-                            } else {
-                                existing.pseudo.push(new_p);
-                            }
+            if let Some(existing) = pass.store.get_mut(&id) {
+                let mut own = std::mem::take(&mut self.buf.own_buf);
+                let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
+                self.record_raw(id, Some((existing.link, &existing.values, &existing.pseudo)), Some((wl.link, &own, &pseudo)));
+                existing.link = wl.link;
+                existing.values.clear();
+                existing.values.extend(own.drain(..));
+                existing.recompute_mask();
+                self.buf.own_buf = own;
+                if !existing.pseudo.is_empty() || !pseudo.is_empty() {
+                    let new_len = pseudo.len();
+                    while existing.pseudo.len() > new_len {
+                        if let Some(mut old_p) = existing.pseudo.pop() {
+                            old_p.values.clear();
+                            self.buf.pseudo_pool.push(old_p.values);
                         }
                     }
-                    self.buf.pseudo_buf = pseudo;
+                    for (i, mut new_p) in pseudo.drain(..).enumerate() {
+                        if i < existing.pseudo.len() {
+                            existing.pseudo[i].class = new_p.class;
+                            existing.pseudo[i].values.clear();
+                            existing.pseudo[i].values.extend(new_p.values.drain(..));
+                            self.buf.pseudo_pool.push(new_p.values);
+                        } else {
+                            existing.pseudo.push(new_p);
+                        }
+                    }
                 }
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    let mut own = std::mem::take(&mut self.buf.own_buf);
-                    let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
-                    self.record_raw(id, None, Some((wl.link, &own, &pseudo)));
-                    let values: Vec<(NameId, Value)> = if own.is_empty() { Vec::new() } else { own.drain(..).collect() };
-                    let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() { Vec::new() } else { pseudo.drain(..).collect() };
-                    slot.insert(Entry { link: wl.link, values, pseudo: pseudo_vec });
-                    self.buf.own_buf = own;
-                    self.buf.pseudo_buf = pseudo;
-                }
+                self.buf.pseudo_buf = pseudo;
+            } else {
+                let mut own = std::mem::take(&mut self.buf.own_buf);
+                let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
+                self.record_raw(id, None, Some((wl.link, &own, &pseudo)));
+                let values: Vec<(NameId, Value)> = if own.is_empty() { Vec::new() } else { own.drain(..).collect() };
+                let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() { Vec::new() } else { pseudo.drain(..).collect() };
+                pass.store.insert(id, Entry::new(wl.link, values, pseudo_vec));
+                self.buf.own_buf = own;
+                self.buf.pseudo_buf = pseudo;
             }
             return;
         }
         let values: Vec<(NameId, Value)> = if self.buf.own_buf.is_empty() { Vec::new() } else { self.buf.own_buf.drain(..).collect() };
         let pseudo_vec: Vec<Pseudo> = if self.buf.pseudo_buf.is_empty() { Vec::new() } else { self.buf.pseudo_buf.drain(..).collect() };
-        let mut entry = Entry { link: wl.link, values, pseudo: pseudo_vec };
+        let mut entry = Entry::new(wl.link, values, pseudo_vec);
         let old = pass.store.remove(&id);
         let reach = old.as_ref().map(|old| old.link) != Some(entry.link);
         // Transitions: an instance that stays in the link's reach moves to its changed values where a matching rule has a transition
@@ -1269,6 +1379,7 @@ impl Cx<'_> {
             // (the matched rules values_into() kept, where the cascade has a transition)
             let matched = if wl.cascade.transitions { std::mem::take(&mut self.matched) } else { Matched::default() };
             self.settle(state, pass, &wl.cascade, id, None, &matched.own, &old.values, &mut entry.values, now);
+            entry.recompute_mask();
             let empty: Vec<u32> = Vec::new();
             for at in 0..entry.pseudo.len() {
                 let class = entry.pseudo[at].class;
@@ -1630,15 +1741,21 @@ fn step(cx: &mut Cx, state: &State, pass: &mut Pass, will_run: bool) {
         let name = running.name;
         let (value, done) = running.step(state, now);
         let gone = done && running.to.is_none();
-        let Some(values) = pass.store.get_mut(&id).and_then(|entry| entry.values_of_mut(of)) else {
+        let Some(entry) = pass.store.get_mut(&id) else {
             pass.running.remove_slot(idx, (id, of, name));
             continue;
         };
+        let Some(values) = entry.values_of_mut(of) else {
+            pass.running.remove_slot(idx, (id, of, name));
+            continue;
+        };
+        let mut mask_dirty = false;
         let changed = match values.binary_search_by_key(&name, |(held, _)| *held) {
             Ok(pos) => {
                 let diff = !values[pos].1.same(&value);
                 if gone {
                     values.remove(pos);
+                    mask_dirty = true;
                 } else {
                     values[pos].1 = value;
                 }
@@ -1647,10 +1764,14 @@ fn step(cx: &mut Cx, state: &State, pass: &mut Pass, will_run: bool) {
             Err(pos) => {
                 if !gone {
                     values.insert(pos, (name, value));
+                    mask_dirty = true;
                 }
                 true
             }
         };
+        if mask_dirty && of.is_none() {
+            entry.recompute_mask();
+        }
         if done {
             pass.running.remove_slot(idx, (id, of, name));
         }

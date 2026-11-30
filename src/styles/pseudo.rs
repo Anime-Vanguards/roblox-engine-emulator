@@ -33,6 +33,7 @@ pub struct Pseudo {
 
 impl Pseudo {
     /// The styled value of property `name` (None: the class's default)
+    #[inline]
     pub fn get(&self, name: NameId) -> Option<&Value> {
         self.values.binary_search_by_key(&name, |(id, _)| *id).ok().map(|index| &self.values[index].1)
     }

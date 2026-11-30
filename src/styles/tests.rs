@@ -776,3 +776,79 @@ fn stepping_1000_transitions() {
     };
     println!("stepping 1000: median {:.3} ms ({:.3} us a transition), a calm pass {:.1} us", times[4] * 1e3, times[4] * 1e6 / 1000.0, calm * 1e6);
 }
+
+#[test]
+fn style_store_and_mask_track_updates_removals_and_transitions() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r#"
+        local Gui = Instance.new("ScreenGui")
+        local A = Instance.new("Frame")
+        A.Name = "A"
+        A.Parent = Gui
+        local B = Instance.new("Frame")
+        B.Name = "B"
+        B.Parent = Gui
+        local C = Instance.new("Frame")
+        C.Name = "C"
+        C.Parent = Gui
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "Frame"
+        Rule:SetProperties({ BackgroundTransparency = 0.25, BorderSizePixel = 2 })
+        Rule:SetPropertyTransition("BackgroundTransparency", TweenInfo.new(0.1, Enum.EasingStyle.Linear))
+        Rule.Parent = Sheet
+        local Corner = Instance.new("StyleRule")
+        Corner.Selector = "Frame::UICorner"
+        Corner:SetProperty("CornerRadius", UDim.new(0, 8))
+        Corner.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print("init", A:GetStyled("BackgroundTransparency"), B:GetStyled("BorderSizePixel"), C:GetStyled("CornerRadius", "::UICorner").Offset)
+        -- Remove A from reach (tests sparse-set swap-remove keeping B and C intact)
+        A.Parent = nil
+        task.wait()
+        task.wait()
+        print("after_remove", A:GetStyled("BackgroundTransparency"), B:GetStyled("BackgroundTransparency"), C:GetStyled("BorderSizePixel"))
+        -- Remove BackgroundTransparency from rule so its transition steps to gone and clears the Entry mask bit
+        Rule:SetProperties({ BorderSizePixel = 4 })
+        task.wait(0.25)
+        print("after_gone", B:GetStyled("BackgroundTransparency"), B:GetStyled("BorderSizePixel"), C:GetStyled("BackgroundTransparency"), C:GetStyled("BorderSizePixel"))
+        -- Re-parent A back in reach
+        A.Parent = Gui
+        task.wait()
+        task.wait()
+        print("readded", A:GetStyled("BorderSizePixel"), B:GetStyled("BorderSizePixel"))
+        "#,
+        0.5,
+    );
+    assert_eq!(
+        output,
+        [
+            "print: init 0.25 2 8",
+            "print: after_remove 0 0.25 2",
+            "print: after_gone 0 4 0 4",
+            "print: readded 4 4",
+        ]
+    );
+    // Verify styles::styled and styles::pseudo directly on B and C after swap-remove and transition end
+    let state = engine.state.borrow();
+    let bt = engine.reflection.name_id("BackgroundTransparency").unwrap();
+    let bsp = engine.reflection.name_id("BorderSizePixel").unwrap();
+    let vis = engine.reflection.name_id("Visible").unwrap();
+    let b = named(&engine, "B");
+    let c = named(&engine, "C");
+    assert!(super::styled(&state, b, bt).is_none(), "ended transition removed BackgroundTransparency from mask and values");
+    assert!(super::styled(&state, b, vis).is_none(), "unstyled property rejected by mask");
+    assert_eq!(super::styled(&state, b, bsp).and_then(Value::as_number), Some(4.0));
+    assert_eq!(super::styled(&state, c, bsp).and_then(Value::as_number), Some(4.0));
+    assert_eq!(super::pseudo(&state, b).len(), 1);
+    assert_eq!(super::pseudo(&state, c).len(), 1);
+}
