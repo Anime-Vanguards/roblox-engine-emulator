@@ -689,8 +689,8 @@ Rows(U, "unloaded")
                 assert!((got - member(property, heard)).abs() <= 3.0, "{context} {state} {row}: {got}
 {lines:#?}");
             }
-            // (Name keeps cost.rs write's price on both sides: a Sound's is no member sound_write measured apart)
-            near(&at("name"), 0.30e3 - quiet);
+            // (Name by class in the DataModel, cost.rs name_write)
+            near(&at("name"), ns(name_write("Sound", true).unwrap()) - quiet);
         }
     }
 }

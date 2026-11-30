@@ -1,5 +1,5 @@
 //! What scripts' property writes cost on the work clock against a 0.747 client's and server's measured prices (cost.rs
-//! numeric_string): each test runs one script on a client engine and a server engine and reads
+//! numeric_string, name_write): each test runs one script on a client engine and a server engine and reads
 //! the price of each row (two writes a call, the median call of 50, less an empty call and a quiet write's) from its prints.
 
 use std::{collections::HashMap, rc::Rc};
@@ -122,5 +122,39 @@ fn numeric_strings_cost_their_parse_by_member() {
             near(&found, &format!("held {label}"), held + extra, 1.0, side);
         }
         near(&found, "str other", found["num other"], 1.0, side);
+    }
+}
+
+/// A Name write that changes it costs by class and by whether the instance is in the DataModel (cost.rs name_write, a 0.747
+/// client): about 0.21 us inside for most classes, 0.10 out of it, dearer for GUI objects and parts; a class not measured keeps
+/// 0.30. A server pays the same.
+/// Each was 0.30 everywhere before.
+#[test]
+fn name_writes_cost_by_class_and_place() {
+    let classes = ["Part", "MeshPart", "Model", "Folder", "Frame", "TextButton", "ScreenGui", "NumberValue", "Sound", "Decal", "Humanoid", "Sky"];
+    let mut source = String::new();
+    for class in classes {
+        source.push_str(&format!(
+            "do\nlocal X = Instance.new(\"{class}\") X.Parent = Holder\nRow(\"in {class}\", function() X.Name = \"a\" X.Name = \"b\" end)\n\
+             local L = Instance.new(\"{class}\") local F = Instance.new(\"Folder\") L.Parent = F\nRow(\"loose {class}\", function() L.Name = \"a\" L.Name = \"b\" end)\n\
+             local N = Instance.new(\"{class}\")\nRow(\"out {class}\", function() N.Name = \"a\" N.Name = \"b\" end)\nend\n"
+        ));
+    }
+    let quiet = crate::cost::WRITE_QUIET * 1e9;
+    for server in [false, true] {
+        let side = if server { "server" } else { "client" };
+        let found = prices(server, &source);
+        let replicated = 0.0;
+        for class in classes {
+            let (inside, outside) = match (crate::cost::name_write(class, true), crate::cost::name_write(class, false)) {
+                (Some(inside), Some(outside)) => (inside * 1e9, outside * 1e9),
+                _ => (300.0, 300.0),
+            };
+            // (a part in the Workspace pays its ancestors' levels on any change too: cost.rs ancestor_levels, about 0.01 us here)
+            let levels = if class.ends_with("Part") { 12.0 } else { 1.0 };
+            near(&found, &format!("in {class}"), inside + replicated - quiet, levels, side);
+            near(&found, &format!("loose {class}"), outside - quiet, 1.0, side);
+            near(&found, &format!("out {class}"), outside - quiet, 1.0, side);
+        }
     }
 }

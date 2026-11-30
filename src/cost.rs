@@ -2972,6 +2972,32 @@ pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
     Some(1e-6 * if server { server_price } else { client })
 }
 
+/// A script's Name write that changes it, by class and whether the instance is in the DataModel, `[in, out]` in us (lua/instance.rs
+/// name_price); None for a class not measured, which keeps [`write`]'s 0.30. Measured in roblox-sim's 0.747 headless client (three
+/// sessions; each instance in a fresh Folder of the Workspace, in a fresh parentless Folder, or with no parent; the least of 15
+/// samples): most classes 0.21-0.23 in the DataModel and 0.10-0.12 out of it (Model, Folder, Configuration, the Values, Attachment,
+/// Sound, Tool, the joints, ParticleEmitter, Beam, Highlight, PointLight, UICorner, RemoteEvent, BindableEvent, Animation); GUI
+/// objects 0.235-0.25 and 0.125-0.15 (a TextButton 0.26-0.27), the layer collectors 0.23-0.25 and 0.11-0.12; a Part 0.30-0.31 and
+/// 0.107, a MeshPart 0.24-0.25; an Accessory, a UIListLayout and a Humanoid 0.25, a Decal 0.26-0.28. Siblings change nothing (0 to
+/// 1,000 beside it); a server pays the same.
+pub fn name_write(class: &str, in_data_model: bool) -> Option<f64> {
+    let [inside, outside] = match class {
+        "Part" => [0.305, 0.107],
+        "MeshPart" => [0.245, 0.108],
+        "Frame" | "ImageLabel" | "TextLabel" => [0.24, 0.128],
+        "ScrollingFrame" => [0.25, 0.128],
+        "TextButton" => [0.265, 0.145],
+        "ScreenGui" | "BillboardGui" | "SurfaceGui" => [0.237, 0.113],
+        "Accessory" | "UIListLayout" | "Humanoid" => [0.25, 0.105],
+        "Decal" => [0.27, 0.105],
+        "Model" | "Folder" | "Configuration" | "NumberValue" | "StringValue" | "IntValue" | "BoolValue" | "ObjectValue" | "CFrameValue" | "Attachment"
+        | "Sound" | "Tool" | "Motor6D" | "Weld" | "WeldConstraint" | "ParticleEmitter" | "Beam" | "Highlight" | "PointLight" | "UICorner"
+        | "RemoteEvent" | "BindableEvent" | "Animation" => [0.215, 0.105],
+        _ => return None,
+    };
+    Some(1e-6 * if in_data_model { inside } else { outside })
+}
+
 /// A script's write that changes a member [`write`] prices by its measurement on both sides, `[client, server]` in us, measured
 /// as [`SOUND_TIME_POSITION_WRITE`] (a 0.747 headless client and its server, several sessions of each, the median of 15 samples):
 /// an AnimationTrack's TimePosition, Priority and Looped (ANIMATION_TRACK_WRITE: a track whose asset had not arrived, playing or
