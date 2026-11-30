@@ -12,7 +12,7 @@ local function Part()
 end
 local Q = Part()
 Q.Transparency = 0.1
-local A, B, C = Part(), Part(), Instance.new("Frame")
+local A, B, C, D = Part(), Part(), Instance.new("Frame"), Instance.new("TextLabel")
 local Rounds = {
 	empty = function(N)
 		local T = os.clock()
@@ -76,6 +76,22 @@ local Rounds = {
 		end
 		return os.clock() - T
 	end,
+	text = function(N)
+		local T = os.clock()
+		for _ = 1, N do
+			D.TextTransparency = 0.1
+			D.TextTransparency = 0.2
+		end
+		return os.clock() - T
+	end,
+	textText = function(N)
+		local T = os.clock()
+		for _ = 1, N do
+			D.TextTransparency = "0.1"
+			D.TextTransparency = "0.2"
+		end
+		return os.clock() - T
+	end,
 }
 -- one write's time: the least of 15 samples of about 2 ms each
 local function Time(Name)
@@ -93,10 +109,10 @@ end
 local Empty = Time("empty")
 local Quiet = Time("quiet") - Empty
 local Price = {}
-for _, Name in { "transparency", "transparencyText", "reflectance", "reflectanceText", "background", "backgroundText" } do
+for _, Name in { "transparency", "transparencyText", "reflectance", "reflectanceText", "background", "backgroundText", "text", "textText" } do
 	Price[Name] = Time(Name) - Empty
 end
-for _, Pair in { { "Part Transparency", "transparency" }, { "Part Reflectance", "reflectance" }, { "Frame BackgroundTransparency", "background" } } do
+for _, Pair in { { "Part Transparency", "transparency" }, { "Part Reflectance", "reflectance" }, { "Frame BackgroundTransparency", "background" }, { "TextLabel TextTransparency", "text" } } do
 	local Number, Text = Price[Pair[2]], Price[Pair[2] .. "Text"]
 	print(Pair[1], "written as a string dearer than as a number by half a quiet write", Text - Number > 0.5 * Quiet)
 end

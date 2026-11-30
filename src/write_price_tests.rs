@@ -86,7 +86,7 @@ fn near(prices: &HashMap<String, f64>, row: &str, want_ns: f64, within: f64, sid
 #[test]
 fn numeric_strings_cost_their_parse_by_member() {
     // (owner class, property, the instance, two values)
-    let members: [(&str, &str, &str, &str, &str); 12] = [
+    let members: [(&str, &str, &str, &str, &str); 14] = [
         ("BasePart", "Transparency", r#"local X = Instance.new("Part") X.Anchored = true X.Parent = Holder"#, "0.1", "0.2"),
         ("BasePart", "Reflectance", r#"local X = Instance.new("Part") X.Anchored = true X.Parent = Holder"#, "0.1", "0.2"),
         ("NumberValue", "Value", r#"local X = Instance.new("NumberValue") X.Parent = Holder"#, "1", "2"),
@@ -94,6 +94,8 @@ fn numeric_strings_cost_their_parse_by_member() {
         ("GuiObject", "BackgroundTransparency", r#"local X = Instance.new("Frame")"#, "0.1", "0.2"),
         ("GuiObject", "Rotation", r#"local X = Instance.new("Frame")"#, "10", "20"),
         ("TextLabel", "TextSize", r#"local X = Instance.new("TextLabel")"#, "14", "18"),
+        ("TextLabel", "TextTransparency", r#"local X = Instance.new("TextLabel")"#, "0.1", "0.2"),
+        ("TextButton", "TextTransparency", r#"local X = Instance.new("TextButton")"#, "0.1", "0.2"),
         ("Humanoid", "WalkSpeed", r#"local M = Instance.new("Model") local X = Instance.new("Humanoid") X.Parent = M M.Parent = Holder"#, "16", "20"),
         ("Camera", "FieldOfView", r#"local X = Instance.new("Camera") X.Parent = Holder"#, "70", "80"),
         ("Light", "Brightness", r#"local Q = Instance.new("Part") Q.Anchored = true Q.Parent = Holder local X = Instance.new("PointLight") X.Parent = Q"#, "1", "2"),

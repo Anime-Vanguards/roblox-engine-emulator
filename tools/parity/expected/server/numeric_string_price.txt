@@ -3,3 +3,4 @@
 Part Transparency written as a string dearer than as a number by half a quiet write true
 Part Reflectance written as a string dearer than as a number by half a quiet write true
 Frame BackgroundTransparency written as a string dearer than as a number by half a quiet write true
+TextLabel TextTransparency written as a string dearer than as a number by half a quiet write true

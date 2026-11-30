@@ -3195,7 +3195,9 @@ pub const ANIMATION_TRACK_WRITE: [f64; 2] = [0.65e-6, 1.02e-6];
 /// / held: a BasePart's Transparency 0.073-0.077 / 0.038-0.044 (a server 0.066-0.074 / 0.036-0.075) and Reflectance 0.053-0.064 /
 /// 0.039-0.041; a NumberValue's Value 0.019-0.027 / 0.014-0.015 (a server 0.040-0.045 / 0.015-0.030) and an IntValue's 0.017-0.022 /
 /// 0.014-0.017; a GuiObject's BackgroundTransparency 0.037-0.061 / 0.039-0.049 and Rotation 0.021-0.024 / 0.016-0.022; a TextLabel's
-/// TextSize 0.020-0.025 / 0.018-0.021 (its TextTransparency read 0.015 to 0.051 between sessions: not charged); a Humanoid's WalkSpeed 0.030-0.042 / 0.018-0.021, a
+/// TextSize 0.020-0.025 / 0.018-0.021 and TextTransparency 0.056-0.059 / 0.034-0.040 (a server 0.073-0.074 / 0.039-0.042, two
+/// drained sessions, where undrained ones had read 0.015 to 0.051; a TextButton's 0.067-0.074 / 0.035-0.038, a server 0.065-0.076 /
+/// 0.040); a Humanoid's WalkSpeed 0.030-0.042 / 0.018-0.021, a
 /// Camera's FieldOfView 0.033-0.035 / 0.023-0.024, a Light's Brightness 0.022-0.029 / 0.019-0.021, a ParticleEmitter's Rate 0.027-0.030
 /// / 0.019-0.022 and a Beam's Width0 0.026-0.027 / 0.021-0.023 (servers a little more where the instance replicates). Members not
 /// measured charge nothing more: the extra is no function of the property's type (doubles: Sound.TimePosition 0.10, NumberValue.Value
@@ -3213,6 +3215,7 @@ pub fn numeric_string(class: &str, property: &str, server: bool) -> Option<f64> 
         ("GuiObject", "BackgroundTransparency") => [0.044, 0.044],
         ("GuiObject", "Rotation") => [0.02, 0.02],
         ("TextLabel", "TextSize") => [0.02, 0.02],
+        ("TextLabel" | "TextButton", "TextTransparency") => [0.048, 0.057],
         ("Humanoid", "WalkSpeed") => [0.028, 0.034],
         ("Camera", "FieldOfView") => [0.029, 0.036],
         ("Light", "Brightness") => [0.023, 0.037],
