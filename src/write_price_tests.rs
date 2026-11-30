@@ -223,6 +223,7 @@ fn server_writes_with_a_client_cost_more_again() {
          local V = Instance.new(\"NumberValue\") V.Parent = P\nRow(\"value \" .. Place, function() V.Value = 1 V.Value = 2 end)\n\
          local Q = Instance.new(\"Part\") Q.Anchored = true Q.Parent = P\nRow(\"cframe \" .. Place, function() Q.CFrame = CF1 Q.CFrame = CF2 end)\n\
          local A = Instance.new(\"Folder\") A.Parent = P\nRow(\"attribute \" .. Place, function() A:SetAttribute(\"A\", 1) A:SetAttribute(\"A\", 2) end)\n\
+         local C = Instance.new(\"Part\") C.Anchored = true C.Parent = P\nRow(\"color \" .. Place, function() C.Color = Color3.new(1, 0, 0) C.Color = Color3.new(0, 1, 0) end)\n\
          local G = Instance.new(\"ScreenGui\") G.Parent = P local F = Instance.new(\"Frame\") F.Parent = G\n\
          Row(\"layer \" .. Place, function() F.BackgroundTransparency = 0.1 F.BackgroundTransparency = 0.2 end)\nend\n"
     );
@@ -249,6 +250,7 @@ fn server_writes_with_a_client_cost_more_again() {
     near(&found, "value ReplicatedStorage", found["value ServerStorage"] + ns(crate::cost::REPLICATED_WRITE[1]), 1.0, "loopback server");
     near(&found, "cframe ReplicatedStorage", found["cframe ServerStorage"] + ns(crate::cost::REPLICATED_PLACEMENT), 1.0, "loopback server");
     near(&found, "attribute ReplicatedStorage", found["attribute ServerStorage"] + ns(crate::cost::REPLICATED_ATTRIBUTE), 1.0, "loopback server");
+    near(&found, "color ReplicatedStorage", found["color ServerStorage"] + ns(crate::cost::REPLICATED_DEARER[0].2[1]), 1.0, "loopback server");
     let layer = crate::cost::REPLICATED_WRITE[1] * crate::cost::REPLICATED_UNDER_LAYER;
     near(&found, "layer ReplicatedStorage", found["layer ServerStorage"] + ns(layer), 1.0, "loopback server");
 }
@@ -340,4 +342,44 @@ fn writes_cost_more_in_the_data_model() {
             near(&found, "value ws", found["value in"], 1.0, side);
         }
     }
+}
+
+/// Some members cost a server more to replicate than [`crate::cost::REPLICATED_WRITE`] (cost.rs REPLICATED_DEARER), and a GUI
+/// object's under a layer collector less (REPLICATED_UNDER_LAYER): ReplicatedStorage against ServerStorage, with no client. Each
+/// cost REPLICATED_WRITE before, the same under a layer collector.
+#[test]
+fn server_writes_of_some_members_cost_more_to_replicate() {
+    let members: [(&str, &str, &str, &str); 10] = [
+        ("Part", "Color", "Color3.new(1, 0, 0)", "Color3.new(0, 1, 0)"),
+        ("Part", "BrickColor", "BrickColor.new(\"Bright red\")", "BrickColor.new(\"Bright blue\")"),
+        ("Part", "Anchored", "false", "true"),
+        ("Part", "Massless", "true", "false"),
+        ("Frame", "BackgroundColor3", "Color3.new(1, 0, 0)", "Color3.new(0, 1, 0)"),
+        ("Frame", "BorderColor3", "Color3.new(1, 0, 0)", "Color3.new(0, 1, 0)"),
+        ("TextLabel", "TextColor3", "Color3.new(1, 0, 0)", "Color3.new(0, 1, 0)"),
+        ("TextLabel", "Text", "\"a\"", "\"b\""),
+        ("ImageLabel", "Image", "\"rbxassetid://1\"", "\"rbxassetid://2\""),
+        ("ObjectValue", "Value", "Target", "nil"),
+    ];
+    let mut source = String::from("local Target = Instance.new(\"Folder\")\n");
+    for store in ["ReplicatedStorage", "ServerStorage"] {
+        source.push_str(&format!("do\nlocal P = Instance.new(\"Folder\") P.Parent = game:GetService(\"{store}\")\n"));
+        for (class, property, a, b) in members {
+            source.push_str(&format!(
+                "do local X = Instance.new(\"{class}\") X.Parent = P\nRow(\"{class}.{property} {store}\", function() X.{property} = {a} X.{property} = {b} end) end\n"
+            ));
+        }
+        source.push_str(&format!(
+            "do local G = Instance.new(\"ScreenGui\") G.Parent = P local X = Instance.new(\"Frame\") X.Parent = G\n\
+             Row(\"layer {store}\", function() X.BackgroundTransparency = 0.1 X.BackgroundTransparency = 0.2 end) end\nend\n"
+        ));
+    }
+    let found = prices(true, &source);
+    for (class, property, ..) in members {
+        let (owner, .., [no_client, _]) = crate::cost::REPLICATED_DEARER.iter().find(|(_, member, _)| *member == property).unwrap();
+        let row = format!("{class}.{property}");
+        near(&found, &format!("{row} ReplicatedStorage"), found[&format!("{row} ServerStorage")] + no_client * 1e9, 1.0, &format!("server ({owner})"));
+    }
+    let layer = crate::cost::REPLICATED_WRITE[0] * crate::cost::REPLICATED_UNDER_LAYER * 1e9;
+    near(&found, "layer ReplicatedStorage", found["layer ServerStorage"] + layer, 1.0, "server");
 }

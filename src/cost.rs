@@ -2989,14 +2989,31 @@ pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
 /// and ZIndex, a Sound's Volume, an Attachment's Position, a joint's C0, a light's, a ParticleEmitter's and a Humanoid's numbers
 /// 0.10-0.135 us more with no client, 0.17-0.22 with one and 0.18-0.25 with two (the same in a player's PlayerGui). A part's
 /// CFrame, Position and Orientation cost 0.49-0.63 more and its Size 0.38-0.48 ([`REPLICATED_PLACEMENT`], [`REPLICATED_SIZE`]), an
-/// attribute 0.22-0.32 ([`REPLICATED_ATTRIBUTE`]), with clients or none. Dearer and not modelled (with a client): a part's Color and
-/// BrickColor 0.37, Anchored 0.39-0.41, Massless 0.28; a GUI object's colours 0.25-0.28, a TextLabel's Text 0.31-0.34, an ImageLabel's
-/// Image 0.28-0.32; an ObjectValue's Value 0.31-0.35. A GUI object's write under a layer collector costs [`REPLICATED_UNDER_LAYER`]
-/// of what it would out of one.
+/// attribute 0.22-0.32 ([`REPLICATED_ATTRIBUTE`]), with clients or none. Some members cost more ([`REPLICATED_DEARER`]); a GUI
+/// object's write under a layer collector costs [`REPLICATED_UNDER_LAYER`] of what it would out of one.
 pub const REPLICATED_WRITE: [f64; 2] = [0.115e-6, 0.19e-6];
 pub const REPLICATED_PLACEMENT: f64 = 0.58e-6;
 pub const REPLICATED_SIZE: f64 = 0.45e-6;
 pub const REPLICATED_ATTRIBUTE: f64 = 0.28e-6;
+/// The members whose replicated write costs a server more than [`REPLICATED_WRITE`], `(class, property, [no client, clients])`,
+/// measured as it was in drained sessions (four with a client, the first frame before a client joined in two, twice each), beside a
+/// part's Transparency and CanCollide, a Value's Value, a light's Color, a TextLabel's TextStrokeColor3 and an ImageLabel's
+/// ImageColor3 at 0.10-0.135 and 0.165-0.19: a part's Color 0.305-0.317 with no client and 0.34-0.38 with one, BrickColor
+/// 0.30-0.31 and 0.36-0.38, Anchored 0.33 and 0.375-0.40, Massless 0.22-0.23 and 0.26-0.28; a GUI object's BackgroundColor3 and
+/// BorderColor3 and a text object's TextColor3 0.175-0.19 and 0.24-0.28; a text object's Text 0.21-0.225 and 0.28-0.355; an image's
+/// Image 0.205-0.225 and 0.275-0.31; an ObjectValue's Value 0.165 and 0.31-0.345.
+pub const REPLICATED_DEARER: &[(&str, &str, [f64; 2])] = &[
+    ("BasePart", "Color", [0.31e-6, 0.36e-6]),
+    ("BasePart", "BrickColor", [0.30e-6, 0.365e-6]),
+    ("BasePart", "Anchored", [0.33e-6, 0.385e-6]),
+    ("BasePart", "Massless", [0.225e-6, 0.27e-6]),
+    ("GuiObject", "BackgroundColor3", [0.183e-6, 0.26e-6]),
+    ("GuiObject", "BorderColor3", [0.183e-6, 0.26e-6]),
+    ("GuiObject", "TextColor3", [0.183e-6, 0.26e-6]),
+    ("GuiObject", "Text", [0.215e-6, 0.31e-6]),
+    ("GuiObject", "Image", [0.215e-6, 0.29e-6]),
+    ("ObjectValue", "Value", [0.165e-6, 0.32e-6]),
+];
 /// What a GUI object's replicated write under a layer collector costs a server, as a share of its price out of one: a ScreenGui in
 /// ReplicatedStorage or StarterGui against one in ServerStorage cost 0.12-0.13 us more for a Frame's BackgroundTransparency and
 /// Size, 0.16-0.20 for its colours, 0.19-0.21 for a Text and 0.20-0.23 for an Image (three sessions with a client), where a Folder
@@ -3011,6 +3028,9 @@ pub fn replicated_write(reflection: &Reflection, class: ClassId, property: &str,
             "Size" => return REPLICATED_SIZE,
             _ => {}
         }
+    }
+    if let Some((.., prices)) = REPLICATED_DEARER.iter().find(|(owner, member, _)| *member == property && reflection.is_a(class, owner)) {
+        return prices[usize::from(clients)];
     }
     if measured_whole(&reflection.class(class).name, property) { 0.0 } else { REPLICATED_WRITE[usize::from(clients)] }
 }

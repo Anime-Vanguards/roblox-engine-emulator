@@ -1,0 +1,5 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+Part Color dearer in ReplicatedStorage than its Transparency by two quiet writes false
+Part Anchored dearer in ReplicatedStorage than its Transparency by three quiet writes false
+ObjectValue Value dearer in ReplicatedStorage than a NumberValue's by half a quiet write false
