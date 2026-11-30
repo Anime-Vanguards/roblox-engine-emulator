@@ -498,6 +498,10 @@ fn copy_into(server: &Engine, server_end: Option<&Endpoint>, joiner: &Joining, p
         let waiting: Vec<InstanceId> = server_state.project.model_assets.waiting().collect();
         mirror_waiting(&server_state, &mut client_state, &ids, waiting.into_iter());
     }
+    // (made in place with no hierarchy hook, tags and attributes too: the client's style pass takes the services' trees whole)
+    for &(_, _, copy) in pairs {
+        crate::styles::attached(&mut client_state, copy);
+    }
     bridge.stats.borrow_mut().created += created;
 }
 
@@ -1808,6 +1812,8 @@ pub(super) fn copy_import(server: &Engine, client: &Engine, bridge: &Bridge, ori
             crate::services::physics::apply_model_snapshot(client, made_copy, snapshot);
         }
     }
+    // (made in place: the client's style pass takes what is below the copy whole)
+    crate::styles::attached(&mut client.state.borrow_mut(), copy);
     let count = copied.len() as u64;
     bridge.stats.borrow_mut().created += count;
     count
@@ -1962,6 +1968,8 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             let mut state = client.state.borrow_mut();
             if let Some(instance) = state.dom.get_mut(copy) {
                 instance.set_attributes(attributes);
+                // (a rule's or a sheet's tokens: its sheet restyles)
+                crate::styles::attribute_changed(&mut state, copy);
             }
         }
         Msg::Tag { id, tag, added } => {
@@ -2302,6 +2310,8 @@ pub(super) fn apply_ref(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>,
             let mut state = client.state.borrow_mut();
             if let Some(instance) = state.dom.get_mut(copy) {
                 instance.set_attributes(attributes);
+                // (a rule's or a sheet's tokens: its sheet restyles)
+                crate::styles::attribute_changed(&mut state, copy);
             }
         }
         Msg::Tag { id, tag, added } => {

@@ -3506,3 +3506,61 @@ return {
     let lines = lines(&summary);
     assert!(has(&lines, "client print: client Tester Workspace 1 Named"), "{lines:?}");
 }
+
+/// Each side resolves styles itself: the client styles what the server's join and later changes bring (a token, a sheet that left
+/// the replicated containers and came back with another token, a tag), and no styled value crosses the wire
+#[test]
+fn the_client_restyles_what_replication_brings() {
+    let summary = run_pair(
+        "styles",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+return {
+	Server = function(Context)
+		local Sheet = Instance.new("StyleSheet")
+		Sheet.Name = "Sheet"
+		Sheet:SetAttribute("Tok", 0.25)
+		local Rule = Instance.new("StyleRule")
+		Rule.Selector = ".Tagged"
+		Rule:SetProperty("BackgroundTransparency", "$Tok")
+		Rule.Parent = Sheet
+		Sheet.Parent = Storage
+		local Gui = Instance.new("ScreenGui")
+		Gui.Name = "Gui"
+		Gui.ResetOnSpawn = false
+		local F = Instance.new("Frame")
+		F.Name = "F"
+		F:AddTag("Tagged")
+		F.Parent = Gui
+		local Link = Instance.new("StyleLink")
+		Link.StyleSheet = Sheet
+		Link.Parent = Gui
+		Gui.Parent = workspace
+		task.wait(0.4)
+		Sheet.Parent = game:GetService("ServerStorage")
+		task.wait(0.1)
+		Sheet:SetAttribute("Tok", 0.75)
+		Sheet.Parent = Storage
+		task.wait(0.4)
+		F:RemoveTag("Tagged")
+	end,
+	Client = function(Context)
+		local Gui = workspace:WaitForChild("Gui")
+		task.wait(0.2)
+		print("joined", Gui.F:GetStyled("BackgroundTransparency"), Gui.F.BackgroundTransparency)
+		task.wait(0.5)
+		print("token", Gui.F:GetStyled("BackgroundTransparency"))
+		task.wait(0.5)
+		print("untagged", Gui.F:GetStyled("BackgroundTransparency"))
+		print("@done")
+	end,
+}
+"##,
+        None,
+        &["--player", "Tester"],
+    );
+    let lines = lines(&summary);
+    for wanted in ["client print: joined 0.25 0", "client print: token 0.75", "client print: untagged 0"] {
+        assert!(has(&lines, wanted), "{wanted}: {lines:#?}");
+    }
+}
