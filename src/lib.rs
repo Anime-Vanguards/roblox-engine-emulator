@@ -70,6 +70,8 @@ mod scheduler_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]
+mod write_price_tests;
+#[cfg(test)]
 mod engine_function_tests;
 #[cfg(test)]
 mod client_rules_tests;

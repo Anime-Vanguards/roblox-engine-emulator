@@ -1,0 +1,5 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+Part Transparency written as a string dearer than as a number by half a quiet write true
+Part Reflectance written as a string dearer than as a number by half a quiet write true
+Frame BackgroundTransparency written as a string dearer than as a number by half a quiet write true

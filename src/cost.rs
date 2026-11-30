@@ -2995,15 +2995,34 @@ pub const ANIMATION_TRACK_WRITE: [f64; 2] = [0.65e-6, 1.02e-6];
 /// the write changes the value or not), for the members measured, `[client, server]` in us (as [`sound_write`], the string against
 /// the number in the same session; a server's rows are noisy): a Sound's TimePosition 0.09-0.11 changing and 0.09 the value held, a
 /// server about 0.08; Volume 0.063-0.075 and 0.045, a server 0.08-0.10 and 0.045-0.07; PlaybackSpeed 0.045-0.05 and 0.016-0.035, a
-/// server 0.08-0.09 and 0.018-0.02; an AnimationTrack's TimePosition 0.06-0.10 and 0.035-0.042, a server 0.06-0.14 and 0.04. Elsewhere a
-/// client's extra differs (a Part's Transparency 0.07 changing and 0.037 held, a NumberValue's Value 0.023, a Frame's
-/// BackgroundTransparency 0.04) and is not charged.
+/// server 0.08-0.09 and 0.018-0.02; an AnimationTrack's TimePosition 0.06-0.10 and 0.035-0.042, a server 0.06-0.14 and 0.04. Measured
+/// likewise (each instance in a fresh Folder of the Workspace, three to four sessions of each side, the least of 15 samples), changing
+/// / held: a BasePart's Transparency 0.073-0.077 / 0.038-0.044 (a server 0.066-0.074 / 0.036-0.075) and Reflectance 0.053-0.064 /
+/// 0.039-0.041; a NumberValue's Value 0.019-0.027 / 0.014-0.015 (a server 0.040-0.045 / 0.015-0.030) and an IntValue's 0.017-0.022 /
+/// 0.014-0.017; a GuiObject's BackgroundTransparency 0.037-0.061 / 0.039-0.049 and Rotation 0.021-0.024 / 0.016-0.022; a TextLabel's
+/// TextSize 0.020-0.025 / 0.018-0.021 (its TextTransparency read 0.015 to 0.051 between sessions: not charged); a Humanoid's WalkSpeed 0.030-0.042 / 0.018-0.021, a
+/// Camera's FieldOfView 0.033-0.035 / 0.023-0.024, a Light's Brightness 0.022-0.029 / 0.019-0.021, a ParticleEmitter's Rate 0.027-0.030
+/// / 0.019-0.022 and a Beam's Width0 0.026-0.027 / 0.021-0.023 (servers a little more where the instance replicates). Members not
+/// measured charge nothing more: the extra is no function of the property's type (doubles: Sound.TimePosition 0.10, NumberValue.Value
+/// 0.02).
 pub fn numeric_string(class: &str, property: &str, server: bool) -> Option<f64> {
     let [client, server_price] = match (class, property) {
         ("Sound", "TimePosition") => [0.10, 0.08],
         ("Sound", "Volume") => [0.06, 0.07],
         ("Sound", "PlaybackSpeed") => [0.035, 0.05],
         ("AnimationTrack", "TimePosition") => [0.055, 0.06],
+        ("BasePart", "Transparency") => [0.058, 0.055],
+        ("BasePart", "Reflectance") => [0.049, 0.05],
+        ("NumberValue", "Value") => [0.018, 0.03],
+        ("IntValue", "Value") => [0.018, 0.029],
+        ("GuiObject", "BackgroundTransparency") => [0.044, 0.044],
+        ("GuiObject", "Rotation") => [0.02, 0.02],
+        ("TextLabel", "TextSize") => [0.02, 0.02],
+        ("Humanoid", "WalkSpeed") => [0.028, 0.034],
+        ("Camera", "FieldOfView") => [0.029, 0.036],
+        ("Light", "Brightness") => [0.023, 0.037],
+        ("ParticleEmitter", "Rate") => [0.025, 0.035],
+        ("Beam", "Width0") => [0.024, 0.041],
         _ => return None,
     };
     Some(1e-6 * if server { server_price } else { client })
