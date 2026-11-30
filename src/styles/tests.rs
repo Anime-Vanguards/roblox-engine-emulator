@@ -461,6 +461,211 @@ fn a_layer_reads_styled_values_and_hears_them_change() {
     assert_eq!(super::styled(&engine.state.borrow(), frame, name).map(|_| ()), None);
 }
 
+/// Steps the engine `frames` frames of 1/60 s
+fn frames(lua: &Lua, engine: &Rc<Engine>, frames: u32) {
+    for _ in 0..frames {
+        scheduler::step(lua, engine, Some(1.0 / 60.0)).unwrap();
+    }
+}
+
+/// `styles::pseudo` gives a layer the pseudo-instances a rule's `::Class` makes, each with its styled values (a UICorner's
+/// CornerRadius as its four corners), and the property hooks hear each change with `State::styled_pseudo` its class (`Parent`
+/// where one is made or goes); GetStyled reads them through its selector.
+#[test]
+fn a_layer_reads_pseudo_instances_and_hears_them_change() {
+    let (lua, engine) = start_play();
+    let heard: Rc<std::cell::RefCell<Vec<(crate::InstanceId, crate::NameId, Option<crate::ClassId>)>>> = Rc::default();
+    {
+        let heard = heard.clone();
+        engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| {
+            if state.styled_write {
+                heard.borrow_mut().push((id, name, state.styled_pseudo));
+            }
+        }));
+    }
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local A = Instance.new("Frame")
+        A.Name = "A"
+        A.Parent = Gui
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Corner = Instance.new("StyleRule")
+        Corner.Name = "Corner"
+        Corner.Selector = "#A::UICorner"
+        Corner:SetProperty("CornerRadius", UDim.new(0, 9))
+        Corner.Parent = Sheet
+        local Stroke = Instance.new("StyleRule")
+        Stroke.Selector = "Frame::UIStroke"
+        Stroke:SetProperty("Thickness", 3)
+        Stroke.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print(A:GetStyled("CornerRadius", "::UICorner"), A:GetStyled("TopRightRadius", "::UICorner"), A:GetStyled("Thickness", "::UIStroke"), #A:GetChildren())
+        "##,
+        0.2,
+    );
+    assert_eq!(output, ["print: 0, 9 0, 9 3 0"]);
+    let a = named(&engine, "A");
+    let reflection = &engine.reflection;
+    let (corner, stroke) = (reflection.class_id("UICorner").unwrap(), reflection.class_id("UIStroke").unwrap());
+    {
+        let state = engine.state.borrow();
+        let pseudo = super::pseudo(&state, a);
+        assert_eq!(pseudo.iter().map(|p| p.class).collect::<Vec<_>>(), {
+            let mut classes = vec![corner, stroke];
+            classes.sort_unstable();
+            classes
+        });
+        let held = pseudo.iter().find(|p| p.class == corner).unwrap();
+        for name in ["TopLeftRadius", "TopRightRadius", "BottomLeftRadius", "BottomRightRadius"] {
+            assert!(matches!(held.get(reflection.name_id(name).unwrap()), Some(Value::UDim(radius)) if radius.offset == 9), "{name}");
+        }
+        assert!(super::pseudo(&state, named(&engine, "Corner")).is_empty());
+    }
+    let parent = crate::K::Parent as crate::NameId;
+    let made: Vec<_> = heard.borrow().iter().filter(|(id, name, of)| *id == a && *name == parent && of.is_some()).map(|&(_, _, of)| of.unwrap()).collect();
+    assert_eq!(made.len(), 2, "each pseudo-instance's making: {:?}", heard.borrow());
+    heard.borrow_mut().clear();
+    // (the stroke goes when no rule makes it: a layer hears its Parent)
+    let rule = named(&engine, "Corner");
+    crate::lua::instance::set_property(&engine, rule, reflection.name_id("Selector").unwrap(), Value::String("#Nope::UICorner".into()));
+    frames(&lua, &engine, 2);
+    assert!(heard.borrow().iter().any(|&(id, name, of)| id == a && name == parent && of == Some(corner)));
+    assert!(super::pseudo(&engine.state.borrow(), a).iter().all(|p| p.class != corner));
+}
+
+/// A StyleQuery compares the AbsoluteSize a layer stores and tells the pass of (`styles::size_changed`): plain ree's 0 x 0 holds
+/// no MinSize; a size the layer gives makes it active at the next pass, and the styles it gates follow a pass later.
+#[test]
+fn a_layer_feeds_the_sizes_queries_compare() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Name = "F"
+        F.Parent = Gui
+        local Q = Instance.new("StyleQuery")
+        Q.Name = "Wide"
+        Q:SetCondition("MinSize", Vector2.new(100, 50))
+        Q.Parent = F
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "@Wide"
+        Rule:SetProperty("BackgroundTransparency", 0.75)
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print(Q.IsActive, F:GetStyled("BackgroundTransparency"))
+        "##,
+        0.2,
+    );
+    assert_eq!(output, ["print: false 0"]);
+    let (f, q) = (named(&engine, "F"), named(&engine, "Wide"));
+    let active = |engine: &Engine| engine.state.borrow().dom.raw_get(q, engine.reflection.name_id("IsActive").unwrap()).and_then(Value::as_bool) == Some(true);
+    let styled = |engine: &Engine| super::styled(&engine.state.borrow(), f, crate::K::BackgroundTransparency as crate::NameId).and_then(Value::as_number);
+    // (nothing calls it: the query stays as it was, frame after frame)
+    frames(&lua, &engine, 3);
+    assert!(!active(&engine));
+    {
+        let mut state = engine.state.borrow_mut();
+        crate::instance::raw_set_silent(&mut state, &engine.reflection, f, crate::K::AbsoluteSize as crate::NameId, Value::Vector2(rbx_dom_weak::types::Vector2::new(150.0, 60.0)));
+        super::size_changed(&mut state, f);
+    }
+    frames(&lua, &engine, 1);
+    assert!(active(&engine), "active at the pass after the size");
+    assert_eq!(styled(&engine), None, "the gated style a pass later");
+    frames(&lua, &engine, 1);
+    assert_eq!(styled(&engine), Some(0.75));
+    assert!(engine.state.borrow().styles.queries.calm());
+}
+
+/// A transition steps at each pass while it runs, and only then: once it ends the pass is calm again.
+#[test]
+fn a_transition_steps_only_while_it_runs() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Name = "F"
+        F.Parent = Gui
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Name = "Rule"
+        Rule.Selector = "#F"
+        Rule:SetProperty("BackgroundTransparency", 0)
+        Rule:SetPropertyTransition("BackgroundTransparency", TweenInfo.new(0.1, Enum.EasingStyle.Linear))
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        task.wait(0.05)
+        Rule:SetProperty("BackgroundTransparency", 1)
+        "##,
+        0.01,
+    );
+    assert!(output.is_empty(), "{output:?}");
+    let f = named(&engine, "F");
+    let read = |engine: &Engine| super::styled(&engine.state.borrow(), f, crate::K::BackgroundTransparency as crate::NameId).and_then(Value::as_number).unwrap_or(0.0);
+    let mut seen = Vec::new();
+    for _ in 0..14 {
+        frames(&lua, &engine, 1);
+        seen.push((read(&engine) * 1000.0).round() / 1000.0);
+    }
+    let moved: Vec<f64> = seen.iter().copied().skip_while(|&value| value == 0.0).collect();
+    assert_eq!(&moved[..7], [0.167, 0.333, 0.5, 0.667, 0.833, 1.0, 1.0], "6 frames of 1/60 s from the pass that took the change: {seen:?}");
+    let state = engine.state.borrow();
+    assert!(state.styles.pass.running.is_empty() && state.styles.pass.calm(), "nothing runs once it ends");
+}
+
+/// A StyleQuery is active with no StyleLink anywhere (measured, style_extras.luau), and a run with neither runs no pass.
+#[test]
+fn a_query_is_active_with_no_link() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Parent = Gui
+        local Q = Instance.new("StyleQuery")
+        Q.Parent = F
+        local Changes = 0
+        Q:GetPropertyChangedSignal("IsActive"):Connect(function() Changes += 1 end)
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print(Q.IsActive, Changes)
+        Q:Destroy()
+        "##,
+        0.2,
+    );
+    assert_eq!(output, ["print: true 1"]);
+    let state = engine.state.borrow();
+    assert!(!state.styles.pass.live && state.styles.pass.store.is_empty());
+}
+
 /// The pass's host time for 5,000 instances restyled through one token (`cargo test --release -- --ignored --nocapture
 /// restyling_5000`): the client takes about 1 us an instance (styling/probes/reference cost-1.txt); prints the median of 9.
 #[test]
@@ -512,4 +717,62 @@ fn restyling_5000_instances() {
         start.elapsed().as_secs_f64()
     };
     println!("restyling 5000: median {:.3} ms ({:.3} us an instance), a calm pass {:.1} us", times[4] * 1e3, times[4] * 1e6 / 5000.0, calm * 1e6);
+}
+
+/// The pass's host time with 1,000 transitions running, one per Frame (`cargo test --release -- --ignored --nocapture
+/// stepping_1000`): prints the median of 9 passes that step them, and a calm pass after they end.
+#[test]
+#[ignore]
+fn stepping_1000_transitions() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r#"
+        local Gui = Instance.new("ScreenGui")
+        for Index = 1, 1000 do
+            local F = Instance.new("Frame")
+            F.Name = "F" .. Index
+            F.Parent = Gui
+        end
+        local Sheet = Instance.new("StyleSheet")
+        Sheet:SetAttribute("T", 0)
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "Frame"
+        Rule:SetProperty("BackgroundTransparency", "$T")
+        Rule:SetPropertyTransition("BackgroundTransparency", TweenInfo.new(1, Enum.EasingStyle.Linear))
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        Sheet:SetAttribute("T", 1)
+        task.wait()
+        task.wait()
+        print(#Gui:GetChildren())
+        "#,
+        0.1,
+    );
+    assert_eq!(output, ["print: 1002"]);
+    let mut times = Vec::new();
+    for _ in 0..9 {
+        engine.state.borrow_mut().sched.now += 1.0 / 60.0;
+        let start = std::time::Instant::now();
+        super::pass(&engine);
+        times.push(start.elapsed().as_secs_f64());
+        assert_eq!(engine.state.borrow().styles.pass.running.len(), 1000);
+    }
+    times.sort_by(f64::total_cmp);
+    engine.state.borrow_mut().sched.now += 2.0;
+    super::pass(&engine);
+    assert!(engine.state.borrow().styles.pass.running.is_empty());
+    let calm = {
+        let start = std::time::Instant::now();
+        super::pass(&engine);
+        start.elapsed().as_secs_f64()
+    };
+    println!("stepping 1000: median {:.3} ms ({:.3} us a transition), a calm pass {:.1} us", times[4] * 1e3, times[4] * 1e6 / 1000.0, calm * 1e6);
 }

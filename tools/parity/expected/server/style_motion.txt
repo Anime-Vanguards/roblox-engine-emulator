@@ -1,0 +1,21 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+reversed after 6 frames ends 1.000
+retargeted to 0.75 after 6 frames ends 0.750
+quad out reversed after 4 frames ends 0.000
+delay 0.1 ends 1.000
+repeat 1 ends 0.000
+reverses ends 1.000
+time 0 ends 0.000
+a later rule's default, an earlier rule's named ends 1.000
+a later rule's named, an earlier rule's named ends 0.000
+the rule's own default ends 1.000
+one rule's default and named ends 0.000
+entering the rule's reach ends 1.000
+renamed into the rule's reach ends 1.000
+text ends b
+a bool ends false
+a Color3 ends 1.000,0.500
+a UDim2 ends 205,0.000,50
+a pseudo-instance's CornerRadius ends 12
+the rule stops setting it ends 0.000

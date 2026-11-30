@@ -34,7 +34,7 @@ const MERGE_NAMES: &str = "Merging two incompatible name filters";
 pub(crate) const ANCESTOR_INVALID: &str = "Ancestor StyleRule has invalid selector.";
 
 /// The classes a `::Class` segment may name (another class is an error that drops the segment)
-const PSEUDO_CLASSES: [&str; 14] = [
+pub(crate) const PSEUDO_CLASSES: [&str; 14] = [
     "UICorner", "UIStroke", "UIPadding", "UIGradient", "UIAspectRatioConstraint", "UISizeConstraint", "UITextSizeConstraint", "UIListLayout",
     "UIGridLayout", "UIScale", "UIFlexItem", "UIPageLayout", "UITableLayout", "UIShadow",
 ];
@@ -89,7 +89,7 @@ impl Group {
         self.segments.iter().rev().find(|segment| segment.combinator != Combinator::Pseudo)
     }
 
-    /// Whether the group styles a pseudo-instance (not emulated yet) rather than the matched instance
+    /// Whether the group styles a pseudo-instance (styles/pseudo.rs) rather than the matched instance
     pub fn pseudo(&self) -> bool {
         self.segments.last().is_some_and(|segment| segment.combinator == Combinator::Pseudo)
     }
@@ -495,8 +495,8 @@ fn segment_matches(state: &State, reflection: &Reflection, element: &dyn Element
             _ => return false,
         }
     }
-    // (an active StyleQuery of the name: query activation is not emulated yet, none is active)
-    segment.queries.is_empty()
+    // (an active StyleQuery child of the name, as the last pass left them: query.rs)
+    segment.queries.is_empty() || segment.queries.iter().all(|query| state.styles.queries.matches(id, query))
 }
 
 /// Whether `group` (no pseudo-instance) styles `id` under the scope root `root`

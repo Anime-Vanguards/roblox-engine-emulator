@@ -2267,9 +2267,30 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     }));
     // GetStyled(name): a styled property's own value where it differs from the class default, else the value the last style pass
     // resolved, else the default; any other property as a script reads it (styles/mod.rs get_styled). Measured, roblox-sim 0.747, a
-    // client and a server: tools/parity/probes/style_modified.luau, style_values.luau, style_signals.luau. (The second argument, a
-    // pseudo-instance's selector, is not emulated yet.)
+    // client and a server: tools/parity/probes/style_modified.luau, style_values.luau, style_signals.luau. GetStyled(name, selector)
+    // reads a pseudo-instance's (`::UICorner`) or, for blank text, the instance's own, with the errors styles/pseudo.rs lists
+    // (style_pseudo.luau, style_extras.luau).
     behaviors.add_method(base, K::GetStyled as NameId, strings(NAME, method(|lua, engine, id, args| {
+        let selector = match args.get(2) {
+            LuaValue::Nil => None,
+            LuaValue::String(text) => Some(text.as_bytes().to_vec()),
+            other => Some(crate::lua::convert::string_param(lua, engine, other, 2, true)?),
+        };
+        if let Some(selector) = selector {
+            let name = string_arg(args, 1).unwrap_or_default();
+            let (read, reached) = {
+                let state = engine.state.borrow();
+                (crate::styles::get_styled_at(&state, &engine.reflection, &engine.hooks.borrow(), id, name.as_bytes(), &selector), crate::styles::reached(&state, id))
+            };
+            if reached {
+                charge_work(engine, crate::cost::GET_STYLED_REACHED);
+            }
+            return match read {
+                Ok(Some(value)) => Ok(values([convert::to_lua(lua, engine, &value)?])),
+                Ok(None) => Ok(values([LuaValue::Nil])),
+                Err(message) => raise(message),
+            };
+        }
         let name = stored_name(engine, id, property_name_arg(engine, id, args, "GetStyled")?);
         let (styled, reached) = {
             let state = engine.state.borrow();

@@ -1,0 +1,34 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+no link anywhere true true | changed IsActive 1
+out of the DataModel false | under ReplicatedStorage true
+with a link elsewhere true true | away false | stored true | changed IsActive 1
+conditions that fail false true | changed IsActive,IsActive 2
+conditions that hold true | changed IsActive,IsActive,IsActive 3
+a rule with no values ok 0, 8
+getstyled CornerRadius [::Frame] error GetStyled: Unsupported pseudo-instance class 'Frame'
+getstyled CornerRadius [::UIBlur] error GetStyled: Unsupported pseudo-instance class 'UIBlur'
+getstyled CornerRadius [::UIDragDetector] error GetStyled: Unsupported pseudo-instance class 'UIDragDetector'
+getstyled CornerRadius [::UIComponent] error GetStyled: Unsupported pseudo-instance class 'UIComponent'
+getstyled Name [::UICorner] error GetStyled(): Property Name does not support styling
+getstyled Parent [::UICorner] error GetStyled(): Property Parent does not support styling
+getstyled ClassName [::UICorner] error GetStyled(): Property ClassName does not support styling
+getstyled Archivable [::UICorner] error GetStyled(): Property Archivable does not support styling
+getstyled CornerRadius [  ] error GetStyled: Property 'CornerRadius' not found on class 'Frame'
+getstyled BackgroundTransparency [  ] ok 0
+getstyled CornerRadius [::uicorner] error GetStyled: Unknown pseudo-instance class 'uicorner'
+getstyled CornerRadius [::UICorner ] ok 0, 8
+getstyled CornerRadius [::UICorner\x0A] ok 0, 8
+getstyled nil selector ok 0
+getstyled on UICorner CornerRadius [] error GetStyled(): Selectors are not supported on class UICorner
+getstyled on UICorner CornerRadius [::UIStroke] error GetStyled(): Selectors are not supported on class UICorner
+getstyled on ScreenGui AutoLocalize [] error GetStyled(): Selectors are not supported on class ScreenGui
+getstyled on ScreenGui AutoLocalize [::UIPadding] error GetStyled: Selector segment 'UIPadding' not found (pseudo-instance does not exist)
+getstyled on StyleSheet Name [] error GetStyled(): Selectors are not supported on class StyleSheet
+getstyled on StyleSheet Name [::UICorner] error GetStyled(): Selectors are not supported on class StyleSheet
+a ScreenGui's UIPadding ok 0, 7
+a pseudo-instance's value changed ok 0, 6 | StyledPropertiesChanged 1 BackgroundTransparency's 0
+the pseudo-instance goes error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | StyledPropertiesChanged 2 BackgroundTransparency's 0
+TopLeftRadius alone ok 0, 5 | 0, 5 | 0, 8
+TopRightRadius alone ok 0, 8 | 0, 8 | 0, 5
+a later CornerRadius ok 0, 9 | 0, 9

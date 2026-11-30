@@ -932,6 +932,9 @@ pub struct State {
     /// The style pass is telling the property hooks of a styled value it changed (styles/resolve.rs): no script wrote the property,
     /// whose own value is as it was (a layer redraws it; loopback's server and the recorder tell it from a write)
     pub styled_write: bool,
+    /// With [`State::styled_write`]: the class of the pseudo-instance (styles::pseudo) whose value the pass changed, the property
+    /// hooks given the instance it belongs to and the pseudo-instance's property (`Parent` where the pseudo-instance was made or went)
+    pub styled_pseudo: Option<ClassId>,
     /// Number of instances that have ever created an AncestryChanged signal (instance::event_signal)
     pub ancestry_signals: u32,
     /// The scripts a running game starts and stops (scripts.rs)
@@ -1169,6 +1172,7 @@ impl Engine {
                 loopback_log: None,
                 quiet_write: false,
                 styled_write: false,
+                styled_pseudo: None,
                 ancestry_signals: 0,
                 scripts: Default::default(),
                 styles: Default::default(),

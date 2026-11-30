@@ -194,6 +194,35 @@ type Shared = Rc<RefCell<Tweens>>;
 fn lerp(_lua: &Lua, kind: Kind, number: NumberKind, a: &LuaValue, b: &LuaValue, t: f64) -> LuaResult<Value> {
     let (va, vb) = (convert::from_lua(a), convert::from_lua(b));
     Ok(match (kind, &va, &vb) {
+        (Kind::CFrame, _, _) => match a {
+            LuaValue::UserData(ud) => convert::from_lua(&ud.call_method::<LuaValue>("Lerp", (b.clone(), t))?),
+            _ => vb.clone(),
+        },
+        _ => lerp_value(kind, number, &va, &vb, t),
+    })
+}
+
+/// A property's value `eased` of the way from `from` to `to`, as TweenService blends it, for a style transition
+/// (styles/transition.rs); None for a type a style transition switches at its midpoint instead (a bool, a string, an enum: measured,
+/// tools/parity/probes/style_motion.luau) and a CFrame (no styled property is one)
+pub(crate) fn blend(info: &crate::reflection::PropertyInfo, from: &Value, to: &Value, eased: f64) -> Option<Value> {
+    let kind = Kind::of(info.script_type, &info.script_type_name)?;
+    if matches!(kind, Kind::Boolean | Kind::CFrame) {
+        return None;
+    }
+    Some(lerp_value(kind, number_kind(info), from, to, eased))
+}
+
+fn number_kind(info: &crate::reflection::PropertyInfo) -> NumberKind {
+    match (&*info.engine_type_name, info.engine_type) {
+        ("double", _) => NumberKind::Double,
+        (_, EngineType::Integer) => NumberKind::Integer,
+        _ => NumberKind::Float,
+    }
+}
+
+fn lerp_value(kind: Kind, number: NumberKind, va: &Value, vb: &Value, t: f64) -> Value {
+    match (kind, va, vb) {
         (Kind::Number, Value::Number(a), Value::Number(b)) => Value::Number(match number {
             NumberKind::Double => a + (b - a) * t,
             NumberKind::Integer => round_half_away(a + (b - a) * t),
@@ -229,12 +258,8 @@ fn lerp(_lua: &Lua, kind: Kind, number: NumberKind, a: &LuaValue, b: &LuaValue, 
             dom::Vector2::new(lerp_float(a.min.x as f64, b.min.x as f64, t) as f32, lerp_float(a.min.y as f64, b.min.y as f64, t) as f32),
             dom::Vector2::new(lerp_float(a.max.x as f64, b.max.x as f64, t) as f32, lerp_float(a.max.y as f64, b.max.y as f64, t) as f32),
         )),
-        (Kind::CFrame, _, _) => match a {
-            LuaValue::UserData(ud) => convert::from_lua(&ud.call_method::<LuaValue>("Lerp", (b.clone(), t))?),
-            _ => vb.clone(),
-        },
         _ => vb.clone(),
-    })
+    }
 }
 
 fn tween_of(args: &super::Args) -> Result<InstanceId, Flow> {
@@ -418,11 +443,7 @@ fn create(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, args: &super::Args) -
                 cast_name(engine, &goal)
             ));
         }
-        let number = match (&*info.engine_type_name, info.engine_type) {
-            ("double", _) => NumberKind::Double,
-            (_, EngineType::Integer) => NumberKind::Integer,
-            _ => NumberKind::Float,
-        };
+        let number = number_kind(info);
         properties.push(Property { name: info.name, goal, kind, script_type_name: info.script_type_name.to_string(), number });
     }
     // (a tween made on a part's place or motion reads it, as a script's read does: world/gravity.rs placed_read; measured for Velocity)

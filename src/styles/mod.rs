@@ -15,16 +15,22 @@
 //!   value where it differs from the class default, else the styled one ([`get_styled`]), and so does [`styled`] for a layer.
 //! - GuiState is NonInteractable while the object or a GuiObject above it is not Interactable, else what a layer's input set
 //!   (Hover, Press) or Idle ([`gui_state`]); a change of Interactable fires Changed "GuiState" before its own.
-//! - A run with no StyleLink runs no pass: each hook costs one branch and a frame one count.
+//! - A rule ending `::Class` gives the instances it matches a pseudo-instance of that class ([`pseudo`], [`Pseudo`]); a StyleQuery
+//!   child of a GuiBase2d is active while its conditions hold for the parent's size and the device ([`query`]); a styled value
+//!   that changes moves over a matching rule's transition ([`transition`]).
+//! - A run with no StyleLink and no StyleQuery runs no pass: each hook costs one branch and a frame two counts.
 
 mod cast;
 mod codec;
 mod lists;
+mod pseudo;
+mod query;
 mod resolve;
 mod rules;
 mod selector;
 #[cfg(test)]
 mod tests;
+mod transition;
 
 use std::rc::Rc;
 
@@ -36,6 +42,7 @@ use crate::{ClassId, Engine, Hooks, InstanceId, NameId, Reflection, State, insta
 pub(crate) use codec::{DEFAULT_TRANSITION, Held, Table, Transition, Transitions};
 #[allow(unused_imports)]
 pub(crate) use lists::{base_of, derives_of, rules_of};
+pub use pseudo::Pseudo;
 pub(crate) use resolve::pass;
 #[allow(unused_imports)]
 pub(crate) use rules::{conditions, properties, transitions};
@@ -50,6 +57,14 @@ pub(crate) struct Names {
     pub folder: ClassId,
     pub link: ClassId,
     pub gui_object: ClassId,
+    /// GuiBase2d: what may hold an active StyleQuery and have pseudo-instances
+    pub gui_base: ClassId,
+    /// UICorner, its CornerRadius and its four corners (CornerRadius sets them and reads TopLeftRadius)
+    pub corner: ClassId,
+    pub corner_radius: NameId,
+    pub corners: [NameId; 4],
+    /// StyleQuery.IsActive
+    pub is_active: NameId,
     /// The services whose descendants may be styled: the Workspace, StarterGui, Lighting and Players
     pub places: [ClassId; 4],
     /// StyleRule.PropertiesSerialize
@@ -92,6 +107,8 @@ pub struct Styles {
     pub(crate) styled: Option<Rc<cast::Styled>>,
     /// The pass's changes, store and caches
     pub(crate) pass: resolve::Pass,
+    /// The StyleQueries' activation
+    pub(crate) queries: query::Queries,
 }
 
 /// Installs the style classes' behaviours and the hooks that keep their lists and note what the pass takes.
@@ -139,6 +156,9 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     let (Some(non_interactable), Some(idle)) = (reflection.enum_item("GuiState", "NonInteractable"), reflection.enum_item("GuiState", "Idle")) else { return };
     let (Some(workspace), Some(starter_gui), Some(lighting), Some(players)) = (class("Workspace"), class("StarterGui"), class("Lighting"), class("Players")) else { return };
     let Some(base) = class("StyleBase") else { return };
+    let (Some(gui_base), Some(corner), Some(is_active)) = (class("GuiBase2d"), class("UICorner"), id("IsActive")) else { return };
+    use crate::reflection::K;
+    let corners = [K::TopLeftRadius as NameId, K::TopRightRadius as NameId, K::BottomRightRadius as NameId, K::BottomLeftRadius as NameId];
     let names = Names {
         rule,
         sheet,
@@ -147,6 +167,11 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         folder,
         link,
         gui_object,
+        gui_base,
+        corner,
+        corner_radius: K::CornerRadius as NameId,
+        corners,
+        is_active,
         places: [workspace, starter_gui, lighting, players],
         properties,
         transitions,
@@ -167,8 +192,9 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let mut state = engine.state.borrow_mut();
         state.styles.names = Some(names);
         state.styles.styled = Some(Rc::new(cast::Styled::load(reflection)));
-        // (the dom counts StyleLinks from here on, whatever makes them: the pass's per-frame check)
+        // (the dom counts StyleLinks and StyleQueries from here on, whatever makes them: the pass's per-frame check)
         state.dom.count_of_class(link);
+        state.dom.count_of_class(query);
     }
     {
         let mut hooks = engine.hooks.borrow_mut();
@@ -183,8 +209,11 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             if styles.pass.live || !styles.pass.store.is_empty() || !styles.pass.rules.is_empty() {
                 styles.pass.freed(id);
             }
+            if styles.queries.live {
+                styles.queries.freed(id, &mut styles.pass.roots);
+            }
         }));
-        hooks.add_property_hook_for(&[priority, name, selector, properties, style_sheet, interactable, gui_state], Box::new(property_changed));
+        hooks.add_property_hook_for(&[priority, name, selector, properties, style_sheet, interactable, gui_state, conditions], Box::new(property_changed));
     }
     lists::install(engine, behaviors, &names, base);
     rules::install(engine, behaviors, &names);
@@ -206,8 +235,15 @@ fn top_sheet(state: &State, names: &Names, mut at: Option<InstanceId>) -> Option
     None
 }
 
-/// The hierarchy hook: what a move changes for the pass (one branch while no link exists)
+/// The hierarchy hook: what a move changes for the pass (two branches while no link and no query exists)
 fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+    if state.styles.queries.live {
+        let queries = &mut state.styles.queries;
+        queries.moved = true;
+        if state.styles.names.as_ref().is_some_and(|names| state.dom.at(id).class == names.query) {
+            queries.dirty.insert(id);
+        }
+    }
     if !state.styles.pass.live {
         return;
     }
@@ -241,13 +277,22 @@ fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option
 /// The keyed property hook: Priority's list order, and what a change of a name, a selector, a rule's values, a link's or derive's
 /// sheet, Interactable or GuiState changes for the pass (a styled value the pass itself set is left out: State::styled_write)
 fn property_changed(state: &mut State, id: InstanceId, name: NameId) {
-    let Some(names) = state.styles.names else { return };
+    let Some(names) = state.styles.names.as_ref() else { return };
     if name == names.priority {
         lists::priority_changed(state, id, name);
+    }
+    // (a query's conditions or name: it is checked again)
+    if state.styles.queries.live
+        && let Some(names) = state.styles.names.as_ref()
+        && (name == names.conditions || name == names.name)
+        && state.dom.at(id).class == names.query
+    {
+        state.styles.queries.dirty.insert(id);
     }
     if !state.styles.pass.live || state.styled_write {
         return;
     }
+    let Some(names) = state.styles.names else { return };
     let instance = state.dom.at(id);
     let (class, parent) = (instance.class, instance.parent);
     if name == names.name {
@@ -386,7 +431,10 @@ pub(crate) fn get_styled(state: &State, reflection: &Reflection, hooks: &Hooks, 
     let styled = state.styles.styled.as_ref()?;
     let class = state.dom.at(id).class;
     let target = styled.target(reflection, class, name)?;
-    let value = own_or_styled(state, id, target.name).cloned();
+    let value = match state.styles.names {
+        Some(names) => own_or_styled(state, id, view(&names, class, target.name)).cloned(),
+        None => own_or_styled(state, id, target.name).cloned(),
+    };
     Some(match target.legacy {
         None => value,
         Some(legacy) => {
@@ -394,6 +442,51 @@ pub(crate) fn get_styled(state: &State, reflection: &Reflection, hooks: &Hooks, 
             views.iter().find(|view| view.name == legacy).map(|view| (view.read)(value.as_ref()))
         }
     })
+}
+
+/// The property a styled name reads: a UICorner's CornerRadius its TopLeftRadius (as its getter does: services/mod.rs), any other
+/// itself
+#[inline]
+pub(crate) fn view(names: &Names, class: ClassId, name: NameId) -> NameId {
+    if name == names.corner_radius && class == names.corner { names.corners[0] } else { name }
+}
+
+/// What `GetStyled(name, selector)` reads (lua/instance.rs), `name` given as its text: the instance's own styled value for blank
+/// text, a pseudo-instance's for `::Class`, or the error it raises (pseudo.rs)
+pub(crate) fn get_styled_at(state: &State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, name: &[u8], selector: &[u8]) -> Result<Option<Value>, String> {
+    let (Some(names), Some(styled)) = (state.styles.names, state.styles.styled.as_ref()) else {
+        return Err(format!("GetStyled(): Selectors are not supported on class {}", reflection.class(state.dom.at(id).class).name));
+    };
+    let class = state.dom.at(id).class;
+    let target = pseudo::target(reflection, class, reflection.class(class).is_a(names.gui_base), selector)?;
+    let read = match target {
+        pseudo::Target::Own => class,
+        pseudo::Target::Pseudo(of) => {
+            if state.styles.pass.store.get(&id).is_none_or(|entry| entry.pseudo(of).is_none()) {
+                return Err(format!("GetStyled: Selector segment '{}' not found (pseudo-instance does not exist)", reflection.class(of).name));
+            }
+            of
+        }
+    };
+    let text = String::from_utf8_lossy(name);
+    let property = reflection.name_id_bytes(name).filter(|&property| reflection.class_property(read, property).is_some());
+    let Some(property) = property else {
+        return Err(format!("GetStyled: Property '{text}' not found on class '{}'", reflection.class(read).name));
+    };
+    let Some(target_name) = styled.target(reflection, read, property) else {
+        return Err(format!("GetStyled(): Property {text} does not support styling"));
+    };
+    match target {
+        pseudo::Target::Own => Ok(get_styled(state, reflection, hooks, id, property).flatten()),
+        pseudo::Target::Pseudo(of) => {
+            let held = state.styles.pass.store.get(&id).and_then(|entry| entry.pseudo(of)).and_then(|pseudo| pseudo.get(view(&names, of, target_name.name)));
+            let value = held.or_else(|| state.dom.defaults.get(of, view(&names, of, target_name.name))).cloned();
+            Ok(match target_name.legacy {
+                None => value,
+                Some(legacy) => hooks.derived.views_for(reflection, of, target_name.name).iter().find(|view| view.name == legacy).map(|view| (view.read)(value.as_ref())),
+            })
+        }
+    }
 }
 
 /// The own value of `name` where it differs from the class default, else the styled value, else the default
@@ -416,12 +509,73 @@ fn own_or_styled(state: &State, id: InstanceId, name: NameId) -> Option<&Value> 
 /// let bt = styles::styled(state, id, K::BackgroundTransparency as NameId).or(state.dom.raw_get(id, K::BackgroundTransparency as NameId));
 /// ```
 pub fn styled(state: &State, id: InstanceId, name: NameId) -> Option<&Value> {
+    if state.styles.pass.store.is_empty() {
+        return None;
+    }
     let entry = state.styles.pass.store.get(&id)?;
-    let value = entry.get(name)?;
     let instance = state.dom.at(id);
+    let name = state.styles.names.map_or(name, |names| view(&names, instance.class, name));
+    let value = entry.get(name)?;
     match instance.stored(name) {
         Some(own) if !own.is_nil() && !state.dom.defaults.get(instance.class, name).is_some_and(|default| default.same(own)) => None,
         _ => Some(value),
+    }
+}
+
+/// For a layer (a GUI host): the pseudo-instances the rules give `id` (`Frame::UICorner`), by class, each with its styled values
+/// (a property they leave reads the class's default). Lay out and draw each as a child of its class, after the instance's real
+/// children; a real child of the same class wins (measured for a UISizeConstraint, style_pseudo.luau). A change reaches
+/// `hooks.property_changed` with [`State::styled_write`] and [`State::styled_pseudo`] raised (`Parent` for one made or gone).
+///
+/// ```ignore
+/// for pseudo in styles::pseudo(state, id) { layout.add_component(pseudo.class, &pseudo.values); }
+/// ```
+pub fn pseudo(state: &State, id: InstanceId) -> &[Pseudo] {
+    if state.styles.pass.store.is_empty() {
+        return &[];
+    }
+    match state.styles.pass.store.get(&id) {
+        Some(entry) => &entry.pseudo,
+        None => &[],
+    }
+}
+
+/// For a layer: `id`'s AbsoluteSize changed (the layer stores it, `dom.raw_get(id, AbsoluteSize)`), which the StyleQueries under it
+/// compare at the next pass. Plain ree lays nothing out: a client's queries compare the class's AbsoluteSize (0 x 0, a ScreenGui's
+/// 800 x 600), a server's 0 x 0 (query.rs). One branch while no StyleQuery exists.
+pub fn size_changed(state: &mut State, id: InstanceId) {
+    if !state.styles.queries.live {
+        return;
+    }
+    let Some(names) = state.styles.names else { return };
+    let Some(instance) = state.dom.get(id) else { return };
+    for &child in instance.children.iter() {
+        if state.dom.at(child).class == names.query {
+            state.styles.queries.dirty.insert(child);
+        }
+    }
+}
+
+/// A tree that entered without the hierarchy's hooks (loopback's join and its imports' copies, made in place): what is below `id`
+/// restyles, and the queries are checked again
+pub(crate) fn attached(state: &mut State, id: InstanceId) {
+    if state.styles.queries.live {
+        state.styles.queries.full = true;
+    }
+    if state.styles.pass.live {
+        let pass = &mut state.styles.pass;
+        pass.roots.insert(id);
+        pass.moved = true;
+        // (the sheets in it: their cascades are made again)
+        let Some(names) = state.styles.names else { return };
+        let mut stack = vec![id];
+        while let Some(at) = stack.pop() {
+            let Some(instance) = state.dom.get(at) else { continue };
+            if instance.class == names.sheet {
+                state.styles.pass.sheets.insert(at);
+            }
+            stack.extend(instance.children.iter().copied());
+        }
     }
 }
 

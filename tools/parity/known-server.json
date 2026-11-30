@@ -740,287 +740,33 @@
 	"style_pseudo": [
 		{
 			"line": "size constraint 50, 40 | children 2 descendants 2 added 0 | find nil nil | query ok 0",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled ok 50, 40 ok 0, 0",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
 		},
 		{
 			"line": "with a real constraint 30, 200",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
 		},
 		{
 			"line": "list layout 200, 200 | B 0, 0 | L1 0, 105",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
 		},
 		{
 			"line": "no rule makes it 200, 200 | B 0, 0 | L1 0, 0 | getstyled error GetStyled: Selector segment 'UIListLayout' not found (pseudo-instance does not exist)",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [::UICorner] ok 0, 9",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled TopLeftRadius [::UICorner] ok 0, 9",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [UICorner] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled BackgroundTransparency [] error GetStyled(): Selectors are not supported on class Frame",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled BackgroundTransparency [::UICorner] error GetStyled: Property 'BackgroundTransparency' not found on class 'UICorner'",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [::UIStroke] error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist)",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [::Nope] error GetStyled: Unknown pseudo-instance class 'Nope'",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled BackgroundTransparency [:Hover] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled BackgroundTransparency [#A] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled BackgroundTransparency [Frame] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled BackgroundTransparency [!!] error GetStyled: Invalid selector: Expected a selector part, but found nothing.",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [ ::UICorner ] ok 0, 9",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [::UICorner::UIStroke] error GetStyled: Invalid selector: Pseudo-element `::UIStroke` is not a valid child of `::UICorner`.",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled CornerRadius [::UICorner, ::UIStroke] error GetStyled: Invalid selector: Trailing characters after parsed selector",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "getstyled on a frame with no pseudo error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "token value 0, 3",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "state rule on the pseudo 0, 12 err=[]",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "two rules, one stroke ok 3 ok 1, 0, 0 | B's stroke ok 1",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
-		},
-		{
-			"line": "children still 2 added 2",
-			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree's pass makes none yet (UI styling package ST3)"
+			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
 		}
 	],
 	"style_queries": [
 		{
-			"line": "Small max 200 in F | active true | F L at the pass 0 0 | a frame later 0.25 0.5 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small max 50 in F | active true | F L at the pass 0.25 0.5 | a frame later 0.25 0.5 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small no conditions in F | active true | F L at the pass 0.25 0.5 | a frame later 0.25 0.5 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small max 200 in L | active true | F L at the pass 0.25 0.5 | a frame later 0 0.25 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small max 50 in L | active true | F L at the pass 0 0.25 | a frame later 0 0.25 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small no conditions in L | active true | F L at the pass 0 0.25 | a frame later 0 0.25 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small max 200 in Gui | active true | F L at the pass 0 0.25 | a frame later 0 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small max 50 in Gui | active true | F L at the pass 0 0 | a frame later 0 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Small no conditions in Gui | active true | F L at the pass 0 0 | a frame later 0 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide max 100x50, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide max 101x51, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide max 101x50, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide max 100.5x50.5, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide min 0 max 0 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 2.5-4, F 150x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 2.5-4, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 2-3, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 1-2, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 2-2, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 0-1, F 100x0 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 0-1e9, F 100x0 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide aspect 0-1, F 0x0 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide input KeyboardAndMouse | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide input Touch | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide display Small | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide display Medium | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide text Medium | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide text Large | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide reduced false | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide reduced true | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide MinSize a string | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide MinSize a number | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide PreferredInput a string | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide PreferredInput another enum | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "Wide an unknown condition | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
-			"line": "renamed Other | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		},
-		{
 			"line": "  F under UIScale 2 200, 100",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass; the size also needs a GUI layout (run.mjs --rur): ree's pass activates no query yet (UI styling package ST3)"
+			"why": "a server lays its GUI out once a script reads a size (F.AbsoluteSize, Gui.AbsoluteSize), and its queries compare those sizes from then on: plain ree lays nothing out (a GUI layout (run.mjs --rur; UI styling package ST4))"
 		},
 		{
 			"line": "min half the gui, F scale 0.5 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
+			"why": "a server lays its GUI out once a script reads a size (F.AbsoluteSize, Gui.AbsoluteSize), and its queries compare those sizes from then on: plain ree lays nothing out (a GUI layout (run.mjs --rur; UI styling package ST4))"
 		},
 		{
 			"line": "Frame@Wide > TextLabel, @Wide:Idle | active true | F L at the pass 0.375 0.125 | a frame later 0.375 0.125 active true",
-			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree's pass activates no query yet (UI styling package ST3)"
-		}
-	],
-	"style_transitions": [
-		{
-			"line": "linear 0.2 s, 0.5 to 1 from 0.50 to 1.00 moved true on the curve true",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
-		},
-		{
-			"line": "linear 0.2 s, 1 to 0 from 1.00 to 0.00 moved true on the curve true",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
-		},
-		{
-			"line": "quad out 0.2 s, 0 to 1 from 0.00 to 1.00 moved true on the curve true",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
-		},
-		{
-			"line": "quad out 0.2 s against a linear curve from 1.00 to 0.00 moved true on the curve false",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
-		},
-		{
-			"line": "a later rule without a transition takes over from 1.00 to 0.25 moved true on the curve true",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
-		},
-		{
-			"line": "it goes, the first rule's 1 comes back from 0.25 to 1.00 moved true on the curve true",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
-		},
-		{
-			"line": "signals over a 0.2 s transition per frame per frame",
-			"why": "a transition moves GetStyled's value at each frame's style pass: ree's pass runs no transition yet (UI styling package ST3)"
+			"why": "a server lays its GUI out once a script reads a size (F.AbsoluteSize, Gui.AbsoluteSize), and its queries compare those sizes from then on: plain ree lays nothing out (a GUI layout (run.mjs --rur; UI styling package ST4))"
 		}
 	],
 	"table_breadth": [
