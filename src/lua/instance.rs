@@ -2226,7 +2226,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     }));
     behaviors.add_method(base, K::IsPropertyModified as NameId, strings(NAME, method(|_, engine, id, args| {
         let name = stored_name(engine, id, property_name_arg(engine, id, args, "IsPropertyModified")?);
-        let modified = engine.state.borrow().dom.at(id).stored(name).is_some() && !no_default(engine, id, name);
+        let modified = !no_default(engine, id, name) && differs_from_default(&engine.state.borrow(), id, name);
         Ok(values([LuaValue::Boolean(modified)]))
     })));
     behaviors.add_method(base, K::ResetPropertyToDefault as NameId, strings(NAME, method(|_, engine, id, args| {
@@ -2246,7 +2246,9 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         }
         let hooks = engine.hooks.borrow();
         let mut state = engine.state.borrow_mut();
-        if state.dom.at_mut(id).unstore(name).is_some() {
+        // (a value that was the default stays what it was: no Changed)
+        let differed = differs_from_default(&state, id, name);
+        if state.dom.at_mut(id).unstore(name).is_some() && differed {
             if name == K::Name as NameId {
                 state.dom.refresh_name(&engine.reflection, id);
             }
@@ -2272,6 +2274,19 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
 /// The name an instance keeps property `name`'s value under (a constrained value's ConstrainedValue is its Value)
 fn stored_name(engine: &Engine, id: InstanceId, name: NameId) -> NameId {
     engine.member_name(engine.state.borrow().dom.at(id).class, name)
+}
+
+/// Whether an instance's own value of `name` differs from its class's default: what IsPropertyModified answers. A written default, or
+/// a value written and then set back to it, is no modification; a value equal to what a style gives is one; a TextButton's own grey
+/// BackgroundColor3 is its default, a written white one not (measured, roblox-sim 0.747, a client and a server:
+/// tools/parity/probes/style_modified.luau). A clone, a model file's value and a replicated one count alike.
+fn differs_from_default(state: &State, id: InstanceId, name: NameId) -> bool {
+    let instance = state.dom.at(id);
+    let Some(own) = instance.stored(name) else { return false };
+    match state.dom.defaults.get(instance.class, name) {
+        Some(default) => !default.same(own),
+        None => !own.is_nil(),
+    }
 }
 
 /// Properties a client keeps no default of: IsPropertyModified answers false whatever was written, and ResetPropertyToDefault raises

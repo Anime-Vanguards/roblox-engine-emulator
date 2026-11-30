@@ -17389,6 +17389,54 @@ fn service_answers_follow_a_clients_casts_and_rules() {
     );
 }
 
+/// IsPropertyModified is whether the own value differs from the class's default, as a 0.747 client and server answer it
+/// (tools/parity/probes/style_modified.luau): a written default is none, nor a value set back to it, and a clone's copy is as its
+/// original; ResetPropertyToDefault of a value that is the default fires no Changed. Before, any stored value was a modification.
+#[test]
+fn is_property_modified_is_a_value_that_differs_from_the_default() {
+    let (lua, engine) = start();
+    let output = run(
+        &lua,
+        &engine,
+        r#"
+        local Label = Instance.new("TextLabel")
+        local Changes = 0
+        Label.Changed:Connect(function() Changes += 1 end)
+        Label.BackgroundTransparency = 0
+        Label.Text = "Label"
+        Label.Visible = true
+        print("defaults written", Label:IsPropertyModified("BackgroundTransparency"), Label:IsPropertyModified("Text"), Label:IsPropertyModified("Visible"))
+        Label.BackgroundTransparency = 0.5
+        print("written", Label:IsPropertyModified("BackgroundTransparency"), Label:Clone():IsPropertyModified("BackgroundTransparency"))
+        Label.BackgroundTransparency = 0
+        print("back to the default", Label:IsPropertyModified("BackgroundTransparency"), Label:Clone():IsPropertyModified("BackgroundTransparency"))
+        task.wait()
+        Changes = 0
+        Label:ResetPropertyToDefault("Text")
+        Label.Text = "mine"
+        Label:ResetPropertyToDefault("Text")
+        task.wait()
+        print("resets", Changes, Label.Text, Label:IsPropertyModified("Text"))
+        local Button = Instance.new("TextButton")
+        local Grey = Button.BackgroundColor3
+        Button.BackgroundColor3 = Color3.new(1, 1, 1)
+        local White = Button:IsPropertyModified("BackgroundColor3")
+        Button.BackgroundColor3 = Grey
+        print("a class's own default", White, Button:IsPropertyModified("BackgroundColor3"))
+        "#,
+    );
+    assert_eq!(
+        output,
+        [
+            "print: defaults written false false false",
+            "print: written true true",
+            "print: back to the default false false",
+            "print: resets 2 Label false",
+            "print: a class's own default true false",
+        ]
+    );
+}
+
 /// Instance API errors and locks as a playing client and a server raise them (Studio 0.747: tools/parity/probes/instance_api_texts.luau):
 /// PivotTo's cast, Instance.new's class name, a key that is no string, property names that name no property a script may use, an
 /// attribute signal's text, Clone of what refuses it, GetTextBoundsParams' Parent lock, the classes that keep a parent rule, and a
