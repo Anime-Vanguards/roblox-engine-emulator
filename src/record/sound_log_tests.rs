@@ -154,7 +154,7 @@ fn seamless(rows: &[Json], lengths: &[(&str, f64)]) -> usize {
         if let Some(prev) = last.get(&voice)
             && row["event"] == "set"
             && transport.iter().all(|key| row[key] == prev[key])
-            && ["emitter", "rollOffMode", "rollOffMinDistance", "rollOffMaxDistance", "rollOffScale"].iter().any(|key| row.get(key) != prev.get(key))
+            && ["emitter", "rollOffMode", "rollOffMinDistance", "rollOffMaxDistance", "rollOffScale", "dopplerScale", "distanceFactor"].iter().any(|key| row.get(key) != prev.get(key))
         {
             let length = lengths.iter().find(|(id, _)| row["soundId"] == *id).map_or(f64::INFINITY, |(_, length)| *length);
             let at = number(prev, "timePosition") + (number(row, "time") - number(prev, "time")) * number(prev, "playbackSpeed");
@@ -199,6 +199,9 @@ fn the_spatial_fixture_is_what_the_recorder_writes() {
     let tail: Vec<String> = tone.iter().skip(31).map(|row| format!("{} {}", row["event"].as_str().unwrap(), row["emitter"].get("position").map_or("null".to_string(), |at| at.to_string()))).collect();
     assert_eq!(tail, ["set [30.0,10.0,-5.0]", "set null", "set [30.0,10.0,-5.0]", "stop [30.0,10.0,-5.0]"]);
     assert_eq!(number(tone[31], "rollOffMaxDistance"), 20.0);
+    // SoundService's DopplerScale and DistanceFactor on every placed row, as a client has them by default
+    assert!(tone.iter().filter(|row| row["emitter"].is_object()).all(|row| number(row, "dopplerScale") == 1.0 && number(row, "distanceFactor") == 3.33));
+    assert!(tone[32].get("dopplerScale").is_none(), "a flat row has no Doppler"); 
     assert!(tone[32].get("rollOffMode").is_none(), "a flat row has no roll-off");
     // the Sound in the attachment of the turned part, heard at the attachment's world position
     let chime = of("Chime");
@@ -244,6 +247,33 @@ fn a_local_play_is_heard_from_where_its_sound_was() {
     assert_eq!(number(&rows[0], "rollOffMinDistance"), 4.0);
     assert!(rows[1].get("emitter").is_none(), "a flat Sound's local play is flat");
     assert!(!events["listener"].as_array().unwrap().is_empty(), "a placed local play brings the listener");
+}
+
+/// SoundService's DopplerScale and DistanceFactor are sampled with the rest of a placed voice's state: a change writes a `set`
+#[test]
+fn a_doppler_change_places_the_voice_anew() {
+    let (events, _) = record(
+        "doppler-fields",
+        r#"
+	local P = Instance.new("Part")
+	P.Anchored = true
+	P.Position = Vector3.new(0, 0, -20)
+	P.Parent = workspace
+	local S = New(TWO, "Hum", P)
+	S.Looped = true
+	S:Play()
+	Frames(3)
+	game:GetService("SoundService").DopplerScale = 2
+	Frames(2)
+	game:GetService("SoundService").DistanceFactor = 10
+	Frames(2)
+"#,
+        0.3,
+    );
+    let rows = rows(&events);
+    let got: Vec<(String, f64, f64)> = rows.iter().map(|row| (row["event"].as_str().unwrap().to_string(), number(row, "dopplerScale"), number(row, "distanceFactor"))).collect();
+    assert_eq!(got, [("play".to_string(), 1.0, 3.33), ("set".to_string(), 2.0, 3.33), ("set".to_string(), 2.0, 10.0)]);
+    assert_eq!(seamless(&rows, &[("rbxassetid://9100000007", 2.0)]), 2);
 }
 
 /// Many voices moving in one frame: a row each a frame, each playing on without a seam; a listener that never moves is one entry

@@ -363,17 +363,17 @@ struct SoundRow {
 }
 
 /// A spatial voice's row's `emitter` (None: `null`, flat now) and, with an emitter, its `rollOffMode`, `rollOffMinDistance`,
-/// `rollOffMaxDistance` and `rollOffScale`.
+/// `rollOffMaxDistance`, `rollOffScale`, `dopplerScale` and `distanceFactor`.
 #[derive(Clone)]
 struct RowPlace {
     emitter: Option<Emitter>,
-    roll_off: Option<(&'static str, f64, f64, f64)>,
+    roll_off: Option<(&'static str, f64, f64, f64, f64, f64)>,
 }
 
 impl Serialize for SoundRow {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let placed = self.place.as_ref().map_or(0, |place| if place.roll_off.is_some() { 5 } else { 1 });
+        let placed = self.place.as_ref().map_or(0, |place| if place.roll_off.is_some() { 7 } else { 1 });
         let mut row = serializer.serialize_struct("SoundRow", 14 + placed)?;
         row.serialize_field("time", &self.time)?;
         row.serialize_field("frame", &self.frame)?;
@@ -391,11 +391,13 @@ impl Serialize for SoundRow {
         row.serialize_field("loopRegion", &self.loop_region)?;
         if let Some(place) = &self.place {
             row.serialize_field("emitter", &place.emitter)?;
-            if let Some((mode, min, max, scale)) = place.roll_off {
+            if let Some((mode, min, max, scale, doppler, factor)) = place.roll_off {
                 row.serialize_field("rollOffMode", mode)?;
                 row.serialize_field("rollOffMinDistance", &min)?;
                 row.serialize_field("rollOffMaxDistance", &max)?;
                 row.serialize_field("rollOffScale", &scale)?;
+                row.serialize_field("dopplerScale", &doppler)?;
+                row.serialize_field("distanceFactor", &factor)?;
             }
         }
         row.end()
@@ -411,7 +413,7 @@ impl SoundRow {
                 None => RowPlace { emitter: None, roll_off: None },
                 Some(spot) => RowPlace {
                     emitter: Some(Emitter { kind: spot.kind, path: state.dom.full_name(reflection, spot.parent), position: spot.position }),
-                    roll_off: Some((spot.mode, spot.min, spot.max, spot.scale)),
+                    roll_off: Some((spot.mode, spot.min, spot.max, spot.scale, spot.doppler, spot.factor)),
                 },
             })
         });
@@ -456,6 +458,9 @@ struct Spot {
     min: f64,
     max: f64,
     scale: f64,
+    /// SoundService's DopplerScale and DistanceFactor (the pitch a client gives a moving voice: docs/cli.md)
+    doppler: f64,
+    factor: f64,
 }
 
 /// A Sound's open voice: from the first start heard until its stop or end ([`Inner::hear`]).
@@ -480,6 +485,8 @@ struct SpotNames {
     min: NameId,
     max: NameId,
     scale: NameId,
+    doppler: NameId,
+    factor: NameId,
     sound_service: ClassId,
 }
 
@@ -492,6 +499,8 @@ impl SpotNames {
             min: reflection.name_id("RollOffMinDistance")?,
             max: reflection.name_id("RollOffMaxDistance")?,
             scale: reflection.name_id("RolloffScale")?,
+            doppler: reflection.name_id("DopplerScale")?,
+            factor: reflection.name_id("DistanceFactor")?,
             sound_service: reflection.class_id("SoundService")?,
         })
     }
@@ -1180,7 +1189,8 @@ impl Inner {
                 found
             }
         };
-        let scale = service.and_then(|service| state.dom.number(service, names.scale)).unwrap_or(1.0);
+        let read = |name: NameId, default: f64| service.and_then(|service| state.dom.number(service, name)).unwrap_or(default);
+        let (scale, doppler, factor) = (read(names.scale, 1.0), read(names.doppler, 1.0), read(names.factor, 3.33));
         Some(Spot {
             kind,
             parent,
@@ -1189,6 +1199,8 @@ impl Inner {
             min: round(min),
             max: round(max),
             scale: round(scale),
+            doppler: round(doppler),
+            factor: round(factor),
         })
     }
 
