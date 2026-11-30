@@ -2907,6 +2907,489 @@ fn rojo_sync_rules_mount_as_rojo_builds_them() {
     ]);
 }
 
+/// A Rojo project's `emitLegacyScripts` (absent, null, true or false) mounts what `rojo build` 7.6.1 builds of this fixture
+/// (7.7.0-rc.1 and 7.7.0 build the same but 7.7.0's `init.plugin.luau`): the expected trees are its rbxlx and rbxmx outputs,
+/// RunContext Legacy left out (Rojo writes it for a legacy server script, which reads Legacy as a Script's default). Absent and
+/// null are true; with true a `.server` file is a Script and a `.client` file a LocalScript, with false Scripts of RunContext
+/// Server and Client, their init files, `.lua` spellings and `$path`s to them alike. Each project file's own setting decides for
+/// its tree: a folder's default.project.json, a project file beside other files, a `$path` to a project file, a project inside
+/// one of another setting; one without it is true whatever the outer one says. Modules, plugin scripts, `$className` nodes and
+/// `.model.json` files are the same either way; a meta file's RunContext is written over the file's (an adjacent meta file's
+/// className is not read, a directory's `<name>.meta.json` beside it neither). A setting that is no boolean is refused, as Rojo
+/// refuses the project.
+#[test]
+fn rojo_emit_legacy_scripts_mounts_as_rojo_builds_it() {
+    const FILES: &[(&str, &str)] = &[
+        ("default.project.json", r#"{"name":"Fx",@SETTING@"tree":{"$className":"DataModel","ReplicatedStorage":{"Src":{"$path":"src"},"Meta":{"$path":"meta"},"NestT":{"$path":"nest-t"},"NestF":{"$path":"nest-f"},"NestA":{"$path":"nest-a"},"NestCN":{"$path":"nest-f/cn.project.json"},"FileT":{"$path":"file-t.project.json"},"FileF":{"$path":"file-f.project.json"},"FileA":{"$path":"file-a.project.json"},"CNScript":{"$className":"Script"},"CNLocal":{"$className":"LocalScript"},"CNModule":{"$className":"ModuleScript"},"Direct":{"$path":"src/a.server.luau"},"DirectC":{"$path":"src/b.client.luau"},"DirectInit":{"$path":"src/InitS"},"DirectInitC":{"$path":"src/InitC"},"DirectMeta":{"$path":"meta/g.server.luau"},"DirectPlugin":{"$path":"src/p.plugin.luau"}},"ServerScriptService":{"S":{"$path":"src/a.server.luau"}},"StarterPlayer":{"StarterPlayerScripts":{"C":{"$path":"src/b.client.luau"}}}}}"#),
+        ("file-a.project.json", r#"{"name":"F-absent","tree":{"$className":"Folder","S":{"$path":"fsrc/a.server.luau"},"C":{"$path":"fsrc/b.client.luau"},"D":{"$path":"fsrc"}}}"#),
+        ("file-f.project.json", r#"{"name":"F-false","emitLegacyScripts":false,"tree":{"$className":"Folder","S":{"$path":"fsrc/a.server.luau"},"C":{"$path":"fsrc/b.client.luau"},"D":{"$path":"fsrc"}}}"#),
+        ("file-t.project.json", r#"{"name":"F-true","emitLegacyScripts":true,"tree":{"$className":"Folder","S":{"$path":"fsrc/a.server.luau"},"C":{"$path":"fsrc/b.client.luau"},"D":{"$path":"fsrc"}}}"#),
+        ("fsrc/a.server.luau", r#"print('a')"#),
+        ("fsrc/b.client.luau", r#"print('b')"#),
+        ("meta/InitAdj/init.server.luau", r#"print('InitAdj')"#),
+        ("meta/InitAdj.meta.json", r#"{"properties":{"RunContext":"Client"}}"#),
+        ("meta/InitMetaC/init.client.luau", r#"print('InitMetaC')"#),
+        ("meta/InitMetaC/init.meta.json", r#"{"properties":{"RunContext":"Server"}}"#),
+        ("meta/InitMetaS/init.meta.json", r#"{"properties":{"RunContext":"Client"}}"#),
+        ("meta/InitMetaS/init.server.luau", r#"print('InitMetaS')"#),
+        ("meta/g.meta.json", r#"{"properties":{"RunContext":"Client"}}"#),
+        ("meta/g.server.luau", r#"print('g')"#),
+        ("meta/h.client.luau", r#"print('h')"#),
+        ("meta/h.meta.json", r#"{"properties":{"RunContext":"Server"}}"#),
+        ("meta/i.server.luau", r#"print('i')"#),
+        ("meta/i.server.meta.json", r#"{"properties":{"RunContext":"Client"}}"#),
+        ("meta/l.meta.json", r#"{"className":"LocalScript"}"#),
+        ("meta/l.server.luau", r#"print('l')"#),
+        ("meta/m.model.json", r#"{"className":"Script"}"#),
+        ("meta/n.model.json", r#"{"className":"LocalScript"}"#),
+        ("meta/o.model.json", r#"{"className":"Script","properties":{"RunContext":"Client"}}"#),
+        ("meta/r.meta.json", r#"{"properties":{"RunContext":"Legacy"}}"#),
+        ("meta/r.server.luau", r#"print('r')"#),
+        ("meta/s.client.luau", r#"print('s')"#),
+        ("meta/s.meta.json", r#"{"properties":{"RunContext":"Legacy"}}"#),
+        ("meta/sib.project.json", r#"{"name":"Sib","emitLegacyScripts":false,"tree":{"$path":"sibsrc"}}"#),
+        ("meta/siba.project.json", r#"{"name":"SibA","tree":{"$path":"sibasrc"}}"#),
+        ("meta/sibasrc/x.server.luau", r#"print('x')"#),
+        ("meta/sibasrc/y.client.luau", r#"print('y')"#),
+        ("meta/sibsrc/x.server.luau", r#"print('x')"#),
+        ("meta/sibsrc/y.client.luau", r#"print('y')"#),
+        ("meta/sibt.project.json", r#"{"name":"SibT","emitLegacyScripts":true,"tree":{"$path":"sibtsrc"}}"#),
+        ("meta/sibtsrc/x.server.luau", r#"print('x')"#),
+        ("meta/sibtsrc/y.client.luau", r#"print('y')"#),
+        ("meta/t.meta.json", r#"{"properties":{"Disabled":true}}"#),
+        ("meta/t.server.luau", r#"print('t')"#),
+        ("meta/w.meta.json", r#"{"properties":{"RunContext":"Server"}}"#),
+        ("meta/w.plugin.luau", r#"print('w')"#),
+        ("model.project.json", r#"{"name":"Model",@SETTING@"tree":{"$path":"src"}}"#),
+        ("nest-a/cn.project.json", r#"{"name":"CN","tree":{"$className":"Folder","S":{"$path":"src/a.server.luau"},"L":{"$className":"LocalScript"}}}"#),
+        ("nest-a/default.project.json", r#"{"name":"N-absent","tree":{"$path":"src"}}"#),
+        ("nest-a/src/DeepA/default.project.json", r#"{"name":"DeepA","tree":{"$path":"src"}}"#),
+        ("nest-a/src/DeepA/src/a.server.luau", r#"print('a')"#),
+        ("nest-a/src/DeepA/src/b.client.luau", r#"print('b')"#),
+        ("nest-a/src/DeepX/default.project.json", r#"{"name":"DeepX","emitLegacyScripts":false,"tree":{"$path":"src"}}"#),
+        ("nest-a/src/DeepX/src/a.server.luau", r#"print('a')"#),
+        ("nest-a/src/DeepX/src/b.client.luau", r#"print('b')"#),
+        ("nest-a/src/InitC/init.client.luau", r#"print('InitC')"#),
+        ("nest-a/src/InitS/init.server.luau", r#"print('InitS')"#),
+        ("nest-a/src/a.server.luau", r#"print('a')"#),
+        ("nest-a/src/b.client.luau", r#"print('b')"#),
+        ("nest-a/src/c.luau", r#"return 'c'"#),
+        ("nest-f/cn.project.json", r#"{"name":"CN","emitLegacyScripts":false,"tree":{"$className":"Folder","S":{"$path":"src/a.server.luau"},"L":{"$className":"LocalScript"}}}"#),
+        ("nest-f/default.project.json", r#"{"name":"N-false","emitLegacyScripts":false,"tree":{"$path":"src"}}"#),
+        ("nest-f/src/DeepA/default.project.json", r#"{"name":"DeepA","tree":{"$path":"src"}}"#),
+        ("nest-f/src/DeepA/src/a.server.luau", r#"print('a')"#),
+        ("nest-f/src/DeepA/src/b.client.luau", r#"print('b')"#),
+        ("nest-f/src/DeepX/default.project.json", r#"{"name":"DeepX","emitLegacyScripts":true,"tree":{"$path":"src"}}"#),
+        ("nest-f/src/DeepX/src/a.server.luau", r#"print('a')"#),
+        ("nest-f/src/DeepX/src/b.client.luau", r#"print('b')"#),
+        ("nest-f/src/InitC/init.client.luau", r#"print('InitC')"#),
+        ("nest-f/src/InitS/init.server.luau", r#"print('InitS')"#),
+        ("nest-f/src/a.server.luau", r#"print('a')"#),
+        ("nest-f/src/b.client.luau", r#"print('b')"#),
+        ("nest-f/src/c.luau", r#"return 'c'"#),
+        ("nest-t/cn.project.json", r#"{"name":"CN","emitLegacyScripts":true,"tree":{"$className":"Folder","S":{"$path":"src/a.server.luau"},"L":{"$className":"LocalScript"}}}"#),
+        ("nest-t/default.project.json", r#"{"name":"N-true","emitLegacyScripts":true,"tree":{"$path":"src"}}"#),
+        ("nest-t/src/DeepA/default.project.json", r#"{"name":"DeepA","tree":{"$path":"src"}}"#),
+        ("nest-t/src/DeepA/src/a.server.luau", r#"print('a')"#),
+        ("nest-t/src/DeepA/src/b.client.luau", r#"print('b')"#),
+        ("nest-t/src/DeepX/default.project.json", r#"{"name":"DeepX","emitLegacyScripts":false,"tree":{"$path":"src"}}"#),
+        ("nest-t/src/DeepX/src/a.server.luau", r#"print('a')"#),
+        ("nest-t/src/DeepX/src/b.client.luau", r#"print('b')"#),
+        ("nest-t/src/InitC/init.client.luau", r#"print('InitC')"#),
+        ("nest-t/src/InitS/init.server.luau", r#"print('InitS')"#),
+        ("nest-t/src/a.server.luau", r#"print('a')"#),
+        ("nest-t/src/b.client.luau", r#"print('b')"#),
+        ("nest-t/src/c.luau", r#"return 'c'"#),
+        ("src/InitC/init.client.luau", r#"print('InitC')"#),
+        ("src/InitCL/init.client.lua", r#"print('InitCL')"#),
+        ("src/InitM/init.luau", r#"return 'InitM'"#),
+        ("src/InitML/init.lua", r#"return 'InitML'"#),
+        ("src/InitP/init.plugin.luau", r#"print('InitP')"#),
+        ("src/InitS/init.server.luau", r#"print('InitS')"#),
+        ("src/InitS/k.luau", r#"return 'k'"#),
+        ("src/InitSL/init.server.lua", r#"print('InitSL')"#),
+        ("src/a.server.luau", r#"print('a')"#),
+        ("src/b.client.luau", r#"print('b')"#),
+        ("src/c.luau", r#"return 'c'"#),
+        ("src/d.server.lua", r#"print('d')"#),
+        ("src/e.client.lua", r#"print('e')"#),
+        ("src/f.lua", r#"return 'f'"#),
+        ("src/p.plugin.luau", r#"print('p')"#),
+        ("src/q.plugin.lua", r#"print('q')"#),
+    ];
+    const TRUE_DEFAULT: &[&str] = &[
+        r#"ReplicatedStorage "ReplicatedStorage""#,
+        r#"  LocalScript "CNLocal""#,
+        r#"  ModuleScript "CNModule""#,
+        r#"  Script "CNScript""#,
+        r#"  Script "Direct""#,
+        r#"  LocalScript "DirectC""#,
+        r#"  Script "DirectInit""#,
+        r#"    ModuleScript "k""#,
+        r#"  LocalScript "DirectInitC""#,
+        r#"  Script "DirectMeta" RunContext=Client"#,
+        r#"  Script "DirectPlugin" RunContext=Plugin"#,
+        r#"  Folder "FileA""#,
+        r#"    LocalScript "C""#,
+        r#"    Folder "D""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Script "S""#,
+        r#"  Folder "FileF""#,
+        r#"    Script "C" RunContext=Client"#,
+        r#"    Folder "D""#,
+        r#"      Script "a" RunContext=Server"#,
+        r#"      Script "b" RunContext=Client"#,
+        r#"    Script "S" RunContext=Server"#,
+        r#"  Folder "FileT""#,
+        r#"    LocalScript "C""#,
+        r#"    Folder "D""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Script "S""#,
+        r#"  Folder "Meta""#,
+        r#"    Script "InitAdj""#,
+        r#"    LocalScript "InitMetaC" RunContext=Server"#,
+        r#"    Script "InitMetaS" RunContext=Client"#,
+        r#"    Script "g" RunContext=Client"#,
+        r#"    LocalScript "h" RunContext=Server"#,
+        r#"    Script "i""#,
+        r#"    Script "l""#,
+        r#"    Script "m""#,
+        r#"    LocalScript "n""#,
+        r#"    Script "o" RunContext=Client"#,
+        r#"    Script "r""#,
+        r#"    LocalScript "s""#,
+        r#"    Folder "Sib""#,
+        r#"      Script "x" RunContext=Server"#,
+        r#"      Script "y" RunContext=Client"#,
+        r#"    Folder "SibA""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Folder "sibasrc""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Folder "sibsrc""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Folder "SibT""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Folder "sibtsrc""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Script "t" Disabled=true"#,
+        r#"    Script "w" RunContext=Server"#,
+        r#"  Folder "NestA""#,
+        r#"    Folder "DeepA""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Folder "DeepX""#,
+        r#"      Script "a" RunContext=Server"#,
+        r#"      Script "b" RunContext=Client"#,
+        r#"    LocalScript "InitC""#,
+        r#"    Script "InitS""#,
+        r#"    Script "a""#,
+        r#"    LocalScript "b""#,
+        r#"    ModuleScript "c""#,
+        r#"  Folder "NestCN""#,
+        r#"    LocalScript "L""#,
+        r#"    Script "S" RunContext=Server"#,
+        r#"  Folder "NestF""#,
+        r#"    Folder "DeepA""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Folder "DeepX""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Script "InitC" RunContext=Client"#,
+        r#"    Script "InitS" RunContext=Server"#,
+        r#"    Script "a" RunContext=Server"#,
+        r#"    Script "b" RunContext=Client"#,
+        r#"    ModuleScript "c""#,
+        r#"  Folder "NestT""#,
+        r#"    Folder "DeepA""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Folder "DeepX""#,
+        r#"      Script "a" RunContext=Server"#,
+        r#"      Script "b" RunContext=Client"#,
+        r#"    LocalScript "InitC""#,
+        r#"    Script "InitS""#,
+        r#"    Script "a""#,
+        r#"    LocalScript "b""#,
+        r#"    ModuleScript "c""#,
+        r#"  Folder "Src""#,
+        r#"    LocalScript "InitC""#,
+        r#"    LocalScript "InitCL""#,
+        r#"    ModuleScript "InitM""#,
+        r#"    ModuleScript "InitML""#,
+        r#"    Folder "InitP""#,
+        r#"      Script "init" RunContext=Plugin"#,
+        r#"    Script "InitS""#,
+        r#"      ModuleScript "k""#,
+        r#"    Script "InitSL""#,
+        r#"    Script "a""#,
+        r#"    LocalScript "b""#,
+        r#"    ModuleScript "c""#,
+        r#"    Script "d""#,
+        r#"    LocalScript "e""#,
+        r#"    ModuleScript "f""#,
+        r#"    Script "p" RunContext=Plugin"#,
+        r#"    Script "q" RunContext=Plugin"#,
+        r#"ServerScriptService "ServerScriptService""#,
+        r#"  Script "S""#,
+        r#"StarterPlayer "StarterPlayer""#,
+        r#"  StarterPlayerScripts "StarterPlayerScripts""#,
+        r#"    LocalScript "C""#,
+    ];
+    const TRUE_MODEL: &[&str] = &[
+        r#"Folder "Model""#,
+        r#"  LocalScript "InitC""#,
+        r#"  LocalScript "InitCL""#,
+        r#"  ModuleScript "InitM""#,
+        r#"  ModuleScript "InitML""#,
+        r#"  Folder "InitP""#,
+        r#"    Script "init" RunContext=Plugin"#,
+        r#"  Script "InitS""#,
+        r#"    ModuleScript "k""#,
+        r#"  Script "InitSL""#,
+        r#"  Script "a""#,
+        r#"  LocalScript "b""#,
+        r#"  ModuleScript "c""#,
+        r#"  Script "d""#,
+        r#"  LocalScript "e""#,
+        r#"  ModuleScript "f""#,
+        r#"  Script "p" RunContext=Plugin"#,
+        r#"  Script "q" RunContext=Plugin"#,
+    ];
+    const FALSE_DEFAULT: &[&str] = &[
+        r#"ReplicatedStorage "ReplicatedStorage""#,
+        r#"  LocalScript "CNLocal""#,
+        r#"  ModuleScript "CNModule""#,
+        r#"  Script "CNScript""#,
+        r#"  Script "Direct" RunContext=Server"#,
+        r#"  Script "DirectC" RunContext=Client"#,
+        r#"  Script "DirectInit" RunContext=Server"#,
+        r#"    ModuleScript "k""#,
+        r#"  Script "DirectInitC" RunContext=Client"#,
+        r#"  Script "DirectMeta" RunContext=Client"#,
+        r#"  Script "DirectPlugin" RunContext=Plugin"#,
+        r#"  Folder "FileA""#,
+        r#"    LocalScript "C""#,
+        r#"    Folder "D""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Script "S""#,
+        r#"  Folder "FileF""#,
+        r#"    Script "C" RunContext=Client"#,
+        r#"    Folder "D""#,
+        r#"      Script "a" RunContext=Server"#,
+        r#"      Script "b" RunContext=Client"#,
+        r#"    Script "S" RunContext=Server"#,
+        r#"  Folder "FileT""#,
+        r#"    LocalScript "C""#,
+        r#"    Folder "D""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Script "S""#,
+        r#"  Folder "Meta""#,
+        r#"    Script "InitAdj" RunContext=Server"#,
+        r#"    Script "InitMetaC" RunContext=Server"#,
+        r#"    Script "InitMetaS" RunContext=Client"#,
+        r#"    Script "g" RunContext=Client"#,
+        r#"    Script "h" RunContext=Server"#,
+        r#"    Script "i" RunContext=Server"#,
+        r#"    Script "l" RunContext=Server"#,
+        r#"    Script "m""#,
+        r#"    LocalScript "n""#,
+        r#"    Script "o" RunContext=Client"#,
+        r#"    Script "r""#,
+        r#"    Script "s""#,
+        r#"    Folder "Sib""#,
+        r#"      Script "x" RunContext=Server"#,
+        r#"      Script "y" RunContext=Client"#,
+        r#"    Folder "SibA""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Folder "sibasrc""#,
+        r#"      Script "x" RunContext=Server"#,
+        r#"      Script "y" RunContext=Client"#,
+        r#"    Folder "sibsrc""#,
+        r#"      Script "x" RunContext=Server"#,
+        r#"      Script "y" RunContext=Client"#,
+        r#"    Folder "SibT""#,
+        r#"      Script "x""#,
+        r#"      LocalScript "y""#,
+        r#"    Folder "sibtsrc""#,
+        r#"      Script "x" RunContext=Server"#,
+        r#"      Script "y" RunContext=Client"#,
+        r#"    Script "t" RunContext=Server Disabled=true"#,
+        r#"    Script "w" RunContext=Server"#,
+        r#"  Folder "NestA""#,
+        r#"    Folder "DeepA""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Folder "DeepX""#,
+        r#"      Script "a" RunContext=Server"#,
+        r#"      Script "b" RunContext=Client"#,
+        r#"    LocalScript "InitC""#,
+        r#"    Script "InitS""#,
+        r#"    Script "a""#,
+        r#"    LocalScript "b""#,
+        r#"    ModuleScript "c""#,
+        r#"  Folder "NestCN""#,
+        r#"    LocalScript "L""#,
+        r#"    Script "S" RunContext=Server"#,
+        r#"  Folder "NestF""#,
+        r#"    Folder "DeepA""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Folder "DeepX""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Script "InitC" RunContext=Client"#,
+        r#"    Script "InitS" RunContext=Server"#,
+        r#"    Script "a" RunContext=Server"#,
+        r#"    Script "b" RunContext=Client"#,
+        r#"    ModuleScript "c""#,
+        r#"  Folder "NestT""#,
+        r#"    Folder "DeepA""#,
+        r#"      Script "a""#,
+        r#"      LocalScript "b""#,
+        r#"    Folder "DeepX""#,
+        r#"      Script "a" RunContext=Server"#,
+        r#"      Script "b" RunContext=Client"#,
+        r#"    LocalScript "InitC""#,
+        r#"    Script "InitS""#,
+        r#"    Script "a""#,
+        r#"    LocalScript "b""#,
+        r#"    ModuleScript "c""#,
+        r#"  Folder "Src""#,
+        r#"    Script "InitC" RunContext=Client"#,
+        r#"    Script "InitCL" RunContext=Client"#,
+        r#"    ModuleScript "InitM""#,
+        r#"    ModuleScript "InitML""#,
+        r#"    Folder "InitP""#,
+        r#"      Script "init" RunContext=Plugin"#,
+        r#"    Script "InitS" RunContext=Server"#,
+        r#"      ModuleScript "k""#,
+        r#"    Script "InitSL" RunContext=Server"#,
+        r#"    Script "a" RunContext=Server"#,
+        r#"    Script "b" RunContext=Client"#,
+        r#"    ModuleScript "c""#,
+        r#"    Script "d" RunContext=Server"#,
+        r#"    Script "e" RunContext=Client"#,
+        r#"    ModuleScript "f""#,
+        r#"    Script "p" RunContext=Plugin"#,
+        r#"    Script "q" RunContext=Plugin"#,
+        r#"ServerScriptService "ServerScriptService""#,
+        r#"  Script "S" RunContext=Server"#,
+        r#"StarterPlayer "StarterPlayer""#,
+        r#"  StarterPlayerScripts "StarterPlayerScripts""#,
+        r#"    Script "C" RunContext=Client"#,
+    ];
+    const FALSE_MODEL: &[&str] = &[
+        r#"Folder "Model""#,
+        r#"  Script "InitC" RunContext=Client"#,
+        r#"  Script "InitCL" RunContext=Client"#,
+        r#"  ModuleScript "InitM""#,
+        r#"  ModuleScript "InitML""#,
+        r#"  Folder "InitP""#,
+        r#"    Script "init" RunContext=Plugin"#,
+        r#"  Script "InitS" RunContext=Server"#,
+        r#"    ModuleScript "k""#,
+        r#"  Script "InitSL" RunContext=Server"#,
+        r#"  Script "a" RunContext=Server"#,
+        r#"  Script "b" RunContext=Client"#,
+        r#"  ModuleScript "c""#,
+        r#"  Script "d" RunContext=Server"#,
+        r#"  Script "e" RunContext=Client"#,
+        r#"  ModuleScript "f""#,
+        r#"  Script "p" RunContext=Plugin"#,
+        r#"  Script "q" RunContext=Plugin"#,
+    ];
+    let lister = r#"
+        local function show(instance)
+            local text = instance.ClassName .. ' "' .. instance.Name .. '"'
+            if instance:IsA("BaseScript") then
+                if instance.RunContext ~= Enum.RunContext.Legacy then
+                    text ..= " RunContext=" .. instance.RunContext.Name
+                end
+                if instance.Disabled then
+                    text ..= " Disabled=true"
+                end
+            end
+            return text
+        end
+        local function list(instance, depth, only)
+            print("tree", string.rep("  ", depth) .. show(instance))
+            for _, child in instance:GetChildren() do
+                if not only or child.Name == only then
+                    list(child, depth + 1)
+                end
+            end
+        end
+        local RS = game:GetService("ReplicatedStorage")
+        if RS:FindFirstChild("Model") then
+            list(RS.Model, 0)
+        else
+            list(RS, 0)
+            list(game:GetService("ServerScriptService"), 0)
+            -- (ree's StarterPlayer holds a StarterCharacterScripts, as Studio's does; the project maps the other one)
+            list(game:GetService("StarterPlayer"), 0, "StarterPlayerScripts")
+        end
+    "#;
+    let dir = std::env::temp_dir().join(format!("ree-emit-legacy-test-{}", std::process::id()));
+    let mounted = |setting: &str, project: &str| -> Vec<String> {
+        let _ = std::fs::remove_dir_all(&dir);
+        for (relative, text) in FILES {
+            let file = dir.join(relative);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text.replace("@SETTING@", setting)).unwrap();
+        }
+        let tree = crate::rojo::Tree::read(&dir.join(project), None).unwrap();
+        let (lua, engine) = start();
+        for mount in &tree.mounts {
+            super::project::mount_at(&engine, mount).unwrap();
+        }
+        let output = run(&lua, &engine, lister);
+        drop(lua);
+        output.into_iter().map(|line| line.strip_prefix("print: tree ").map(str::to_string).unwrap_or_else(|| format!("(not a tree line) {line}"))).collect()
+    };
+    for setting in ["", r#""emitLegacyScripts":true,"#, r#""emitLegacyScripts":null,"#] {
+        assert_eq!(mounted(setting, "default.project.json"), TRUE_DEFAULT, "{setting}");
+        assert_eq!(mounted(setting, "model.project.json"), TRUE_MODEL, "{setting}");
+    }
+    assert_eq!(mounted(r#""emitLegacyScripts":false,"#, "default.project.json"), FALSE_DEFAULT);
+    assert_eq!(mounted(r#""emitLegacyScripts":false,"#, "model.project.json"), FALSE_MODEL);
+    // (Rojo 7.6.1: "Failed to deserialize JSON"; a nested project of that kind mounts its folder as it is, reported)
+    let _ = mounted(r#""emitLegacyScripts":"no","#, "file-a.project.json");
+    let refused = crate::rojo::Tree::read(&dir.join("default.project.json"), None).unwrap_err();
+    assert!(refused.ends_with("default.project.json: not a valid Rojo project (emitLegacyScripts is not a boolean)"), "{refused}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A nested project whose `emitLegacyScripts` is no boolean (Rojo refuses the build) is reported: a folder's own
+/// default.project.json mounts the folder as it is, a project file beside other files mounts nothing
+#[test]
+fn a_nested_project_whose_emit_legacy_scripts_is_no_boolean_is_reported() {
+    let files: &[(&str, &[u8])] = &[
+        ("A/n/default.project.json", br#"{ "name": "N", "emitLegacyScripts": "no", "tree": { "$path": "src" } }"#),
+        ("A/n/m.client.luau", b"print('m')"),
+        ("A/x.project.json", br#"{ "name": "X", "emitLegacyScripts": 1, "tree": { "$className": "Folder" } }"#),
+    ];
+    let (tree, reported) = mount_and_list("emit-legacy-refused", files, &[]);
+    assert_eq!(tree, [r#"Folder "n""#, r#"  LocalScript "m""#]);
+    assert_eq!(
+        reported,
+        [
+            "warn: <root>/A/n/default.project.json: not a valid Rojo project (emitLegacyScripts is not a boolean; Rojo refuses the build); the directory mounts as it is",
+            "warn: <root>/A/x.project.json: not a valid Rojo project (emitLegacyScripts is not a boolean; Rojo refuses the build); not mounted",
+        ]
+    );
+}
+
 /// Rojo's data files and meta files, as `rojo build` 7.6.1 builds them (project/data_files.rs, json_model.rs's meta files): TOML
 /// and YAML modules return their data from the source Rojo writes; JSON modules, models and project files read as lenient
 /// JSONC, and a JSON module holding NUL runs Rojo's source, which no client compiles; `x.meta.json` gives the instance `x.*`

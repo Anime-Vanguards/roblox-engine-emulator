@@ -623,18 +623,47 @@ impl StudioIndex {
     }
 }
 
-/// Rojo's script rules: a file's suffix, its instance's class and the RunContext it sets (`.plugin.luau` is a Script that runs in
-/// a plugin alone). A rule takes its suffix in lower case only: `A.LUAU` and `C.SERVER.LUAU` make nothing, `E.Server.luau` is a
-/// ModuleScript "E.Server" (`rojo build` 7.6.1 and 7.7.0, whose sync rules are case-sensitive globs, on Windows too).
-const SCRIPT_SUFFIXES: &[(&str, &str, Option<&str>)] = &[
-    (".server.luau", "Script", None),
-    (".server.lua", "Script", None),
-    (".client.luau", "LocalScript", None),
-    (".client.lua", "LocalScript", None),
-    (".plugin.luau", "Script", Some("Plugin")),
-    (".plugin.lua", "Script", Some("Plugin")),
-    (".luau", "ModuleScript", None),
-    (".lua", "ModuleScript", None),
+/// What a script file is to Rojo (its ScriptType), which with the project's `emitLegacyScripts` gives the instance's class and
+/// RunContext ([`ScriptKind::class`])
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ScriptKind {
+    Server,
+    Client,
+    Plugin,
+    Module,
+}
+
+impl ScriptKind {
+    /// The class and the RunContext a script of this kind is made with, as `rojo build` 7.6.1 and 7.7.0 make it: with the
+    /// `emitLegacyScripts` of the project file it belongs to true (the default, also when it is absent or null), a server script
+    /// is a Script (Rojo writes its RunContext Legacy, the Script's default, so ree writes nothing) and a client script a
+    /// LocalScript; with it false, Scripts with RunContext Server and Client. Each project file's own setting decides for its
+    /// tree, a project inside another included (one without it is true whatever the outer one says); modules and plugin scripts
+    /// are the same either way, and a meta file's RunContext is written after it.
+    fn class(self, emit_legacy_scripts: bool) -> (&'static str, Option<&'static str>) {
+        match (self, emit_legacy_scripts) {
+            (ScriptKind::Server, true) => ("Script", None),
+            (ScriptKind::Server, false) => ("Script", Some("Server")),
+            (ScriptKind::Client, true) => ("LocalScript", None),
+            (ScriptKind::Client, false) => ("Script", Some("Client")),
+            (ScriptKind::Plugin, _) => ("Script", Some("Plugin")),
+            (ScriptKind::Module, _) => ("ModuleScript", None),
+        }
+    }
+}
+
+/// Rojo's script rules: a file's suffix and the kind of script it makes (`.plugin.luau` is a Script that runs in a plugin alone).
+/// A rule takes its suffix in lower case only: `A.LUAU` and `C.SERVER.LUAU` make nothing, `E.Server.luau` is a ModuleScript
+/// "E.Server" (`rojo build` 7.6.1 and 7.7.0, whose sync rules are case-sensitive globs, on Windows too).
+const SCRIPT_SUFFIXES: &[(&str, ScriptKind)] = &[
+    (".server.luau", ScriptKind::Server),
+    (".server.lua", ScriptKind::Server),
+    (".client.luau", ScriptKind::Client),
+    (".client.lua", ScriptKind::Client),
+    (".plugin.luau", ScriptKind::Plugin),
+    (".plugin.lua", ScriptKind::Plugin),
+    (".luau", ScriptKind::Module),
+    (".lua", ScriptKind::Module),
 ];
 
 /// The files that make a directory a script, in the order Rojo looks for them (a module before a server script before a client
@@ -643,14 +672,32 @@ const SCRIPT_SUFFIXES: &[(&str, &str, Option<&str>)] = &[
 /// entry as any other: `init.txt` is a StringValue "init", `init.json` a JSON module "init", `init.storybook.luau` a ModuleScript
 /// "init.storybook", `init.plugin.luau` a Script "init" with RunContext Plugin (7.6.1, the game's; 7.7.0 makes that one the
 /// directory's script, a Script with RunContext Plugin).
-const INIT_SCRIPTS: &[(&str, &str)] = &[
-    ("init.luau", "ModuleScript"),
-    ("init.lua", "ModuleScript"),
-    ("init.server.luau", "Script"),
-    ("init.server.lua", "Script"),
-    ("init.client.luau", "LocalScript"),
-    ("init.client.lua", "LocalScript"),
+const INIT_SCRIPTS: &[(&str, ScriptKind)] = &[
+    ("init.luau", ScriptKind::Module),
+    ("init.lua", ScriptKind::Module),
+    ("init.server.luau", ScriptKind::Server),
+    ("init.server.lua", ScriptKind::Server),
+    ("init.client.luau", ScriptKind::Client),
+    ("init.client.lua", ScriptKind::Client),
 ];
+
+/// A project file's `emitLegacyScripts` (true when it is absent or null), or why Rojo refuses the project ("Failed to deserialize
+/// JSON": `rojo build` 7.6.1 reads it as an optional boolean)
+pub(crate) fn emits_legacy_scripts(project: &serde_json::Value) -> Result<bool, String> {
+    match project.get("emitLegacyScripts") {
+        None | Some(serde_json::Value::Null) => Ok(true),
+        Some(serde_json::Value::Bool(emit)) => Ok(*emit),
+        Some(_) => Err("emitLegacyScripts is not a boolean".into()),
+    }
+}
+
+/// Runs `f`, which mounts the tree of a project file whose `emitLegacyScripts` is `emit`, with that setting for its scripts
+fn with_legacy_scripts<T>(mount: &mut MountCounts, emit: bool, f: impl FnOnce(&mut MountCounts) -> T) -> T {
+    let outer = std::mem::replace(&mut mount.emit_legacy_scripts, emit);
+    let result = f(mount);
+    mount.emit_legacy_scripts = outer;
+    result
+}
 
 /// Whether directory entry `entry` is the file Rojo opens at `<directory>/<name>`. Rojo looks a directory's init files,
 /// `init.meta.json` and `default.project.json` up by path, so the file system's case rule decides: NTFS and APFS ignore case,
@@ -675,7 +722,7 @@ fn stand_in_file(name: &str) -> Option<&'static str> {
     PACKAGE_STAND_INS.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
 }
 
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct MountCounts {
     pub created: u32,
     pub scripts: u32,
@@ -685,6 +732,14 @@ pub struct MountCounts {
     project_depth: u32,
     /// The projects this mount has followed
     projects: u32,
+    /// The `emitLegacyScripts` of the project file the directory at hand belongs to ([`ScriptKind::class`])
+    emit_legacy_scripts: bool,
+}
+
+impl Default for MountCounts {
+    fn default() -> MountCounts {
+        MountCounts { created: 0, scripts: 0, conflicts: 0, skipped: 0, project_depth: 0, projects: 0, emit_legacy_scripts: true }
+    }
 }
 
 fn is_a(reflection: &Reflection, class: ClassId, ancestor: &str) -> bool {
@@ -2311,17 +2366,27 @@ mod kept_listing {
     }
 }
 
-/// A script file's instance name, class and RunContext ([`SCRIPT_SUFFIXES`]). Rojo strips a `.server` / `.client` / `.plugin`
-/// suffix whole, so `.server.luau` is a Script named "", and names a module by its file stem, so `.luau` is a ModuleScript named
-/// ".luau" (`rojo build` 7.6.1 and 7.7.0-rc.1).
-fn script_info(file_name: &str) -> Option<(&str, &'static str, Option<&'static str>)> {
-    for (suffix, class, run_context) in SCRIPT_SUFFIXES {
+/// A script file's instance name and kind ([`SCRIPT_SUFFIXES`]). Rojo strips a `.server` / `.client` / `.plugin` suffix whole, so
+/// `.server.luau` is a Script named "", and names a module by its file stem, so `.luau` is a ModuleScript named ".luau" (`rojo
+/// build` 7.6.1 and 7.7.0-rc.1).
+fn script_info(file_name: &str) -> Option<(&str, ScriptKind)> {
+    for &(suffix, kind) in SCRIPT_SUFFIXES {
         if file_name.ends_with(suffix) {
             let stem = &file_name[..file_name.len() - suffix.len()];
-            return Some((if stem.is_empty() && *class == "ModuleScript" { file_name } else { stem }, class, *run_context));
+            return Some((if stem.is_empty() && kind == ScriptKind::Module { file_name } else { stem }, kind));
         }
     }
     None
+}
+
+/// Gives `script`, a script a file made, the RunContext its kind has ([`ScriptKind::class`]), unless it is no Script (a name an
+/// earlier root's instance of another class holds)
+fn set_run_context(state: &mut State, reflection: &Reflection, script: InstanceId, run_context: &str) {
+    if let (Some(property), true) = (reflection.name_id("RunContext"), reflection.is_a(state.dom.at(script).class, "Script"))
+        && let Some(item) = reflection.enum_item("RunContext", run_context)
+    {
+        core::raw_set_silent(state, reflection, script, property, Value::EnumItem(item));
+    }
 }
 
 /// Byte-borrowed wrapper around [`Str`] for zero-allocation `&[u8]` lookups in [`ChildIndex`].
@@ -2603,7 +2668,7 @@ fn nested_project(engine: &Engine, node: &ScanNode) -> Option<std::sync::Arc<ser
         engine.warn(format!("{path}: not a project ree can read (JSON with a \"tree\" object); the directory mounts as it is"));
         return None;
     };
-    if let Err(problem) = ignore_paths::project_globs(&project) {
+    if let Err(problem) = ignore_paths::project_globs(&project).and_then(|_| emits_legacy_scripts(&project)) {
         engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); the directory mounts as it is"));
         return None;
     }
@@ -2663,9 +2728,11 @@ fn mount_nested_project(
     mount.projects += 1;
     mount.project_depth += 1;
     let project_file = format!("{}/default.project.json", node.path);
+    // (nested_project read the setting: a project that has another value is not mounted as one)
+    let emit = emits_legacy_scripts(project).unwrap_or(true);
     let mounted = with_project_ignored(engine, project, &node.path, || {
         let tree = project.get("tree").and_then(serde_json::Value::as_object)?;
-        mount_project_node(engine, node, &project_file, tree, parent, name, mount, relative, parent_index.as_deref_mut())
+        with_legacy_scripts(mount, emit, |mount| mount_project_node(engine, node, &project_file, tree, parent, name, mount, relative, parent_index.as_deref_mut()))
     });
     let instance = match mounted {
         Some(instance) => instance,
@@ -2788,8 +2855,8 @@ fn mount_plain_directory_as(
     }
     let mut meta_entry: Option<&str> = None;
     let mut csv_entry: Option<&str> = None;
-    // (priority in INIT_SCRIPTS, entry index, class)
-    let mut best_init: Option<(usize, usize, &'static str)> = None;
+    // (priority in INIT_SCRIPTS, entry index, kind)
+    let mut best_init: Option<(usize, usize, ScriptKind)> = None;
     for (index, entry) in node.entries.iter().enumerate() {
         if !starts_with_ignore_ascii_case(entry, "init.") {
             continue;
@@ -2819,9 +2886,10 @@ fn mount_plain_directory_as(
         }
         known
     });
-    let init = best_init.map(|(_, index, class)| {
+    let init = best_init.map(|(_, index, kind)| {
         let found = &node.entries[index];
-        (format!("{full_path}/{found}"), class)
+        let (class, run_context) = kind.class(mount.emit_legacy_scripts);
+        (format!("{full_path}/{found}"), class, run_context)
     });
     // (Rojo looks for init.csv after the init scripts)
     let table = csv_entry.filter(|_| init.is_none()).and_then(|file| localization_contents(engine, &format!("{full_path}/{file}"), mount));
@@ -2838,17 +2906,20 @@ fn mount_plain_directory_as(
         "Workspace/Terrain" => Some("Terrain"),
         _ => None,
     };
-    let explicit_class = init.as_ref().map(|&(_, c)| c).or(table.as_ref().map(|_| "LocalizationTable")).or(meta_class).or(known);
+    let explicit_class = init.as_ref().map(|&(_, c, _)| c).or(table.as_ref().map(|_| "LocalizationTable")).or(meta_class).or(known);
     let implicit = explicit_class.is_none();
     let class_name = explicit_class.unwrap_or("Folder");
     let child = {
         let mut state = engine.state.borrow_mut();
         let child = ensure_child_indexed(&mut state, reflection, parent, name, class_name, mount, parent_index);
-        if let Some((path, _)) = &init {
+        if let Some((path, _, run_context)) = &init {
             let instance = state.dom.at_mut(child);
             instance.set_source_path(Some(Rc::from(path.as_str())));
             instance.set_source(None);
             mount.scripts += 1;
+            if let Some(run_context) = run_context {
+                set_run_context(&mut state, reflection, child, run_context);
+            }
         }
         if let Some(contents) = table {
             set_localization_contents(&mut state, reflection, child, contents);
@@ -2992,7 +3063,8 @@ fn mount_file_rule<'a>(
     folder: Option<&ScanNode>,
 ) -> Option<(InstanceId, Option<&'a str>)> {
     let reflection = &engine.reflection;
-    if let Some((script_name, class_name, run_context)) = script_info(file_name) {
+    if let Some((script_name, kind)) = script_info(file_name) {
+        let (class_name, run_context) = kind.class(mount.emit_legacy_scripts);
         let mut state = engine.state.borrow_mut();
         let child = ensure_child_indexed(&mut state, reflection, instance, name.unwrap_or(script_name), class_name, mount, parent_index);
         let class = state.dom.at(child).class;
@@ -3005,10 +3077,8 @@ fn mount_file_rule<'a>(
             mount.scripts += 1;
         }
         // (`.plugin.luau`: a Script that runs in a plugin alone, which a playing client or server never starts: scripts.rs)
-        if let (Some(run_context), Some(property)) = (run_context, reflection.name_id("RunContext")) {
-            if let (true, Some(item)) = (reflection.is_a(class, "Script"), reflection.enum_item("RunContext", run_context)) {
-                core::raw_set_silent(&mut state, reflection, child, property, Value::EnumItem(item));
-            }
+        if let Some(run_context) = run_context {
+            set_run_context(&mut state, reflection, child, run_context);
         }
         Some((child, Some(script_name)))
     } else if file_name.ends_with(".project.json") {
@@ -3163,11 +3233,14 @@ fn mount_project_file(
         return None;
     };
     let project = project.as_deref()?;
-    if let Err(problem) = ignore_paths::project_globs(project) {
-        engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); not mounted"));
-        mount.skipped += 1;
-        return None;
-    }
+    let emit = match ignore_paths::project_globs(project).and_then(|_| emits_legacy_scripts(project)) {
+        Ok(emit) => emit,
+        Err(problem) => {
+            engine.warn(format!("{path}: not a valid Rojo project ({problem}; Rojo refuses the build); not mounted"));
+            mount.skipped += 1;
+            return None;
+        }
+    };
     let stem = &file_name[..file_name.len() - ".project.json".len()];
     let name = name.or_else(|| project.get("name")?.as_str()).unwrap_or(stem);
     let stopped = if mount.project_depth > MAX_PROJECT_NESTING {
@@ -3184,7 +3257,7 @@ fn mount_project_file(
     }
     mount.projects += 1;
     mount.project_depth += 1;
-    let instance = with_project_ignored(engine, project, &folder.path, || mount_project_node(engine, folder, path, tree, parent, name, mount, "", parent_index));
+    let instance = with_project_ignored(engine, project, &folder.path, || with_legacy_scripts(mount, emit, |mount| mount_project_node(engine, folder, path, tree, parent, name, mount, "", parent_index)));
     mount.project_depth -= 1;
     instance
 }
@@ -3304,6 +3377,9 @@ pub struct Mount {
     pub target: MountTarget,
     /// What a Rojo project file's `globIgnorePaths` leave out of a directory ([`crate::rojo::Tree`])
     pub(crate) ignored: Vec<IgnoreRule>,
+    /// The `emitLegacyScripts` of the Rojo project file that maps the path ([`crate::rojo::Tree`]; true for `--mount`): false makes
+    /// `.server` / `.client` files Scripts with RunContext Server / Client ([`ScriptKind::class`])
+    pub(crate) emit_legacy_scripts: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -3324,7 +3400,7 @@ impl Mount {
             return Err(format!("{flag} {text}: an instance path and a value are needed"));
         }
         let target = if class { MountTarget::Class(value.trim().to_string()) } else { MountTarget::Path(value.to_string()) };
-        Ok(Mount { segments, target, ignored: Vec::new() })
+        Ok(Mount { segments, target, ignored: Vec::new(), emit_legacy_scripts: true })
     }
 }
 
@@ -3343,7 +3419,7 @@ fn place_class(parent_class: &str, name: &str) -> Option<&'static str> {
 /// directory / file / class instance at the last segment. A directory mounted at a service
 /// merges its contents into the service.
 pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
-    let mut mount = MountCounts::default();
+    let mut mount = MountCounts { emit_legacy_scripts: spec.emit_legacy_scripts, ..MountCounts::default() };
     let reflection = &engine.reflection;
     let service_name = &spec.segments[0];
     if !reflection.class_by_name(service_name).is_some_and(|c| c.service) {
@@ -3866,7 +3942,7 @@ fn rename_studio_path(engine: &Engine, disk: &[&str], studio: &[&str]) -> usize 
         if INIT_SCRIPTS.iter().any(|(name, _)| part.eq_ignore_ascii_case(name)) {
             return String::new();
         }
-        script_info(part).map(|(name, _, _)| name.to_string()).unwrap_or_else(|| part.to_string())
+        script_info(part).map(|(name, _)| name.to_string()).unwrap_or_else(|| part.to_string())
     };
     let game = engine.world().game;
     let Some(mut current) = services::find_service(engine, game, disk[0]) else { return 0 };

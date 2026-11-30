@@ -17,6 +17,9 @@
 //!   ignored.
 //! - `globIgnorePaths` (this file's and a `$path`ed project file's) goes with the engine's mounts ([`Tree::mounts`]), which
 //!   leave out what it names ([`crate::project::ignore_paths`]); [`mounts`]' text has no place for it.
+//! - `emitLegacyScripts` (true when absent or null) goes with them too: each `$path` takes the setting of the project file
+//!   whose tree names it, and a folder's own `default.project.json` or a project file beside other files takes its own
+//!   ([`crate::project::mount_at`]); [`mounts`]' text has no place for it either.
 //!
 //! What a mounted file or folder becomes (scripts by suffix, `init` files, `.model.json`, `.rbxm` / `.rbxmx`, JSON
 //! modules, a folder's own `default.project.json`) is the mount's business ([`crate::project::mount_at`]), the same for a
@@ -101,6 +104,8 @@ enum Node {
     Object(Vec<(String, Node)>),
     Array(Vec<Node>),
     String(String),
+    Bool(bool),
+    Null,
     Other,
 }
 
@@ -136,8 +141,8 @@ impl<'de> Deserialize<'de> for Node {
             fn visit_string<E>(self, value: String) -> Result<Node, E> {
                 Ok(Node::String(value))
             }
-            fn visit_bool<E>(self, _: bool) -> Result<Node, E> {
-                Ok(Node::Other)
+            fn visit_bool<E>(self, value: bool) -> Result<Node, E> {
+                Ok(Node::Bool(value))
             }
             fn visit_i64<E>(self, _: i64) -> Result<Node, E> {
                 Ok(Node::Other)
@@ -149,7 +154,7 @@ impl<'de> Deserialize<'de> for Node {
                 Ok(Node::Other)
             }
             fn visit_unit<E>(self) -> Result<Node, E> {
-                Ok(Node::Other)
+                Ok(Node::Null)
             }
         }
         deserializer.deserialize_any(NodeVisitor)
@@ -177,6 +182,15 @@ impl Node {
             Some(Node::Array(items)) => ignore_paths::globs(items.iter().map(|item| if let Node::String(text) = item { Some(text.as_str()) } else { None }).collect()),
             Some(_) => ignore_paths::globs(None),
             None => Ok(Vec::new()),
+        }
+    }
+
+    /// A project file's `emitLegacyScripts` (true when it is absent or null), or why Rojo refuses the project
+    fn emits_legacy_scripts(&self) -> Result<bool, String> {
+        match self.get("emitLegacyScripts") {
+            None | Some(Node::Null) => Ok(true),
+            Some(Node::Bool(emit)) => Ok(*emit),
+            Some(_) => Err("emitLegacyScripts is not a boolean".into()),
         }
     }
 
@@ -213,7 +227,7 @@ impl Mount {
     pub fn engine_mount(&self) -> crate::project::Mount {
         use crate::project::MountTarget;
         let target = if self.instance { MountTarget::Class(self.value.clone()) } else { MountTarget::Path(self.value.clone()) };
-        crate::project::Mount { segments: self.path.split('/').map(str::to_string).collect(), target, ignored: Vec::new() }
+        crate::project::Mount { segments: self.path.split('/').map(str::to_string).collect(), target, ignored: Vec::new(), emit_legacy_scripts: true }
     }
 }
 
@@ -277,14 +291,14 @@ pub fn mounts_with(
 ) -> Result<Vec<Mount>, String> {
     let walk = walk(project_file, at, source)?;
     warnings.extend(walk.missing_lines());
-    Ok(walk.mounts.into_iter().map(|(mount, _)| mount).collect())
+    Ok(walk.mounts.into_iter().map(|placed| placed.mount).collect())
 }
 
 /// Every `$path` of a project file, also the ones that do not exist: (instance path `a/b`, file or folder, exists)
 pub fn mappings(project_file: &Path) -> Result<Vec<(String, PathBuf, bool)>, String> {
     let mut unchanged = |path| Ok(path);
     let walk = walk(project_file, None, &mut unchanged)?;
-    let present = walk.mounts.into_iter().map(|(mount, _)| mount).filter(|mount| !mount.instance).map(|mount| (mount.path, PathBuf::from(mount.value), true));
+    let present = walk.mounts.into_iter().map(|placed| placed.mount).filter(|mount| !mount.instance).map(|mount| (mount.path, PathBuf::from(mount.value), true));
     Ok(present.chain(walk.missing.into_iter().map(|mount| (mount.path, PathBuf::from(mount.value), false))).collect())
 }
 
@@ -300,7 +314,8 @@ fn walk<'a>(project_file: &Path, at: Option<&str>, source: &'a mut dyn FnMut(Pat
     let Some(tree @ Node::Object(_)) = project.get("tree") else {
         return Err(format!("{}: not a Rojo project (no \"tree\")", file.display()));
     };
-    let mut walk = Walk { file: file.clone(), mounts: Vec::new(), missing: Vec::new(), ignored: Vec::new(), source };
+    let emit_legacy_scripts = project.emits_legacy_scripts().map_err(|reason| not_valid(&file, &reason))?;
+    let mut walk = Walk { file: file.clone(), mounts: Vec::new(), missing: Vec::new(), ignored: Vec::new(), emit_legacy_scripts, source };
     let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
     walk.ignore(&project, &file, &base)?;
     let mut files = vec![(file.clone(), identity(&file))];
@@ -349,21 +364,31 @@ enum Source {
     /// No `$path`: the node is an instance of its class
     #[default]
     None,
-    /// A file or folder that exists, mounted at the node, with the globs that leave out what is in it
-    Found(PathBuf, Vec<IgnoreRule>),
+    /// A file or folder that exists, mounted at the node, with the globs that leave out what is in it and the `emitLegacyScripts`
+    /// of the project file whose tree names it
+    Found(PathBuf, Vec<IgnoreRule>, bool),
     /// A plain `$path` that doesn't exist, reported
     Missing(PathBuf),
     /// An optional `$path` that doesn't exist, left out quietly
     Skipped,
 }
 
+/// A mount a walk placed, with what goes with it to the engine's mount ([`Tree::read_with`])
+struct Placed {
+    mount: Mount,
+    ignored: Vec<IgnoreRule>,
+    emit_legacy_scripts: bool,
+}
+
 struct Walk<'a> {
     file: PathBuf,
-    mounts: Vec<(Mount, Vec<IgnoreRule>)>,
+    mounts: Vec<Placed>,
     /// The non-optional `$path`s that do not exist
     missing: Vec<Mount>,
     /// The `globIgnorePaths` of the project files the node being built sits in, each with its project file's folder
     ignored: Vec<(Arc<Glob>, PathBuf)>,
+    /// The `emitLegacyScripts` of the project file whose tree holds the node being built
+    emit_legacy_scripts: bool,
     /// What each `$path` stands for ([`mounts_with`])
     source: &'a mut dyn FnMut(PathBuf) -> Result<PathBuf, String>,
 }
@@ -406,7 +431,7 @@ impl Walk<'_> {
             } else {
                 let spelled = spelled.join(path_value);
                 let ignored = self.ignored.iter().filter_map(|(glob, folder)| IgnoreRule::spelled(glob.clone(), folder, &spelled)).collect();
-                built.source = Source::Found(source, ignored);
+                built.source = Source::Found(source, ignored, self.emit_legacy_scripts);
             }
         }
         for (child_name, child) in node.children() {
@@ -437,10 +462,14 @@ impl Walk<'_> {
         let spelled = spelled.parent().unwrap_or(&base);
         let outer = self.ignored.len();
         self.ignore(&project, file, spelled)?;
+        // (the file's own setting for its tree, whatever the one naming it says: `rojo build` 7.6.1 and 7.7.0)
+        let emit = project.emits_legacy_scripts().map_err(|reason| not_valid(file, &reason))?;
+        let outer_emit = std::mem::replace(&mut self.emit_legacy_scripts, emit);
         files.push((file.to_path_buf(), real));
         let built = self.build(tree, "tree", (&base, spelled), files);
         files.pop();
         self.ignored.truncate(outer);
+        self.emit_legacy_scripts = outer_emit;
         built
     }
 
@@ -463,13 +492,16 @@ impl Walk<'_> {
     fn place(&mut self, node: Built, segments: &mut Vec<String>) {
         match node.source {
             // (Rojo reads no Roblox archive: a $path to a .rbx file makes nothing, though `--mount` reads one)
-            Source::Found(source, _) if source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rbx")) && !source.is_dir() => {}
-            Source::Found(source, ignored) => self.mounts.push((Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }, ignored)),
+            Source::Found(source, ..) if source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rbx")) && !source.is_dir() => {}
+            Source::Found(source, ignored, emit_legacy_scripts) => {
+                let mount = Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() };
+                self.mounts.push(Placed { mount, ignored, emit_legacy_scripts });
+            }
             Source::Missing(source) => self.missing.push(Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }),
             Source::Skipped => {}
             Source::None => {
                 if let (Some(class), true) = (node.class, segments.len() > 1) {
-                    self.mounts.push((Mount { instance: true, path: segments.join("/"), value: class }, Vec::new()));
+                    self.mounts.push(Placed { mount: Mount { instance: true, path: segments.join("/"), value: class }, ignored: Vec::new(), emit_legacy_scripts: true });
                 }
             }
         }
@@ -501,7 +533,7 @@ impl Tree {
     }
 
     /// [`Tree::read`], each `$path` first handed to `source`, which can stand another file or folder in for it ([`mounts_with`]).
-    /// Its mounts carry the project files' `globIgnorePaths`, which [`mounts_with`]' do not.
+    /// Its mounts carry the project files' `globIgnorePaths` and `emitLegacyScripts`, which [`mounts_with`]' do not.
     pub fn read_with(file: &Path, at: Option<&str>, source: &mut dyn FnMut(PathBuf) -> Result<PathBuf, String>) -> Result<Tree, String> {
         let file = resolve(Path::new(""), &file.to_string_lossy());
         if !file.is_file() {
@@ -510,7 +542,11 @@ impl Tree {
         }
         let walk = walk(&file, at, source)?;
         let missing = walk.missing_lines();
-        let mounts = walk.mounts.into_iter().map(|(mount, ignored)| crate::project::Mount { ignored, ..mount.engine_mount() }).collect();
+        let mounts = walk
+            .mounts
+            .into_iter()
+            .map(|placed| crate::project::Mount { ignored: placed.ignored, emit_legacy_scripts: placed.emit_legacy_scripts, ..placed.mount.engine_mount() })
+            .collect();
         Ok(Tree { mounts, file, missing })
     }
 
@@ -674,8 +710,8 @@ mod tests {
         assert_eq!(
             tree.mounts,
             vec![
-                EngineMount { segments: vec!["ServerScriptService".into(), "Server".into()], target: MountTarget::Path(dir.join("src").join("server").to_string_lossy().into_owned()), ignored: Vec::new() },
-                EngineMount { segments: vec!["Workspace".into(), "Spawn".into()], target: MountTarget::Class("SpawnLocation".into()), ignored: Vec::new() },
+                EngineMount { segments: vec!["ServerScriptService".into(), "Server".into()], target: MountTarget::Path(dir.join("src").join("server").to_string_lossy().into_owned()), ignored: Vec::new(), emit_legacy_scripts: true },
+                EngineMount { segments: vec!["Workspace".into(), "Spawn".into()], target: MountTarget::Class("SpawnLocation".into()), ignored: Vec::new(), emit_legacy_scripts: true },
             ]
         );
         assert_eq!(tree.missing, ["game.project.json maps ServerScriptService.Gone to gone, which doesn't exist"]);
