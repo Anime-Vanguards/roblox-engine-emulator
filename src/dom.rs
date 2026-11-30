@@ -801,7 +801,12 @@ impl<'a> IntoIterator for &'a Attributes {
 struct Slot {
     generation: u32,
     instance: Option<Instance>,
+    /// Where its instance is for a write's price ([`Dom::place_of`]), with the structure version that was worked out in
+    place: std::cell::Cell<u64>,
 }
+
+/// A slot's place not worked out yet ([`Dom::place_of`])
+const PLACE_UNKNOWN: u64 = u64::MAX;
 
 /// Per-class default values (Reflection.Default), computed when a class is first instantiated.
 ///
@@ -1397,6 +1402,33 @@ impl Dom {
         above
     }
 
+    /// Where the live instance `id` is for a write's price (lua/instance.rs write_place): 1 when `game()` is its topmost ancestor (it is
+    /// in the DataModel), and 2 more when an ancestor of a class `layer` holds for is above it (a layer collector). Worked out once a
+    /// structure version (a parent or class change anywhere starts again) and kept in the instance's slot, so writes to an instance
+    /// whose tree did not move walk nothing.
+    #[inline(always)]
+    pub fn place_of(&self, id: InstanceId, game: impl FnOnce() -> InstanceId, layer: impl Fn(ClassId) -> bool) -> usize {
+        let stamp = self.slots[id.index as usize].place.get();
+        if stamp >> 2 == self.structure_version {
+            return (stamp & 3) as usize;
+        }
+        self.place_walk(id, game, layer)
+    }
+
+    /// [`Dom::place_of`] worked out (out of line: once a structure version)
+    #[inline(never)]
+    fn place_walk(&self, id: InstanceId, game: impl FnOnce() -> InstanceId, layer: impl Fn(ClassId) -> bool) -> usize {
+        let (mut top, mut node, mut under) = (id, self.at(id), false);
+        while let Some(parent) = node.parent {
+            node = self.at(parent);
+            under |= layer(node.class);
+            top = parent;
+        }
+        let place = usize::from(top == game()) | (usize::from(under) << 1);
+        self.slots[id.index as usize].place.set(self.structure_version << 2 | place as u64);
+        place
+    }
+
     /// Reserves capacity in the slot arena before mounting a scanned tree so the arena grows once.
     pub fn reserve(&mut self, additional: usize) {
         self.slots.reserve(additional);
@@ -1453,6 +1485,7 @@ impl Dom {
         if let Some(index) = self.free_slots.pop() {
             let slot = &mut self.slots[index as usize];
             slot.instance = Some(instance);
+            slot.place.set(PLACE_UNKNOWN);
             if let Some(set) = self.tracked.get_mut(&class) {
                 set.insert(index);
             }
@@ -1463,7 +1496,7 @@ impl Dom {
             return InstanceId { index, generation: slot.generation };
         }
         let index = self.slots.len() as u32;
-        self.slots.push(Slot { generation: 0, instance: Some(instance) });
+        self.slots.push(Slot { generation: 0, instance: Some(instance), place: std::cell::Cell::new(PLACE_UNKNOWN) });
         if !self.home_classes.is_empty() {
             self.homes.push(None);
             self.above.push(Above::default());

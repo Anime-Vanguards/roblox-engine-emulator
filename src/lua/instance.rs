@@ -725,10 +725,7 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
                             0.0
                         }
                     };
-                    let price = name_price(engine, &state, class, id, name, changed).unwrap_or_else(|| crate::cost::write(&engine.reflection, class, property, changed, placed, engine.options.server()))
-                        + levels
-                        + write_touch(&state, id, name, property, changed)
-                        + replicated_price(engine, &state, class, id, name, changed);
+                    let price = setter_price(engine, &state, class, id, name, changed, placed) + levels + write_touch(&state, id, name, property, changed);
                     state.sched.charge(price);
                     cross_set(engine, &state, id, name, price, changed);
                     return Ok(());
@@ -755,28 +752,37 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
     }
 }
 
-/// What a server spends more on a script's write that changes a property its clients get (cost.rs replicated_write:
-/// loopback/replicate.rs replication and property_replicates); nothing on a client, or for a change nobody else gets.
-fn replicated_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, name: NameId, changed: bool) -> f64 {
-    if !changed || !engine.options.server() {
+/// What a setter's write costs: a quiet write's when it changed nothing, else its plan's price where the instance is ([`write_plan`],
+/// [`write_place`]: cost.rs write_by_place, as a plain write's) and, on a server, what its replication costs more
+/// ([`replicated_price`])
+fn setter_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, name: NameId, changed: bool, placed: bool) -> f64 {
+    if !changed {
+        return crate::cost::WRITE_QUIET;
+    }
+    let plan = write_plan(engine, class, name);
+    let place = if placed {
+        2
+    } else if plan.flags & write_flags::IN_DATA_MODEL != 0 {
+        write_place(engine, state, id, plan.flags)
+    } else {
+        0
+    };
+    plan.price[place] + replicated_price(engine, state, id, &plan, place)
+}
+
+/// What a server spends more on a script's write that changed a property its clients get (cost.rs replicated_write in the plan:
+/// loopback/replicate.rs replication and property_replicates), a GUI object's under a layer collector less (`place`, [`write_place`]:
+/// cost.rs REPLICATED_UNDER_LAYER); nothing on a client, or for a change nobody else gets.
+#[inline]
+fn replicated_price(engine: &Engine, state: &State, id: InstanceId, plan: &WritePlan, place: usize) -> f64 {
+    if plan.flags & write_flags::SERVER_REPLICATED == 0 {
         return 0.0;
     }
     match crate::loopback::replicate::replication(engine, state, id) {
-        Some(clients) if crate::loopback::replicate::property_replicates(&engine.reflection, class, name) => {
-            crate::cost::replicated_write(&engine.reflection, class, engine.reflection.name(name), clients)
-        }
-        _ => 0.0,
+        Some(clients) if plan.flags & write_flags::UNDER_LAYER != 0 && place >= 2 => plan.replicated[usize::from(clients)] * crate::cost::REPLICATED_UNDER_LAYER,
+        Some(clients) => plan.replicated[usize::from(clients)],
+        None => 0.0,
     }
-}
-
-/// A Name write that changes it, by the instance's class and whether it is in the DataModel (cost.rs name_write); None for any other
-/// write, or a class Name keeps cost.rs write's price for. Out of the DataModel needs no walk: one with no parent.
-fn name_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, name: NameId, changed: bool) -> Option<f64> {
-    if name != K::Name as NameId || !changed {
-        return None;
-    }
-    let inside = state.dom.at(id).parent.is_some() && state.dom.is_descendant_of(id, engine.world().game);
-    crate::cost::name_write(&engine.reflection.class(class).name, inside)
 }
 
 /// Whether `id` is a Camera in the Workspace, whose writes cost a client more than a loose camera's (cost.rs camera_write)
@@ -1009,15 +1015,20 @@ pub(crate) mod write_flags {
     pub const IS_CAMERA: u16 = 1 << 8;
     pub const GEOMETRY: u16 = 1 << 9;
     pub const TOGGLE: u16 = 1 << 10;
-    pub const NAME_PRICED: u16 = 1 << 11;
+    /// The price moves with whether the instance is in the DataModel (cost.rs write_by_place: `price[1]` in it, `price[0]` out)
+    pub const IN_DATA_MODEL: u16 = 1 << 11;
     pub const SERVER_REPLICATED: u16 = 1 << 12;
+    /// A GUI object's: the price moves with a layer collector above it too (`price[2]` and `price[3]`)
+    pub const UNDER_LAYER: u16 = 1 << 13;
     pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT;
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WritePlan {
-    /// Changed-write base price `[unplaced, placed]` (or `[out_dm, in_dm]` when `NAME_PRICED`), scaled by `place_write_scale`.
-    pub price: [f64; 2],
+    /// Changed-write price by where the instance is ([`write_place`]): `[out of the DataModel, in it, out of it under a layer
+    /// collector, in it under one]`, a part's and a Camera's third its price in the Workspace (cost.rs write_by_place), scaled by
+    /// `place_write_scale`.
+    pub price: [f64; 4],
     /// Server replicated write extra `[no_client, clients]` when `SERVER_REPLICATED`, else `[0.0, 0.0]`.
     pub replicated: [f64; 2],
     pub flags: u16,
@@ -1025,7 +1036,7 @@ pub(crate) struct WritePlan {
     pub part_changes: u8,
 }
 
-pub(crate) const EMPTY_WRITE_PLAN: WritePlan = WritePlan { price: [0.0, 0.0], replicated: [0.0, 0.0], flags: 0, part_changes: 0 };
+pub(crate) const EMPTY_WRITE_PLAN: WritePlan = WritePlan { price: [0.0; 4], replicated: [0.0, 0.0], flags: 0, part_changes: 0 };
 
 /// Computes the static write plan for `(class, name)` on `engine` (called once per `(ClassId, NameId)` on cache miss).
 pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> WritePlan {
@@ -1076,20 +1087,19 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
         flags |= wf::TOGGLE;
     }
     let server = engine.options.server();
-    let price = if name == K::Name as NameId
-        && let Some(outside) = crate::cost::name_write(&reflection.class(class).name, false)
-    {
-        flags |= wf::NAME_PRICED;
-        let inside = crate::cost::name_write(&reflection.class(class).name, true).unwrap_or(outside);
-        [outside, inside]
-    } else {
-        [
-            crate::cost::write(reflection, class, property, true, false, server)
-                * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, false),
-            crate::cost::write(reflection, class, property, true, true, server)
-                * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, true),
-        ]
-    };
+    let by_name = if name == K::Name as NameId { crate::cost::name_by_place(reflection, class, server) } else { None };
+    let (place, price) = by_name.unwrap_or_else(|| {
+        let unplaced = crate::cost::write(reflection, class, property, true, false, server)
+            * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, false);
+        let placed = crate::cost::write(reflection, class, property, true, true, server)
+            * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, true);
+        crate::cost::write_by_place(reflection, class, property, server, [unplaced, placed])
+    });
+    match place {
+        crate::cost::Place::Anywhere => {}
+        crate::cost::Place::DataModel => flags |= wf::IN_DATA_MODEL,
+        crate::cost::Place::Gui => flags |= wf::IN_DATA_MODEL | wf::UNDER_LAYER,
+    }
     let replicated = if server && crate::loopback::replicate::property_replicates(reflection, class, name) {
         let no_client = crate::cost::replicated_write(reflection, class, property, false);
         let with_clients = crate::cost::replicated_write(reflection, class, property, true);
@@ -1111,11 +1121,11 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
 pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, value: Value) -> bool {
     let class = engine.state.borrow().dom.at(id).class;
     let plan = write_plan(engine, class, name);
-    script_set_property_planned(engine, id, name, value, plan)
+    script_set_property_planned(engine, id, name, value, &plan)
 }
 
 /// [`script_set_property`] with a precomputed [`WritePlan`] from `raw::Member`.
-pub(crate) fn script_set_property_planned(engine: &Engine, id: InstanceId, name: NameId, mut value: Value, plan: WritePlan) -> bool {
+pub(crate) fn script_set_property_planned(engine: &Engine, id: InstanceId, name: NameId, mut value: Value, plan: &WritePlan) -> bool {
     use write_flags as wf;
     let flags = plan.flags;
     let mut looked_up = None;
@@ -1176,7 +1186,7 @@ fn finish_script_write(
     changed: bool,
     sound_price: Option<f64>,
     looked_up: Option<usize>,
-    plan: WritePlan,
+    plan: &WritePlan,
 ) {
     use write_flags as wf;
     let instance = state.dom.at(id);
@@ -1191,26 +1201,22 @@ fn finish_script_write(
     } else {
         (false, 0)
     };
-    let price = if let Some(price) = sound_price {
-        price
+    // (a part or a Camera in the Workspace takes its placed price; a plan priced by place, where the instance is: write_place)
+    let (price, place) = if let Some(price) = sound_price {
+        (price, 0)
     } else if !changed {
-        crate::cost::WRITE_QUIET
+        (crate::cost::WRITE_QUIET, 0)
     } else if flags & wf::SOUND_PRICED != 0 {
-        crate::world::sound::write_price(engine, state, class, id, name, true).unwrap_or(plan.price[usize::from(placed)])
-    } else if flags & wf::NAME_PRICED != 0 {
-        let inside = placed || (instance.parent.is_some() && state.dom.is_descendant_of(id, engine.world().game));
-        plan.price[usize::from(inside)]
+        (crate::world::sound::write_price(engine, state, class, id, name, true).unwrap_or(plan.price[0]), 0)
+    } else if placed {
+        (plan.price[2], 2)
+    } else if flags & wf::IN_DATA_MODEL == 0 {
+        (plan.price[0], 0)
     } else {
-        plan.price[usize::from(placed)]
+        let place = write_place(engine, state, id, flags) & 3;
+        (plan.price[place], place)
     };
-    let replicated = if changed && flags & wf::SERVER_REPLICATED != 0 {
-        match crate::loopback::replicate::replication(engine, state, id) {
-            Some(clients) => plan.replicated[usize::from(clients)],
-            None => 0.0,
-        }
-    } else {
-        0.0
-    };
+    let replicated = if changed && flags & wf::SERVER_REPLICATED != 0 { replicated_price(engine, state, id, plan, place) } else { 0.0 };
     let mut touched = state.sched.touched.borrow_mut();
     let first = touched.first_use(crate::cost::MemberUse::Write, name);
     let touch = touched.touch(id.index, class, serial);
@@ -1277,6 +1283,22 @@ fn finish_script_write(
     }
 }
 
+/// Where a changed write's instance is, for a plan priced by it, as the plan's prices are indexed ([`WritePlan::price`], cost.rs
+/// write_by_place): 1 in the DataModel, and 2 more under a layer collector for a GUI object's plan (a part or a Camera in the
+/// Workspace takes its placed price, 2, without asking). Dom::place_of walks the instance's ancestors once until the tree moves.
+#[inline(always)]
+fn write_place(engine: &Engine, state: &State, id: InstanceId, flags: u16) -> usize {
+    use crate::reflection::class_flags as cf;
+    let reflection = &engine.reflection;
+    let place = state.dom.place_of(id, || engine.world().game, |class| reflection.class(class).flags & cf::LAYER_COLLECTOR != 0);
+    // (a layer collector above counts for a GUI object's plan only)
+    if flags & write_flags::UNDER_LAYER != 0 { place } else { place & 1 }
+}
+/// Whether the live instance `id` is in the DataModel (cost.rs DATA_MODEL_WRITE)
+pub(crate) fn in_data_model(engine: &Engine, state: &State, id: InstanceId) -> bool {
+    write_place(engine, state, id, write_flags::IN_DATA_MODEL) == 1
+}
+
 /// A script's property write, for the boundary profiler (src/boundary.rs): nothing unless profiling, and nothing inside the
 /// engine's own Luau pricing a whole call.
 fn cross_set(engine: &Engine, state: &State, id: InstanceId, name: NameId, cost: f64, changed: bool) {
@@ -1310,7 +1332,9 @@ pub fn set_attribute(engine: &Engine, id: InstanceId, name: Str, value: Value) {
         };
         // (a server's attribute its clients get: cost.rs REPLICATED_ATTRIBUTE)
         let replicated = if crate::loopback::replicate::replication(engine, &state, id).is_some() { crate::cost::REPLICATED_ATTRIBUTE } else { 0.0 };
-        state.sched.charge(crate::cost::ATTRIBUTE_CHANGED + cold + replicated);
+        // (less out of the DataModel: cost.rs ATTRIBUTE_OUT_OF_DATA_MODEL)
+        let outside = if in_data_model(engine, &state, id) { 0.0 } else { crate::cost::ATTRIBUTE_OUT_OF_DATA_MODEL };
+        state.sched.charge(crate::cost::ATTRIBUTE_CHANGED - outside + cold + replicated);
         let hooks = engine.hooks.borrow();
         if !hooks.attribute_changed.is_empty() {
             let text = String::from_utf8_lossy(name.as_bytes()).into_owned();

@@ -382,22 +382,24 @@ pub const CLASS_LOCKED: &[&str] = &[
 /// Precomputed per-class hot-path predicates (`ClassInfo::flags`), filled once when a [`Reflection`] loads so write
 /// pricing, reparent checks and event dispatch read a single bitmask instead of hashing class names.
 pub(crate) mod class_flags {
-    pub const BASE_PART: u16 = 1 << 0;
-    pub const CAMERA: u16 = 1 << 1;
-    pub const ATTACHMENT: u16 = 1 << 2;
-    pub const GUI_OBJECT: u16 = 1 << 3;
-    pub const TEXT_OBJECT: u16 = 1 << 4;
-    pub const UI_COMPONENT: u16 = 1 << 5;
-    pub const EFFECT: u16 = 1 << 6;
-    pub const TOGGLE_EFFECT: u16 = 1 << 7;
-    pub const JOINT: u16 = 1 << 8;
-    pub const TRANSFORM: u16 = 1 << 9;
-    pub const ANIMATION_TRACK: u16 = 1 << 10;
-    pub const FLOAT_CURVE: u16 = 1 << 11;
-    pub const VALUE_BASE: u16 = 1 << 12;
-    pub const SETTINGS_ROOT: u16 = 1 << 13;
-    pub const MODEL_NOT_WORLD: u16 = 1 << 14;
-    pub const TRUSS_PART: u16 = 1 << 15;
+    pub const BASE_PART: u32 = 1 << 0;
+    pub const CAMERA: u32 = 1 << 1;
+    pub const ATTACHMENT: u32 = 1 << 2;
+    pub const GUI_OBJECT: u32 = 1 << 3;
+    pub const TEXT_OBJECT: u32 = 1 << 4;
+    pub const UI_COMPONENT: u32 = 1 << 5;
+    pub const EFFECT: u32 = 1 << 6;
+    pub const TOGGLE_EFFECT: u32 = 1 << 7;
+    pub const JOINT: u32 = 1 << 8;
+    pub const TRANSFORM: u32 = 1 << 9;
+    pub const ANIMATION_TRACK: u32 = 1 << 10;
+    pub const FLOAT_CURVE: u32 = 1 << 11;
+    pub const VALUE_BASE: u32 = 1 << 12;
+    pub const SETTINGS_ROOT: u32 = 1 << 13;
+    pub const MODEL_NOT_WORLD: u32 = 1 << 14;
+    pub const TRUSS_PART: u32 = 1 << 15;
+    /// A LayerCollector (ScreenGui, SurfaceGui, BillboardGui): a GUI object below one is drawn and laid out (cost.rs GUI_PLAIN)
+    pub const LAYER_COLLECTOR: u32 = 1 << 16;
 }
 
 /// Precomputed per-class parent-rule tags (`ClassInfo::parent_rule`) checked by `instance::parent_rule`.
@@ -427,7 +429,7 @@ pub struct ClassInfo {
     /// Its instances are copied by nothing ([`crate::instance::UNCOPIED`])
     pub uncopied: bool,
     /// Hot-path class flags ([`class_flags`])
-    pub(crate) flags: u16,
+    pub(crate) flags: u32,
     /// Hot-path parent rule tags ([`parent_rules`])
     pub(crate) parent_rule: u8,
     ancestors: Box<[u64]>,
@@ -1735,6 +1737,7 @@ impl Reflection {
         let base_part = cid("BasePart");
         let attachment = cid("Attachment");
         let gui_object = cid("GuiObject");
+        let layer_collector = cid("LayerCollector");
         let ui_component = cid("UIComponent");
         let joint = cid("JointInstance");
         let motor6d = cid("Motor6D");
@@ -1755,7 +1758,7 @@ impl Reflection {
         ];
         for class in &mut self.classes {
             let is = |target: Option<ClassId>| target.is_some_and(|id| class.is_a(id));
-            let mut flags = 0u16;
+            let mut flags = 0u32;
             if is(base_part) { flags |= class_flags::BASE_PART; }
             if &*class.name == "Camera" { flags |= class_flags::CAMERA; }
             if is(attachment) { flags |= class_flags::ATTACHMENT; }
@@ -1772,6 +1775,7 @@ impl Reflection {
             if is(generic_settings) { flags |= class_flags::SETTINGS_ROOT; }
             if is(model) && !is(world_model) { flags |= class_flags::MODEL_NOT_WORLD; }
             if is(truss_part) { flags |= class_flags::TRUSS_PART; }
+            if is(layer_collector) { flags |= class_flags::LAYER_COLLECTOR; }
 
             let mut rule = match &*class.name {
                 "AdPortal" => parent_rules::AD_PORTAL,

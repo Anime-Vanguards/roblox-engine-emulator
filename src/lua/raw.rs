@@ -1677,7 +1677,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                         None => return Out::Slow,
                     },
                 };
-                linstance::script_set_property_planned(engine, id, member.name, value, member.write_plan);
+                linstance::script_set_property_planned(engine, id, member.name, value, &member.write_plan);
                 Out::Ret(0)
             }
             Write::Parent => {
@@ -1711,7 +1711,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                     ffi::lua_tolstring(state, 3, std::ptr::null_mut());
                 }
                 let Some(bytes) = arg_bytes(state, 3) else { return Out::Slow };
-                linstance::script_set_property_planned(engine, id, K::Name as NameId, Value::String(Str::new(bytes)), member.write_plan);
+                linstance::script_set_property_planned(engine, id, K::Name as NameId, Value::String(Str::new(bytes)), &member.write_plan);
                 Out::Ret(0)
             }
             Write::Slow => Out::Slow,

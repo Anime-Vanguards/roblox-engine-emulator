@@ -1691,6 +1691,10 @@ pub const QUERY_FOUND: f64 = 0.015e-6;
 /// the parity bench (a Studio playtest read 0.77-0.83: its Properties window listens); to the value it holds 0.077
 /// in all ([`ATTRIBUTE_SAME`] beyond the call)
 pub const ATTRIBUTE_CHANGED: f64 = 0.38e-6;
+/// What [`ATTRIBUTE_CHANGED`] (a DataModel's) costs less out of the DataModel, on a client and a server alike: a Folder's SetAttribute
+/// 0.27-0.285 us in a Folder of ReplicatedStorage, ServerStorage or the Workspace against 0.195-0.235 with no parent or in a parentless
+/// Folder (roblox-sim 0.747, two sessions of each side, the least of 15 samples, as [`DATA_MODEL_WRITE`])
+pub const ATTRIBUTE_OUT_OF_DATA_MODEL: f64 = 0.063e-6;
 pub const ATTRIBUTE_SAME: f64 = 0.032e-6;
 /// One attribute GetAttributes lists (the same bench: five 0.205 us beyond the luau)
 pub const ATTRIBUTE_LISTED: f64 = 0.032e-6;
@@ -2850,7 +2854,8 @@ pub fn place_write_scale(prices: &PlacePrices, place_id: f64, property: &str, pl
 /// Motor6D's Transform 0.06. A Studio playtest client, where these were measured before, read most of them 1.3-2.6x dearer and a
 /// part's geometry 0.77x: its Explorer and Properties window listen, and only a rendered client pays for what is drawn. Nothing changed:
 /// [`WRITE_QUIET`]. `placed` is whether the instance is in the workspace; `server` whether a server writes, which only the members
-/// measured on both sides read ([`measured_write`]).
+/// measured on both sides read ([`measured_write`]). These are the prices in the DataModel (a GUI object's under a layer collector, as
+/// in a player's PlayerGui) and a part's out of it: [`write_by_place`] prices a write by where its instance is.
 pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: bool, placed: bool, server: bool) -> f64 {
     use crate::reflection::class_flags as cf;
     if !changed {
@@ -2902,9 +2907,11 @@ pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: b
                 "Size" => 0.245,
                 "Image" => 0.78,
                 // (this property's price, which only reads like 1/pi: FRAC_1_PI is 0.31830988..., another number, and
-                // the work clock's prices must not move, so the literal stays)
+                // the work clock's prices must not move, so the literal stays; a TextStrokeColor3 or an ImageColor3 costs what
+                // a GuiObject's other members do: 0.21-0.24 us under a ScreenGui, 0.10-0.12 in a Folder of ReplicatedStorage,
+                // against a TextColor3's 0.31-0.35 and 0.15, two roblox-sim 0.747 sessions)
                 #[allow(clippy::approx_constant)]
-                "BackgroundColor3" | "BorderColor3" | "TextColor3" | "TextStrokeColor3" => 0.318,
+                "BackgroundColor3" | "BorderColor3" | "TextColor3" => 0.318,
                 _ => 0.203,
             };
     }
@@ -2984,14 +2991,19 @@ pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
 /// CFrame, Position and Orientation cost 0.49-0.63 more and its Size 0.38-0.48 ([`REPLICATED_PLACEMENT`], [`REPLICATED_SIZE`]), an
 /// attribute 0.22-0.32 ([`REPLICATED_ATTRIBUTE`]), with clients or none. Dearer and not modelled (with a client): a part's Color and
 /// BrickColor 0.37, Anchored 0.39-0.41, Massless 0.28; a GUI object's colours 0.25-0.28, a TextLabel's Text 0.31-0.34, an ImageLabel's
-/// Image 0.28-0.32; an ObjectValue's Value 0.31-0.35. A GUI object in the DataModel costs a server 0.14-0.30 more than a client's
-/// outside a PlayerGui, replicated or not (not modelled: [`write`]'s GUI prices are a PlayerGui's, which it matches within 0.05).
+/// Image 0.28-0.32; an ObjectValue's Value 0.31-0.35. A GUI object's write under a layer collector costs [`REPLICATED_UNDER_LAYER`]
+/// of what it would out of one.
 pub const REPLICATED_WRITE: [f64; 2] = [0.115e-6, 0.19e-6];
 pub const REPLICATED_PLACEMENT: f64 = 0.58e-6;
 pub const REPLICATED_SIZE: f64 = 0.45e-6;
 pub const REPLICATED_ATTRIBUTE: f64 = 0.28e-6;
+/// What a GUI object's replicated write under a layer collector costs a server, as a share of its price out of one: a ScreenGui in
+/// ReplicatedStorage or StarterGui against one in ServerStorage cost 0.12-0.13 us more for a Frame's BackgroundTransparency and
+/// Size, 0.16-0.20 for its colours, 0.19-0.21 for a Text and 0.20-0.23 for an Image (three sessions with a client), where a Folder
+/// in ReplicatedStorage against ServerStorage cost 0.17, 0.25-0.27, 0.31-0.34 and 0.29.
+pub const REPLICATED_UNDER_LAYER: f64 = 0.7;
 /// [`REPLICATED_WRITE`] by property (`clients`: a client is connected); nothing for a member whose server price was measured whole
-/// (a Sound's: [`SOUND_TIME_POSITION_WRITE`], [`sound_write`]; [`measured_write`]'s)
+/// ([`measured_whole`])
 pub fn replicated_write(reflection: &Reflection, class: ClassId, property: &str, clients: bool) -> f64 {
     if reflection.class(class).flags & crate::reflection::class_flags::BASE_PART != 0 {
         match property {
@@ -3000,10 +3012,111 @@ pub fn replicated_write(reflection: &Reflection, class: ClassId, property: &str,
             _ => {}
         }
     }
-    let name = &*reflection.class(class).name;
-    let sided = (name == "Sound" && (matches!(property, "TimePosition" | "PlaybackSpeed") || sound_write(property, false, true).is_some()))
-        || measured_write(name, property, true).is_some();
-    if sided { 0.0 } else { REPLICATED_WRITE[usize::from(clients)] }
+    if measured_whole(&reflection.class(class).name, property) { 0.0 } else { REPLICATED_WRITE[usize::from(clients)] }
+}
+
+/// Whether a member's write is priced by its measurement on each side, whole: a Sound's TimePosition and PlaybackSpeed
+/// ([`SOUND_TIME_POSITION_WRITE`]) and [`sound_write`]'s members, and [`measured_write`]'s. Neither where the instance is nor a
+/// replication moves it.
+pub fn measured_whole(class: &str, property: &str) -> bool {
+    (class == "Sound" && (matches!(property, "TimePosition" | "PlaybackSpeed") || sound_write(property, false, true).is_some()))
+        || measured_write(class, property, true).is_some()
+}
+
+/// How a write's price moves with where its instance is ([`write_by_place`])
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// One price anywhere (a part's and a Camera's by whether they are in the Workspace)
+    Anywhere,
+    /// By whether the instance is in the DataModel
+    DataModel,
+    /// A GUI object's: by whether it is in the DataModel and whether a layer collector is above it
+    Gui,
+}
+
+/// What a changed write costs in the DataModel more than out of it, on a client and a server alike (roblox-sim 0.747, a headless
+/// client and its server, two sessions of each; the instance in a fresh Folder of ReplicatedStorage, ServerStorage or the Workspace
+/// against one with no parent or in a parentless Folder, the least of 15 samples): a NumberValue's, StringValue's and ObjectValue's
+/// Value, an Attachment's Position, a PointLight's Brightness, a ParticleEmitter's Rate, a Motor6D's C0, a Humanoid's WalkSpeed and a
+/// part's Transparency and CanCollide 0.021-0.048 us, in the Workspace or ReplicatedStorage alike. [`write`]'s prices are the
+/// DataModel's (a part's out of the Workspace: [`part_in_data_model`]), so this comes off them out of it.
+pub const DATA_MODEL_WRITE: f64 = 0.031e-6;
+
+/// What a part's changed write out of the Workspace costs in the DataModel more than out of it ([`write`]'s prices are a part's out
+/// of the DataModel), measured as [`DATA_MODEL_WRITE`]: CFrame 0.12-0.14 us, Size 0.105-0.14, Color 0.075-0.08 (a server's
+/// BrickColor 0.07), Anchored 0.085-0.115, Massless 0.05-0.06 (a server's), the others [`DATA_MODEL_WRITE`]. Position, Orientation
+/// and Rotation share CFrame's write path and are taken with it.
+pub fn part_in_data_model(property: &str) -> f64 {
+    match property {
+        "CFrame" | "Position" | "Orientation" | "Rotation" => 0.13e-6,
+        "Size" => 0.117e-6,
+        "Color" | "BrickColor" => 0.078e-6,
+        "Anchored" => 0.10e-6,
+        "Massless" => 0.054e-6,
+        _ => DATA_MODEL_WRITE,
+    }
+}
+
+/// A GUI object's changed write by where it is, as shares of [`write`]'s price (a client's under a layer collector in the DataModel,
+/// as in a PlayerGui), `[client, server]`, each `[out of the DataModel, in it, out of it under a layer collector, in it under one]`.
+/// Measured in roblox-sim's 0.747 headless client and its server (four sessions, the least of 15 samples; a Frame's
+/// BackgroundTransparency, Size, Visible, Position, ZIndex and Rotation and a TextLabel's TextStrokeColor3 and Text here, a Frame's
+/// BackgroundColor3 and a TextLabel's TextColor3 in [`GUI_COLOUR`], an ImageLabel's Image in [`GUI_IMAGE`]). A layer collector above
+/// the object (a ScreenGui, SurfaceGui or BillboardGui, enabled or not, in a PlayerGui, StarterGui, ReplicatedStorage or the Workspace
+/// alike; 0.01-0.015 us more for each Frame between, up to three) costs a client what a PlayerGui's does; with none above it in the
+/// DataModel (in a Folder of ReplicatedStorage or of the PlayerGui, or a Frame there) 0.51-0.64 of it, out of the DataModel 0.35-0.45
+/// (a colour 0.29-0.30) and 0.59-0.72 under a layer collector there. A server pays a client's out of the DataModel, and in it 1.16-1.22
+/// (a colour 1.22-1.26) with none above the object and 1.46-1.53 (1.62-1.69) under one, replicated or not. An Image's shares are of a
+/// headless client's 0.61-0.66 us under a layer collector, which [`write`]'s 0.78 (a rendered client's) is 1.22x.
+pub const GUI_PLAIN: [[f64; 4]; 2] = [[0.38, 0.55, 0.64, 1.0], [0.38, 1.18, 0.64, 1.48]];
+pub const GUI_COLOUR: [[f64; 4]; 2] = [[0.30, 0.50, 0.63, 1.0], [0.30, 1.24, 0.63, 1.66]];
+pub const GUI_IMAGE: [[f64; 4]; 2] = [[0.205, 0.58, 0.37, 1.0], [0.205, 0.91, 0.37, 1.09]];
+/// A GUI object's Name write by where it is ([`GUI_PLAIN`]'s places), as shares of [`name_write`]'s out of the DataModel and in it,
+/// measured as [`GUI_PLAIN`] (two sessions): a Frame's 0.17 out of the DataModel and 0.22-0.23 in it, 0.24 and 0.30-0.33 under a layer
+/// collector; a server's 0.37 in the DataModel and 0.45 under a layer collector there.
+pub const GUI_NAME: [[f64; 4]; 2] = [[1.0, 1.0, 1.41, 1.41], [1.0, 1.65, 1.41, 2.0]];
+
+/// A changed write's price by where its instance is (lua/instance.rs write_plan), `[out of the DataModel, in it, out of it under a
+/// layer collector, in it under one]` (a part's and a Camera's third is its price in the Workspace), from [`write`]'s out of the
+/// Workspace and in it (`unplaced`, `placed`, a place's own scale taken): every class's in the DataModel and out of it
+/// ([`DATA_MODEL_WRITE`], [`part_in_data_model`]), a GUI object's by place ([`GUI_PLAIN`]); a member measured whole
+/// ([`measured_whole`]), a Camera's and the rest of the GUI family's (a layer collector's and a 3D adornment's own members, a UI
+/// component's: only GUI objects were measured), a Parent's (a reparenting is priced by its move: lua/instance.rs set_parent) and a
+/// Name's ([`name_by_place`]'s, or 0.30 anywhere for a class not measured) by neither.
+pub fn write_by_place(reflection: &Reflection, class: ClassId, property: &str, server: bool, [unplaced, placed]: [f64; 2]) -> (Place, [f64; 4]) {
+    use crate::reflection::class_flags as cf;
+    let info = reflection.class(class);
+    if info.flags & cf::CAMERA != 0 || matches!(property, "Parent" | "Name") || measured_whole(&info.name, property) {
+        return (Place::Anywhere, [unplaced, unplaced, placed, placed]);
+    }
+    if info.flags & cf::GUI_OBJECT != 0 {
+        let shares = match property {
+            "BackgroundColor3" | "BorderColor3" | "TextColor3" => &GUI_COLOUR,
+            "Image" => &GUI_IMAGE,
+            _ => &GUI_PLAIN,
+        };
+        return (Place::Gui, shares[usize::from(server)].map(|share| share * placed));
+    }
+    if info.flags & (cf::UI_COMPONENT | cf::LAYER_COLLECTOR) != 0 || reflection.is_a(class, "GuiBase") {
+        return (Place::Anywhere, [unplaced, unplaced, placed, placed]);
+    }
+    if info.flags & cf::BASE_PART != 0 {
+        return (Place::DataModel, [unplaced, unplaced + part_in_data_model(property), placed, placed]);
+    }
+    (Place::DataModel, [unplaced - DATA_MODEL_WRITE, unplaced, unplaced, unplaced])
+}
+
+/// A Name write's price by where the instance is ([`write_by_place`]'s places), for a class [`name_write`] prices
+pub fn name_by_place(reflection: &Reflection, class: ClassId, server: bool) -> Option<(Place, [f64; 4])> {
+    let info = reflection.class(class);
+    let (outside, inside) = (name_write(&info.name, false)?, name_write(&info.name, true)?);
+    Some(if info.flags & crate::reflection::class_flags::GUI_OBJECT != 0 {
+        let [out, within, out_layer, within_layer] = GUI_NAME[usize::from(server)];
+        (Place::Gui, [outside * out, inside * within, outside * out_layer, inside * within_layer])
+    } else {
+        // (a part in the Workspace reads the third)
+        (Place::DataModel, [outside, inside, inside, inside])
+    })
 }
 
 /// A script's Name write that changes it, by class and whether the instance is in the DataModel, `[in, out]` in us (lua/instance.rs
@@ -3013,7 +3126,8 @@ pub fn replicated_write(reflection: &Reflection, class: ClassId, property: &str,
 /// Sound, Tool, the joints, ParticleEmitter, Beam, Highlight, PointLight, UICorner, RemoteEvent, BindableEvent, Animation); GUI
 /// objects 0.235-0.25 and 0.125-0.15 (a TextButton 0.26-0.27), the layer collectors 0.23-0.25 and 0.11-0.12; a Part 0.30-0.31 and
 /// 0.107, a MeshPart 0.24-0.25; an Accessory, a UIListLayout and a Humanoid 0.25, a Decal 0.26-0.28. Siblings change nothing (0 to
-/// 1,000 beside it); a server pays the same plus what a replicated write costs it ([`replicated_write`]).
+/// 1,000 beside it); a server pays the same plus what a replicated write costs it ([`replicated_write`]), and a GUI object by where
+/// it is ([`GUI_NAME`]).
 pub fn name_write(class: &str, in_data_model: bool) -> Option<f64> {
     let [inside, outside] = match class {
         "Part" => [0.305, 0.107],

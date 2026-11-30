@@ -5059,13 +5059,17 @@ fn a_write_that_changes_several_links_pays_for_each_and_each_piece() {
 /// (joints.rs lone_reanchored, cost.rs charge_link; roblox-sim, Studio 0.747, three sessions, the geometric mean of their medians: a
 /// lone part's Anchored written at a frame's start 39 us more than its CastShadow, then in turn 4.6, 3.0 and 2.5 more; a part in a
 /// WorldModel alike, one in ReplicatedStorage as its CastShadow): beyond the same part's CastShadow, at a frame's start and in turn,
-/// in the Workspace and a WorldModel; in ReplicatedStorage nothing. It cost the write's price alone.
+/// in the Workspace and a WorldModel; in ReplicatedStorage nothing. It cost the write's price alone. Out of the Workspace in the
+/// DataModel (the WorldModel here is in ReplicatedStorage) an Anchored write costs cost.rs part_in_data_model's 0.10 us more against
+/// CastShadow's 0.031 too (sampled in turn in drained sessions, 0.27-0.28 against a CanCollide's 0.085-0.09).
 #[test]
 fn an_anchored_write_of_a_part_that_links_nothing_pays_a_link_change() {
     let (lua, engine) = start_play();
     crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
     use crate::cost::*;
     let (first, later) = (LINK_FRAME + LINK_CHANGED + link_assembly(1, false, 0), LINK_CHANGED);
+    let stored = part_in_data_model("Anchored") - part_in_data_model("CastShadow");
+    let (model_first, model_later) = (first + stored, later + stored);
     run(
         &lua,
         &engine,
@@ -5096,7 +5100,7 @@ fn an_anchored_write_of_a_part_that_links_nothing_pays_a_link_change() {
             end
             return Got
         end
-        for _, Case in {{ {{ "Workspace", workspace, {first:e}, {later:e} }}, {{ "WorldModel", Model, {first:e}, {later:e} }}, {{ "ReplicatedStorage", Storage, 0, 0 }} }} do
+        for _, Case in {{ {{ "Workspace", workspace, {first:e}, {later:e} }}, {{ "WorldModel", Model, {model_first:e}, {model_later:e} }}, {{ "ReplicatedStorage", Storage, {stored:e}, {stored:e} }} }} do
             local Anchored, Shadow = Writes(Part(Case[2]), "Anchored"), Writes(Part(Case[2]), "CastShadow")
             for Index = 1, 2 do
                 local Extra = Anchored[Index] - Shadow[Index]

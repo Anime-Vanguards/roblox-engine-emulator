@@ -9548,13 +9548,14 @@ fn text_write_prices(place_id: f64, prices: crate::cost::PlacePrices, mode: &str
 fn a_client_pays_the_autolocalize_lookup_on_a_lettered_text_write() {
     let any = text_write_prices(0.0, crate::cost::PlacePrices::default(), "play");
     assert!((30.0..40.0).contains(&any[0]), "a client, letters: {any:?}");
-    assert!((0.3..1.2).contains(&any[1]), "a client, AutoLocalize off: {any:?}");
-    assert!((0.3..1.2).contains(&any[2]), "a client, digits: {any:?}");
+    // (the labels have no parent: a Text write out of the DataModel costs 0.17 us, cost.rs GUI_PLAIN)
+    assert!((0.1..1.2).contains(&any[1]), "a client, AutoLocalize off: {any:?}");
+    assert!((0.1..1.2).contains(&any[2]), "a client, digits: {any:?}");
     assert!((45.0..56.0).contains(&any[3]), "a client, forty characters: {any:?}");
     let lobby = text_write_prices(LOBBY, priced_places(), "play");
     assert!((50.0..68.0).contains(&lobby[0]) && (63.0..84.0).contains(&lobby[3]), "a listed place pays its own lookup: {lobby:?}");
     let edit = text_write_prices(LOBBY, priced_places(), "edit");
-    assert!(edit.iter().all(|us| (0.3..1.5).contains(us)), "an edit DataModel looks nothing up: {edit:?}");
+    assert!(edit.iter().all(|us| (0.1..1.5).contains(us)), "an edit DataModel looks nothing up: {edit:?}");
 }
 
 /// `REE_LOCALIZED_PLACES` / `REE_MATCH_PLACES` (launch.rs) add places to the prices: `<id>[=<us>]` and `<id>`, a place

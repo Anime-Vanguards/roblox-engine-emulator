@@ -150,6 +150,8 @@ fn name_writes_cost_by_class_and_place() {
                 (Some(inside), Some(outside)) => (inside * 1e9, outside * 1e9),
                 _ => (300.0, 300.0),
             };
+            // (a GUI object's in the DataModel by side: cost.rs GUI_NAME)
+            let inside = if matches!(class, "Frame" | "TextButton") { inside * crate::cost::GUI_NAME[usize::from(server)][1] } else { inside };
             // (a part in the Workspace pays its ancestors' levels on any change too: cost.rs ancestor_levels, about 0.01 us here)
             let levels = if class.ends_with("Part") { 12.0 } else { 1.0 };
             near(&found, &format!("in {class}"), inside + replicated - quiet, levels, side);
@@ -187,17 +189,19 @@ fn server_writes_cost_more_where_they_replicate() {
         for (place, _) in places {
             let replicated = server && matches!(place, "rs" | "ws");
             let more = |extra: f64| if replicated { ns(extra) } else { 0.0 };
+            // (out of the DataModel a write costs less: cost.rs DATA_MODEL_WRITE, part_in_data_model, ATTRIBUTE_OUT_OF_DATA_MODEL)
+            let less = |extra: f64| if place == "none" { ns(extra) } else { 0.0 };
             // (against the same write in ServerStorage; the Workspace's part is placed, so its CFrame, Size and
             // LocalTransparencyModifier rows have a base of their own and are left out)
             let base = |row: &str| found[&format!("{row} ss")];
-            near(&found, &format!("value {place}"), base("value") + more(crate::cost::REPLICATED_WRITE[0]), 1.0, side);
+            near(&found, &format!("value {place}"), base("value") + more(crate::cost::REPLICATED_WRITE[0]) - less(crate::cost::DATA_MODEL_WRITE), 1.0, side);
             near(&found, &format!("value held {place}"), base("value held"), 1.0, side);
             near(&found, &format!("volume {place}"), base("volume"), 1.0, side);
-            near(&found, &format!("attribute {place}"), base("attribute") + more(crate::cost::REPLICATED_ATTRIBUTE), 1.0, side);
+            near(&found, &format!("attribute {place}"), base("attribute") + more(crate::cost::REPLICATED_ATTRIBUTE) - less(crate::cost::ATTRIBUTE_OUT_OF_DATA_MODEL), 1.0, side);
             if place != "ws" {
-                near(&found, &format!("modifier {place}"), base("modifier"), 1.0, side);
-                near(&found, &format!("cframe {place}"), base("cframe") + more(crate::cost::REPLICATED_PLACEMENT), 1.0, side);
-                near(&found, &format!("size {place}"), base("size") + more(crate::cost::REPLICATED_SIZE), 1.0, side);
+                near(&found, &format!("modifier {place}"), base("modifier") - less(crate::cost::part_in_data_model("LocalTransparencyModifier")), 1.0, side);
+                near(&found, &format!("cframe {place}"), base("cframe") + more(crate::cost::REPLICATED_PLACEMENT) - less(crate::cost::part_in_data_model("CFrame")), 1.0, side);
+                near(&found, &format!("size {place}"), base("size") + more(crate::cost::REPLICATED_SIZE) - less(crate::cost::part_in_data_model("Size")), 1.0, side);
             }
         }
     }
@@ -218,7 +222,9 @@ fn server_writes_with_a_client_cost_more_again() {
          local P = Instance.new(\"Folder\") P.Parent = game:GetService(Place)\n\
          local V = Instance.new(\"NumberValue\") V.Parent = P\nRow(\"value \" .. Place, function() V.Value = 1 V.Value = 2 end)\n\
          local Q = Instance.new(\"Part\") Q.Anchored = true Q.Parent = P\nRow(\"cframe \" .. Place, function() Q.CFrame = CF1 Q.CFrame = CF2 end)\n\
-         local A = Instance.new(\"Folder\") A.Parent = P\nRow(\"attribute \" .. Place, function() A:SetAttribute(\"A\", 1) A:SetAttribute(\"A\", 2) end)\nend\n"
+         local A = Instance.new(\"Folder\") A.Parent = P\nRow(\"attribute \" .. Place, function() A:SetAttribute(\"A\", 1) A:SetAttribute(\"A\", 2) end)\n\
+         local G = Instance.new(\"ScreenGui\") G.Parent = P local F = Instance.new(\"Frame\") F.Parent = G\n\
+         Row(\"layer \" .. Place, function() F.BackgroundTransparency = 0.1 F.BackgroundTransparency = 0.2 end)\nend\n"
     );
     std::fs::write(&harness, format!("return {{\n\tServer = function(Context)\n{server}\n\tend,\n\tClient = function(Context)\n\t\ttask.wait(2)\n\tend,\n}}\n")).unwrap();
     let words: Vec<String> =
@@ -243,4 +249,95 @@ fn server_writes_with_a_client_cost_more_again() {
     near(&found, "value ReplicatedStorage", found["value ServerStorage"] + ns(crate::cost::REPLICATED_WRITE[1]), 1.0, "loopback server");
     near(&found, "cframe ReplicatedStorage", found["cframe ServerStorage"] + ns(crate::cost::REPLICATED_PLACEMENT), 1.0, "loopback server");
     near(&found, "attribute ReplicatedStorage", found["attribute ServerStorage"] + ns(crate::cost::REPLICATED_ATTRIBUTE), 1.0, "loopback server");
+    let layer = crate::cost::REPLICATED_WRITE[1] * crate::cost::REPLICATED_UNDER_LAYER;
+    near(&found, "layer ReplicatedStorage", found["layer ServerStorage"] + ns(layer), 1.0, "loopback server");
+}
+
+/// The store the place rows use on each side: ReplicatedStorage on a client, ServerStorage on a server (no replication)
+const STORE: &str = r#"local Store = game:GetService(if game:GetService("RunService"):IsServer() then "ServerStorage" else "ReplicatedStorage")
+local function InStore() local F = Instance.new("Folder") F.Parent = Store return F end
+local function Layer(Parent) local G = Instance.new("ScreenGui") G.Parent = Parent return G end
+"#;
+
+/// cost.rs GUI_PLAIN's shares, `[client, server]` by place
+type Shares = [[f64; 4]; 2];
+
+/// A GUI object's write costs by where it is (cost.rs GUI_PLAIN, GUI_COLOUR, GUI_IMAGE, GUI_NAME): out of the DataModel, in it, and
+/// under a layer collector in or out of it, on a client and a server; a TextStrokeColor3 costs what the plain members do. Each was
+/// [`crate::cost::write`]'s price (a PlayerGui's) everywhere before, and a TextStrokeColor3 a colour's.
+#[test]
+fn gui_writes_cost_by_place() {
+    let places = [("out", "nil"), ("in", "InStore()"), ("outlayer", "Layer(Instance.new(\"Folder\"))"), ("inlayer", "Layer(InStore())")];
+    // (class, property, two values, the price under a layer collector in the DataModel, its shares by side)
+    let members: [(&str, &str, &str, &str, f64, &Shares); 6] = [
+        ("Frame", "BackgroundTransparency", "0.1", "0.2", 0.203e-6, &crate::cost::GUI_PLAIN),
+        ("Frame", "Size", "UDim2.new(0, 10, 0, 10)", "UDim2.new(0, 20, 0, 20)", 0.245e-6, &crate::cost::GUI_PLAIN),
+        ("Frame", "BackgroundColor3", "Color3.new(1, 0, 0)", "Color3.new(0, 1, 0)", 0.318e-6, &crate::cost::GUI_COLOUR),
+        ("TextLabel", "TextStrokeColor3", "Color3.new(1, 0, 0)", "Color3.new(0, 1, 0)", 0.203e-6, &crate::cost::GUI_PLAIN),
+        ("TextLabel", "Text", "\"1\"", "\"2\"", crate::cost::TEXT_WRITE, &crate::cost::GUI_PLAIN),
+        ("ImageLabel", "Image", "\"rbxassetid://1\"", "\"rbxassetid://2\"", 0.78e-6, &crate::cost::GUI_IMAGE),
+    ];
+    let mut source = String::from(STORE);
+    for (place, parent) in places {
+        for (class, property, a, b, ..) in members {
+            source.push_str(&format!(
+                "do\nlocal X = Instance.new(\"{class}\") X.Parent = {parent} local A, B = {a}, {b}\nRow(\"{property} {place}\", function() X.{property} = A X.{property} = B end)\nend\n"
+            ));
+        }
+        source.push_str(&format!("do\nlocal X = Instance.new(\"Frame\") X.Parent = {parent}\nRow(\"Name {place}\", function() X.Name = \"a\" X.Name = \"b\" end)\nend\n"));
+    }
+    let quiet = crate::cost::WRITE_QUIET * 1e9;
+    for server in [false, true] {
+        let side = if server { "server" } else { "client" };
+        let found = prices(server, &source);
+        for (index, (place, _)) in places.iter().enumerate() {
+            // (an Image string's conversion to a Content costs each row alike: against the same write out of the DataModel)
+            for (_, property, _, _, price, shares) in members {
+                let shares = shares[usize::from(server)];
+                let out = if property == "Image" { found[&format!("{property} out")] + quiet } else { price * shares[0] * 1e9 };
+                near(&found, &format!("{property} {place}"), out + price * (shares[index] - shares[0]) * 1e9 - quiet, 1.0, side);
+            }
+            let name = [crate::cost::name_write("Frame", false).unwrap(), crate::cost::name_write("Frame", true).unwrap()][index & 1];
+            near(&found, &format!("Name {place}"), name * crate::cost::GUI_NAME[usize::from(server)][index] * 1e9 - quiet, 1.0, side);
+        }
+    }
+}
+
+/// A write that changes a property costs more in the DataModel than out of it, on a client and a server alike (cost.rs
+/// DATA_MODEL_WRITE, part_in_data_model, ATTRIBUTE_OUT_OF_DATA_MODEL): an instance with no parent or in a parentless Folder against
+/// one in a Folder of the store (ReplicatedStorage on a client, ServerStorage on a server, where nothing replicates) or the
+/// Workspace, where a part is placed and priced by that. Each cost the same in and out before, but a part's in the DataModel.
+#[test]
+fn writes_cost_more_in_the_data_model() {
+    let places = [("out", "nil"), ("loose", "Instance.new(\"Folder\")"), ("in", "InStore()")];
+    // (row, how X is made in parent P, two writes, what in costs more than out)
+    let members: [(&str, &str, &str, f64); 7] = [
+        ("value", "local X = Instance.new(\"NumberValue\") X.Parent = P", "X.Value = 1 X.Value = 2", crate::cost::DATA_MODEL_WRITE),
+        ("attachment", "local Q = Instance.new(\"Part\") Q.Parent = P local X = Instance.new(\"Attachment\") X.Parent = Q", "X.Position = Vector3.new(1, 2, 3) X.Position = Vector3.new(2, 3, 4)", crate::cost::DATA_MODEL_WRITE),
+        ("transparency", "local X = Instance.new(\"Part\") X.Anchored = true X.Parent = P", "X.Transparency = 0.1 X.Transparency = 0.2", crate::cost::part_in_data_model("Transparency")),
+        ("cframe", "local X = Instance.new(\"Part\") X.Anchored = true X.Parent = P", "X.CFrame = CFrame.new(0, 100, 0) X.CFrame = CFrame.new(0, 101, 0)", crate::cost::part_in_data_model("CFrame")),
+        ("anchored", "local X = Instance.new(\"Part\") X.Parent = P", "X.Anchored = true X.Anchored = false", crate::cost::part_in_data_model("Anchored")),
+        ("color", "local X = Instance.new(\"Part\") X.Anchored = true X.Parent = P", "X.Color = Color3.new(1, 0, 0) X.Color = Color3.new(0, 1, 0)", crate::cost::part_in_data_model("Color")),
+        ("attribute", "local X = Instance.new(\"Folder\") X.Parent = P", "X:SetAttribute(\"A\", 1) X:SetAttribute(\"A\", 2)", crate::cost::ATTRIBUTE_OUT_OF_DATA_MODEL),
+    ];
+    let mut source = String::from(STORE);
+    for (place, parent) in places {
+        for (row, make, writes, _) in members {
+            source.push_str(&format!("do\nlocal P = {parent}\n{make}\nRow(\"{row} {place}\", function() {writes} end)\nend\n"));
+        }
+    }
+    // (in the Workspace a Value costs what it does in the store, a part its placed price)
+    source.push_str("do\nlocal X = Instance.new(\"NumberValue\") X.Parent = Holder\nRow(\"value ws\", function() X.Value = 1 X.Value = 2 end)\nend\n");
+    for server in [false, true] {
+        let side = if server { "server" } else { "client" };
+        let found = prices(server, &source);
+        for (row, .., extra) in members {
+            let inside = found[&format!("{row} in")];
+            near(&found, &format!("{row} out"), inside - extra * 1e9, 1.0, side);
+            near(&found, &format!("{row} loose"), inside - extra * 1e9, 1.0, side);
+        }
+        if !server {
+            near(&found, "value ws", found["value in"], 1.0, side);
+        }
+    }
 }
