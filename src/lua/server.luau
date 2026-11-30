@@ -1810,8 +1810,9 @@ RunRequest = ({ function(Handler, Request) return xpcall(Handler, debug.tracebac
 --
 -- - What loads: a copy of StarterPlayer's StarterCharacter (a Model) when there is one; else the default rig of the game's avatar
 --   type (StarterPlayer.GameSettingsAvatar): R6's Parts and Motor6Ds, as Roblox's documentation has them, with the attachments,
---   the head's mesh and face and the Humanoid's Status a server gives them; for R15, whose body parts a server builds from the
---   avatar's assets, only the root part, the Humanoid and the scripts (the body is reported: Output `missing`). The copy is named
+--   the head's mesh and face and the Humanoid's Status a server gives them; R15's default body as a server builds it without the
+--   avatar's appearance (R15_BODY, measured: character_r15.luau), also when the appearance is asked for, as the avatar's own body,
+--   accessories and clothing are its assets (reported: Output `missing`). The copy is named
 --   after the player, not archivable, its Humanoid's DisplayName the player's; a default rig's Humanoid takes StarterPlayer's
 --   StarterHumanoid's values (its Health too) when there is one. Then copies of StarterCharacterScripts' children in their order,
 --   then the default Health Script and Animate LocalScript unless a copy has that name (an Animate copy gets its
@@ -1976,20 +1977,339 @@ end
 		return Model, Humanoid
 	end
 
-	-- R15's stand-in: what a server makes beside the avatar's body parts (the root part and its attachments, the Humanoid)
-	local function R15Rig()
+	-- The default R15 body (StarterPlayer.GameSettingsAvatar R15, no StarterCharacter): what a 0.747 server builds without the
+	-- avatar's appearance, in its order, each value as read off the live instances (tools/parity/probes/loopback/character_r15.luau,
+	-- two captures alike; a value its class has by default is left out). These are measured numbers: the meshes', the face's and the
+	-- cages' ids are the content ids a client reads as text, and ree stores no asset of them nor fetches one. Each { class, name,
+	-- values, children }; a value { "<path>" } names another instance of the body (a joint's attachment, a NoCollisionConstraint's
+	-- part). The parts take their places from their joints, walked from the root part (R15Rig).
+	local V, F = Vector3.new, CFrame.new
+	local R15_BODY = {
+		{ "Part", "HumanoidRootPart", { Size = V(2, 2, 1), Transparency = 1 }, {
+			{ "Attachment", "RootRigAttachment", { CFrame = F(0, -1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, -0.349999994, 0) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(2, 2, 1) } },
+			{ "Attachment", "RootAttachment", {} },
+		} },
+		{ "MeshPart", "LeftHand", { Size = V(1, 0.300100327, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430070991", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LeftHand", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071100", CageOrigin = F(-0.00420951843, -0.0136560798, -0.00600343943, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(1.50420952, -0.132810175, 0.0062533021, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "LeftWristRigAttachment", { CFrame = F(0.000478982925, 0.125045404, 5.96046448e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.000478982925, 0.125045404, 5.96046448e-08) } },
+			} },
+			{ "Attachment", "LeftGripAttachment", { CFrame = F(0, -0.149954513, -1.46306121e-07, 1, 0, -0, 0, 6.12323426e-17, 1, 0, -1, 6.12323426e-17) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, -0.149954513, -1.46306121e-07) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 0.300100327, 1) } },
+			{ "AnimationConstraint", "LeftWrist", { Attachment0 = { "LeftLowerArm.LeftWristRigAttachment" }, Attachment1 = { "LeftHand.LeftWristRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "LeftWristBallSocket", { Attachment0 = { "LeftLowerArm.LeftWristRigAttachment" }, Attachment1 = { "LeftHand.LeftWristRigAttachment" }, LimitsEnabled = true, UpperAngle = 30, TwistLimitsEnabled = true, TwistLowerAngle = -10, TwistUpperAngle = 10, MaxFrictionTorque = 15.1932898 } },
+		} },
+		{ "MeshPart", "RightHand", { Size = V(1, 0.300100327, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430070997", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "RightHand", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071147", CageOrigin = F(0.00420951843, -0.0136560798, -0.00600343943, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(-1.50420952, -0.132810175, 0.0062533021, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RightWristRigAttachment", { CFrame = F(3.57627869e-07, 0.125045404, 5.96046448e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(3.57627869e-07, 0.125045404, 5.96046448e-08) } },
+			} },
+			{ "Attachment", "RightGripAttachment", { CFrame = F(0, -0.149954513, -1.46306121e-07, 1, 0, -0, 0, 6.12323426e-17, 1, 0, -1, 6.12323426e-17) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, -0.149954513, -1.46306121e-07) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 0.300100327, 1) } },
+			{ "AnimationConstraint", "RightWrist", { Attachment0 = { "RightLowerArm.RightWristRigAttachment" }, Attachment1 = { "RightHand.RightWristRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "RightWristBallSocket", { Attachment0 = { "RightLowerArm.RightWristRigAttachment" }, Attachment1 = { "RightHand.RightWristRigAttachment" }, LimitsEnabled = true, UpperAngle = 30, TwistLimitsEnabled = true, TwistLowerAngle = -10, TwistUpperAngle = 10, MaxFrictionTorque = 15.1932898 } },
+		} },
+		{ "MeshPart", "LeftLowerArm", { Size = V(1, 1.05189896, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071005", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LeftLowerArm", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071121", CageOrigin = F(-0.00421285629, -0.258845925, -0.00600349903, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(1.50421286, -0.513620734, 0.0062533617, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "LeftElbowRigAttachment", { CFrame = F(0.000478625298, 0.258688211, 7.64462551e-20, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.000478625298, 0.258688211, 7.64462551e-20) } },
+			} },
+			{ "Attachment", "LeftWristRigAttachment", { CFrame = F(0.000478625298, -0.5009287, 7.64462551e-20, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.000478625298, -0.5009287, 7.64462551e-20) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.05189896, 1) } },
+			{ "AnimationConstraint", "LeftElbow", { Attachment0 = { "LeftUpperArm.LeftElbowRigAttachment" }, Attachment1 = { "LeftLowerArm.LeftElbowRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "LeftElbowBallSocket", { Attachment0 = { "LeftUpperArm.LeftElbowRigAttachment" }, Attachment1 = { "LeftLowerArm.LeftElbowRigAttachment" }, LimitsEnabled = true, UpperAngle = 20, TwistLimitsEnabled = true, TwistLowerAngle = 5, TwistUpperAngle = 120, MaxFrictionTorque = 52.4477539 } },
+		} },
+		{ "MeshPart", "RightLowerArm", { Size = V(1, 1.05189896, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071013", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "RightLowerArm", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071157", CageOrigin = F(0.00421285629, -0.258845925, -0.00600349903, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(-1.50421286, -0.513620734, 0.0062533617, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RightElbowRigAttachment", { CFrame = F(1.1920929e-07, 0.258579493, 7.64462551e-20, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(1.1920929e-07, 0.258579493, 7.64462551e-20) } },
+			} },
+			{ "Attachment", "RightWristRigAttachment", { CFrame = F(1.1920929e-07, -0.5009287, -6.86244753e-18, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(1.1920929e-07, -0.5009287, -6.86244753e-18) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.05189896, 1) } },
+			{ "AnimationConstraint", "RightElbow", { Attachment0 = { "RightUpperArm.RightElbowRigAttachment" }, Attachment1 = { "RightLowerArm.RightElbowRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "RightElbowBallSocket", { Attachment0 = { "RightUpperArm.RightElbowRigAttachment" }, Attachment1 = { "RightLowerArm.RightElbowRigAttachment" }, LimitsEnabled = true, UpperAngle = 20, TwistLimitsEnabled = true, TwistLowerAngle = 5, TwistUpperAngle = 120, MaxFrictionTorque = 52.4477539 } },
+		} },
+		{ "MeshPart", "LeftUpperArm", { Size = V(1, 1.16869926, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071044", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LeftUpperArm", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071112", CageOrigin = F(-0.00420308113, 0.133502245, -0.00600352883, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(1.50420308, -1.49866891, 0.0062533915, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "LeftShoulderRigAttachment", { CFrame = F(0.500000358, 0.394326687, 8.94069672e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.500000358, 0.394326687, 8.94069672e-08) } },
+				{ "Attachment", "JointRotation", { CFrame = F(0, 0, 0, 0, -1, -0, -1, 0, -0, 0, 0, -1) } },
+			} },
+			{ "Attachment", "LeftElbowRigAttachment", { CFrame = F(0.000479221344, -0.334056377, 8.94069672e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.000479221344, -0.334056377, 8.94069672e-08) } },
+			} },
+			{ "Attachment", "LeftShoulderAttachment", { CFrame = F(2.38418579e-07, 0.584326625, -2.70968314e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(2.38418579e-07, 0.584326625, -2.70968314e-08) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.16869926, 1) } },
+			{ "NoCollisionConstraint", "LeftHandNoCollision", { Part0 = { "LeftUpperArm" }, Part1 = { "LeftHand" } } },
+			{ "AnimationConstraint", "LeftShoulder", { Attachment0 = { "UpperTorso.LeftShoulderRigAttachment" }, Attachment1 = { "LeftUpperArm.LeftShoulderRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "LeftShoulderBallSocket", { Attachment0 = { "UpperTorso.LeftShoulderRigAttachment.JointRotation" }, Attachment1 = { "LeftUpperArm.LeftShoulderRigAttachment.JointRotation" }, LimitsEnabled = true, UpperAngle = 110, TwistLimitsEnabled = true, TwistLowerAngle = -85, TwistUpperAngle = 85, MaxFrictionTorque = 44.9903984 } },
+		} },
+		{ "MeshPart", "RightUpperArm", { Size = V(1, 1.16869926, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071041", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "RightUpperArm", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071148", CageOrigin = F(0.00421094894, 0.133502245, -0.00600349903, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(-1.50421095, -1.49866891, 0.0062533617, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RightShoulderRigAttachment", { CFrame = F(-0.500000715, 0.394326687, 8.94069672e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0.500000715, 0.394326687, 8.94069672e-08) } },
+				{ "Attachment", "JointRotation", { CFrame = F(0, 0, 0, 0, 1, -0, -1, 0, 0, 0, 0, 1) } },
+			} },
+			{ "Attachment", "RightElbowRigAttachment", { CFrame = F(-5.96046448e-07, -0.334165096, 8.94069672e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-5.96046448e-07, -0.334165096, 8.94069672e-08) } },
+			} },
+			{ "Attachment", "RightShoulderAttachment", { CFrame = F(-8.34465027e-07, 0.584326625, -2.70968314e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-8.34465027e-07, 0.584326625, -2.70968314e-08) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.16869926, 1) } },
+			{ "NoCollisionConstraint", "RightHandNoCollision", { Part0 = { "RightUpperArm" }, Part1 = { "RightHand" } } },
+			{ "AnimationConstraint", "RightShoulder", { Attachment0 = { "UpperTorso.RightShoulderRigAttachment" }, Attachment1 = { "RightUpperArm.RightShoulderRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "RightShoulderBallSocket", { Attachment0 = { "UpperTorso.RightShoulderRigAttachment.JointRotation" }, Attachment1 = { "RightUpperArm.RightShoulderRigAttachment.JointRotation" }, LimitsEnabled = true, UpperAngle = 110, TwistLimitsEnabled = true, TwistLowerAngle = -85, TwistUpperAngle = 85, MaxFrictionTorque = 44.9903984 } },
+		} },
+		{ "MeshPart", "LeftFoot", { Size = V(1, 0.299999237, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071039", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LeftFoot", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071146", CageOrigin = F(-0.00130337477, -0.0306925774, -0.00650319457, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(0.501303375, 1.88417578, 0.0062533319, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "LeftAnkleRigAttachment", { CFrame = F(-1.78813934e-07, 0.101939693, -1.7222776e-06, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1.78813934e-07, 0.101939678, -1.7222776e-06) } },
+			} },
+			{ "Attachment", "LeftFootAttachment", { CFrame = F(0.0182774365, -0.153460264, -0.0502638631, 1, 1.22464685e-16, -1.22464685e-16, -1.22464685e-16, 1, -1.22464685e-16, 1.22464685e-16, 1.22464685e-16, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.0182774365, -0.153460264, -0.0502638631) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 0.299999237, 1) } },
+			{ "AnimationConstraint", "LeftAnkle", { Attachment0 = { "LeftLowerLeg.LeftAnkleRigAttachment" }, Attachment1 = { "LeftFoot.LeftAnkleRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "LeftAnkleBallSocket", { Attachment0 = { "LeftLowerLeg.LeftAnkleRigAttachment" }, Attachment1 = { "LeftFoot.LeftAnkleRigAttachment" }, LimitsEnabled = true, UpperAngle = 10, TwistLimitsEnabled = true, TwistLowerAngle = -10, TwistUpperAngle = 10, MaxFrictionTorque = 24.0429726 } },
+		} },
+		{ "MeshPart", "LeftLowerLeg", { Size = V(1, 1.19309998, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071049", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LeftLowerLeg", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071153", CageOrigin = F(-0.00129973888, -0.08555305, -0.00650322437, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(0.501299739, 1.28998649, 0.0062533617, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "LeftKneeRigAttachment", { CFrame = F(2.98023224e-08, 0.379018486, -1.60860594e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(2.98023224e-08, 0.379018426, -1.60860594e-07) } },
+			} },
+			{ "Attachment", "LeftAnkleRigAttachment", { CFrame = F(-1.1920929e-07, -0.547157228, -2.21401592e-06, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1.1920929e-07, -0.547157168, -2.21401592e-06) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.19309998, 1) } },
+			{ "AnimationConstraint", "LeftKnee", { Attachment0 = { "LeftUpperLeg.LeftKneeRigAttachment" }, Attachment1 = { "LeftLowerLeg.LeftKneeRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "LeftKneeBallSocket", { Attachment0 = { "LeftUpperLeg.LeftKneeRigAttachment" }, Attachment1 = { "LeftLowerLeg.LeftKneeRigAttachment" }, LimitsEnabled = true, UpperAngle = 5, TwistLimitsEnabled = true, TwistLowerAngle = -120, TwistUpperAngle = -5, MaxFrictionTorque = 63.8612785 } },
+		} },
+		{ "MeshPart", "UpperTorso", { Size = V(2, 1.60000038, 1), MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071038", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "UpperTorso", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071117", CageOrigin = F(0, -0.022911191, -0.00824287534, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(0, -1.1736058, 0.00799301267, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "WaistRigAttachment", { CFrame = F(-5.96046448e-08, -0.799985707, 1.1920929e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-5.96046448e-08, -0.799985707, 1.1920929e-07) } },
+			} },
+			{ "Attachment", "NeckRigAttachment", { CFrame = F(-5.96046448e-08, 0.800017118, 1.1920929e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-5.96046448e-08, 0.800017118, 1.1920929e-07) } },
+			} },
+			{ "Attachment", "LeftShoulderRigAttachment", { CFrame = F(-1, 0.56301713, 1.1920929e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1, 0.56301713, 1.1920929e-07) } },
+				{ "Attachment", "JointRotation", { CFrame = F(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1) } },
+			} },
+			{ "Attachment", "RightShoulderRigAttachment", { CFrame = F(0.99999994, 0.56301713, 1.1920929e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.99999994, 0.56301713, 1.1920929e-07) } },
+				{ "Attachment", "JointRotation", {} },
+			} },
+			{ "Attachment", "BodyFrontAttachment", { CFrame = F(-5.96046448e-08, -0.199985683, -0.499999881, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-5.96046448e-08, -0.199985683, -0.499999881) } },
+			} },
+			{ "Attachment", "BodyBackAttachment", { CFrame = F(-5.96046448e-08, -0.199985683, 0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-5.96046448e-08, -0.199985683, 0.5) } },
+			} },
+			{ "Attachment", "LeftCollarAttachment", { CFrame = F(-0.999999881, 0.800016999, -7.27397378e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0.999999881, 0.800016999, -7.27397378e-08) } },
+			} },
+			{ "Attachment", "NeckAttachment", { CFrame = F(-5.05859497e-08, 0.800017118, 7.11172419e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-5.05859497e-08, 0.800017118, 7.11172419e-08) } },
+			} },
+			{ "Attachment", "RightCollarAttachment", { CFrame = F(0.99999994, 0.800016761, 4.61295997e-08, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.99999994, 0.800016761, 4.61295997e-08) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(2, 1.60000038, 1) } },
+			{ "NoCollisionConstraint", "HumanoidRootPartNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "HumanoidRootPart" } } },
+			{ "NoCollisionConstraint", "RightUpperLegNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "RightUpperLeg" } } },
+			{ "NoCollisionConstraint", "LeftUpperLegNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "LeftUpperLeg" } } },
+			{ "NoCollisionConstraint", "LeftLowerLegNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "LeftLowerLeg" } } },
+			{ "NoCollisionConstraint", "RightLowerLegNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "RightLowerLeg" } } },
+			{ "NoCollisionConstraint", "LeftLowerArmNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "LeftLowerArm" } } },
+			{ "NoCollisionConstraint", "RightLowerArmNoCollision", { Part0 = { "UpperTorso" }, Part1 = { "RightLowerArm" } } },
+			{ "AnimationConstraint", "Waist", { Attachment0 = { "LowerTorso.WaistRigAttachment" }, Attachment1 = { "UpperTorso.WaistRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "WaistBallSocket", { Attachment0 = { "LowerTorso.WaistRigAttachment" }, Attachment1 = { "UpperTorso.WaistRigAttachment" }, LimitsEnabled = true, UpperAngle = 20, TwistLimitsEnabled = true, TwistLowerAngle = -40, TwistUpperAngle = 20, MaxFrictionTorque = 39.1395149 } },
+		} },
+		{ "MeshPart", "LeftUpperLeg", { Size = V(1, 1.21660042, 0.999898911), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071065", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LeftUpperLeg", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071131", CageOrigin = F(-0.00064766407, 0.0472739041, -0.00645262003, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(0.500647664, 0.377009124, 0.0062533021, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "LeftHipRigAttachment", { CFrame = F(5.96046448e-08, 0.420782208, -1.63912773e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(5.96046448e-08, 0.420782149, -1.63912773e-07) } },
+			} },
+			{ "Attachment", "LeftKneeRigAttachment", { CFrame = F(8.94069672e-08, -0.401102424, -4.29081496e-07, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(8.94069672e-08, -0.401102364, -4.29081496e-07) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.21660042, 0.999898911) } },
+			{ "NoCollisionConstraint", "RightUpperLegNoCollision", { Part0 = { "LeftUpperLeg" }, Part1 = { "RightUpperLeg" } } },
+			{ "NoCollisionConstraint", "LeftFootNoCollision", { Part0 = { "LeftUpperLeg" }, Part1 = { "LeftFoot" } } },
+			{ "AnimationConstraint", "LeftHip", { Attachment0 = { "LowerTorso.LeftHipRigAttachment" }, Attachment1 = { "LeftUpperLeg.LeftHipRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "LeftHipBallSocket", { Attachment0 = { "LowerTorso.LeftHipRigAttachment" }, Attachment1 = { "LeftUpperLeg.LeftHipRigAttachment" }, LimitsEnabled = true, UpperAngle = 40, TwistLimitsEnabled = true, TwistLowerAngle = -5, TwistUpperAngle = 80, MaxFrictionTorque = 22.2042618 } },
+		} },
+		{ "MeshPart", "RightFoot", { Size = V(1, 0.299999237, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071082", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "RightFoot", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071175", CageOrigin = F(0.00130337477, -0.030693531, -0.00650319457, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(-0.501303375, 1.88417673, 0.0062533319, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RightAnkleRigAttachment", { CFrame = F(-0, 0.101939559, 7.64477954e-05, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0, 0.101939559, 7.64477954e-05) } },
+			} },
+			{ "Attachment", "RightFootAttachment", { CFrame = F(-0.0182774365, -0.153460264, -0.0502638631, 1, 1.22464685e-16, -1.22464685e-16, -1.22464685e-16, 1, -1.22464685e-16, 1.22464685e-16, 1.22464685e-16, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0.0182774365, -0.153460264, -0.0502638631) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 0.299999237, 1) } },
+			{ "AnimationConstraint", "RightAnkle", { Attachment0 = { "RightLowerLeg.RightAnkleRigAttachment" }, Attachment1 = { "RightFoot.RightAnkleRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "RightAnkleBallSocket", { Attachment0 = { "RightLowerLeg.RightAnkleRigAttachment" }, Attachment1 = { "RightFoot.RightAnkleRigAttachment" }, LimitsEnabled = true, UpperAngle = 10, TwistLimitsEnabled = true, TwistLowerAngle = -10, TwistUpperAngle = 10, MaxFrictionTorque = 24.0429726 } },
+		} },
+		{ "MeshPart", "RightLowerLeg", { Size = V(1, 1.19309998, 1), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071105", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "RightLowerLeg", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071172", CageOrigin = F(0.00129973888, -0.0855529308, -0.00650322437, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(-0.501299739, 1.28998637, 0.0062533617, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RightKneeRigAttachment", { CFrame = F(-0, 0.379174292, 2.5553607e-05, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0, 0.379174292, 2.5553607e-05) } },
+			} },
+			{ "Attachment", "RightAnkleRigAttachment", { CFrame = F(-0, -0.547157168, 7.62689815e-05, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0, -0.547157168, 7.62689815e-05) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.19309998, 1) } },
+			{ "AnimationConstraint", "RightKnee", { Attachment0 = { "RightUpperLeg.RightKneeRigAttachment" }, Attachment1 = { "RightLowerLeg.RightKneeRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "RightKneeBallSocket", { Attachment0 = { "RightUpperLeg.RightKneeRigAttachment" }, Attachment1 = { "RightLowerLeg.RightKneeRigAttachment" }, LimitsEnabled = true, UpperAngle = 5, TwistLimitsEnabled = true, TwistLowerAngle = -120, TwistUpperAngle = -5, MaxFrictionTorque = 63.8612785 } },
+		} },
+		{ "MeshPart", "LowerTorso", { Size = V(2, 0.400100708, 1), MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071109", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "LowerTorso", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071134", CageOrigin = F(0, -0.0171577632, -0.00650313497, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(0, -0.179308683, 0.00625327229, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RootRigAttachment", { CFrame = F(-1.1920929e-07, -0.199972257, -0, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1.1920929e-07, -0.199972257, -0) } },
+			} },
+			{ "Attachment", "WaistRigAttachment", { CFrame = F(-1.1920929e-07, 0.200024918, 7.64462551e-20, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1.1920929e-07, 0.200024918, 7.64462551e-20) } },
+			} },
+			{ "Attachment", "LeftHipRigAttachment", { CFrame = F(-0.500000119, -0.199972257, -0, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0.500000119, -0.199972257, -0) } },
+			} },
+			{ "Attachment", "RightHipRigAttachment", { CFrame = F(0.499999881, -0.199972257, -1.91208565e-05, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0.499999881, -0.199972257, -1.91208565e-05) } },
+			} },
+			{ "Attachment", "WaistBackAttachment", { CFrame = F(-1.46413214e-07, -0.199972257, 0.50000006, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1.46413214e-07, -0.199972257, 0.50000006) } },
+			} },
+			{ "Attachment", "WaistCenterAttachment", { CFrame = F(-4.2200088e-07, -0.199972257, -1.65436123e-24, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-4.2200088e-07, -0.199972257, -1.65436123e-24) } },
+			} },
+			{ "Attachment", "WaistFrontAttachment", { CFrame = F(-1.32219867e-07, -0.199972257, -0.50000006, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-1.32219867e-07, -0.199972257, -0.50000006) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(2, 0.400100708, 1) } },
+			{ "NoCollisionConstraint", "LeftUpperArmNoCollision", { Part0 = { "LowerTorso" }, Part1 = { "LeftUpperArm" } } },
+			{ "NoCollisionConstraint", "RightUpperArmNoCollision", { Part0 = { "LowerTorso" }, Part1 = { "RightUpperArm" } } },
+			{ "NoCollisionConstraint", "LeftLowerLegNoCollision", { Part0 = { "LowerTorso" }, Part1 = { "LeftLowerLeg" } } },
+			{ "NoCollisionConstraint", "RightLowerLegNoCollision", { Part0 = { "LowerTorso" }, Part1 = { "RightLowerLeg" } } },
+			{ "AnimationConstraint", "Root", { Attachment0 = { "HumanoidRootPart.RootRigAttachment" }, Attachment1 = { "LowerTorso.RootRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+		} },
+		{ "MeshPart", "RightUpperLeg", { Size = V(1, 1.21660042, 0.999898911), CanCollide = false, MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071119", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "WrapTarget", "RightUpperLeg", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=7430071161", CageOrigin = F(0.00064766407, 0.0472739041, -0.00645262003, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(-0.500647664, 0.377009124, 0.0062533021, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "Attachment", "RightHipRigAttachment", { CFrame = F(-0, 0.420782268, -6.67300628e-05, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0, 0.420782268, -6.67300628e-05) } },
+			} },
+			{ "Attachment", "RightKneeRigAttachment", { CFrame = F(-0, -0.400946498, -2.18767891e-05, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(-0, -0.400946498, -2.18767891e-05) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1, 1.21660042, 0.999898911) } },
+			{ "NoCollisionConstraint", "RightFootNoCollision", { Part0 = { "RightUpperLeg" }, Part1 = { "RightFoot" } } },
+			{ "AnimationConstraint", "RightHip", { Attachment0 = { "LowerTorso.RightHipRigAttachment" }, Attachment1 = { "RightUpperLeg.RightHipRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "RightHipBallSocket", { Attachment0 = { "LowerTorso.RightHipRigAttachment" }, Attachment1 = { "RightUpperLeg.RightHipRigAttachment" }, LimitsEnabled = true, UpperAngle = 40, TwistLimitsEnabled = true, TwistLowerAngle = -5, TwistUpperAngle = 80, MaxFrictionTorque = 22.2042618 } },
+		} },
+		{ "Humanoid", "Humanoid", { RigType = Enum.HumanoidRigType.R15, HipHeight = 2 }, {
+			{ "Status", "Status", {} },
+			{ "Animator", "Animator", {} },
+		} },
+		{ "MeshPart", "Head", { Size = V(1.19619513, 1.2029438, 1.19790912), MeshId = "https://assetdelivery.roblox.com/v1/asset/?id=123480233606534", TextureID = "https://assetdelivery.roblox.com/v1/asset/?id=111092388570647", RenderFidelity = Enum.RenderFidelity.Precise }, {
+			{ "Attachment", "FaceCenterAttachment", { CFrame = F(0, -0.0939999968, 0, 1, -1.4997599e-32, 0, 1.4997599e-32, 1, -0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, -0.0939999968, 0) } },
+			} },
+			{ "Attachment", "FaceFrontAttachment", { CFrame = F(0, 0, -0.600000024, 1, -1.4997599e-32, 0, 1.4997599e-32, 1, -0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, 0, -0.600000024) } },
+			} },
+			{ "Attachment", "HairAttachment", { CFrame = F(0, 0.600000024, 0, 1, -1.4997599e-32, 0, 1.4997599e-32, 1, -0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, 0.600000024, 0) } },
+			} },
+			{ "Attachment", "HatAttachment", { CFrame = F(0, 0.600000024, 0, 1, -1.4997599e-32, 0, 1.4997599e-32, 1, -0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, 0.600000024, 0) } },
+			} },
+			{ "Attachment", "NeckRigAttachment", { CFrame = F(0, -0.586000025, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1) }, {
+				{ "Vector3Value", "OriginalPosition", { Value = V(0, -0.586000025, 0) } },
+			} },
+			{ "Vector3Value", "OriginalSize", { Value = V(1.19619513, 1.2029438, 1.19790912) } },
+			{ "WrapTarget", "Head", { CageMeshId = "https://assetdelivery.roblox.com/v1/asset/?id=76523574292282", CageOrigin = F(-3.57627869e-06, 0.0353240967, 0.0122354031, 1, 0, 0, 0, 1, 0, 0, 0, 1), ImportOrigin = F(0, -2.57237291, -0.0122298598, 1, 0, 0, 0, 1, 0, 0, 0, 1) } },
+			{ "FaceControls", "FaceControls", {} },
+			{ "NoCollisionConstraint", "HumanoidRootPartNoCollision", { Part0 = { "Head" }, Part1 = { "HumanoidRootPart" } } },
+			{ "NoCollisionConstraint", "LeftUpperArmNoCollision", { Part0 = { "Head" }, Part1 = { "LeftUpperArm" } } },
+			{ "NoCollisionConstraint", "RightUpperArmNoCollision", { Part0 = { "Head" }, Part1 = { "RightUpperArm" } } },
+			{ "AnimationConstraint", "Neck", { Attachment0 = { "UpperTorso.NeckRigAttachment" }, Attachment1 = { "Head.NeckRigAttachment" }, IsKinematic = true, MaxForce = 0, MaxTorque = 3000 } },
+			{ "BallSocketConstraint", "NeckBallSocket", { Attachment0 = { "UpperTorso.NeckRigAttachment" }, Attachment1 = { "Head.NeckRigAttachment" }, LimitsEnabled = true, TwistLimitsEnabled = true, TwistLowerAngle = -40, TwistUpperAngle = 40, MaxFrictionTorque = 40.8765182 } },
+		} },
+	}
+	-- (stored as read: a game script may not write a mesh's or cage's ids and fidelities, and an Attachment's CFrame write would
+	-- make its rotation orthonormal again, which the rig's float32 values already are only to the last bit)
+	local STORED = { MeshId = true, TextureID = true, RenderFidelity = true, CollisionFidelity = true, CageMeshId = true, CageOrigin = true, ImportOrigin = true }
+	local function BuildR15()
 		local Model = Create("Model")
-		local S = Enum.SurfaceType
-		local Root = Make("Part", "HumanoidRootPart", Model, { Size = Vector3.new(2, 2, 1), CFrame = CFrame.new(0, 3, 0), Transparency = 1, BottomSurface = S.Inlet, TopSurface = S.Studs })
-		local Rig = Attachment("RootRigAttachment", Root, Vector3.new(0, -1, 0))
-		Make("Vector3Value", "OriginalPosition", Rig, { Value = Vector3.new(0, -0.35, 0) })
-		Make("Vector3Value", "OriginalSize", Root, { Value = Vector3.new(2, 2, 1) })
-		Attachment("RootAttachment", Root, Vector3.zero)
-		local Humanoid = Make("Humanoid", "Humanoid", Model, { RigType = Enum.HumanoidRigType.R15, HipHeight = 2 })
-		Make("Status", "Status", Humanoid)
-		Make("Animator", "Animator", Humanoid)
+		local Made, Links = {}, {}
+		local function Build(Entry, Parent, Above)
+			local X = Create(Entry[1])
+			local Path = if Above then Above .. "." .. Entry[2] else Entry[2]
+			X.Name = Entry[2]
+			for Key, Value in Entry[3] do
+				if type(Value) == "table" then
+					table.insert(Links, { X, Key, Value[1] })
+				elseif STORED[Key] or (Key == "CFrame" and Entry[1] == "Attachment") then
+					RawSet(X, Key, Value, true)
+				else
+					X[Key] = Value
+				end
+			end
+			Made[Path] = X
+			for _, Kid in Entry[4] or {} do
+				Build(Kid, X, Path)
+			end
+			R.SetParent(X, Parent)
+		end
+		for _, Entry in R15_BODY do
+			Build(Entry, Model)
+		end
+		for _, Link in Links do
+			Link[1][Link[2]] = Made[Link[3]]
+		end
+		-- (a joint's lower part where its attachments meet: Part1 = Part0 * Attachment0 * Attachment1^-1, from the root part down)
+		local Root = Made.HumanoidRootPart
+		Root.CFrame = CFrame.new(0, 3, 0)
+		local Placed, Joints = { [Root] = true }, {}
+		for _, X in Model:GetDescendants() do
+			if X:IsA("AnimationConstraint") then
+				table.insert(Joints, X)
+			end
+		end
+		repeat
+			local Moved = false
+			for _, Joint in Joints do
+				local A0, A1 = Joint.Attachment0, Joint.Attachment1
+				if Placed[A0.Parent] and not Placed[A1.Parent] then
+					A1.Parent.CFrame = A0.Parent.CFrame * A0.CFrame * A1.CFrame:Inverse()
+					Placed[A1.Parent], Moved = true, true
+				end
+			end
+		until not Moved
 		Model.PrimaryPart = Root
-		return Model, Humanoid
+		return Model
+	end
+	-- (built once a run, out of the DataModel, then cloned: a load copies 262 instances natively instead of making them in Luau)
+	local R15Template
+	local function R15Rig()
+		R15Template = R15Template or BuildR15()
+		local Model = R15Template:Clone()
+		return Model, Model:FindFirstChildOfClass("Humanoid")
 	end
 
 	local function Usable(Player, Spawn)
@@ -2020,9 +2340,9 @@ end
 	-- when the top is larger than the root across both axes (a 2 x 2 x 1 root, with or without a leg below it, took a random point
 	-- on a 6 x 6 spawn and up), for the default R15 rig when the top is over 64 square studs (the centre on 8 x 8, a point on 9 x 9
 	-- and 4 x 40); else on its centre, the base its centre's height, lifted until no part that can collide is in the spawn, as
-	-- Model:MoveTo lifts a model. With no spawn the point is (0, 100, 0). `Reach` is how far R15's stand-in reaches below and above
-	-- its root, the body it lacks. Not followed: a rig of loose parts 5 studs tall took the centre of a 16 x 4 spawn, unexplained.
-	local function Place(Model, Spawn, Reach)
+	-- Model:MoveTo lifts a model. With no spawn the point is (0, 100, 0). `DefaultR15`: the default R15 rig's rule. Not followed: a
+	-- rig of loose parts 5 studs tall took the centre of a 16 x 4 spawn, unexplained.
+	local function Place(Model, Spawn, DefaultR15)
 		local Base, Heading, Centred, Top = Vector3.new(0, 100, 0), CFrame.identity, false, 0
 		local Pivot = Model:GetPivot()
 		local Root = Model.PrimaryPart
@@ -2043,15 +2363,11 @@ end
 		if Bottom == math.huge then
 			return
 		end
-		if Reach and Root then
-			local Low, Up = Span(Root)
-			Bottom, High = math.min(Bottom, Low - Reach[1]), math.max(High, Up + Reach[2])
-		end
 		if Spawn then
 			local Size, Frame = Spawn.Size, Spawn.CFrame
 			local Half = if Root then Root.Size / 2 else Vector3.zero
 			Top = Frame.Position.Y + Size.Y / 2
-			if if Reach then Size.X * Size.Z > 64 else Size.X / 2 > Half.X and Size.Z / 2 > Half.Z then
+			if if DefaultR15 then Size.X * Size.Z > 64 else Size.X / 2 > Half.X and Size.Z / 2 > Half.Z then
 				local Offset = Frame:VectorToWorldSpace(Vector3.new((Draw() * 2 - 1) * math.max(Size.X / 2 - Half.X, 0), 0, (Draw() * 2 - 1) * math.max(Size.Z / 2 - Half.Z, 0)))
 				Base = Frame.Position + Vector3.new(Offset.X, Size.Y / 2, Offset.Z)
 			else
@@ -2153,8 +2469,10 @@ end
 			end
 		end
 		Mute(true)
-		if Template == nil and not R6 then
-			Missing("Player", "LoadCharacter (an R15 avatar's body parts)")
+		-- (the avatar's own body, accessories and clothing are its assets: offline the avatar is a blank description, and its body the
+		-- default one)
+		if Appearance and Template == nil and not R6 then
+			Missing("Player", "LoadCharacter (the avatar's appearance: its body parts, accessories and clothing)")
 		end
 		Model.Name = Player.Name
 		Model.Archivable = false
@@ -2214,7 +2532,7 @@ end
 			Dress(Model, Humanoid, Avatar, false)
 		end
 		local Spawn = SpawnOf(Player)
-		Place(Model, Spawn, if Template == nil and not R6 and Humanoid then { Humanoid.HipHeight, 1.6 } else nil)
+		Place(Model, Spawn, Template == nil and not R6)
 		if Spawn and Spawn.Duration > 0 then
 			local Field = Make("ForceField", "ForceField", Model)
 			local Duration = Spawn.Duration

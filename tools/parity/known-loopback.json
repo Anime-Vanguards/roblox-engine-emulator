@@ -216,7 +216,7 @@
 	"character_load": [
 		{
 			"line": "server: no appearance root 103.010009765625, hip 2, Animate [StringValue:cheer StringValue:climb StringValue:dance StringValue:dance2 StringValue:dance3 StringValue:fall StringValue:idle StringValue:jump StringValue:laugh StringValue:point StringValue:sit StringValue:toollunge StringValue:toolnone StringValue:toolslash StringValue:wave NumberValue:ScaleDampeningPercent StringValue:run StringValue:swim StringValue:swimidle StringValue:walk BindableFunction:PlayEmote StringValue:mood]",
-			"why": "the default R15 rig's root is placed by its body's lowest point, which a server works out in float32 steps on the body's parts; ree's stand-in has no body, so its root lands at 103.01 as a double rounds (1e-5 apart)"
+			"why": "a server places the default R15 rig by its body's lowest point in float32 steps of its own (the probe character_r15 shows the turn near 1e-7 they leave): its root lands one float step above ree's 103.01000213623047, which places the same body from its joints"
 		}
 	],
 	"character_spawn": [
@@ -277,6 +277,12 @@
 		{
 			"line": "client: client hears T4: T4 Equipped Instance in Model, T4 Activated, character ChildRemoved T4, T4 Unequipped in Backpack, T4 AncestryChanged Backpack, grip removing",
 			"why": "a tool that comes into the character as a new instance fires Equipped on a real client a frame or more after it arrives (after the probe's handler is connected); ree's client fires it as the copy arrives"
+		}
+	],
+	"character_r15": [
+		{
+			"line": "client: sounds 9",
+			"why": "a client's own character sounds script (RbxCharacterSounds, which a client puts in its PlayerScripts) makes the Sounds in its character's root part; ree's client runs no such script, and the server makes none"
 		}
 	]
 }

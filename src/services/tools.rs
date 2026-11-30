@@ -10,7 +10,9 @@
 //!   by: for an R15 Humanoid the model's RightHand and the Humanoid's root part (HumanoidRootPart); for an R6 one its Right Arm and
 //!   its Torso holding a joint named Right Shoulder. Without them it stays in the model unequipped, and fires nothing either way.
 //! - **The grip.** An equipped tool with a handle is held by a Weld named RightGrip in the arm: Part0 the arm, Part1 the handle, C0
-//!   an R15 hand's RightGripAttachment's CFrame when it has one, else the arm's own grip point turned a quarter about X (R6's
+//!   an R15 hand's RightGripAttachment's CFrame when it has one (as the side that makes the grip holds it: a client's copy of the
+//!   attachment crossed the network, its rotation in the network's form; measured on the default R15 rig,
+//!   tools/parity/probes/loopback/character_r15.luau), else the arm's own grip point turned a quarter about X (R6's
 //!   0,-1,0 whatever attachments its arm holds, R15's 0,-0.2,0), C1 the tool's Grip. It is made after Equipped fires and destroyed
 //!   before Unequipped. A real server makes it at once for a tool that came from the Workspace or into a model that is no
 //!   character's; a player's own tools from its Backpack its client makes, the server seeing it 2 to 3 frames later (the matrix's
@@ -226,7 +228,16 @@ fn mouse(state: &mut State, reflection: &Reflection, names: &Names) -> Option<In
 #[allow(clippy::too_many_arguments)]
 fn make_grip(state: &mut State, reflection: &Reflection, hooks: &Hooks, names: &Names, tool: InstanceId, handle: InstanceId, arm: InstanceId, r15: bool, clients: bool) -> InstanceId {
     use rbx_dom_weak::types::{self as dom, Variant};
+    // (an R15 hand's RightGripAttachment, as the side that makes the grip holds it: a client's copy of it crossed the network, its
+    // rotation in the network's form, measured on the default R15 rig: tools/parity/probes/loopback/character_r15.luau)
     let at = if r15 { named_child(state, reflection, arm, b"RightGripAttachment", names.attachment).and_then(|attachment| state.dom.raw_get(attachment, names.cframe).cloned()) } else { None };
+    let at = match at {
+        Some(Value::Dom(variant)) if clients => match variant.as_ref() {
+            Variant::CFrame(cframe) => Some(Value::Dom(Rc::new(Variant::CFrame(crate::project::received::replicated_cframe(cframe, false))))),
+            _ => Some(Value::Dom(variant)),
+        },
+        other => other,
+    };
     let c0 = at.unwrap_or_else(|| {
         let last = if clients { 0.0 } else { -0.0 };
         let turned = dom::Matrix3::new(dom::Vector3::new(1.0, 0.0, -0.0), dom::Vector3::new(0.0, 0.0, 1.0), dom::Vector3::new(0.0, -1.0, last));

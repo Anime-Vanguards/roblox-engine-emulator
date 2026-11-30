@@ -824,7 +824,8 @@ fn a_server_makes_r6_rigs_raises_on_load_asset_and_loads_no_character() {
 /// tools/parity/probes/loopback/character_load.luau): it waits for the avatar's appearance (11 frames), then spawns in one step,
 /// CharacterRemoving, the old character out, CharacterAdded, Character's Changed, CharacterAppearanceLoaded, then the character
 /// entering the Workspace, its scripts after StarterCharacterScripts' copies; the old one is destroyed a second on. Without the
-/// appearance it waits for nothing and that event does not fire; a StarterCharacter is copied as it is.
+/// appearance it waits for nothing and that event does not fire; a StarterCharacter is copied as it is. The default R15 rig has its
+/// body (character_r15.luau), whose RightHand holds a tool with a handle.
 #[test]
 fn a_server_loads_characters_in_a_spawns_order() {
     let lines = run(
@@ -868,6 +869,13 @@ fn a_server_loads_characters_in_a_spawns_order() {
         local Waited = Frames
         task.wait()
         print("no appearance", Waited, table.concat(Order, ", "))
+        -- (the default R15 body holds a tool with a handle by its RightHand's RightGripAttachment)
+        local Tool = Instance.new("Tool")
+        Instance.new("Part", Tool).Name = "Handle"
+        Tool.Parent = workspace
+        Player.Character.Humanoid:EquipTool(Tool)
+        local Grip = Player.Character.RightHand:FindFirstChild("RightGrip")
+        print("R15 grip", Grip and Grip.Part0.Name, Grip and Grip.Part1.Name, Grip and string.format("%.4f", Grip.C0.Y), #Player.Character:GetChildren())
         local Rig = Instance.new("Model")
         Rig.Name = "StarterCharacter"
         local Root = Instance.new("Part")
@@ -895,14 +903,19 @@ fn a_server_loads_characters_in_a_spawns_order() {
         has(&lines, "print: order CharacterAdded, Character, CharacterAppearanceLoaded, in Player, CharacterRemoving, out Player, CharacterAdded, Character, CharacterAppearanceLoaded, in Player"),
         "{lines:?}"
     );
-    // (the offline avatar's appearance: a blank HumanoidDescription's Body Colors)
-    assert!(has(&lines, "print: holds HumanoidRootPart,Humanoid,Own,Health,Animate,Body Colors Player false HumanoidRootPart R15 103.01"), "{lines:?}");
+    // (the default R15 body, in a server's order, and the offline avatar's appearance: a blank HumanoidDescription's Body Colors)
+    assert!(
+        has(&lines, "print: holds HumanoidRootPart,LeftHand,RightHand,LeftLowerArm,RightLowerArm,LeftUpperArm,RightUpperArm,LeftFoot,LeftLowerLeg,UpperTorso,LeftUpperLeg,RightFoot,RightLowerLeg,LowerTorso,RightUpperLeg,Humanoid,Head,Own,Health,Animate,Body Colors Player false HumanoidRootPart R15 103.01"),
+        "{lines:?}"
+    );
     assert!(has(&lines, "print: first destroyed true nil"), "{lines:?}");
     assert!(has(&lines, "print: no appearance 0 CharacterRemoving, out Player, CharacterAdded, Character, in Player"), "{lines:?}");
+    assert!(has(&lines, "print: R15 grip RightHand Handle -0.1500 21"), "{lines:?}");
     assert!(has(&lines, "print: starter 0 Part,Humanoid,Folder,Script,LocalScript 101.01 true"), "{lines:?}");
     assert!(has(&lines, "print: blocking false The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)"), "{lines:?}");
     assert!(has(&lines, "print: description false Argument 1 is invalid: expected 'HumanoidDescription' instance type"), "{lines:?}");
-    assert!(lines.iter().any(|line| line.starts_with("missing: Player.LoadCharacter (an R15 avatar's body parts) is not emulated")), "{lines:?}");
+    // (the avatar's own body, accessories and clothing: only a load with the appearance reports them)
+    assert!(lines.iter().filter(|line| line.starts_with("missing: Player.LoadCharacter (the avatar's appearance: its body parts, accessories and clothing) is not emulated")).count() == 1, "{lines:?}");
 }
 
 /// Players.CharacterAutoLoads (services/players.rs joined, humanoid_died; measured: tools/parity/probes/loopback/character_spawn.luau):

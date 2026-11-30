@@ -1,0 +1,211 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: AvatarJointUpgrade error The current thread cannot read 'AvatarJointUpgrade' (lacking capability RobloxScript)
+server: model Player primary HumanoidRootPart root at 0.000 103.010 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: HumanoidRootPart Part Size=2 2 1 Transparency=1 CanCollide=true CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 Shape=Block at=0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: HumanoidRootPart.RootRigAttachment Attachment CFrame=0 -1 0 1 0 0 0 1 0 0 0 1 Visible=false
+server: HumanoidRootPart.RootRigAttachment.OriginalPosition Vector3Value Value=0 -0.349999994 0
+server: HumanoidRootPart.OriginalSize Vector3Value Value=2 2 1
+server: HumanoidRootPart.RootAttachment Attachment CFrame=0 0 0 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftHand MeshPart Size=1 0.300100327 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430070991' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=-1.500 -0.850 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LeftHand.LeftHand WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071100' CageOrigin=-0.00420951843 -0.0136560798 -0.00600343943 1 0 0 0 1 0 0 0 1 ImportOrigin=1.50420952 -0.132810175 0.0062533021 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LeftHand.LeftWristRigAttachment Attachment CFrame=0.000478982925 0.125045404 5.96046448e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftHand.LeftWristRigAttachment.OriginalPosition Vector3Value Value=0.000478982925 0.125045404 5.96046448e-08
+server: LeftHand.LeftGripAttachment Attachment CFrame=0 -0.149954513 -1.46306121e-07 1 0 -0 0 6.12323426e-17 1 0 -1 6.12323426e-17 Visible=false
+server: LeftHand.LeftGripAttachment.OriginalPosition Vector3Value Value=0 -0.149954513 -1.46306121e-07
+server: LeftHand.OriginalSize Vector3Value Value=1 0.300100327 1
+server: LeftHand.LeftWrist AnimationConstraint Attachment0=LeftWristRigAttachment Attachment1=LeftWristRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LeftLowerArm Attachment1.Parent=LeftHand
+server: LeftHand.LeftWristBallSocket BallSocketConstraint Attachment0=LeftWristRigAttachment Attachment1=LeftWristRigAttachment Enabled=true LimitsEnabled=true UpperAngle=30 TwistLimitsEnabled=true TwistLowerAngle=-10 TwistUpperAngle=10 MaxFrictionTorque=15.1932898 Restitution=0 Attachment0.Parent=LeftLowerArm Attachment1.Parent=LeftHand
+server: RightHand MeshPart Size=1 0.300100327 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430070997' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=1.500 -0.850 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: RightHand.RightHand WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071147' CageOrigin=0.00420951843 -0.0136560798 -0.00600343943 1 0 0 0 1 0 0 0 1 ImportOrigin=-1.50420952 -0.132810175 0.0062533021 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: RightHand.RightWristRigAttachment Attachment CFrame=3.57627869e-07 0.125045404 5.96046448e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightHand.RightWristRigAttachment.OriginalPosition Vector3Value Value=3.57627869e-07 0.125045404 5.96046448e-08
+server: RightHand.RightGripAttachment Attachment CFrame=0 -0.149954513 -1.46306121e-07 1 0 -0 0 6.12323426e-17 1 0 -1 6.12323426e-17 Visible=false
+server: RightHand.RightGripAttachment.OriginalPosition Vector3Value Value=0 -0.149954513 -1.46306121e-07
+server: RightHand.OriginalSize Vector3Value Value=1 0.300100327 1
+server: RightHand.RightWrist AnimationConstraint Attachment0=RightWristRigAttachment Attachment1=RightWristRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=RightLowerArm Attachment1.Parent=RightHand
+server: RightHand.RightWristBallSocket BallSocketConstraint Attachment0=RightWristRigAttachment Attachment1=RightWristRigAttachment Enabled=true LimitsEnabled=true UpperAngle=30 TwistLimitsEnabled=true TwistLowerAngle=-10 TwistUpperAngle=10 MaxFrictionTorque=15.1932898 Restitution=0 Attachment0.Parent=RightLowerArm Attachment1.Parent=RightHand
+server: LeftLowerArm MeshPart Size=1 1.05189896 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071005' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=-1.500 -0.224 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LeftLowerArm.LeftLowerArm WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071121' CageOrigin=-0.00421285629 -0.258845925 -0.00600349903 1 0 0 0 1 0 0 0 1 ImportOrigin=1.50421286 -0.513620734 0.0062533617 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LeftLowerArm.LeftElbowRigAttachment Attachment CFrame=0.000478625298 0.258688211 7.64462551e-20 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftLowerArm.LeftElbowRigAttachment.OriginalPosition Vector3Value Value=0.000478625298 0.258688211 7.64462551e-20
+server: LeftLowerArm.LeftWristRigAttachment Attachment CFrame=0.000478625298 -0.5009287 7.64462551e-20 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftLowerArm.LeftWristRigAttachment.OriginalPosition Vector3Value Value=0.000478625298 -0.5009287 7.64462551e-20
+server: LeftLowerArm.OriginalSize Vector3Value Value=1 1.05189896 1
+server: LeftLowerArm.LeftElbow AnimationConstraint Attachment0=LeftElbowRigAttachment Attachment1=LeftElbowRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LeftUpperArm Attachment1.Parent=LeftLowerArm
+server: LeftLowerArm.LeftElbowBallSocket BallSocketConstraint Attachment0=LeftElbowRigAttachment Attachment1=LeftElbowRigAttachment Enabled=true LimitsEnabled=true UpperAngle=20 TwistLimitsEnabled=true TwistLowerAngle=5 TwistUpperAngle=120 MaxFrictionTorque=52.4477539 Restitution=0 Attachment0.Parent=LeftUpperArm Attachment1.Parent=LeftLowerArm
+server: RightLowerArm MeshPart Size=1 1.05189896 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071013' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=1.500 -0.224 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: RightLowerArm.RightLowerArm WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071157' CageOrigin=0.00421285629 -0.258845925 -0.00600349903 1 0 0 0 1 0 0 0 1 ImportOrigin=-1.50421286 -0.513620734 0.0062533617 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: RightLowerArm.RightElbowRigAttachment Attachment CFrame=1.1920929e-07 0.258579493 7.64462551e-20 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightLowerArm.RightElbowRigAttachment.OriginalPosition Vector3Value Value=1.1920929e-07 0.258579493 7.64462551e-20
+server: RightLowerArm.RightWristRigAttachment Attachment CFrame=1.1920929e-07 -0.5009287 -6.86244753e-18 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightLowerArm.RightWristRigAttachment.OriginalPosition Vector3Value Value=1.1920929e-07 -0.5009287 -6.86244753e-18
+server: RightLowerArm.OriginalSize Vector3Value Value=1 1.05189896 1
+server: RightLowerArm.RightElbow AnimationConstraint Attachment0=RightElbowRigAttachment Attachment1=RightElbowRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=RightUpperArm Attachment1.Parent=RightLowerArm
+server: RightLowerArm.RightElbowBallSocket BallSocketConstraint Attachment0=RightElbowRigAttachment Attachment1=RightElbowRigAttachment Enabled=true LimitsEnabled=true UpperAngle=20 TwistLimitsEnabled=true TwistLowerAngle=5 TwistUpperAngle=120 MaxFrictionTorque=52.4477539 Restitution=0 Attachment0.Parent=RightUpperArm Attachment1.Parent=RightLowerArm
+server: LeftUpperArm MeshPart Size=1 1.16869926 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071044' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=-1.500 0.369 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LeftUpperArm.LeftUpperArm WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071112' CageOrigin=-0.00420308113 0.133502245 -0.00600352883 1 0 0 0 1 0 0 0 1 ImportOrigin=1.50420308 -1.49866891 0.0062533915 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LeftUpperArm.LeftShoulderRigAttachment Attachment CFrame=0.500000358 0.394326687 8.94069672e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftUpperArm.LeftShoulderRigAttachment.OriginalPosition Vector3Value Value=0.500000358 0.394326687 8.94069672e-08
+server: LeftUpperArm.LeftShoulderRigAttachment.JointRotation Attachment CFrame=0 0 0 0 -1 -0 -1 0 -0 0 0 -1 Visible=false
+server: LeftUpperArm.LeftElbowRigAttachment Attachment CFrame=0.000479221344 -0.334056377 8.94069672e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftUpperArm.LeftElbowRigAttachment.OriginalPosition Vector3Value Value=0.000479221344 -0.334056377 8.94069672e-08
+server: LeftUpperArm.LeftShoulderAttachment Attachment CFrame=2.38418579e-07 0.584326625 -2.70968314e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftUpperArm.LeftShoulderAttachment.OriginalPosition Vector3Value Value=2.38418579e-07 0.584326625 -2.70968314e-08
+server: LeftUpperArm.OriginalSize Vector3Value Value=1 1.16869926 1
+server: LeftUpperArm.LeftHandNoCollision NoCollisionConstraint Part0=LeftUpperArm Part1=LeftHand Enabled=true
+server: LeftUpperArm.LeftShoulder AnimationConstraint Attachment0=LeftShoulderRigAttachment Attachment1=LeftShoulderRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=UpperTorso Attachment1.Parent=LeftUpperArm
+server: LeftUpperArm.LeftShoulderBallSocket BallSocketConstraint Attachment0=JointRotation Attachment1=JointRotation Enabled=true LimitsEnabled=true UpperAngle=110 TwistLimitsEnabled=true TwistLowerAngle=-85 TwistUpperAngle=85 MaxFrictionTorque=44.9903984 Restitution=0 Attachment0.Parent=LeftShoulderRigAttachment Attachment1.Parent=LeftShoulderRigAttachment
+server: RightUpperArm MeshPart Size=1 1.16869926 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071041' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=1.500 0.369 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: RightUpperArm.RightUpperArm WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071148' CageOrigin=0.00421094894 0.133502245 -0.00600349903 1 0 0 0 1 0 0 0 1 ImportOrigin=-1.50421095 -1.49866891 0.0062533617 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: RightUpperArm.RightShoulderRigAttachment Attachment CFrame=-0.500000715 0.394326687 8.94069672e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightUpperArm.RightShoulderRigAttachment.OriginalPosition Vector3Value Value=-0.500000715 0.394326687 8.94069672e-08
+server: RightUpperArm.RightShoulderRigAttachment.JointRotation Attachment CFrame=0 0 0 0 1 -0 -1 0 0 0 0 1 Visible=false
+server: RightUpperArm.RightElbowRigAttachment Attachment CFrame=-5.96046448e-07 -0.334165096 8.94069672e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightUpperArm.RightElbowRigAttachment.OriginalPosition Vector3Value Value=-5.96046448e-07 -0.334165096 8.94069672e-08
+server: RightUpperArm.RightShoulderAttachment Attachment CFrame=-8.34465027e-07 0.584326625 -2.70968314e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightUpperArm.RightShoulderAttachment.OriginalPosition Vector3Value Value=-8.34465027e-07 0.584326625 -2.70968314e-08
+server: RightUpperArm.OriginalSize Vector3Value Value=1 1.16869926 1
+server: RightUpperArm.RightHandNoCollision NoCollisionConstraint Part0=RightUpperArm Part1=RightHand Enabled=true
+server: RightUpperArm.RightShoulder AnimationConstraint Attachment0=RightShoulderRigAttachment Attachment1=RightShoulderRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=UpperTorso Attachment1.Parent=RightUpperArm
+server: RightUpperArm.RightShoulderBallSocket BallSocketConstraint Attachment0=JointRotation Attachment1=JointRotation Enabled=true LimitsEnabled=true UpperAngle=110 TwistLimitsEnabled=true TwistLowerAngle=-85 TwistUpperAngle=85 MaxFrictionTorque=44.9903984 Restitution=0 Attachment0.Parent=RightShoulderRigAttachment Attachment1.Parent=RightShoulderRigAttachment
+server: LeftFoot MeshPart Size=1 0.299999237 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071039' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=-0.500 -2.850 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LeftFoot.LeftFoot WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071146' CageOrigin=-0.00130337477 -0.0306925774 -0.00650319457 1 0 0 0 1 0 0 0 1 ImportOrigin=0.501303375 1.88417578 0.0062533319 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LeftFoot.LeftAnkleRigAttachment Attachment CFrame=-1.78813934e-07 0.101939693 -1.7222776e-06 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftFoot.LeftAnkleRigAttachment.OriginalPosition Vector3Value Value=-1.78813934e-07 0.101939678 -1.7222776e-06
+server: LeftFoot.LeftFootAttachment Attachment CFrame=0.0182774365 -0.153460264 -0.0502638631 1 1.22464685e-16 -1.22464685e-16 -1.22464685e-16 1 -1.22464685e-16 1.22464685e-16 1.22464685e-16 1 Visible=false
+server: LeftFoot.LeftFootAttachment.OriginalPosition Vector3Value Value=0.0182774365 -0.153460264 -0.0502638631
+server: LeftFoot.OriginalSize Vector3Value Value=1 0.299999237 1
+server: LeftFoot.LeftAnkle AnimationConstraint Attachment0=LeftAnkleRigAttachment Attachment1=LeftAnkleRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LeftLowerLeg Attachment1.Parent=LeftFoot
+server: LeftFoot.LeftAnkleBallSocket BallSocketConstraint Attachment0=LeftAnkleRigAttachment Attachment1=LeftAnkleRigAttachment Enabled=true LimitsEnabled=true UpperAngle=10 TwistLimitsEnabled=true TwistLowerAngle=-10 TwistUpperAngle=10 MaxFrictionTorque=24.0429726 Restitution=0 Attachment0.Parent=LeftLowerLeg Attachment1.Parent=LeftFoot
+server: LeftLowerLeg MeshPart Size=1 1.19309998 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071049' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=-0.500 -2.201 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LeftLowerLeg.LeftLowerLeg WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071153' CageOrigin=-0.00129973888 -0.08555305 -0.00650322437 1 0 0 0 1 0 0 0 1 ImportOrigin=0.501299739 1.28998649 0.0062533617 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LeftLowerLeg.LeftKneeRigAttachment Attachment CFrame=2.98023224e-08 0.379018486 -1.60860594e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftLowerLeg.LeftKneeRigAttachment.OriginalPosition Vector3Value Value=2.98023224e-08 0.379018426 -1.60860594e-07
+server: LeftLowerLeg.LeftAnkleRigAttachment Attachment CFrame=-1.1920929e-07 -0.547157228 -2.21401592e-06 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftLowerLeg.LeftAnkleRigAttachment.OriginalPosition Vector3Value Value=-1.1920929e-07 -0.547157168 -2.21401592e-06
+server: LeftLowerLeg.OriginalSize Vector3Value Value=1 1.19309998 1
+server: LeftLowerLeg.LeftKnee AnimationConstraint Attachment0=LeftKneeRigAttachment Attachment1=LeftKneeRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LeftUpperLeg Attachment1.Parent=LeftLowerLeg
+server: LeftLowerLeg.LeftKneeBallSocket BallSocketConstraint Attachment0=LeftKneeRigAttachment Attachment1=LeftKneeRigAttachment Enabled=true LimitsEnabled=true UpperAngle=5 TwistLimitsEnabled=true TwistLowerAngle=-120 TwistUpperAngle=-5 MaxFrictionTorque=63.8612785 Restitution=0 Attachment0.Parent=LeftUpperLeg Attachment1.Parent=LeftLowerLeg
+server: UpperTorso MeshPart Size=2 1.60000038 1 Transparency=0 CanCollide=true CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071038' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=0.000 0.200 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: UpperTorso.UpperTorso WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071117' CageOrigin=0 -0.022911191 -0.00824287534 1 0 0 0 1 0 0 0 1 ImportOrigin=0 -1.1736058 0.00799301267 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: UpperTorso.WaistRigAttachment Attachment CFrame=-5.96046448e-08 -0.799985707 1.1920929e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.WaistRigAttachment.OriginalPosition Vector3Value Value=-5.96046448e-08 -0.799985707 1.1920929e-07
+server: UpperTorso.NeckRigAttachment Attachment CFrame=-5.96046448e-08 0.800017118 1.1920929e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.NeckRigAttachment.OriginalPosition Vector3Value Value=-5.96046448e-08 0.800017118 1.1920929e-07
+server: UpperTorso.LeftShoulderRigAttachment Attachment CFrame=-1 0.56301713 1.1920929e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.LeftShoulderRigAttachment.OriginalPosition Vector3Value Value=-1 0.56301713 1.1920929e-07
+server: UpperTorso.LeftShoulderRigAttachment.JointRotation Attachment CFrame=0 0 0 -1 0 0 0 1 0 0 0 -1 Visible=false
+server: UpperTorso.RightShoulderRigAttachment Attachment CFrame=0.99999994 0.56301713 1.1920929e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.RightShoulderRigAttachment.OriginalPosition Vector3Value Value=0.99999994 0.56301713 1.1920929e-07
+server: UpperTorso.RightShoulderRigAttachment.JointRotation Attachment CFrame=0 0 0 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.BodyFrontAttachment Attachment CFrame=-5.96046448e-08 -0.199985683 -0.499999881 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.BodyFrontAttachment.OriginalPosition Vector3Value Value=-5.96046448e-08 -0.199985683 -0.499999881
+server: UpperTorso.BodyBackAttachment Attachment CFrame=-5.96046448e-08 -0.199985683 0.5 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.BodyBackAttachment.OriginalPosition Vector3Value Value=-5.96046448e-08 -0.199985683 0.5
+server: UpperTorso.LeftCollarAttachment Attachment CFrame=-0.999999881 0.800016999 -7.27397378e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.LeftCollarAttachment.OriginalPosition Vector3Value Value=-0.999999881 0.800016999 -7.27397378e-08
+server: UpperTorso.NeckAttachment Attachment CFrame=-5.05859497e-08 0.800017118 7.11172419e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.NeckAttachment.OriginalPosition Vector3Value Value=-5.05859497e-08 0.800017118 7.11172419e-08
+server: UpperTorso.RightCollarAttachment Attachment CFrame=0.99999994 0.800016761 4.61295997e-08 1 0 0 0 1 0 0 0 1 Visible=false
+server: UpperTorso.RightCollarAttachment.OriginalPosition Vector3Value Value=0.99999994 0.800016761 4.61295997e-08
+server: UpperTorso.OriginalSize Vector3Value Value=2 1.60000038 1
+server: UpperTorso.HumanoidRootPartNoCollision NoCollisionConstraint Part0=UpperTorso Part1=HumanoidRootPart Enabled=true
+server: UpperTorso.RightUpperLegNoCollision NoCollisionConstraint Part0=UpperTorso Part1=RightUpperLeg Enabled=true
+server: UpperTorso.LeftUpperLegNoCollision NoCollisionConstraint Part0=UpperTorso Part1=LeftUpperLeg Enabled=true
+server: UpperTorso.LeftLowerLegNoCollision NoCollisionConstraint Part0=UpperTorso Part1=LeftLowerLeg Enabled=true
+server: UpperTorso.RightLowerLegNoCollision NoCollisionConstraint Part0=UpperTorso Part1=RightLowerLeg Enabled=true
+server: UpperTorso.LeftLowerArmNoCollision NoCollisionConstraint Part0=UpperTorso Part1=LeftLowerArm Enabled=true
+server: UpperTorso.RightLowerArmNoCollision NoCollisionConstraint Part0=UpperTorso Part1=RightLowerArm Enabled=true
+server: UpperTorso.Waist AnimationConstraint Attachment0=WaistRigAttachment Attachment1=WaistRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LowerTorso Attachment1.Parent=UpperTorso
+server: UpperTorso.WaistBallSocket BallSocketConstraint Attachment0=WaistRigAttachment Attachment1=WaistRigAttachment Enabled=true LimitsEnabled=true UpperAngle=20 TwistLimitsEnabled=true TwistLowerAngle=-40 TwistUpperAngle=20 MaxFrictionTorque=39.1395149 Restitution=0 Attachment0.Parent=LowerTorso Attachment1.Parent=UpperTorso
+server: LeftUpperLeg MeshPart Size=1 1.21660042 0.999898911 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071065' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=-0.500 -1.421 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LeftUpperLeg.LeftUpperLeg WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071131' CageOrigin=-0.00064766407 0.0472739041 -0.00645262003 1 0 0 0 1 0 0 0 1 ImportOrigin=0.500647664 0.377009124 0.0062533021 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LeftUpperLeg.LeftHipRigAttachment Attachment CFrame=5.96046448e-08 0.420782208 -1.63912773e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftUpperLeg.LeftHipRigAttachment.OriginalPosition Vector3Value Value=5.96046448e-08 0.420782149 -1.63912773e-07
+server: LeftUpperLeg.LeftKneeRigAttachment Attachment CFrame=8.94069672e-08 -0.401102424 -4.29081496e-07 1 0 0 0 1 0 0 0 1 Visible=false
+server: LeftUpperLeg.LeftKneeRigAttachment.OriginalPosition Vector3Value Value=8.94069672e-08 -0.401102364 -4.29081496e-07
+server: LeftUpperLeg.OriginalSize Vector3Value Value=1 1.21660042 0.999898911
+server: LeftUpperLeg.RightUpperLegNoCollision NoCollisionConstraint Part0=LeftUpperLeg Part1=RightUpperLeg Enabled=true
+server: LeftUpperLeg.LeftFootNoCollision NoCollisionConstraint Part0=LeftUpperLeg Part1=LeftFoot Enabled=true
+server: LeftUpperLeg.LeftHip AnimationConstraint Attachment0=LeftHipRigAttachment Attachment1=LeftHipRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LowerTorso Attachment1.Parent=LeftUpperLeg
+server: LeftUpperLeg.LeftHipBallSocket BallSocketConstraint Attachment0=LeftHipRigAttachment Attachment1=LeftHipRigAttachment Enabled=true LimitsEnabled=true UpperAngle=40 TwistLimitsEnabled=true TwistLowerAngle=-5 TwistUpperAngle=80 MaxFrictionTorque=22.2042618 Restitution=0 Attachment0.Parent=LowerTorso Attachment1.Parent=LeftUpperLeg
+server: RightFoot MeshPart Size=1 0.299999237 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071082' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=0.500 -2.850 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: RightFoot.RightFoot WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071175' CageOrigin=0.00130337477 -0.030693531 -0.00650319457 1 0 0 0 1 0 0 0 1 ImportOrigin=-0.501303375 1.88417673 0.0062533319 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: RightFoot.RightAnkleRigAttachment Attachment CFrame=-0 0.101939559 7.64477954e-05 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightFoot.RightAnkleRigAttachment.OriginalPosition Vector3Value Value=-0 0.101939559 7.64477954e-05
+server: RightFoot.RightFootAttachment Attachment CFrame=-0.0182774365 -0.153460264 -0.0502638631 1 1.22464685e-16 -1.22464685e-16 -1.22464685e-16 1 -1.22464685e-16 1.22464685e-16 1.22464685e-16 1 Visible=false
+server: RightFoot.RightFootAttachment.OriginalPosition Vector3Value Value=-0.0182774365 -0.153460264 -0.0502638631
+server: RightFoot.OriginalSize Vector3Value Value=1 0.299999237 1
+server: RightFoot.RightAnkle AnimationConstraint Attachment0=RightAnkleRigAttachment Attachment1=RightAnkleRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=RightLowerLeg Attachment1.Parent=RightFoot
+server: RightFoot.RightAnkleBallSocket BallSocketConstraint Attachment0=RightAnkleRigAttachment Attachment1=RightAnkleRigAttachment Enabled=true LimitsEnabled=true UpperAngle=10 TwistLimitsEnabled=true TwistLowerAngle=-10 TwistUpperAngle=10 MaxFrictionTorque=24.0429726 Restitution=0 Attachment0.Parent=RightLowerLeg Attachment1.Parent=RightFoot
+server: RightLowerLeg MeshPart Size=1 1.19309998 1 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071105' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=0.500 -2.201 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: RightLowerLeg.RightLowerLeg WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071172' CageOrigin=0.00129973888 -0.0855529308 -0.00650322437 1 0 0 0 1 0 0 0 1 ImportOrigin=-0.501299739 1.28998637 0.0062533617 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: RightLowerLeg.RightKneeRigAttachment Attachment CFrame=-0 0.379174292 2.5553607e-05 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightLowerLeg.RightKneeRigAttachment.OriginalPosition Vector3Value Value=-0 0.379174292 2.5553607e-05
+server: RightLowerLeg.RightAnkleRigAttachment Attachment CFrame=-0 -0.547157168 7.62689815e-05 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightLowerLeg.RightAnkleRigAttachment.OriginalPosition Vector3Value Value=-0 -0.547157168 7.62689815e-05
+server: RightLowerLeg.OriginalSize Vector3Value Value=1 1.19309998 1
+server: RightLowerLeg.RightKnee AnimationConstraint Attachment0=RightKneeRigAttachment Attachment1=RightKneeRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=RightUpperLeg Attachment1.Parent=RightLowerLeg
+server: RightLowerLeg.RightKneeBallSocket BallSocketConstraint Attachment0=RightKneeRigAttachment Attachment1=RightKneeRigAttachment Enabled=true LimitsEnabled=true UpperAngle=5 TwistLimitsEnabled=true TwistLowerAngle=-120 TwistUpperAngle=-5 MaxFrictionTorque=63.8612785 Restitution=0 Attachment0.Parent=RightUpperLeg Attachment1.Parent=RightLowerLeg
+server: LowerTorso MeshPart Size=2 0.400100708 1 Transparency=0 CanCollide=true CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071109' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=0.000 -0.800 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: LowerTorso.LowerTorso WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071134' CageOrigin=0 -0.0171577632 -0.00650313497 1 0 0 0 1 0 0 0 1 ImportOrigin=0 -0.179308683 0.00625327229 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: LowerTorso.RootRigAttachment Attachment CFrame=-1.1920929e-07 -0.199972257 -0 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.RootRigAttachment.OriginalPosition Vector3Value Value=-1.1920929e-07 -0.199972257 -0
+server: LowerTorso.WaistRigAttachment Attachment CFrame=-1.1920929e-07 0.200024918 7.64462551e-20 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.WaistRigAttachment.OriginalPosition Vector3Value Value=-1.1920929e-07 0.200024918 7.64462551e-20
+server: LowerTorso.LeftHipRigAttachment Attachment CFrame=-0.500000119 -0.199972257 -0 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.LeftHipRigAttachment.OriginalPosition Vector3Value Value=-0.500000119 -0.199972257 -0
+server: LowerTorso.RightHipRigAttachment Attachment CFrame=0.499999881 -0.199972257 -1.91208565e-05 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.RightHipRigAttachment.OriginalPosition Vector3Value Value=0.499999881 -0.199972257 -1.91208565e-05
+server: LowerTorso.WaistBackAttachment Attachment CFrame=-1.46413214e-07 -0.199972257 0.50000006 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.WaistBackAttachment.OriginalPosition Vector3Value Value=-1.46413214e-07 -0.199972257 0.50000006
+server: LowerTorso.WaistCenterAttachment Attachment CFrame=-4.2200088e-07 -0.199972257 -1.65436123e-24 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.WaistCenterAttachment.OriginalPosition Vector3Value Value=-4.2200088e-07 -0.199972257 -1.65436123e-24
+server: LowerTorso.WaistFrontAttachment Attachment CFrame=-1.32219867e-07 -0.199972257 -0.50000006 1 0 0 0 1 0 0 0 1 Visible=false
+server: LowerTorso.WaistFrontAttachment.OriginalPosition Vector3Value Value=-1.32219867e-07 -0.199972257 -0.50000006
+server: LowerTorso.OriginalSize Vector3Value Value=2 0.400100708 1
+server: LowerTorso.LeftUpperArmNoCollision NoCollisionConstraint Part0=LowerTorso Part1=LeftUpperArm Enabled=true
+server: LowerTorso.RightUpperArmNoCollision NoCollisionConstraint Part0=LowerTorso Part1=RightUpperArm Enabled=true
+server: LowerTorso.LeftLowerLegNoCollision NoCollisionConstraint Part0=LowerTorso Part1=LeftLowerLeg Enabled=true
+server: LowerTorso.RightLowerLegNoCollision NoCollisionConstraint Part0=LowerTorso Part1=RightLowerLeg Enabled=true
+server: LowerTorso.Root AnimationConstraint Attachment0=RootRigAttachment Attachment1=RootRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=HumanoidRootPart Attachment1.Parent=LowerTorso
+server: RightUpperLeg MeshPart Size=1 1.21660042 0.999898911 Transparency=0 CanCollide=false CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071119' TextureID='' RenderFidelity=Precise CollisionFidelity=Box at=0.500 -1.421 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: RightUpperLeg.RightUpperLeg WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=7430071161' CageOrigin=0.00064766407 0.0472739041 -0.00645262003 1 0 0 0 1 0 0 0 1 ImportOrigin=-0.500647664 0.377009124 0.0062533021 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: RightUpperLeg.RightHipRigAttachment Attachment CFrame=-0 0.420782268 -6.67300628e-05 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightUpperLeg.RightHipRigAttachment.OriginalPosition Vector3Value Value=-0 0.420782268 -6.67300628e-05
+server: RightUpperLeg.RightKneeRigAttachment Attachment CFrame=-0 -0.400946498 -2.18767891e-05 1 0 0 0 1 0 0 0 1 Visible=false
+server: RightUpperLeg.RightKneeRigAttachment.OriginalPosition Vector3Value Value=-0 -0.400946498 -2.18767891e-05
+server: RightUpperLeg.OriginalSize Vector3Value Value=1 1.21660042 0.999898911
+server: RightUpperLeg.RightFootNoCollision NoCollisionConstraint Part0=RightUpperLeg Part1=RightFoot Enabled=true
+server: RightUpperLeg.RightHip AnimationConstraint Attachment0=RightHipRigAttachment Attachment1=RightHipRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=LowerTorso Attachment1.Parent=RightUpperLeg
+server: RightUpperLeg.RightHipBallSocket BallSocketConstraint Attachment0=RightHipRigAttachment Attachment1=RightHipRigAttachment Enabled=true LimitsEnabled=true UpperAngle=40 TwistLimitsEnabled=true TwistLowerAngle=-5 TwistUpperAngle=80 MaxFrictionTorque=22.2042618 Restitution=0 Attachment0.Parent=LowerTorso Attachment1.Parent=RightUpperLeg
+server: Humanoid Humanoid RigType=R15 HipHeight=2 AutomaticScalingEnabled=true BreakJointsOnDeath=true RequiresNeck=true UseJumpPower=true JumpPower=50 JumpHeight=7.19999981 WalkSpeed=16 MaxSlopeAngle=89 Health=100 MaxHealth=100 DisplayDistanceType=Viewer HealthDisplayType=DisplayWhenDamaged NameOcclusion=OccludeAll AutoRotate=true AutoJumpEnabled=true EvaluateStateMachine=true
+server: Humanoid.Status Status
+server: Humanoid.Animator Animator
+server: Head MeshPart Size=1.19619513 1.2029438 1.19790912 Transparency=0 CanCollide=true CanQuery=true CanTouch=true Massless=false Anchored=false Locked=false Material=Plastic Color=0.639215708 0.635294139 0.647058845 CastShadow=true RootPriority=0 MeshId='https://assetdelivery.roblox.com/v1/asset/?id=123480233606534' TextureID='https://assetdelivery.roblox.com/v1/asset/?id=111092388570647' RenderFidelity=Precise CollisionFidelity=Box at=0.000 1.586 0.000 1.000 0.000 0.000 0.000 1.000 0.000 0.000 0.000 1.000
+server: Head.FaceCenterAttachment Attachment CFrame=0 -0.0939999968 0 1 -1.4997599e-32 0 1.4997599e-32 1 -0 0 0 1 Visible=false
+server: Head.FaceCenterAttachment.OriginalPosition Vector3Value Value=0 -0.0939999968 0
+server: Head.FaceFrontAttachment Attachment CFrame=0 0 -0.600000024 1 -1.4997599e-32 0 1.4997599e-32 1 -0 0 0 1 Visible=false
+server: Head.FaceFrontAttachment.OriginalPosition Vector3Value Value=0 0 -0.600000024
+server: Head.HairAttachment Attachment CFrame=0 0.600000024 0 1 -1.4997599e-32 0 1.4997599e-32 1 -0 0 0 1 Visible=false
+server: Head.HairAttachment.OriginalPosition Vector3Value Value=0 0.600000024 0
+server: Head.HatAttachment Attachment CFrame=0 0.600000024 0 1 -1.4997599e-32 0 1.4997599e-32 1 -0 0 0 1 Visible=false
+server: Head.HatAttachment.OriginalPosition Vector3Value Value=0 0.600000024 0
+server: Head.NeckRigAttachment Attachment CFrame=0 -0.586000025 0 1 0 0 0 1 0 0 0 1 Visible=false
+server: Head.NeckRigAttachment.OriginalPosition Vector3Value Value=0 -0.586000025 0
+server: Head.OriginalSize Vector3Value Value=1.19619513 1.2029438 1.19790912
+server: Head.Head WrapTarget CageMeshId='https://assetdelivery.roblox.com/v1/asset/?id=76523574292282' CageOrigin=-3.57627869e-06 0.0353240967 0.0122354031 1 0 0 0 1 0 0 0 1 ImportOrigin=0 -2.57237291 -0.0122298598 1 0 0 0 1 0 0 0 1 Stiffness=0
+server: Head.FaceControls FaceControls
+server: Head.HumanoidRootPartNoCollision NoCollisionConstraint Part0=Head Part1=HumanoidRootPart Enabled=true
+server: Head.LeftUpperArmNoCollision NoCollisionConstraint Part0=Head Part1=LeftUpperArm Enabled=true
+server: Head.RightUpperArmNoCollision NoCollisionConstraint Part0=Head Part1=RightUpperArm Enabled=true
+server: Head.Neck AnimationConstraint Attachment0=NeckRigAttachment Attachment1=NeckRigAttachment Enabled=true IsKinematic=true MaxForce=0 MaxTorque=3000 Attachment0.Parent=UpperTorso Attachment1.Parent=Head
+server: Head.NeckBallSocket BallSocketConstraint Attachment0=NeckRigAttachment Attachment1=NeckRigAttachment Enabled=true LimitsEnabled=true UpperAngle=45 TwistLimitsEnabled=true TwistLowerAngle=-40 TwistUpperAngle=40 MaxFrictionTorque=40.8765182 Restitution=0 Attachment0.Parent=UpperTorso Attachment1.Parent=Head
+server: Health Script
+server: Animate LocalScript
+server: equipped in Player
+server: grip Weld RightHand>Handle C0 0 -0.149954513 -1.46306121e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -0.5 1 0 0 0 1 0 0 0 1
+client: holds AnimationConstraint 15, Animator 1, Attachment 53, BallSocketConstraint 14, FaceControls 1, Humanoid 1, LocalScript 1, MeshPart 15, NoCollisionConstraint 19, Part 1, Script 1, Status 1, Vector3Value 64, WrapTarget 15
+client: sounds 9
+client: grip Weld RightHand>Handle C0 0 -0.149954513 -1.46306121e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -0.5 1 0 0 0 1 0 0 0 1
