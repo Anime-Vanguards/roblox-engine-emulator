@@ -382,14 +382,17 @@ export function runBatch(ree, runs) {
 
 // One probe through rur (roblox-ui-renderer), which adds a GUI layout and a renderer to ree: `rur render` of the body as
 // a fixture, in play mode on the probe's device, on the capture client's screen (1920x1080 at scale 1 under a 58 px
-// top-bar inset, as a probe's coordinates line prints it). RUR_NATIVE_ENGINE picks a rur-native build, as for rur itself.
+// top-bar inset, as a probe's coordinates line prints it), for 5 s of game time or the probe's "-- parity: rur-time=<s>".
+// RUR_NATIVE_ENGINE picks a rur-native build, as for rur itself.
 export function runInRur(name, checkout, scratch) {
 	const fixture = path.join(scratch, `${name}.luau`);
 	fs.writeFileSync(fixture, `return function(Target)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`);
 	const out = path.join(scratch, `${name}-rur`);
-	const device = String(probeOptions(name).device || "desktop");
+	const options = probeOptions(name);
+	const device = String(options.device || "desktop");
+	const time = String(Number(options["rur-time"]) > 0 ? Number(options["rur-time"]) : 5);
 	const result = spawnSync(process.execPath, [path.join(checkout, "cli", "rur.mjs"), "render", "--fixture", fixture, "--mode", "play",
-		"--device", device, "--topbar-inset", "58", "--viewport", "1920x1080", "--scale", "1", "--time", "5", "--out", out], {
+		"--device", device, "--topbar-inset", "58", "--viewport", "1920x1080", "--scale", "1", "--time", time, "--out", out], {
 		encoding: "utf8", cwd: checkout, maxBuffer: 256 * 1024 * 1024, windowsHide: true,
 	});
 	let scene;
@@ -406,7 +409,7 @@ export function runInRur(name, checkout, scratch) {
 		else if (entry.kind === "print") lines.push(...String(entry.message).split("\n"));
 		else messages.push(`${entry.kind}: ${String(entry.message).split("\n")[0]}`);
 	}
-	return { lines, messages, errors: done ? [] : ["the probe did not finish within rur's 5 seconds"] };
+	return { lines, messages, errors: done ? [] : [`the probe did not finish within rur's ${time} seconds (a longer probe says "-- parity: rur-time=<s>")`] };
 }
 
 // A line diff (longest common subsequence), as [kind, expectedIndex, actualIndex] with kind " ", "-" or "+".

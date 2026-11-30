@@ -1,3 +1,4 @@
+-- parity: rur-time=30
 -- Transitions past style_transitions: a reversal and a retarget part way, a reversal under Quad, DelayTime, RepeatCount,
 -- Reverses, a zero time, which of two matching rules' transitions applies (a named one on one, a default or another named
 -- one on a later rule), an instance entering a rule's reach, values that do not tween (text, a bool), a Color3, a UDim2, a
