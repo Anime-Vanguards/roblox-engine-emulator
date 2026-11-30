@@ -219,6 +219,37 @@ fn a_handler_gets_the_input_and_runs_on_a_thread_of_its_own() {
     assert_eq!(run.take(), ["print: event", "print: deferred"]);
 }
 
+/// The deferred work a host queued for an input (its LastInputTypeChanged, its GUI objects' events) runs before the handlers that
+/// take it; an input no binding takes leaves the queue to the host (measured: U01's kit, a mouse over a plain Frame, and ree issue
+/// 74's order.luau, two 0.747 sessions each)
+#[test]
+fn the_queued_work_of_an_input_runs_before_its_handlers() {
+    let run = Run::new(client());
+    run.script(
+        r#"
+        local Event = Instance.new("BindableEvent")
+        Event.Name = "GuiEvent"
+        Event.Event:Connect(function() print("gui event") end)
+        Event.Parent = workspace
+        CAS:BindAction("A", H("A", Sink), false, Enum.KeyCode.K)
+        "#,
+        0.1,
+    );
+    let queue = || {
+        let reflection = &run.engine.reflection;
+        let mut state = run.engine.state.borrow_mut();
+        let event = state.dom.find_child(run.engine.world().workspace, b"GuiEvent").expect("event");
+        crate::instance::fire_event(&mut state, event, reflection.name_id("Event").unwrap(), Vec::new());
+    };
+    run.take();
+    queue();
+    assert_eq!(run.deliver("Keyboard", "K", "Begin"), "gui event A:Begin sunk");
+    queue();
+    assert_eq!(run.deliver("Keyboard", "J", "Begin"), "passed");
+    scheduler::flush_deferred(&run.lua, &run.engine).unwrap();
+    assert_eq!(run.take(), ["print: gui event"]);
+}
+
 /// A binding of a script that was destroyed stays bound, calls nothing and sinks its input
 #[test]
 fn a_destroyed_scripts_handler_is_not_called_and_sinks() {

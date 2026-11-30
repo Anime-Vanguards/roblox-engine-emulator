@@ -28,9 +28,12 @@
 //!   disabled or destroyed, is not called and sinks the input; its binding stays.
 //! - **Input** ([`deliver`]): the bindings that take it ([`takes`]) as they were when it came run from the top until one sinks it; what
 //!   a handler binds or unbinds meanwhile changes nothing for that input. Begin, Change and End each start at the top: an End goes to
-//!   a binding that never had the Begin. Input a GUI took (gameProcessed: over an Active object, a selected button's Return, a
-//!   focused TextBox's keys) never comes here. Sunk input reaches UserInputService with gameProcessed true, and neither the legacy
-//!   Mouse's button and key events nor the Input Action System.
+//!   a binding that never had the Begin. Input a GUI took (gameProcessed: over an Active object or a ScrollingFrame, a selection's
+//!   navigation presses, a selected button's Return and ButtonA, a focused TextBox's keyboard keys) never comes here; a key released
+//!   after the focus ended does. Sunk input reaches UserInputService with gameProcessed true, and neither the legacy Mouse's button,
+//!   wheel and key events (Mouse.Move fires) nor the Input Action System. The handlers run after the input's LastInputTypeChanged and
+//!   GUI objects' events (the deferred work queued before them runs first), before a click's FocusLost of the focused TextBox, the
+//!   legacy Mouse's event and UserInputService's.
 //! - GetBoundActionInfo answers `{}` for a name that is not bound; a binding's table has inputTypes (when it has inputs), priorityLevel,
 //!   stackOrder, createTouchButton (when true), and title, image and description (when set to a text that is not empty). SetTitle,
 //!   SetImage, SetDescription, SetPosition and GetButton of a name that is not bound warn [`NOT_BOUND`]; UnbindAction does not.
@@ -471,10 +474,12 @@ fn info(lua: &Lua, engine: &Rc<Engine>, at: usize) -> LuaResult<LuaTable> {
 }
 
 /// An input (an InputObject, its state as the input's) no GUI took: the handlers bound to it run from the top until one sinks it.
-/// Whether one did: the host then gives UserInputService's event gameProcessed true, fires none of the legacy Mouse's button or key
-/// events, and does not hand the input to [`super::input_actions::deliver`]. A host calls it for every input (keys, mouse buttons,
-/// movement and wheel, touches, gamepad buttons, triggers and sticks) with no engine borrow held, before it fires the input's
-/// UserInputService event.
+/// Whether one did: the host then gives UserInputService's event gameProcessed true, fires none of the legacy Mouse's button, wheel
+/// or key events (Mouse.Move still fires), and does not hand the input to [`super::input_actions::deliver`] or
+/// [`super::input_actions::deliver_wheel`]. A host calls it for every input (keys, mouse buttons, movement and wheel, touches,
+/// gamepad buttons, triggers and sticks) with no engine borrow held, after the GUI had it and before it fires the input's legacy
+/// Mouse and UserInputService events. When a binding takes the input, the deferred work queued so far (LastInputTypeChanged, the
+/// GUI objects' events of the input) runs first, as a client runs it before its handlers.
 pub fn deliver(lua: &Lua, engine: &Rc<Engine>, input: InstanceId) -> LuaResult<bool> {
     if engine.state.borrow().context_actions.bound.is_empty() {
         return Ok(false);
@@ -488,6 +493,9 @@ pub fn deliver(lua: &Lua, engine: &Rc<Engine>, input: InstanceId) -> LuaResult<b
         let taking = state.context_actions.bound.iter().rev().filter(|binding| binding.inputs.iter().any(|bound| takes(&reflection, bound, kind, key)));
         (taking.map(|binding| (binding.name.clone(), binding.handler.clone())).collect::<Vec<_>>(), state_item)
     };
+    if !handlers.is_empty() {
+        scheduler::flush_deferred(lua, engine)?;
+    }
     for (name, handler) in handlers {
         if !run(lua, engine, &name, &handler, state_item, instance_value(lua, engine, input)?, false)? {
             return Ok(true);
