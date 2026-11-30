@@ -3848,6 +3848,43 @@ fn rojo_json_models_mount_as_their_instances() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An attribute that holds an enum item (one a client sets with SetAttribute, or a Rojo project's `{"EnumItem": {"type":
+/// "Material", "value": 288}}`, which `rojo build` 7.6.1 writes) reads back as that item from a model file, binary or JSON;
+/// one naming no enum the engine has is left out, as a value of no type it reads
+#[test]
+fn model_files_keep_their_enum_item_attributes() {
+    use super::project::{Mount, mount_at};
+    use rbx_dom_weak::{
+        InstanceBuilder, WeakDom,
+        types::{Attributes, EnumItem, Variant},
+    };
+    let dir = std::env::temp_dir().join(format!("ree-enum-attribute-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Json.model.json"), r#"{ "className": "Folder", "attributes": { "Material": { "EnumItem": { "type": "Material", "value": 288 } } } }"#).unwrap();
+    let mut attributes = Attributes::new();
+    attributes.insert("Font".into(), Variant::EnumItem(EnumItem { ty: "Font".into(), value: 3 }));
+    attributes.insert("Nothing".into(), Variant::EnumItem(EnumItem { ty: "NoSuchEnum".into(), value: 1 }));
+    let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+    let top = dom.insert(dom.root_ref(), InstanceBuilder::new("Folder").with_name("Binary").with_property("Attributes", attributes));
+    let mut bytes = Vec::new();
+    rbx_binary::to_writer(&mut bytes, &dom, &[top]).unwrap();
+    std::fs::write(dir.join("Binary.rbxm"), bytes).unwrap();
+    let (lua, engine) = start();
+    let path = |p: &str| dir.join(p).to_string_lossy().into_owned();
+    mount_at(&engine, &Mount::parse(&format!("ReplicatedStorage/Json={}", path("Json.model.json")), false).unwrap()).unwrap();
+    mount_at(&engine, &Mount::parse(&format!("ReplicatedStorage/Binary={}", path("Binary.rbxm")), false).unwrap()).unwrap();
+    let output = run(&lua, &engine, r#"
+        local RS = game:GetService("ReplicatedStorage")
+        print("json", RS.Json:GetAttribute("Material"))
+        print("binary", RS.Binary:GetAttribute("Font"), RS.Binary:GetAttribute("Nothing"))
+    "#);
+    drop(lua);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(output.contains(&"print: json Enum.Material.Neon".to_string()), "{output:?}");
+    assert!(output.contains(&"print: binary Enum.Font.SourceSans nil".to_string()), "{output:?}");
+}
+
 /// Model files hold properties and enum items the engine's reflection (data/reflection.json, a newer Studio) has and
 /// rbx-dom's database does not: an InputBinding's Type and PrimaryModifier, KeyCode.MouseWheel, a SurfaceAppearance's
 /// ResampleMode. A Rojo JSON model gives them implicitly or explicitly (`rojo build` 7.7 takes both), and binary and XML

@@ -866,6 +866,8 @@ impl ModelPlan {
                             Some(Value::EnumItem(item)) => Some(PlanAttribute::Value(PlanVal::EnumItem(item))),
                             _ => None,
                         },
+                        // (an attribute holding an enum item names its enum: a client reads it as that item, `rojo build` 7.6.1 writes one)
+                        Variant::EnumItem(item) => reflection.enum_id(&item.ty).and_then(|id| reflection.enums[id as usize].by_value.get(&(item.value as i64)).copied()).map(|item| PlanAttribute::Value(PlanVal::EnumItem(item))),
                         other => plan_val(reflection, &mut text, &mut floats, &mut others, &mut key, other).map(PlanAttribute::Value),
                     };
                     if let Some(value) = converted {
