@@ -1088,9 +1088,9 @@ return {
 
 
 /// With no harness a loopback run boots both sides from the place's own scripts: the server's Scripts (Legacy under
-/// ServerScriptService and Workspace, Server-context anywhere but ServerStorage), the client's LocalScripts (ReplicatedFirst,
-/// StarterPlayerScripts' copies in PlayerScripts) and Client-context Scripts; each once per side, a shared module once per
-/// side, and a script on the wrong side never
+/// ServerScriptService and Workspace, Server-context anywhere), the client's LocalScripts (ReplicatedFirst, StarterPlayerScripts'
+/// copies in PlayerScripts) and Client-context Scripts; each once per side, a shared module once per side, and a script on the
+/// wrong side never (a Legacy Script in ServerStorage, a LocalScript in ReplicatedStorage)
 #[test]
 fn a_place_boots_both_sides_from_its_own_scripts() {
     let root = scratch("boot");
@@ -1119,6 +1119,75 @@ fn a_place_boots_both_sides_from_its_own_scripts() {
     assert!(!lines.iter().any(|line| line.contains("WRONG")), "{lines:?}");
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// With no harness a loopback run starts a Rojo project's scripts where a 0.747 play session starts the place `rojo build` 7.6.1
+/// makes of it (roblox-sim, a LocalScript L and a Legacy, Client and Server Script G, C and S in each container, the RunContexts
+/// by meta files; two captures alike): the server's Server Scripts anywhere (ServerStorage and the Starter containers too) and its
+/// Legacy ones under the Workspace and ServerScriptService; the client's Client Scripts anywhere (StarterPlayerScripts' in place and
+/// as its PlayerScripts copy, StarterCharacterScripts', StarterGui's, StarterPack's), its LocalScripts under ReplicatedFirst and in
+/// PlayerScripts, ReplicatedFirst's first. Each starts once. (The session's player also spawns, and its PlayerGui, Backpack and
+/// character copies of the Starter containers' scripts start then: ree spawns no character, LoadCharacter is not emulated.)
+#[test]
+fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
+    let root = scratch("boot-run-context");
+    let logger = "local Kind = script.ClassName if Kind == 'Script' then Kind ..= '/' .. script.RunContext.Name end print('start', script:GetFullName(), Kind)";
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let containers = ["ReplicatedStorage", "ReplicatedFirst", "StarterPlayerScripts", "StarterCharacterScripts", "StarterGui", "StarterGui/Gui", "StarterPack", "Workspace", "Workspace/Inner", "ServerScriptService", "ServerStorage", "Lighting"];
+    for container in containers {
+        write(&format!("c/{container}/L.client.luau"), logger);
+        write(&format!("c/{container}/G.server.luau"), logger);
+        for (name, context) in [("C", "Client"), ("S", "Server")] {
+            write(&format!("c/{container}/{name}.server.luau"), logger);
+            write(&format!("c/{container}/{name}.meta.json"), &format!(r#"{{"properties": {{"RunContext": "{context}"}}}}"#));
+        }
+    }
+    write("c/StarterGui/Gui/init.meta.json", r#"{"className": "ScreenGui"}"#);
+    write(
+        "default.project.json",
+        r#"{"name": "Starts", "tree": {"$className": "DataModel",
+            "ReplicatedStorage": {"$path": "c/ReplicatedStorage"}, "ReplicatedFirst": {"$path": "c/ReplicatedFirst"},
+            "StarterPlayer": {"StarterPlayerScripts": {"$path": "c/StarterPlayerScripts"}, "StarterCharacterScripts": {"$path": "c/StarterCharacterScripts"}},
+            "StarterGui": {"$path": "c/StarterGui"}, "StarterPack": {"$path": "c/StarterPack"}, "Workspace": {"$path": "c/Workspace"},
+            "ServerScriptService": {"$path": "c/ServerScriptService"}, "ServerStorage": {"$path": "c/ServerStorage"}, "Lighting": {"$path": "c/Lighting"}}}"#,
+    );
+    let project = root.join("default.project.json").to_string_lossy().into_owned();
+    let words: Vec<String> = ["--rojo", &project, "--seconds", "1", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let args = run::parse(&words, false).unwrap();
+    let summary = run::run_only(&args, &Host::default()).unwrap();
+    let lines = lines(&summary);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    let started = |side: &str| -> Vec<String> { lines.iter().filter_map(|line| line.strip_prefix(&format!("{side} print: start "))).map(str::to_string).collect() };
+    let sorted = |mut list: Vec<String>| {
+        list.sort();
+        list
+    };
+    let server = [
+        "Lighting.S Script/Server", "ReplicatedFirst.S Script/Server", "ReplicatedStorage.S Script/Server", "ServerScriptService.G Script/Legacy",
+        "ServerScriptService.S Script/Server", "ServerStorage.S Script/Server", "StarterGui.Gui.S Script/Server", "StarterGui.S Script/Server",
+        "StarterPack.S Script/Server", "StarterPlayer.StarterCharacterScripts.S Script/Server", "StarterPlayer.StarterPlayerScripts.S Script/Server",
+        "Workspace.G Script/Legacy", "Workspace.Inner.G Script/Legacy", "Workspace.Inner.S Script/Server", "Workspace.S Script/Server",
+    ];
+    assert_eq!(sorted(started("server")), server, "{lines:?}");
+    let client = started("client");
+    assert_eq!(client[..2], ["ReplicatedFirst.C Script/Client", "ReplicatedFirst.L LocalScript"], "{lines:?}");
+    let player = lines.iter().find_map(|line| line.strip_prefix("client print: start Players.")).and_then(|rest| rest.split('.').next()).unwrap_or("?").to_string();
+    let mut wanted: Vec<String> = [
+        "Lighting.C Script/Client", "ReplicatedStorage.C Script/Client", "StarterGui.C Script/Client", "StarterGui.Gui.C Script/Client",
+        "StarterPack.C Script/Client", "StarterPlayer.StarterCharacterScripts.C Script/Client", "StarterPlayer.StarterPlayerScripts.C Script/Client",
+        "Workspace.C Script/Client", "Workspace.Inner.C Script/Client",
+    ]
+    .map(str::to_string)
+    .into_iter()
+    .chain([format!("Players.{player}.PlayerScripts.C Script/Client"), format!("Players.{player}.PlayerScripts.L LocalScript")])
+    .collect();
+    wanted.sort();
+    assert_eq!(sorted(client[2..].to_vec()), wanted, "{lines:?}");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// `--latency 2`: what one side sends reaches the other a frame later than by default (an echo from the other side takes

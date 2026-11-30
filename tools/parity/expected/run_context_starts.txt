@@ -1,0 +1,21 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 4; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+started C@ReplicatedStorage
+started L@ReplicatedFirst
+started C@ReplicatedFirst
+started C@StarterPlayerScripts
+started C@StarterCharacterScripts
+started C@StarterGui
+started C@StarterPack
+started C@Workspace
+started C@ServerScriptService
+started C@ServerStorage
+started C@Lighting
+started L@PlayerGui
+started C@PlayerGui
+started L@Backpack
+started C@Backpack
+started L@PlayerScripts
+started C@PlayerScripts
+started L@Character
+started C@Character

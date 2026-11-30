@@ -363,12 +363,15 @@ pub fn recorded(engine: &Rc<Engine>) -> Rc<Engine> {
     }
 }
 
-/// A loopback run with no harness starts each side from the place's own scripts, as a play session does (Roblox's
-/// documentation of Script.RunContext and of the containers scripts run in; a session's own order is not measured: here,
-/// GetDescendants' order). The server runs every enabled Script whose RunContext is Legacy under Workspace or
-/// ServerScriptService, or Server anywhere but ServerStorage. The client copies StarterPlayerScripts' children into its
-/// PlayerScripts, then runs every enabled LocalScript under ReplicatedFirst, its PlayerScripts, PlayerGui and Backpack,
-/// and every enabled Script whose RunContext is Client outside ServerStorage and the Starter containers. Each starts once.
+/// A loopback run with no harness starts each side from the place's own scripts, as a 0.747 play session starts a place's
+/// (roblox-sim, a Rojo-built place holding a LocalScript and a Legacy, Client and Server Script in each container; two captures,
+/// the same: docs/engine.md "Script starts and stops"). The server runs every enabled Script whose RunContext is Legacy under
+/// Workspace or ServerScriptService, and every one whose RunContext is Server anywhere (ServerStorage, ReplicatedStorage,
+/// ReplicatedFirst, Lighting and the Starter containers too). The client copies StarterPlayerScripts' children into its
+/// PlayerScripts, then runs every enabled LocalScript under ReplicatedFirst, its PlayerScripts, PlayerGui and Backpack, and
+/// every enabled Script whose RunContext is Client anywhere, the Starter containers too (so StarterPlayerScripts' Client
+/// Script runs there and as its PlayerScripts copy): ReplicatedFirst's first, before the game is loaded, in their tree order,
+/// then the rest (the session's order of those is not modelled: here, GetDescendants'). Each starts once.
 pub fn boot(lua: &Lua, engine: &Rc<Engine>, side: Side) -> Result<(), String> {
     if side == Side::Client {
         copy_player_scripts(engine);
@@ -410,14 +413,15 @@ fn eligible(engine: &Rc<Engine>, side: Side) -> Vec<InstanceId> {
     let enabled = reflection.name_id("Enabled");
     let disabled = reflection.name_id("Disabled");
     let service = |name: &str| crate::services::find_service(engine, world.game, name);
-    let (server_scripts, server_storage, first) = (service("ServerScriptService"), service("ServerStorage"), service("ReplicatedFirst"));
-    let templates: Vec<InstanceId> = ["StarterGui", "StarterPack", "StarterPlayer"].iter().filter_map(|name| service(name)).collect();
+    let (server_scripts, first) = (service("ServerScriptService"), service("ReplicatedFirst"));
     let containers: Vec<InstanceId> = match world.local_player {
         Some(player) => engine.state.borrow().dom.at(player).children.to_vec(),
         None => Vec::new(),
     };
     let state = engine.state.borrow();
     let under = |id: InstanceId, ancestor: Option<InstanceId>| ancestor.is_some_and(|ancestor| state.dom.is_descendant_of(id, ancestor));
+    // (a client's ReplicatedFirst scripts, which start first)
+    let mut early = Vec::new();
     let mut out = Vec::new();
     for id in state.dom.descendants(world.game) {
         let instance = state.dom.at(id);
@@ -429,26 +433,26 @@ fn eligible(engine: &Rc<Engine>, side: Side) -> Vec<InstanceId> {
             continue;
         }
         let context = run_context.and_then(|name| state.dom.raw_get(id, name)).and_then(crate::Value::as_enum);
-        let template = templates.iter().any(|&starter| state.dom.is_descendant_of(id, starter));
         let runs = match side {
             Side::Server => {
                 instance.class == script
                     && (((context.is_none() || context == legacy) && (under(id, Some(world.workspace)) || under(id, server_scripts)))
-                        || (context.is_some() && context == server_context && !under(id, server_storage)))
+                        || (context.is_some() && context == server_context))
             }
             Side::Client => {
                 if instance.class == local {
                     under(id, first) || containers.iter().any(|&container| state.dom.is_descendant_of(id, container))
                 } else {
-                    context.is_some() && context == client_context && !template && !under(id, server_storage)
+                    context.is_some() && context == client_context
                 }
             }
         };
         if runs {
-            out.push(id);
+            if side == Side::Client && under(id, first) { early.push(id) } else { out.push(id) }
         }
     }
-    out
+    early.extend(out);
+    early
 }
 
 /// Whether `id` is a loopback run's client's copy of an instance of its server's (world/humanoid.rs: the server's to move).
