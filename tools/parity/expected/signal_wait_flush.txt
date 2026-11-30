@@ -1,0 +1,13 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+RenderStepped new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+PreRender new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+PreAnimation new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+Stepped new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+PreSimulation new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+PostSimulation new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+Heartbeat new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+Heartbeat-and-task.wait tw ev-tw tw-d new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+Heartbeat-write wait old changed1
+Changed set new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d
+BindableEvent fired new wb wa old ev-new new-d ev-wb wb-d ev-wa wa-d ev-old old-d

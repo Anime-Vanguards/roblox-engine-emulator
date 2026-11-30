@@ -1383,7 +1383,9 @@ pub fn set_parent(engine: &Engine, id: InstanceId, parent: Option<InstanceId>) -
 }
 
 /// Signal.FireImmediate: runs handlers now, each on a fresh thread (engine callbacks that do not
-/// defer: RunService frame events).
+/// defer: RunService frame events). A thread waiting on the signal resumes in its place among them (newest first), and what
+/// any of them defers runs after the last, in the flush its caller runs next (measured, a 0.747 playing client and server and
+/// Studio 0.748's edit session: tools/parity/probes/signal_wait_flush.luau).
 pub fn fire_immediate(lua: &Lua, engine: &Rc<Engine>, signal: SignalId, args: &[Value]) -> LuaResult<()> {
     fire_immediate_costing(lua, engine, signal, args, 0.0)
 }
