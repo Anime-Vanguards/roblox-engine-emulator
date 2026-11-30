@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { createHmac } from "node:crypto";
 import { spawn } from "node:child_process";
 import { after, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -773,11 +774,20 @@ for (const warm of [false, true]) check(`an input repo keeps the standalone work
 	assert.equal((await ree(root, ["serve", "--status"])).trim().split("\n").length, 1, "--repo and --warm find the same service");
 });
 
-// POSTs `data` as JSON to a service and resolves with its JSON reply; anything but a 200 rejects
-function postJson(port, endpoint, data) {
+// The X-REE-Token a request to the service of `stateDir` at `port` carries (src/serve/token.rs): HMAC-SHA256 of
+// "<port>/<nonce>" keyed with the state dir's token, the nonce from the service's record
+function serviceProof(stateDir, port) {
+	const services = path.join(stateDir, "services");
+	const token = fs.readFileSync(path.join(services, "service.token"), "utf8").trim();
+	const record = fs.readdirSync(services).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(fs.readFileSync(path.join(services, name), "utf8"))).find((info) => info.port === port);
+	return createHmac("sha256", token).update(`${port}/${record.nonce}`).digest("hex");
+}
+
+// POSTs `data` as JSON to the service of `stateDir` and resolves with its JSON reply; anything but a 200 rejects
+function postJson(stateDir, port, endpoint, data) {
 	return new Promise((resolve, reject) => {
 		const body = JSON.stringify(data);
-		const headers = { "X-REE": "1", "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
+		const headers = { "X-REE": "1", "X-REE-Token": serviceProof(stateDir, port), "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
 		const request = http.request({ hostname: "127.0.0.1", port, path: endpoint, method: "POST", headers }, (response) => {
 			let text = "";
 			response.on("data", (chunk) => text += chunk);
@@ -841,7 +851,7 @@ for (const stateFlag of [false, true]) check(`a manual service is found by stand
 		// Ask the service to shut down and wait until its process and pipes are closed, so it no longer holds the folder.
 		// One that never listened is killed. A clean shutdown exits with 0; a killed one has no exit code.
 		try {
-			if (port) await postJson(port, "/shutdown", {});
+			if (port) await postJson(env.RUR_STATE_DIR, port, "/shutdown", {});
 		} finally {
 			if (!port) service.kill();
 			assert.equal(await closed, port ? 0 : null);

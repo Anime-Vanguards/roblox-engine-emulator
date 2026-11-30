@@ -12,7 +12,8 @@
 //! `<state dir>/services/<build>-<env>.json` (`build`: the binary, [`build_id`]; `env`: the
 //! environment variables a run reads, [`env_digest`]), so a client finds the service that runs
 //! its own build with its own environment. [`client`] (`ree record --service ...`) starts one when
-//! it is missing. Requests need an `X-REE: 1` header and a local Host.
+//! it is missing. Requests need an `X-REE: 1` header, a local Host and an `X-REE-Token` made for the service from
+//! this account's token ([`token`]), all told from the request's head before any of its body is read.
 //!
 //! - `GET /health`: build, pid, uptime, job counters, prepared recordings (made, used, stale, held)
 //! - `POST /job`: `{"command": "record" | "run" | "warm", "args": [...]}` (paths absolute) →
@@ -25,6 +26,7 @@
 
 pub mod client;
 pub mod http;
+pub mod token;
 
 use std::{
     collections::VecDeque,
@@ -59,6 +61,9 @@ pub struct ServiceInfo {
     /// The executable the starting client ran: a newer build of it replaces this service
     #[serde(default)]
     pub source: Option<String>,
+    /// What a request's [`token::proof`] is made for, with the port (none in the record of a service from before tokens)
+    #[serde(default)]
+    pub nonce: String,
 }
 
 pub fn services_dir(state_dir: &Path) -> PathBuf {
@@ -412,6 +417,9 @@ struct Service {
     build: String,
     env: String,
     workers: usize,
+    /// What a request's proof is made for, with the port ([`token`]), and the proof expected
+    nonce: String,
+    proof: String,
 }
 
 pub fn serve(options: ServeOptions) -> Result<(), String> {
@@ -421,6 +429,11 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("binding the service port: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    // (a service whose token cannot be kept private does not start: its clients run their jobs themselves)
+    let secret = token::ensure(&services_dir(&options.state_dir))?;
+    let nonce = token::nonce()?;
+    let proof = token::proof(&secret, port, &nonce);
+    drop(secret);
     size_pool();
     // Keep freed pages warm across back-to-back jobs in a burst instead of decommitting every 100 ms;
     // idle workers still collect after IDLE_COLLECT_DELAY to return memory when quiet (the program's
@@ -453,8 +466,10 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         build: options.build.clone(),
         env: options.env.clone(),
         workers: options.workers,
+        nonce: nonce.clone(),
+        proof,
     });
-    let info = ServiceInfo { port, pid: std::process::id(), build: options.build.clone(), env: options.env.clone(), started: unix_now(), source: options.source.clone() };
+    let info = ServiceInfo { port, pid: std::process::id(), build: options.build.clone(), env: options.env.clone(), started: unix_now(), source: options.source.clone(), nonce };
     let record = record_path(&options.state_dir, &options.build, &options.env);
     std::fs::create_dir_all(services_dir(&options.state_dir)).map_err(|e| e.to_string())?;
     write_atomic(&record, serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| format!("{}: {e}", record.display()))?;
@@ -515,11 +530,12 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
 }
 
 fn handle(service: &Service, owned: Option<TcpStream>, stream: &TcpStream) -> Result<(), String> {
-    let request = http::read_request(stream)?;
-    let local_host = request.header("host").is_some_and(|host| host.starts_with("127.0.0.1:") || host.starts_with("localhost:"));
-    if request.header("x-ree") != Some("1") || !local_host {
-        return http::write_response(stream, 403, br#"{"error":"requests need the X-REE: 1 header and a local Host"}"#).map_err(|e| e.to_string());
+    let head = http::read_head(stream)?;
+    // who sent it is told from the head: the body of a request refused here is never read
+    if let Some(refusal) = refusal(service, &head) {
+        return http::refuse(stream, 403, refusal.to_string().as_bytes()).map_err(|e| e.to_string());
     }
+    let request = head.read_body()?;
     let reply = |status: u16, body: serde_json::Value| http::write_response(stream, status, body.to_string().as_bytes()).map_err(|e| e.to_string());
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/health") => reply(
@@ -581,6 +597,22 @@ fn handle(service: &Service, owned: Option<TcpStream>, stream: &TcpStream) -> Re
         }
         _ => reply(404, json!({ "error": "not found" })),
     }
+}
+
+/// Why a request is refused from its head, if it is: a web page's (no `X-REE: 1`, which a page cannot send unasked,
+/// or a Host that is not this machine's), or one without this service's proof of the account's token ([`token`]). The
+/// latter refusal gives the service's nonce, so that a client that has none from a record can make its proof.
+fn refusal(service: &Service, head: &http::Head) -> Option<serde_json::Value> {
+    let local_host = head.header("host").is_some_and(|host| host.starts_with("127.0.0.1:") || host.starts_with("localhost:"));
+    if head.header("x-ree") != Some("1") || !local_host {
+        return Some(json!({ "error": "requests need the X-REE: 1 header and a local Host" }));
+    }
+    let error = match head.header(token::HEADER) {
+        Some(proof) if token::same(proof, &service.proof) => return None,
+        Some(_) => "the X-REE-Token header is not this service's: it was made with another token, or for another service",
+        None => "requests need an X-REE-Token header made from this account's service token (docs/cli.md, \"The warm service\"): a ree older than its service sends none, so update it",
+    };
+    Some(json!({ "error": error, "nonce": service.nonce }))
 }
 
 /// A worker: takes jobs one at a time; each job's engine is dropped after its reply is sent. After a
@@ -1694,7 +1726,86 @@ mod tests {
             build: String::new(),
             env: String::new(),
             workers,
+            nonce: "nonce".into(),
+            proof: token::proof(&"ab".repeat(32), 0, "nonce"),
         }
+    }
+
+    /// A service answering the connections of `listener` (`count` of them) with `nonce`, its proofs made from `secret`.
+    fn answering(listener: TcpListener, count: usize, secret: &str, nonce: &str) -> std::thread::JoinHandle<()> {
+        let port = listener.local_addr().unwrap().port();
+        let mut service = idle_service(1);
+        service.nonce = nonce.into();
+        service.proof = token::proof(secret, port, nonce);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(count) {
+                let stream = stream.unwrap();
+                let _ = handle(&service, stream.try_clone().ok(), &stream);
+            }
+        })
+    }
+
+    /// What answers `head` (and nothing more) sent to `port`: its status and JSON body.
+    fn answer_to(port: u16, head: &str) -> (u16, serde_json::Value) {
+        use std::io::{Read, Write};
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.write_all(head.as_bytes()).unwrap();
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        let status = answer.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap())
+    }
+
+    /// A request needs the service's proof of this account's token, told from its head: one without it (a client older
+    /// than its service), with another (made with another token, or for another service) or from a web page is
+    /// refused before any of its body is read, here a body of a GiB that never comes. Only the refusal of a request
+    /// that could be a client's gives the nonce.
+    #[test]
+    fn a_request_needs_the_services_proof_told_from_its_head() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let secret = "cd".repeat(32);
+        let server = answering(listener, 7, &secret, "fresh");
+        let huge = 1u64 << 30;
+        let job = |extra: &str| format!("POST /job HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-REE: 1\r\n{extra}Content-Type: application/json\r\nContent-Length: {huge}\r\n\r\n");
+        let started = Instant::now();
+        let (status, answer) = answer_to(port, &job(""));
+        assert_eq!(status, 403);
+        assert!(answer["error"].as_str().unwrap().contains("so update it"), "{answer}");
+        assert_eq!(answer["nonce"], "fresh");
+        for wrong in [token::proof(&"ef".repeat(32), port, "fresh"), token::proof(&secret, port.wrapping_add(1), "fresh"), token::proof(&secret, port, "stale"), "x".into()] {
+            let (status, answer) = answer_to(port, &job(&format!("{}: {wrong}\r\n", token::HEADER)));
+            assert_eq!(status, 403);
+            assert!(answer["error"].as_str().unwrap().contains("not this service's"), "{answer}");
+        }
+        // a web page's plain POST, which cannot carry X-REE, even with the proof
+        let good = token::proof(&secret, port, "fresh");
+        let page = format!("POST /job HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://page.example\r\n{}: {good}\r\nContent-Type: text/plain\r\nContent-Length: {huge}\r\n\r\n", token::HEADER);
+        let (status, answer) = answer_to(port, &page);
+        assert_eq!(status, 403);
+        assert!(answer.get("nonce").is_none(), "{answer}");
+        assert!(started.elapsed() < Duration::from_secs(10), "refused from the head, without waiting for a body: {:?}", started.elapsed());
+        let (status, answer) = answer_to(port, &format!("GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nX-REE: 1\r\n{}: {good}\r\n\r\n", token::HEADER));
+        assert_eq!((status, &answer["ok"]), (200, &json!(true)), "{answer}");
+        server.join().unwrap();
+    }
+
+    /// A record left by a service that was killed names a port another service has now: the proof a client makes for
+    /// the record is refused there (and good for nothing else), while one made for the service that listens is taken.
+    /// A client sends the proof of the account's token in its state dir.
+    #[test]
+    fn a_stale_records_proof_is_refused_where_another_service_listens() {
+        let state = std::env::temp_dir().join(format!("ree-serve-stale-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let secret = token::ensure(&services_dir(&state)).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = answering(listener, 2, &secret, "fresh");
+        let stale = ServiceInfo { port, pid: 1, build: "b".into(), env: "e".into(), started: 0, source: None, nonce: "stale".into() };
+        assert!(client::health(&state, &stale).is_none(), "a stale record's proof is refused");
+        let fresh = ServiceInfo { nonce: "fresh".into(), ..stale };
+        assert_eq!(client::health(&state, &fresh).map(|health| health["ok"].clone()), Some(json!(true)));
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&state);
     }
 
     /// A client waiting for its reply has an open connection; one that went away has a closed one

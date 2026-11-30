@@ -39,8 +39,8 @@ bundles = ["dep:sha2"]
 # EditableMesh from mesh assets: their FileMesh bytes decoded by ror's ror-mesh (src/meshes.rs); without it
 # CreateEditableMeshAsync of an asset starts empty with a warning
 meshes = ["dep:ror-mesh"]
-# The `ree` binary
-cli = ["dep:mimalloc"]
+# The `ree` binary (sha2: the service token's HMAC, src/serve/token.rs)
+cli = ["dep:mimalloc", "dep:sha2"]
 # A heap profile of a `ree` command (dhat-heap.json in the working directory, for DHAT's viewer)
 # instead of mimalloc: `cargo build --release --features dhat-heap`
 dhat-heap = ["dep:dhat"]

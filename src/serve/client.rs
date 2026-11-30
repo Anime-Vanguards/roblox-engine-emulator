@@ -13,7 +13,7 @@ use std::{
 
 use serde_json::json;
 
-use super::{ServiceInfo, build_id, env_digest, http, record_path, services_dir};
+use super::{ServiceInfo, build_id, env_digest, http, record_path, services_dir, token};
 use crate::{launch, record::run as command};
 
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -39,10 +39,10 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
     let burst = burst(&state_dir, &build, &env);
     // the recorded service first, without a health check (a refused or foreign answer falls back
     // to finding or starting one, in a burst of jobs)
-    let recorded = read_info(&record_path(&state_dir, &build, &env)).ok_or_else(String::new).and_then(|info| post(info.port, body.as_bytes()));
+    let recorded = read_info(&record_path(&state_dir, &build, &env)).ok_or_else(String::new).and_then(|info| post(&state_dir, &info, body.as_bytes()));
     let replied = match recorded {
         Ok(reply) => Ok(reply),
-        Err(_) if burst => ensure(&state_dir).and_then(|port| post(port, body.as_bytes())),
+        Err(_) if burst => ensure(&state_dir).and_then(|info| post(&state_dir, &info, body.as_bytes())),
         Err(_) => {
             super::size_pool();
             return run_here(&args, record);
@@ -104,7 +104,7 @@ pub fn warm(args: &[String]) -> i32 {
     // the service runs in its state dir, so a standalone warm-up carries the current folder as its project
     let args = if crate::is_standalone_binary() { named_project(args.to_vec()) } else { args.to_vec() };
     let body = json!({ "command": "warm", "args": absolute_paths(&args) }).to_string();
-    match ensure(&state_dir).and_then(|port| post(port, body.as_bytes())) {
+    match ensure(&state_dir).and_then(|info| post(&state_dir, &info, body.as_bytes())) {
         Ok(reply) => {
             eprint!("{}", reply["stderr"].as_str().unwrap_or_default());
             print!("{}", reply["stdout"].as_str().unwrap_or_default());
@@ -219,31 +219,45 @@ fn recorded(state_dir: &Path) -> Vec<ServiceInfo> {
     entries.flatten().filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json")).filter_map(|entry| read_info(&entry.path())).collect()
 }
 
-fn health(port: u16) -> Option<serde_json::Value> {
-    let (status, body) = http::request(port, "GET", "/health", b"", Duration::from_secs(3)).ok()?;
+/// The proof a request to the service `info` records carries ([`token`]): none for a service from before tokens, whose
+/// record has no nonce, or when the state dir holds no token this account can read.
+fn proof(state_dir: &Path, info: &ServiceInfo) -> Option<String> {
+    if info.nonce.is_empty() {
+        return None;
+    }
+    token::read(&services_dir(state_dir)).map(|token| token::proof(&token, info.port, &info.nonce))
+}
+
+/// A request to the service `info` records, with its proof.
+fn request(state_dir: &Path, info: &ServiceInfo, method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Vec<u8>), String> {
+    http::request(info.port, method, path, proof(state_dir, info).as_deref(), body, timeout)
+}
+
+pub(super) fn health(state_dir: &Path, info: &ServiceInfo) -> Option<serde_json::Value> {
+    let (status, body) = request(state_dir, info, "GET", "/health", b"", Duration::from_secs(3)).ok()?;
     (status == 200).then(|| serde_json::from_slice(&body).ok()).flatten()
 }
 
-fn ready(info: &ServiceInfo, build: &str, env: &str) -> bool {
-    info.build == build && info.env == env && health(info.port).is_some_and(|health| !health["shuttingDown"].as_bool().unwrap_or(false))
+fn ready(state_dir: &Path, info: &ServiceInfo, build: &str, env: &str) -> bool {
+    info.build == build && info.env == env && health(state_dir, info).is_some_and(|health| !health["shuttingDown"].as_bool().unwrap_or(false))
 }
 
 /// The running services of the state dir with their health.
 pub fn status(state_dir: &Path) -> Vec<(ServiceInfo, serde_json::Value)> {
-    recorded(state_dir).into_iter().filter_map(|info| Some((info.clone(), health(info.port)?))).collect()
+    recorded(state_dir).into_iter().filter_map(|info| Some((info.clone(), health(state_dir, &info)?))).collect()
 }
 
-/// Asks every service of the state dir to exit once its jobs finish; how many were asked.
+/// Asks every service of the state dir to exit once its jobs finish; how many agreed to.
 pub fn stop(state_dir: &Path) -> usize {
-    recorded(state_dir).iter().filter(|info| http::request(info.port, "POST", "/shutdown", b"{}", Duration::from_secs(3)).is_ok()).count()
+    recorded(state_dir).iter().filter(|info| request(state_dir, info, "POST", "/shutdown", b"{}", Duration::from_secs(3)).is_ok_and(|(status, _)| status == 200)).count()
 }
 
-/// The port of the service running this build with this environment, started if needed.
-pub fn ensure(state_dir: &Path) -> Result<u16, String> {
+/// The record of the service running this build with this environment, started if needed.
+pub fn ensure(state_dir: &Path) -> Result<ServiceInfo, String> {
     let (build, env) = (build_id(), env_digest());
     let record = record_path(state_dir, &build, &env);
-    if let Some(info) = read_info(&record).filter(|info| ready(info, &build, &env)) {
-        return Ok(info.port);
+    if let Some(info) = read_info(&record).filter(|info| ready(state_dir, info, &build, &env)) {
+        return Ok(info);
     }
     std::fs::create_dir_all(services_dir(state_dir)).map_err(|e| e.to_string())?;
     let lock = services_dir(state_dir).join(format!("{build}-{env}.lock"));
@@ -253,8 +267,8 @@ pub fn ensure(state_dir: &Path) -> Result<u16, String> {
             Ok(_) => break,
             Err(_) => {
                 // another client is starting it: wait for theirs, or take over a stale lock
-                if let Some(info) = read_info(&record).filter(|info| ready(info, &build, &env)) {
-                    return Ok(info.port);
+                if let Some(info) = read_info(&record).filter(|info| ready(state_dir, info, &build, &env)) {
+                    return Ok(info);
                 }
                 let stale = std::fs::metadata(&lock).and_then(|meta| meta.modified()).map(|time| SystemTime::now().duration_since(time).unwrap_or_default() > START_TIMEOUT).unwrap_or(true);
                 if stale {
@@ -268,8 +282,8 @@ pub fn ensure(state_dir: &Path) -> Result<u16, String> {
             }
         }
     }
-    let result = match read_info(&record).filter(|info| ready(info, &build, &env)) {
-        Some(info) => Ok(info.port),
+    let result = match read_info(&record).filter(|info| ready(state_dir, info, &build, &env)) {
+        Some(info) => Ok(info),
         None => start(state_dir, &build, &env),
     };
     let _ = std::fs::remove_file(&lock);
@@ -500,7 +514,7 @@ fn same_source(a: Option<&str>, b: Option<&str>) -> bool {
     }
 }
 
-fn start(state_dir: &Path, build: &str, env: &str) -> Result<u16, String> {
+fn start(state_dir: &Path, build: &str, env: &str) -> Result<ServiceInfo, String> {
     // (the service runs in its state dir: a relative one is the caller's)
     let state_dir = &std::path::absolute(state_dir).map_err(|e| format!("{}: {e}", state_dir.display()))?;
     let running = std::env::current_exe().map_err(|e| format!("locating ree: {e}"))?;
@@ -540,14 +554,14 @@ fn start(state_dir: &Path, build: &str, env: &str) -> Result<u16, String> {
     let deadline = Instant::now() + START_TIMEOUT;
     let record = record_path(state_dir, build, env);
     while Instant::now() < deadline {
-        if let Some(info) = read_info(&record).filter(|info| info.pid == pid && health(info.port).is_some()) {
+        if let Some(info) = read_info(&record).filter(|info| info.pid == pid && health(state_dir, info).is_some()) {
             // earlier builds of the same executable are superseded: they finish and exit
             for old in recorded(state_dir) {
                 if old.build != build && same_source(old.source.as_deref(), source.as_deref()) {
-                    let _ = http::request(old.port, "POST", "/shutdown", b"{}", Duration::from_secs(3));
+                    let _ = request(state_dir, &old, "POST", "/shutdown", b"{}", Duration::from_secs(3));
                 }
             }
-            return Ok(info.port);
+            return Ok(info);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -594,8 +608,8 @@ fn spawn_detached(command: &mut std::process::Command) -> std::io::Result<std::p
     command.spawn()
 }
 
-fn post(port: u16, body: &[u8]) -> Result<serde_json::Value, String> {
-    let (status, response) = http::request(port, "POST", "/job", body, Duration::from_secs(3600))?;
+fn post(state_dir: &Path, info: &ServiceInfo, body: &[u8]) -> Result<serde_json::Value, String> {
+    let (status, response) = request(state_dir, info, "POST", "/job", body, Duration::from_secs(3600))?;
     let value: serde_json::Value = serde_json::from_slice(&response).map_err(|e| format!("service reply: {e}"))?;
     if status != 200 {
         return Err(value["error"].as_str().unwrap_or("the job failed").to_string());
