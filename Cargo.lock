@@ -1595,8 +1595,8 @@ dependencies = [
 
 [[package]]
 name = "ror-archive"
-version = "0.13.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=b3b58776965bfe52704dec7b922b120acaaa7584#b3b58776965bfe52704dec7b922b120acaaa7584"
+version = "0.14.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=bb7e448de797484bb8d2004346f9bab5b0202dd5#bb7e448de797484bb8d2004346f9bab5b0202dd5"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -1609,8 +1609,8 @@ dependencies = [
 
 [[package]]
 name = "ror-mesh"
-version = "0.13.0"
-source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=b3b58776965bfe52704dec7b922b120acaaa7584#b3b58776965bfe52704dec7b922b120acaaa7584"
+version = "0.14.0"
+source = "git+https://github.com/Anime-Vanguards/roblox-object-renderer?rev=bb7e448de797484bb8d2004346f9bab5b0202dd5#bb7e448de797484bb8d2004346f9bab5b0202dd5"
 dependencies = [
  "draco-core",
  "lz4_flex 0.13.1",

@@ -75,11 +75,11 @@ serde_json = { version = "=1.0.145", features = ["float_roundtrip", "raw_value"]
 sha2 = { version = "=0.10.9", optional = true }
 mimalloc = { version = "=0.1.52", default-features = false, features = ["v2"], optional = true }
 dhat = { version = "=0.3.3", optional = true }
-ror-mesh = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "b3b58776965bfe52704dec7b922b120acaaa7584", optional = true }
+ror-mesh = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "bb7e448de797484bb8d2004346f9bab5b0202dd5", optional = true }
 # Roblox archives (.rbx) read as the .rbxl / .rbxm they hold, with the values they keep outside the scene put back
 # (project::decode_model): ror's reader, from the same commit as ror-mesh. Not optional: rbx_binary reads an archive's
 # stored scene with every value kept outside it dropped and no error, so a build without it would run scripts empty.
-ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "b3b58776965bfe52704dec7b922b120acaaa7584" }
+ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "bb7e448de797484bb8d2004346f9bab5b0202dd5" }
 # A project's data files read with the readers `rojo build` 7.6.1 uses (its Cargo.lock), so their edge cases read as in a
 # place it built (src/project/data_files.rs): JSON as lenient JSONC (modules, models, meta and project files), TOML and
 # YAML modules. (yaml-rust2 0.10.3 does not build without its default `encoding` feature, which adds encoding_rs for a byte
