@@ -216,6 +216,135 @@ Say("ended")
     assert_in_order(&lines, &["at play TP=1.5 Playing=true IsPlaying=true IsPaused=false IsLoaded=false TL=0", "on true true", "ended"]);
 }
 
+/// An id a Sound of the run loaded before loads at once (S01 kit start.luau, unparented.luau; two sessions): a clone of a loaded
+/// Sound is unloaded until parented, then loaded right away, its Changed and Loaded before the Play's Played; a new Sound of the id,
+/// one coming back into the DataModel and a new SoundId alike; an id nobody loaded yet still loads at the next step
+#[test]
+fn an_id_loaded_before_loads_at_once() {
+    let lines = lines_of("loaded-before", "client", r#"
+local T = New(TWO, "t")
+local H = New(HALF, "h")
+Frames(1)
+local C = T:Clone()
+Trace(C, "c")
+Say("clone", C.IsLoaded)
+C.Parent = workspace
+Say("parented", St(C))
+C:Play()
+Frames(1)
+Say("playing", C.TimePosition > 0)
+local N = Instance.new("Sound")
+N.SoundId = TWO
+N.Parent = workspace
+Say("new", N.IsLoaded, N.TimeLength)
+N.Parent = nil
+Say("out", N.IsLoaded)
+N.Parent = workspace
+Say("back", N.IsLoaded)
+N.SoundId = HALF
+Say("new id", N.IsLoaded, N.TimeLength)
+local F = New(ODD, "f")
+Say("fresh", F.IsLoaded)
+Frames(1)
+Say("fresh later", F.IsLoaded)
+"#);
+    assert_in_order(&lines, &[
+        "clone false",
+        "parented TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=2",
+        "c changed IsLoaded",
+        "c changed TimeLength",
+        "c event Loaded rbxassetid://9100000007",
+        "c event Played rbxassetid://9100000007",
+        "c changed Playing",
+        "playing true",
+        "new true 2",
+        "out false",
+        "back true",
+        "new id true 0.5",
+        "fresh false",
+        "fresh later true",
+    ]);
+}
+
+/// A Sound with no parent fires none of its methods' events (S01 kit start.luau's clone played then parented, unparented.luau, two
+/// sessions; tools/parity/probes/sound_outside.luau, a client and a server): Play, Pause, Resume and Stop change Playing (its
+/// Changed fires); parented, the Sound plays from where Play starts
+#[test]
+fn methods_of_a_sound_with_no_parent_fire_no_events() {
+    let lines = lines_of("outside", "client", r#"
+local L = New(TWO, "l")
+Frames(1)
+local U = Instance.new("Sound")
+Trace(U, "u")
+U.SoundId = TWO
+U:Play()
+U:Pause()
+U:Resume()
+U:Stop()
+U.TimePosition = 1
+U:Play()
+Frames(2)
+Say("outside", U.Playing)
+U.Parent = workspace
+Say("in", St(U))
+Frames(1)
+Say("moving", U.TimePosition > 1)
+U:Stop()
+Frames(1)
+"#);
+    let inside = index_of(&lines, "in TP=1 Playing=true IsPlaying=true IsPaused=false IsLoaded=true TL=2");
+    assert!(!lines[..inside].iter().any(|line| line.starts_with("u event")), "{lines:#?}");
+    assert!(lines[..inside].iter().filter(|line| *line == "u changed Playing").count() >= 4, "{lines:#?}");
+    assert_in_order(&lines, &["outside true", "u event Loaded rbxassetid://9100000007", "moving true", "u event Stopped rbxassetid://9100000007"]);
+}
+
+/// A Play() is heard from the call, the asset still loading included (S01 kit start.luau's fresh ids: a client's audio starts in
+/// the call's mixer block, 16 a kind over two sessions within 14 ms of a loaded Sound's): the playhead moves from the call while
+/// IsLoaded waits for the step
+#[test]
+fn a_play_is_heard_from_the_call() {
+    let lines = lines_of("from-call", "client", r#"
+local F = New(ODD, "f")
+F:Play()
+Say("call", St(F))
+Frames(1)
+Say("next", F.IsLoaded, string.format("%.3f", F.TimePosition))
+"#);
+    assert_in_order(&lines, &["call TP=0 Playing=true IsPlaying=true IsPaused=false IsLoaded=false TL=0", "next true 0.017"]);
+}
+
+/// A TimePosition written before the playback region while playing reads as written until the next step, and plays from the
+/// region's start from the write; a region that leaves the playhead before it takes it at the next step; a Resume of a place
+/// before the region reads its start at once; Play from 0 with a region from 1 starts there without a TimePosition Changed
+/// (S01 kit seek.luau, two sessions: the next frame's read one mixer block past the start after a write, the start itself
+/// after a region change)
+#[test]
+fn a_place_before_the_region_plays_from_its_start() {
+    let lines = lines_of("region-seek", "client", r#"
+local S = New(TWO, "s")
+Frames(1)
+S.PlaybackRegionsEnabled = true
+S.PlaybackRegion = NumberRange.new(1, 2)
+S:Play()
+Say("play", S.TimePosition)
+Frames(3)
+S.TimePosition = 0.25
+Say("written", S.TimePosition)
+Frames(1)
+Say("next", string.format("%.3f", S.TimePosition))
+S.PlaybackRegion = NumberRange.new(1.5, 2)
+Say("moved", S.TimePosition < 1.5)
+Frames(1)
+Say("taken", string.format("%.3f", S.TimePosition))
+S:Pause()
+S.TimePosition = 0.25
+S:Resume()
+Say("resumed", string.format("%.3f", S.TimePosition))
+"#);
+    assert_in_order(&lines, &["play 1", "written 0.25", "next 1.017", "moved true", "taken 1.500", "resumed 1.500"]);
+    assert_eq!(lines.iter().filter(|line| *line == "s changed TimePosition").count(), 2, "{lines:#?}");
+}
+
 /// The methods' events and when they do nothing (control.luau, extra.luau): Pause at rest nothing, Resume at rest plays
 /// (Resumed), Play while playing restarts without Played, Pause holds, Stop of a paused Sound nothing, Stop of a playing one
 /// Stopped and TimePosition 0; each event before its property's Changed

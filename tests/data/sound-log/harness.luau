@@ -26,7 +26,7 @@ return function(Context)
 	Short.SoundId = "rbxassetid://9100000006"
 	Short.Looped = true
 	Short.Parent = Speaker
-	Long:Play() -- heard when it loads, at the next frame's sound step: play
+	Long:Play() -- heard at the call, its asset still loading: play
 	Frames(6)
 	Long.TimePosition = 1.5 -- a seek: set
 	Frames(3)
@@ -42,7 +42,7 @@ return function(Context)
 	Short.PlaybackSpeed = 2 -- set
 	Frames(3)
 	Short:Stop() -- stop
-	game:GetService("SoundService"):PlayLocalSound(Long) -- a local play: a voice of its own, one row
+	game:GetService("SoundService"):PlayLocalSound(Long) -- a local play: a voice of its own, one row, from the TimePosition read (0)
 	Long:Play() -- a new playback after the end: a fresh voice, from the TimePosition last written
 	Frames(2)
 	Long:Stop()

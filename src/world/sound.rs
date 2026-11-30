@@ -6,24 +6,38 @@
 //!
 //! - **Loading.** A Sound loads its SoundId while it is in the DataModel (under the Workspace, a service, a part; not in a parentless
 //!   tree): IsLoaded true, TimeLength the asset's length ([`crate::sound_length`]), Changed for IsLoaded then TimeLength, then
-//!   Loaded(SoundId). Here a load completes at the frame's sound step after the Sound came into the DataModel or took its id.
-//!   Leaving the DataModel unloads it (IsLoaded false, TimeLength 0, Changed for IsLoaded only); coming back, or a new SoundId, loads
-//!   it again and fires Loaded again. An id that does not load says "Failed to load sound <id>: <why>" (an error line, once an id
-//!   here) and stays unloaded, TimeLength 0 (its Changed fires all the same). An empty SoundId loads nothing and says nothing.
+//!   Loaded(SoundId). An id no Sound of this engine loaded yet completes its load at the frame's sound step after the Sound came into
+//!   the DataModel or took the id; one some Sound loaded before loads at once (a clone of a loaded Sound or a new Sound of its id
+//!   parented, a Sound coming back, a new SoundId: IsLoaded true right after the move or write, its Changed and Loaded queued then,
+//!   before a Play's Played). Leaving the DataModel unloads it (IsLoaded false, TimeLength 0, Changed for IsLoaded only); coming
+//!   back, or a new SoundId, loads it again and fires Loaded again. An id that does not load says "Failed to load sound <id>: <why>"
+//!   (an error line, once an id here) and stays unloaded, TimeLength 0 (its Changed fires all the same). An empty SoundId loads
+//!   nothing and says nothing.
 //! - **Transport.** Playing is the request; IsPlaying (isPlaying) reads it and IsPaused its opposite, unloaded or not, without
 //!   Changed of their own. `Play()` fires Played(SoundId) unless it was playing (a playing Sound restarts without it), moves
 //!   TimePosition to where it starts and sets Playing. `Pause()` of a playing Sound fires Paused and clears Playing, the playhead
 //!   held; `Resume()` of one that is not playing fires Resumed and sets Playing, from the playhead (from rest too). `Stop()` of a
 //!   playing Sound fires Stopped, clears Playing and moves TimePosition to 0; of one that is not playing (paused included) it does
-//!   nothing. Writing Playing is Resume or Pause without the event. Each method's event fires before its property changes.
+//!   nothing. Writing Playing is Resume or Pause without the event. Each method's event fires before its property changes. A Sound
+//!   with no parent changes Playing as the methods would but fires none of Played, Paused, Resumed and Stopped (one in a parentless
+//!   tree fires them, as one in the DataModel does); a Sound played outside the DataModel starts when it comes in, from where Play
+//!   would start.
+//! - **Where the audio starts.** A Play() or Resume() is heard from the call (its mixer block), whether the asset was loaded or
+//!   is loading: here the asset's length is read at the call ([`Load::Ready`]) and the playhead moves from it, while IsLoaded
+//!   and Loaded still wait for the step as above.
 //! - **Where Play starts**: at the last TimePosition a script wrote (0 at first and after a Stop), held to the playback region. So
-//!   a Pause and a Play start over, while a TimePosition written at rest is where Play begins.
+//!   a Pause and a Play start over, while a TimePosition written at rest is where Play begins. Play moves TimePosition to that
+//!   last one written (Changed only when that changes it) and its playhead, and reads, from the region's start before it.
 //! - **The playhead** advances by the game time × PlaybackSpeed while the Sound plays and is loaded (an unloaded one that plays
 //!   holds still: no end, no Ended). A read of a playing Sound's TimePosition is whole milliseconds (`round(t × 1000) / 1000`, as
 //!   a client's audio position reads); a paused one holds the read it had. TimePosition moved by playback fires no Changed; one moved
 //!   by a write, Play or Stop does. A written TimePosition reads as written (beyond the end, negative too; NaN changes nothing);
 //!   while playing, past the end it ends the Sound at the next step and before the playback region it plays from the region's start.
 //!   PlaybackSpeed is held to 0..20 (float32; NaN changes nothing); 0 holds the playhead with the Sound still playing.
+//!   A write before the playback region (before 0 without one) is read as written until the next step, but the audio goes on from
+//!   the region's start from the write: the step moves the playhead on from there, by the time since the write. A region written
+//!   so the playhead falls before it moves the playhead at the next step instead, and a Resume (or a Playing write) of a Sound held
+//!   before the region starts it at the region's start, read so at once.
 //!   A script's TimePosition write costs a client a seek whatever it stores (0.30 us, the value it holds too), 0.39 when it
 //!   changes and 0.55 when the Sound is heard; a PlaybackSpeed write 0.14 when it changes (0.185 heard) and a quiet write when it
 //!   does not; NaN either way a quiet one ([`script_write`], cost.rs SOUND_TIME_POSITION_WRITE).
@@ -34,22 +48,28 @@
 //! - **Regions.** With PlaybackRegionsEnabled, PlaybackRegion (when its Max is above its Min) is the part played, held to the
 //!   sound, and LoopRegion within it the part looped. TimeLength stays the whole asset's.
 //! - **PlayLocalSound** on a client plays a copy nothing reads: the Sound's properties and events stay as they were. A server
-//!   raises "SoundService:PlayLocalSound only works on a client." (lua/sides.rs).
+//!   raises "SoundService:PlayLocalSound only works on a client." (lua/sides.rs). The copy plays from the Sound's TimePosition
+//!   as a read gives it at the call (a playing Sound's playhead, a paused one's place, one written at rest), held to the
+//!   playback region, once: it never loops, and later changes to the Sound (Volume, TimePosition, PlaybackSpeed, Stop,
+//!   Destroy) do not reach it. It plays for a Sound outside the DataModel and for one whose asset is still loading.
+//! - **PlayOnRemove**: a Sound with it set that leaves the DataModel (Destroy, Parent nil, an ancestor's either, ClearAllChildren)
+//!   plays such a copy too, from the removal (each removal one), heard from where its parent part or attachment was. None for a
+//!   Sound never in the DataModel or already out of it.
 //! - **Loopback.** A server's Played, Paused, Resumed and Stopped reach its client in their place among the frame's changes, and
 //!   the client fires them; its copy plays, ends and loops on the client's own clock from the replicated Playing, TimePosition and
 //!   the rest.
 //!
 //! Not modelled: where in the frame a client's mixer moves the playhead (a 1024-sample block of its 48 kHz output, 21.33 ms of real
-//! time, whenever it falls), PlayOnRemove's copy (nothing a script reads), roll-off and panning (nothing a script reads: a
+//! time, whenever it falls), local and PlayOnRemove copies beyond a recording's row (nothing a script reads), roll-off and panning (nothing a script reads: a
 //! recording says where each voice is heard from, [`Listener`], and a renderer's mixer applies them), SoundGroups beyond the gain
 //! a recording hears ([`group_volume`]), PlaybackLoudness (a playing Sound's read reports itself, Output `missing`), and a
 //! mounted Sound whose Playing is set before any script touches it (it starts when something asks of it).
 //!
 //! **What a recording hears** (record/mod.rs's sound log, through [`Sounds::observe`]; nothing is reported without an observer): each
 //! [`Change`] of what a mixer would play, at the moment it happens, as this module's own state has it. A Sound is heard while its
-//! playhead moves ([`Playback::advancing`]: Playing, loaded, in the DataModel), so a Play() of a Sound still loading is heard when
-//! its load completes, one whose asset does not load never, and a Sound that leaves the DataModel or takes a new SoundId falls
-//! silent until it loads again.
+//! playhead moves ([`Playback::advancing`]: Playing, its asset's length known, in the DataModel), so a Play() is heard at the call
+//! (its asset still loading included), one whose asset does not load never, and a Sound that leaves the DataModel or takes a new
+//! SoundId falls silent until it loads again.
 
 use std::{
     path::PathBuf,
@@ -90,6 +110,8 @@ pub struct Names {
     pub ended: NameId,
     pub loaded: NameId,
     pub did_loop: NameId,
+    /// Whether a removal from the DataModel plays a copy (only a recording hears it)
+    pub play_on_remove: NameId,
     /// What only a recording reads: the Sound's own gain, its SoundGroup and the group's (record/mod.rs's sound log)
     pub volume: NameId,
     pub sound_group: NameId,
@@ -121,6 +143,7 @@ impl Names {
             ended: name("Ended")?,
             loaded: name("Loaded")?,
             did_loop: name("DidLoop")?,
+            play_on_remove: name("PlayOnRemove")?,
         })
     }
 }
@@ -136,8 +159,23 @@ pub enum Load {
     Waiting,
     /// In the DataModel: loads at the next sound step
     Due,
+    /// In the DataModel, its asset's length known (read at a Play() or Resume() call, or by another Sound before): its playhead can
+    /// move as a client's audio does from the call, while the load a script sees (IsLoaded, TimeLength, Loaded) completes at the
+    /// next sound step as [`Load::Due`]'s
+    Ready(f64),
     /// Loaded: its length in seconds
     Loaded(f64),
+}
+
+impl Load {
+    /// The asset's length, once it is known ([`Load::Ready`] or [`Load::Loaded`]).
+    #[inline]
+    pub fn length(self) -> Option<f64> {
+        match self {
+            Load::Ready(length) | Load::Loaded(length) => Some(length),
+            _ => None,
+        }
+    }
 }
 
 /// One Sound's state.
@@ -148,7 +186,7 @@ pub struct Playback {
     pub position: f64,
     pub at: f64,
     pub speed: f64,
-    /// Whether the playhead moves: Playing, loaded and in the DataModel
+    /// Whether the playhead moves: Playing, its asset's length known ([`Load::length`]) and in the DataModel
     pub advancing: bool,
     /// Where Play starts: the last TimePosition written (0 at first and after a Stop)
     pub start: f64,
@@ -158,6 +196,12 @@ pub struct Playback {
     listed: bool,
     /// A Play() (or a loopback server's, on a client's copy) not heard yet: the playhead's next start is a [`Change::Play`]
     pending_play: bool,
+    /// The anchor is a TimePosition a script wrote while the Sound played: one before the playback region plays from the region's
+    /// start from the write (the next step moves it there, on by the time since)
+    seeked: bool,
+    /// A region changed while the playhead moved: the next step takes it (as a client's audio does, a frame after the write) and a
+    /// recording hears it there ([`Change::Set`])
+    regions_due: bool,
     /// Cached playback/loop window and Looped flag for [`Self::window_version`] (instance.version) and current load
     window_version: u32,
     window_valid: bool,
@@ -180,6 +224,8 @@ impl Default for Playback {
             loops: 0,
             listed: false,
             pending_play: false,
+            seeked: false,
+            regions_due: false,
             window_version: 0,
             window_valid: false,
             looped: false,
@@ -249,6 +295,8 @@ pub struct Sounds {
     lengths: FxHashMap<Str, Result<f64, String>>,
     /// The ids whose failure was said
     warned: FxHashSet<Str>,
+    /// The ids a Sound of this engine completed a load of: another Sound of one loads at once ([`refresh_load`])
+    loaded_ids: FxHashSet<Str>,
     /// Who hears each [`Change`] (a recorder's sound log); None: nothing is reported
     observer: Option<Observer>,
     /// Number of entries in [`Self::kept`] whose `advancing` is true (lets non-advancing reads skip the map when 0)
@@ -277,6 +325,7 @@ impl Default for Sounds {
             writing: false,
             lengths: FxHashMap::default(),
             warned: FxHashSet::default(),
+            loaded_ids: FxHashSet::default(),
             observer: None,
             advancing_count: 0,
             checked_structure: u64::MAX,
@@ -315,8 +364,12 @@ pub enum Change {
     /// What it plays changed in place: a TimePosition write, PlaybackSpeed, Volume, Looped, the regions, its SoundGroup, a new
     /// SoundId while it was not heard
     Set,
-    /// SoundService:PlayLocalSound: a copy of the Sound plays from where Play() would start
+    /// SoundService:PlayLocalSound: a copy of the Sound plays once from its TimePosition as a read gives it now, held to the playback
+    /// region (never looped)
     Local,
+    /// The Sound, with PlayOnRemove set, left the DataModel (it or an ancestor: `from` is the parent that one had): a copy plays as a
+    /// local one does, heard from where the Sound's parent is, or `from` when it was the Sound that left
+    Removed { from: InstanceId },
 }
 
 /// Hears each [`Change`] of a Sound, with the state as the change left it.
@@ -341,11 +394,13 @@ pub struct Heard {
     pub speed: f64,
     /// Where it plays from, in seconds of the asset: the playhead now, as the next sound step will hold it (a playhead before the
     /// playback region at its start, one past a loop's end gone round, one past the end of a Sound not looped at the end); a held
-    /// one where it holds; for [`Change::Local`], where Play() would start
+    /// one where it holds; for a copy ([`Change::Local`], [`Change::Removed`]), the TimePosition a read gives now, held to the
+    /// playback region's start
     pub position: f64,
+    /// The Sound's Looped; false for a copy, which plays once
     pub looped: bool,
-    /// With PlaybackRegionsEnabled, the part played and the part looped as the step plays them (held to the asset once it is
-    /// loaded); None where there is none (the whole asset; the part played)
+    /// With PlaybackRegionsEnabled, the part played and the part looped as the step plays them (held to the asset once its length is
+    /// known); None where there is none (the whole asset; the part played)
     pub playback_region: Option<(f64, f64)>,
     pub loop_region: Option<(f64, f64)>,
 }
@@ -386,10 +441,7 @@ pub(crate) fn heard_ref<'a>(state: &'a State, id: InstanceId, change: Change) ->
         return None;
     }
     let kept = state.sounds.kept.get(&id);
-    let length = match kept.map(|kept| kept.load) {
-        Some(Load::Loaded(length)) => Some(length),
-        _ => None,
-    };
+    let length = kept.and_then(|kept| kept.load.length());
     let enabled = matches!(inst.stored(names.regions_enabled), Some(Value::Bool(true)));
     let looped = matches!(inst.stored(names.looped), Some(Value::Bool(true)));
     let (win, playback_region, loop_region) = match (enabled, length) {
@@ -401,7 +453,7 @@ pub(crate) fn heard_ref<'a>(state: &'a State, id: InstanceId, change: Change) ->
             let looping = range_of(state, inst, names.loop_region).filter(|(min, max)| max > min && max.min(end) > min.max(start)).map(|_| (loop_start, loop_end));
             (Some(win), played, looping)
         }
-        // (not loaded: the regions as written, the played part from 0 and the looped part within it)
+        // (its length not known: the regions as written, the played part from 0 and the looped part within it)
         (true, None) => {
             let played = range_of(state, inst, names.playback_region).filter(|(min, max)| max > min).map(|(min, max)| (min.max(0.0), max));
             let (start, end) = played.unwrap_or((0.0, f64::INFINITY));
@@ -409,8 +461,14 @@ pub(crate) fn heard_ref<'a>(state: &'a State, id: InstanceId, change: Change) ->
             (None, played, looping)
         }
     };
+    let copy = matches!(change, Change::Local | Change::Removed { .. });
     let position = match (change, kept) {
-        (Change::Local, _) => play_start(state, names, id),
+        (Change::Local | Change::Removed { .. }, _) => {
+            // (where a client's copy starts: the read now, a playing Sound's in whole milliseconds, held to the part played)
+            let read = fast_time_position(state, id, names.time_position);
+            let from = playback_region.map_or(0.0, |(start, _)| start);
+            if read < from { from } else { read }
+        }
         (_, Some(kept)) if kept.advancing => {
             let at = kept.position_at(state.sched.time());
             match length {
@@ -450,7 +508,7 @@ pub(crate) fn heard_ref<'a>(state: &'a State, id: InstanceId, change: Change) ->
         group_volume: group_gain_of(state, names, inst),
         speed,
         position,
-        looped,
+        looped: looped && !copy,
         playback_region,
         loop_region,
     })
@@ -698,18 +756,15 @@ fn window_of(state: &State, inst: &crate::dom::Instance, names: &Names, length: 
     (start, end, loop_start, loop_end)
 }
 
-fn window(state: &State, names: &Names, id: InstanceId, length: f64) -> (f64, f64, f64, f64) {
-    window_of(state, state.dom.at(id), names, length)
-}
-
 /// The Sound's state, made at its first use.
 #[inline]
 fn kept(state: &mut State, id: InstanceId) -> &mut Playback {
     state.sounds.kept.entry(id).or_default()
 }
 
-/// A Sound's load to look at again: due when it has an id and is in the DataModel, waiting outside it. A loaded one stays loaded
-/// unless `reload`.
+/// A Sound's load to look at again: due when it has an id and is in the DataModel, waiting outside it; in it, an id a Sound of this
+/// engine loaded before loads at once (its Changed and Loaded fire now, as a client's do), and one whose length is known
+/// ([`resolve`]) is ready. A loaded one stays loaded unless `reload`; a Playing one starts once its length is known.
 fn refresh_load(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, reload: bool) {
     let has_id = has_sound_id(state, names, id);
     let inside = in_data_model(state, engine.world().game, id);
@@ -717,20 +772,34 @@ fn refresh_load(engine: &Engine, state: &mut State, names: &Names, id: InstanceI
         && let Some(existing) = state.sounds.kept.get(&id)
         && has_id
         && inside
-        && matches!(existing.load, Load::Loaded(_) | Load::Failed)
+        && matches!(existing.load, Load::Loaded(_) | Load::Ready(_) | Load::Failed)
     {
         return;
     }
-    let loaded = matches!(state.sounds.kept.get(&id).map(|kept| kept.load), Some(Load::Loaded(_)));
-    if loaded && (reload || !inside || !has_id) {
+    let (loaded, advancing) = state.sounds.kept.get(&id).map_or((false, false), |kept| (matches!(kept.load, Load::Loaded(_)), kept.advancing));
+    if (loaded || advancing) && (reload || !inside || !has_id) {
         unload(state, names, id, &engine.reflection);
     }
+    let known = match (has_id, inside) {
+        (true, true) => match state.dom.at(id).stored(names.sound_id) {
+            Some(Value::String(uri)) => match state.sounds.lengths.get(uri) {
+                Some(Ok(length)) => Some((*length, state.sounds.loaded_ids.contains(uri))),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
     let sounds = &mut state.sounds;
     let kept = sounds.kept.entry(id).or_default();
     let next = match (has_id, inside, kept.load) {
         (false, _, _) => Load::None,
         (true, true, Load::Loaded(_) | Load::Failed) if !reload => return,
-        (true, true, _) => Load::Due,
+        (true, true, _) => match known {
+            Some((length, true)) => Load::Loaded(length),
+            Some((length, false)) => Load::Ready(length),
+            None => Load::Due,
+        },
         (true, false, _) => Load::Waiting,
     };
     kept.load = next;
@@ -739,19 +808,57 @@ fn refresh_load(engine: &Engine, state: &mut State, names: &Names, id: InstanceI
         kept.listed = true;
         sounds.stepped.push(id);
     }
+    if let Load::Loaded(_) = next {
+        loaded_now(state, &engine.reflection, names, id);
+    }
+    if next.length().is_some() && playing(state, names, id) {
+        start_advancing(state, names, id);
+    }
 }
 
-/// Unloads a loaded Sound: IsLoaded false (Changed), the playhead held where it is (heard as a [`Change::Pause`]).
+/// A load that completed: Changed for IsLoaded and TimeLength, then Loaded(SoundId).
+fn loaded_now(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId) {
+    core::fire_computed_changed(state, reflection, id, names.is_loaded);
+    core::fire_computed_changed(state, reflection, id, names.time_length);
+    if core::has_event_handlers(state, id, names.loaded) {
+        let uri = sound_id(state, names, id);
+        core::fire_event(state, id, names.loaded, vec![Value::String(uri)]);
+    }
+}
+
+/// Reads the asset's length of a Sound in the DataModel whose load is still to come, so a Play() or Resume() starts its playhead at
+/// the call as a client's audio starts ([`Load::Ready`]): a file read or a download, once an id an engine, outside any state borrow.
+/// A Sound loaded, ready or failed, or outside the DataModel, costs a look.
+fn resolve(engine: &Engine, id: InstanceId) {
+    let uri = {
+        let state = engine.state.borrow();
+        let Some(names) = state.sounds.names.as_deref() else { return };
+        if state.sounds.kept.get(&id).is_some_and(|kept| matches!(kept.load, Load::Loaded(_) | Load::Ready(_) | Load::Failed)) {
+            return;
+        }
+        let Some(Value::String(uri)) = state.dom.at(id).stored(names.sound_id) else { return };
+        if uri.as_bytes().is_empty() || state.sounds.lengths.contains_key(uri) || !in_data_model(&state, engine.world().game, id) {
+            return;
+        }
+        uri.clone()
+    };
+    let _ = length_of(engine, &uri);
+}
+
+/// Unloads a loaded (or ready) Sound: IsLoaded false (Changed, when it was loaded), the playhead held where it is (heard as a
+/// [`Change::Pause`]).
 fn unload(state: &mut State, names: &Names, id: InstanceId, reflection: &Reflection) {
     let now = state.sched.time();
     let sounds = &mut state.sounds;
     let kept = sounds.kept.entry(id).or_default();
     let was = kept.advancing;
+    let loaded = matches!(kept.load, Load::Loaded(_));
     if kept.advancing {
         kept.position = whole_ms(kept.position_at(now));
         kept.at = now;
         set_advancing(kept, &mut sounds.advancing_count, false);
     }
+    (kept.seeked, kept.regions_due) = (false, false);
     kept.load = Load::None;
     kept.window_valid = false;
     let held = kept.position;
@@ -763,30 +870,30 @@ fn unload(state: &mut State, names: &Names, id: InstanceId, reflection: &Reflect
     if was {
         report(state, id, Change::Pause);
     }
-    core::fire_computed_changed(state, reflection, id, names.is_loaded);
+    if loaded {
+        core::fire_computed_changed(state, reflection, id, names.is_loaded);
+    }
 }
 
-/// Starts the playhead (Playing, loaded, in the DataModel) from where it is held: heard as a [`Change::Play`] after a Play(), else
-/// a [`Change::Resume`].
+/// Starts the playhead (Playing, its length known, in the DataModel) from where it is held, a place before the part played from the
+/// part's start (a client's Resume reads it so at once): heard as a [`Change::Play`] after a Play(), else a [`Change::Resume`].
 fn start_advancing(state: &mut State, names: &Names, id: InstanceId) {
     let play = {
         let now = state.sched.time();
-        let dom = &state.dom;
-        let sounds = &mut state.sounds;
-        let Some(kept) = sounds.kept.get_mut(&id) else { return };
-        if !matches!(kept.load, Load::Loaded(_)) || kept.advancing {
-            return;
-        }
-        let inst = dom.at(id);
+        let Some(length) = state.sounds.kept.get(&id).filter(|kept| !kept.advancing).and_then(|kept| kept.load.length()) else { return };
+        let inst = state.dom.at(id);
+        let from = if matches!(inst.stored(names.regions_enabled), Some(Value::Bool(true))) { window_of(state, inst, names, length).0 } else { 0.0 };
         let held = match inst.stored(names.time_position) {
-            Some(Value::Number(number)) => *number,
-            _ => 0.0,
+            Some(Value::Number(number)) if number.is_finite() => number.max(from),
+            _ => from,
         };
         let spd = match inst.stored(names.playback_speed) {
             Some(Value::Number(number)) => *number,
             _ => 1.0,
         };
-        (kept.position, kept.at, kept.speed) = (if held.is_finite() { held } else { 0.0 }, now, spd);
+        let sounds = &mut state.sounds;
+        let Some(kept) = sounds.kept.get_mut(&id) else { return };
+        (kept.position, kept.at, kept.speed, kept.seeked) = (held, now, spd, false);
         set_advancing(kept, &mut sounds.advancing_count, true);
         let play = std::mem::take(&mut kept.pending_play);
         if !kept.listed {
@@ -805,6 +912,8 @@ fn stop_advancing(engine: &Engine, state: &mut State, names: &Names, id: Instanc
         let sounds = &mut state.sounds;
         let Some(kept) = sounds.kept.get_mut(&id) else { return false };
         kept.pending_play = false;
+        kept.seeked = false;
+        kept.regions_due = false;
         if !kept.advancing {
             return false;
         }
@@ -849,12 +958,14 @@ fn set_playing(engine: &Engine, state: &mut State, names: &Names, id: InstanceId
     state.sounds.writing = false;
 }
 
-/// A method's event carrying SoundId: on this side, and on a loopback client's copy in its place among the frame's changes.
-/// Skips cloning SoundId and allocating the argument list when neither a local handler nor loopback replication needs it.
+/// A method's event carrying SoundId: on this side, and on a loopback client's copy in its place among the frame's changes; none for
+/// a Sound with no parent (a client's and a server's fire none of Played, Paused, Resumed and Stopped then; one in a parentless
+/// tree fires them: tools/parity/probes/sound_outside.luau). Skips cloning SoundId and allocating the argument list when neither a
+/// local handler nor loopback replication needs it.
 fn fire(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, event: NameId) {
     let replicate = state.loopback_log.is_some();
     let local = core::has_event_handlers(state, id, event);
-    if !replicate && !local {
+    if !replicate && !local || state.dom.at(id).parent.is_none() {
         return;
     }
     let args = vec![Value::String(sound_id(state, names, id))];
@@ -869,21 +980,9 @@ fn fire(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, event
     core::fire_event(state, id, event, args);
 }
 
-/// Where Play starts: the last TimePosition written, held to the playback region of a loaded Sound.
-fn play_start(state: &State, names: &Names, id: InstanceId) -> f64 {
-    let kept = state.sounds.kept.get(&id);
-    let start = kept.map_or(0.0, |kept| kept.start);
-    match kept.map(|kept| kept.load) {
-        Some(Load::Loaded(length)) if matches!(state.dom.at(id).stored(names.regions_enabled), Some(Value::Bool(true))) => {
-            let (from, _, _, _) = window(state, names, id, length);
-            if start < from { from } else { start }
-        }
-        _ => start,
-    }
-}
-
 /// Sound:Play().
 pub fn play(engine: &Rc<Engine>, id: InstanceId) -> Option<super::WorldEvent> {
+    resolve(engine, id);
     let mut state = engine.state.borrow_mut();
     let names = names(&state)?;
     let state = &mut *state;
@@ -892,7 +991,9 @@ pub fn play(engine: &Rc<Engine>, id: InstanceId) -> Option<super::WorldEvent> {
     if !was {
         fire(engine, state, &names, id, names.played);
     }
-    let start = play_start(state, &names, id);
+    // (TimePosition moves to the last one written, Changed when that changes it; a place before the playback region plays, and
+    // reads, from the region's start: start_advancing. A client's Play() of a Sound at 0 with a region from 2 fires no Changed.)
+    let start = state.sounds.kept.get(&id).map_or(0.0, |kept| kept.start);
     move_time_position(engine, state, &names, id, start);
     {
         // (a playing Sound starts again: heard as a Play of the playback it had; one not loaded yet is heard when it loads)
@@ -924,12 +1025,16 @@ pub fn pause(engine: &Rc<Engine>, id: InstanceId) -> Option<super::WorldEvent> {
 
 /// Sound:Resume().
 pub fn resume(engine: &Rc<Engine>, id: InstanceId) -> Option<super::WorldEvent> {
+    {
+        let state = engine.state.borrow();
+        if playing(&state, names(&state)?.as_ref(), id) {
+            return None;
+        }
+    }
+    resolve(engine, id);
     let mut state = engine.state.borrow_mut();
     let names = names(&state)?;
     let state = &mut *state;
-    if playing(state, &names, id) {
-        return None;
-    }
     refresh_load(engine, state, &names, id, false);
     fire(engine, state, &names, id, names.resumed);
     set_playing(engine, state, &names, id, true);
@@ -982,7 +1087,8 @@ fn property_changed(engine: &Engine, state: &mut State, names: &Names, id: Insta
         let entry = kept(state, id);
         entry.start = to;
         if entry.advancing {
-            (entry.position, entry.at) = (to, now);
+            // (read as written until the next step, which holds a place before the region at its start from now: step_loaded)
+            (entry.position, entry.at, entry.seeked, entry.window_valid) = (to, now, true, false);
         }
         report(state, id, Change::Set);
     } else if name == names.playback_speed {
@@ -1134,7 +1240,7 @@ fn step_one(state: &mut State, reflection: &Reflection, names: &Names, game: Ins
         return match load {
             Load::Loaded(length) => step_loaded(state, reflection, names, now, id, version, length, fired),
             Load::Waiting => StepOut::Keep,
-            Load::Due => StepOut::LoadDue(sound_id(state, names, id)),
+            Load::Due | Load::Ready(_) => StepOut::LoadDue(sound_id(state, names, id)),
             Load::None | Load::Failed => StepOut::Drop,
         };
     }
@@ -1151,11 +1257,16 @@ fn step_one(state: &mut State, reflection: &Reflection, names: &Names, game: Ins
             StepOut::LoadDue(sound_id(state, names, id))
         }
         Load::Waiting => StepOut::Keep,
+        Load::Ready(_) if !inside => {
+            unload(state, names, id, reflection);
+            kept(state, id).load = Load::Waiting;
+            StepOut::Keep
+        }
         Load::Due if !inside => {
             kept(state, id).load = Load::Waiting;
             StepOut::Keep
         }
-        Load::Due => StepOut::LoadDue(sound_id(state, names, id)),
+        Load::Due | Load::Ready(_) => StepOut::LoadDue(sound_id(state, names, id)),
         Load::None | Load::Failed => StepOut::Drop,
         Load::Loaded(length) => step_loaded(state, reflection, names, now, id, version, length, fired),
     }
@@ -1177,11 +1288,10 @@ fn complete_load(engine: &Rc<Engine>, names: &Names, uri: &Str, now: f64, id: In
                     kept.load = Load::Loaded(length);
                     kept.window_valid = false;
                 }
-                core::fire_computed_changed(state, reflection, id, names.is_loaded);
-                core::fire_computed_changed(state, reflection, id, names.time_length);
-                if core::has_event_handlers(state, id, names.loaded) {
-                    core::fire_event(state, id, names.loaded, vec![Value::String(uri.clone())]);
+                if !state.sounds.loaded_ids.contains(uri) {
+                    state.sounds.loaded_ids.insert(uri.clone());
                 }
+                loaded_now(state, reflection, names, id);
                 if !playing(state, names, id) {
                     return false;
                 }
@@ -1234,11 +1344,23 @@ fn step_loaded(state: &mut State, reflection: &Reflection, names: &Names, now: f
             kept.window_valid = true;
         }
         let raw_at = kept.position_at(now);
-        // (a playhead written before the region plays from its start)
-        let at = if raw_at < kept.win_start { kept.win_start } else { raw_at };
+        // (a playhead before the region plays from its start: from now when the region left it behind, from the write when a script
+        // wrote a place before it while the Sound played, as a client's audio goes there at the write)
+        let at = if raw_at >= kept.win_start {
+            raw_at
+        } else if kept.seeked && kept.position < kept.win_start {
+            kept.win_start + (now - kept.at) * kept.speed
+        } else {
+            kept.win_start
+        };
+        kept.seeked = false;
+        let regions = std::mem::take(&mut kept.regions_due);
         if at < kept.active_end {
             if at != raw_at {
                 (kept.position, kept.at) = (at, now);
+            }
+            if regions {
+                report(state, id, Change::Set);
             }
             return StepOut::Keep;
         }
@@ -1248,6 +1370,9 @@ fn step_loaded(state: &mut State, reflection: &Reflection, names: &Names, now: f
             (kept.position, kept.at) = (wrapped, now);
             kept.loops += 1;
             let count = kept.loops;
+            if regions {
+                report(state, id, Change::Set);
+            }
             if core::has_event_handlers(state, id, names.did_loop) {
                 let args = vec![Value::String(sound_id(state, names, id)), Value::Number(f64::from(count))];
                 core::fire_event(state, id, names.did_loop, args);
@@ -1281,18 +1406,59 @@ fn step_loaded(state: &mut State, reflection: &Reflection, names: &Names, now: f
 fn play_local(engine: &Rc<Engine>, args: &Args) {
     if let Some(sound) = args.instance(1) {
         {
-            // (heard unless it has nothing to play: no SoundId, or one that did not load)
             let state = engine.state.borrow();
             if state.sounds.observer.is_some()
                 && let Some(names) = state.sounds.names.as_deref()
                 && is_sound(&state, names, sound)
-                && has_sound_id(&state, names, sound)
-                && state.sounds.kept.get(&sound).is_none_or(|kept| kept.load != Load::Failed)
+                && copyable(&state, names, sound)
             {
                 report(&state, sound, Change::Local);
             }
         }
         super::report(engine, super::WorldEvent::SoundPlayed { sound, local: true });
+    }
+}
+
+/// Whether a copy of a Sound (a local play, PlayOnRemove's) has something to play: a SoundId, and not one that did not load.
+fn copyable(state: &State, names: &Names, id: InstanceId) -> bool {
+    let Some(Value::String(uri)) = state.dom.at(id).stored(names.sound_id) else { return false };
+    !uri.as_bytes().is_empty()
+        && state.sounds.kept.get(&id).is_none_or(|kept| kept.load != Load::Failed)
+        && !matches!(state.sounds.lengths.get(uri), Some(Err(_)))
+}
+
+/// A move that took `id` out of the DataModel (`old` its parent before, `new` after): each Sound with PlayOnRemove set that left
+/// with it (it, or one it holds, however it came: a script's write, a clone, a mount, a loopback copy) plays a copy, heard by a
+/// recording as [`Change::Removed`], in id order. A move within the DataModel, or outside it, plays none. Only asked with an
+/// observer, for a move from a parent of a Sound or of an instance that holds others; a removal from the DataModel with a Sound in the engine looks at the Sounds when there are
+/// fewer of them than the removed instance has children, else walks what left once more (the move itself walked it).
+fn removed(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+    let Some(from) = old else { return };
+    let game = engine.world().game;
+    let under = |parent: InstanceId| parent == game || in_data_model(state, game, parent);
+    if new.is_some_and(under) || !under(from) {
+        return;
+    }
+    // (the Sound class counted from the recording's first removal on: a run that records nothing pays no class index for Sounds)
+    let sounds = state.dom.count_of_class(names.sound);
+    if sounds == 0 {
+        return;
+    }
+    let children = state.dom.at(id).children.len();
+    let all = if children > sounds { Some(state.dom.instances_of_class(names.sound)) } else { None };
+    let state = &*state;
+    let on = |inst: &crate::dom::Instance| inst.class == names.sound && matches!(inst.stored(names.play_on_remove), Some(Value::Bool(true)));
+    let mut left = if on(state.dom.at(id)) { vec![id] } else { Vec::new() };
+    match all {
+        Some(all) => left.extend(all.into_iter().filter(|&sound| sound != id && on(state.dom.at(sound)) && state.dom.is_descendant_of(sound, id))),
+        None if children > 0 => left.extend(state.dom.descendants_where(id, on)),
+        None => {}
+    }
+    crate::sort::ord(&mut left);
+    for sound in left {
+        if copyable(state, names, sound) {
+            report(state, sound, Change::Removed { from });
+        }
     }
 }
 
@@ -1447,10 +1613,14 @@ pub(super) fn install(engine: &Rc<Engine>) {
                     kept.window_version = version;
                 }
             }
-            if state.sounds.observer.is_some()
-                && (name == n.volume || name == n.looped || name == n.regions_enabled || name == n.playback_region || name == n.loop_region || name == n.sound_group)
-            {
-                report(state, id, Change::Set);
+            if state.sounds.observer.is_some() {
+                let region = name == n.regions_enabled || name == n.playback_region || name == n.loop_region;
+                if region && let Some(kept) = state.sounds.kept.get_mut(&id).filter(|kept| kept.advancing) {
+                    // (a playing Sound takes a region at the next step, as a client's audio does a frame after the write: heard there)
+                    (kept.regions_due, kept.window_valid) = (true, false);
+                } else if region || name == n.volume || name == n.looped || name == n.sound_group {
+                    report(state, id, Change::Set);
+                }
             }
         }
     }));
@@ -1459,6 +1629,15 @@ pub(super) fn install(engine: &Rc<Engine>) {
         let inst = state.dom.at(id);
         let is_this_sound = inst.class == sound;
         let leaf = inst.children.is_empty();
+        // (PlayOnRemove's copies, for a recording only, of a move from a parent of a Sound or of what holds anything)
+        if old.is_some()
+            && (is_this_sound || !leaf)
+            && state.sounds.observer.is_some()
+            && let Some(engine) = weak.upgrade()
+        {
+            removed(&engine, state, &n, id, old, new);
+        }
+        let inst = state.dom.at(id);
         let mut upgraded = None;
         if is_this_sound {
             // (a destroyed Sound's playback closes where its playhead is, before it unloads)

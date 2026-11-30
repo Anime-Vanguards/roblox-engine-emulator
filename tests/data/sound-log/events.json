@@ -3,8 +3,8 @@
   "soundVersion": 2,
   "sounds": [
     {
-      "time": 0.01667,
-      "frame": 1,
+      "time": 0.0,
+      "frame": 0,
       "event": "play",
       "voice": 1,
       "local": false,
@@ -175,7 +175,7 @@
       "volume": 0.25,
       "groupVolume": 0.5,
       "playbackSpeed": 1.0,
-      "timePosition": 1.5,
+      "timePosition": 0.0,
       "looped": false,
       "playbackRegion": null,
       "loopRegion": null

@@ -1,0 +1,45 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+empty unparented play Playing=true | Changed(Playing) | TP=0
+empty unparented pause Playing=false | Changed(Playing) | TP=0
+empty unparented resume Playing=true | Changed(Playing) | TP=0
+empty unparented stop Playing=false | Changed(Playing) | TP=0
+empty unparented written-play Playing=true | Changed(TimePosition),Changed(Playing) | TP=0.25
+empty unparented playing-false Playing=false | Changed(Playing) | TP=0.25
+empty unparented play-stop Playing=false | Changed(Playing),Changed(Playing),Changed(TimePosition) | TP=0
+empty in a parentless folder play Playing=true | Played,Changed(Playing) | TP=0
+empty in a parentless folder pause Playing=false | Paused,Changed(Playing) | TP=0
+empty in a parentless folder resume Playing=true | Resumed,Changed(Playing) | TP=0
+empty in a parentless folder stop Playing=false | Stopped,Changed(Playing) | TP=0
+empty in a parentless folder written-play Playing=true | Changed(TimePosition),Played,Changed(Playing) | TP=0.25
+empty in a parentless folder playing-false Playing=false | Changed(Playing) | TP=0.25
+empty in a parentless folder play-stop Playing=false | Played,Changed(Playing),Stopped,Changed(Playing),Changed(TimePosition) | TP=0
+empty in the workspace play Playing=true | Played,Changed(Playing) | TP=0
+empty in the workspace pause Playing=false | Paused,Changed(Playing) | TP=0
+empty in the workspace resume Playing=true | Resumed,Changed(Playing) | TP=0
+empty in the workspace stop Playing=false | Stopped,Changed(Playing) | TP=0
+empty in the workspace written-play Playing=true | Changed(TimePosition),Played,Changed(Playing) | TP=0.25
+empty in the workspace playing-false Playing=false | Changed(Playing) | TP=0.25
+empty in the workspace play-stop Playing=false | Played,Changed(Playing),Stopped,Changed(Playing),Changed(TimePosition) | TP=0
+none unparented play Playing=true | Changed(Playing) | TP=0
+none unparented pause Playing=false | Changed(Playing) | TP=0
+none unparented resume Playing=true | Changed(Playing) | TP=0
+none unparented stop Playing=false | Changed(Playing) | TP=0
+none unparented written-play Playing=true | Changed(TimePosition),Changed(Playing) | TP=0.25
+none unparented playing-false Playing=false | Changed(Playing) | TP=0.25
+none unparented play-stop Playing=false | Changed(Playing),Changed(Playing),Changed(TimePosition) | TP=0
+none in a parentless folder play Playing=true | Played,Changed(Playing) | TP=0
+none in a parentless folder pause Playing=false | Paused,Changed(Playing) | TP=0
+none in a parentless folder resume Playing=true | Resumed,Changed(Playing) | TP=0
+none in a parentless folder stop Playing=false | Stopped,Changed(Playing) | TP=0
+none in a parentless folder written-play Playing=true | Changed(TimePosition),Played,Changed(Playing) | TP=0.25
+none in a parentless folder playing-false Playing=false | Changed(Playing) | TP=0.25
+none in a parentless folder play-stop Playing=false | Played,Changed(Playing),Stopped,Changed(Playing),Changed(TimePosition) | TP=0
+none in the workspace play Playing=true | Played,Changed(Playing) | TP=0
+none in the workspace pause Playing=false | Paused,Changed(Playing) | TP=0
+none in the workspace resume Playing=true | Resumed,Changed(Playing) | TP=0
+none in the workspace stop Playing=false | Stopped,Changed(Playing) | TP=0
+none in the workspace written-play Playing=true | Changed(TimePosition),Played,Changed(Playing) | TP=0.25
+none in the workspace playing-false Playing=false | Changed(Playing) | TP=0.25
+none in the workspace play-stop Playing=false | Played,Changed(Playing),Stopped,Changed(Playing),Changed(TimePosition) | TP=0
+done true

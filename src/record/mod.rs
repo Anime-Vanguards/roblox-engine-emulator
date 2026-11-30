@@ -1350,8 +1350,8 @@ impl Inner {
     /// A change of what a Sound's playback plays (world/sound.rs reports it as it happens): a row of the sound log with the
     /// playback's voice and everything it plays from now, read now (a later change in the frame, a rename or the Sound's freeing
     /// before the sample keep it). A start opens the Sound's voice (a fresh one after a stop or an end), a hold keeps it for a
-    /// resume, a stop or an end closes it; a change to no open voice, or a hold of a held one, writes nothing. Each local play is a
-    /// voice of its own, heard once.
+    /// resume, a stop or an end closes it; a change to no open voice, or a hold of a held one, writes nothing. Each copy (a local
+    /// play, PlayOnRemove's) is a voice of its own, heard once.
     fn hear(&mut self, state: &State, reflection: &crate::Reflection, weak: &Weak<Engine>, id: InstanceId, change: world::sound::Change) {
         self.hear_with(state, reflection, EngineRef::Weak(weak), id, change);
     }
@@ -1415,7 +1415,7 @@ impl Inner {
         let event = match (change, open) {
             (Change::Play, _) => SoundEvent::Play,
             (Change::Resume, _) => SoundEvent::Resume,
-            (Change::Local, _) => SoundEvent::Play,
+            (Change::Local | Change::Removed { .. }, _) => SoundEvent::Play,
             (Change::Pause, Some(true)) => SoundEvent::Pause,
             (Change::Stop, Some(_)) => SoundEvent::Stop,
             (Change::End, Some(_)) => SoundEvent::End,
@@ -1426,17 +1426,27 @@ impl Inner {
         // where it is heard from: looked at on a start, and for a voice placed before or moved in the hierarchy since the last sample
         // (a voice never placed cannot be now otherwise: no look, so a flat recording costs what it did). A local play's copy is
         // heard from where the Sound's parent is at the call and stays there (a 0.747 client: its part moved or the Sound
-        // reparented while the copy plays changes nothing), so its one row carries that place.
+        // reparented while the copy plays changes nothing), so its one row carries that place; PlayOnRemove's copy is heard from
+        // where the Sound's parent was at the removal (the parent it left when it was the Sound that left).
         let look = match change {
-            Change::Play | Change::Resume | Change::Local => true,
+            Change::Play | Change::Resume | Change::Local | Change::Removed { .. } => true,
             _ => placed_before || (!self.reparented.is_empty() && self.reparented.contains(&id)),
         };
-        let spot = if look { self.spot(state, reflection, engine, id) } else { None };
+        let spot = match change {
+            Change::Removed { from } => self.spot_from(state, reflection, engine, id, state.dom.parent_of(id).unwrap_or(from)),
+            _ if look => self.spot(state, reflection, engine, id),
+            _ => None,
+        };
         let now_stamp = (state.dom.structure_version, state.dom.name_version);
         let (voice_id, placed, sound_name, sound_id, emitter_path) = match change {
-            Change::Local => {
+            Change::Local | Change::Removed { .. } => {
                 self.last_voice += 1;
-                let sound_name = self.sound_strings.intern_owned(state.dom.full_name(reflection, id));
+                // (a removed Sound's name as it was in the DataModel: the place it left, then its own path from what left)
+                let full = match change {
+                    Change::Removed { from } => format!("{}.{}", state.dom.full_name(reflection, from), state.dom.full_name(reflection, id)),
+                    _ => state.dom.full_name(reflection, id),
+                };
+                let sound_name = self.sound_strings.intern_owned(full);
                 let sound_id = self.intern_sound_id(0, heard.sound_id);
                 let emitter_path = match spot {
                     Some(s) => self.sound_strings.intern_owned(state.dom.full_name(reflection, s.parent)),
@@ -1560,9 +1570,14 @@ impl Inner {
 
     /// Where `id` is heard from now ([`Spot`]); None when it plays flat (its parent is no BasePart or Attachment).
     fn spot(&mut self, state: &State, reflection: &crate::Reflection, engine: EngineRef<'_>, id: InstanceId) -> Option<Spot> {
+        let parent = state.dom.parent_of(id)?;
+        self.spot_from(state, reflection, engine, id, parent)
+    }
+
+    /// Where `id` is heard from with `parent` as its parent ([`Inner::spot`]).
+    fn spot_from(&mut self, state: &State, reflection: &crate::Reflection, engine: EngineRef<'_>, id: InstanceId, parent: InstanceId) -> Option<Spot> {
         let names = self.spot_names.as_ref()?;
         let (part_class, attachment_class, cframe_name) = (names.part, names.attachment, names.cframe);
-        let parent = state.dom.parent_of(id)?;
         let class = reflection.class(state.dom.at(parent).class);
         let (kind, position) = if class.is_a(part_class) {
             ("BasePart", part_position(state, cframe_name, parent))
@@ -1602,10 +1617,7 @@ impl Inner {
             None => (voice.emitter_parent, voice.emitter_path, voice.emitter_path_stamp),
         };
         let length = if last.looped || last.playback_region != NO_INDEX {
-            match state.sounds.kept.get(&id).map(|kept| kept.load) {
-                Some(world::sound::Load::Loaded(length)) => Some(length),
-                _ => None,
-            }
+            state.sounds.kept.get(&id).and_then(|kept| kept.load.length())
         } else {
             None
         };

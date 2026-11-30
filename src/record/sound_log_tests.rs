@@ -116,8 +116,8 @@ fn the_shared_fixture_is_what_the_recorder_writes() {
         ["play 1 Tone", "set 1 Tone", "set 1 Tone", "pause 1 Tone", "resume 1 Tone", "play 2 Tone", "end 1 Tone", "set 2 Tone", "stop 2 Tone", "play 3 Tone local", "play 4 Tone", "stop 4 Tone"]
     );
     assert!(rows.iter().all(|row| row["sound"] == "Workspace.Speaker.Tone"), "two Sounds, one path");
-    // the first play is heard when the Sound loads, at frame 1's sound step
-    assert_eq!((number(&rows[0], "time"), rows[0]["frame"].as_u64()), (0.01667, Some(1)));
+    // the first play is heard at its call, before frame 0's sample, its asset still loading
+    assert_eq!((number(&rows[0], "time"), rows[0]["frame"].as_u64()), (0.0, Some(0)));
     near(number(&rows[0], "timePosition"), 0.0, "the first play");
     near(number(&rows[0], "groupVolume"), 0.5, "the group's gain");
     near(number(&rows[1], "timePosition"), 1.5, "the seek");
@@ -135,7 +135,7 @@ fn the_shared_fixture_is_what_the_recorder_writes() {
     near(number(&rows[7], "playbackSpeed"), 2.0, "the speed");
     let looped = number(&rows[7], "timePosition");
     assert!((0.2..0.33).contains(&looped), "the loop goes round within its region: {looped}");
-    near(number(&rows[9], "timePosition"), 1.5, "a local play starts where Play would");
+    near(number(&rows[9], "timePosition"), 0.0, "a local play starts at the TimePosition a read gives: 0 after the natural end");
     assert_eq!(summary["sounds"], 5, "the starts: plays, resumes, local plays");
     // its Sounds play flat: no place on any row and no listener (the file a recorder wrote before voices had places)
     assert!(rows.iter().all(|row| row.get("emitter").is_none() && row.get("rollOffMode").is_none()), "flat rows carry no place");
@@ -420,6 +420,141 @@ A.Volume = 0.1
     let rows = rows(&events);
     assert_eq!(brief(&rows), ["play 1 Ping", "play 2 Ping local", "play 3 Ping local", "set 1 Ping"]);
     assert_eq!(rows[1]["time"], rows[2]["time"]);
+}
+
+/// The time of the first output line `text` printed.
+fn printed_at(events: &Json, text: &str) -> f64 {
+    let line = events["output"].as_array().unwrap().iter().find(|line| line["message"] == text).unwrap_or_else(|| panic!("no line {text:?} in {events}"));
+    number(line, "time")
+}
+
+/// A Play() is heard at its call, as a client's audio starts in the call's mixer block (S01 kit start.luau, 16 plays a kind over two
+/// sessions): a clone of a loaded Sound (loaded once parented) and a Sound whose asset is still loading alike
+#[test]
+fn a_play_is_heard_at_its_call() {
+    let (events, _) = record(
+        "at-call",
+        r#"
+local T = New(TWO, "Template")
+Frames(2)
+print("call")
+local C = T:Clone()
+C.Name = "Clone"
+C.Parent = workspace
+C:Play()
+local F = New(HALF, "Fresh")
+F:Play()
+Frames(2)
+"#,
+        0.2,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Clone", "play 2 Fresh"]);
+    let call = printed_at(&events, "call");
+    for row in &rows {
+        near(number(row, "time"), call, "heard at the call");
+        near(number(row, "timePosition"), 0.0, "from the start");
+    }
+}
+
+/// A copy (PlayLocalSound's, PlayOnRemove's) plays once from the Sound's TimePosition as a read gives it, never looped; PlayOnRemove's
+/// for each removal from the DataModel (Destroy, an ancestor's Parent nil or Destroy), a clone of a template with it set alike, heard
+/// from the part the Sound was in, none for a Sound never in the DataModel or with PlayOnRemove off (S01 kit local.luau, remove.luau, loops.luau; two sessions)
+#[test]
+fn copies_play_once_from_the_read() {
+    let (events, _) = record(
+        "copies",
+        r#"
+local Service = game:GetService("SoundService")
+local A = New(TWO, "A")
+A.Looped = true
+A:Play()
+Frames(30)
+Service:PlayLocalSound(A)
+A:Pause()
+local P = Instance.new("Part")
+P.Anchored = true
+P.Position = Vector3.new(30, 0, 0)
+P.Parent = workspace
+local B = New(HALF, "B", P)
+B.PlayOnRemove = true
+B.TimePosition = 0.2
+Frames(2)
+B:Destroy()
+local F = Instance.new("Folder")
+F.Parent = workspace
+local C = New(HALF, "C", F)
+C.PlayOnRemove = true
+Frames(1)
+F.Parent = nil
+F.Parent = workspace
+F:Destroy()
+local D = Instance.new("Sound")
+D.SoundId = HALF
+D.PlayOnRemove = true
+D:Destroy()
+local E = New(HALF, "E")
+E.PlayOnRemove = true
+E.PlayOnRemove = false
+E:Destroy()
+local G = Instance.new("Sound")
+G.SoundId = HALF
+G.PlayOnRemove = true
+local H = G:Clone()
+H.Name = "H"
+H.Parent = workspace
+Frames(1)
+H:Destroy()
+Frames(1)
+"#,
+        0.8,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 A", "play 2 A local", "pause 1 A", "play 3 B", "play 4 C", "play 5 C", "play 6 H"]);
+    near(number(&rows[1], "timePosition"), 0.5, "a local copy of a playing Sound: its playhead");
+    assert!([1, 3, 4, 5, 6].iter().all(|&at| rows[at]["looped"] == false), "copies never loop: {rows:#?}");
+    assert!(rows[3..].iter().all(|row| row["local"] == false), "PlayOnRemove's copies are no local plays: {rows:#?}");
+    near(number(&rows[3], "timePosition"), 0.2, "PlayOnRemove's copy: the TimePosition written");
+    assert_eq!(rows[3]["sound"], "Workspace.Part.B");
+    assert_eq!(rows[3]["emitter"]["kind"], "BasePart");
+    assert_eq!(rows[3]["emitter"]["position"], serde_json::json!([30.0, 0.0, 0.0]));
+    assert_eq!((rows[4]["sound"].as_str(), rows[5]["sound"].as_str()), (Some("Workspace.Folder.C"), Some("Workspace.Folder.C")));
+    assert_eq!(rows[4]["time"], rows[5]["time"]);
+}
+
+/// A TimePosition written before the playback region of a playing Sound is heard at the write from the region's start, as a client's
+/// audio goes there; a region that leaves the playhead behind is heard at the next step, where ree's playhead and a client's audio
+/// take it a frame after the write (S01 kit seek.luau, two sessions: +15 to +22 ms against a write's -4 to +7)
+#[test]
+fn a_seek_is_heard_at_the_write_and_a_region_at_the_next_step() {
+    let (events, _) = record(
+        "region-seek",
+        r#"
+local S = New(TWO, "S")
+Frames(1)
+S.PlaybackRegionsEnabled = true
+S.PlaybackRegion = NumberRange.new(1, 2)
+S:Play()
+Frames(3)
+print("seek")
+S.TimePosition = 0.25
+Frames(3)
+print("region")
+S.PlaybackRegion = NumberRange.new(1.5, 2)
+Frames(2)
+S:Pause()
+"#,
+        0.3,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 S", "set 1 S", "set 1 S", "pause 1 S"]);
+    near(number(&rows[1], "time"), printed_at(&events, "seek"), "the seek, at the write");
+    near(number(&rows[1], "timePosition"), 1.0, "from the region's start");
+    near(number(&rows[2], "time"), printed_at(&events, "region") + 1.0 / 60.0, "the region, at the next step");
+    near(number(&rows[2], "timePosition"), 1.5, "from the new region's start");
+    // (a pause holds the playhead's read: whole milliseconds)
+    let on = 1.5 + number(&rows[3], "time") - number(&rows[2], "time");
+    near(number(&rows[3], "timePosition"), (on * 1000.0).round() / 1000.0, "on from there");
 }
 
 /// The group gain is the SoundGroup's Volume times its parent groups'; a group's change writes a row for each voice it changes
