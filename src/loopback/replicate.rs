@@ -11,9 +11,12 @@
 //! - When: a frame's changes go out when the frame ends, each as its value then, in the order first made: an instance made
 //!   and written in the frame arrives whole, three writes to one property give one Changed with the last value, a write
 //!   and its revert give none, two properties' Changed come in the order first written, and remote events keep their
-//!   place among them (an instance made, parented and passed to FireClient arrives before the event).
+//!   place among them (an instance made, parented and passed to FireClient arrives before the event). A write naming an
+//!   instance that enters the containers later in the frame goes out right after it, so the client finds what it names (a
+//!   Character set to a model before the model's parent: loopback_tests.rs).
 //! - Hierarchy: an instance the server unparents or moves out of the containers keeps its copy on the client with Parent
-//!   nil (it comes back as the same instance); a destroyed one is destroyed there. Every move arrives, in order, however
+//!   nil (it comes back as the same instance); a destroyed one is destroyed there (one nothing holds is kept until the frame's
+//!   flush sends that: [`Change::Moved`]'s `held`). Every move arrives, in order, however
 //!   many one frame made (Studio 0.747, tools/parity/probes/loopback/replication_same_frame_moves.luau): out of a parent
 //!   and back, through another folder, out of the containers and back are each two moves; a new instance arrives at the
 //!   parent it first had in the containers, then moves; a move then a destroy arrive in that order. A move made while the
@@ -173,8 +176,9 @@ fn push_joined(state: &State, ranks: &Ranks, node: InstanceId, copy: InstanceId,
 /// What the server did this frame that the client may have to hear of, in the order first done (sealed at the frame's
 /// end by [`flush`]: values are read then).
 pub enum Change {
-    /// An instance's parent changed: to `parent`, in the replicated containers after it (`inside`) and before it (`was`)
-    Moved { id: InstanceId, parent: Option<InstanceId>, inside: bool, was: bool },
+    /// An instance's parent changed: to `parent`, in the replicated containers after it (`inside`) and before it (`was`); `held`:
+    /// a copy the client has, out of the tree, pinned until this is sealed
+    Moved { id: InstanceId, parent: Option<InstanceId>, inside: bool, was: bool, held: bool },
     Prop(InstanceId, NameId, bool),
     Attr(InstanceId, Str),
     Tag(InstanceId, Str),
@@ -745,10 +749,17 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
         if was != now {
             mark(state, id, now, &excluded);
         }
-        if (was || now || state.dom.at(id).flags & flags::SENT != 0)
-            && let Some(log) = state.loopback_log.as_mut()
-        {
-            log.push(Change::Moved { id, parent: new, inside: now, was });
+        let sent = state.dom.at(id).flags & flags::SENT != 0;
+        if (was || now || sent) && state.loopback_log.is_some() {
+            // (a copy the client has, taken out of the tree: kept until the frame's flush has sent its move or its Destroy, which an
+            // instance no script holds would otherwise be freed before, the client's copy left in place: a spawn's old Backpack)
+            let held = sent && new.is_none();
+            if held {
+                state.dom.pin(id);
+            }
+            if let Some(log) = state.loopback_log.as_mut() {
+                log.push(Change::Moved { id, parent: new, inside: now, was, held });
+            }
         }
     }));
     hooks.property_changed.push(Box::new(move |state, id, name| {
@@ -814,6 +825,46 @@ pub fn flush(server: &Engine, bridge: &Bridge) {
 pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
     let mut state = server.state.borrow_mut();
     let Some(mut log) = state.loopback_log.as_mut().filter(|log| !log.is_empty()).map(std::mem::take) else { return false };
+    // (the copies held out of the tree for this flush let go once it is sealed, sent or not: see the hierarchy hook)
+    let held: Vec<InstanceId> = if log.iter().any(|change| matches!(change, Change::Moved { held: true, .. })) {
+        log.iter().filter_map(|change| match change {
+            Change::Moved { id, held: true, .. } => Some(*id),
+            _ => None,
+        }).collect()
+    } else {
+        Vec::new()
+    };
+    let (routed, sealed) = flush_log(server, bridge, &mut state, &mut log);
+    for id in held {
+        state.dom.unpin(id);
+    }
+    // Reuse the log's allocation across frames (capped so a one-off burst does not linger)
+    if let Some(slot) = state.loopback_log.as_mut()
+        && slot.is_empty()
+    {
+        log.clear();
+        if log.capacity() > 4096 {
+            log.shrink_to(256);
+        }
+        *slot = log;
+    }
+    if routed {
+        return true;
+    }
+    let Some(out) = sealed else { return false };
+    drop(state);
+    let mut outgoing = bridge.outgoing(Side::Server).borrow_mut();
+    if outgoing.open.is_empty() {
+        outgoing.open = out;
+    } else {
+        outgoing.open.extend(out);
+    }
+    false
+}
+
+/// [`flush_and_seal`]'s work on the frame's `log` (drained): whether a session's messages were routed, else the messages for a lone
+/// client (none when it hears nothing)
+fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<Change>) -> (bool, Option<Vec<Msg>>) {
     // (the collision groups as they are now, if they changed since the last flush: sent in the place of the first change)
     let mut groups = crate::services::physics::flushed(server);
     // (a session of several clients: the frame's messages are made once, then each goes to the clients whose view it is in,
@@ -824,14 +875,15 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
     // (a client cut off hears nothing more: the frame's changes go nowhere, loopback/mod.rs)
     let Some(filter) = bridge.filter.borrow().clone().filter(|_| session.is_some() || !bridge.cut.get()) else {
         crate::services::physics::flush_done(server);
-        return false;
+        log.clear();
+        return (false, None);
     };
     let mut tos: Vec<(usize, To)> = Vec::new();
     let reflection = &server.reflection;
     let mut out: Vec<Msg> = Vec::with_capacity(log.len());
     // (how many of each instance's moves this batch still holds: its last one, when it was destroyed, is its destroy)
     let mut moves_left: FxHashMap<InstanceId, u32> = FxHashMap::default();
-    for change in &log {
+    for change in log.iter() {
         if let Change::Moved { id, .. } = change {
             *moves_left.entry(*id).or_default() += 1;
         }
@@ -844,6 +896,9 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
     let mut writes = 0u64;
     let mut created = 0u64;
     let mut has_moves = false;
+    // (property writes naming an instance that enters the containers later in this batch: each goes out right after that instance,
+    // so the client finds the copy it names, as a 0.747 client finds a character the server sets before the model's parent)
+    let mut late: Vec<(InstanceId, InstanceId, NameId, bool)> = Vec::new();
     {
         let mut iter = log.drain(..);
         while let Some(change) = iter.next() {
@@ -862,21 +917,31 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
                 // (a WorldModel's own groups as they are now, in the place of their first change, to the copy the client has; one
                 // sent whole in this flush took them with its tree)
                 Change::WorldGroups(id) => {
-                    if sent_and_replicated(&state, id)
+                    if sent_and_replicated(state, id)
                         && let Some(snapshot) = crate::services::physics::flushed_model(server, id)
                     {
                         out.push(Msg::WorldGroups { id, snapshot: Box::new(snapshot) });
                     }
                 }
-                Change::Moved { id, parent, inside, was } => {
+                Change::Moved { id, parent, inside, was, .. } => {
                     let left = moves_left.get_mut(&id).map_or(0, |count| {
                         *count -= 1;
                         *count
                     });
                     let before = out.len();
-                    created += flush_move(server, &mut state, reflection, &filter, Step { id, parent, inside, was, last: left == 0 }, &moves_left, &mut out, &mut whole);
+                    created += flush_move(server, state, reflection, &filter, Step { id, parent, inside, was, last: left == 0 }, &moves_left, &mut out, &mut whole);
                     if !has_moves {
                         has_moves = out[before..].iter().any(|message| matches!(message, Msg::Parent { .. } | Msg::Detach { .. }));
+                    }
+                    if !late.is_empty() {
+                        let state = &*state;
+                        late.retain(|&(target, holder, name, quiet)| {
+                            if !sent_and_replicated(state, target) {
+                                return true;
+                            }
+                            out.push(Msg::Prop { id: holder, name, value: late_value(state, reflection, holder, name), quiet });
+                            false
+                        });
                     }
                 }
                 Change::Prop(id, name, quiet) => {
@@ -886,7 +951,7 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
                     if written.is_empty() && iter.len() > 4 {
                         written.reserve(iter.len() + 1);
                     }
-                    if !written.insert((id, name)) || !(sent_and_replicated(&state, id) || leaving_player(&state, reflection, id)) {
+                    if !written.insert((id, name)) || !(sent_and_replicated(state, id) || leaving_player(state, reflection, id)) {
                         continue;
                     }
                     let class = state.dom.at(id).class;
@@ -895,17 +960,24 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
                     }
                     let value = state.dom.raw_get(id, name).and_then(|value| super::wire::portable_property(reflection, class, name, value)).unwrap_or(Value::Nil);
                     writes += 1;
+                    if let Value::Instance(target) = value
+                        && !sent_and_replicated(state, target)
+                        && moves_left.get(&target).is_some_and(|&left| left > 0)
+                    {
+                        late.push((target, id, name, quiet));
+                        continue;
+                    }
                     out.push(Msg::Prop { id, name, value, quiet });
                 }
                 Change::Attr(id, name) => {
-                    if whole.contains(&id) || !sent_and_replicated(&state, id) || !attributed.insert((id, name.clone())) {
+                    if whole.contains(&id) || !sent_and_replicated(state, id) || !attributed.insert((id, name.clone())) {
                         continue;
                     }
                     let value = state.dom.at(id).attribute(name.as_bytes()).and_then(super::wire::portable_attribute).unwrap_or(Value::Nil);
                     out.push(Msg::Attr { id, name, value });
                 }
                 Change::Tag(id, tag) => {
-                    if whole.contains(&id) || !sent_and_replicated(&state, id) || !tagged.insert((id, tag.clone())) {
+                    if whole.contains(&id) || !sent_and_replicated(state, id) || !tagged.insert((id, tag.clone())) {
                         continue;
                     }
                     let added = state.dom.at(id).cold().tags.contains(&tag);
@@ -914,35 +986,23 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
             }
         }
     }
-    // Reuse the log's allocation across frames (capped so a one-off burst does not linger)
-    if let Some(slot) = state.loopback_log.as_mut()
-        && slot.is_empty()
-    {
-        if log.capacity() > 4096 {
-            log.shrink_to(256);
-        }
-        *slot = log;
+    // (what still names an instance the client lacks goes out as it is: the client reads it as nil)
+    for (_, holder, name, quiet) in late {
+        out.push(Msg::Prop { id: holder, name, value: late_value(state, reflection, holder, name), quiet });
     }
     // (the WorldModels whose groups changed but which the client has no copy of: they log a marker again at their next change)
     crate::services::physics::flush_done(server);
     if let (Some(endpoint), Some(links)) = (endpoint.as_ref(), session) {
         let _ = (writes, created);
-        route(server, endpoint, &state, links.as_slice(), &filter, out, tos, has_moves);
-        return true;
+        route(server, endpoint, state, links.as_slice(), &filter, out, tos, has_moves);
+        return (true, None);
     }
     {
         let mut stats = bridge.stats.borrow_mut();
         stats.writes += writes;
         stats.created += created;
     }
-    drop(state);
-    let mut outgoing = bridge.outgoing(Side::Server).borrow_mut();
-    if outgoing.open.is_empty() {
-        outgoing.open = out;
-    } else {
-        outgoing.open.extend(out);
-    }
-    false
+    (false, Some(out))
 }
 
 const NONE_ID: InstanceId = InstanceId { index: u32::MAX, generation: u32::MAX };
@@ -1264,6 +1324,12 @@ fn whole_state(state: &State, reflection: &Reflection, filter: &Filter, id: Inst
     }
     let attributes: Vec<(Str, Value)> = state.dom.at(id).cold().attributes.iter().filter_map(|(name, value)| super::wire::portable_attribute(value).map(|value| (name.clone(), value))).collect();
     out.push(Msg::Attributes { id, attributes });
+}
+
+/// A property's value as it goes out now (flush_and_seal's writes held back for the instance they name)
+fn late_value(state: &State, reflection: &Reflection, id: InstanceId, name: NameId) -> Value {
+    let class = state.dom.at(id).class;
+    state.dom.raw_get(id, name).and_then(|value| super::wire::portable_property(reflection, class, name, value)).unwrap_or(Value::Nil)
 }
 
 /// An instance the client has a copy of (or will, from a message already sealed) that replicates now

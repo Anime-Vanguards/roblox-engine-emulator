@@ -3416,3 +3416,43 @@ return {
     let lines = lines(&summary);
     assert!(has(&lines, "client print: back true written 1 nil ancestry nil,value written,ancestry ReplicatedStorage"), "{lines:?}");
 }
+
+/// A property naming an instance that comes into the containers later in the same frame arrives after it (replicate.rs `late`), so
+/// the client finds what it names: a Character set to a model before the model's parent, an ObjectValue set to a new Folder before
+/// the Folder's (before, both read nil on the client)
+#[test]
+fn a_write_naming_an_instance_the_frame_brings_in_arrives_after_it() {
+    let summary = run_pair(
+        "named",
+        r##"
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		local Player = Context.Player
+		local Ref = Instance.new("ObjectValue")
+		Ref.Name = "Ref"
+		Ref.Parent = workspace
+		task.wait()
+		local Body = Instance.new("Model")
+		Body.Name = "Body"
+		Player.Character = Body
+		Body.Parent = workspace
+		local Folder = Instance.new("Folder")
+		Folder.Name = "Named"
+		Ref.Value = Folder
+		Folder.Parent = workspace
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer
+		task.wait(0.3)
+		print("client", Me.Character and Me.Character.Name, Me.Character and Me.Character.Parent, workspace.Ref.Value and workspace.Ref.Value.Name)
+		print("@done")
+	end,
+}
+"##,
+        None,
+        &["--player", "Tester"],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client print: client Body Workspace Named"), "{lines:?}");
+}
