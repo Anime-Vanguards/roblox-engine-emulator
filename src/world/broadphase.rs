@@ -160,6 +160,7 @@ struct Names {
     can_collide: Option<NameId>,
     can_touch: Option<NameId>,
     anchored: Option<NameId>,
+    shapes: super::query::ShapeNames,
 }
 
 /// One world's index: its grid of units, its wait, and its parts' entries
@@ -391,7 +392,13 @@ impl Spatial {
 /// Resolves the names the indexes read (world/mod.rs install).
 pub fn install(engine: &Engine) {
     let reflection = &engine.reflection;
-    let (Some(base_part), Some(terrain), Some(world_root), Some(cframe)) = (reflection.class_id("BasePart"), reflection.class_id("Terrain"), reflection.class_id("WorldRoot"), reflection.name_id("CFrame")) else { return };
+    let (Some(base_part), Some(terrain), Some(world_root), Some(cframe), Some(shapes)) = (
+        reflection.class_id("BasePart"),
+        reflection.class_id("Terrain"),
+        reflection.class_id("WorldRoot"),
+        reflection.name_id("CFrame"),
+        super::query::ShapeNames::resolve(reflection),
+    ) else { return };
     let names = Names {
         base_part,
         terrain,
@@ -401,6 +408,7 @@ pub fn install(engine: &Engine) {
         can_collide: reflection.name_id("CanCollide"),
         can_touch: reflection.name_id("CanTouch"),
         anchored: reflection.name_id("Anchored"),
+        shapes,
     };
     let mut state = engine.state.borrow_mut();
     let spatial = &mut state.spatial;
@@ -444,12 +452,12 @@ fn is_part(engine: &Engine, names: Names, class: ClassId) -> bool {
 fn unit_place(state: &State, names: &Names, world: u32, unit: u32) -> Place {
     let index = state.spatial.index(world);
     let dom = &state.dom;
-    let flag = |part: InstanceId, name: Option<NameId>| name.and_then(|n| dom.boolean(part, n));
     let (mut bounds, mut anchored, mut off) = (None::<(Vec3, Vec3)>, false, true);
     for entry in index.units[unit as usize].parts() {
         let part = index.parts[entry as usize];
-        let transform = frame::affine_of(dom.raw_get(part, names.cframe));
-        let size = match dom.raw_get(part, K::Size as NameId) {
+        let instance = dom.at(part);
+        let transform = frame::affine_of(dom.raw_get_of(instance, names.cframe));
+        let size = match dom.raw_get_of(instance, K::Size as NameId) {
             Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z),
             _ => Vec3::ONE,
         };
@@ -458,8 +466,13 @@ fn unit_place(state: &State, names: &Names, world: u32, unit: u32) -> Place {
             Some((a, b)) => (a.min(lo), b.max(hi)),
             None => (lo, hi),
         });
-        anchored |= flag(part, names.anchored) == Some(true);
-        off &= flag(part, names.can_collide) == Some(false) && flag(part, names.can_touch) == Some(false);
+        if !anchored && let Some(n) = names.anchored {
+            anchored = dom.raw_get_of(instance, n).and_then(Value::as_bool) == Some(true);
+        }
+        if off {
+            let is_false = |n: Option<NameId>| n.and_then(|n| dom.raw_get_of(instance, n)).and_then(Value::as_bool) == Some(false);
+            off = is_false(names.can_collide) && is_false(names.can_touch);
+        }
     }
     let Some((lo, hi)) = bounds else { return Place::Loose };
     Place::Filed(Filing::of_box(lo, hi, if anchored { grid::ANCHORED } else { grid::UNANCHORED }, off))
@@ -501,8 +514,9 @@ fn ready_unit(state: &mut State, reflection: &crate::Reflection, world: u32, uni
 
 /// A part's entry, read from the dom now
 fn entry_of(state: &State, engine: &Engine, names: &Names, part: InstanceId) -> Entry {
-    let solid = super::query::solid(state, engine, part);
-    let not_false = |name: Option<NameId>| name.and_then(|n| state.dom.boolean(part, n)) != Some(false);
+    let solid = super::query::solid_with(state, &engine.reflection, &names.shapes, part);
+    let instance = state.dom.at(part);
+    let not_false = |name: Option<NameId>| name.and_then(|n| state.dom.raw_get_of(instance, n)).and_then(Value::as_bool) != Some(false);
     let can_collide = not_false(names.can_collide);
     Entry { solid, can_query: can_collide || not_false(names.can_query), can_collide }
 }
@@ -1726,9 +1740,9 @@ pub(crate) fn freed(state: &mut State, reflection: &crate::Reflection, id: Insta
     }
 }
 
-/// Puts `part` in `world`'s index, or reads it again: its entry, and its unit filed again if it is filed (a new part is filed in a
-/// unit of its own; one that waits is filed when its unit is taken in).
-fn put(state: &mut State, engine: &Engine, names: Names, world: u32, part: InstanceId) {
+/// Puts `part` in `world`'s index, or reads it again: its entry, and its unit filed again if `refile` and it is filed (a new
+/// part is filed in a unit of its own; one that waits is filed when its unit is taken in).
+fn put(state: &mut State, engine: &Engine, names: Names, world: u32, part: InstanceId, refile: bool) {
     let workspace = engine.world().workspace;
     let entry = entry_of(state, engine, &names, part);
     let root = state.spatial.index(world).root;
@@ -1737,10 +1751,13 @@ fn put(state: &mut State, engine: &Engine, names: Names, world: u32, part: Insta
         Some((_, at)) => {
             state.spatial.index_mut(world).entries[at as usize] = entry;
             // (a unit that waits stays where it is until taken in; one filed is filed again as its parts stand, once however many of
-            // its parts the log names: open's end)
-            let unit = state.spatial.index(world).unit_of[at as usize];
-            if unit != NONE {
-                state.spatial.mark_dirty(world, unit);
+            // its parts the log names: open's end — skipped when every write came through `store()`/`broadphase::stored`, which
+            // already refiled the unit at `settle`)
+            if refile {
+                let unit = state.spatial.index(world).unit_of[at as usize];
+                if unit != NONE {
+                    state.spatial.mark_dirty(world, unit);
+                }
             }
         }
         None => {
@@ -1781,6 +1798,10 @@ fn take_out(state: &mut State, reflection: &crate::Reflection, world: u32, part:
 /// the walks below what moved within the world) or in a walk of its world, and MODEL_INDEX_PART for each part such a walk filed
 /// (ree's own work: a client files a world's parts as they come in, at the price of taking them in).
 pub(crate) fn open(engine: &Engine, root: InstanceId) -> (Option<u32>, f64) {
+    open_inner(engine, root, true)
+}
+
+fn open_inner(engine: &Engine, root: InstanceId, for_query: bool) -> (Option<u32>, f64) {
     let workspace = engine.world().workspace;
     let Some(names) = engine.state.borrow().spatial.names else { return (None, 0.0) };
     let mut state = engine.state.borrow_mut();
@@ -1790,7 +1811,7 @@ pub(crate) fn open(engine: &Engine, root: InstanceId) -> (Option<u32>, f64) {
         return (None, 0.0);
     }
     if root == workspace {
-        let world = open_workspace(state, engine, names, workspace);
+        let world = open_workspace(state, engine, names, workspace, for_query);
         refile_marked(state);
         return (Some(world), 0.0);
     }
@@ -1834,8 +1855,8 @@ fn in_game(state: &State, engine: &Engine, model: InstanceId) -> bool {
 }
 
 /// [`open`] for the Workspace's world, and then the WorldModels inside it its walks met made indexes of their own.
-fn open_workspace(state: &mut State, engine: &Engine, names: Names, workspace: InstanceId) -> u32 {
-    let world = open_workspace_log(state, engine, names, workspace);
+fn open_workspace(state: &mut State, engine: &Engine, names: Names, workspace: InstanceId, for_query: bool) -> u32 {
+    let world = open_workspace_log(state, engine, names, workspace, for_query);
     // (each made index's walk may meet WorldModels inside its own)
     while let Some(model) = state.spatial.nested.pop() {
         if state.dom.get(model).is_some() && state.spatial.world(model).is_none() && in_game(state, engine, model) {
@@ -1845,7 +1866,7 @@ fn open_workspace(state: &mut State, engine: &Engine, names: Names, workspace: I
     world
 }
 
-fn open_workspace_log(state: &mut State, engine: &Engine, names: Names, workspace: InstanceId) -> u32 {
+fn open_workspace_log(state: &mut State, engine: &Engine, names: Names, workspace: InstanceId, for_query: bool) -> u32 {
     let made = state.spatial.world(workspace);
     let current = made.is_some_and(|world| state.spatial.index(world).read) && state.dom.watch.as_ref().is_some_and(|watch| !watch.overflowed && watch.root == workspace);
     let world = match made {
@@ -1863,8 +1884,20 @@ fn open_workspace_log(state: &mut State, engine: &Engine, names: Names, workspac
         crate::profiler::caches::hit(crate::profiler::caches::Cache::Queries);
         return world;
     }
+    // The physics step (`index_parts`, `for_query = false`) only needs moved/waiting parts filed: every write through
+    // `instance.rs::store` already refiled its grid unit via `broadphase::stored` + `settle`. Defer refreshing `Entry`
+    // solids until a spatial query reads them (unless a direct unfiled write occurred or `written` nears the log limit).
+    let defer_written = !for_query && !watch.unfiled_writes && watch.written.len() * 2 < watch.limit;
+    if defer_written && watch.moved.is_empty() {
+        return world;
+    }
     crate::profiler::caches::miss(crate::profiler::caches::Cache::Queries);
-    let (mut moved, mut written) = watch.take();
+    let had_unfiled = watch.unfiled_writes;
+    let (mut moved, mut written) = if defer_written {
+        (watch.take_moved(), Vec::new())
+    } else {
+        watch.take()
+    };
     let mut removed = 0u64;
     // what moved first (a part written and then moved out is gone before its write is looked at). Each instance is looked at
     // once: a walk does not go into an instance an earlier walk reached, whose subtree that walk took whole with the same answer
@@ -1897,7 +1930,7 @@ fn open_workspace_log(state: &mut State, engine: &Engine, names: Names, workspac
                 state.spatial.nested.push(node);
             }
             if inside && is_part(engine, names, class) && state.dom.home(node) == Some(workspace) {
-                put(state, engine, names, world, node);
+                put(state, engine, names, world, node, true);
             } else if indexed || state.spatial.holder(node).is_some_and(|(holder, _)| holder == world) {
                 removed += u64::from(take_out(state, &engine.reflection, world, node));
             }
@@ -1907,7 +1940,7 @@ fn open_workspace_log(state: &mut State, engine: &Engine, names: Names, workspac
         let Some(instance) = state.dom.get_mut(id) else { continue };
         instance.flags &= !flags::LOGGED;
         if state.spatial.holder(id).is_some_and(|(holder, _)| holder == world) {
-            put(state, engine, names, world, id);
+            put(state, engine, names, world, id, had_unfiled);
         }
     }
     state.spatial.seen = seen;
@@ -1923,7 +1956,7 @@ fn open_workspace_log(state: &mut State, engine: &Engine, names: Names, workspac
     if watch.moved.is_empty() {
         watch.moved = moved;
     }
-    if watch.written.is_empty() {
+    if !defer_written && watch.written.is_empty() {
         watch.written = written;
     }
     world
@@ -1972,7 +2005,7 @@ fn open_model(state: &mut State, engine: &Engine, names: Names, model: InstanceI
         for &node in &order {
             let class = state.dom.at(node).class;
             if is_part(engine, names, class) && state.dom.home(node) == Some(model) {
-                put(state, engine, names, world, node);
+                put(state, engine, names, world, node, true);
             } else {
                 take_out(state, &engine.reflection, world, node);
             }
@@ -1980,7 +2013,7 @@ fn open_model(state: &mut State, engine: &Engine, names: Names, model: InstanceI
     }
     for &id in &written {
         if state.dom.get(id).is_some() && state.spatial.holder(id).is_some_and(|(holder, _)| holder == world) {
-            put(state, engine, names, world, id);
+            put(state, engine, names, world, id, true);
         }
     }
     state.spatial.seen = seen;
@@ -2056,7 +2089,7 @@ fn walk_world(state: &mut State, engine: &Engine, names: Names, world: u32, root
         if is_part(engine, names, class) && state.dom.home(node) == Some(root) {
             found.insert(node);
             if state.spatial.holder(node).is_some_and(|(holder, _)| holder == world) {
-                put(state, engine, names, world, node);
+                put(state, engine, names, world, node, true);
             } else {
                 new_parts.push(node);
             }
@@ -2122,6 +2155,13 @@ pub(crate) fn take_in(engine: &Engine, root: InstanceId) -> (Option<u32>, usize,
 
 fn take_in_world(state: &mut State, reflection: &crate::Reflection, world: u32) -> usize {
     settle(state, reflection);
+    let wait = &mut state.spatial.index_mut(world).wait;
+    if wait.is_empty() {
+        if wait.capacity() > 4096 {
+            *wait = Vec::new();
+        }
+        return 0;
+    }
     let Some(names) = state.spatial.names else { return 0 };
     let frame = state.sched.frame;
     let mut wait = std::mem::take(&mut state.spatial.index_mut(world).wait);
@@ -2149,7 +2189,7 @@ fn take_in_world(state: &mut State, reflection: &crate::Reflection, world: u32) 
 /// first step, a WorldModel's when its world has parts waiting).
 pub fn index_parts(engine: &Engine) {
     let workspace = engine.world().workspace;
-    let (world, _) = open(engine, workspace);
+    let (world, _) = open_inner(engine, workspace, false);
     if let Some(world) = world {
         take_in_world(&mut engine.state.borrow_mut(), &engine.reflection, world);
     }

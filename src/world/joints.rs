@@ -250,6 +250,12 @@ pub struct Joints {
     before_anchor: Option<(InstanceId, Option<Rc<Assemblies>>, bool)>,
     /// While positive, the parts' CFrame writes are the assembly code's own placing ([`settle`]), which leaves a component settled
     placing: u32,
+    /// Part currently being placed by [`settle_with_skip`] when its component has no cached centres of mass: [`stored`] skips the
+    /// `components` lookup and `memo` borrow for this part's CFrame write and bumps `memo.placed` once at the end of the settle
+    placing_skip_part: Option<InstanceId>,
+    /// Bumped whenever any joint's C0, C1, Attachment0 or Attachment1 is stored ([`stored`], `watch::C01`): validates cached
+    /// `(c0, inverse(c1))` on [`Edge`] without re-reading or inverting C1 every frame
+    c01_version: u64,
     /// The part whose CFrame write last unsettled its component, which was settled until then ([`stored`]; [`part_moved`] settles
     /// the moved assembly again)
     unsettled: Option<InstanceId>,
@@ -277,12 +283,19 @@ pub struct Joints {
     attachments_of: FxHashMap<InstanceId, [Option<InstanceId>; 2]>,
     /// Motor6Ds and attached joints whose Transform (or attachments' CFrame, or IsKinematic) changed since the last simulation step
     pending: Vec<InstanceId>,
+    /// Per-slot epoch stamp deduplicating [`Joints::pending`] in O(1) instead of `pending.contains`
+    pending_mark: Vec<u32>,
+    pending_epoch: u32,
     /// An attached joint placing its parts at rest, its Transform taken as the identity ([`kinematic_changed`])
     resting: Option<InstanceId>,
-    /// Motor6Ds whose Transform was ever written: their CurrentAngle no longer turns them ([`legacy_angle`])
-    transformed: FxHashSet<InstanceId>,
+    /// Motor6Ds whose Transform was ever written, by slot (`((generation as u64) << 1) | 1`): their CurrentAngle no longer turns them ([`legacy_angle`])
+    transformed: Vec<u64>,
     /// Motors whose CurrentAngle may still turn toward their DesiredAngle ([`step_motors`])
     turning: FxHashSet<InstanceId>,
+    /// Reusable per-slot visited marks and seed list for [`settle_from_roots`] and [`step_transforms`]
+    visited_mark: Vec<(u32, u32)>,
+    visited_epoch: u32,
+    step_seeds: Vec<InstanceId>,
     /// While positive, CFrame and joint writes are the assembly code's own (already consistent)
     quiet: u32,
     /// Model:PivotTo / ScaleTo: nesting depth, the parts they wrote (in order, with the CFrame each
@@ -304,6 +317,44 @@ impl Joints {
     #[inline]
     pub(crate) fn has_property_work(&self, name: NameId) -> bool {
         self.created != 0 || !self.regrouped.is_empty() || self.setup.as_deref().is_some_and(|setup| name == setup.anchored)
+    }
+
+    #[inline]
+    fn is_transformed(&self, id: InstanceId) -> bool {
+        self.transformed.get(id.index as usize).copied() == Some(((id.generation as u64) << 1) | 1)
+    }
+
+    #[inline]
+    fn mark_transformed(&mut self, id: InstanceId) {
+        let slot = id.index as usize;
+        if self.transformed.len() <= slot {
+            self.transformed.resize(slot + 1, 0);
+        }
+        self.transformed[slot] = ((id.generation as u64) << 1) | 1;
+    }
+
+    #[inline]
+    fn push_pending(&mut self, joint: InstanceId) {
+        if self.pending_epoch == 0 {
+            self.pending_epoch = 1;
+        }
+        let slot = joint.index as usize;
+        if self.pending_mark.len() <= slot {
+            self.pending_mark.resize(slot + 1, 0);
+        }
+        if self.pending_mark[slot] != self.pending_epoch {
+            self.pending_mark[slot] = self.pending_epoch;
+            self.pending.push(joint);
+        }
+    }
+
+    #[inline]
+    fn clear_pending_marks(&mut self) {
+        self.pending_epoch = self.pending_epoch.wrapping_add(1);
+        if self.pending_epoch == 0 {
+            self.pending_epoch = 1;
+            self.pending_mark.fill(0);
+        }
     }
 }
 
@@ -494,11 +545,49 @@ struct Assembly {
     nodes: Vec<Node>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EdgeKind {
+    Motor6D,
+    LegacyMotor,
+    RigidJoint,
+    WeldConstraint,
+    Attached,
+}
+
 #[derive(Clone, Copy)]
+enum EdgeCache {
+    Empty,
+    /// Cached `(c0, inverse(c1))` for a JointInstance, valid while `c01_version` and `direct_version` match
+    Joint {
+        c0: Affine3A,
+        inv_c1: Affine3A,
+        c01_ver: u64,
+        direct_ver: u64,
+    },
+    /// Cached attachment CFrames `(c0, inverse(c1))` for an AnimationConstraint, valid while attachment versions and `c01_version`/`direct_version` match
+    Attached {
+        att0: Option<(InstanceId, u32)>,
+        att1: Option<(InstanceId, u32)>,
+        c01_ver: u64,
+        direct_ver: u64,
+        c0: Affine3A,
+        inv_c1: Affine3A,
+    },
+}
+
+struct Edge {
+    parent: usize,
+    joint: InstanceId,
+    kind: EdgeKind,
+    /// True when `Part0 == parent_part` (or `Attachment0.Parent == parent_part` for `Attached`)
+    forward: bool,
+    cache: Cell<EdgeCache>,
+}
+
 struct Node {
     part: InstanceId,
-    /// Index of the parent node and the joint to it (none for the root)
-    parent: Option<(usize, InstanceId)>,
+    /// Parent edge in the assembly tree (none for the root)
+    parent: Option<Edge>,
 }
 
 /// The parts linked to each other now, as a walk from one of them found them ([`component`]), kept for each of its parts until
@@ -584,9 +673,9 @@ fn tree_path(tree: &Assemblies, part: InstanceId) -> Option<Vec<(InstanceId, Ins
     let (assembly, _, node) = tree.of(part)?;
     let mut path = Vec::new();
     let mut at = node;
-    while let Some((parent, link)) = assembly.nodes[at].parent {
-        path.push((link, assembly.nodes[parent].part));
-        at = parent;
+    while let Some(edge) = assembly.nodes[at].parent.as_ref() {
+        path.push((edge.joint, assembly.nodes[edge.parent].part));
+        at = edge.parent;
     }
     path.reverse();
     Some(path)
@@ -955,6 +1044,8 @@ mod watch {
     pub const ROOTS: u8 = 3;
     /// Anchored: the component goes, kept aside for the write's price ([`super::reanchored`])
     pub const ANCHORED: u8 = 4;
+    /// A joint's C0, C1, Attachment0 or Attachment1 changed: bumps `Joints::c01_version` to invalidate cached edge transforms
+    pub const C01: u8 = 5;
 }
 
 /// Which part keeps its CFrame when an assembly settles.
@@ -1093,6 +1184,9 @@ pub fn install(engine: &Rc<Engine>) {
         put(Some(id), watch::ROOTS);
     }
     put(Some(anchored), watch::ANCHORED);
+    for id in [Some(c0), Some(c1), setup.attachment0, setup.attachment1] {
+        put(id, watch::C01);
+    }
     let mut state = engine.state.borrow_mut();
     // (which joints the index keeps are in a world, and which parts, is read from the dom's log of their homes: take_homes)
     let logged = (0..reflection.classes.len()).map(|class| setup.kinds[class] != Kind::Other || reflection.classes[class].is_a(base_part)).collect();
@@ -1150,6 +1244,38 @@ impl std::ops::Deref for Raised<'_> {
 }
 
 impl std::ops::DerefMut for Raised<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        self.state
+    }
+}
+
+/// Raises `Joints::placing` for a whole [`settle_with_skip`] pass and ensures `placing_skip_part` is cleared even on panic.
+struct PlacingGuard<'a> {
+    state: &'a mut State,
+}
+
+impl<'a> PlacingGuard<'a> {
+    fn new(state: &'a mut State) -> Self {
+        state.joints.placing += 1;
+        PlacingGuard { state }
+    }
+}
+
+impl Drop for PlacingGuard<'_> {
+    fn drop(&mut self) {
+        self.state.joints.placing_skip_part = None;
+        self.state.joints.placing = self.state.joints.placing.saturating_sub(1);
+    }
+}
+
+impl std::ops::Deref for PlacingGuard<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        self.state
+    }
+}
+
+impl std::ops::DerefMut for PlacingGuard<'_> {
     fn deref_mut(&mut self) -> &mut State {
         self.state
     }
@@ -1762,7 +1888,12 @@ fn forget(state: &mut State, id: InstanceId) {
     for joint in joints.listed.remove(&id).unwrap_or_default() {
         joints.detach_listed(joint);
     }
-    joints.transformed.remove(&id);
+    if let Some(slot) = joints.transformed.get_mut(id.index as usize) {
+        *slot = 0;
+    }
+    if let Some(slot) = joints.pending_mark.get_mut(id.index as usize) {
+        *slot = 0;
+    }
     joints.turning.remove(&id);
     if !joints.attachments_of.is_empty() {
         if let Some(was) = joints.attachments_of.remove(&id) {
@@ -1843,7 +1974,6 @@ fn kinematic(state: &State, setup: &Setup, joint: InstanceId) -> bool {
 
 /// [`across`] for an attached joint: its attachments' CFrames its C0 and C1, its Transform (the identity while it places its parts
 /// at rest: [`kinematic_changed`]), Attachment0's part its Part0.
-#[cold]
 fn attached_across(state: &State, setup: &Setup, joint: InstanceId, from: InstanceId) -> Affine3A {
     let [c0, c1] = attachments(state, setup, joint).map(|attachment| attachment.map_or(Affine3A::IDENTITY, |attachment| cframe_of(state, setup, attachment)));
     let transform = if state.joints.resting == Some(joint) { Affine3A::IDENTITY } else { frame::affine_of(state.dom.raw_get(joint, setup.transform)) };
@@ -1961,10 +2091,15 @@ fn attachment_changed(state: &mut State, reflection: &Reflection, hooks: &Hooks,
 /// A joint's Transform (or what places it with its Transform) changed: its parts are placed with the next simulation step
 /// ([`step_transforms`]), until then not where it puts them.
 fn transform_written(state: &mut State, setup: &Setup, joint: InstanceId) {
-    if !state.joints.pending.contains(&joint) {
-        state.joints.pending.push(joint);
+    state.joints.push_pending(joint);
+    if state.joints.components.is_empty() {
+        return;
     }
-    for part in parts_of(state, setup, joint).into_iter().flatten() {
+    let parts = match state.joints.indexed.get(&joint) {
+        Some(entry) => entry.parts,
+        None => parts_of(state, setup, joint),
+    };
+    for part in parts.into_iter().flatten() {
         if let Some(found) = state.joints.components.get(&part) {
             found.settled.set(false);
         }
@@ -3045,7 +3180,8 @@ fn assemblies_of(state: &mut State, reflection: &Reflection, setup: &Setup, foun
                 let index = list[assembly].nodes.len();
                 entry.insert((assembly as u32, index as u32));
                 queue.push_back((assembly, index));
-                list[assembly].nodes.push(Node { part: other, parent: Some((node, joint)) });
+                let edge = edge_of(state, reflection, setup, node, part, joint);
+                list[assembly].nodes.push(Node { part: other, parent: Some(edge) });
             }
         }
     }
@@ -3119,6 +3255,31 @@ fn claims(state: &State, setup: &Setup, links: &FxHashMap<InstanceId, Vec<(Insta
     claimed
 }
 
+/// Builds a cached assembly tree edge from `parent_part` across `joint`.
+fn edge_of(state: &State, reflection: &Reflection, setup: &Setup, parent: usize, parent_part: InstanceId, joint: InstanceId) -> Edge {
+    let class = state.dom.at(joint).class;
+    let kind = match setup.kind(class) {
+        Kind::WeldConstraint => EdgeKind::WeldConstraint,
+        Kind::Attached => EdgeKind::Attached,
+        _ => {
+            let info = reflection.class(class);
+            if setup.motor6d.is_some_and(|m| info.is_a(m)) {
+                EdgeKind::Motor6D
+            } else if setup.motor.is_some_and(|m| info.is_a(m)) {
+                EdgeKind::LegacyMotor
+            } else {
+                EdgeKind::RigidJoint
+            }
+        }
+    };
+    let forward = if kind == EdgeKind::Attached {
+        attached_parts(state, setup, joint)[0] == Some(parent_part)
+    } else {
+        reference(state, joint, setup.part0) == Some(parent_part)
+    };
+    Edge { parent, joint, kind, forward, cache: Cell::new(EdgeCache::Empty) }
+}
+
 /// Every part rigidly linked to `part` now (the part itself first, then as a walk from it finds them), anchored ones included,
 /// kept with its component.
 pub fn linked_parts(state: &mut State, reflection: &Reflection, part: InstanceId) -> Rc<[InstanceId]> {
@@ -3135,6 +3296,49 @@ pub fn linked_parts(state: &mut State, reflection: &Reflection, part: InstanceId
     let order: Rc<[InstanceId]> = order_from(&found, part).into();
     found.memo.borrow_mut().linked.insert(part, order.clone());
     order
+}
+
+/// Result of [`linked_parts_and_anchored`]: avoids allocating an `Rc` for parts with no rigid links, and surfaces whether
+/// the component contains any anchored part without scanning every member.
+pub(crate) enum Linked {
+    Alone(InstanceId),
+    Component(Rc<[InstanceId]>, bool),
+}
+
+impl Linked {
+    #[inline]
+    pub(crate) fn as_slice(&self) -> &[InstanceId] {
+        match self {
+            Linked::Alone(part) => std::slice::from_ref(part),
+            Linked::Component(parts, _) => parts,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn has_anchored(&self) -> bool {
+        match self {
+            Linked::Alone(_) => false,
+            Linked::Component(_, anchored) => *anchored,
+        }
+    }
+}
+
+/// [`linked_parts`] paired with whether the component holds any anchored part (`gravity::step`).
+pub(crate) fn linked_parts_and_anchored(state: &mut State, reflection: &Reflection, part: InstanceId) -> Linked {
+    let Some(setup) = setup_of(state) else {
+        return Linked::Alone(part);
+    };
+    ensure_scanned(state, reflection, &setup);
+    let Some(found) = component(state, reflection, &setup, part) else {
+        return Linked::Alone(part);
+    };
+    let has_anchored = !found.anchored.borrow().is_empty();
+    if let Some(order) = found.memo.borrow().linked.get(&part).cloned() {
+        return Linked::Component(order, has_anchored);
+    }
+    let order: Rc<[InstanceId]> = order_from(&found, part).into();
+    found.memo.borrow_mut().linked.insert(part, order.clone());
+    Linked::Component(order, has_anchored)
 }
 
 /// What the mass reads take from a part (world/gravity.rs part_point): where it is, its mass, and whether it is Massless (it then
@@ -3416,6 +3620,13 @@ pub fn assembly_size(state: &mut State, reflection: &Reflection, part: InstanceI
 pub fn stored(state: &mut State, id: InstanceId, name: NameId) {
     let State { joints, dom, .. } = state;
     let what = joints.watch.get(name as usize).copied().unwrap_or(0);
+    if what == 0 {
+        return;
+    }
+    if what == watch::C01 {
+        joints.c01_version = joints.c01_version.wrapping_add(1);
+        return;
+    }
     // (a part's mass or rank changes its assembly's centre or root: its motion is read again, gravity::assemblies_changed)
     if joints.motion && (what == watch::MASS || what == watch::ROOTS) {
         joints.regrouped.push(id);
@@ -3423,19 +3634,21 @@ pub fn stored(state: &mut State, id: InstanceId, name: NameId) {
     if joints.components.is_empty() {
         return;
     }
-    if what == 0 {
+    if what == watch::PLACE {
+        if joints.placing > 0 && joints.placing_skip_part == Some(id) {
+            return;
+        }
+        let Some(found) = joints.components.get(&id) else { return };
+        let mut memo = found.memo.borrow_mut();
+        memo.placed = memo.placed.wrapping_add(1);
+        if joints.placing == 0 {
+            joints.unsettled = found.settled.replace(false).then_some(id);
+        }
         return;
     }
-    let Some(found) = joints.components.get(&id).cloned() else { return };
     match what {
-        watch::PLACE => {
-            let mut memo = found.memo.borrow_mut();
-            memo.placed = memo.placed.wrapping_add(1);
-            if joints.placing == 0 {
-                joints.unsettled = found.settled.replace(false).then_some(id);
-            }
-        }
         watch::MASS => {
+            let Some(found) = joints.components.get(&id) else { return };
             let mut memo = found.memo.borrow_mut();
             memo.mass.clear();
             memo.centre.clear();
@@ -3444,6 +3657,7 @@ pub fn stored(state: &mut State, id: InstanceId, name: NameId) {
             memo.bodies.clear();
         }
         watch::ANCHORED => {
+            let Some(found) = joints.components.get(&id) else { return };
             // (the assemblies change, and with them the masses: inf with an anchored part, a Massless part's as a root's)
             {
                 let mut memo = found.memo.borrow_mut();
@@ -3517,6 +3731,116 @@ fn across(state: &State, reflection: &Reflection, setup: &Setup, joint: Instance
     if reference(state, joint, setup.part0) == Some(from) { forward } else { inverse(&forward) }
 }
 
+/// Cached fast path for [`across`] along an [`Assembly`] tree edge: reuses pre-resolved joint kind, direction and
+/// `(c0, inverse(c1))` while `c01_version`, `direct_version` and (for `Attached`) attachment versions stay unchanged.
+#[inline]
+fn across_edge(state: &State, setup: &Setup, edge: &Edge) -> Affine3A {
+    match edge.kind {
+        EdgeKind::WeldConstraint => {
+            let forward = frame::affine_of(state.dom.raw_get(edge.joint, setup.cframe0));
+            if edge.forward { forward } else { inverse(&forward) }
+        }
+        EdgeKind::Attached => {
+            let c01_ver = state.joints.c01_version;
+            let direct_ver = state.dom.direct_version;
+            let (c0, inv_c1) = match edge.cache.get() {
+                EdgeCache::Attached { att0, att1, c01_ver: cv, direct_ver: dv, c0, inv_c1 }
+                    if cv == c01_ver
+                        && dv == direct_ver
+                        && att0.is_none_or(|(id, ver)| state.dom.get(id).is_some_and(|i| i.version == ver))
+                        && att1.is_none_or(|(id, ver)| state.dom.get(id).is_some_and(|i| i.version == ver)) =>
+                {
+                    (c0, inv_c1)
+                }
+                _ => {
+                    let atts = attachments(state, setup, edge.joint);
+                    let c0 = atts[0].map_or(Affine3A::IDENTITY, |a| cframe_of(state, setup, a));
+                    let c1 = atts[1].map_or(Affine3A::IDENTITY, |a| cframe_of(state, setup, a));
+                    let inv_c1 = inverse(&c1);
+                    let stamp = |a: Option<InstanceId>| a.map(|id| (id, state.dom.at(id).version));
+                    edge.cache.set(EdgeCache::Attached {
+                        att0: stamp(atts[0]),
+                        att1: stamp(atts[1]),
+                        c01_ver,
+                        direct_ver,
+                        c0,
+                        inv_c1,
+                    });
+                    (c0, inv_c1)
+                }
+            };
+            let transform = if state.joints.resting == Some(edge.joint) {
+                Affine3A::IDENTITY
+            } else {
+                frame::affine_of(state.dom.raw_get(edge.joint, setup.transform))
+            };
+            let forward = c0 * transform * inv_c1;
+            if edge.forward { forward } else { inverse(&forward) }
+        }
+        EdgeKind::Motor6D | EdgeKind::LegacyMotor | EdgeKind::RigidJoint => {
+            let c01_ver = state.joints.c01_version;
+            let direct_ver = state.dom.direct_version;
+            let (c0, inv_c1) = match edge.cache.get() {
+                EdgeCache::Joint { c0, inv_c1, c01_ver: cv, direct_ver: dv }
+                    if cv == c01_ver && dv == direct_ver =>
+                {
+                    (c0, inv_c1)
+                }
+                _ => {
+                    let joint = state.dom.at(edge.joint);
+                    let c0 = frame::affine_of(state.dom.raw_get_of(joint, setup.c0));
+                    let c1 = frame::affine_of(state.dom.raw_get_of(joint, setup.c1));
+                    let inv_c1 = inverse(&c1);
+                    edge.cache.set(EdgeCache::Joint { c0, inv_c1, c01_ver, direct_ver });
+                    (c0, inv_c1)
+                }
+            };
+            match edge.kind {
+                EdgeKind::Motor6D => {
+                    let transform = frame::affine_of(state.dom.raw_get(edge.joint, setup.transform));
+                    if state.joints.is_transformed(edge.joint) {
+                        let forward = c0 * transform * inv_c1;
+                        return if edge.forward { forward } else { inverse(&forward) };
+                    }
+                    let angle = setup
+                        .current_angle
+                        .and_then(|name| state.dom.number(edge.joint, name))
+                        .map(|v| v as f32)
+                        .filter(|&a| a != 0.0);
+                    match angle {
+                        Some(angle) if !edge.forward => inverse(&(c0 * turn_z(-angle) * transform * inv_c1)),
+                        Some(angle) => c0 * turn_z(angle) * transform * inv_c1,
+                        None => {
+                            let forward = c0 * transform * inv_c1;
+                            if edge.forward { forward } else { inverse(&forward) }
+                        }
+                    }
+                }
+                EdgeKind::LegacyMotor => {
+                    let angle = setup
+                        .current_angle
+                        .and_then(|name| state.dom.number(edge.joint, name))
+                        .map(|v| v as f32)
+                        .filter(|&a| a != 0.0);
+                    match angle {
+                        Some(angle) if !edge.forward => inverse(&(c0 * turn_z(-angle) * Affine3A::IDENTITY * inv_c1)),
+                        Some(angle) => c0 * turn_z(angle) * Affine3A::IDENTITY * inv_c1,
+                        None => {
+                            let forward = c0 * Affine3A::IDENTITY * inv_c1;
+                            if edge.forward { forward } else { inverse(&forward) }
+                        }
+                    }
+                }
+                EdgeKind::RigidJoint => {
+                    let forward = c0 * Affine3A::IDENTITY * inv_c1;
+                    if edge.forward { forward } else { inverse(&forward) }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
 /// A legacy Motor's turn: its CurrentAngle about Z between C0 and C1, Part1 = Part0 * C0 * CFrame.Angles(0, 0, CurrentAngle) *
 /// C1:Inverse() (Studio 0.747, a playing client and its server: a write places it at once, and each simulation step turns it toward
 /// DesiredAngle, [`step_motors`]; tools/parity/probes/legacy_motors.luau). A Motor6D turns so until its Transform is first written,
@@ -3526,7 +3850,7 @@ fn legacy_angle(state: &State, reflection: &Reflection, setup: &Setup, joint: In
     if !setup.motor.is_some_and(|motor| class.is_a(motor)) {
         return None;
     }
-    if setup.motor6d.is_some_and(|motor6d| class.is_a(motor6d)) && state.joints.transformed.contains(&joint) {
+    if setup.motor6d.is_some_and(|motor6d| class.is_a(motor6d)) && state.joints.is_transformed(joint) {
         return None;
     }
     let angle = state.dom.number(joint, setup.current_angle?)? as f32;
@@ -3562,6 +3886,20 @@ fn place(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setu
 /// already there within float noise keeps its value. How many parts it placed, and whether every part is now where the joints put
 /// it from the root within float noise (a moved part kept where it was written may not be).
 fn settle(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, assembly: &Assembly, anchor: Anchor, tolerant: bool) -> (usize, bool) {
+    let (placed, _, whole) = settle_with_skip(state, reflection, hooks, setup, assembly, anchor, tolerant, false);
+    (placed, whole)
+}
+
+fn settle_with_skip(
+    state: &mut State,
+    reflection: &Reflection,
+    hooks: &Hooks,
+    setup: &Setup,
+    assembly: &Assembly,
+    anchor: Anchor,
+    tolerant: bool,
+    skip_place_memo: bool,
+) -> (usize, usize, bool) {
     let relative = relatives(state, reflection, setup, assembly);
     // The root is never placed through the joints: a Motor6D.Transform set since the parts were
     // last placed would swing it (an anchored root too) about the moved part. It is stored as a
@@ -3575,51 +3913,113 @@ fn settle(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Set
         }
     };
     let mut placed = 0;
+    let mut changed = 0;
+    let mut placing = PlacingGuard::new(state);
     for (index, node) in assembly.nodes.iter().enumerate() {
         if index == fixed {
             continue;
         }
         let target = root * relative[index];
-        let current = cframe_of(state, setup, node.part);
+        let current = cframe_of(&placing, setup, node.part);
         if tolerant && settled(&current, &target) {
             continue;
         }
-        place(state, reflection, hooks, setup, node.part, &target);
+        if skip_place_memo {
+            placing.joints.placing_skip_part = Some(node.part);
+        }
+        if core::raw_set_unsignalled(&mut placing, reflection, hooks, node.part, setup.cframe, frame::cframe_value(&target)) {
+            changed += 1;
+        }
+        if skip_place_memo {
+            placing.joints.placing_skip_part = None;
+        }
         placed += 1;
     }
+    drop(placing);
     let whole = fixed == 0 || settled(&cframe_of(state, setup, assembly.nodes[fixed].part), &(root * relative[fixed]));
-    (placed, whole)
+    (placed, changed, whole)
+}
+
+/// Inline buffer for [`relatives`] so typical assemblies (<= 32 parts, e.g. R15/R6 rigs) settle without heap allocations.
+enum SmallRelatives {
+    Inline([Affine3A; 32]),
+    Heap(Vec<Affine3A>),
+}
+
+impl std::ops::Index<usize> for SmallRelatives {
+    type Output = Affine3A;
+    #[inline]
+    fn index(&self, index: usize) -> &Affine3A {
+        match self {
+            SmallRelatives::Inline(buf) => &buf[index],
+            SmallRelatives::Heap(vec) => &vec[index],
+        }
+    }
 }
 
 /// Each node's CFrame relative to its assembly's root, through the joints from the root.
-fn relatives(state: &State, reflection: &Reflection, setup: &Setup, assembly: &Assembly) -> Vec<Affine3A> {
-    let mut relative: Vec<Affine3A> = Vec::with_capacity(assembly.nodes.len());
+fn relatives(state: &State, _reflection: &Reflection, setup: &Setup, assembly: &Assembly) -> SmallRelatives {
+    let len = assembly.nodes.len();
+    if len <= 32 {
+        let mut buf = [Affine3A::IDENTITY; 32];
+        for (i, node) in assembly.nodes.iter().enumerate() {
+            buf[i] = match node.parent.as_ref() {
+                None => Affine3A::IDENTITY,
+                Some(edge) => buf[edge.parent] * across_edge(state, setup, edge),
+            };
+        }
+        return SmallRelatives::Inline(buf);
+    }
+    let mut relative: Vec<Affine3A> = Vec::with_capacity(len);
     for node in &assembly.nodes {
-        relative.push(match node.parent {
+        relative.push(match node.parent.as_ref() {
             None => Affine3A::IDENTITY,
-            Some((parent, joint)) => relative[parent] * across(state, reflection, setup, joint, assembly.nodes[parent].part),
+            Some(edge) => relative[edge.parent] * across_edge(state, setup, edge),
         });
     }
-    relative
+    SmallRelatives::Heap(relative)
 }
 
 /// Settles the assemblies of `seeds` from their roots, from their kept components (walked when not kept).
 fn settle_from_roots(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, seeds: &[InstanceId]) {
-    let mut visited: FxHashSet<InstanceId> = FxHashSet::default();
+    state.joints.visited_epoch = state.joints.visited_epoch.wrapping_add(1);
+    if state.joints.visited_epoch == 0 {
+        state.joints.visited_epoch = 1;
+        state.joints.visited_mark.fill((0, 0));
+    }
+    let epoch = state.joints.visited_epoch;
     for &seed in seeds {
-        if visited.contains(&seed) || !is_part(state, reflection, setup, seed) {
+        if state.joints.visited_mark.get(seed.index as usize).copied() == Some((epoch, seed.generation))
+            || !is_part(state, reflection, setup, seed)
+        {
             continue;
         }
         let Some(found) = component(state, reflection, setup, seed) else {
-            visited.insert(seed);
+            let slot = seed.index as usize;
+            if state.joints.visited_mark.len() <= slot {
+                state.joints.visited_mark.resize(slot + 1, (0, 0));
+            }
+            state.joints.visited_mark[slot] = (epoch, seed.generation);
             continue;
         };
         let tree = assemblies_of(state, reflection, setup, &found, seed, None, true);
+        let skip_memo = found.memo.borrow().centre.is_empty();
+        let mut total_changed = 0usize;
         for assembly in &tree.list {
-            visited.extend(assembly.nodes.iter().map(|node| node.part));
-            if assembly.nodes.len() > 1 {
-                settle(state, reflection, hooks, setup, assembly, Anchor::Root, true);
+            for node in &assembly.nodes {
+                let slot = node.part.index as usize;
+                if state.joints.visited_mark.len() <= slot {
+                    state.joints.visited_mark.resize(slot + 1, (0, 0));
+                }
+                state.joints.visited_mark[slot] = (epoch, node.part.generation);
             }
+            if assembly.nodes.len() > 1 {
+                total_changed += settle_with_skip(state, reflection, hooks, setup, assembly, Anchor::Root, true, skip_memo).1;
+            }
+        }
+        if skip_memo && total_changed > 0 {
+            let mut memo = found.memo.borrow_mut();
+            memo.placed = memo.placed.wrapping_add(total_changed as u64);
         }
         // (settled from the roots, every part is where its joints put it)
         found.settled.set(true);
@@ -3778,7 +4178,7 @@ fn changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
         let class = state.dom.at(id).class;
         if transformed_class(reflection, &setup, class) {
             if setup.kind(class) != Kind::Attached {
-                state.joints.transformed.insert(id);
+                state.joints.mark_transformed(id);
             }
             transform_written(state, &setup, id);
         }
@@ -5832,17 +6232,36 @@ pub fn step_transforms(engine: &Engine) {
     }
     let Some(setup) = setup_of(&state) else {
         state.joints.pending.clear();
+        state.joints.clear_pending_marks();
         return;
     };
-    let motors = std::mem::take(&mut state.joints.pending);
+    let mut motors = std::mem::take(&mut state.joints.pending);
+    state.joints.clear_pending_marks();
     ensure_scanned(&mut state, &engine.reflection, &setup);
-    let mut seeds = Vec::new();
-    for motor in motors {
+    let mut seeds = std::mem::take(&mut state.joints.step_seeds);
+    seeds.clear();
+    for &motor in &motors {
         if alive(&state, motor) {
-            seeds.extend(parts_of(&state, &setup, motor).into_iter().flatten());
+            let parts = match state.joints.indexed.get(&motor) {
+                Some(entry) => entry.parts,
+                None => parts_of(&state, &setup, motor),
+            };
+            for part in parts.into_iter().flatten() {
+                if alive(&state, part) {
+                    seeds.push(part);
+                }
+            }
         }
     }
     settle_from_roots(&mut state, &engine.reflection, &hooks, &setup, &seeds);
+    seeds.clear();
+    if seeds.capacity() <= 4096 && state.joints.step_seeds.is_empty() {
+        state.joints.step_seeds = seeds;
+    }
+    motors.clear();
+    if motors.capacity() <= 4096 && state.joints.pending.is_empty() {
+        state.joints.pending = motors;
+    }
 }
 
 /// The simulation step's legacy motors: each active Motor (and Motor6D) whose CurrentAngle is not its DesiredAngle turns toward it in
@@ -6004,5 +6423,94 @@ mod tests {
                 assert_eq!(list.live, model.len(), "round {round}: the joints counted");
             }
         }
+    }
+
+    /// Cached assembly edges invalidate when C0, C1, Attachment0/Attachment1 (even swapped on the same part),
+    /// attachment CFrames or ResetPropertyToDefault mutate the joint, and deferred broadphase writes refresh on queries.
+    #[test]
+    fn cached_edges_and_deferred_broadphase_track_all_mutations() {
+        let (lua, engine) = crate::world::tests::start_play();
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
+        crate::world::tests::run(
+            &lua,
+            &engine,
+            r#"
+            workspace.Gravity = 0
+            local Root = Instance.new("Part")
+            Root.Anchored, Root.CanCollide, Root.CFrame, Root.Parent = true, false, CFrame.new(0, 10, 0), workspace
+            local Limb = Instance.new("Part")
+            Limb.Anchored, Limb.CanCollide, Limb.CFrame, Limb.Parent = false, false, CFrame.new(0, 12, 0), workspace
+            local Motor = Instance.new("Motor6D")
+            Motor.Part0, Motor.Part1, Motor.C0, Motor.Parent = Root, Limb, CFrame.new(0, 2, 0), Limb
+            Motor.Transform = CFrame.new(1, 0, 0)
+            shared.Root, shared.Limb, shared.Motor = Root, Limb, Motor
+
+            local AcRoot = Instance.new("Part")
+            AcRoot.Anchored, AcRoot.CanCollide, AcRoot.CFrame, AcRoot.Parent = true, false, CFrame.new(20, 10, 0), workspace
+            local AcLimb = Instance.new("Part")
+            AcLimb.Anchored, AcLimb.CanCollide, AcLimb.CFrame, AcLimb.Parent = false, false, CFrame.new(20, 12, 0), workspace
+            local A0 = Instance.new("Attachment")
+            A0.CFrame = CFrame.new(0, 2, 0)
+            A0.Parent = AcRoot
+            local A0b = Instance.new("Attachment")
+            A0b.CFrame = CFrame.new(0, 7, 0)
+            A0b.Parent = AcRoot
+            local A1 = Instance.new("Attachment")
+            A1.Parent = AcLimb
+            local Ac = Instance.new("AnimationConstraint")
+            Ac.IsKinematic = true
+            Ac.Attachment0, Ac.Attachment1, Ac.Parent = A0, A1, AcLimb
+            Ac.Transform = CFrame.new(0, 0, 3)
+            shared.AcRoot, shared.AcLimb, shared.A0, shared.A0b, shared.Ac = AcRoot, AcLimb, A0, A0b, Ac
+            "#,
+        );
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step 1");
+        crate::world::tests::run(
+            &lua,
+            &engine,
+            r#"
+            -- Initial transforms settled
+            assert((shared.Limb.Position - Vector3.new(1, 12, 0)).Magnitude < 1e-3, "motor initial: " .. tostring(shared.Limb.Position))
+            assert((shared.AcLimb.Position - Vector3.new(20, 12, 3)).Magnitude < 1e-3, "ac initial: " .. tostring(shared.AcLimb.Position))
+            -- Mutate C0 on Motor6D and Attachment0.CFrame on AnimationConstraint
+            shared.Motor.C0 = CFrame.new(0, 5, 0)
+            shared.Motor.Transform = CFrame.new(2, 0, 0)
+            shared.A0.CFrame = CFrame.new(0, 4, 0)
+            shared.Ac.Transform = CFrame.new(0, 0, 5)
+            "#,
+        );
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step 2");
+        crate::world::tests::run(
+            &lua,
+            &engine,
+            r#"
+            assert((shared.Limb.Position - Vector3.new(2, 15, 0)).Magnitude < 1e-3, "motor after C0: " .. tostring(shared.Limb.Position))
+            assert((shared.AcLimb.Position - Vector3.new(20, 14, 5)).Magnitude < 1e-3, "ac after A0.CFrame: " .. tostring(shared.AcLimb.Position))
+            -- Swap Attachment0 to another attachment on the SAME parent part (component stays intact)
+            shared.Ac.Attachment0 = shared.A0b
+            shared.Ac.Transform = CFrame.new(0, 0, 1)
+            -- ResetPropertyToDefault on Motor6D.C0 (bypasses instance::store -> bumps dom.direct_version)
+            shared.Motor:ResetPropertyToDefault("C0")
+            shared.Motor.Transform = CFrame.new(4, 0, 0)
+            "#,
+        );
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step 3");
+        crate::world::tests::run(
+            &lua,
+            &engine,
+            r#"
+            assert((shared.Limb.Position - Vector3.new(4, 10, 0)).Magnitude < 1e-3, "motor after ResetPropertyToDefault(C0): " .. tostring(shared.Limb.Position))
+            assert((shared.AcLimb.Position - Vector3.new(20, 17, 1)).Magnitude < 1e-3, "ac after same-part Attachment0 swap: " .. tostring(shared.AcLimb.Position))
+            -- Deferred broadphase writes must still yield exact spatial query hits at the new positions
+            local Hits1 = workspace:GetPartBoundsInBox(CFrame.new(4, 10, 0), Vector3.new(2, 2, 2))
+            local FoundLimb = false
+            for _, p in Hits1 do if p == shared.Limb then FoundLimb = true end end
+            assert(FoundLimb, "broadphase finds Limb at post-step position")
+            local Hits2 = workspace:GetPartBoundsInBox(CFrame.new(20, 17, 1), Vector3.new(2, 2, 2))
+            local FoundAc = false
+            for _, p in Hits2 do if p == shared.AcLimb then FoundAc = true end end
+            assert(FoundAc, "broadphase finds AcLimb at post-step position")
+            "#,
+        );
     }
 }

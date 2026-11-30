@@ -1019,6 +1019,10 @@ pub struct Dom {
     /// Bumped on every property, attribute or tag change anywhere (what the world's query cache
     /// checks, with the structure version)
     pub write_version: u64,
+    /// Bumped on direct property mutations that bypass `instance.rs::store` (`bump_version` /
+    /// `note_written`): cached joint transforms and spatial-index deferred writes stay valid while
+    /// this does not move
+    pub direct_version: u64,
     /// Bumped on every name change anywhere (a child looked up by name reads its parent's child list and its children's names:
     /// the boundary profiler stamps such a read with both)
     pub name_version: u32,
@@ -1300,6 +1304,10 @@ pub struct Watch {
     pub written: Vec<InstanceId>,
     pub limit: usize,
     pub overflowed: bool,
+    /// A write reached an indexed instance without going through `instance.rs::store` (which files
+    /// its grid unit directly via `broadphase::stored`): the next broadphase sync must refile any
+    /// written parts, not only refresh their query entries
+    pub unfiled_writes: bool,
     /// The instances in `moved` (a stale id stays apart from its slot's next instance)
     logged: FxHashSet<InstanceId>,
     /// A leaving subtree's walk (Dom::log_leaving)
@@ -1308,7 +1316,7 @@ pub struct Watch {
 
 impl Watch {
     pub fn new(root: InstanceId, limit: usize) -> Self {
-        Watch { root, moved: Vec::new(), written: Vec::new(), limit, overflowed: false, logged: FxHashSet::default(), walk: Vec::new() }
+        Watch { root, moved: Vec::new(), written: Vec::new(), limit, overflowed: false, unfiled_writes: false, logged: FxHashSet::default(), walk: Vec::new() }
     }
 
     fn room(&mut self) -> bool {
@@ -1316,6 +1324,7 @@ impl Watch {
             self.overflowed = true;
             self.moved = Vec::new();
             self.written = Vec::new();
+            self.unfiled_writes = false;
             self.logged = FxHashSet::default();
         }
         !self.overflowed
@@ -1325,7 +1334,15 @@ impl Watch {
     /// the written instances' [`flags::LOGGED`]).
     pub fn take(&mut self) -> (Vec<InstanceId>, Vec<InstanceId>) {
         clear_set(&mut self.logged);
+        self.unfiled_writes = false;
         (std::mem::take(&mut self.moved), std::mem::take(&mut self.written))
+    }
+
+    /// Takes only `moved`, leaving `written` (and its [`flags::LOGGED`] marks) deferred until a spatial query reads entries
+    /// or `written` grows near `limit`.
+    pub fn take_moved(&mut self) -> Vec<InstanceId> {
+        clear_set(&mut self.logged);
+        std::mem::take(&mut self.moved)
     }
 }
 
@@ -2085,15 +2102,20 @@ impl Dom {
         self.slots.len()
     }
 
-    /// RawGet: the stored value, else the class default (`None`: nil).
+    /// RawGet on an already-fetched `&Instance`: the stored value, else the class default (`None`: nil).
     #[inline]
-    pub fn raw_get(&self, id: InstanceId, name: NameId) -> Option<&Value> {
-        let instance = self.at(id);
+    pub fn raw_get_of<'a>(&'a self, instance: &'a Instance, name: NameId) -> Option<&'a Value> {
         match instance.stored(name) {
             Some(Value::Nil) => None,
             Some(value) => Some(value),
             None => self.defaults.get(instance.class, name),
         }
+    }
+
+    /// RawGet: the stored value, else the class default (`None`: nil).
+    #[inline]
+    pub fn raw_get(&self, id: InstanceId, name: NameId) -> Option<&Value> {
+        self.raw_get_of(self.at(id), name)
     }
 
     /// RawGet as a number (0 for nil or other types).
@@ -2461,16 +2483,25 @@ impl Dom {
     /// Logs a write of an indexed instance for the spatial index, once until it takes the log ([`Dom::bump_version`] does this
     /// for every write through it).
     pub fn note_written(&mut self, id: InstanceId) {
+        self.direct_version = self.direct_version.wrapping_add(1);
+        self.note_written_inner(id, true);
+    }
+
+    #[inline]
+    fn note_written_inner(&mut self, id: InstanceId, unfiled: bool) {
         let Some(slot) = self.slots.get_mut(id.index as usize) else { return };
         let Some(instance) = slot.instance.as_mut().filter(|_| slot.generation == id.generation) else { return };
-        if instance.flags & (flags::INDEXED | flags::LOGGED) != flags::INDEXED {
+        if instance.flags & flags::INDEXED == 0 {
             return;
         }
-        if let Some(watch) = &mut self.watch
-            && watch.room()
-        {
-            instance.flags |= flags::LOGGED;
-            watch.written.push(id);
+        if let Some(watch) = &mut self.watch {
+            if unfiled {
+                watch.unfiled_writes = true;
+            }
+            if instance.flags & flags::LOGGED == 0 && watch.room() {
+                instance.flags |= flags::LOGGED;
+                watch.written.push(id);
+            }
         }
     }
 
@@ -2744,8 +2775,9 @@ impl Dom {
         instance.version = instance.version.wrapping_add(1);
         let (indexed, class) = (instance.flags & flags::INDEXED != 0, instance.class);
         self.write_version = self.write_version.wrapping_add(1);
+        self.direct_version = self.direct_version.wrapping_add(1);
         if indexed {
-            self.note_written(id);
+            self.note_written_inner(id, true);
         }
         // (a followed world's log keeps its parts' writes alone, as the Workspace's keeps those of the parts it indexes: its
         // index reads nothing else)
@@ -2755,16 +2787,26 @@ impl Dom {
         }
     }
 
-    /// [`Dom::bump_version`] for a write of the property `name`: one no spatial index reads ([`Dom::keep_unread`], a part's
-    /// collision group) leaves the instance out of the Workspace's log and its world's, whichever of their indexes was made, so a
-    /// collision-group change does not have an index read every part whose id it changed again.
+    /// [`Dom::bump_version`] for a write of the property `name` through `instance.rs::store`: one no spatial index reads
+    /// ([`Dom::keep_unread`], a part's collision group) leaves the instance out of the Workspace's log and its world's, whichever
+    /// of their indexes was made, so a collision-group change does not have an index read every part whose id it changed again.
     pub fn bump_version_of(&mut self, id: InstanceId, name: NameId) {
         if self.unread.contains(&name) {
             let instance = self.at_mut(id);
             instance.version = instance.version.wrapping_add(1);
             self.write_version = self.write_version.wrapping_add(1);
         } else {
-            self.bump_version(id);
+            let instance = self.at_mut(id);
+            instance.version = instance.version.wrapping_add(1);
+            let (indexed, class) = (instance.flags & flags::INDEXED != 0, instance.class);
+            self.write_version = self.write_version.wrapping_add(1);
+            if indexed {
+                self.note_written_inner(id, false);
+            }
+            if !self.world_logs.is_empty() && self.logged_classes.get(class as usize).copied().unwrap_or(false) {
+                let home = self.home(id);
+                self.log_world(home, id, true);
+            }
         }
     }
 }

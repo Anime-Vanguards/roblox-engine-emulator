@@ -146,6 +146,12 @@ pub struct Gravity {
     /// (a simulation step moved its assembly), [`STALE_MOTION`] (a velocity write, a join, a split or a re-root changed its assembly's
     /// motion, so its body may not hold it)
     stale: FxHashMap<InstanceId, u8>,
+    /// Reusable per-step scratch buffers ([`step`])
+    step_candidates: Vec<InstanceId>,
+    step_visited: Vec<(u32, u32)>,
+    step_epoch: u32,
+    step_humanoid: FxHashMap<InstanceId, bool>,
+    step_gone: Vec<InstanceId>,
 }
 
 /// A part a simulation step moved: its place and motion are worked out again at its next placed read ([`Gravity::stale`])
@@ -461,20 +467,43 @@ pub fn step(engine: &Engine, delta: f64) {
     let g = Vec3::new(0.0, -(state.dom.number(workspace, setup.gravity).unwrap_or(196.2) as f32), 0.0);
     let reach = reach(&state, reflection, &setup, engine);
     let dt = delta as f32;
-    let candidates = state.gravity.loose.clone();
-    let mut visited: FxHashSet<InstanceId> = FxHashSet::default();
-    let mut beside_humanoid: FxHashMap<InstanceId, bool> = FxHashMap::default();
-    let mut gone = Vec::new();
-    for part in candidates {
-        if visited.contains(&part) {
+    let mut candidates = std::mem::take(&mut state.gravity.step_candidates);
+    candidates.clear();
+    candidates.extend_from_slice(&state.gravity.loose);
+    let mut visited = std::mem::take(&mut state.gravity.step_visited);
+    state.gravity.step_epoch = state.gravity.step_epoch.wrapping_add(1);
+    if state.gravity.step_epoch == 0 {
+        state.gravity.step_epoch = 1;
+        visited.fill((0, 0));
+    }
+    let epoch = state.gravity.step_epoch;
+    let mut beside_humanoid = std::mem::take(&mut state.gravity.step_humanoid);
+    if !beside_humanoid.is_empty() {
+        let held = beside_humanoid.len();
+        crate::dom::clear_map(&mut beside_humanoid, held);
+    }
+    let mut gone = std::mem::take(&mut state.gravity.step_gone);
+    gone.clear();
+    for &part in &candidates {
+        if visited.get(part.index as usize).copied() == Some((epoch, part.generation)) {
             continue;
         }
         if state.dom.get(part).is_none() || state.dom.boolean(part, setup.anchored) != Some(false) || !in_workspace(&state, reflection, &setup, part) {
             gone.push(part);
             continue;
         }
-        let component = joints::linked_parts(&mut state, reflection, part);
-        visited.extend(component.iter().copied());
+        let linked = joints::linked_parts_and_anchored(&mut state, reflection, part);
+        let component = linked.as_slice();
+        for &other in component {
+            let slot = other.index as usize;
+            if visited.len() <= slot {
+                visited.resize(slot + 1, (0, 0));
+            }
+            visited[slot] = (epoch, other.generation);
+        }
+        if linked.has_anchored() {
+            continue;
+        }
         if component.iter().any(|&other| state.dom.boolean(other, setup.anchored) != Some(false) || held(&state, reflection, &setup, other, &mut beside_humanoid)) {
             continue;
         }
@@ -486,7 +515,7 @@ pub fn step(engine: &Engine, delta: f64) {
             // every focus falls on wherever it goes (measured: cubes about the character froze with
             // their velocity as centre distance + half diagonal passed 384, 4-stud ones and a 200-stud
             // one 200 off fell on past 530)
-            let (centre, radius_of) = bounds(&state, &setup, &component);
+            let (centre, radius_of) = bounds(&state, &setup, component);
             let within = |focus: &Focus| focus.at.distance(centre) + radius_of <= focus.reach;
             let simulates = if state.gravity.velocity.contains_key(&part) {
                 !state.gravity.bounded.contains(&part) || foci.iter().any(within)
@@ -501,11 +530,11 @@ pub fn step(engine: &Engine, delta: f64) {
                 continue;
             }
         }
-        fly(&mut state, reflection, &hooks, &setup, &component, part, g, dt);
+        fly(&mut state, reflection, &hooks, &setup, component, part, g, dt);
     }
     if !gone.is_empty() {
         let gravity = &mut state.gravity;
-        for part in gone {
+        for &part in &gone {
             gravity.listed.remove(&part);
             gravity.velocity.remove(&part);
             gravity.bounded.remove(&part);
@@ -513,6 +542,16 @@ pub fn step(engine: &Engine, delta: f64) {
         }
         let listed = &gravity.listed;
         gravity.loose.retain(|part| listed.contains(part));
+    }
+    candidates.clear();
+    if candidates.capacity() <= 4096 {
+        state.gravity.step_candidates = candidates;
+    }
+    state.gravity.step_visited = visited;
+    state.gravity.step_humanoid = beside_humanoid;
+    gone.clear();
+    if gone.capacity() <= 4096 {
+        state.gravity.step_gone = gone;
     }
 }
 

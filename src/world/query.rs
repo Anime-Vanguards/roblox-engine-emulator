@@ -20,7 +20,7 @@
 //! announcement and reference); a part is seen when both admit it. Shapecast takes its documented
 //! cframeOverride and sizeOverride.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use glam::{Affine3A, Mat3, Vec3};
@@ -33,7 +33,7 @@ use super::convex;
 use super::grid::{self, Passed, Walked};
 use super::{cframe_arg, cframe_name, frame, vector_arg};
 use crate::{
-    Engine, InstanceId, K, NameId, State,
+    ClassId, Engine, InstanceId, K, NameId, Reflection, State,
     lua::{Args, Flow, enum_item_value, instance_id, instance_value, raise, values},
     reflection::EnumItemId,
     services::MethodFn,
@@ -328,8 +328,73 @@ impl Filter {
     }
 }
 
+/// Interned reflection ids used by [`solid_with`], resolved once per engine so broadphase entry refreshes do zero string hashes.
+#[derive(Clone, Copy)]
+pub(super) struct ShapeNames {
+    pub cframe: NameId,
+    part: Option<ClassId>,
+    shape: Option<NameId>,
+    wedge_part: Option<ClassId>,
+    corner_wedge_part: Option<ClassId>,
+    truss_part: Option<ClassId>,
+    ball: Option<EnumItemId>,
+    cylinder: Option<EnumItemId>,
+    wedge: Option<EnumItemId>,
+    corner_wedge: Option<EnumItemId>,
+}
+
+impl ShapeNames {
+    pub(super) fn resolve(reflection: &Reflection) -> Option<Self> {
+        Some(ShapeNames {
+            cframe: reflection.name_id("CFrame")?,
+            part: reflection.class_id("Part"),
+            shape: reflection.name_id("Shape"),
+            wedge_part: reflection.class_id("WedgePart"),
+            corner_wedge_part: reflection.class_id("CornerWedgePart"),
+            truss_part: reflection.class_id("TrussPart"),
+            ball: reflection.enum_item("PartType", "Ball"),
+            cylinder: reflection.enum_item("PartType", "Cylinder"),
+            wedge: reflection.enum_item("PartType", "Wedge"),
+            corner_wedge: reflection.enum_item("PartType", "CornerWedge"),
+        })
+    }
+}
+
+/// The shape `part` collides as (unit-scale frame; the size is in the shape), using pre-resolved reflection ids.
+pub(super) fn solid_with(state: &State, reflection: &Reflection, names: &ShapeNames, part: InstanceId) -> Solid {
+    let instance = state.dom.at(part);
+    let transform = frame::affine_of(state.dom.raw_get_of(instance, names.cframe));
+    let frame = unit_frame(&transform);
+    let size = match state.dom.raw_get_of(instance, K::Size as NameId) {
+        Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z),
+        _ => Vec3::ONE,
+    };
+    let half = (size * 0.5).max(Vec3::ZERO);
+    let info = reflection.class(instance.class);
+    let shape_item = names
+        .shape
+        .filter(|_| names.part.is_some_and(|p| info.is_a(p)))
+        .and_then(|n| state.dom.raw_get_of(instance, n))
+        .and_then(Value::as_enum);
+    let shape = match shape_item {
+        Some(item) if Some(item) == names.ball => Shape::Ball(half.min_element()),
+        Some(item) if Some(item) == names.cylinder => Shape::Cylinder(half.x, half.y.min(half.z)),
+        Some(item) if Some(item) == names.wedge => Shape::Wedge(half),
+        Some(item) if Some(item) == names.corner_wedge => Shape::CornerWedge(half),
+        Some(_) => Shape::Box(half),
+        None if names.wedge_part.is_some_and(|c| info.is_a(c)) => Shape::Wedge(half),
+        None if names.corner_wedge_part.is_some_and(|c| info.is_a(c)) => Shape::CornerWedge(half),
+        None if names.truss_part.is_some_and(|c| info.is_a(c)) => Shape::Truss(half),
+        None => Shape::Box(half),
+    };
+    Solid { part, frame, shape }
+}
+
 /// The shape `part` collides as (unit-scale frame; the size is in the shape).
 pub fn solid(state: &State, engine: &Engine, part: InstanceId) -> Solid {
+    if let Some(names) = query_cache(engine).shapes.get_or_init(|| ShapeNames::resolve(&engine.reflection)) {
+        return solid_with(state, &engine.reflection, names, part);
+    }
     let transform = frame::affine_of(state.dom.raw_get(part, cframe_name(engine)));
     let frame = unit_frame(&transform);
     let size = match state.dom.raw_get(part, K::Size as NameId) {
@@ -370,6 +435,8 @@ struct QueryCache {
     near: RefCell<Vec<(InstanceId, Entry)>>,
     /// The parts and cells the last ray walk gave ([`walk_ray`])
     rays: RefCell<RayParts>,
+    /// Pre-resolved reflection ids for [`solid`]
+    shapes: OnceCell<Option<ShapeNames>>,
 }
 
 /// A ray walk's parts, each with its entry and the index of the first cell holding it, and the cells it passed
