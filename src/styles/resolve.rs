@@ -571,6 +571,8 @@ pub(crate) struct Pass {
     /// Instances whose GuiState a layer's input stored: restyled by the frame's state pass, after its PreRender handlers
     /// ([`state_pass`]), not by the pass that starts the frame
     pub state_roots: FxHashSet<InstanceId>,
+    /// GuiObjects whose styled Interactable is false (as the last pass left them): a change of it flips their GuiState
+    pub ni_off: FxHashSet<InstanceId>,
     /// An own Interactable's flip is notifying its GuiState changes (its own root restyles them: no state root)
     pub flipping: bool,
     /// Sheets whose rules, derives or tokens changed: the instances of every link whose cascade holds one restyle
@@ -615,6 +617,7 @@ impl Pass {
         }
         self.roots.remove(&id);
         self.state_roots.remove(&id);
+        self.ni_off.remove(&id);
         self.selectors.remove(&id);
         self.sheets.remove(&id);
         self.running.remove_instance(id);
@@ -839,12 +842,15 @@ impl Cx<'_> {
         self.changed.insert(id, index);
     }
 
+    /// Whether GuiObject `id` is not Interactable as a client takes it: its own value where that is false, else its styled one as
+    /// the last pass left it (`ni_off`; measured, ST4b st4_interact: a rule's Interactable false makes the object and its
+    /// descendants NonInteractable)
     #[inline]
-    fn own_non_interactable(&mut self, state: &State, id: InstanceId, class: ClassId) -> bool {
+    fn own_non_interactable(&mut self, state: &State, ni_off: &FxHashSet<InstanceId>, id: InstanceId, class: ClassId) -> bool {
         if self.reflection.class(class).flags & crate::reflection::class_flags::GUI_OBJECT == 0 {
             return false;
         }
-        match state.dom.at(id).stored(self.names.interactable) {
+        let own_off = match state.dom.at(id).stored(self.names.interactable) {
             Some(Value::Bool(on)) => !*on,
             Some(_) => false,
             None => {
@@ -854,7 +860,8 @@ impl Cx<'_> {
                 }
                 self.last_ni_default.1
             }
-        }
+        };
+        own_off || (!ni_off.is_empty() && ni_off.contains(&id))
     }
 
     /// A rule's own selector (cached by its Selector's bytes)
@@ -1503,7 +1510,7 @@ impl Cx<'_> {
                 break;
             }
             let inst = state.dom.at(here);
-            if track_states && !above_ni && self.own_non_interactable(state, here, inst.class) {
+            if track_states && !above_ni && self.own_non_interactable(state, &pass.ni_off, here, inst.class) {
                 above_ni = true;
             }
             below = Some(here);
@@ -1539,7 +1546,7 @@ impl Cx<'_> {
             }
             let self_ni = if track_states {
                 self.buf.ni_path.truncate(depth);
-                let ni = parent_ni || self.own_non_interactable(state, id, inst.class);
+                let ni = parent_ni || self.own_non_interactable(state, &pass.ni_off, id, inst.class);
                 self.buf.ni_path.push((id, ni));
                 ni
             } else {
@@ -1734,6 +1741,7 @@ fn run_pass(engine: &Rc<Engine>, state_only: bool) {
             pass.links_dirty |= links_dirty;
             pass.full |= full;
         }
+        let flips = interactable_flips(state, &names, &mut pass, &cx.buf);
         let release = !pass.live && pass.store.is_empty();
         // (the pass back in place before its changes are delivered: a layer's hook reads the styled values this pass gave,
         // `styles::styled` and `non_interactable` alike)
@@ -1746,11 +1754,35 @@ fn run_pass(engine: &Rc<Engine>, state_only: bool) {
             cx.buf.release();
         }
         state.styles.pass.scratch = cx.buf;
+        if !flips.is_empty() {
+            let hooks = engine.hooks.borrow();
+            for id in flips {
+                super::flip_gui_state(state, &engine.reflection, &hooks, &names, id);
+            }
+        }
         std::mem::take(&mut cx.warnings)
     };
     for warning in warnings {
         engine.output("warn", warning, None);
     }
+}
+
+/// The GuiObjects this pass changed the styled Interactable of between false and not (`Pass::ni_off` follows): those whose
+/// own Interactable and ancestors leave it to the style flip their GuiState
+fn interactable_flips(state: &State, names: &Names, pass: &mut Pass, buf: &PassScratch) -> Vec<InstanceId> {
+    let mut flips = Vec::new();
+    for change in &buf.changes {
+        if !change.names(&buf.change_names).contains(&names.interactable) {
+            continue;
+        }
+        let id = change.id;
+        let off = pass.store.get(&id).and_then(|entry| entry.get(names.interactable)).and_then(Value::as_bool) == Some(false);
+        let was = if off { !pass.ni_off.insert(id) } else { pass.ni_off.remove(&id) };
+        if was != off && state.dom.get(id).is_some() {
+            flips.push(id);
+        }
+    }
+    flips
 }
 
 /// Calls `emit` for each name whose styled value differs between two sorted lists (every name either holds when `all`).

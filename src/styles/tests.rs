@@ -750,6 +750,76 @@ fn a_layers_input_state_restyles_after_the_prerender_handlers() {
     assert_eq!(output, ["print: HB Idle/0, GuiState Hover/0, bind Hover/0, RS Hover/0, Styled Hover/0.25, HB Hover/0.25"]);
 }
 
+/// A rule's Interactable false makes an object and the GuiObjects below it NonInteractable as its own would, with Changed
+/// "GuiState" on each and the :NonInteractable style; the rule gone, they are Idle again (measured in a 0.747 client, two
+/// sessions: ST4b st4_interact). A server alike (not measured: it has no state pass, its pass takes the flips' roots)
+#[test]
+fn a_styled_interactable_counts_for_gui_state() {
+    for server in [false, true] {
+        let engine = Engine::new(Options {
+            mode: "play".into(),
+            run_context: if server { crate::RunContext::Server } else { crate::RunContext::Client },
+            ..Options::default()
+        })
+        .expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        styled_interactable_case(&lua, &engine, server);
+    }
+}
+
+fn styled_interactable_case(lua: &Lua, engine: &Rc<Engine>, server: bool) {
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local S = Instance.new("TextButton")
+        S.Name = "S"
+        S.Parent = Gui
+        local Kid = Instance.new("TextButton")
+        Kid.Name = "Kid"
+        Kid.Parent = S
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local function Rule(Selector, Name, Value)
+            local R = Instance.new("StyleRule")
+            R.Selector = Selector
+            R:SetProperty(Name, Value)
+            R.Parent = Sheet
+            return R
+        end
+        Rule(":NonInteractable", "BackgroundTransparency", 0.75)
+        local Off = Rule("#S", "Interactable", false)
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        for _, O in { S, Kid } do
+            O.Changed:Connect(function(Name) print(O.Name .. "." .. Name .. "=" .. tostring(O[Name])) end)
+        end
+        Gui.Parent = workspace
+        for _ = 1, 3 do task.wait() end
+        print("on", S.Interactable, S:GetStyled("Interactable"), S.GuiState.Name, S:GetStyled("BackgroundTransparency"), Kid.GuiState.Name)
+        Off.Parent = nil
+        for _ = 1, 3 do task.wait() end
+        print("off", S.Interactable, S:GetStyled("Interactable"), S.GuiState.Name, S:GetStyled("BackgroundTransparency"), Kid.GuiState.Name)
+        "##,
+        0.3,
+    );
+    assert_eq!(
+        output,
+        [
+            "print: S.GuiState=Enum.GuiState.NonInteractable",
+            "print: Kid.GuiState=Enum.GuiState.NonInteractable",
+            "print: on true false NonInteractable 0.75 NonInteractable",
+            "print: S.GuiState=Enum.GuiState.Idle",
+            "print: Kid.GuiState=Enum.GuiState.Idle",
+            "print: off true true Idle 0 Idle",
+        ],
+        "server: {server}"
+    );
+}
+
 #[test]
 #[ignore]
 fn restyling_5000_instances() {
