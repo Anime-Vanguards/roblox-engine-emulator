@@ -24,6 +24,9 @@
 //!   by a write, Play or Stop does. A written TimePosition reads as written (beyond the end, negative too; NaN changes nothing);
 //!   while playing, past the end it ends the Sound at the next step and before the playback region it plays from the region's start.
 //!   PlaybackSpeed is held to 0..20 (float32; NaN changes nothing); 0 holds the playhead with the Sound still playing.
+//!   A script's TimePosition write costs a client a seek whatever it stores (0.30 us, the value it holds too), 0.39 when it
+//!   changes and 0.55 when the Sound is heard; a PlaybackSpeed write 0.14 when it changes (0.185 heard) and a quiet write when it
+//!   does not; NaN either way a quiet one ([`script_write`], cost.rs SOUND_TIME_POSITION_WRITE).
 //! - **Natural end and loops** (the sound step: at a frame's start, before PreAnimation; a client's after its PreRender handlers).
 //!   Not looped, a playhead at the end clears Playing and moves TimePosition to 0 without Changed, then fires Ended(SoundId) once.
 //!   Looped, it goes round to the loop's start, the time past the end kept, and fires DidLoop(SoundId, loops since Play), once a
@@ -237,6 +240,10 @@ pub struct Sounds {
     checked_structure: u64,
     /// Interned `Playing` property name for [`fast_is_playing`] without dereferencing `Rc<Names>`
     playing_name: NameId,
+    /// Interned `TimePosition` and `PlaybackSpeed` for [`script_write`]'s first look at every number write (none before [`install`])
+    time_position_name: NameId,
+    playback_speed_name: NameId,
+    sound_class: ClassId,
     /// Default getters installed by [`install`], for [`fast_read`]
     getters: Option<DefaultGetters>,
     /// Cached `<state dir>/sounds` path so [`length_of`] avoids env lookups and path joins on every load
@@ -256,6 +263,9 @@ impl Default for Sounds {
             advancing_count: 0,
             checked_structure: u64::MAX,
             playing_name: 0,
+            time_position_name: NameId::MAX,
+            playback_speed_name: NameId::MAX,
+            sound_class: ClassId::MAX,
             getters: None,
             sounds_dir: None,
         }
@@ -496,6 +506,50 @@ pub(crate) fn fast_time_length(state: &State, id: InstanceId) -> Option<f64> {
         Load::Loaded(length) => length,
         _ => 0.0,
     })
+}
+
+/// Whether a script's write (lua/instance.rs script_set_property, the one path a script's write takes, lua/raw.rs's fast one and
+/// the coercing one alike: these have no setter) is a number for a Sound's TimePosition (`Some(true)`) or PlaybackSpeed
+/// (`Some(false)`), which [`script_write`] stores; two compares of the name for any other write.
+#[inline]
+pub(crate) fn written(state: &State, id: InstanceId, name: NameId, value: &Value) -> Option<bool> {
+    let sounds = &state.sounds;
+    let time = name == sounds.time_position_name;
+    ((time || name == sounds.playback_speed_name) && matches!(value, Value::Number(_)) && state.dom.at(id).class == sounds.sound_class).then_some(time)
+}
+
+/// A script's write of a Sound's TimePosition (`time`) or PlaybackSpeed ([`written`]): stores it and says whether it changed and
+/// what it costs. NaN changes nothing; PlaybackSpeed is held to 0..20 (float32); a playing Sound's TimePosition is stored as its
+/// read before the write, so a write of the value it last held still moves the playhead. Priced as a client's (cost.rs
+/// SOUND_TIME_POSITION_WRITE): a TimePosition write costs a seek whatever it stores, more when it changes and more again when the
+/// Sound is heard; a PlaybackSpeed write that stores nothing new is quiet.
+pub(crate) fn script_write(engine: &Engine, id: InstanceId, name: NameId, time: bool, value: &Value) -> (bool, f64) {
+    let &Value::Number(to) = value else { return (false, crate::cost::WRITE_QUIET) };
+    if to.is_nan() {
+        return (false, crate::cost::WRITE_QUIET);
+    }
+    let heard = {
+        let mut state = engine.state.borrow_mut();
+        let state = &mut *state;
+        let sounds = &state.sounds;
+        let held = if sounds.advancing_count > 0 { sounds.kept.get(&id).filter(|kept| kept.advancing).map(|kept| whole_ms(kept.position_at(state.sched.time()))) } else { None };
+        if let (true, Some(before)) = (time, held) {
+            core::raw_set_silent(state, &engine.reflection, id, name, Value::Number(before));
+        }
+        held.is_some()
+    };
+    let stored = if time { to } else { f64::from(to.clamp(0.0, 20.0) as f32) };
+    let changed = crate::lua::instance::set_property(engine, id, name, Value::Number(stored));
+    use crate::cost::*;
+    let price = match (time, changed, heard) {
+        (true, false, _) => SOUND_TIME_POSITION_WRITE,
+        (true, true, false) => SOUND_TIME_POSITION_CHANGED,
+        (true, true, true) => SOUND_TIME_POSITION_HEARD,
+        (false, false, _) => WRITE_QUIET,
+        (false, true, false) => SOUND_SPEED_CHANGED,
+        (false, true, true) => SOUND_SPEED_HEARD,
+    };
+    (changed, price)
 }
 
 fn names(state: &State) -> Option<Rc<Names>> {
@@ -1198,6 +1252,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
     {
         let mut state = engine.state.borrow_mut();
         state.sounds.playing_name = names.playing;
+        state.sounds.time_position_name = names.time_position;
+        state.sounds.playback_speed_name = names.playback_speed;
+        state.sounds.sound_class = names.sound;
         state.sounds.names = Some(names.clone());
     }
     let sound = names.sound;
@@ -1278,55 +1335,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
         is_paused: is_paused_weak,
     });
 
-    // TimePosition and PlaybackSpeed writes: NaN changes nothing; PlaybackSpeed is held to 0..20 (float32). A playing Sound's
-    // TimePosition is stored as its read before the write, so a write of the value it last held still moves the playhead.
-    if let Some(info) = reflection.class_property(sound, names.time_position).cloned() {
-        let n = names.clone();
-        behaviors.add_setter(sound, names.time_position, Rc::new(move |lua, engine, id, value| {
-            let to = match value {
-                LuaValue::Number(to) => to,
-                LuaValue::Integer(to) => to as f64,
-                _ => match crate::lua::convert::coerce(lua, engine, &info, &value)? {
-                    Value::Number(to) => to,
-                    _ => return Ok(()),
-                },
-            };
-            if to.is_nan() {
-                return Ok(());
-            }
-            {
-                let mut state = engine.state.borrow_mut();
-                let state = &mut *state;
-                if state.sounds.advancing_count > 0
-                    && let Some(kept) = state.sounds.kept.get(&id)
-                    && kept.advancing
-                {
-                    let before = whole_ms(kept.position_at(state.sched.time()));
-                    core::raw_set_silent(state, &engine.reflection, id, n.time_position, Value::Number(before));
-                }
-            }
-            crate::lua::instance::script_set_property(engine, id, n.time_position, Value::Number(to));
-            Ok(())
-        }));
-    }
-    if let Some(info) = reflection.class_property(sound, names.playback_speed).cloned() {
-        let n = names.clone();
-        behaviors.add_setter(sound, names.playback_speed, Rc::new(move |lua, engine, id, value| {
-            let to = match value {
-                LuaValue::Number(to) => to,
-                LuaValue::Integer(to) => to as f64,
-                _ => match crate::lua::convert::coerce(lua, engine, &info, &value)? {
-                    Value::Number(to) => to,
-                    _ => return Ok(()),
-                },
-            };
-            if to.is_nan() {
-                return Ok(());
-            }
-            crate::lua::instance::script_set_property(engine, id, n.playback_speed, Value::Number(f64::from(to.clamp(0.0, 20.0) as f32)));
-            Ok(())
-        }));
-    }
+    // (TimePosition and PlaybackSpeed have no setter: a script's write takes the plain write path, fast or slow, and
+    // script_write stores and prices it there, once)
     drop(behaviors);
 
     let mut hooks = engine.hooks.borrow_mut();

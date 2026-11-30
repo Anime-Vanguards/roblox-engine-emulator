@@ -571,6 +571,98 @@ Say("region-ended", S.IsPlaying, S.TimePosition)
     ]);
 }
 
+/// A TimePosition or PlaybackSpeed write is charged once, at what a 0.747 client spends (cost.rs SOUND_TIME_POSITION_WRITE): a
+/// TimePosition write a seek whatever it stores, more when it changes and more again for a Sound heard (playing and loaded); a
+/// PlaybackSpeed write quiet unless it changes (held at 20, NaN); a TimePosition of NaN quiet. Each was charged twice (the setter's
+/// write and assign_member's), 0.60 us for any change. A string takes the same price and the coercion's.
+#[test]
+fn time_position_and_speed_writes_cost_what_a_client_spends_once() {
+    use crate::cost::*;
+    let body = r#"
+local function Each(Call)
+	Call()
+	local Start = os.clock()
+	for _ = 1, 50 do
+		Call()
+	end
+	return (os.clock() - Start) / 50
+end
+-- (each call writes twice, the statements of the quiet row's, so a row reads its price less a quiet write's)
+local function Rows(S, State)
+	local Empty = Each(function() end)
+	local Quiet = Each(function() S.Volume = 0.5 S.Volume = 0.5 end) - Empty
+	local function Row(Name, Call)
+		Say("price", State .. "/" .. Name, string.format("%.1f", (Each(Call) - Empty - Quiet) / 2 * 1e9))
+	end
+	Row("tp", function() S.TimePosition = 0.1 S.TimePosition = 0.2 end)
+	Row("tp held", function() S.TimePosition = 0.1 S.TimePosition = 0.1 end)
+	Row("tp nan", function() S.TimePosition = 0 / 0 S.TimePosition = 0 / 0 end)
+	Row("tp text", function() S.TimePosition = "0.1" S.TimePosition = "0.2" end)
+	Row("speed", function() S.PlaybackSpeed = 1 S.PlaybackSpeed = 1.25 end)
+	Row("speed held", function() S.PlaybackSpeed = 1 S.PlaybackSpeed = 1 end)
+	Row("speed past 20", function() S.PlaybackSpeed = 100 S.PlaybackSpeed = 100 end)
+	Row("speed nan", function() S.PlaybackSpeed = 0 / 0 S.PlaybackSpeed = 0 / 0 end)
+	S.PlaybackSpeed = 1
+	Row("volume", function() S.Volume = 0.5 S.Volume = 0.6 end)
+	Say("state", State, St(S))
+end
+-- (no handlers: a Changed handler's run would be priced on each change)
+local function Bare(Id)
+	local S = Instance.new("Sound")
+	S.SoundId = Id
+	S.Looped = true
+	S.Parent = workspace
+	return S
+end
+local S = Bare(TWO)
+Frames(2)
+S:Play()
+Frames(1)
+Rows(S, "heard")
+S:Pause()
+Frames(1)
+Rows(S, "paused")
+S:Stop()
+Frames(1)
+Rows(S, "stopped")
+local U = Bare("")
+U:Play()
+Frames(1)
+Rows(U, "unloaded")
+"#;
+    let ns = |seconds: f64| seconds * 1e9;
+    let quiet = ns(WRITE_QUIET);
+    for context in ["client", "server"] {
+        let lines = lines_of("setter-prices", context, body);
+        let price = |row: &str| -> f64 {
+            let line = lines.iter().find(|line| line.starts_with(&format!("price {row} "))).unwrap_or_else(|| panic!("no {row} in {lines:#?}"));
+            line.rsplit(' ').next().unwrap().parse().unwrap()
+        };
+        let near = |row: &str, want: f64, within: f64| {
+            let got = price(row);
+            assert!((got - want).abs() <= within, "{context} {row}: {got} ns over a quiet write, not {want}\n{lines:#?}");
+        };
+        let state_line = |state: &str| lines.iter().find(|line| line.starts_with(&format!("state {state} "))).cloned().unwrap_or_default();
+        assert!(state_line("heard").contains("Playing=true") && state_line("heard").contains("IsLoaded=true"), "{lines:#?}");
+        assert!(state_line("unloaded").contains("Playing=true") && state_line("unloaded").contains("IsLoaded=false"), "{lines:#?}");
+        for state in ["heard", "paused", "stopped", "unloaded"] {
+            let heard = state == "heard";
+            let at = |row: &str| format!("{state}/{row}");
+            near(&at("tp"), ns(if heard { SOUND_TIME_POSITION_HEARD } else { SOUND_TIME_POSITION_CHANGED }) - quiet, 1.0);
+            near(&at("tp held"), ns(SOUND_TIME_POSITION_WRITE) - quiet, 1.0);
+            near(&at("tp nan"), 0.0, 1.0);
+            near(&at("speed"), ns(if heard { SOUND_SPEED_HEARD } else { SOUND_SPEED_CHANGED }) - quiet, 1.0);
+            for held in ["speed held", "speed past 20", "speed nan"] {
+                near(&at(held), 0.0, 1.0);
+            }
+            // (the string's coercion on the slow path, never a second write's price)
+            let text = price(&at("tp text")) - price(&at("tp"));
+            assert!((0.0..50.0).contains(&text), "{context} {state}: a string write {text} ns over a number's\n{lines:#?}");
+            near(&at("volume"), 0.30e3 - quiet, 1.0);
+        }
+    }
+}
+
 /// If a host layer replaces a Sound getter after `world::sound::install`, `lua/raw.rs` falls back to the replacement instead of
 /// using its C fast read.
 #[test]

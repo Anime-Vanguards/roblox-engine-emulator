@@ -986,13 +986,26 @@ pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, value:
         _ => None,
     };
     // (a Player's Character: its events and, on a server, the old character's removal, services/players.rs)
-    let character = crate::services::players::is_character(&engine.state.borrow(), id, name);
-    let changed = if character { crate::services::players::write_character(engine, id, value) } else { set_property(engine, id, name, value) };
+    // (a Sound's TimePosition and PlaybackSpeed: what they store and what a client spends on them, world/sound.rs)
+    let (character, sound) = {
+        let state = engine.state.borrow();
+        (crate::services::players::is_character(&state, id, name), crate::world::sound::written(&state, id, name, &value))
+    };
+    let (changed, sound_price) = if character {
+        (crate::services::players::write_character(engine, id, value), None)
+    } else if let Some(time) = sound {
+        let (changed, price) = crate::world::sound::script_write(engine, id, name, time, &value);
+        (changed, Some(price))
+    } else {
+        (set_property(engine, id, name, value), None)
+    };
     let state = engine.state.borrow();
     let class = state.dom.at(id).class;
     let (placed, levels) = if changed { part_placement(engine, &state, class, id) } else { (false, 0) };
-    let price = crate::cost::write(&engine.reflection, class, engine.reflection.name(name), changed, placed)
-        * crate::cost::place_write_scale(&engine.options.place_prices, engine.options.profile.game.place_id(), engine.reflection.name(name), placed);
+    let price = sound_price.unwrap_or_else(|| {
+        crate::cost::write(&engine.reflection, class, engine.reflection.name(name), changed, placed)
+            * crate::cost::place_write_scale(&engine.options.place_prices, engine.options.profile.game.place_id(), engine.reflection.name(name), placed)
+    });
     let mut paid = price + write_touch(&state, id, name, engine.reflection.name(name), changed);
     if changed {
         paid += changed_levels(&state, id, engine.reflection.name(name), false, levels, part_ancestry(engine, &state, class, id));

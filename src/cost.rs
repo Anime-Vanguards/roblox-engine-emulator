@@ -2910,6 +2910,20 @@ fn camera_write(property: &str, placed: bool) -> Option<f64> {
     })
 }
 
+/// A script's write of a Sound's TimePosition or PlaybackSpeed (world/sound.rs script_write), in a playing client (roblox-sim, Studio
+/// 0.747: a headless client and its server, three sessions; os.clock around 700-6,000 writes a sample alternating two values or
+/// writing the one held, the median of 15 less an empty loop; a Sound playing, paused and stopped, with a looped asset loaded and with
+/// none). TimePosition: 0.30 us whatever it stores (the value it holds 0.30-0.31, no Changed), 0.39 when it changes (0.37-0.41), 0.55
+/// when the Sound is heard, playing and loaded (0.54-0.60); NaN a quiet write ([`WRITE_QUIET`]). PlaybackSpeed: 0.14 when it changes
+/// (0.13-0.15), 0.185 heard (0.18-0.20), and quiet when it does not (the value held, NaN, a value held at 20). A server spends more:
+/// TimePosition 0.82-1.08 changed and 0.60-0.63 held, PlaybackSpeed 0.39-0.47 (and a Volume write 0.28-0.43, a client's 0.09-0.10);
+/// ree charges a client's.
+pub const SOUND_TIME_POSITION_WRITE: f64 = 0.30e-6;
+pub const SOUND_TIME_POSITION_CHANGED: f64 = 0.39e-6;
+pub const SOUND_TIME_POSITION_HEARD: f64 = 0.55e-6;
+pub const SOUND_SPEED_CHANGED: f64 = 0.14e-6;
+pub const SOUND_SPEED_HEARD: f64 = 0.185e-6;
+
 /// Instance.new by class, in the parity bench: a Part 0.83 us, a MeshPart 1.89, a Model 0.58, a
 /// Frame 1.07, an ImageLabel 0.65 and ImageButton 1.07, a TextButton 1.44, a ScreenGui 1.54, a BillboardGui 1.18, a UIListLayout 1.41,
 /// a UIGradient 0.92, UIPadding and UIScale 0.72-0.78, a Motor6D 0.91, a Weld 0.52, and a Folder, Attachment, Bone, BindableEvent,

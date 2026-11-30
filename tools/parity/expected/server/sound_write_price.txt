@@ -1,0 +1,35 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+playing Playing true IsLoaded false
+playing TimePosition write dearer than three quiet writes true
+playing TimePosition written the value it holds dearer than three quiet writes true
+playing TimePosition written NaN under 1.6 quiet writes true
+playing TimePosition write dearer than a PlaybackSpeed write true
+playing PlaybackSpeed write dearer than 1.5 quiet writes true
+playing PlaybackSpeed write cheaper than a TimePosition write of the value it holds true
+playing PlaybackSpeed written the value it holds under 1.6 quiet writes true
+playing PlaybackSpeed written 100 again under 1.6 quiet writes true
+playing PlaybackSpeed written NaN under 1.6 quiet writes true
+playing written the values they hold, Changed 0  TimePosition 0.29999999999999999
+paused Playing false IsLoaded false
+paused TimePosition write dearer than three quiet writes true
+paused TimePosition written the value it holds dearer than three quiet writes true
+paused TimePosition written NaN under 1.6 quiet writes true
+paused TimePosition write dearer than a PlaybackSpeed write true
+paused PlaybackSpeed write dearer than 1.5 quiet writes true
+paused PlaybackSpeed write cheaper than a TimePosition write of the value it holds true
+paused PlaybackSpeed written the value it holds under 1.6 quiet writes true
+paused PlaybackSpeed written 100 again under 1.6 quiet writes true
+paused PlaybackSpeed written NaN under 1.6 quiet writes true
+paused written the values they hold, Changed 0  TimePosition 0.29999999999999999
+stopped Playing false IsLoaded false
+stopped TimePosition write dearer than three quiet writes true
+stopped TimePosition written the value it holds dearer than three quiet writes true
+stopped TimePosition written NaN under 1.6 quiet writes true
+stopped TimePosition write dearer than a PlaybackSpeed write true
+stopped PlaybackSpeed write dearer than 1.5 quiet writes true
+stopped PlaybackSpeed write cheaper than a TimePosition write of the value it holds true
+stopped PlaybackSpeed written the value it holds under 1.6 quiet writes true
+stopped PlaybackSpeed written 100 again under 1.6 quiet writes true
+stopped PlaybackSpeed written NaN under 1.6 quiet writes true
+stopped written the values they hold, Changed 0  TimePosition 0.29999999999999999
