@@ -71,6 +71,8 @@ pub struct InstanceSignals {
     pub attributes: Vec<(Str, SignalId)>,
     /// An Actor's message topics (lua/actors.rs)
     pub messages: Vec<(Str, SignalId)>,
+    /// GetStyledPropertyChangedSignal's, in the order they were made (styles/resolve.rs fires them in it)
+    pub styled: Vec<(NameId, SignalId)>,
 }
 
 impl InstanceSignals {
@@ -97,6 +99,7 @@ impl InstanceSignals {
             .chain(self.properties.iter().map(|(_, s)| *s))
             .chain(self.attributes.iter().map(|(_, s)| *s))
             .chain(self.messages.iter().map(|(_, s)| *s))
+            .chain(self.styled.iter().map(|(_, s)| *s))
     }
 }
 
@@ -1483,6 +1486,12 @@ impl Dom {
     pub fn count_of_class(&mut self, class: ClassId) -> usize {
         self.track_class(class);
         self.tracked[&class].len()
+    }
+
+    /// [`Dom::count_of_class`] of a class counted already (0 for one no call has asked for yet)
+    #[inline]
+    pub fn tracked_count(&self, class: ClassId) -> usize {
+        self.tracked.get(&class).map_or(0, |set| set.len())
     }
 
     /// Gives a live instance another class in place (a bundle's placeholder becoming the bundle's root:

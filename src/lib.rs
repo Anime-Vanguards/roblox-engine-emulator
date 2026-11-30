@@ -52,7 +52,7 @@ pub mod serve;
 pub mod services;
 pub mod signal;
 pub mod sound_length;
-mod styles;
+pub mod styles;
 pub(crate) mod sort;
 pub mod text_measure;
 pub mod timing;
@@ -929,6 +929,9 @@ pub struct State {
     pub loopback_log: Option<Vec<loopback::replicate::Change>>,
     /// A physics move is being stored (instance::raw_set_unsignalled): its property hooks see it as one
     pub quiet_write: bool,
+    /// The style pass is telling the property hooks of a styled value it changed (styles/resolve.rs): no script wrote the property,
+    /// whose own value is as it was (a layer redraws it; loopback's server and the recorder tell it from a write)
+    pub styled_write: bool,
     /// Number of instances that have ever created an AncestryChanged signal (instance::event_signal)
     pub ancestry_signals: u32,
     /// The scripts a running game starts and stops (scripts.rs)
@@ -1165,6 +1168,7 @@ impl Engine {
                 localization: Default::default(),
                 loopback_log: None,
                 quiet_write: false,
+                styled_write: false,
                 ancestry_signals: 0,
                 scripts: Default::default(),
                 styles: Default::default(),

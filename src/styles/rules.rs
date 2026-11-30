@@ -237,6 +237,8 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
         if put(&mut table, &name, value) {
             store_table(engine, id, names.properties, &table);
         }
+        // (the value set again restyles too: measured, tools/parity/probes/style_signals.luau "the same value")
+        super::values_set(&mut engine.state.borrow_mut(), id);
         Ok(none())
     }));
     add(rule, "SetProperties", method(move |lua, engine, id, args| {
@@ -250,6 +252,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
             }
         }
         store_table(engine, id, names.properties, &table);
+        super::values_set(&mut engine.state.borrow_mut(), id);
         Ok(none())
     }));
 

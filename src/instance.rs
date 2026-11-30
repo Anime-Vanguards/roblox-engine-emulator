@@ -417,6 +417,18 @@ pub fn property_signal(state: &mut State, reflection: &Reflection, id: InstanceI
     signal
 }
 
+/// GetStyledPropertyChangedSignal's signal for `name` (created on first use; styles/resolve.rs fires it at the style pass). Its
+/// text is a property signal's ("Signal SizeChanged"): not measured.
+pub fn styled_signal(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId) -> SignalId {
+    if let Some(&(_, signal)) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.styled.iter().find(|(held, _)| *held == name)) {
+        return signal;
+    }
+    let changed = format!("{}Changed", reflection.name(name));
+    let signal = state.signals.create_labelled(Str::from(changed.as_str()), Str::from(format!("Object.{changed}").as_str()));
+    state.dom.at_mut(id).cold_mut().signals.get_or_insert_with(Box::default).styled.push((name, signal));
+    signal
+}
+
 pub fn attribute_signal(state: &mut State, id: InstanceId, name: &Str) -> SignalId {
     if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.attribute(name.as_bytes())) {
         return signal;
@@ -631,6 +643,8 @@ pub fn notify_changed(
     name: NameId,
     old: Option<Value>,
 ) {
+    // (a GuiObject's Interactable: GuiState's Changed first, styles/mod.rs)
+    crate::styles::before_changed(state, reflection, hooks, id, name, old.as_ref());
     notify_changed_events(state, reflection, hooks, id, name, old.as_ref());
     notify_changed_hooks(state, reflection, hooks, id, name, old);
 }
@@ -1520,6 +1534,8 @@ pub fn set_attribute(state: &mut State, reflection: &Reflection, id: InstanceId,
     if let Some(signal) = state.dom.at(id).cold().signals.as_ref().and_then(|s| s.attribute(name.as_bytes())) {
         fire_measured(state, signal, Vec::new(), SignalKind::Attribute);
     }
+    // (a rule's or a sheet's: a token, styles/mod.rs)
+    crate::styles::attribute_changed(state, id);
 }
 
 pub fn add_tag(state: &mut State, id: InstanceId, tag: Str) {
@@ -1530,6 +1546,7 @@ pub fn add_tag(state: &mut State, id: InstanceId, tag: Str) {
     state.dom.bump_version(id);
     super::services::tag_added(state, id, &tag);
     super::services::collections::tag_changed(state, id);
+    crate::styles::tag_changed(state, id);
     log_tag(state, id, &tag);
 }
 
@@ -1552,6 +1569,7 @@ pub fn remove_tag(state: &mut State, id: InstanceId, tag: &Str) {
     state.dom.bump_version(id);
     super::services::tag_removed(state, id, tag);
     super::services::collections::tag_changed(state, id);
+    crate::styles::tag_changed(state, id);
     log_tag(state, id, tag);
 }
 

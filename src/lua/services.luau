@@ -2551,14 +2551,6 @@ for _, Class in { "AccessoryDescription", "MakeupDescription" } do
 		return nil
 	end)
 end
--- GetStyledPropertyChangedSignal(property) is the property's changed signal, as GetPropertyChangedSignal gives it ("Signal
--- AssetIdChanged"; "Nope is not a valid property name."): a style sheet's changes are the GUI layer's
-Method("Instance", "GetStyledPropertyChangedSignal", function(Self, Property)
-	if Property == nil then
-		error("Argument 1 missing or nil", 0)
-	end
-	return Self:GetPropertyChangedSignal(Property)
-end)
 
 -- HumanoidDescription:GetAccessories / SetAccessories (measured likewise): the description keeps one ordered list of
 -- accessories. A rigid one comes from its type's property (HatAccessory, HairAccessory, FaceAccessory, NeckAccessory,

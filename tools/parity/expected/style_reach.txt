@@ -1,0 +1,27 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+outer link only A bt=0.5 bsp=1 | Kid bt=0.5 bsp=1 | B bt=0.5 bsp=1
+an inner link to a sheet that sets another property A bt=0 bsp=3 | Kid bt=0 bsp=3 | B bt=0.5 bsp=1
+an inner link with no sheet A bt=0.5 bsp=1 | Kid bt=0.5 bsp=1
+an inner link to a sheet outside the data model A bt=0.5 bsp=1 | Kid bt=0.5 bsp=1
+links Outer then Inner B bt=0.5 bsp=1
+links Inner then Outer B bt=0 bsp=3
+links (no sheet) then Outer B bt=0 bsp=1
+links (sheet outside) then Outer B bt=0 bsp=1
+Outer alone again B bt=0.5 bsp=1
+linked in A, selector ScreenGui > Frame A bt=0 bsp=1 | Kid bt=0 bsp=1
+linked in A, selector ScreenGui >> Frame A bt=0 bsp=1 | Kid bt=0 bsp=1
+linked in A, selector ScreenGui Frame A bt=0 bsp=1 | Kid bt=0 bsp=1
+linked in A, selector > Frame A bt=0.5 bsp=1 | Kid bt=0.5 bsp=1
+linked in A, selector #A > Frame A bt=0 bsp=1 | Kid bt=0.5 bsp=1
+linked in A, selector #A A bt=0.5 bsp=1 | Kid bt=0 bsp=1
+S derives D1 (0.2) and D2, both derive C (0.1) B bt=0.20000000298023224 bsp=1
+token on D1 (4) and D2 (5) B bt=0.20000000298023224 bsp=5
+token on C (6) only B bt=0.20000000298023224 bsp=6
+derives a sheet outside the data model (9) B bt=0 bsp=1
+states Off NonInteractable bsp=8 | OffKid NonInteractable bsp=8 | Hidden Idle bsp=1 | HiddenKid NonInteractable bsp=8
+shown again HiddenKid NonInteractable bsp=8
+hidden itself HiddenKid NonInteractable bsp=8
+a hidden parent, the object not Interactable Off Idle bsp=8 | OffKid NonInteractable bsp=8
+events of the parent's Interactable off and on 2 2 2 Top.GuiState,Child.GuiState,Deep.GuiState,Top.Interactable,Top.GuiState,Child.GuiState,Deep.GuiState,Top.Interactable
+the child not Interactable itself 2 0 0 Top.GuiState,Top.Interactable,Top.GuiState,Top.Interactable

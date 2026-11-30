@@ -2599,9 +2599,7 @@ pub fn install_gui_behaviors(engine: &Rc<Engine>) {
         }
     }
     if let Some(gui_object) = class(&reflection, "GuiObject") {
-        if let Some(name) = n("GuiState") {
-            behaviors.add_getter(gui_object, name, getter(|lua, engine, _| Ok(enum_item(lua, engine, "GuiState", "Idle")?)));
-        }
+        // (GuiState's getter is the styles' own: styles/mod.rs gui_state)
         // Tween* methods apply the end values at once and report Completed at the next resumption.
         // Their arguments are cast first, from the last to the first (Studio 0.747, a playing client and a server:
         // tools/parity/probes/tween_args.luau): the callback (nil or a function, else "Unable to cast <value> to Function"),

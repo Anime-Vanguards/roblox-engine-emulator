@@ -986,6 +986,15 @@ pub const PARENT_KEPT: f64 = 0.034e-6;
 /// A method call the table below does not name, beyond the Luau around it (the parity bench, its whole-corpus sessions: FindFirstChild's
 /// first of 20 children 58 ns, FindFirstAncestorOfClass 60; a Studio playtest client read 45 over the Luau of the older prices)
 pub const CALL: f64 = 0.058e-6;
+/// What GetStyled costs a client beyond [`CALL`] on an instance a StyleLink reaches: a styled property's 0.20-0.23 us in all, another
+/// property's 0.10-0.11 (two headless 0.747 client sessions, 2,000 calls a sample less an empty loop: styling/probes/reference
+/// cost-1.txt, cost-2.txt). An instance no link reaches keeps [`CALL`] (the sessions' 0.18-0.27 there are not charged: a run without
+/// styles costs what it did).
+pub const GET_STYLED_REACHED: f64 = 0.20e-6 - CALL;
+pub const GET_STYLED_UNSTYLED_NAME: f64 = 0.105e-6 - CALL;
+/// AddTag or RemoveTag of an instance a StyleLink reaches, beyond the call: an add and a remove 2.49-2.51 us there against 1.49-1.83 on
+/// an instance no link reaches (the same sessions), half each
+pub const TAG_STYLED: f64 = 0.4e-6;
 /// HttpService:JSONEncode and JSONDecode by what they handle, beyond [`method`]'s price for the call ([`JSON_CALL`]), in seconds: a byte
 /// of the JSON text written or parsed and a value written or made (each table, string, number and boolean of the document). What a
 /// decode makes and an encode's text are the engine's own allocations (a host function's: lua_sethostcfunction), so these prices carry
@@ -3111,6 +3120,14 @@ pub fn method(name: &str) -> f64 {
         "BindActivate" => 0.078,
         "GetCurrentLocalToolIcon" => 0.07,
         "SetCore" => 2.1,
+        // (StyleRule's and StyleBase's, beyond the Luau around them: two headless 0.747 client sessions, 2,000 calls a sample less an
+        // empty loop: SetProperty of the same or a new value 0.45-0.48 us, GetProperty 0.10-0.16, GetProperties of one entry 0.65-0.68,
+        // GetStyleRules of one rule 0.30-0.77; a Selector write is a GUI-less instance's write, 0.28-0.34, and SetAttribute's price
+        // stands for a token's, 0.52-0.57)
+        "SetProperty" => 0.46,
+        "GetProperty" => 0.12,
+        "GetProperties" => 0.66,
+        "GetStyleRules" => 0.30,
         _ => return CALL,
     }
 }

@@ -990,6 +990,12 @@ impl Scheduler {
         self.defer_costing(target, args, 0.0);
     }
 
+    /// Holds what is deferred from now (`on`) for a later point, or stops: a server's style pass's signals wait for its Heartbeat
+    /// handlers (styles/resolve.rs, heartbeat_timers takes them in)
+    pub(crate) fn hold(&mut self, on: bool) {
+        self.holding = on;
+    }
+
     /// task.defer: one level deeper than the thread that calls it (a chain of them is cut at [`MAX_REENTRANCY`]).
     pub fn defer_task(&mut self, target: JobTarget, args: Vec<Value>) {
         self.event_depth += 1;
@@ -2302,8 +2308,13 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             // (Studio 0.747, a server whose client ran in a process of its own; six sessions): GetLargestCutoffDistance, which takes
             // nothing in, sees a part made at PostSimulation, at a task.wait or a task.delay resumption from that pass on, one made in
             // the pass from a later physics step; tools/parity/probes/camera_cutoff.luau.
-            if engine.options.server() {
+            let server = engine.options.server();
+            if server {
                 crate::luau_profile::engine_step("physics", || crate::world::broadphase::index_parts(engine));
+                // A server's style pass: after the task.wait / task.delay resumptions and before the deferred threads they leave (a
+                // thread they deferred reads the new styles), its signals after the Heartbeat handlers (measured, roblox-sim 0.747, a
+                // server's game script: tools/parity/probes/style_signals.luau; styles/resolve.rs holds them back)
+                crate::styles::pass(engine);
             }
             // (the pass, the Heartbeat handlers and the flush after them share the script timeout's timer, while each task.wait /
             // task.delay resumption before the pass has its own: measured, a 0.747 headless client and a server, a deferred thread
@@ -2313,7 +2324,16 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             engine.state.borrow_mut().sched.heartbeat_point = Some(point);
             // (Heartbeat's handlers are those it has now: what the pass connects runs from the next frame, services/mod.rs)
             crate::services::freeze_heartbeat(engine);
-            flush_deferred_once(lua, engine)
+            let flushed = flush_deferred_once(lua, engine);
+            // (the style pass's signals, for after the Heartbeat handlers)
+            if server {
+                let mut state = engine.state.borrow_mut();
+                if !state.sched.held.is_empty() {
+                    let held = std::mem::take(&mut state.sched.held);
+                    state.sched.deferred.extend(held);
+                }
+            }
+            flushed
         }
         TimerFlush::AfterAll => flush_deferred(lua, engine),
     }
@@ -2600,6 +2620,24 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         start_cold_tracking(lua, engine);
     }
     flush_deferred(lua, engine)?;
+    // A client's style pass: at the frame's start, before the render step (a change made anywhere in the last frame but its
+    // PreRender handlers is seen by this frame's), its signals after the PreRender handlers with what they defer (measured,
+    // roblox-sim 0.747, a headless client: tools/parity/probes/style_signals.luau; styles/resolve.rs). Edit mode's likewise, not
+    // measured.
+    if !engine.options.server() {
+        // (the pass's warnings reach LogService.MessageOut at once, before the frame's resumptions read them: measured,
+        // tools/parity/probes/style_values.luau, a warning read right after the frame's task.wait resumption)
+        let logged = engine.state.borrow().sched.log_queue.len();
+        crate::styles::pass(engine);
+        let mut lines = {
+            let mut state = engine.state.borrow_mut();
+            let queue = &mut state.sched.log_queue;
+            if queue.len() > logged { queue.drain(logged..).collect::<Vec<_>>() } else { Vec::new() }
+        };
+        if !lines.is_empty() {
+            deliver_lines(lua, engine, &mut lines)?;
+        }
+    }
     run_phase(lua, engine, Phase::RenderStep, "renderBindings", delta)?;
     let server = engine.options.server();
     let edit_mode = engine.state.borrow().sched.edit_mode;

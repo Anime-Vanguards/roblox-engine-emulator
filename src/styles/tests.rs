@@ -357,3 +357,159 @@ fn rule_values_transitions_and_conditions_are_kept_as_given() {
     assert_eq!(transitions.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>(), ["*", "Rotation"]);
     assert_eq!(super::conditions(&state, reflection, query).len(), 1);
 }
+
+fn start_play() -> (Lua, Rc<Engine>) {
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    (lua, engine)
+}
+
+/// The instance named `name` in the DataModel
+fn named(engine: &Engine, name: &str) -> crate::InstanceId {
+    let state = engine.state.borrow();
+    state.dom.descendants(engine.world().game).into_iter().find(|&node| &*state.dom.at(node).name.to_str_lossy() == name).unwrap()
+}
+
+/// A run with no StyleLink notes nothing for a pass and runs none: renames, tags, moves and a rule's writes leave the pass's sets
+/// empty and the store too (the cost goal: a run without styles pays a branch a hook and a count a frame).
+#[test]
+fn a_run_with_no_link_runs_no_pass() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r#"
+        local F = Instance.new("Frame")
+        F.Parent = workspace
+        for Index = 1, 10 do
+            F.Name = "F" .. Index
+            F:AddTag("T" .. Index)
+            F.Parent = if Index % 2 == 0 then nil else workspace
+            task.wait()
+        end
+        local Sheet = Instance.new("StyleSheet")
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "Frame"
+        Rule:SetProperty("BackgroundTransparency", 0.5)
+        Rule.Parent = Sheet
+        Sheet.Parent = workspace
+        task.wait()
+        print(F:GetStyled("BackgroundTransparency"), Rule.SelectorError)
+        "#,
+        0.5,
+    );
+    assert_eq!(output, ["print: 0 "]);
+    let state = engine.state.borrow();
+    let pass = &state.styles.pass;
+    assert!(!pass.live && pass.calm() && pass.store.is_empty() && pass.cascades.is_empty() && pass.rules.is_empty());
+    // (the styles' property hook is a keyed one: a write of another property calls nothing of it)
+    let hooks = engine.hooks.borrow();
+    for name in ["Priority", "Name", "Selector", "PropertiesSerialize", "StyleSheet", "Interactable", "GuiState"] {
+        assert_ne!(hooks.property_mask_for(engine.reflection.name_id(name).unwrap()), 0, "{name} is not keyed");
+    }
+}
+
+/// `styles::styled` gives a layer what GetStyled reads where a style gives it, and nothing where the own value differs from the
+/// default; the pass tells the property hooks of each styled value it changes, with `State::styled_write` raised, and fires no
+/// Changed.
+#[test]
+fn a_layer_reads_styled_values_and_hears_them_change() {
+    let (lua, engine) = start_play();
+    let heard: Rc<std::cell::RefCell<Vec<(crate::InstanceId, crate::NameId, bool)>>> = Rc::default();
+    {
+        let heard = heard.clone();
+        engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| heard.borrow_mut().push((id, name, state.styled_write))));
+    }
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Name = "Styled"
+        F.Parent = Gui
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "#Styled"
+        Rule:SetProperty("BackgroundTransparency", 0.5)
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        F.Changed:Connect(function(Name) print("Changed", Name) end)
+        task.wait()
+        task.wait()
+        print(F:GetStyled("BackgroundTransparency"), F.BackgroundTransparency)
+        "##,
+        0.2,
+    );
+    assert_eq!(output, ["print: 0.5 0"]);
+    let frame = named(&engine, "Styled");
+    let name = crate::K::BackgroundTransparency as crate::NameId;
+    {
+        let state = engine.state.borrow();
+        assert_eq!(super::styled(&state, frame, name).and_then(Value::as_number), Some(0.5));
+        assert_eq!(super::styled(&state, frame, crate::K::BackgroundColor3 as crate::NameId).map(|_| ()), None);
+    }
+    let styled: Vec<_> = heard.borrow().iter().filter(|(id, _, styled)| *id == frame && *styled).map(|&(_, name, _)| name).collect();
+    assert_eq!(styled, [name]);
+    // (an own value that differs from the default: the layer reads it, not the style)
+    crate::lua::instance::set_property(&engine, frame, name, Value::Number(0.25));
+    assert_eq!(super::styled(&engine.state.borrow(), frame, name).map(|_| ()), None);
+}
+
+/// The pass's host time for 5,000 instances restyled through one token (`cargo test --release -- --ignored --nocapture
+/// restyling_5000`): the client takes about 1 us an instance (styling/probes/reference cost-1.txt); prints the median of 9.
+#[test]
+#[ignore]
+fn restyling_5000_instances() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r#"
+        local Gui = Instance.new("ScreenGui")
+        for Index = 1, 5000 do
+            local L = Instance.new("TextLabel")
+            L.Name = "L" .. Index
+            L.Parent = Gui
+        end
+        local Sheet = Instance.new("StyleSheet")
+        Sheet:SetAttribute("T", 0.5)
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "TextLabel"
+        Rule:SetProperty("BackgroundTransparency", "$T")
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print(Gui.L1:GetStyled("BackgroundTransparency"))
+        "#,
+        0.1,
+    );
+    assert_eq!(output, ["print: 0.5"]);
+    let sheet = named(&engine, "StyleSheet");
+    let mut times = Vec::new();
+    for round in 0..9 {
+        crate::lua::instance::set_attribute(&engine, sheet, crate::value::Str::from("T"), Value::Number(0.25 + round as f64 / 100.0));
+        let start = std::time::Instant::now();
+        super::pass(&engine);
+        times.push(start.elapsed().as_secs_f64());
+        // (the labels and their ScreenGui, whose AutoLocalize and SelectionGroup take styles)
+        assert_eq!(engine.state.borrow().styles.pass.store.len(), 5001);
+    }
+    times.sort_by(f64::total_cmp);
+    let calm = {
+        let start = std::time::Instant::now();
+        super::pass(&engine);
+        start.elapsed().as_secs_f64()
+    };
+    println!("restyling 5000: median {:.3} ms ({:.3} us an instance), a calm pass {:.1} us", times[4] * 1e3, times[4] * 1e6 / 5000.0, calm * 1e6);
+}

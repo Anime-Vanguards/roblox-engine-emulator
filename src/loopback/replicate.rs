@@ -752,7 +752,8 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
         }
     }));
     hooks.property_changed.push(Box::new(move |state, id, name| {
-        if state.dom.at(id).flags & flags::REPLICATED == 0 || name == K::Parent as NameId {
+        // (a styled value the style pass changed is no write: each side resolves its own, styles/resolve.rs)
+        if state.dom.at(id).flags & flags::REPLICATED == 0 || name == K::Parent as NameId || state.styled_write {
             return;
         }
         let quiet = state.quiet_write;

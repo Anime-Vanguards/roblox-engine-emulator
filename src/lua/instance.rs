@@ -2109,37 +2109,19 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     behaviors.add_method(base, K::GetPropertyChangedSignal as NameId, strings(NAME, method(|lua, engine, id, args| {
         // (what the call costs, its errors' included, as raw.rs base_call charges it where it does not reach this)
         charge_work(engine, crate::cost::PROPERTY_SIGNAL);
-        let class = engine.state.borrow().dom.at(id).class;
-        let text = args.string(1).map(|s| s.as_bytes().to_vec()).unwrap_or_default();
-        let shown = String::from_utf8_lossy(&text);
-        // (a property a game script lacks the capability for raises the read's error, one scripts cannot use at all (NotScriptable:
-        // PVInstance.Origin, Model.WorldPivotData) "Origin is not a scriptable property.", and any other name, a deprecated lower-case
-        // one with no member of its own too, "Nope is not a valid property name."; measured, Studio 0.747, a client and a server:
-        // tools/parity/probes/instance_api_texts.luau)
-        // (the harness's own code at `--identity 4` reads what identity 4 may: Engine::harness_member, a script's Source say)
-        let name = engine.reflection.name_id_bytes(&text);
-        let member = name.map_or(Member::None, |name| engine.resolve_member(class, name));
-        let (member, granted) = match (member, name) {
-            (Member::Refused { .. }, Some(name)) => match engine.harness_member(lua, class, name) {
-                Some(held @ Member::Property { .. }) => (held, true),
-                _ => (member, false),
-            },
-            _ => (member, false),
-        };
-        if let Some(capability) = capability_property(engine, class, &text).filter(|_| !granted) {
-            charge_work(engine, crate::cost::CAPABILITY_READ_REFUSED);
-            return raise(format!("The current thread cannot read '{shown}' (lacking capability {capability})"));
-        }
-        let (Member::Property { .. }, Some(name)) = (member, name) else {
-            // (and a property a client hides with no permit at all, Instance.Tags: reflection.rs CAPABILITY_PROPERTIES)
-            if name.is_some_and(|name| engine.reflection.class_property(class, name).is_some() || engine.reflection.restriction(class, name).is_some()) {
-                return raise(format!("{shown} is not a scriptable property."));
-            }
-            return raise(format!("{} is not a valid property name.", key_text(args.get(1))));
-        };
+        let name = signal_property(lua, engine, id, args)?;
         let signal = core::property_signal(&mut engine.state.borrow_mut(), &engine.reflection, id, name);
         Ok(values([signal_value(lua, engine, signal)?]))
     })));
+    // GetStyledPropertyChangedSignal: a signal of its own the style pass fires (styles/resolve.rs), for the names
+    // GetPropertyChangedSignal takes, with its errors (not measured apart: the Luau stand-in measured them as its)
+    if let Some(styled) = reflection.name_id("GetStyledPropertyChangedSignal") {
+        behaviors.add_method(base, styled, strings(NAME, method(|lua, engine, id, args| {
+            let name = signal_property(lua, engine, id, args)?;
+            let signal = core::styled_signal(&mut engine.state.borrow_mut(), &engine.reflection, id, name);
+            Ok(values([signal_value(lua, engine, signal)?]))
+        })));
+    }
     // (a number names the attribute of its text, as SetAttribute takes it: measured likewise, GetAttribute(5) reads what
     // SetAttribute(5, 1) set)
     behaviors.add_method(base, K::GetAttribute as NameId, strings(NAME, method(|lua, engine, id, args| {
@@ -2210,11 +2192,19 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         if let Some(tag) = string_arg(args, 1) {
             core::add_tag(&mut engine.state.borrow_mut(), id, tag);
         }
+        // (an instance a StyleLink reaches: cost.rs TAG_STYLED)
+        if crate::styles::reached(&engine.state.borrow(), id) {
+            charge_work(engine, crate::cost::TAG_STYLED);
+        }
         Ok(none())
     })));
     behaviors.add_method(base, K::RemoveTag as NameId, strings(NAME, method(|_, engine, id, args| {
         if let Some(tag) = string_arg(args, 1) {
             core::remove_tag(&mut engine.state.borrow_mut(), id, &tag);
+        }
+        // (an instance a StyleLink reaches: cost.rs TAG_STYLED)
+        if crate::styles::reached(&engine.state.borrow(), id) {
+            charge_work(engine, crate::cost::TAG_STYLED);
         }
         Ok(none())
     })));
@@ -2274,14 +2264,71 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         let serial = engine.state.borrow().dom.at(id).serial;
         Ok(values([LuaValue::String(lua.create_string(format!("RUR_{serial}"))?)]))
     }));
+    // GetStyled(name): a styled property's own value where it differs from the class default, else the value the last style pass
+    // resolved, else the default; any other property as a script reads it (styles/mod.rs get_styled). Measured, roblox-sim 0.747, a
+    // client and a server: tools/parity/probes/style_modified.luau, style_values.luau, style_signals.luau. (The second argument, a
+    // pseudo-instance's selector, is not emulated yet.)
     behaviors.add_method(base, K::GetStyled as NameId, strings(NAME, method(|lua, engine, id, args| {
         let name = stored_name(engine, id, property_name_arg(engine, id, args, "GetStyled")?);
-        let value = engine.state.borrow().dom.raw_get(id, name).cloned();
+        let (styled, reached) = {
+            let state = engine.state.borrow();
+            (crate::styles::get_styled(&state, &engine.reflection, &engine.hooks.borrow(), id, name), crate::styles::reached(&state, id))
+        };
+        // (a styled instance's call costs a client more: cost.rs GET_STYLED_REACHED)
+        if reached {
+            charge_work(engine, if styled.is_some() { crate::cost::GET_STYLED_REACHED } else { crate::cost::GET_STYLED_UNSTYLED_NAME });
+        }
+        let value = match styled {
+            Some(value) => value,
+            // (Parent reads nil, measured: style_values.luau; every other property as a script reads it)
+            None if name == K::Parent as NameId => None,
+            None => {
+                let class = engine.state.borrow().dom.at(id).class;
+                return match get_member(lua, engine, id, class, name) {
+                    Some(read) => Ok(values([read?])),
+                    None => Ok(values([LuaValue::Nil])),
+                };
+            }
+        };
         Ok(values([match value {
             Some(value) => convert::to_lua(lua, engine, &value)?,
             None => LuaValue::Nil,
         }]))
     })));
+}
+
+/// The property GetPropertyChangedSignal and GetStyledPropertyChangedSignal name (their string parameter), or the error a client
+/// raises for the name
+fn signal_property(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> Result<NameId, Flow> {
+    let class = engine.state.borrow().dom.at(id).class;
+    let text = args.string(1).map(|s| s.as_bytes().to_vec()).unwrap_or_default();
+    let shown = String::from_utf8_lossy(&text);
+    // (a property a game script lacks the capability for raises the read's error, one scripts cannot use at all (NotScriptable:
+    // PVInstance.Origin, Model.WorldPivotData) "Origin is not a scriptable property.", and any other name, a deprecated lower-case
+    // one with no member of its own too, "Nope is not a valid property name."; measured, Studio 0.747, a client and a server:
+    // tools/parity/probes/instance_api_texts.luau)
+    // (the harness's own code at `--identity 4` reads what identity 4 may: Engine::harness_member, a script's Source say)
+    let name = engine.reflection.name_id_bytes(&text);
+    let member = name.map_or(Member::None, |name| engine.resolve_member(class, name));
+    let (member, granted) = match (member, name) {
+        (Member::Refused { .. }, Some(name)) => match engine.harness_member(lua, class, name) {
+            Some(held @ Member::Property { .. }) => (held, true),
+            _ => (member, false),
+        },
+        _ => (member, false),
+    };
+    if let Some(capability) = capability_property(engine, class, &text).filter(|_| !granted) {
+        charge_work(engine, crate::cost::CAPABILITY_READ_REFUSED);
+        return raise(format!("The current thread cannot read '{shown}' (lacking capability {capability})"));
+    }
+    let (Member::Property { .. }, Some(name)) = (member, name) else {
+        // (and a property a client hides with no permit at all, Instance.Tags: reflection.rs CAPABILITY_PROPERTIES)
+        if name.is_some_and(|name| engine.reflection.class_property(class, name).is_some() || engine.reflection.restriction(class, name).is_some()) {
+            return raise(format!("{shown} is not a scriptable property."));
+        }
+        return raise(format!("{} is not a valid property name.", key_text(args.get(1))));
+    };
+    Ok(name)
 }
 
 /// The name an instance keeps property `name`'s value under (a constrained value's ConstrainedValue is its Value)
