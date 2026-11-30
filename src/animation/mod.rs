@@ -97,6 +97,47 @@ struct Track {
     stale: bool,
     /// The TimePosition a script wrote since the last step, as written (the property reads it as the step will take it)
     written: Option<f64>,
+    /// The asset it plays, as its Animation named it when it was loaded (the key of its copies on the other side of a loopback
+    /// pair: [`replicate`])
+    asset: Str,
+    relay: Relay,
+}
+
+/// Where a track's changes go in a loopback pair ([`replicate`]): a script's own track sends them when it replicates; a copy of
+/// another side's track ([`receive`]) sends nothing on a client, and on the server goes on to the other clients, not to the one
+/// whose player it came from (`Some(player)`)
+#[derive(Clone, Copy, PartialEq)]
+enum Relay {
+    Own,
+    Copy(Option<InstanceId>),
+}
+
+/// A change of a track that its copy on the other side of a loopback pair follows ([`receive`]; loopback/replicate.rs carries it):
+/// what a script did to the track, with the values the copy takes
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackOp {
+    /// Played (fade, weight, speed) from `time`, with the Looped and Priority a script wrote, which the copy takes first
+    Play { fade: f64, weight: f64, speed: f64, time: f64, looped: Option<bool>, priority: Option<crate::reflection::EnumItemId> },
+    /// Stopped, with this fade
+    Stop(f64),
+    /// AdjustSpeed
+    Speed(f64),
+    /// AdjustWeight: the weight and the fade
+    Weight(f64, f64),
+    /// TimePosition written
+    Time(f64),
+    Looped(bool),
+    Priority(crate::reflection::EnumItemId),
+}
+
+/// One [`TrackOp`] on its way: the sender's Animator (mapped at delivery), the asset its track plays, and (the server passing on a
+/// client's track) the player whose client it came from, which is not sent it back
+#[derive(Clone)]
+pub struct TrackMsg {
+    pub animator: InstanceId,
+    pub asset: Str,
+    pub op: TrackOp,
+    pub except: Option<InstanceId>,
 }
 
 #[derive(Default)]
@@ -114,6 +155,8 @@ struct Animations {
     /// something inside the model changed, not every step
     rigs: FxHashMap<InstanceId, (InstanceId, u32, Rc<Rig>)>,
     played: u64,
+    /// The copies of the other side's tracks ([`receive`]) by Animator: each asset's one track, kept (pinned) as long as the Animator
+    copies: FxHashMap<InstanceId, Vec<(Str, InstanceId)>>,
 }
 
 type Shared = Rc<RefCell<Animations>>;
@@ -316,6 +359,12 @@ fn load(lua: &Lua, engine: &Rc<Engine>, shared: &Shared, names: &Names, owner: I
         return Err(Flow::Error(ScriptError::plain("LoadAnimation requires an Animation object")));
     };
     let animator = animator_of(engine, names, owner, true)?.expect("made");
+    let track = load_track(engine, shared, names, animator, animation, Relay::Own)?;
+    Ok(values([instance_value(lua, engine, track)?]))
+}
+
+/// A new track of `animator` for `animation` (LoadAnimation's work)
+fn load_track(engine: &Rc<Engine>, shared: &Shared, names: &Names, animator: InstanceId, animation: InstanceId, relay: Relay) -> Result<InstanceId, Flow> {
     let (uri, animation_name) = {
         let state = engine.state.borrow();
         (animation_uri(&state, names, animation), state.dom.at(animation).name.clone())
@@ -405,9 +454,10 @@ fn load(lua: &Lua, engine: &Rc<Engine>, shared: &Shared, names: &Names, owner: I
         fade_left: 0.0,
         order: 0,
         markers: Vec::new(),
+        asset: Str::from(uri.as_str()),
+        relay,
     });
-    drop(animations);
-    Ok(values([instance_value(lua, engine, track)?]))
+    Ok(track)
 }
 
 fn playing_tracks(lua: &Lua, engine: &Rc<Engine>, shared: &Shared, names: &Names, owner: InstanceId) -> Result<LuaMultiValue, Flow> {
@@ -536,10 +586,7 @@ fn fade_to(track: &mut Track, target: f64, fade: f64) {
     track.fade_left = fade.max(0.0) as f32;
 }
 
-fn play(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, args: &Args) {
-    let fade = number_arg(args, 1, DEFAULT_FADE);
-    let weight = number_arg(args, 2, 1.0);
-    let speed = number_arg(args, 3, 1.0);
+fn play(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, fade: f64, weight: f64, speed: f64) {
     refresh(engine, shared, id);
     let animator = {
         let mut guard = shared.borrow_mut();
@@ -570,14 +617,27 @@ fn play(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, args: &
     };
     let (animator, time) = animator;
     let reflection = &engine.reflection;
-    let mut state = engine.state.borrow_mut();
-    set(&mut state, reflection, id, names.is_playing, Value::Bool(true));
-    set(&mut state, reflection, id, names.time_position, Value::Number(time));
-    set(&mut state, reflection, id, names.speed, Value::Number(speed));
-    set(&mut state, reflection, id, names.weight_target, Value::Number(weight as f32 as f64));
-    if state.dom.get(animator).is_some() {
-        core::fire_event(&mut state, animator, names.animation_played, vec![Value::Instance(id)]);
+    {
+        let mut state = engine.state.borrow_mut();
+        set(&mut state, reflection, id, names.is_playing, Value::Bool(true));
+        set(&mut state, reflection, id, names.time_position, Value::Number(time));
+        set(&mut state, reflection, id, names.speed, Value::Number(speed));
+        set(&mut state, reflection, id, names.weight_target, Value::Number(weight as f32 as f64));
+        if state.dom.get(animator).is_some() {
+            core::fire_event(&mut state, animator, names.animation_played, vec![Value::Instance(id)]);
+        }
     }
+    replicate(engine, shared, id, || {
+        let (looped, priority) = written_flags(engine, shared, names, id);
+        TrackOp::Play { fade, weight, speed, time, looped, priority }
+    });
+}
+
+/// The Looped and Priority a script wrote to `id` (None where it wrote none: the asset's own hold)
+fn written_flags(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId) -> (Option<bool>, Option<crate::reflection::EnumItemId>) {
+    let (looped, priority) = shared.borrow().tracks.get(&id).map_or((false, false), |track| (track.set_looped, track.set_priority));
+    let state = engine.state.borrow();
+    (looped.then(|| state.dom.boolean(id, names.looped).unwrap_or(false)), priority.then(|| state.dom.raw_get(id, names.priority).and_then(Value::as_enum)).flatten())
 }
 
 /// Stops a playing track: IsPlaying false and Stopped now, the fade-out from here.
@@ -591,11 +651,199 @@ fn stop(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, fade: f
         track.playing = false;
         fade_to(track, 0.0, fade);
     }
-    let reflection = &engine.reflection;
-    let mut state = engine.state.borrow_mut();
-    set(&mut state, reflection, id, names.is_playing, Value::Bool(false));
-    set(&mut state, reflection, id, names.weight_target, Value::Number(0.0));
-    core::fire_event(&mut state, id, names.stopped, Vec::new());
+    {
+        let reflection = &engine.reflection;
+        let mut state = engine.state.borrow_mut();
+        set(&mut state, reflection, id, names.is_playing, Value::Bool(false));
+        set(&mut state, reflection, id, names.weight_target, Value::Number(0.0));
+        core::fire_event(&mut state, id, names.stopped, Vec::new());
+    }
+    replicate(engine, shared, id, || TrackOp::Stop(fade));
+}
+
+/// AdjustSpeed: the speed from the next step (the same speed again leaves a copy on the other side as it is: nothing is sent)
+fn adjust_speed(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, speed: f64) {
+    let changed = shared.borrow_mut().tracks.get_mut(&id).is_some_and(|track| std::mem::replace(&mut track.speed, speed).to_bits() != speed.to_bits());
+    set(&mut engine.state.borrow_mut(), &engine.reflection, id, names.speed, Value::Number(speed));
+    if changed {
+        replicate(engine, shared, id, || TrackOp::Speed(speed));
+    }
+}
+
+/// AdjustWeight: a fade to `weight` over `fade` seconds, for a playing track (measured: a track that is not playing takes no weight:
+/// after Stop(0.3), AdjustWeight(0.5, 0) leaves WeightTarget at 0 and the fade-out as it was)
+fn adjust_weight(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, weight: f64, fade: f64) {
+    {
+        let mut animations = shared.borrow_mut();
+        let Some(track) = animations.tracks.get_mut(&id) else { return };
+        if !track.playing {
+            return;
+        }
+        fade_to(track, weight, fade);
+    }
+    set(&mut engine.state.borrow_mut(), &engine.reflection, id, names.weight_target, Value::Number(weight as f32 as f64));
+    replicate(engine, shared, id, || TrackOp::Weight(weight, fade));
+}
+
+/// TimePosition written (a number, NaN aside): it reads at once as the step will take it (measured, a 0.747 playing client and
+/// server, a track of a 4.3 s asset, playing or not: animation_writes.luau): looped, the time into the clip (-0.3 reads 4, 5 reads
+/// 0.699999809, 4.3 reads 0, in float32); not looped, held in [0, Length] (-0.3 reads 0, 5 reads 4.30000019). A clip of Length 0,
+/// or one not arrived, keeps the time as written. The step takes the time as written (`Track::written`).
+fn write_time(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, time: f64) {
+    let mut shown = time;
+    let looped = engine.state.borrow().dom.boolean(id, names.looped).unwrap_or(false);
+    if let Some(track) = shared.borrow_mut().tracks.get_mut(&id) {
+        track.written = Some(time);
+        if let Some(clip) = track.clip.as_ref().filter(|clip| clip.length > 0.0 && track.pending.is_none()) {
+            let (time, length) = (time as f32, clip.length);
+            if time.is_finite() {
+                shown = if looped { time.rem_euclid(length) } else { time.clamp(0.0, length) } as f64;
+            }
+        }
+    }
+    // (stored as the other setters store: assign_member prices the write once, cost.rs measured_write)
+    crate::lua::instance::set_property(engine, id, names.time_position, Value::Number(shown));
+    replicate(engine, shared, id, || TrackOp::Time(time));
+}
+
+/// Looped or Priority written: it holds when the asset arrives (measured)
+fn write_flag(engine: &Engine, shared: &Shared, names: &Names, id: InstanceId, property: NameId, value: Value) {
+    let looped = property == names.looped;
+    if let Some(track) = shared.borrow_mut().tracks.get_mut(&id) {
+        if looped { track.set_looped = true } else { track.set_priority = true }
+    }
+    let op = match &value {
+        Value::Bool(on) if looped => Some(TrackOp::Looped(*on)),
+        Value::EnumItem(item) if !looped => Some(TrackOp::Priority(*item)),
+        _ => None,
+    };
+    crate::lua::instance::set_property(engine, id, property, value);
+    if let Some(op) = op {
+        replicate(engine, shared, id, || op);
+    }
+}
+
+/// Passes a change of track `id` to the other side of a loopback pair when the track replicates from here: a server's track of an
+/// Animator its clients have, a client's of an Animator of its own character that the server made, and the server's copy of a
+/// client's track on to the other clients (measured, Studio 0.747 sessions of a server and two clients, three takes:
+/// tools/parity/probes/loopback/animation_replication*.luau; loopback/replicate.rs track_changed). A track never played sends no
+/// write (its Play takes what was written). A run that is no pair: one check.
+#[inline]
+fn replicate(engine: &Engine, shared: &Shared, id: InstanceId, op: impl FnOnce() -> TrackOp) {
+    if engine.loopback.borrow().is_none() {
+        return;
+    }
+    replicate_now(engine, shared, id, op());
+}
+
+#[inline(never)]
+fn replicate_now(engine: &Engine, shared: &Shared, id: InstanceId, op: TrackOp) {
+    let Some(endpoint) = engine.loopback() else { return };
+    let Some((animator, asset, relay, played)) = shared.borrow().tracks.get(&id).map(|track| (track.animator, track.asset.clone(), track.relay, track.order > 0)) else { return };
+    if !played || asset.is_empty() {
+        return;
+    }
+    let except = match (relay, endpoint.side) {
+        (Relay::Own, _) => None,
+        (Relay::Copy(from), crate::loopback::Side::Server) => from,
+        (Relay::Copy(_), crate::loopback::Side::Client) => return,
+    };
+    crate::loopback::replicate::track_changed(engine, &endpoint, TrackMsg { animator, asset, op, except });
+}
+
+/// The other side's track changed (loopback/replicate.rs): its copy here, the one track of `animator` for `asset` (however many
+/// tracks of the asset the sender has, they all drive the one copy: measured, two played on the server list one track on a client,
+/// with the weight of the last played and the Looped written to the first, and a stop of either stops it), made by the first Play
+/// (named "Animation" after its Animation, a new one that is in no place with the sender's AnimationId) and kept while the Animator
+/// is, takes the change as a script's own call would: AnimationPlayed fires at each Play, the fade starts from the weight it has,
+/// the time runs on from the sender's time at the change, held while its asset is on the way here, and it steps and poses here. On
+/// the server, `from` is the player whose client sent it: its changes go on to the other clients ([`replicate`]).
+pub(crate) fn receive(engine: &Rc<Engine>, animator: InstanceId, asset: &Str, op: &TrackOp, from: Option<InstanceId>) {
+    let Some((shared, names)) = engine.extension::<AnimationExtension>().and_then(|found| found.state.borrow().clone()) else { return };
+    if engine.state.borrow().dom.get(animator).is_none_or(|instance| instance.class != names.animator_class || instance.has(crate::dom::flags::DESTROYED)) {
+        return;
+    }
+    let found = shared.borrow().copies.get(&animator).and_then(|copies| copies.iter().find(|(kept, _)| kept == asset).map(|&(_, track)| track));
+    let track = match found {
+        Some(track) => track,
+        None => {
+            if !matches!(op, TrackOp::Play { .. }) {
+                return;
+            }
+            let animation = {
+                let hooks = engine.hooks.borrow();
+                let mut state = engine.state.borrow_mut();
+                let Ok(animation) = core::new_instance(&mut state, &engine.reflection, &hooks, "Animation", None) else { return };
+                set(&mut state, &engine.reflection, animation, names.animation_id, Value::String(asset.clone()));
+                animation
+            };
+            let relay = Relay::Copy(from);
+            let Ok(track) = load_track(engine, &shared, &names, animator, animation, relay) else { return };
+            engine.state.borrow_mut().dom.pin(track);
+            shared.borrow_mut().copies.entry(animator).or_default().push((asset.clone(), track));
+            track
+        }
+    };
+    match *op {
+        TrackOp::Play { fade, weight, speed, time, looped, priority } => {
+            if let Some(looped) = looped {
+                write_flag(engine, &shared, &names, track, names.looped, Value::Bool(looped));
+            }
+            if let Some(priority) = priority {
+                write_flag(engine, &shared, &names, track, names.priority, Value::EnumItem(priority));
+            }
+            play(engine, &shared, &names, track, fade, weight, speed);
+            let started = shared.borrow().tracks.get(&track).map(|kept| kept.time);
+            if started.is_some_and(|started| started != time) {
+                write_time(engine, &shared, &names, track, time);
+            }
+        }
+        TrackOp::Stop(fade) => {
+            // (one already stopped, by the sender's other track of its asset, fires Stopped again: measured, two stopped in one frame
+            // fire it twice on each client)
+            if shared.borrow().tracks.get(&track).is_some_and(|kept| kept.playing) {
+                stop(engine, &shared, &names, track, fade);
+            } else {
+                let mut state = engine.state.borrow_mut();
+                if state.dom.get(track).is_some() {
+                    core::fire_event(&mut state, track, names.stopped, Vec::new());
+                }
+            }
+        }
+        TrackOp::Speed(speed) => adjust_speed(engine, &shared, &names, track, speed),
+        TrackOp::Weight(weight, fade) => adjust_weight(engine, &shared, &names, track, weight, fade),
+        TrackOp::Time(time) => write_time(engine, &shared, &names, track, time),
+        TrackOp::Looped(looped) => write_flag(engine, &shared, &names, track, names.looped, Value::Bool(looped)),
+        TrackOp::Priority(priority) => write_flag(engine, &shared, &names, track, names.priority, Value::EnumItem(priority)),
+    }
+}
+
+/// The tracks playing on the Animators `keep` takes, as their copies start on the other side: an instance's copy arriving whole (a
+/// client's join, a rig entering the replicated containers) brings its Animator's playing tracks, each from where it is now at the
+/// weight it fades to (measured for the join: a track the server played before a client joined plays on that client, its time the
+/// server's; a rig entering later is taken to bring them as the join does)
+pub(crate) fn carried(engine: &Engine, state: &State, keep: impl Fn(InstanceId) -> bool) -> Vec<TrackMsg> {
+    let Some((shared, names)) = engine.extension::<AnimationExtension>().and_then(|found| found.state.borrow().clone()) else { return Vec::new() };
+    let animations = shared.borrow();
+    if animations.active.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for id in &animations.active {
+        let track = &animations.tracks[id];
+        if !track.playing || track.asset.is_empty() || !keep(track.animator) {
+            continue;
+        }
+        let looped = track.set_looped.then(|| state.dom.boolean(*id, names.looped).unwrap_or(false));
+        let priority = track.set_priority.then(|| state.dom.raw_get(*id, names.priority).and_then(Value::as_enum)).flatten();
+        let except = match track.relay {
+            Relay::Own => None,
+            Relay::Copy(from) => from,
+        };
+        let op = TrackOp::Play { fade: 0.0, weight: track.weight_target as f64, speed: track.speed, time: track.written.unwrap_or(track.time), looped, priority };
+        out.push(TrackMsg { animator: track.animator, asset: track.asset.clone(), op, except });
+    }
+    out
 }
 
 pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
@@ -622,29 +870,31 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
                 }
             }
         }
+        // (an Animator freed lets its copies of the other side's tracks go: receive)
+        if !animations.copies.is_empty()
+            && let Some(copies) = animations.copies.remove(&id)
+        {
+            for (_, track) in copies {
+                state.dom.unpin(track);
+            }
+        }
     }));
 
     // Looped and Priority a script writes hold when the asset arrives (measured)
-    for (property, looped) in [(names.looped, true), (names.priority, false)] {
-        let s = shared.clone();
+    for property in [names.looped, names.priority] {
+        let (s, n) = (shared.clone(), names.clone());
         let setter: crate::services::SetterFn = Rc::new(move |lua, engine, id, value| {
             let class = engine.state.borrow().dom.at(id).class;
             let Some(info) = engine.reflection.class_property(class, property).cloned() else { return Ok(()) };
             let coerced = crate::lua::convert::coerce(lua, engine, &info, &value)?;
-            if let Some(track) = s.borrow_mut().tracks.get_mut(&id) {
-                if looped { track.set_looped = true } else { track.set_priority = true }
-            }
-            crate::lua::instance::set_property(engine, id, property, coerced);
+            write_flag(engine, &s, &n, id, property, coerced);
             Ok(())
         });
         behaviors.add_setter(names.track_class, property, setter);
     }
 
 
-    // TimePosition written by a script reads at once as the step will take it (measured, a 0.747 playing client and server,
-    // a track of a 4.3 s asset, playing or not: animation_writes.luau): looped, the time into the clip (-0.3 reads 4, 5 reads
-    // 0.699999809, 4.3 reads 0, in float32); not looped, held in [0, Length] (-0.3 reads 0, 5 reads 4.30000019). A clip of
-    // Length 0, or one not arrived, keeps the time as written. The step takes the time as written (`Track::written`).
+    // TimePosition written by a script reads at once as the step will take it ([`write_time`])
     let (s, n) = (shared.clone(), names.clone());
     behaviors.add_setter(names.track_class, names.time_position, Rc::new(move |lua, engine, id, value| {
         let class = engine.state.borrow().dom.at(id).class;
@@ -655,21 +905,12 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         if matches!(coerced, Value::Number(time) if time.is_nan()) {
             return Ok(());
         }
-        let mut shown = coerced.clone();
-        if let Value::Number(time) = coerced {
-            let looped = engine.state.borrow().dom.boolean(id, n.looped).unwrap_or(false);
-            if let Some(track) = s.borrow_mut().tracks.get_mut(&id) {
-                track.written = Some(time);
-                if let Some(clip) = track.clip.as_ref().filter(|clip| clip.length > 0.0 && track.pending.is_none()) {
-                    let (time, length) = (time as f32, clip.length);
-                    if time.is_finite() {
-                        shown = Value::Number(if looped { time.rem_euclid(length) } else { time.clamp(0.0, length) } as f64);
-                    }
-                }
+        match coerced {
+            Value::Number(time) => write_time(engine, &s, &n, id, time),
+            other => {
+                crate::lua::instance::set_property(engine, id, n.time_position, other);
             }
         }
-        // (stored as the other setters store: assign_member prices the write once, cost.rs measured_write)
-        crate::lua::instance::set_property(engine, id, n.time_position, shown);
         Ok(())
     }));
     // A Transform a script writes fires no Changed, a Motor6D's, a Bone's or an AnimationConstraint's (measured likewise; the
@@ -758,7 +999,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
 
     let (s, n) = (shared.clone(), names.clone());
     add(behaviors, "AnimationTrack", "Play", method(move |_, engine, _, args| {
-        play(engine, &s, &n, track_of(args)?, args);
+        play(engine, &s, &n, track_of(args)?, number_arg(args, 1, DEFAULT_FADE), number_arg(args, 2, 1.0), number_arg(args, 3, 1.0));
         Ok(none())
     }));
     let (s, n) = (shared.clone(), names.clone());
@@ -768,30 +1009,12 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     }));
     let (s, n) = (shared.clone(), names.clone());
     add(behaviors, "AnimationTrack", "AdjustSpeed", method(move |_, engine, _, args| {
-        let id = track_of(args)?;
-        let speed = number_arg(args, 1, 1.0);
-        if let Some(track) = s.borrow_mut().tracks.get_mut(&id) {
-            track.speed = speed;
-        }
-        set(&mut engine.state.borrow_mut(), &engine.reflection, id, n.speed, Value::Number(speed));
+        adjust_speed(engine, &s, &n, track_of(args)?, number_arg(args, 1, 1.0));
         Ok(none())
     }));
     let (s, n) = (shared.clone(), names.clone());
     add(behaviors, "AnimationTrack", "AdjustWeight", method(move |_, engine, _, args| {
-        let id = track_of(args)?;
-        let weight = number_arg(args, 1, 1.0);
-        let fade = number_arg(args, 2, DEFAULT_FADE);
-        {
-            let mut animations = s.borrow_mut();
-            let Some(track) = animations.tracks.get_mut(&id) else { return Ok(none()) };
-            // (measured: a track that is not playing takes no weight: after Stop(0.3), AdjustWeight(0.5, 0) leaves
-            // WeightTarget at 0 and the fade-out as it was)
-            if !track.playing {
-                return Ok(none());
-            }
-            fade_to(track, weight, fade);
-        }
-        set(&mut engine.state.borrow_mut(), &engine.reflection, id, n.weight_target, Value::Number(weight as f32 as f64));
+        adjust_weight(engine, &s, &n, track_of(args)?, number_arg(args, 1, 1.0), number_arg(args, 2, DEFAULT_FADE));
         Ok(none())
     }));
     let s = shared.clone();

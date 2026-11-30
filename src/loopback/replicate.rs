@@ -68,8 +68,12 @@ pub const CONTAINERS: [&str; 19] = [
 /// property not sent as itself (a script's Enabled, sent as Disabled; a part's Color, Size and Position), whose value arrives
 /// all the same. A Workspace's CurrentCamera is each side's own; Parent is the hierarchy's. A player's Team each side works
 /// out from its TeamColor, Neutral and that side's teams (services/teams.rs; loopback/team_links.luau: the client's events
-/// are those of the TeamColor and Neutral it receives).
-const NOT_REPLICATED: [(Option<&str>, &str); 3] = [(None, "LocalTransparencyModifier"), (Some("Workspace"), "CurrentCamera"), (Some("Player"), "Team")];
+/// are those of the TeamColor and Neutral it receives). A joint's Transform (a Motor6D's, an AnimationConstraint's, a Bone's: the
+/// classes that have one) stays on the side that wrote it, either way, and so does where it puts the parts: each side's Animator
+/// poses its own rigs from the tracks that replicate (measured, Studio 0.747 sessions of a server and two clients, two takes: a
+/// Transform written on either side reads the identity on the others, the part it moves at rest there;
+/// tools/parity/probes/loopback/animation_replication.luau; animation/mod.rs receive).
+const NOT_REPLICATED: [(Option<&str>, &str); 4] = [(None, "LocalTransparencyModifier"), (None, "Transform"), (Some("Workspace"), "CurrentCamera"), (Some("Player"), "Team")];
 
 /// When each server instance came into the replicated containers, from the link to the join's copy: the order a joining client
 /// is sent each list in (Studio 0.747, client and server: tools/parity/probes/loopback/child_order.luau). The server keeps its
@@ -206,11 +210,13 @@ pub enum To {
 pub struct Filter {
     names: Vec<NameId>,
     pairs: Vec<(ClassId, NameId)>,
+    /// Animator, whose copy arriving brings its playing tracks ([`enter_new`])
+    animator: Option<ClassId>,
 }
 
 impl Filter {
     pub fn new(reflection: &Reflection) -> Filter {
-        let mut filter = Filter::default();
+        let mut filter = Filter { animator: reflection.class_id("Animator"), ..Filter::default() };
         for (class, name) in NOT_REPLICATED {
             let Some(name) = reflection.name_id(name) else { continue };
             match class {
@@ -431,7 +437,73 @@ pub fn join(server: &Rc<Engine>, joining: &[Joining]) -> Result<(), String> {
     for joiner in joining {
         install_client(joiner.client, joiner.bridge);
     }
+    // the tracks the server's Animators play: each client's copy of an Animator plays them on from where they are (measured: a track
+    // the server played before a client joined plays on that client at the server's time; animation/mod.rs carried)
+    let tracks = {
+        let state = server.state.borrow();
+        crate::animation::carried(server, &state, |animator| state.dom.get(animator).is_some_and(|instance| instance.flags & flags::REPLICATED != 0))
+    };
+    for joiner in joining {
+        for track in tracks.iter().filter(|track| track.except != Some(joiner.server_player)) {
+            let copy = joiner.bridge.ids.borrow().to_client.get(track.animator);
+            if let Some(copy) = copy {
+                crate::animation::receive(joiner.client, copy, &track.asset, &track.op, None);
+            }
+        }
+    }
     Ok(())
+}
+
+/// A track's change on a linked engine (animation/mod.rs replicate): on the server, logged in its place among the frame's changes
+/// when its Animator is in the replicated containers (it goes to the clients that see the Animator, but the one it came from:
+/// [`route`]); on a client, sent to the server when the Animator is in the client's own character and is the server's (one the
+/// client made, or one of another rig, plays for the client alone). Measured, Studio 0.747 sessions of a server and two clients, two
+/// takes: a server's track on any rig plays on both clients, a client's on its own character on the server and the other client,
+/// a client's on the server's rig or on another player's character on no other side
+/// (tools/parity/probes/loopback/animation_replication*.luau).
+pub(crate) fn track_changed(engine: &Engine, endpoint: &super::Endpoint, message: crate::animation::TrackMsg) {
+    match endpoint.side {
+        Side::Server => {
+            let mut state = engine.state.borrow_mut();
+            if state.dom.get(message.animator).is_none_or(|instance| instance.flags & flags::REPLICATED == 0) {
+                return;
+            }
+            if let Some(log) = state.loopback_log.as_mut() {
+                log.push(Change::Message(Msg::Track(Box::new(message)), To::View));
+            }
+        }
+        Side::Client => {
+            let bridge = &endpoint.bridge;
+            if !bridge.joined.get() || bridge.ids.borrow().to_server.get(message.animator).is_none() {
+                return;
+            }
+            let Some((_, me)) = bridge.player.get() else { return };
+            let own = {
+                let state = engine.state.borrow();
+                let character = engine.reflection.name_id("Character").and_then(|name| state.dom.raw_get(me, name)).and_then(Value::as_instance);
+                let mut at = state.dom.parent_of(message.animator);
+                while let Some(node) = at.filter(|&node| Some(node) != character) {
+                    at = state.dom.parent_of(node);
+                }
+                character.is_some() && at == character
+            };
+            if own {
+                bridge.send(Side::Client, Msg::Track(Box::new(message)));
+            }
+        }
+    }
+}
+
+/// The other side's track change arriving ([`track_changed`]): the copy here of its Animator plays it (animation/mod.rs receive); on
+/// the server, as from the player of `bridge`'s client
+pub(super) fn track(engine: &Rc<Engine>, endpoint: &Rc<super::Endpoint>, bridge: &Bridge, message: &crate::animation::TrackMsg) {
+    let (animator, from) = match endpoint.side {
+        Side::Client => (super::lazy::to_client(engine, endpoint, message.animator), None),
+        Side::Server => (bridge.ids.borrow().to_server.get(message.animator), bridge.player.get().map(|(player, _)| player)),
+    };
+    if let Some(animator) = animator {
+        crate::animation::receive(engine, animator, &message.asset, &message.op, from);
+    }
 }
 
 /// Each player's PlayerGui on the server: (the player, its PlayerGui)
@@ -780,6 +852,8 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
     for bridge in bridges {
         *bridge.filter.borrow_mut() = Some(filter.clone());
     }
+    // (what no class sends is not logged: an Animator's Transform writes, every joint of a rig a frame)
+    let unsent = filter.names.clone();
     let mut hooks = server.hooks.borrow_mut();
     hooks.hierarchy_changed.push(Box::new(move |state, id, _old, new| {
         let was = state.dom.at(id).flags & flags::REPLICATED != 0;
@@ -801,8 +875,9 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
         }
     }));
     hooks.property_changed.push(Box::new(move |state, id, name| {
-        // (a styled value the style pass changed is no write: each side resolves its own, styles/resolve.rs)
-        if state.dom.at(id).flags & flags::REPLICATED == 0 || name == K::Parent as NameId || state.styled_write {
+        // (a styled value the style pass changed is no write: each side resolves its own, styles/resolve.rs; nor is a part placed
+        // where its joints put it: each side places its assemblies from what replicates of them, world/joints.rs settle)
+        if state.dom.at(id).flags & flags::REPLICATED == 0 || name == K::Parent as NameId || state.styled_write || state.joints.placing() || unsent.contains(&name) {
             return;
         }
         let quiet = state.quiet_write;
@@ -942,6 +1017,15 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
         while let Some(change) = iter.next() {
             match change {
                 Change::Message(message, to) => {
+                    // (a track's change goes to the clients that have its Animator, but for one sent whole in this batch, which brought
+                    // its playing tracks along (enter_new), and the client it came from: route)
+                    if let Msg::Track(track) = &message
+                        && (whole.contains(&track.animator)
+                            || !sent_and_replicated(state, track.animator)
+                            || session.is_none() && track.except.is_some() && track.except == bridge.player.get().map(|(player, _)| player))
+                    {
+                        continue;
+                    }
                     if session.is_some() {
                         tos.push((out.len(), to));
                     }
@@ -1273,6 +1357,12 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 // (a client whose view it is out of has its copy destroyed all the same, as one out of the containers is)
                 live & !hidden.lacks(id)
             }
+            // (to the clients that see its Animator, but the one whose track it is a copy of)
+            Msg::Track(track) => {
+                let mask = views.mask(state, track.animator);
+                let mask = if moves { mask & !hidden.any_bits(track.animator) } else { mask };
+                track.except.map_or(mask, |player| mask & !views.player_mask(player))
+            }
             Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => live,
         };
         push(&mut shared, mask, message);
@@ -1448,7 +1538,11 @@ fn enter_new(server: &Engine, state: &mut State, reflection: &Reflection, filter
     let nodes = tree_of(state, reflection, filter, id, whole, pending, &mut known);
     let mut made = nodes.len() as u64;
     let groups = crate::services::physics::sent_models(server, nodes.iter().map(|node| node.id)).into_boxed_slice();
+    // (an Animator in it brings the tracks it plays: animation/mod.rs carried)
+    let animators: Vec<InstanceId> = nodes.iter().filter(|node| Some(node.class) == filter.animator).map(|node| node.id).collect();
+    let tracks = if animators.is_empty() { Vec::new() } else { crate::animation::carried(server, state, |animator| animators.contains(&animator)) };
     out.push(Msg::Tree { parent, nodes, groups });
+    out.extend(tracks.into_iter().map(|track| Msg::Track(Box::new(track))));
     for (node, node_parent) in known {
         made += re_enter(server, state, reflection, filter, node, node_parent, pending, out, whole);
     }
@@ -2043,7 +2137,7 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             crate::world::sound::replicated_event(client, &mut state, copy, name);
             crate::instance::fire_event(&mut state, copy, name, values);
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) => {}
     }
     Ok(())
 }
@@ -2383,7 +2477,7 @@ pub(super) fn apply_ref(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>,
             crate::world::sound::replicated_event(client, &mut state, copy, *name);
             crate::instance::fire_event(&mut state, copy, *name, values.clone());
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) => {}
     }
     Ok(())
 }

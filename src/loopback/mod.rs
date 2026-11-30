@@ -739,6 +739,7 @@ fn apply_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, br
             Msg::Event { remote, args } => remotes::deliver_event(lua, engine, endpoint, bridge, remote, args)?,
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
+            Msg::Track(track) => replicate::track(engine, endpoint, bridge, &track),
             change => replicate::apply(lua, engine, endpoint, change)?,
         }
     }
@@ -764,6 +765,7 @@ fn apply_shared_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoi
             Msg::Event { remote, args } => remotes::deliver_event(lua, engine, endpoint, bridge, remote, args)?,
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
+            Msg::Track(track) => replicate::track(engine, endpoint, bridge, &track),
             change => replicate::apply(lua, engine, endpoint, change)?,
         }
     }
@@ -789,6 +791,7 @@ fn apply_shared_ref_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint
             Msg::Event { remote, args } => remotes::deliver_event_ref(lua, engine, endpoint, bridge, *remote, args)?,
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke_ref(lua, engine, endpoint, bridge, *remote, *call, args)?,
             Msg::Return { call, result } => remotes::deliver_return_ref(lua, engine, endpoint, bridge, *call, result.as_deref().map_err(String::as_str))?,
+            Msg::Track(track) => replicate::track(engine, endpoint, bridge, track),
             change => replicate::apply_ref(lua, engine, endpoint, change)?,
         }
     }

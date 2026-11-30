@@ -1,0 +1,122 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: assets Success Success
+server: D1 C1 posed 13 placed true tracks 1
+server: D1 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: D1 C1 played 1 again 0 stopped 0 ended 0
+server: D1 C2 posed 14 placed true tracks 1
+server: D1 C2   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: D1 C2 played 1 again 0 stopped 0 ended 0
+server: D1 RigM posed 0 placed true tracks 0
+server: D1 RigM played 0 again 0 stopped 0 ended 0
+server: D2 C1 posed 13 placed true tracks 1
+server: D2 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: D2 C1 played 0 again 0 stopped 0 ended 0
+server: D2 C2 posed 14 placed true tracks 1
+server: D2 C2   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: D2 C2 played 0 again 0 stopped 0 ended 0
+server: D2 RigM posed 0 placed true tracks 0
+server: D2 RigM played 0 again 0 stopped 0 ended 0
+server: D3 C1 posed 13 placed true tracks 1
+server: D3 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 1.000
+server: D3 C1 played 0 again 0 stopped 0 ended 0
+server: D3 C1 pose as the owner's true
+server: D3 C2 posed 14 placed true tracks 1
+server: D3 C2   Animation of Animation Animation 507766951 parent nil playing true looped true speed 0.000 target 1.000 weight 1.000 time 2.000
+server: D3 C2 played 0 again 0 stopped 0 ended 0
+server: D3 C2 pose as the owner's true
+server: D3 RigM posed 0 placed true tracks 0
+server: D3 RigM played 0 again 0 stopped 0 ended 0
+server: D4 C1 posed 0 placed true tracks 0
+server: D4 C1 played 0 again 0 stopped 1 ended 1
+server: D4 C2 posed 14 placed true tracks 0
+server: D4 C2 played 0 again 0 stopped 1 ended 1
+server: D4 RigM posed 0 placed true tracks 0
+server: D4 RigM played 0 again 0 stopped 0 ended 0
+server: D5 fades part
+server: D6 C1 posed 14 placed true tracks 2
+server: D6 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: D6 C1   ServerOnC1 of Animation ServerOnC1 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+server: D6 C1 played 2 again 1 stopped 0 ended 0
+server: T C2 Motor6D transform is client 2's write false
+client1: assets Success Success
+client1: D1 C1 posed 13 placed true tracks 1
+client1: D1 C1   OwnIdle of Animation OwnIdle 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D1 C1 played 1 again 0 stopped 0 ended 0
+client1: D1 C2 posed 14 placed true tracks 1
+client1: D1 C2   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D1 C2 played 1 again 0 stopped 0 ended 0
+client1: D1 RigM posed 13 placed true tracks 1
+client1: D1 RigM   ClientOnRigM of Animation ClientOnRigM 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D1 RigM played 1 again 0 stopped 0 ended 0
+client1: D2 C1 posed 13 placed true tracks 1
+client1: D2 C1   OwnIdle of Animation OwnIdle 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D2 C1 played 0 again 0 stopped 0 ended 0
+client1: D2 C2 posed 14 placed true tracks 1
+client1: D2 C2   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D2 C2 played 0 again 0 stopped 0 ended 0
+client1: D2 RigM posed 13 placed true tracks 1
+client1: D2 RigM   ClientOnRigM of Animation ClientOnRigM 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D2 RigM played 0 again 0 stopped 0 ended 0
+client1: D3 C1 posed 13 placed true tracks 1
+client1: D3 C1   OwnIdle of Animation OwnIdle 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 1.000
+client1: D3 C1 played 0 again 0 stopped 0 ended 0
+client1: D3 C1 pose as the owner's true
+client1: D3 C2 posed 14 placed true tracks 1
+client1: D3 C2   Animation of Animation Animation 507766951 parent nil playing true looped true speed 0.000 target 1.000 weight 1.000 time 2.000
+client1: D3 C2 played 0 again 0 stopped 0 ended 0
+client1: D3 C2 pose as the owner's true
+client1: D3 RigM posed 13 placed true tracks 0
+client1: D3 RigM played 0 again 0 stopped 1 ended 1
+client1: D4 C1 posed 0 placed true tracks 0
+client1: D4 C1 played 0 again 0 stopped 1 ended 1
+client1: D4 C2 posed 14 placed true tracks 0
+client1: D4 C2 played 0 again 0 stopped 1 ended 1
+client1: D4 RigM posed 13 placed true tracks 0
+client1: D4 RigM played 0 again 0 stopped 0 ended 0
+client1: D5 fades part
+client1: D6 C1 posed 14 placed true tracks 2
+client1: D6 C1   FadeOwn of Animation FadeOwn 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: D6 C1   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client1: D6 C1 played 2 again 0 stopped 0 ended 0
+client1: T C2 Motor6D transform is client 2's write false
+client2: assets Success Success
+client2: D1 C1 posed 13 placed true tracks 1
+client2: D1 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: D1 C1 played 1 again 0 stopped 0 ended 0
+client2: D1 C2 posed 14 placed true tracks 1
+client2: D1 C2   Own2 of Animation Own2 507766951 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: D1 C2 played 1 again 0 stopped 0 ended 0
+client2: D1 RigM posed 0 placed true tracks 0
+client2: D1 RigM played 0 again 0 stopped 0 ended 0
+client2: D2 C1 posed 14 placed true tracks 2
+client2: D2 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: D2 C1   ObserverOnC1 of Animation ObserverOnC1 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client2: D2 C1 played 1 again 0 stopped 0 ended 0
+client2: D2 C2 posed 14 placed true tracks 1
+client2: D2 C2   Own2 of Animation Own2 507766951 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: D2 C2 played 0 again 0 stopped 0 ended 0
+client2: D2 RigM posed 0 placed true tracks 0
+client2: D2 RigM played 0 again 0 stopped 0 ended 0
+client2: D3 C1 posed 13 placed true tracks 1
+client2: D3 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 1.000
+client2: D3 C1 played 0 again 0 stopped 1 ended 1
+client2: D3 C1 pose as the owner's true
+client2: D3 C2 posed 14 placed true tracks 1
+client2: D3 C2   Own2 of Animation Own2 507766951 parent nil playing true looped true speed 0.000 target 1.000 weight 1.000 time 2.000
+client2: D3 C2 played 0 again 0 stopped 0 ended 0
+client2: D3 C2 pose as the owner's true
+client2: D3 RigM posed 0 placed true tracks 0
+client2: D3 RigM played 0 again 0 stopped 0 ended 0
+client2: D4 C1 posed 0 placed true tracks 0
+client2: D4 C1 played 0 again 0 stopped 1 ended 1
+client2: D4 C2 posed 14 placed true tracks 0
+client2: D4 C2 played 0 again 0 stopped 1 ended 1
+client2: D4 RigM posed 0 placed true tracks 0
+client2: D4 RigM played 0 again 0 stopped 0 ended 0
+client2: D5 fades part
+client2: D6 C1 posed 14 placed true tracks 2
+client2: D6 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: D6 C1   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client2: D6 C1 played 2 again 1 stopped 0 ended 0
+client2: T C2 Motor6D transform is client 2's write true

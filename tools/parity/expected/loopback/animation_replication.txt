@@ -1,0 +1,123 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: assets Success Success
+server: J RigJ posed 13 placed true tracks 1
+server: J RigJ   IdleJ of Animation IdleJ 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: A RigM posed 13 placed true tracks 2
+server: A RigM   IdleM of Animation IdleM 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: A RigM   IdleM2 of Animation IdleM2 507766666 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+server: A RigM played 2 again 0 stopped 0 ended 0
+server: A RigC posed 14 placed true tracks 2
+server: A RigC   IdleC of Animation IdleC 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: A RigC   Idle2C of Animation Idle2C 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+server: A RigC played 2 again 0 stopped 0 ended 0
+server: A RigA posed 13 placed true tracks 1
+server: A RigA   IdleA of Animation IdleA 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: A RigA played 1 again 0 stopped 0 ended 0
+server: B RigM posed 13 placed true tracks 2
+server: B RigM   IdleM of Animation IdleM 507766666 parent nil playing true looped false speed 0.000 target 1.000 weight 1.000 time 1.000 action2 false
+server: B RigM   IdleM2 of Animation IdleM2 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 3.000 action2 false
+server: B RigM played 0 again 0 stopped 0 ended 0
+server: B RigC posed 14 placed true tracks 2
+server: B RigC   IdleC of Animation IdleC 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 2.000 action2 true
+server: B RigC   Idle2C of Animation Idle2C 507766951 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 1.000 action2 false
+server: B RigC played 0 again 0 stopped 0 ended 0
+server: B RigA posed 13 placed true tracks 1
+server: B RigA   IdleA of Animation IdleA 507766666 parent nil playing true looped true speed 0.000 target 1.000 weight 1.000 time 0.500 action2 false
+server: B RigA played 0 again 0 stopped 0 ended 0
+server: F RigA posed 13 placed true tracks 1
+server: F RigA   FadeA of Animation FadeA 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+server: F RigA played 1 again 0 stopped 1 ended 1
+server: F fades full part
+server: C RigM posed 13 placed true tracks 0
+server: C RigM played 0 again 0 stopped 2 ended 2
+server: C RigC posed 14 placed true tracks 1
+server: C RigC   Idle2C of Animation Idle2C 507766951 parent nil playing true looped true speed 0.000 target 0.500 time above 0 true
+server: C RigC played 0 again 0 stopped 1 ended 1
+server: C RigA posed 0 placed true tracks 0
+server: C RigA played 0 again 0 stopped 1 ended 1
+server: E RigS Motor6D transform identity false part at rest false
+server: E RigT AnimationConstraint transform identity false part at rest false
+server: E bone transform identity false
+client1: assets Success Success
+client1: J RigJ posed 13 placed true tracks 1
+client1: J RigJ   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: J time near the server's true
+client1: A RigM posed 13 placed true tracks 1
+client1: A RigM   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client1: A RigM played 2 again 1 stopped 0 ended 0
+client1: A RigC posed 14 placed true tracks 2
+client1: A RigC   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: A RigC   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client1: A RigC played 2 again 0 stopped 0 ended 0
+client1: A RigA posed 13 placed true tracks 1
+client1: A RigA   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: A RigA played 1 again 0 stopped 0 ended 0
+client1: B RigM posed 13 placed true tracks 1
+client1: B RigM   Animation of Animation Animation 507766666 parent nil playing true looped false speed 0.000 target 0.500 weight 0.500 time 3.000 action2 false
+client1: B RigM played 0 again 0 stopped 0 ended 0
+client1: B RigM pose as the server's false
+client1: B RigC posed 14 placed true tracks 2
+client1: B RigC   Animation of Animation Animation 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 2.000 action2 true
+client1: B RigC   Animation of Animation Animation 507766951 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 1.000 action2 false
+client1: B RigC played 0 again 0 stopped 0 ended 0
+client1: B RigC pose as the server's true
+client1: B RigA posed 13 placed true tracks 1
+client1: B RigA   Animation of Animation Animation 507766666 parent nil playing true looped true speed 0.000 target 1.000 weight 1.000 time 0.500 action2 false
+client1: B RigA played 0 again 0 stopped 0 ended 0
+client1: B RigA pose as the server's true
+client1: F RigA posed 13 placed true tracks 1
+client1: F RigA   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client1: F RigA played 1 again 1 stopped 1 ended 1
+client1: F fades full full
+client1: C RigM posed 13 placed true tracks 0
+client1: C RigM played 0 again 0 stopped 2 ended 1
+client1: C RigC posed 14 placed true tracks 1
+client1: C RigC   Animation of Animation Animation 507766951 parent nil playing true looped true speed 0.000 target 0.500 time above 0 true
+client1: C RigC played 0 again 0 stopped 1 ended 1
+client1: C RigA posed 0 placed true tracks 0
+client1: C RigA played 0 again 0 stopped 1 ended 1
+client1: E RigS Motor6D transform identity true part at rest true
+client1: E RigT AnimationConstraint transform identity true part at rest true
+client1: E bone transform identity true
+client2: assets Success Success
+client2: J RigJ posed 13 placed true tracks 1
+client2: J RigJ   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: J time near the server's true
+client2: A RigM posed 13 placed true tracks 1
+client2: A RigM   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client2: A RigM played 2 again 1 stopped 0 ended 0
+client2: A RigC posed 14 placed true tracks 2
+client2: A RigC   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: A RigC   Animation of Animation Animation 507766951 parent nil playing true looped true speed 1.000 target 0.500 time above 0 true
+client2: A RigC played 2 again 0 stopped 0 ended 0
+client2: A RigA posed 13 placed true tracks 1
+client2: A RigA   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: A RigA played 1 again 0 stopped 0 ended 0
+client2: B RigM posed 13 placed true tracks 1
+client2: B RigM   Animation of Animation Animation 507766666 parent nil playing true looped false speed 0.000 target 0.500 weight 0.500 time 3.000 action2 false
+client2: B RigM played 0 again 0 stopped 0 ended 0
+client2: B RigM pose as the server's false
+client2: B RigC posed 14 placed true tracks 2
+client2: B RigC   Animation of Animation Animation 507766666 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 2.000 action2 true
+client2: B RigC   Animation of Animation Animation 507766951 parent nil playing true looped true speed 0.000 target 0.500 weight 0.500 time 1.000 action2 false
+client2: B RigC played 0 again 0 stopped 0 ended 0
+client2: B RigC pose as the server's true
+client2: B RigA posed 13 placed true tracks 1
+client2: B RigA   Animation of Animation Animation 507766666 parent nil playing true looped true speed 0.000 target 1.000 weight 1.000 time 0.500 action2 false
+client2: B RigA played 0 again 0 stopped 0 ended 0
+client2: B RigA pose as the server's true
+client2: F RigA posed 13 placed true tracks 1
+client2: F RigA   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true
+client2: F RigA played 1 again 1 stopped 1 ended 1
+client2: F fades full full
+client2: C RigM posed 13 placed true tracks 0
+client2: C RigM played 0 again 0 stopped 2 ended 1
+client2: C RigC posed 14 placed true tracks 1
+client2: C RigC   Animation of Animation Animation 507766951 parent nil playing true looped true speed 0.000 target 0.500 time above 0 true
+client2: C RigC played 0 again 0 stopped 1 ended 1
+client2: C RigA posed 0 placed true tracks 0
+client2: C RigA played 0 again 0 stopped 1 ended 1
+client2: E RigS Motor6D transform identity true part at rest true
+client2: E RigT AnimationConstraint transform identity true part at rest true
+client2: E bone transform identity true

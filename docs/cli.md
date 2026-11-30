@@ -409,7 +409,7 @@ A `Sound` loads its `SoundId` while it is in the DataModel and plays on ree's cl
 
 ## Animation
 
-`Animator:LoadAnimation` (also via `Humanoid` and `AnimationController`) plays both `KeyframeSequence` and `CurveAnimation` clips, writing blended transforms to `Motor6D` and `Bone` `Transform` properties every play-mode frame ([engine.md](engine.md)).
+`Animator:LoadAnimation` (also via `Humanoid` and `AnimationController`) plays both `KeyframeSequence` and `CurveAnimation` clips, writing blended transforms to `Motor6D`, `AnimationConstraint` and `Bone` `Transform` properties every play-mode frame; in a loopback run a server's tracks, and a client's on its own character, play on the other side as a play session's do, each side posing its own rigs ([engine.md](engine.md) "Animation").
 
 - **Asset lookup:** `--animations <dir>` (`<id>.rbxm`/`.rbxmx`/`.rbx`) → `<state dir>/animations` cache →
   external asset worker (`asset` command).

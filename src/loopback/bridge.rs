@@ -60,6 +60,9 @@ pub enum Msg {
     /// A WorldModel's own collision groups, as a snapshot: in the place of their first change in a frame, or in front of the
     /// Parent message of a copy that comes back into the replicated containers (a new copy gets them in its Tree)
     WorldGroups { id: InstanceId, snapshot: Box<crate::services::physics::Snapshot> },
+    /// An AnimationTrack's change, which the receiver's copy of it follows (animation/mod.rs receive; the Animator's id the
+    /// sender's, mapped at delivery): either way, in its place among the frame's messages (replicate.rs track_changed)
+    Track(Box<crate::animation::TrackMsg>),
 }
 
 const _: () = assert!(std::mem::size_of::<Msg>() <= 64);

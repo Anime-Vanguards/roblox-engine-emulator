@@ -634,3 +634,113 @@ return {
     assert!(has(&lines, "client[1] print: t3 hidden-edit 2 false false"), "{lines:?}");
     assert!(has(&lines, "client[2] print: t3 hidden-edit 2 false false"), "{lines:?}");
 }
+
+/// A swing of the right arm, made for this test: 0.6 s, the arm turned 1.2 rad at 0.3 s (served as an asset id by `--animations`; the characters load at about 0.9 s)
+const ATTACK: &str = r#"<roblox version="4">
+	<Item class="KeyframeSequence" referent="RBX0">
+		<Properties>
+			<string name="Name">Attack</string>
+			<bool name="Loop">false</bool>
+			<token name="Priority">2</token>
+		</Properties>
+		@KEYFRAMES@
+	</Item>
+</roblox>"#;
+
+fn attack_clip() -> String {
+    let keyframe = |index: usize, time: f64, angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        format!(
+            r#"<Item class="Keyframe" referent="K{index}"><Properties><string name="Name">Keyframe</string><float name="Time">{time}</float></Properties>
+<Item class="Pose" referent="K{index}a"><Properties><string name="Name">HumanoidRootPart</string><float name="Weight">0</float></Properties>
+<Item class="Pose" referent="K{index}b"><Properties><string name="Name">LowerTorso</string><float name="Weight">0</float></Properties>
+<Item class="Pose" referent="K{index}c"><Properties><string name="Name">UpperTorso</string><float name="Weight">0</float></Properties>
+<Item class="Pose" referent="K{index}d"><Properties><string name="Name">RightUpperArm</string>
+<CoordinateFrame name="CFrame"><X>0</X><Y>0</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>{cos}</R11><R12>{}</R12><R20>0</R20><R21>{sin}</R21><R22>{cos}</R22></CoordinateFrame>
+<float name="Weight">1</float></Properties></Item></Item></Item></Item></Item>"#,
+            -sin
+        )
+    };
+    ATTACK.replace("@KEYFRAMES@", &[keyframe(0, 0.0, 0.0), keyframe(1, 0.3, 1.2), keyframe(2, 0.6, 0.0)].join("\n"))
+}
+
+/// Another player's animation is in a client's recording (measured, roblox-sim 0.747 sessions of a server and two clients:
+/// animation_replication_owner.luau): the second client swings the arm of its own R15 character, the server's and the first
+/// client's copies of the track play on their copies of that character, and the first client's recording has the arm move
+#[test]
+fn another_players_attack_is_in_a_clients_recording() {
+    let dir = scratch("attack");
+    let animations = dir.join("animations");
+    std::fs::create_dir_all(&animations).unwrap();
+    std::fs::write(animations.join("77001.rbxmx"), attack_clip()).unwrap();
+    let harness = dir.join("Attack.luau");
+    std::fs::write(
+        &harness,
+        r##"
+local Players = game:GetService("Players")
+local function Character(UserId)
+	local Player = Players:GetPlayerByUserId(UserId)
+	while not (Player and Player.Character and Player.Character:FindFirstChild("Humanoid")) do
+		task.wait()
+		Player = Players:GetPlayerByUserId(UserId)
+	end
+	return Player.Character
+end
+local function Swing(Rig)
+	local Attack = Instance.new("Animation")
+	Attack.AnimationId = "rbxassetid://77001"
+	Rig.Humanoid:WaitForChild("Animator", 2):LoadAnimation(Attack):Play(0)
+end
+local function Tracks(Rig)
+	return #Rig.Humanoid:WaitForChild("Animator", 2):GetPlayingAnimationTracks()
+end
+return {
+	Server = function()
+		Players.PlayerAdded:Connect(function(Player)
+			Player.CharacterAdded:Connect(function(Rig)
+				Rig:WaitForChild("HumanoidRootPart").Anchored = true
+			end)
+		end)
+		local B = Character(2)
+		task.wait(0.4)
+		print("tracks of B", Tracks(B))
+	end,
+	Client = function()
+		local Me = Players.LocalPlayer.UserId
+		local B = Character(2)
+		task.wait(0.1)
+		if Me == 2 then
+			Swing(B)
+		end
+		task.wait(0.3)
+		print("tracks of B", Tracks(B))
+	end,
+}
+"##,
+    )
+    .unwrap();
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let out = dir.join("out");
+    let words: Vec<String> = [
+        "--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--seconds", "3", "--run-context", "loopback", "--out", &out.to_string_lossy(),
+        "--animations", &animations.to_string_lossy(), "--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#, "--record-side", "client:1",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    run::record(&run::parse(&words, true).unwrap(), &Host::default()).unwrap();
+    let events: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("events.json")).unwrap()).unwrap();
+    let lines = lines(&events);
+    // the server and the first client play the second client's track
+    assert!(has(&lines, "server print: tracks of B 1"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: tracks of B 1"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: tracks of B 1"), "{lines:?}");
+    // the first client's recording: B's arm swings
+    let playback: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("playback.json")).unwrap()).unwrap();
+    let arm = playback["motion"].as_array().unwrap().iter().find(|motion| motion["target"] == "B.RightUpperArm").unwrap_or_else(|| panic!("B's arm never moved: {}", playback["motion"]));
+    let keys: Vec<Vec<f64>> = arm["keys"].as_array().unwrap().iter().map(|key| key["cframe"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
+    let swing = keys.iter().map(|key| key.iter().zip(&keys[0]).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max)).fold(0.0, f64::max);
+    assert!(swing > 0.3, "B's arm moved {swing}: {arm}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

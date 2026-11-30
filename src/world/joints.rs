@@ -1185,6 +1185,13 @@ impl Joints {
         self.batch > 0 || self.bulk > 0
     }
 
+    /// Whether the assembly code is placing parts where their joints put them ([`settle`]): each side of a loopback pair works
+    /// those out for itself (loopback/replicate.rs)
+    #[inline]
+    pub(crate) fn placing(&self) -> bool {
+        self.placing > 0
+    }
+
     /// An instance of `class` was made (instance::create).
     #[inline]
     pub fn note_created(&mut self, class: ClassId) {
