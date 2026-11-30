@@ -2739,3 +2739,28 @@ fn overwriting_an_active_profile_session_keeps_the_replacement_active() {
     assert!(out.join("summary.txt").is_file());
     let _ = std::fs::remove_dir_all(&out);
 }
+
+/// A skipped CPU pass's reason (Session::note_cpu_pass_skipped) is the session's it was given to: a session that a later one
+/// superseded on its thread notes nothing in the later one's profile, and the later one's own note is in its profile beside its CPU
+/// figures
+#[test]
+fn a_skipped_cpu_pass_is_noted_in_its_own_sessions_profile_alone() {
+    let older_config = Config { print: false, ..Config::new(Kinds::CPU, temp_dir("cpu-note-older")) };
+    let newer_config = Config { print: false, ..Config::new(Kinds::CPU, temp_dir("cpu-note-newer")) };
+    let older = profiler::Session::begin(older_config.clone());
+    let newer = profiler::Session::begin(newer_config.clone());
+    older.note_cpu_pass_skipped("the older session's reason");
+    drop(older);
+    let profile = |config: &Config, session: profiler::Session| {
+        session.finish(profiler::Run { command: "test".into(), status: "ok".into(), ..Default::default() }).unwrap();
+        let text = std::fs::read_to_string(config.out.join("profile.json")).unwrap();
+        let _ = std::fs::remove_dir_all(&config.out);
+        text
+    };
+    let text = profile(&newer_config, newer);
+    assert!(!text.contains("the older session's reason"), "a superseded session noted nothing");
+    let config = Config { print: false, ..Config::new(Kinds::CPU, temp_dir("cpu-note-own")) };
+    let own = profiler::Session::begin(config.clone());
+    own.note_cpu_pass_skipped("this session's reason");
+    assert!(profile(&config, own).contains("(no cpu pass of its own: this session's reason)"));
+}

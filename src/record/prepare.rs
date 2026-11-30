@@ -127,8 +127,18 @@ fn without(args: &[String], skip: &[&str]) -> Vec<String> {
 }
 
 /// `ree record`'s (`record`) or `ree run`'s run of `args` up to its harness's checkpoint (an error: the
-/// harness has none before it first yields, or the run read what cannot be checked again).
+/// harness has none before it first yields, or the run read what cannot be checked again). Never in a process with a host
+/// (Context.HostCall, hostcall.rs): a run prepared ahead would talk to the host before its job came, and its job would talk to it
+/// again whenever the prepared run could not be kept, so the call is refused before anything runs.
 pub fn prepare(args: &[String], host: &Host, record: bool) -> Result<Prepared, String> {
+    prepare_with(args, host, record, crate::hostcall::configured())
+}
+
+/// [`prepare`], told whether the process has a host (`host_call`)
+fn prepare_with(args: &[String], host: &Host, record: bool, host_call: bool) -> Result<Prepared, String> {
+    if host_call {
+        return Err("a run that talks to its host (Context.HostCall) is never prepared ahead: its calls would be made twice".into());
+    }
     if std::env::var_os("RUR_CLOCK").is_some_and(|clock| !clock.is_empty()) {
         return Err("a recorded clock (RUR_CLOCK)".into());
     }
@@ -221,5 +231,19 @@ impl Prepared {
         });
         run::finished(&emulator, &history);
         Ok(done.map(|done| (done, emulator)))
+    }
+}
+
+#[cfg(test)]
+mod host_call_tests {
+    /// With a host the public preparation refuses at its entry, before it parses, mounts or runs anything: a harness that does not
+    /// even exist is refused for the host, not for its file
+    #[test]
+    fn a_run_with_a_host_is_never_prepared_ahead() {
+        let args: Vec<String> = ["--harness", "Z:/nowhere/NoSuchHarness.luau", "--seconds", "1"].iter().map(|s| s.to_string()).collect();
+        let refused = super::prepare_with(&args, &crate::launch::Host::default(), false, true).err().expect("refused");
+        assert_eq!(refused, "a run that talks to its host (Context.HostCall) is never prepared ahead: its calls would be made twice");
+        let without = super::prepare_with(&args, &crate::launch::Host::default(), false, false).err().expect("no such harness");
+        assert!(!without.contains("Context.HostCall"), "{without}");
     }
 }

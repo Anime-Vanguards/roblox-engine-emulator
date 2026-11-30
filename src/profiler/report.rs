@@ -3818,6 +3818,9 @@ fn write_cpu_section<'a>(input: &Input<'a>, pass: Option<&Json>, summary: &mut S
             let max = frame_ms.iter().cloned().fold(0.0, f64::max);
             let _ = write!(text, "\n  thread CPU a frame: mean {:.3} ms, max {:.3} ms over {} frames", frame_ms.iter().sum::<f64>() / frame_ms.len() as f64, max, frame_ms.len());
         }
+        if let Some(why) = super::cpu_pass_skipped() {
+            let _ = write!(text, "\n  (no cpu pass of its own: {why})");
+        }
         let _ = writeln!(summary, "\n{text}");
         if let Some(missing) = cpu.pmc_missing.as_ref().filter(|_| input.hw.is_none()) {
             let _ = writeln!(summary, "hardware counters: not read: {missing}");

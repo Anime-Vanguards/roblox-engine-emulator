@@ -254,6 +254,10 @@ fn main() {
     #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", not(feature = "dhat-heap")))]
     let _ = cpp_heap::link_anchor();
     let argv: Vec<String> = std::env::args().collect();
+    // (REE_HOST_CALL and REE_HOST_TOKEN out of the environment before anything else runs, so no process ree starts sees them; a
+    // run's Context.HostCall reads them from here: hostcall.rs)
+    // SAFETY: the process's first thread, before it starts any other
+    let host_call = unsafe { roblox_engine_emulator::hostcall::take_environment(matches!(argv.get(1).map(String::as_str), Some("record" | "run"))) };
     // (and it keeps freed pages a while before it returns them: [`purge_delay`])
     #[cfg(not(feature = "dhat-heap"))]
     unsafe {
@@ -271,12 +275,19 @@ fn main() {
         eprintln!("ree: {error}");
         std::process::exit(2);
     }
+    // (a launcher setting that is wrong fails the run before it starts: it is never dropped quietly)
+    if let Err(error) = host_call
+        && !asks_for_help(&argv)
+    {
+        eprintln!("ree {}: {error}", argv[1]);
+        std::process::exit(2);
+    }
     if std::env::var_os("RUR_CHARGE_TALLY").is_some() {
         roblox_engine_emulator::cost::enable_tally();
     }
     let service = argv.iter().any(|arg| arg == "--service");
     // (a service's client sizes it when it runs the command itself)
-    if matches!(argv.get(1).map(String::as_str), Some("record" | "run")) && !service {
+    if matches!(argv.get(1).map(String::as_str), Some("record" | "run")) && (!service || is_batch(&argv)) {
         roblox_engine_emulator::serve::size_pool();
     }
     let code = if runs_no_engine(&argv, service) { run_command(&argv, service) } else { record::run::on_run_stack(|| run_command(&argv, service)) };
@@ -345,9 +356,11 @@ fn run_command(argv: &[String], service: bool) -> i32 {
     let batch = is_batch(argv);
     let host = Host::default();
     let code = match argv.get(1).map(String::as_str) {
+        // (a batch runs in this process, `--service` or not: a service runs one job a request, and its client's own run of the
+        // command would take the batch's flags for one run's)
+        Some("run") if batch => record::run::batch_cli(&argv[2..], &host),
         Some("record") if service => serve::client::cli(&argv[2..], true),
         Some("run") if service => serve::client::cli(&argv[2..], false),
-        Some("run") if batch => record::run::batch_cli(&argv[2..], &host),
         Some("lune") => roblox_engine_emulator::lune_run::cli(&argv[2..]),
         Some("record") => record::run::cli(&argv[2..], &host, true),
         Some("run") => record::run::cli(&argv[2..], &host, false),

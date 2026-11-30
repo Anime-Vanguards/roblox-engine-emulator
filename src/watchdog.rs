@@ -441,7 +441,7 @@ impl ScriptTimeout {
     pub fn run_started(&self, started: Instant) {
         let watch = &*self.0;
         if watch.wall_cap > 0.0 && watch.wall_cap.is_finite() {
-            let deadline = started + Duration::from_secs_f64(watch.wall_cap);
+            let Some(deadline) = cap_deadline(started, watch.wall_cap) else { return };
             let nanos = deadline.saturating_duration_since(deadline_base()).as_nanos().min(u128::from(u64::MAX - 1)) as u64;
             watch.wall_deadline.store(nanos + 1, Ordering::Release);
             // (the watchdog thread sleeps no longer than to the nearest deadline)
@@ -454,6 +454,12 @@ impl ScriptTimeout {
     /// The run is parked until a job takes it (record/prepare.rs): no wall-clock deadline runs meanwhile.
     pub fn run_parked(&self) {
         self.0.wall_deadline.store(0, Ordering::Release);
+    }
+
+    /// The run's wall-clock deadline, when it has a cap and runs now ([`ScriptTimeout::run_started`]): a wait for something
+    /// outside the run (Context.HostCall, hostcall.rs) ends there, as the VM's interrupt cannot end it.
+    pub(crate) fn wall_deadline(&self) -> Option<Instant> {
+        self.0.deadline()
     }
 
     /// Whether this VM was stopped because its output exceeded the per-job byte cap.
@@ -979,13 +985,43 @@ fn work(state: *mut lua_State) -> f64 {
     unsafe { crate::cost::luau(&*crate::cost::lua_workcounters(state)) }
 }
 
+/// The VM's thread waited `waited` for something outside the run (Context.HostCall, hostcall.rs), inside the resumption it runs:
+/// a wait is no script work, so the resumption's host-time looks ([`over_host`]: the wall clock where the thread's CPU time cannot
+/// be read, the resumption's wall-clock cap) count from that much later. The thread's CPU time did not move while it waited, and
+/// the run's wall-clock deadline ([`ScriptTimeout::wall_deadline`]) counts the wait as it counts all of the run's time.
+pub(crate) fn waited(waited: Duration) {
+    TIMING.with(|cell| {
+        let mut timing = cell.get();
+        if let Some(host) = timing.host {
+            timing.host = Some(host + waited);
+            cell.set(timing);
+        }
+    });
+}
+
 /// Whether host time fires `watch`'s timeout, `wall` seconds after the check's first look, when the thread had `cpu` seconds of
 /// CPU time: the thread's CPU time since then past [`HOST_BACKSTOP`] times the limit (read only once the wall clock is that far:
 /// a thread runs no longer than the wall clock, and the read is a system call), or the wall clock past the run's cap. Where the
 /// thread's CPU time cannot be read, the wall clock stands in for it.
 fn over_host(watch: &Watch, wall: f64, cpu: f64) -> bool {
-    let backstop = watch.limit * watch.backstop;
-    wall >= watch.wall_cap || (wall >= backstop && thread_cpu_seconds().is_none_or(|now| now - cpu >= backstop))
+    host_over(watch.limit * watch.backstop, watch.wall_cap, wall, || thread_cpu_seconds().map(|now| now - cpu))
+}
+
+/// [`over_host`]'s rule on given clocks: `wall` seconds since the first look past the resumption's cap, or past `backstop` with the
+/// thread's CPU seconds since then (`spent`, read only then; `None` where it cannot be read: the wall clock stands in) past it too
+fn host_over(backstop: f64, wall_cap: f64, wall: f64, spent: impl FnOnce() -> Option<f64>) -> bool {
+    wall >= wall_cap || (wall >= backstop && spent().is_none_or(|spent| spent >= backstop))
+}
+
+/// What a wait outside the run gives back to the host-time looks ([`waited`]): the time its thread was blocked (`blocked`: waiting
+/// for its turn, in the dial, inside the socket's reads and writes: hostcall.rs `Called::blocked`) less the thread's CPU time over
+/// the whole call where it can be read (`cpu`), so the work the call did itself (copying bytes, growing the reply, the calls into
+/// the system) is never given back; where it cannot be read, the blocked time alone, which leaves the work between those calls out
+pub(crate) fn refund(blocked: Duration, cpu: Option<f64>) -> Duration {
+    match cpu.filter(|cpu| cpu.is_finite() && *cpu > 0.0) {
+        Some(cpu) => blocked.saturating_sub(Duration::from_secs_f64(cpu)),
+        None => blocked,
+    }
 }
 
 /// The calling thread's CPU time so far, user and kernel, in seconds (Windows: GetThreadTimes, counted in the system timer's
@@ -1090,9 +1126,50 @@ pub fn default_cap(seconds: f64) -> f64 {
 }
 
 /// The wall-clock cap a run asked for: `--max-wall-seconds <n>`, else `REE_MAX_WALL_SECONDS`, else [`default_cap`] (0 turns
-/// it off).
+/// it off). Unchecked: what ree's commands use is [`checked_cap_seconds`].
 pub fn cap_seconds(flag: Option<f64>, seconds: f64) -> f64 {
     flag.or_else(|| std::env::var("REE_MAX_WALL_SECONDS").ok().and_then(|text| text.trim().parse().ok())).unwrap_or_else(|| default_cap(seconds))
+}
+
+/// [`cap_seconds`] checked as a cap ([`checked_cap`]): what is not one (a variable that is no text or no number, NaN, a negative or
+/// infinite number, one too large for a deadline) is an error naming where it came from, which the command fails with before it runs
+/// anything. A variable that is set is never taken for an absent one.
+pub fn checked_cap_seconds(flag: Option<f64>, seconds: f64) -> Result<f64, String> {
+    if let Some(flag) = flag {
+        return checked_cap(flag, "--max-wall-seconds");
+    }
+    match std::env::var_os("REE_MAX_WALL_SECONDS") {
+        Some(value) => match value.into_string() {
+            Ok(text) => match text.trim().parse::<f64>() {
+                Ok(cap) => checked_cap(cap, "REE_MAX_WALL_SECONDS"),
+                Err(_) => Err(format!("REE_MAX_WALL_SECONDS is {text:?}: not a number of seconds (0 for no cap)")),
+            },
+            Err(_) => Err("REE_MAX_WALL_SECONDS is not text (its value does not decode): a number of seconds expected (0 for no cap)".into()),
+        },
+        None => checked_cap(default_cap(seconds), "the default wall-clock cap (600 s and 20 s a virtual second of --seconds)"),
+    }
+}
+
+/// A wall-clock cap of `seconds` as a run takes it: 0 is none (the documented opt-out); else a finite positive number whose
+/// deadline the clock can hold, from now. NaN, a negative or infinite number, and one too large for a [`Duration`] or for an
+/// [`Instant`] that far ahead are refused, `source` naming where it came from.
+pub fn checked_cap(seconds: f64, source: &str) -> Result<f64, String> {
+    if seconds == 0.0 {
+        return Ok(0.0);
+    }
+    if !seconds.is_finite() || seconds < 0.0 {
+        return Err(format!("{source}: {seconds} is no wall-clock cap (a positive number of seconds, or 0 for none)"));
+    }
+    if cap_deadline(Instant::now(), seconds).is_none() {
+        return Err(format!("{source}: {seconds} s is too long a wall-clock cap for this machine's clock (0 for none)"));
+    }
+    Ok(seconds)
+}
+
+/// The deadline `cap` seconds after `started`, when the clock can hold it (none for a cap too large: [`checked_cap`] refuses those
+/// before a run, so none reaches here; this never panics either way)
+fn cap_deadline(started: Instant, cap: f64) -> Option<Instant> {
+    Duration::try_from_secs_f64(cap).ok().and_then(|cap| started.checked_add(cap))
 }
 
 /// Ends the process with `code` at once after writing `message` to stderr: no destructors, atexit handlers or buffered
@@ -1130,7 +1207,7 @@ pub fn cap_run(command: &str, cap: f64, seconds: f64, started: Instant) {
     let message = format!(
         "ree {command}: wall-clock cap reached after {cap:.0} s (the run asked for {seconds} virtual seconds; --max-wall-seconds or REE_MAX_WALL_SECONDS sets the cap, 0 turns it off); the run did not finish"
     );
-    let deadline = started + Duration::from_secs_f64(cap);
+    let Some(deadline) = cap_deadline(started, cap) else { return };
     let _ = std::thread::Builder::new().name("ree-wall-cap".into()).spawn(move || {
         loop {
             let now = Instant::now();
@@ -1321,6 +1398,50 @@ mod tests {
         Engine, Options,
         lua::{self as engine_lua, globals::CallOutcome},
     };
+
+    /// What a wait outside the run gives back: the time blocked, less the CPU time the call took where it can be read (that work is
+    /// the call's own, as a script's), the blocked time alone where it cannot
+    #[test]
+    fn a_wait_gives_back_the_time_blocked_less_the_calls_own_cpu_time() {
+        let ms = std::time::Duration::from_millis;
+        assert_eq!(super::refund(ms(250), Some(0.02)), ms(230));
+        assert_eq!(super::refund(ms(250), None), ms(250), "no CPU time to read: the blocked time");
+        assert_eq!(super::refund(ms(10), Some(0.05)), ms(0), "a call that was mostly work gives nothing back");
+        assert_eq!(super::refund(ms(10), Some(f64::NAN)), ms(10));
+    }
+
+    /// The host-time backstop on given clocks. Where the thread's CPU time cannot be read the wall clock stands in, so a 0.2 s
+    /// wait would fire a 0.12 s backstop (a 0.02 s limit) unless it is given back; where it can, the wait spends no CPU time and the
+    /// backstop holds either way
+    #[test]
+    fn a_wait_given_back_never_fires_the_backstop_on_either_clock() {
+        let (backstop, wall_cap) = (0.12, f64::INFINITY);
+        let first_look = std::time::Instant::now() - std::time::Duration::from_millis(200);
+        super::TIMING.with(|cell| cell.set(super::Timing { serial: 1, epoch: 1, work: 0.0, host: Some(first_look), cpu: 0.0, raised: false, point: None, by_point: false }));
+        let wall = || super::TIMING.with(std::cell::Cell::get).host.unwrap().elapsed().as_secs_f64();
+        assert!(super::host_over(backstop, wall_cap, wall(), || None), "the fallback clock counts a wait not given back");
+        assert!(!super::host_over(backstop, wall_cap, wall(), || Some(0.001)), "the thread's CPU time does not move while it waits");
+        super::waited(super::refund(std::time::Duration::from_millis(200), None));
+        assert!(!super::host_over(backstop, wall_cap, wall(), || None), "given back: the fallback clock does not count it");
+        // (a run's cap still counts all of its time: the deadline is the run's, apart from these looks)
+        assert!(super::host_over(backstop, 0.15, 0.2, || None));
+    }
+
+    /// A wait outside the run (Context.HostCall) is given back to the running resumption's host-time looks: they count from that
+    /// much later, so the wall clock that stands in for the thread's CPU time, where it cannot be read, never counts it
+    #[test]
+    fn a_wait_outside_the_run_is_given_back_to_the_host_time_looks() {
+        let first_look = std::time::Instant::now();
+        super::TIMING.with(|cell| cell.set(super::Timing { serial: 7, epoch: 3, work: 0.0, host: Some(first_look), cpu: 0.0, raised: false, point: None, by_point: false }));
+        super::waited(std::time::Duration::from_secs(5));
+        let timing = super::TIMING.with(std::cell::Cell::get);
+        assert_eq!(timing.host, Some(first_look + std::time::Duration::from_secs(5)));
+        assert_eq!((timing.serial, timing.epoch), (7, 3), "the same resumption's timing");
+        // (no resumption looked at yet: nothing to give back)
+        super::TIMING.with(|cell| cell.set(super::Timing { host: None, ..timing }));
+        super::waited(std::time::Duration::from_secs(5));
+        assert_eq!(super::TIMING.with(std::cell::Cell::get).host, None);
+    }
 
     /// The parent the process's own basic information names is the one a snapshot of the machine's processes lists for
     /// it (what the watch read before): the same process is watched, without the snapshot.
@@ -1835,5 +1956,22 @@ mod tests {
         assert_eq!(super::LOOKED.with(|looked| looked.borrow().engine), engine_looks, "a look after a call reads the cells it kept");
         timeout.detach();
         assert!(kept.0.upgrade().is_none() && kept.1.upgrade().is_none(), "a detach lets the cells go");
+    }
+}
+
+#[cfg(test)]
+mod api_tests {
+    /// The public functions main had keep their signatures: `cap_seconds` answers a number by the unchecked rule (the checked one is
+    /// `checked_cap_seconds`), and the require primitives take a VM, the realm being the runner's own (modules.rs require_begin_in)
+    #[test]
+    fn the_public_cap_and_require_signatures_stay_as_they_were() {
+        let cap: fn(Option<f64>, f64) -> f64 = super::cap_seconds;
+        assert_eq!(cap(Some(5.0), 1.0), 5.0);
+        assert!(super::checked_cap_seconds(Some(f64::NAN), 1.0).is_err());
+        assert_eq!(super::checked_cap_seconds(Some(0.0), 1.0), Ok(0.0));
+        type Begin = fn(&mlua::Lua, &std::rc::Rc<crate::Engine>, (mlua::Value, mlua::Value, crate::lua::modules::Vm)) -> mlua::Result<mlua::MultiValue>;
+        type Run = fn(&mlua::Lua, &std::rc::Rc<crate::Engine>, (mlua::Function, mlua::Value, crate::lua::modules::Vm)) -> mlua::Result<mlua::MultiValue>;
+        let _begin: Begin = crate::lua::modules::require_begin;
+        let _run: Run = crate::lua::modules::require_run;
     }
 }

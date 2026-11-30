@@ -1032,6 +1032,11 @@ pub struct Dom {
     /// Live slots of the classes someone asked to enumerate cheaply (`instances_of_class`), in
     /// slot order
     tracked: FxHashMap<ClassId, std::collections::BTreeSet<u32>>,
+    /// The harness's own scripts, a bit a slot: mounted as the harness or under it (record/run.rs, lua/modules.rs
+    /// mark_harness_tree), or cloned from one (instance.rs copy_one). Their module records are the harness's realm (lua/modules.rs
+    /// private_realm) wherever they are moved; the mark is the instance's (a slot's bit is cleared when it is freed, and read for
+    /// the slot's live generation alone), so a slot freed and made again is no one's
+    harness_owned: Vec<u64>,
     /// What changed under the subtree the spatial index keeps, while it keeps one (world/broadphase.rs)
     pub watch: Option<Watch>,
     /// Each instance's home, by slot, once [`Dom::keep_homes`] named the home classes: its nearest ancestor of one of them (the
@@ -1352,6 +1357,24 @@ fn outgrown(capacity: usize, held: usize) -> bool {
 impl Dom {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether `id` is one of the harness's own scripts ([`Dom::set_harness_owned`]): its slot's bit, for its live generation (a
+    /// word and a bit on a cached require's path, the slot read only for a marked one)
+    #[inline]
+    pub(crate) fn harness_owned(&self, id: InstanceId) -> bool {
+        let index = id.index as usize;
+        self.harness_owned.get(index >> 6).is_some_and(|word| word & (1u64 << (index & 63)) != 0)
+            && self.slots.get(index).is_some_and(|slot| slot.generation == id.generation && slot.instance.is_some())
+    }
+
+    /// `id` is one of the harness's own scripts from now on, wherever it goes (lua/modules.rs private_realm)
+    pub(crate) fn set_harness_owned(&mut self, id: InstanceId) {
+        let word = id.index as usize >> 6;
+        if self.harness_owned.len() <= word {
+            self.harness_owned.resize(word + 1, 0);
+        }
+        self.harness_owned[word] |= 1u64 << (id.index & 63);
     }
 
     /// What is above the live instance `id` ([`Ancestry`]), `kind` telling a class's (whether it is a Model that is no WorldModel,
@@ -1847,6 +1870,9 @@ impl Dom {
         }
         self.free_slots.push(id.index);
         self.pins.remove(&id);
+        if let Some(word) = self.harness_owned.get_mut(id.index as usize >> 6) {
+            *word &= !(1u64 << (id.index & 63));
+        }
         self.rig_watch.remove(&id);
         self.world_logs.remove(&id);
         let names = self.child_names.get_mut();

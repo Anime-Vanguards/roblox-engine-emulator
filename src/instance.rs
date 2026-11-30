@@ -1497,6 +1497,10 @@ fn copy_one(
         target.set_callbacks(callbacks);
         target.set_unmodeled(unmodeled);
     }
+    // (a copy of one of the harness's own scripts is the harness's too, whoever clones it: lua/modules.rs private_realm)
+    if state.dom.harness_owned(original) {
+        state.dom.set_harness_owned(copy);
+    }
     state.dom.refresh_name(reflection, copy);
     map.push((original, copy));
     Some((copy, children))

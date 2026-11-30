@@ -247,44 +247,39 @@ fn parallel_phase(lua: &Lua, engine: &Rc<Engine>, threads: Vec<(LuaThread, LuaMu
 }
 
 /// The VM the running thread's innermost script frame runs in (C functions and the engine's own Luau skipped): the Studio VM for a
-/// thread of it (lua/vms.rs), else the one its environment's metatable names (an Actor VM's key: modules.rs `environment_in`,
-/// builtins.rs `VM_FIELD`), the game's for the game's scripts; None when no script frame runs.
-fn caller_vm(lua: &Lua) -> Option<Vm> {
+/// thread of it (lua/vms.rs), else the one its environment's metatable names (an Actor VM's: lua/vms.rs env_realm, which believes
+/// only the metatables an engine made), the game's for the game's scripts; None when no script frame runs.
+pub(super) fn caller_vm(lua: &Lua) -> Option<Vm> {
     use mlua::ffi;
     // SAFETY: the running thread's state, valid while the callback runs; each frame's function is pushed and popped again
     unsafe {
         let state = lua.state();
-        let mut debug: ffi::lua_Debug = std::mem::zeroed();
-        let mut level = 0;
-        while level < 128 && ffi::lua_getinfo(state, level, c"sf".as_ptr(), &mut debug) != 0 {
-            level += 1;
-            let script = !debug.source.is_null() && {
-                let source = std::ffi::CStr::from_ptr(debug.source).to_string_lossy();
-                let chunk = source.strip_prefix('=').or_else(|| source.strip_prefix('@')).unwrap_or(&source);
-                chunk != "[C]" && !chunk.starts_with("rur.") && !chunk.starts_with("ree.")
-            };
-            if !script {
-                ffi::lua_pop(state, 1);
-                continue;
-            }
-            ffi::lua_getfenv(state, -1);
-            let mut vm = Vm::Game;
-            if ffi::lua_type(state, -1) == ffi::LUA_TTABLE && ffi::lua_getmetatable(state, -1) != 0 {
-                ffi::lua_rawgetfield(state, -1, super::builtins::VM_FIELD.as_ptr());
-                vm = match ffi::lua_type(state, -1) {
-                    ffi::LUA_TNUMBER => Vm::Actor(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64),
-                    ffi::LUA_TBOOLEAN => Vm::Studio,
-                    _ => Vm::Game,
+        ffi::luaL_checkstack(state, 6, c"actor".as_ptr());
+        super::raw::stack_checked(state, 0, || {
+            let mut debug: ffi::lua_Debug = std::mem::zeroed();
+            let mut level = 0;
+            while level < 128 && ffi::lua_getinfo(state, level, c"sf".as_ptr(), &mut debug) != 0 {
+                level += 1;
+                let script = !debug.source.is_null() && {
+                    let source = std::ffi::CStr::from_ptr(debug.source).to_string_lossy();
+                    let chunk = source.strip_prefix('=').or_else(|| source.strip_prefix('@')).unwrap_or(&source);
+                    chunk != "[C]" && !chunk.starts_with("rur.") && !chunk.starts_with("ree.")
                 };
+                if !script {
+                    ffi::lua_pop(state, 1);
+                    continue;
+                }
+                ffi::lua_getfenv(state, -1);
+                // (only a metatable an engine made for a VM names one: lua/vms.rs env_realm)
+                let (mut vm, _) = super::vms::env_realm(state, std::ptr::null());
                 ffi::lua_pop(state, 2);
+                if super::vms::studio_thread(state) {
+                    vm = Vm::Studio;
+                }
+                return Some(vm);
             }
-            ffi::lua_pop(state, 2);
-            if super::vms::studio_thread(state) {
-                vm = Vm::Studio;
-            }
-            return Some(vm);
-        }
-        None
+            None
+        })
     }
 }
 

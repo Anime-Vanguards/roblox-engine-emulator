@@ -61,11 +61,6 @@ fn charge_fn(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaFunction> {
     })
 }
 
-/// The VM a prelude call names (lua/vms.rs to_lua: nil for the game VM, true for the Studio VM, an Actor's key).
-fn vm_of(value: &LuaValue) -> modules::Vm {
-    super::vms::from_lua(value)
-}
-
 /// A thread's memory category (debug.setmemorycategory), kept by thread in a table with weak keys: none for a thread that never
 /// set one nor was made by one that had (app data, see [`memory_categories`])
 struct MemoryCategories(LuaTable);
@@ -631,7 +626,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     )?;
     let require_begin = primitive(lua, engine, |lua, engine, args| {
         let args = Args::new(args);
-        modules::require_begin(lua, engine, (args.get(0).clone(), args.get(1).clone(), vm_of(args.get(2))))
+        modules::require_begin_in(lua, engine, args.get(0).clone(), args.get(1).clone(), modules::realm_of(args.get(2)))
     })?;
     r.set("RequireBegin", require_begin.clone())?;
     // task.synchronize / task.desynchronize of a parallel handler's thread: a yield from their C function when its thread parks
@@ -649,7 +644,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let LuaValue::Function(chunk) = args.get(0).clone() else {
             return Err(LuaError::runtime("RequireRun: chunk expected"));
         };
-        modules::require_run(lua, engine, (chunk, args.get(1).clone(), vm_of(args.get(2))))
+        modules::require_run_in(lua, engine, chunk, args.get(1).clone(), modules::realm_of(args.get(2)))
     })?;
     r.set("RequireRun", require_run.clone())?;
     {
@@ -1010,6 +1005,8 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             }
         }
     }
+    // getfenv and setfenv keep the harness's own environments from game code (lua/builtins.rs install_environment_guard)
+    super::builtins::install_environment_guard();
     // Instances are raw tagged userdata with C metamethods (lua/raw.rs)
     super::raw::install(lua, engine)?;
     // Connection handlers live in one Luau table, and their threads in another (signal.rs)

@@ -25,6 +25,7 @@ pub mod derived;
 pub mod dom;
 pub mod emulator;
 pub mod files;
+pub mod hostcall;
 pub mod images;
 pub mod instance;
 pub mod launch;
@@ -321,7 +322,13 @@ fn client_error_text(message: &str, trace: &str) -> String {
 pub(crate) fn log_line(state: &mut State, kind: &'static str, text: Rc<str>, context: Option<Value>) {
     let delivering = state.sched.delivering_log;
     if matches!(kind, "print" | "info" | "warn" | "error") && !(delivering && state.sched.edit_mode) {
-        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        // (in a run with a host, Context.HostCall's, the run's own Unix clock, the one os.time and DateTime.now read, at the frame's
+        // time: a host's speed is then nowhere in what scripts read, and a run is the same for the same replies; else the machine's)
+        let timestamp = if crate::hostcall::configured() {
+            state.sched.epoch_millis / 1000.0 + state.sched.now
+        } else {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+        };
         if state.log_history.len() == LOG_HISTORY_CAP {
             state.log_history.pop_front();
         }

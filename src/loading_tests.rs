@@ -660,3 +660,30 @@ fn require_pins_first_read_source_for_source_property_clones_and_actors() {
         ],
     );
 }
+
+/// A chunk that a game function loads on the harness's thread (the harness called it directly, at identity 2) takes the game
+/// function's environment, whatever table that is, the scripts' shared builtins table included (the engine's own Luau runs in it
+/// too), and never the harness's: the loader finds the code that called by the mark the engine gave its own Luau as it loaded it
+/// (lua/builtins.rs calling_environment), not by its environment. The chunk is inert (`return 1`); its environment is read before
+/// it runs. Before, a function whose environment was the builtins table was taken for the engine's and passed over, the harness's
+/// function found instead, and the chunk got the harness's environment.
+#[test]
+fn a_chunk_a_game_function_loads_on_the_harnesss_thread_takes_the_game_functions_environment() {
+    let engine = Engine::new(server(true)).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let script = engine.world().workspace;
+    let harness = engine_lua::modules::environment_with(&lua, &engine, script, engine_lua::vms::Vm::Game, true).expect("the harness's environment");
+    let builtins = engine.lua.borrow().shared.clone().expect("the builtins table");
+    let game = engine_lua::modules::environment_in(&lua, &engine, script, engine_lua::vms::Vm::Game).expect("a game environment");
+    for (name, env) in [("a game script's environment", game), ("the builtins table", builtins)] {
+        let callback = lua.load("return loadstring('return 1', 'inert')").set_name("=GameCallback").set_environment(env.clone()).into_function().unwrap();
+        let caller = lua.load("local Callback = ... return Callback()").set_name("=Harness").set_environment(harness.clone()).into_function().unwrap();
+        let thread = lua.create_thread(caller).unwrap();
+        crate::scripts::set_thread(&lua, &thread, Some(&harness), 0);
+        let chunk: LuaFunction = thread.resume(callback).expect("the chunk");
+        let got = chunk.environment().expect("its environment");
+        assert!(got == env, "{name}: the chunk takes the game function's environment");
+        assert!(got != harness, "{name}: never the harness's");
+    }
+}

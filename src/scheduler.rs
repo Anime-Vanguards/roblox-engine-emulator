@@ -420,12 +420,40 @@ fn default_random_seed() -> f64 {
 /// The wall clock of a frozen-clock run: 2026-09-21 14:00 UTC (an hour boundary), in Unix milliseconds.
 const FROZEN_EPOCH_MILLIS: f64 = 1_789_999_200_000.0;
 
+thread_local! {
+    /// The hour this thread's engines take as their wall clock's start while a batch pins it ([`pin_hour`]), in Unix milliseconds
+    static PINNED_HOUR: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The hour now, or the one this thread's batch pinned ([`pin_hour`])
 fn current_hour_millis() -> f64 {
+    PINNED_HOUR.with(std::cell::Cell::get).unwrap_or_else(wall_hour_millis)
+}
+
+/// The hour the wall clock is in now, in Unix milliseconds
+pub(crate) fn wall_hour_millis() -> f64 {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     ((seconds / 3600) * 3600 * 1000) as f64
+}
+
+/// While it lives, the engines this thread makes start their wall clocks at `hour` (Unix ms), unless RUR_EPOCH pins one or a frozen
+/// clock stops it: a `--batch`'s workers pin the hour the batch started in (record/run.rs batch_cli), so a job that starts later,
+/// after a slow one or a host's wait, reads the same hour. On this thread alone, and only until it drops: the process's later runs
+/// take their own hour.
+pub(crate) fn pin_hour(hour: f64) -> HourPin {
+    HourPin(PINNED_HOUR.with(|cell| cell.replace(Some(hour))))
+}
+
+/// [`pin_hour`]'s pin: the thread's hour before it comes back when it drops
+pub(crate) struct HourPin(Option<f64>);
+
+impl Drop for HourPin {
+    fn drop(&mut self) {
+        PINNED_HOUR.with(|cell| cell.set(self.0));
+    }
 }
 
 /// The zone's standard offset in seconds (smaller of January and July, as tick() uses).
@@ -1665,7 +1693,7 @@ pub(crate) enum Report {
 pub(crate) enum ThreadEnd {
     /// A module's chunk (lua/modules.rs require_run): its outcome finishes the module and wakes its requirers; an error is reported
     /// as an uncaught one
-    Module { vm: super::lua::vms::Vm, module: InstanceId },
+    Module { key: super::lua::modules::RecordKey },
     /// A BindableFunction's callback that yielded (lua/bindable.rs run_own): its outcome, packed as `table.pack(xpcall(...))` packs
     /// one, goes to the function; an error is not reported (measured, a 0.747 client and server: tools/parity/probes/
     /// engine_threads.luau)
@@ -1715,7 +1743,7 @@ fn resume_thread(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMu
 /// Hands a waited-for thread's outcome to what waited for it
 fn thread_ended(lua: &Lua, engine: &Rc<Engine>, end: ThreadEnd, outcome: Ran) {
     match end {
-        ThreadEnd::Module { vm, module } => super::lua::modules::chunk_ended(lua, engine, vm, module, outcome),
+        ThreadEnd::Module { key } => super::lua::modules::chunk_ended(lua, engine, key, outcome),
         ThreadEnd::Invoke { finished, crossed } => {
             let packed = pack_outcome_for(lua, outcome, crossed).and_then(|packed| finished.call::<()>(packed));
             if let Err(error) = packed {

@@ -162,8 +162,14 @@ fn run_cli(args: &[String], host: &Host, record: bool, options: CliOptions) -> i
         }
     };
     // (the CPU figures, host time a frame and cycles of a run a kind slows are not the run's: a pass of their own, first)
+    let mut cpu_pass_skipped = None;
     let suite = suite.map(|mut config| {
-        if options.cpu_pass && config.kinds.has(crate::profiler::Kinds::CPU) && config.kinds.slows_the_run() {
+        // (a run with a host, Context.HostCall's, talks to it once: a pass that ran it again would talk to it twice)
+        if options.cpu_pass && config.kinds.has(crate::profiler::Kinds::CPU) && config.kinds.slows_the_run() && crate::hostcall::configured() {
+            let why = "skipped: the run talks to its host (REE_HOST_CALL), and a pass would run it again; the CPU figures are this run's, which the other kinds slow";
+            eprintln!("{} {command}: the cpu pass: {why}", host.name);
+            cpu_pass_skipped = Some(why);
+        } else if options.cpu_pass && config.kinds.has(crate::profiler::Kinds::CPU) && config.kinds.slows_the_run() {
             let folder = config.out.join("cpu-pass");
             match crate::profiler::cpu_pass(&args, command, &folder) {
                 Ok(()) => config.cpu_pass = Some(folder),
@@ -181,8 +187,13 @@ fn run_cli(args: &[String], host: &Host, record: bool, options: CliOptions) -> i
         }
     }
     let session = suite.map(crate::profiler::Session::begin);
+    if let (Some(session), Some(why)) = (&session, cpu_pass_skipped) {
+        session.note_cpu_pass_skipped(why);
+    }
     let luau_profile = crate::luau_profile::begin();
     let mut profiled_run = crate::profiler::Run { command: command.into(), ..Default::default() };
+    // (its wall-clock cap counts from the command's start: watchdog.rs, a VM's deadline)
+    let _job = JobStart::begin(started);
     let result = parse(&args, record).and_then(|args| {
         profiled_run.harness = Some(args.harness.clone());
         profiled_run.seconds = args.seconds;
@@ -386,6 +397,16 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         }
     };
 
+    // (a host's jobs each have a wall-clock cap, REE_MAX_WALL_SECONDS's when no flag gives one: what is wrong with it is the batch's
+    // configuration, which fails the whole batch, exit 2, before any job runs, an empty one too, whatever flags its jobs give)
+    if crate::hostcall::configured()
+        && std::env::var_os("REE_MAX_WALL_SECONDS").is_some()
+        && let Err(error) = crate::watchdog::checked_cap_seconds(None, 0.0)
+    {
+        eprintln!("{} run --batch: {error}", host.name);
+        return 2;
+    }
+
     modules::reuse_compiled_modules();
     modules::set_batch_frozen(true);
     modules::store::set_suppress_per_run_flush(true);
@@ -403,11 +424,18 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         println!("{{\"results\":[]}}");
         return 0;
     }
-    let workers = spec
-        .workers
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |count| count.get()))
-        .clamp(1, total);
+    // (with a host, Context.HostCall's, the jobs run one at a time in their order: the host's conversation is then the same in
+    // every run, job by job, where jobs on several workers would ask it in an order of their own)
+    let workers = if crate::hostcall::configured() {
+        1
+    } else {
+        spec.workers.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |count| count.get())).clamp(1, total)
+    };
 
+    // (every job's wall clock starts at the hour the batch did, unless RUR_EPOCH or a frozen clock sets one: a job that starts
+    // later, after a host's wait say, reads the same hour. Pinned on the batch's own worker threads: scheduler.rs pin_hour)
+    let batch_hour = crate::scheduler::wall_hour_millis();
+    let ids: Vec<String> = spec.jobs.iter().map(|job| job.id.clone()).collect();
     let queue = Arc::new(Mutex::new(spec.jobs.into_iter().enumerate().collect::<VecDeque<_>>()));
     let results: Arc<Mutex<Vec<Option<Json>>>> = Arc::new(Mutex::new(vec![None; total]));
     let mut handles = Vec::with_capacity(workers);
@@ -422,13 +450,18 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
             .stack_size(64 << 20)
             .spawn(move || {
                 let host = Host { name: host_name, repo: host_repo, ..Host::default() };
+                let _hour = crate::scheduler::pin_hour(batch_hour);
                 loop {
                     let next = queue.lock().ok().and_then(|mut q| q.pop_front());
                     let Some((index, mut job)) = next else { break };
                     let started = std::time::Instant::now();
                     let job_args = launch::split_equals(&job.args);
                     let harness_text = job.harness.take();
-                    let outcome = parse(&job_args, false).and_then(|mut parsed| {
+                    // (a panic in a job is that job's failure: the batch's other results are printed all the same, and this worker
+                    // takes no more jobs, its thread's state being the panicked job's)
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parse(&job_args, false).and_then(|mut parsed| {
+                        // (its wall-clock cap counts from here: its setup is in it)
+                        let _job = JobStart::begin(started);
                         if let Some(text) = harness_text {
                             if parsed.harness.is_empty() {
                                 return Err("a job's harness text needs --harness <name.luau> to name it".into());
@@ -438,6 +471,11 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
                         // Bound each batch job's in-memory output to 256 MiB (matching one-shot `maxBuffer`) unless explicitly set.
                         if parsed.max_output_bytes.is_none() {
                             parsed.max_output_bytes = Some(256 * 1024 * 1024);
+                        }
+                        // (a job with a host has the wall-clock cap a run has, `--max-wall-seconds`, else REE_MAX_WALL_SECONDS, else the
+                        // default, 0 none: a batch has no process cap, and a call waiting for a silent host ends there)
+                        if crate::hostcall::configured() && parsed.max_wall_seconds.is_none() {
+                            parsed.max_wall_seconds = Some(crate::watchdog::checked_cap_seconds(None, parsed.seconds)?);
                         }
                         let (done, emulator) = execute_with(&parsed, &host, false, false)?;
                         let output_capped = emulator.engine.state.borrow().output.cap_exceeded
@@ -457,6 +495,11 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
                             return Err("job output exceeded per-job output cap".into());
                         }
                         Ok((done, deps))
+                    })));
+                    let panicked = outcome.is_err();
+                    let outcome = outcome.unwrap_or_else(|panic| {
+                        let message = panic.downcast_ref::<&str>().map(|text| text.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_else(|| "a panic".into());
+                        Err(format!("the job panicked (a bug): {message}"))
                     });
                     let wall = started.elapsed().as_secs_f64();
                     let entry = match outcome {
@@ -486,6 +529,9 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
                     if let Ok(mut out) = results.lock() {
                         out[index] = Some(entry);
                     }
+                    if panicked {
+                        break;
+                    }
                 }
             });
         match handle {
@@ -499,12 +545,14 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
     for handle in handles {
         if handle.join().is_err() {
             eprintln!("{} run --batch: a batch worker panicked", host.name);
-            return 1;
         }
     }
+    // (a job no worker ran, the workers having stopped at a panic, says so: every job has its result)
     let final_results: Vec<Json> = results
         .lock()
-        .map(|mut slots| slots.drain(..).map(|slot| slot.unwrap_or_else(|| json!({ "code": 1, "error": "missing result" }))).collect())
+        .map(|mut slots| {
+            slots.drain(..).zip(&ids).map(|(slot, id)| slot.unwrap_or_else(|| json!({ "id": id, "code": 1, "error": "not run: a worker stopped at an earlier job's panic" }))).collect()
+        })
         .unwrap_or_default();
     let payload = serde_json::to_string(&json!({ "results": final_results })).unwrap_or_default();
     println!("{payload}");
@@ -537,10 +585,12 @@ pub fn guard_process(command: &str, args: &[String], started: std::time::Instant
     };
     let cap = number("--max-wall-seconds")?;
     let seconds = number("--seconds")?.unwrap_or(3.0);
+    // (the flag, else REE_MAX_WALL_SECONDS, else the default, checked once: what is no cap fails the command before it runs)
+    let cap = crate::watchdog::checked_cap_seconds(cap, seconds)?;
     if GUARDED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return Ok(());
     }
-    crate::watchdog::cap_run(command, crate::watchdog::cap_seconds(cap, seconds), seconds, started);
+    crate::watchdog::cap_run(command, cap, seconds, started);
     if !args.iter().any(|arg| arg == "--no-parent-watch") {
         crate::watchdog::watch_parent(command);
     }
@@ -628,6 +678,8 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     let max_wall_seconds = value("--max-wall-seconds")
         .map(|text| text.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0).ok_or("--max-wall-seconds: not a number of seconds"))
         .transpose()?;
+    // (one too long for a deadline is refused here, where a batch job would otherwise reach the watchdog with it)
+    let max_wall_seconds = max_wall_seconds.map(|cap| crate::watchdog::checked_cap(cap, "--max-wall-seconds")).transpose()?;
     let max_output_bytes = value("--max-output-bytes")
         .map(|text| text.parse::<usize>().ok().filter(|&n| n > 0).ok_or("--max-output-bytes: not a positive byte count"))
         .transpose()?;
@@ -715,7 +767,16 @@ pub(crate) fn execute_with(args: &RecordArgs, host: &Host, record: bool, spool: 
     finished(&emulator, &history);
     // (a profile reads the VM while it still runs)
     crate::profiler::collect(&emulator.lua);
-    let done = if record && args.timing_check && args.clock_probe.is_none() { check_timing(args, host, done) } else { done };
+    // (a recording with a host, Context.HostCall's, talks to it once: the check's probes would record it again, each talking to
+    // the host as the recording did, so they are skipped, said in the summary's `timing` and the status line)
+    let done = if record && args.timing_check && args.clock_probe.is_none() && crate::hostcall::configured() {
+        // (skipped: record_done said so)
+        done
+    } else if record && args.timing_check && args.clock_probe.is_none() {
+        check_timing(args, host, done)
+    } else {
+        done
+    };
     Ok((done, emulator))
 }
 
@@ -795,7 +856,8 @@ pub(crate) fn start(args: &RecordArgs, host: &Host, listings: bool) -> Result<(E
             state.output.set_byte_cap(cap);
         }
     }
-    wall_cap_from(&emulator.engine, Some(std::time::Instant::now()));
+    wall_cap_from(&emulator.engine, Some(job_started().unwrap_or_else(std::time::Instant::now)));
+    wall_cap_looked_at(&emulator.engine);
     Ok((emulator, history))
 }
 
@@ -847,7 +909,8 @@ fn start_loopback(args: &RecordArgs, host: &Host, options: &crate::Options, spec
         }
     }
     // (the client's watch and, through its link, the server's)
-    wall_cap_from(&client.engine, Some(std::time::Instant::now()));
+    wall_cap_from(&client.engine, Some(job_started().unwrap_or_else(std::time::Instant::now)));
+    wall_cap_looked_at(&client.engine);
     Ok(client)
 }
 
@@ -916,8 +979,18 @@ pub(crate) fn record_done(emulator: &Emulator, args: &RecordArgs, host: &Host, r
     if let Some(list) = unemulated {
         extra.insert("unemulated".into(), list);
     }
+    // (a recording with a host, Context.HostCall's, has no timing check: its probes would record it again, talking to the host
+    // each time. Said in the summary, written with it, and in timing.json, whose failed write fails the recording)
+    let skipped_timing = (args.timing_check && args.clock_probe.is_none() && crate::hostcall::configured()).then(|| json!({ "hinges": Json::Null, "skipped": TIMING_SKIPPED }));
+    if let Some(verdict) = &skipped_timing {
+        extra.insert("timing".into(), verdict.clone());
+    }
     let summary = crate::timing::time("write", || recorder.write(engine, &out, extra))?;
-    let line = format!(
+    if let Some(verdict) = &skipped_timing {
+        let file = out.join("timing.json");
+        std::fs::write(&file, serde_json::to_string_pretty(verdict).unwrap_or_default()).map_err(|error| format!("{}: {error}", file.display()))?;
+    }
+    let mut line = format!(
         "{}: record {}; {} frames; {} instances; {} errors{used}; {:.2}s -> {}",
         host.name,
         ran.status,
@@ -927,6 +1000,9 @@ pub(crate) fn record_done(emulator: &Emulator, args: &RecordArgs, host: &Host, r
         started.elapsed().as_secs_f64(),
         out.display()
     );
+    if skipped_timing.is_some() {
+        line.push_str(&format!("; timing check {TIMING_SKIPPED}"));
+    }
     Ok(Done { summary, line, checkpoint: ran.checkpoint, split: ran.split, framed: ran.framed, code: ran.code, unpreparable: ran.unchecked.clone(), output: None })
 }
 
@@ -1223,6 +1299,16 @@ impl Begun {
 
 /// The harness, frame 0, then the frames (each sampled by `recorder`).
 pub fn run(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Option<&Recorder>) -> Result<Ran, String> {
+    // (a cap its setup used up ends the run here, before any entry of its harness, either side's, or a place's script runs)
+    if let Some(cap) = cap_spent_in_setup(engine, args) {
+        let failure = format!("reached its wall-clock cap ({cap} s) in its setup: none of its harness ran");
+        engine.output("error", failure.clone(), None);
+        if let Some(recorder) = recorder {
+            recorder.sample(&crate::loopback::recorded(engine), 0);
+        }
+        let harness = if args.harness.is_empty() { PathBuf::new() } else { std::path::absolute(&args.harness).unwrap_or_default() };
+        return Ok(Ran { status: "error".into(), failure: Some(failure), frames: 0, harness, checkpoint: false, split: false, framed: false, code: crate::watchdog::EXIT_CAP, done: false, unchecked: None });
+    }
     if engine.peer.borrow().is_some() {
         return run_loopback(lua, engine, args, recorder);
     }
@@ -1286,6 +1372,10 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
             side.output("error", message.clone(), trace);
             if ran.status == "ok" || ran.status == "yielded" {
                 ran.status = "error".into();
+            }
+            // (the run failed as a failed run does, unless a guard already gave its own code)
+            if ran.code == 0 {
+                ran.code = EXIT_RUN_ERROR;
             }
             ran.failure.get_or_insert(message);
         }
@@ -1367,6 +1457,8 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
     let starting = crate::timing::start("harness start");
     let harness = std::path::absolute(&args.harness).map_err(|e| format!("{}: {e}", args.harness))?;
     let module = mount_harness(engine, &harness, args.harness_text.as_deref())?;
+    // (the harness's own modules: their records are its own, lua/modules.rs private_realm)
+    modules::mark_harness_tree(engine, module);
     let checkpoint = Rc::new(Checkpoint::default());
     checkpoint.park.set(park);
     *checkpoint.late.borrow_mut() = Late::of(args);
@@ -1379,23 +1471,26 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
             "local Require, Module, MakeContext, Fill, Arm, Side, Adopt, Vm = ... \
              Arm() \
              local Harness = Require(Module, nil, Vm) \
-             Adopt(Harness) \
              if Side ~= nil then \
              assert(type(Harness) == 'table' and (Harness.Server ~= nil or Harness.Client ~= nil), 'a loopback harness returns { Server = function(Context) or { Prepare, Run }, Client = function(Context) or { Prepare, Run } } (either may be left out)') \
              Harness = Harness[Side] \
              if Harness == nil then return end \
              end \
              if type(Harness) == 'table' and Harness.Prepare ~= nil then \
-             assert(type(Harness.Prepare) == 'function' and type(Harness.Run) == 'function', 'a record harness with Prepare returns { Prepare = function(Context), Run = function(Context) }') \
+             local Prepare, Run = Harness.Prepare, Harness.Run \
+             assert(type(Prepare) == 'function' and type(Run) == 'function', 'a record harness with Prepare returns { Prepare = function(Context), Run = function(Context) }') \
              local Context = MakeContext(true) \
              local Checkpoint = Context.Checkpoint \
-             Harness.Prepare(Context) \
+             Adopt(Prepare) \
+             Prepare(Context) \
              Checkpoint() \
              Fill(Context) \
-             return Harness.Run(Context) \
+             Adopt(Run) \
+             return Run(Context) \
              end \
              if type(Harness) == 'table' then Harness = Harness.Run end \
              assert(type(Harness) == 'function', 'a record harness returns function(Context) or { Run = function(Context) }') \
+             Adopt(Harness) \
              return Harness(MakeContext(false))",
         )
         .set_name("=rur.record")
@@ -1421,14 +1516,22 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
     let owner = crate::lua::vms::harness_owner(engine);
     // (Studio's own code finds what a playtest's DataModel holds for it from the start: services/studio_view.rs)
     crate::services::studio_view::make_start(engine);
-    let vm = crate::lua::vms::to_lua(crate::lua::vms::harness_vm(engine));
+    // (in the game's VM, the harness's own realm: its module and those of its tree are its alone, lua/modules.rs private_realm)
+    let vm = match crate::lua::vms::harness_vm(engine) {
+        crate::lua::vms::Vm::Game => crate::lua::modules::private_realm_value(),
+        vm => crate::lua::vms::to_lua(vm),
+    };
+    // (the harness's thread is the harness's from its first line: its globals an environment of the mounted harness module in its
+    // realm, before anything of the harness's export is looked up, so what a metatable of it runs while the runner selects the entry
+    // (an __index for a side, Prepare or Run) runs as the harness's, its scheduled requires included. Adopt then gives each entry's
+    // call that entry's own environment)
+    let harness_vm = crate::lua::vms::harness_vm(engine);
     let arm = {
-        let checkpoint = checkpoint.clone();
+        let (checkpoint, engine) = (checkpoint.clone(), engine.clone());
         crate::lua::lua_fn(lua, move |lua, ()| {
             let thread = lua.current_thread();
-            if owner != 0 {
-                crate::scripts::set_thread(lua, &thread, None, owner);
-            }
+            let globals = modules::environment_with(lua, &engine, module, harness_vm, harness_vm == crate::lua::vms::Vm::Game)?;
+            crate::scripts::set_thread(lua, &thread, Some(&globals), owner);
             *checkpoint.harness.borrow_mut() = Some(thread);
             Ok(())
         })
@@ -1441,19 +1544,13 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
         Some(crate::loopback::Side::Client) => LuaValue::String(lua.create_string("Client").map_err(lua_error)?),
         None => LuaValue::Nil,
     };
-    // (the harness's thread reads the harness module's environment as its globals, as a client's job reads its own: scripts.rs; at
-    // `--identity 4` it carries the harness's owner tag, so it and what it makes hold identity 4's capabilities: scripts.rs HARNESS,
-    // in a play run in the Studio VM: lua/vms.rs)
-    let adopt = crate::lua::lua_fn(lua, move |lua, harness: LuaValue| {
-        let function = match &harness {
-            LuaValue::Function(function) => Some(function.clone()),
-            LuaValue::Table(table) => table.pairs::<LuaValue, LuaValue>().filter_map(Result::ok).find_map(|(_, value)| match value {
-                LuaValue::Function(function) => Some(function),
-                _ => None,
-            }),
-            _ => None,
-        };
-        let globals = function.and_then(|function| function.environment());
+    // (the harness's thread reads the environment of the entry it runs as its globals, as a client's job reads its own: scripts.rs.
+    // The entry the run selected, whatever the harness's shape (a function, { Prepare, Run }, a loopback side's either), just before
+    // it runs, so the thread and those it makes are the harness's own: their scheduled requires (lua/builtins.rs push_requiring_env)
+    // are its. At `--identity 4` it carries the harness's owner tag, so it and what it
+    // makes hold identity 4's capabilities: scripts.rs HARNESS, in a play run in the Studio VM: lua/vms.rs)
+    let adopt = crate::lua::lua_fn(lua, move |lua, entry: LuaFunction| {
+        let globals = entry.environment();
         if globals.is_some() || owner != 0 {
             crate::scripts::set_thread(lua, &lua.current_thread(), globals.as_ref(), owner);
         }
@@ -1709,6 +1806,59 @@ pub(crate) fn wall_cap_from(engine: &Rc<Engine>, started: Option<std::time::Inst
     for (_, other) in engine.other_clients() {
         set(other.state.borrow().sched.timeout.clone());
     }
+}
+
+thread_local! {
+    /// When the runs this thread starts count their wall-clock cap from ([`JobStart`])
+    static JOB_STARTED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// While it lives, the runs this thread starts count their wall-clock cap (watchdog.rs, a VM's deadline) from `started`: a `--batch`
+/// job's, when its worker took it, a command's, its start (setup included); without one, from when the engine has started
+struct JobStart(Option<std::time::Instant>);
+
+impl JobStart {
+    fn begin(started: std::time::Instant) -> JobStart {
+        JobStart(JOB_STARTED.with(|cell| cell.replace(Some(started))))
+    }
+}
+
+impl Drop for JobStart {
+    fn drop(&mut self) {
+        JOB_STARTED.with(|cell| cell.set(self.0));
+    }
+}
+
+/// The start [`JobStart`] gives this thread's runs
+fn job_started() -> Option<std::time::Instant> {
+    JOB_STARTED.with(std::cell::Cell::get)
+}
+
+/// The run's setup is done: a wall-clock cap that came during it stops the run now (its watches stop: every script safepoint
+/// raises, and the run ends with the cap's code, watchdog.rs), not a setup later
+fn wall_cap_looked_at(engine: &Rc<Engine>) {
+    let look = |timeout: Option<crate::watchdog::ScriptTimeout>| {
+        if let Some(timeout) = timeout {
+            let _ = timeout.wall_exceeded();
+        }
+    };
+    look(engine.state.borrow().sched.timeout.clone());
+    if let Some((_, server)) = engine.peer_server() {
+        look(server.state.borrow().sched.timeout.clone());
+    }
+    for (_, other) in engine.other_clients() {
+        look(other.state.borrow().sched.timeout.clone());
+    }
+}
+
+/// The run's cap when its setup took all of it (its watches, either side's and every client's, past their deadline: [`wall_cap_looked_at`])
+fn cap_spent_in_setup(engine: &Rc<Engine>, args: &RecordArgs) -> Option<f64> {
+    let cap = args.max_wall_seconds.filter(|&seconds| seconds > 0.0)?;
+    let spent = |timeout: Option<crate::watchdog::ScriptTimeout>| timeout.is_some_and(|timeout| timeout.wall_exceeded());
+    let spent = spent(engine.state.borrow().sched.timeout.clone())
+        || engine.peer_server().is_some_and(|(_, server)| spent(server.state.borrow().sched.timeout.clone()))
+        || engine.other_clients().iter().any(|(_, other)| spent(other.state.borrow().sched.timeout.clone()));
+    spent.then_some(cap)
 }
 
 /// Whether this run (or either side of a loopback run) hit its per-run wall-clock cap (`--max-wall-seconds`).
@@ -2087,6 +2237,46 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     if let Some(on_request) = crate::lua::stubs::on_request(lua) {
         context.set("OnRequest", on_request)?;
     }
+    // Context.HostCall(Request): the request (a string, any bytes) sent to the program that started ree, its reply's bytes the
+    // string returned, when the launcher set REE_HOST_CALL and REE_HOST_TOKEN (hostcall.rs). The run's thread waits for it: no
+    // thread resumes, no frame steps and the virtual clock stands, and the wait is no script work (the watchdog is given it back).
+    // A failure raises at the harness's call, the Rust answering what went wrong, as ReadSource does; one the run's wall-clock cap
+    // ended stops the run as the cap does. The name is ree's: a `--context` field of it never reaches the harness (without a host
+    // Context.HostCall is nil, in Prepare and Run alike).
+    context.set("HostCall", LuaValue::Nil)?;
+    if crate::hostcall::configured() {
+        let e = engine.clone();
+        let call = crate::lua::lua_fn(lua, move |lua, request: LuaValue| {
+            let LuaValue::String(request) = request else {
+                let kind = if matches!(request, LuaValue::Integer(_) | LuaValue::Number(_)) { "number" } else { request.type_name() };
+                return Ok((LuaValue::Nil, Some(format!("Context.HostCall: a string expected, got {kind}"))));
+            };
+            // (a run prepared ahead cannot know what the host answers: one that called it before its checkpoint is not kept)
+            crate::files::note_unchecked("Context.HostCall was called");
+            let timeout = e.state.borrow().sched.timeout.clone();
+            // (the watchdog is given back the time the call was blocked, less the CPU time it took: watchdog.rs refund)
+            let cpu = crate::watchdog::thread_cpu_seconds();
+            let called = crate::timing::time("harness: Context.HostCall", || crate::hostcall::call(&request.as_bytes(), timeout.as_ref().and_then(|timeout| timeout.wall_deadline())));
+            let cpu = cpu.zip(crate::watchdog::thread_cpu_seconds()).map(|(before, after)| after - before);
+            crate::watchdog::waited(crate::watchdog::refund(called.blocked, cpu));
+            match called.result {
+                Ok(reply) => Ok((LuaValue::String(lua.create_string(reply)?), None)),
+                Err(failure) => {
+                    if failure.capped
+                        && let Some(timeout) = &timeout
+                    {
+                        timeout.wall_exceeded();
+                    }
+                    Ok((LuaValue::Nil, Some(format!("Context.HostCall: {}", failure.message))))
+                }
+            }
+        })?;
+        let chunk = lua
+            .load("local Call = ... return function(Request) local Reply, Problem = Call(Request) if Problem then error(Problem, 2) end return Reply end")
+            .set_name("=rur.hostcall")
+            .into_function()?;
+        context.set("HostCall", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(call)?)?;
+    }
     // Context.ReseedRandoms(Seed): every Random alive now (made with or without a seed, a Prepare's
     // included) restarts from Seed and the order it was made in, so a setup that made them before the
     // run had its seed (a frame checkpoint's) still draws by the run's seed; how many it restarted
@@ -2255,11 +2445,11 @@ pub(crate) fn players_context(lua: &Lua, engine: &Rc<Engine>) -> LuaTable {
     context
 }
 
-/// What a harness's Run gets that its Prepare did not: the command's `--context` fields, Seconds and Fps. A field named
-/// ReadSource stays ree's, as in a Context made with the fields ([`context_table`]).
+/// What a harness's Run gets that its Prepare did not: the command's `--context` fields, Seconds and Fps. Fields named
+/// ReadSource or HostCall stay ree's, as in a Context made with the fields ([`context_table`]).
 fn fill_context(lua: &Lua, context: &LuaTable, late: &Late) -> LuaResult<()> {
     if let Some(Json::Object(fields)) = &late.context {
-        for (key, value) in fields.iter().filter(|(key, _)| key.as_str() != "ReadSource") {
+        for (key, value) in fields.iter().filter(|(key, _)| !matches!(key.as_str(), "ReadSource" | "HostCall")) {
             context.set(key.as_str(), lua.to_value_with(value, context_options())?)?;
         }
     }
@@ -2320,6 +2510,9 @@ pub(crate) fn timing_probes(device: &str) -> Vec<(f64, String)> {
     }
     vec![(1.0 / high, "the fastest desktop client".into()), (1.0 / low, "the slowest desktop client".into()), (PHONE_SCRIPTS_BAND.1 / low, "the slowest phone".into())]
 }
+
+/// Why a recording with a host has no timing check (record_done)
+const TIMING_SKIPPED: &str = "skipped: the recording talks to its host (REE_HOST_CALL), and each probe would record it again, talking to the host each time";
 
 /// `ree record --timing-check`: records the harness again under each of [`timing_probes`] (the in-frame clock on that many
 /// times the modelled work, never frozen: Options::clock_probe), faster and slower clients across the work clock's fidelity

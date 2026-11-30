@@ -1628,6 +1628,12 @@ void lua_setworkexempt(lua_State* L, int idx)
     setworkexempt(L, clvalue(o)->l.p);
 }
 
+int lua_isworkexempt(lua_State* L, int idx)
+{
+    const TValue* o = index2addr(L, idx);
+    return isLfunction(o) && (clvalue(o)->l.p->flags & LUAU_PROTO_WORK_EXEMPT) != 0;
+}
+
 void lua_workhostcalls(lua_State* L, int calls)
 {
     if (L->global->workoff)

@@ -10,6 +10,7 @@
 #include "ltm.h"
 #include "ludata.h"
 
+#include <atomic>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -154,6 +155,14 @@ static void pushscriptenv(lua_State* L)
     lua_pushvalue(L, LUA_GLOBALSINDEX);
 }
 
+// the host's check of getfenv's answer and of what setfenv changes (lua_setfenvguard)
+static std::atomic<lua_FenvGuard> fenvguard{NULL};
+
+void lua_setfenvguard(lua_FenvGuard guard)
+{
+    fenvguard.store(guard, std::memory_order_release);
+}
+
 static int luaB_getfenv(lua_State* L)
 {
     getfunc(L, 1);
@@ -169,6 +178,9 @@ static int luaB_getfenv(lua_State* L)
             pushscriptenv(L);
         }
     }
+    // (the host's check: it may answer another environment, or raise)
+    if (lua_FenvGuard guard = fenvguard.load(std::memory_order_acquire))
+        guard(L, 0);
     lua_setsafeenv(L, -1, false);
     return 1;
 }
@@ -239,14 +251,25 @@ static int luaB_setfenv(lua_State* L)
     getfunc(L, 0);
     lua_pushvalue(L, 2);
     lua_setsafeenv(L, -1, false);
+    lua_FenvGuard guard = fenvguard.load(std::memory_order_acquire);
     if (lua_isnumber(L, 1) && lua_tonumber(L, 1) == 0)
     {
         // change environment of current thread: its script globals (the VM's globals the host's own code reads stay)
+        if (guard)
+            guard(L, 2);
         lua_setthreadglobals(L, L);
         return 0;
     }
-    else if (lua_iscfunction(L, -2) || lua_setfenv(L, -2) == 0)
+    else if (lua_iscfunction(L, -2))
         luaL_error(L, "'setfenv' cannot change environment of given object");
+    else
+    {
+        // (the host's check, before the environment changes: it may raise)
+        if (guard)
+            guard(L, 1);
+        if (lua_setfenv(L, -2) == 0)
+            luaL_error(L, "'setfenv' cannot change environment of given object");
+    }
     if (L->global->safebase != NULL)
     {
         const TValue* fn = L->top - 1;

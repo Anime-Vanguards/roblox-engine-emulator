@@ -36,6 +36,8 @@ pub mod vms;
 
 #[cfg(test)]
 mod datatype_tests;
+#[cfg(test)]
+mod realm_tests;
 
 use std::rc::Rc;
 

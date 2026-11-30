@@ -55,12 +55,19 @@ impl Record {
 /// copy of every module it requires.
 pub use super::vms::{Vm, vm_key};
 
+/// A module record's key: its VM, the module, and whether it is the harness's own copy of a module of the harness's own tree
+/// ([`harness_owned`], [`private_realm`]): at identity 2 the harness's code runs in the game's VM, and its own modules are its
+/// alone (game code that requires one gets a copy of its own), while the game's modules it requires are the game's
+pub(crate) type RecordKey = (Vm, InstanceId, bool);
+
 #[derive(Default)]
 pub struct ModuleRecords {
-    records: FxHashMap<(Vm, InstanceId), Record>,
+    records: FxHashMap<RecordKey, Record>,
     /// The modules whose chunk a require is running now, outermost first: each was required from the chunk (or a thread that
     /// chunk runs) of the one before, without a yield between ([`require_run`])
-    loading_now: Vec<(Vm, InstanceId)>,
+    loading_now: Vec<RecordKey>,
+    /// A harness's modules were mounted ([`mark_harness_tree`]): a require by path may name one of them
+    pub(crate) harness_mounted: bool,
     /// The parallel phases running (actors.rs)
     pub parallel: super::actors::Parallel,
     /// Source files of the modules required so far (`--dependencies`: what a run read)
@@ -1518,6 +1525,21 @@ pub fn environment_metatable(lua: &Lua, shared: &LuaTable, vm: Vm) -> LuaResult<
 /// of their own (a value one sets, the game's scripts do not see, nor it theirs); the Studio VM's environments read its own `math`
 /// and `Random` first (lua/vms.rs studio_globals).
 pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm) -> LuaResult<LuaTable> {
+    environment_with(lua, engine, script, vm, false)
+}
+
+/// The registry field holding the metatable of the harness's own environments in the game's VM ([`environment_with`])
+const PRIVATE_ENV_META: &str = "ree.private_env_meta";
+
+/// Whether `env` is one of the harness's own environments ([`environment_with`]'s `private`: the one metatable registered for them)
+pub(crate) fn is_harness_env(lua: &Lua, env: &LuaTable) -> bool {
+    env.metatable().is_some_and(|meta| lua.named_registry_value::<Option<LuaTable>>(PRIVATE_ENV_META).ok().flatten().is_some_and(|own| own == meta))
+}
+
+/// [`environment_in`], for the harness's own copy of a module of its tree when `private` ([`private_realm`]): the same table, under
+/// a metatable of its own that reads the same and is locked the same (no script can tell it apart, nor make one), by which the
+/// scripts' require knows the harness's own code (lua/vms.rs meta_realm, lua/builtins.rs push_caller)
+pub(crate) fn environment_with(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm, private: bool) -> LuaResult<LuaTable> {
     // An interpreted script's environment is safe, as Roblox makes every script's: builtins take the VM's
     // fast calls and ipairs / pairs loops run inline (getfenv / setfenv end it, as there). Native code would
     // inline them with its own arithmetic (vector.magnitude in doubles), which Studio's interpreted scripts
@@ -1527,6 +1549,30 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
     let (globals, meta, shared) = {
         let shared_globals = engine.lua.borrow().shared.clone().expect("shared globals");
         match vm {
+            Vm::Game if private => {
+                // (made once a VM, kept in its registry: LuaRefs stays as it was)
+                let meta = match lua.named_registry_value::<Option<LuaTable>>(PRIVATE_ENV_META)? {
+                    Some(meta) => meta,
+                    None => {
+                        let meta = environment_metatable(lua, &shared_globals, Vm::Game)?;
+                        // (the one metatable the harness's own code is known by: lua/vms.rs meta_realm)
+                        super::vms::register_realm(lua, &meta, (Vm::Game, true))?;
+                        lua.set_named_registry_value(PRIVATE_ENV_META, &meta)?;
+                        // (and under the private marker, which getfenv's and setfenv's check reads with no string key: a script's
+                        // call of either is charged nothing more than the VM's own, lua/builtins.rs install_environment_guard)
+                        // SAFETY: the marker and the metatable are pushed as the arguments and stored in the registry
+                        unsafe {
+                            lua.exec_raw::<()>(&meta, |state| {
+                                mlua::ffi::lua_pushlightuserdata(state, private_marker());
+                                mlua::ffi::lua_insert(state, -2);
+                                mlua::ffi::lua_rawset(state, mlua::ffi::LUA_REGISTRYINDEX);
+                            })?;
+                        }
+                        meta
+                    }
+                };
+                (shared_globals.raw_get::<LuaValue>("_G")?, meta, shared_globals.raw_get::<LuaValue>("shared")?)
+            }
             Vm::Game => {
                 let meta = engine.lua.borrow().env_meta.clone();
                 let meta = match meta {
@@ -1547,6 +1593,8 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
                     None => {
                         let read = if vm == Vm::Studio { super::vms::studio_globals(lua, engine, &shared_globals)? } else { shared_globals.clone() };
                         let made = (lua.create_table()?, lua.create_table()?, environment_metatable(lua, &read, vm)?);
+                        // (the one metatable whose VM a require, a thread's VM and an Actor's checks believe: lua/vms.rs meta_realm)
+                        super::vms::register_realm(lua, &made.2, (vm, false))?;
                         engine.lua.borrow_mut().vm_envs.insert(vm, made.clone());
                         engine.split_vms.set(true);
                         match vm {
@@ -1612,7 +1660,7 @@ fn should_jit_chunk(source: &[u8]) -> bool {
 /// template's imports are the shared globals', and the Studio VM reads its own `math` and `Random`).
 pub fn compile_for_loadmodule(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, source: &[u8], vm: Vm) -> LuaResult<LuaFunction> {
     if !engine.options.native || vm != Vm::Game {
-        return compile_in_with(lua, engine, script, ChunkText::Bytes(source), None, None, vm, false);
+        return compile_in_with(lua, engine, script, ChunkText::Bytes(source), None, None, vm, false, false);
     }
     let env = environment_in(lua, engine, script, Vm::Game)?;
     let name = engine.state.borrow().dom.full_name(&engine.reflection, script);
@@ -1762,7 +1810,7 @@ pub fn compile_for_loadmodule(lua: &Lua, engine: &Rc<Engine>, script: InstanceId
 
 /// [`compile`] for a script of the VM `vm`.
 pub fn compile_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, source: &[u8], vm: Vm) -> LuaResult<LuaFunction> {
-    compile_in_with(lua, engine, script, ChunkText::Bytes(source), None, None, vm, true)
+    compile_in_with(lua, engine, script, ChunkText::Bytes(source), None, None, vm, false, true)
 }
 
 /// What a source text's compiles are matched by ([`ChunkKey`]): `hash` when the text's read gave it ([`FileRead`]), else the
@@ -1848,6 +1896,7 @@ fn compile_in_with(
     precompiled: Option<StoredBytes>,
     hash: Option<u64>,
     vm: Vm,
+    private: bool,
     share: bool,
 ) -> LuaResult<LuaFunction> {
     let key = share.then(|| match &raw_source {
@@ -1861,7 +1910,7 @@ fn compile_in_with(
         (state.dom.full_name(&engine.reflection, script), state.dom.at(script).source_path().cloned())
     };
     let chunk_name = format!("={}", first.as_deref().unwrap_or(&name));
-    let compiled = compile_named(lua, engine, script, raw_source, precompiled, vm, &name, source_path, &chunk_name);
+    let compiled = compile_named(lua, engine, script, raw_source, precompiled, vm, private, &name, source_path, &chunk_name);
     if let (Some(key), None, Ok(chunk)) = (key, &first, &compiled) {
         remember_first_chunk(lua, engine, key, chunk, &name)?;
     }
@@ -1877,11 +1926,12 @@ fn compile_named(
     raw_source: ChunkText,
     mut precompiled: Option<StoredBytes>,
     vm: Vm,
+    private: bool,
     name: &str,
     source_path: Option<Rc<str>>,
     chunk_name: &str,
 ) -> LuaResult<LuaFunction> {
-    let env = environment_in(lua, engine, script, vm)?;
+    let env = environment_with(lua, engine, script, vm, private)?;
     let is_vide_values = name.ends_with(".vide.values");
     // A file's module whose bytecode is at hand loads from it, its text unread: nothing below needs the text unless a
     // profile lists it, the module is patched (`.vide.values`) or the bytecode does not load (then it is forgotten and
@@ -2215,7 +2265,7 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>, chunk: LuaChunk) -> LuaResult<LuaFun
 /// Gives `module` another source before anything requires it (a stand-in for a module a run
 /// cannot have, e.g. one that needs the whole client); an error once it was required.
 pub fn replace_source(engine: &Engine, module: InstanceId, source: &[u8]) -> Result<(), String> {
-    if engine.modules.borrow().records.keys().any(|&(_, required)| required == module) {
+    if engine.modules.borrow().records.keys().any(|&(_, required, _)| required == module) {
         return Err(format!("{} was already required", engine.state.borrow().dom.full_name(&engine.reflection, module)));
     }
     engine.modules.borrow_mut().forget_bytecode(module);
@@ -2699,8 +2749,73 @@ fn thread_key(thread: &LuaThread) -> usize {
     thread.to_pointer() as usize
 }
 
+/// The value a require's `Vm` (prelude.luau Require's, the scripts' require's: lua/builtins.rs) is for the harness's own code in
+/// the game's VM: a light userdata at this static's address, which no script can make. The runner requires the harness with it
+/// (record/run.rs begin_run_as), and the scripts' require passes it for a caller whose environment is a private one
+/// ([`environment_with`])
+static PRIVATE_REALM: u8 = 0;
+
+/// [`PRIVATE_REALM`]'s address
+pub(crate) fn private_marker() -> *mut std::ffi::c_void {
+    std::ptr::addr_of!(PRIVATE_REALM).cast_mut().cast()
+}
+
+/// [`PRIVATE_REALM`] as the Luau value a require's `Vm` is
+pub(crate) fn private_realm_value() -> LuaValue {
+    LuaValue::LightUserData(mlua::LightUserData(private_marker()))
+}
+
+/// A require's `Vm` value as its VM and whether the requirer is the harness's own code
+pub(crate) fn realm_of(value: &LuaValue) -> (Vm, bool) {
+    match value {
+        LuaValue::LightUserData(data) if data.0 == private_marker() => (Vm::Game, true),
+        other => (super::vms::from_lua(other), false),
+    }
+}
+
+/// Whether `module` is one of the harness's own: mounted as the harness or under it, or cloned from one of them ([`mark_harness_tree`],
+/// dom.rs `Dom::harness_owned`, the DOM's own bit a slot, which Clone sets for its copies), wherever it has been moved since.
+/// Provenance, not position: a module the harness mounted stays its own when moved out of its tree, and a module of the game's moved
+/// under the harness stays the game's. The mark is the instance's, not its name's: another module put where it was is another's.
+/// A word and a bit, no walk.
+#[inline]
+pub(crate) fn harness_owned(engine: &Engine, module: InstanceId) -> bool {
+    engine.state.borrow().dom.harness_owned(module)
+}
+
+/// The harness module the run just mounted (record/run.rs) and the scripts mounted under it are the harness's own from now on
+/// ([`harness_owned`])
+pub(crate) fn mark_harness_tree(engine: &Engine, root: InstanceId) {
+    let container = engine.reflection.class_id("LuaSourceContainer");
+    let mut state = engine.state.borrow_mut();
+    let mut scripts = state.dom.descendants(root);
+    scripts.push(root);
+    for id in scripts {
+        if container.is_some_and(|container| engine.reflection.class(state.dom.at(id).class).is_a(container)) {
+            state.dom.set_harness_owned(id);
+        }
+    }
+    drop(state);
+    engine.modules.borrow_mut().harness_mounted = true;
+}
+
+/// The record a require of `module` reads: the harness's own copy when the requirer is the harness's own code in the game's VM and
+/// the module is of the harness's tree; else the VM's one copy. So at identity 2 the game's code never gets the harness's modules'
+/// values (the harness's entry functions, a helper it set up with its Context): requiring one, it gets a copy of its own, loaded
+/// as any module is; and the game's modules the harness requires are the game's, one copy for both. The Studio VM (identities 4 and
+/// 5) and an Actor's are VMs of their own already.
+fn private_realm(engine: &Engine, vm: Vm, private_requirer: bool, module: InstanceId) -> RecordKey {
+    (vm, module, private_requirer && vm == Vm::Game && harness_owned(engine, module))
+}
+
 /// RequireBegin(Target, Caller): see prelude.luau Require.
 pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaValue, LuaValue, Vm)) -> LuaResult<LuaMultiValue> {
+    require_begin_in(lua, engine, target, caller, (vm, false))
+}
+
+/// [`require_begin`] in a realm ([`realm_of`]: the VM, and whether the requirer is the harness's own code), as the prelude's Require
+/// and the scripts' require ask it (lua/globals.rs)
+pub(crate) fn require_begin_in(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, caller: LuaValue, (vm, private_requirer): (Vm, bool)) -> LuaResult<LuaMultiValue> {
     let caller_id = match &caller {
         LuaValue::UserData(ud) => instance_of_ud(ud),
         _ => None,
@@ -2737,10 +2852,11 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
         }
         return error_result(lua, "Attempted to call require with invalid argument(s).".into(), 0);
     }
+    let key = private_realm(engine, vm, private_requirer, module);
 
     {
         let refs = engine.modules.borrow();
-        if let Some(record) = refs.records.get(&(vm, module)) {
+        if let Some(record) = refs.records.get(&key) {
             match record.status {
                 Status::Done => {
                     crate::profiler::caches::hit(crate::profiler::caches::Cache::Requires);
@@ -2757,8 +2873,8 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
     }
     {
         let mut refs = engine.modules.borrow_mut();
-        let loading_now = refs.loading_now.contains(&(vm, module));
-        if let Some(record) = refs.records.get_mut(&(vm, module))
+        let loading_now = refs.loading_now.contains(&key);
+        if let Some(record) = refs.records.get_mut(&key)
             && record.status == Status::Loading
         {
             let current = lua.current_thread();
@@ -2795,11 +2911,11 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
         let mut refs = engine.modules.borrow_mut();
         return match decoded {
             Ok(value) => {
-                refs.records.insert((vm, module), Record { status: Status::Done, result: Some(value.clone()), ..Record::loading() });
+                refs.records.insert(key, Record { status: Status::Done, result: Some(value.clone()), ..Record::loading() });
                 Ok(LuaMultiValue::from_iter([LuaValue::Integer(0), value]))
             }
             Err(message) => {
-                refs.records.insert((vm, module), Record { status: Status::Error, ..Record::loading() });
+                refs.records.insert(key, Record { status: Status::Error, ..Record::loading() });
                 drop(refs);
                 let name = engine.state.borrow().dom.full_name(&engine.reflection, module);
                 error_result(lua, invalid_json_module(&name, &message), 0)
@@ -2809,7 +2925,7 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
     if let (true, Some(path)) = (runs_source, &path) {
         if let Err(message) = json_source_instead(engine, module, path) {
             let name = engine.state.borrow().dom.full_name(&engine.reflection, module);
-            engine.modules.borrow_mut().records.insert((vm, module), Record { status: Status::Error, ..Record::loading() });
+            engine.modules.borrow_mut().records.insert(key, Record { status: Status::Error, ..Record::loading() });
             return error_result(lua, invalid_json_module(&name, &message), 0);
         }
     }
@@ -2884,10 +3000,10 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
         Source::File(file) => (file.len(), ChunkText::File(file)),
     };
 
-    engine.modules.borrow_mut().records.insert((vm, module), Record::loading());
+    engine.modules.borrow_mut().records.insert(key, Record::loading());
     // (a module's first require loads its chunk: cost.rs required, by its source's bytes)
     let loading = crate::cost::required(source_len, engine.options.server());
-    match compile_in_with(lua, engine, module, chunk_text, precompiled, hash, vm, true) {
+    match compile_in_with(lua, engine, module, chunk_text, precompiled, hash, vm, key.2, true) {
         Ok(chunk) => {
             engine.state.borrow().sched.charge(loading);
             Ok(LuaMultiValue::from_iter([LuaValue::Integer(3), LuaValue::Function(chunk), instance_value(lua, engine, module)?]))
@@ -2898,7 +3014,7 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
             // one raise LOAD_FAILED, a fixed Source too (measured, a 0.747 playing client: tools/parity/probes/script_env.luau)
             let message = super::super::scheduler::error_message(&error);
             engine.output_error_with_script(message, None, None, false);
-            finish(lua, engine, vm, module, Err(LOAD_FAILED));
+            finish(lua, engine, key, Err(LOAD_FAILED));
             error_result(lua, LOAD_FAILED.into(), 0)
         }
     }
@@ -2906,10 +3022,10 @@ pub fn require_begin(lua: &Lua, engine: &Rc<Engine>, (target, caller, vm): (LuaV
 
 /// Records a module's outcome and wakes the threads waiting for it at once, in the order they began to wait (the first requirer
 /// first), before deferred work its chunk queued (measured, a 0.747 client and server: tools/parity/probes/engine_threads.luau)
-fn finish(lua: &Lua, engine: &Rc<Engine>, vm: Vm, module: InstanceId, result: Result<LuaValue, &'static str>) {
+fn finish(lua: &Lua, engine: &Rc<Engine>, key: RecordKey, result: Result<LuaValue, &'static str>) {
     let waiting = {
         let mut refs = engine.modules.borrow_mut();
-        let Some(record) = refs.records.get_mut(&(vm, module)) else { return };
+        let Some(record) = refs.records.get_mut(&key) else { return };
         match result {
             Ok(value) => {
                 record.status = Status::Done;
@@ -2938,8 +3054,15 @@ fn finish(lua: &Lua, engine: &Rc<Engine>, vm: Vm, module: InstanceId, result: Re
 /// goes on (measured: tools/parity/probes/yield_refused_require.luau). The chunk's thread is the module's owner, and the module is
 /// in the chain of loads running now ([`ModuleRecords::loading_now`]) until it returns or first yields.
 pub fn require_run(lua: &Lua, engine: &Rc<Engine>, (chunk, module, vm): (LuaFunction, LuaValue, Vm)) -> LuaResult<LuaMultiValue> {
+    require_run_in(lua, engine, chunk, module, (vm, false))
+}
+
+/// [`require_run`] in a realm ([`require_begin_in`])
+pub(crate) fn require_run_in(lua: &Lua, engine: &Rc<Engine>, chunk: LuaFunction, module: LuaValue, (vm, private_requirer): (Vm, bool)) -> LuaResult<LuaMultiValue> {
     let LuaValue::UserData(ud) = module else { return Err(LuaError::runtime("RequireRun: module expected")) };
     let module = instance_of_ud(&ud).ok_or_else(|| LuaError::runtime("RequireRun: module expected"))?;
+    // (the record RequireBegin made, a moment ago in the same require: nothing ran between)
+    let key = private_realm(engine, vm, private_requirer, module);
     let globals = chunk.environment();
     let owner = super::vms::chunk_owner(super::vms::running_owner(lua));
     let thread = lua.create_thread(chunk)?;
@@ -2949,43 +3072,43 @@ pub fn require_run(lua: &Lua, engine: &Rc<Engine>, (chunk, module, vm): (LuaFunc
     crate::scripts::set_thread(lua, &thread, globals.as_ref(), owner);
     {
         let mut refs = engine.modules.borrow_mut();
-        if let Some(record) = refs.records.get_mut(&(vm, module)) {
+        if let Some(record) = refs.records.get_mut(&key) {
             record.owner = Some(thread.clone());
         }
-        refs.loading_now.push((vm, module));
+        refs.loading_now.push(key);
     }
     let ran = crate::scheduler::resume_own(lua, engine, &thread, LuaMultiValue::new(), crate::scheduler::Report::Uncaught);
     {
         let mut refs = engine.modules.borrow_mut();
-        if let Some(index) = refs.loading_now.iter().rposition(|&entry| entry == (vm, module)) {
+        if let Some(index) = refs.loading_now.iter().rposition(|&entry| entry == key) {
             refs.loading_now.remove(index);
         }
     }
     if let crate::scheduler::Ran::Yielded = ran {
-        engine.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Module { vm, module });
+        engine.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Module { key });
         let current = lua.current_thread();
         if !super::yieldable(&current) {
             return error_result(lua, super::NOT_YIELDABLE.into(), 0);
         }
-        if let Some(record) = engine.modules.borrow_mut().records.get_mut(&(vm, module)) {
+        if let Some(record) = engine.modules.borrow_mut().records.get_mut(&key) {
             record.waiting.push(current);
         }
         return Ok(LuaMultiValue::from_iter([LuaValue::Integer(2)]));
     }
-    match chunk_outcome(lua, engine, vm, module, ran) {
+    match chunk_outcome(lua, engine, key, ran) {
         Ok(value) => Ok(LuaMultiValue::from_iter([LuaValue::Integer(0), value])),
         Err(failure) => error_result(lua, failure.into(), 0),
     }
 }
 
 /// A module's chunk ended after it yielded (scheduler.rs ThreadEnd::Module): its outcome finishes the module
-pub(crate) fn chunk_ended(lua: &Lua, engine: &Rc<Engine>, vm: Vm, module: InstanceId, ran: crate::scheduler::Ran) {
-    let _ = chunk_outcome(lua, engine, vm, module, ran);
+pub(crate) fn chunk_ended(lua: &Lua, engine: &Rc<Engine>, key: RecordKey, ran: crate::scheduler::Ran) {
+    let _ = chunk_outcome(lua, engine, key, ran);
 }
 
 /// What a module's chunk ended with makes the module's value, or its failure (one value returned, or [`NOT_ONE_VALUE`]; an error
 /// it raised was logged as its thread's: [`LOAD_FAILED`]), and wakes the threads waiting for it
-fn chunk_outcome(lua: &Lua, engine: &Rc<Engine>, vm: Vm, module: InstanceId, ran: crate::scheduler::Ran) -> Result<LuaValue, &'static str> {
+fn chunk_outcome(lua: &Lua, engine: &Rc<Engine>, key: RecordKey, ran: crate::scheduler::Ran) -> Result<LuaValue, &'static str> {
     let outcome = match ran {
         crate::scheduler::Ran::Returned(mut values) if values.len() == 1 => Ok(values.pop_front().unwrap_or(LuaValue::Nil)),
         crate::scheduler::Ran::Returned(_) | crate::scheduler::Ran::Yielded => Err(NOT_ONE_VALUE),
@@ -2995,7 +3118,7 @@ fn chunk_outcome(lua: &Lua, engine: &Rc<Engine>, vm: Vm, module: InstanceId, ran
             Err(LOAD_FAILED)
         }
     };
-    finish(lua, engine, vm, module, outcome.clone());
+    finish(lua, engine, key, outcome.clone());
     outcome
 }
 
@@ -3009,20 +3132,20 @@ pub fn require(lua: &Lua, engine: &Engine, module: InstanceId) -> LuaResult<LuaV
 /// Each module's result, for the modules that returned (diagnostics: `lua::holders`).
 impl ModuleRecords {
     pub fn results(&self) -> Vec<(InstanceId, LuaValue)> {
-        self.records.iter().filter(|((vm, _), _)| *vm == Vm::Game).filter_map(|(&(_, module), record)| Some((module, record.result.clone()?))).collect()
+        self.records.iter().filter(|((vm, _, _), _)| *vm == Vm::Game).filter_map(|(&(_, module, _), record)| Some((module, record.result.clone()?))).collect()
     }
 
     /// Cached result for `(vm, module)` when it has already loaded (`Status::Done`), for the direct C-API require fast path
-    /// (lua/builtins.rs).
+    /// (lua/builtins.rs), which takes no module of the harness's own tree ([`harness_owned`]): the shared record alone.
     #[inline]
     pub(crate) fn cached_result(&self, vm: Vm, module: InstanceId) -> Option<Option<&LuaValue>> {
-        self.records.get(&(vm, module)).filter(|record| record.status == Status::Done).map(|record| record.result.as_ref())
+        self.records.get(&(vm, module, false)).filter(|record| record.status == Status::Done).map(|record| record.result.as_ref())
     }
 }
 
 /// Modules.Reset
 pub fn reset(engine: &Engine, module: InstanceId) {
-    engine.modules.borrow_mut().records.retain(|&(_, required), _| required != module);
+    engine.modules.borrow_mut().records.retain(|&(_, required, _), _| required != module);
 }
 
 #[cfg(test)]
@@ -3321,7 +3444,7 @@ mod tests {
             other => panic!("the module's value: {other:?}"),
         }
         // and a compile that needs the text (its bytecode gone) fails instead of compiling the other text
-        let compiled = compile_named(&lua, &engine, module, ChunkText::File(&pinned), None, Vm::Game, "Pinned", None, "=Pinned");
+        let compiled = compile_named(&lua, &engine, module, ChunkText::File(&pinned), None, Vm::Game, false, "Pinned", None, "=Pinned");
         assert!(compiled.is_err_and(|error| error.to_string().contains("was written after it was required")));
         let _ = std::fs::remove_dir_all(&directory);
     }

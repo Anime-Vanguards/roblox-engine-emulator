@@ -624,6 +624,8 @@ struct State {
     /// The `cpu` kind's frames, and when the frame now running began
     cpu_frames: Vec<CpuFrame>,
     cpu_frame_started: Option<(Instant, u64)>,
+    /// Why the `cpu` pass its kinds asked for was not run ([`Session::note_cpu_pass_skipped`])
+    cpu_pass_skipped: Option<String>,
     /// Host time samples (`time`)
     time: Option<time::Time>,
     /// What the VM's profile and the allocation profile held when collected
@@ -785,7 +787,29 @@ fn cancel_state(state: State) {
     let _ = RESUME_CALLBACKS.try_with(|cb| cb.set(None));
 }
 
+thread_local! {
+    /// The finishing session's [`State::cpu_pass_skipped`], while its report is written ([`Session::finish`])
+    static CPU_PASS_SKIPPED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Why the session whose report is being written took no `cpu` pass of its own though its kinds asked for one (report.rs, beside
+/// its CPU figures)
+pub(crate) fn cpu_pass_skipped() -> Option<String> {
+    CPU_PASS_SKIPPED.with(|why| why.borrow().clone())
+}
+
 impl Session {
+    /// The `cpu` pass its kinds ask for was not run, for `why` (a run with a host, Context.HostCall's, runs once): the profile says
+    /// so beside its CPU figures, which are then this run's
+    pub fn note_cpu_pass_skipped(&self, why: &str) {
+        // (this session's alone: a session a later one superseded notes nothing, as its finish reports nothing)
+        STATE.with(|cell| {
+            if let Some(state) = cell.borrow_mut().as_mut().filter(|state| state.id == self.id) {
+                state.cpu_pass_skipped = Some(why.to_string());
+            }
+        });
+    }
+
     /// Starts a profile on this thread (ree's own profilers the kinds name: the phases, the boundary profiler, ree's
     /// caches; the VM's are added by [`install`]). If another session is already active on this thread (for example,
     /// `session = Some(Session::begin(...))` evaluating the replacement before the previous [`Session`] drops), its
@@ -833,6 +857,7 @@ impl Session {
             collector: memory::Collector::default(),
             threads_made: 0,
             cpu_frames: Vec::new(),
+            cpu_pass_skipped: None,
             cpu_frame_started: None,
             time: None,
             vm: None,
@@ -913,7 +938,10 @@ impl Session {
             price_scale: state.price_scale,
             device: &state.device,
         };
-        report::write(&input)
+        CPU_PASS_SKIPPED.with(|why| *why.borrow_mut() = state.cpu_pass_skipped.clone());
+        let written = report::write(&input);
+        CPU_PASS_SKIPPED.with(|why| why.borrow_mut().take());
+        written
     }
 }
 

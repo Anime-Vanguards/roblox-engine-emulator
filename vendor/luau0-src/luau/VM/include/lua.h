@@ -401,6 +401,16 @@ LUA_API const lua_WorkCounters* lua_workcounters(lua_State* L);
 LUA_API void lua_setworkexempt(lua_State* L, int idx);
 // counts host calls for the script below the native function that asks, as if it had called exempt functions (a datatype operation served natively)
 LUA_API void lua_workhostcalls(lua_State* L, int calls);
+// whether the value at idx is a Luau function a host marked as its own (lua_setworkexempt)
+LUA_API int lua_isworkexempt(lua_State* L, int idx);
+
+// a host's check of what the base library's getfenv answers and what its setfenv changes, for the whole process (NULL, the start:
+// none). getfenv calls it with 0 and its answer at the top of the stack, which it may replace; setfenv calls it with 1 and the
+// function whose environment changes below the new environment at the top, or with 2 and the new environment at the top for level 0
+// (the running thread's globals). It runs in the library function's own frame, after the function's own checks, so an error it
+// raises is positioned at the function's caller.
+typedef void (*lua_FenvGuard)(lua_State* L, int change);
+LUA_API void lua_setfenvguard(lua_FenvGuard guard);
 // charges nanoseconds to the script below the native function that asks (a datatype operation priced from Studio's own cost; negative when
 // the instructions that called it already count more than Studio spent on the whole operation)
 LUA_API void lua_workhostnanos(lua_State* L, int nanos);

@@ -620,3 +620,25 @@ fn a_test_script_is_checked_after_it_waits() {
     let (lua, engine) = start();
     run(&lua, &engine, "task.wait() assert(false, 'checked after the wait')");
 }
+
+/// A batch's workers pin its hour for their jobs' wall clocks (scheduler.rs pin_hour): a scheduler made while the pin lives starts at
+/// that hour, not the one it starts in; once the pin drops (the batch is over) a scheduler takes its own hour again, and another thread
+/// (a later batch, the host's own runs) never sees it. A frozen clock still stops at its own hour.
+#[test]
+fn a_batch_pins_its_hour_for_its_own_jobs_alone() {
+    let options = crate::Options::default();
+    let own = crate::scheduler::Scheduler::new(&options).epoch_millis;
+    assert_eq!(own % 3_600_000.0, 0.0, "an hour's start");
+    let batch_hour = own - 5.0 * 3_600_000.0;
+    {
+        let _pin = crate::scheduler::pin_hour(batch_hour);
+        assert_eq!(crate::scheduler::Scheduler::new(&options).epoch_millis, batch_hour);
+        assert_eq!(crate::scheduler::Scheduler::new(&options).epoch_millis, batch_hour, "every scheduler while it lives");
+        let elsewhere = std::thread::spawn(|| crate::scheduler::Scheduler::new(&crate::Options::default()).epoch_millis).join().unwrap();
+        assert_ne!(elsewhere, batch_hour, "another thread takes its own hour");
+        let mut frozen = crate::scheduler::Scheduler::new(&options);
+        frozen.freeze_wall_clock();
+        assert_ne!(frozen.epoch_millis, batch_hour, "a frozen clock stops at its own hour");
+    }
+    assert_ne!(crate::scheduler::Scheduler::new(&options).epoch_millis, batch_hour, "after the batch, the thread's own hour again");
+}

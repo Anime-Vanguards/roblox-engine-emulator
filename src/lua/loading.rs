@@ -46,33 +46,13 @@ fn load_string_enabled(engine: &Engine) -> bool {
     matches!(engine.state.borrow().dom.raw_get(service, property), Some(Value::Bool(true)))
 }
 
-/// The environment of the script that called the engine function now running: the nearest Luau function up the stack
-/// that is not the engine's own (the prelude's wrapper around this function). Roblox gives a loaded chunk the calling
-/// thread's globals, which there are the script's environment (as the VM's getfenv answers them:
+/// The environment of the script that called the engine function now running: the nearest Luau function up the stack that is
+/// not the engine's own (the prelude's wrapper around this function), by the mark the engine gave its own Luau as it loaded it
+/// (lua/builtins.rs calling_environment), not by its environment, which a script's function may share. Roblox gives a loaded
+/// chunk the calling thread's globals, which there are the script's environment (as the VM's getfenv answers them:
 /// patches/luau/18-script-thread-globals.patch).
-fn caller_environment(lua: &Lua, engine: &Engine) -> Option<LuaTable> {
-    caller_function(lua, engine)?.environment()
-}
-
-fn caller_function(lua: &Lua, engine: &Engine) -> Option<LuaFunction> {
-    let mut level = 1;
-    loop {
-        let function = lua.inspect_stack(level, |debug| debug.function())?;
-        if is_script(engine, &function) {
-            return Some(function);
-        }
-        level += 1;
-    }
-}
-
-/// Whether `function` is a script's Luau: not a C function, and not the engine's own Luau, which runs in the VM's globals
-/// (the prelude) or in the table scripts' environments read through (services.luau, server.luau).
-fn is_script(engine: &Engine, function: &LuaFunction) -> bool {
-    let Some(env) = function.environment() else { return false };
-    let env = env.to_pointer();
-    let prelude = engine.prelude().wrap.environment().map(|env| env.to_pointer());
-    let shared = engine.lua.borrow().shared.as_ref().map(|shared| shared.to_pointer());
-    Some(env) != prelude && Some(env) != shared
+fn caller_environment(lua: &Lua, _engine: &Engine) -> Option<LuaTable> {
+    super::builtins::calling_environment(lua)
 }
 
 /// An argument Luau's `luaL_checklstring` takes: a string, or a number as its text.
@@ -112,10 +92,25 @@ pub fn loadstring(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue) -> Ret {
         },
     };
     // (the running thread's globals, as a client's chunk runs in them: a module's function on a script's thread loads in the
-    // script's environment, a thread setfenv(0) gave a table in that table; measured, a 0.747 server, scripts.rs)
-    let env = match crate::scripts::thread_globals(lua).or_else(|| caller_environment(lua, engine)) {
-        Some(env) => env,
-        None => lua.globals(),
+    // script's environment, a thread setfenv(0) gave a table in that table; measured, a 0.747 server, scripts.rs. The harness's
+    // own environment is the harness's alone, as getfenv keeps it (lua/builtins.rs install_environment_guard): game code on the
+    // harness's thread, which the harness called, loads in its caller's environment)
+    let env = match crate::scripts::thread_globals(lua) {
+        Some(globals) if modules::is_harness_env(lua, &globals) => {
+            let caller = caller_environment(lua, engine);
+            if caller.as_ref().is_some_and(|env| modules::is_harness_env(lua, env)) {
+                globals
+            } else {
+                match caller {
+                    Some(env) => env,
+                    None => return raise_plain("'loadstring' cannot reach the harness's environment"),
+                }
+            }
+        }
+        globals => match globals.or_else(|| caller_environment(lua, engine)) {
+            Some(env) => env,
+            None => lua.globals(),
+        },
     };
     // (text whatever its first byte is: a chunk of bytecode is not loaded, Luau's lexer refuses it as text)
     let chunk = lua

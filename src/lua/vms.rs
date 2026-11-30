@@ -23,9 +23,9 @@
 //! - code at identity 4 and what it makes run at identity 4, a module's chunk it requires too (the game's copy of that module,
 //!   loaded by a game script, runs at 2); a callback it sets (OnInvoke) runs in its VM at its identity whoever invokes it.
 //!
-//! ree keeps one Luau state. A VM is a key ([`Vm`]): its script environments carry it (their metatable's
-//! [`super::builtins::VM_FIELD`]) and it keys the module records and chunk names (lua/modules.rs), each VM's `_G` and `shared`
-//! (LuaRefs::vm_envs). A thread's trusted context is in its owner tag (patches/luau/30-thread-script-globals.patch), which every
+//! ree keeps one Luau state. A VM is a key ([`Vm`]): its script environments carry it (their metatable, which the state's
+//! realm table names: [`register_realm`]) and it keys the module records and chunk names (lua/modules.rs), each VM's `_G` and
+//! `shared` (LuaRefs::vm_envs). A thread's trusted context is in its owner tag (patches/luau/30-thread-script-globals.patch), which every
 //! thread made from it inherits, a handler's thread from its connector, a callback's from its setter: the low bits are the script
 //! run it belongs to (scripts.rs), the high bits [`HARNESS`] (the run's harness identity) and [`STUDIO`] (the Studio VM). A
 //! thread's VM is [`STUDIO`] when it has it, else the VM its script globals carry (an Actor's), else the game's: a `setfenv` of a
@@ -39,7 +39,7 @@ use mlua::{ffi, prelude::*};
 use crate::{Engine, InstanceId, value::Value};
 
 unsafe extern "C" {
-    fn lua_getthreadglobals(state: *mut ffi::lua_State, thread: *mut ffi::lua_State) -> c_int;
+    pub(crate) fn lua_getthreadglobals(state: *mut ffi::lua_State, thread: *mut ffi::lua_State) -> c_int;
     fn lua_getthreadowner(thread: *mut ffi::lua_State) -> c_uint;
     fn lua_threadglobalspointer(thread: *mut ffi::lua_State) -> *const c_void;
     fn lua_pushrandomstream(state: *mut ffi::lua_State);
@@ -147,6 +147,95 @@ pub fn running_owner(lua: &Lua) -> u32 {
     unsafe { lua_getthreadowner(lua.state()) }
 }
 
+/// The registry field holding the VM's realm table: each environment metatable an engine made for a VM other than the game's, or
+/// for the harness's own modules (lua/modules.rs environment_with), keyed by the metatable itself, with what it names. It is the
+/// Luau state's own, so it lives and goes with the state; a table no engine made is no key of it, whatever its fields.
+const REALMS: &std::ffi::CStr = c"ree.realms";
+
+/// `meta`, an environment metatable just made for the realm `(vm, private)` (lua/modules.rs environment_with), names it from now on
+/// ([`meta_realm`]): the private marker for the harness's own, true for the Studio VM, an Actor's whole key ([`actor_key_value`])
+pub(crate) fn register_realm(lua: &Lua, meta: &LuaTable, (vm, private): (Vm, bool)) -> LuaResult<()> {
+    let name = REALMS.to_str().expect("ascii");
+    let realms = match lua.named_registry_value::<Option<LuaTable>>(name)? {
+        Some(realms) => realms,
+        None => {
+            let realms = lua.create_table()?;
+            lua.set_named_registry_value(name, &realms)?;
+            realms
+        }
+    };
+    let named = match vm {
+        _ if private => LuaValue::LightUserData(mlua::LightUserData(super::modules::private_marker())),
+        Vm::Actor(key) => actor_key_value(lua, key)?,
+        vm => to_lua(vm),
+    };
+    realms.raw_set(meta.clone(), named)
+}
+
+/// An Actor VM's key as a Luau value that holds all of its 64 bits: its eight bytes, little-endian, as a string (a number holds 53:
+/// a key past 2^53, a slot's generation past 2^21, would read as its neighbour). [`actor_key_of`] reads it back.
+pub(crate) fn actor_key_value(lua: &Lua, key: u64) -> LuaResult<LuaValue> {
+    Ok(LuaValue::String(lua.create_string(key.to_le_bytes())?))
+}
+
+/// [`actor_key_value`]'s key, for a string of eight bytes
+pub(crate) fn actor_key_of(bytes: &[u8]) -> Option<u64> {
+    Some(u64::from_le_bytes(bytes.try_into().ok()?))
+}
+
+/// The realm the metatable at the top of `state`'s stack names: the VM an engine registered it for, and whether it is the
+/// harness's own ([`register_realm`]); the game's VM for any other metatable. Leaves the stack as it was.
+///
+/// # Safety
+/// `state` must be a live thread with a value at the top of its stack and room for two more ([`env_realm`]'s check).
+pub(crate) unsafe fn meta_realm(state: *mut ffi::lua_State) -> (Vm, bool) {
+    // SAFETY: the caller's
+    unsafe {
+        super::raw::stack_checked(state, 0, || {
+            ffi::lua_rawgetfield(state, ffi::LUA_REGISTRYINDEX, REALMS.as_ptr());
+            if ffi::lua_type(state, -1) != ffi::LUA_TTABLE {
+                ffi::lua_pop(state, 1);
+                return (Vm::Game, false);
+            }
+            ffi::lua_pushvalue(state, -2);
+            ffi::lua_rawget(state, -2);
+            let realm = match ffi::lua_type(state, -1) {
+                ffi::LUA_TBOOLEAN => (Vm::Studio, false),
+                ffi::LUA_TSTRING => {
+                    let mut len = 0usize;
+                    let bytes = ffi::lua_tolstring(state, -1, &mut len);
+                    let key = actor_key_of(std::slice::from_raw_parts(bytes.cast::<u8>(), len));
+                    key.map_or((Vm::Game, false), |key| (Vm::Actor(key), false))
+                }
+                ffi::LUA_TLIGHTUSERDATA => (Vm::Game, true),
+                _ => (Vm::Game, false),
+            };
+            ffi::lua_pop(state, 2);
+            realm
+        })
+    }
+}
+
+/// The realm of the environment at the top of `state`'s stack, by its metatable ([`meta_realm`]): the game's for a value that is no
+/// table, a table without one or with the game's own (`game_meta`, by address: a shortcut that can only answer the game's, the realm
+/// any other metatable names too). Leaves the stack as it was.
+///
+/// # Safety
+/// `state` must be a live thread with a value at the top of its stack and room for three more.
+pub(crate) unsafe fn env_realm(state: *mut ffi::lua_State, game_meta: *const c_void) -> (Vm, bool) {
+    // SAFETY: the caller's
+    unsafe {
+        super::raw::stack_checked(state, 0, || {
+            if ffi::lua_type(state, -1) != ffi::LUA_TTABLE || ffi::lua_getmetatable(state, -1) == 0 {
+                return (Vm::Game, false);
+            }
+            let realm = if !game_meta.is_null() && ffi::lua_topointer(state, -1) == game_meta { (Vm::Game, false) } else { meta_realm(state) };
+            ffi::lua_pop(state, 1);
+            realm
+        })
+    }
+}
+
 /// A VM key as a Luau value (an environment metatable's [`super::builtins::VM_FIELD`], prelude.luau Require's `Vm`): nil for the
 /// game's, true for Studio's, a number for an Actor's
 pub fn to_lua(vm: Vm) -> LuaValue {
@@ -163,6 +252,8 @@ pub fn from_lua(value: &LuaValue) -> Vm {
         LuaValue::Boolean(true) => Vm::Studio,
         LuaValue::Integer(key) => Vm::Actor(*key as u64),
         LuaValue::Number(key) => Vm::Actor(*key as u64),
+        // (an Actor's whole key, as the realm table and a require's realm hold it: actor_key_value)
+        LuaValue::String(bytes) => actor_key_of(&bytes.as_bytes()).map_or(Vm::Game, Vm::Actor),
         _ => Vm::Game,
     }
 }
@@ -174,33 +265,23 @@ pub fn from_lua(value: &LuaValue) -> Vm {
 pub(crate) unsafe fn thread_vm_raw(state: *mut ffi::lua_State, target: *mut ffi::lua_State, engine: Option<&Engine>) -> Vm {
     // SAFETY: live threads of the VM
     unsafe {
-        if lua_getthreadowner(target) & STUDIO != 0 {
-            return Vm::Studio;
-        }
-        if engine.is_some_and(|e| !e.has_actor_vm.get()) {
-            return Vm::Game;
-        }
-        if lua_threadglobalspointer(target).is_null() {
-            return Vm::Game;
-        }
-        ffi::luaL_checkstack(state, 3, c"vm".as_ptr());
-        lua_getthreadglobals(state, target);
-        let mut vm = Vm::Game;
-        if ffi::lua_type(state, -1) == ffi::LUA_TTABLE && ffi::lua_getmetatable(state, -1) != 0 {
-            if engine.is_some_and(|e| ffi::lua_topointer(state, -1) == e.game_env_meta.get()) {
-                ffi::lua_pop(state, 2);
+        super::raw::stack_checked(state, 0, || {
+            if lua_getthreadowner(target) & STUDIO != 0 {
+                return Vm::Studio;
+            }
+            if engine.is_some_and(|e| !e.has_actor_vm.get()) {
                 return Vm::Game;
             }
-            ffi::lua_rawgetfield(state, -1, super::builtins::VM_FIELD.as_ptr());
-            vm = match ffi::lua_type(state, -1) {
-                ffi::LUA_TNUMBER => Vm::Actor(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64),
-                ffi::LUA_TBOOLEAN => Vm::Studio,
-                _ => Vm::Game,
-            };
-            ffi::lua_pop(state, 2);
-        }
-        ffi::lua_pop(state, 1);
-        vm
+            if lua_threadglobalspointer(target).is_null() {
+                return Vm::Game;
+            }
+            ffi::luaL_checkstack(state, 4, c"vm".as_ptr());
+            lua_getthreadglobals(state, target);
+            // (only a metatable an engine made for a VM names one: env_realm)
+            let (vm, _) = env_realm(state, engine.map_or(std::ptr::null(), |e| e.game_env_meta.get()));
+            ffi::lua_pop(state, 1);
+            vm
+        })
     }
 }
 

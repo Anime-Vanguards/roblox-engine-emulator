@@ -53,8 +53,9 @@ unsafe fn output_body(state: *mut ffi::lua_State) -> c_int {
 /// as prelude.luau Require answers them). It finds the requiring script as a client does, at each call: the nearest Luau function
 /// up the stack (C functions such as pcall passed over, and the engine's own Luau, which runs in the VM's globals), whose
 /// environment's own `script` (read raw, as it is at the call: a `setfenv` or a write of `script` changes it) is the script a
-/// path is resolved from, and whose environment says which VM's records to read (its metatable's [`VM_FIELD`]: an Actor's VM). With
-/// no Luau function on the stack (`coroutine.create(require)`) a path raises; an Instance is required as from anywhere. Measured, a
+/// path is resolved from, and whose environment's metatable says which VM's records to read (an Actor's VM: lua/vms.rs env_realm).
+/// With no Luau function on the stack (`coroutine.create(require)`) a path raises; an Instance is required in the realm of the thread's
+/// own script globals. Measured, a
 /// 0.747 playing client and a server: tools/parity/probes/script_env.luau. A module that must load has its chunk run on a thread of
 /// its own (require_run, as a client does), and one whose chunk yielded, or whose loading another thread began, is waited for (a
 /// yield, then the asking again).
@@ -91,93 +92,103 @@ unsafe fn require_api<'a>(state: *mut ffi::lua_State) -> Option<&'a super::raw::
     }
 }
 
-/// Finds the VM of the nearest script Luau frame on `state` (used only when Actor VMs exist and the thread is not a Studio one).
-unsafe fn caller_vm_from_stack(state: *mut ffi::lua_State, game_meta: *const std::ffi::c_void) -> super::vms::Vm {
+unsafe extern "C-unwind" {
+    // patches/luau/34-fenv-guard.patch
+    fn lua_isworkexempt(state: *mut ffi::lua_State, index: c_int) -> c_int;
+    fn lua_setfenvguard(guard: Option<unsafe extern "C-unwind" fn(*mut ffi::lua_State, c_int)>);
+}
+
+/// The environment of the code that calls, pushed: the nearest Luau function's on the stack that is not the engine's own (C
+/// functions passed over, and the engine's own Luau, which the engine marked as it loaded it: cost.rs engine_luau,
+/// lua_isworkexempt; a mark no script can set, where a script can give its function any environment, the engine's own tables
+/// included). Answers whether one was found; with none, nothing is pushed.
+///
+/// # Safety
+/// `state` must be the running thread, with room for three more values (the caller's `luaL_checkstack`).
+pub(crate) unsafe fn push_calling_env(state: *mut ffi::lua_State) -> bool {
     unsafe {
-        ffi::luaL_checkstack(state, 4, c"require".as_ptr());
         let mut debug: ffi::lua_Debug = std::mem::zeroed();
         let mut level = 1;
         while ffi::lua_getinfo(state, level, c"f".as_ptr(), &mut debug) != 0 {
             level += 1;
-            if ffi::lua_iscfunction(state, -1) != 0 {
+            if ffi::lua_iscfunction(state, -1) != 0 || lua_isworkexempt(state, -1) != 0 {
                 ffi::lua_pop(state, 1);
                 continue;
             }
             ffi::lua_getfenv(state, -1);
-            if ffi::lua_type(state, -1) != ffi::LUA_TTABLE || ffi::lua_rawequal(state, -1, ffi::LUA_GLOBALSINDEX) != 0 {
-                ffi::lua_pop(state, 2);
-                continue;
-            }
-            let mut vm = super::vms::Vm::Game;
-            if ffi::lua_getmetatable(state, -1) != 0 {
-                if ffi::lua_topointer(state, -1) != game_meta {
-                    ffi::lua_rawgetfield(state, -1, VM_FIELD.as_ptr());
-                    vm = match ffi::lua_type(state, -1) {
-                        ffi::LUA_TNUMBER => super::vms::Vm::Actor(ffi::lua_tonumberx(state, -1, std::ptr::null_mut()) as u64),
-                        ffi::LUA_TBOOLEAN => super::vms::Vm::Studio,
-                        _ => super::vms::Vm::Game,
-                    };
-                    ffi::lua_pop(state, 1);
-                }
-                ffi::lua_pop(state, 1);
-            }
-            ffi::lua_pop(state, 2);
-            return vm;
+            ffi::lua_remove(state, -2);
+            return true;
         }
-        super::vms::Vm::Game
+        false
     }
 }
 
-/// Pushes the requiring script and its VM's key (see [`require_function`]): the environment's own `script` of the nearest Luau
-/// function up the stack that is no engine Luau, and the key its environment's metatable holds (nil for the game VM); `false` and
-/// nil when no such function is on the stack. A thread of the Studio VM requires from it whatever the function's environment
-/// (lua/vms.rs: its trusted context, which a `setfenv` does not move).
-unsafe fn push_caller(state: *mut ffi::lua_State, api: Option<&super::raw::Api>, need_script: bool) {
+/// The environment a require is made from, pushed: the calling code's ([`push_calling_env`]); with none on the stack (a require
+/// scheduled as it is, `task.spawn(require, Module)`), the running thread's own script globals, which it has from the thread that
+/// made it (nil when it has none). Answers whether a function's was found. The one rule of the cached and the uncached path alike,
+/// so a require reads the same realm whoever loaded the module first.
+///
+/// # Safety
+/// `state` must be the running thread, with room for three more values (the caller's `luaL_checkstack`).
+pub(super) unsafe fn push_requiring_env(state: *mut ffi::lua_State) -> bool {
     unsafe {
-        let engine = api.map(super::raw::Api::engine_ref);
-        let is_studio = match engine {
-            Some(engine) => super::vms::studio_thread_in(engine, state),
-            None => super::vms::studio_thread(state),
-        };
-        let need_vm = !is_studio && engine.is_none_or(|engine| engine.has_actor_vm.get());
-        if !need_script && !need_vm {
-            ffi::lua_pushnil(state);
-            if is_studio {
-                ffi::lua_pushboolean(state, 1);
-            } else {
+        super::raw::stack_checked(state, 1, || {
+            if push_calling_env(state) {
+                return true;
+            }
+            super::vms::lua_getthreadglobals(state, state);
+            false
+        })
+    }
+}
+
+/// The VM a require on `state` reads ([`push_requiring_env`]'s environment, by its metatable: lua/vms.rs env_realm), for the cached
+/// path when Actor VMs exist and the thread is not a Studio one
+pub(super) unsafe fn caller_vm_from_stack(state: *mut ffi::lua_State, game_meta: *const std::ffi::c_void) -> super::vms::Vm {
+    unsafe {
+        ffi::luaL_checkstack(state, 6, c"require".as_ptr());
+        super::raw::stack_checked(state, 0, || {
+            push_requiring_env(state);
+            let (vm, _) = super::vms::env_realm(state, game_meta);
+            ffi::lua_pop(state, 1);
+            vm
+        })
+    }
+}
+
+/// Pushes the requiring script and its realm's value (see [`require_function`]): the environment's own `script` of the function
+/// [`push_requiring_env`] finds, and what that environment's metatable names (lua/vms.rs env_realm: nil for the game VM, the
+/// private marker for the harness's own code, an Actor's whole key, true for the Studio VM); `false` for the script when no
+/// function is on the stack. A thread of the Studio VM requires from it whatever the function's environment (lua/vms.rs: its
+/// trusted context, which a `setfenv` does not move).
+pub(super) unsafe fn push_caller(state: *mut ffi::lua_State, api: Option<&super::raw::Api>, need_script: bool, need_private: bool) {
+    unsafe {
+        ffi::luaL_checkstack(state, 8, c"require".as_ptr());
+        super::raw::stack_checked(state, 2, || {
+            let engine = api.map(super::raw::Api::engine_ref);
+            let is_studio = match engine {
+                Some(engine) => super::vms::studio_thread_in(engine, state),
+                None => super::vms::studio_thread(state),
+            };
+            // (whether the caller is the harness's own code matters for a module of the harness's own alone: lua/modules.rs
+            // private_realm; its environment's metatable says it)
+            let need_private = need_private && !is_studio;
+            let need_vm = !is_studio && (need_private || engine.is_none_or(|engine| engine.has_actor_vm.get()));
+            if !need_script && !need_vm {
                 ffi::lua_pushnil(state);
+                if is_studio {
+                    ffi::lua_pushboolean(state, 1);
+                } else {
+                    ffi::lua_pushnil(state);
+                }
+                return;
             }
-            return;
-        }
-        let game_meta = engine.map_or(std::ptr::null(), |engine| engine.game_env_meta.get());
-        push_requirer(state, need_script, need_vm, is_studio, game_meta);
-    }
-}
-
-unsafe fn push_requirer(
-    state: *mut ffi::lua_State,
-    need_script: bool,
-    need_vm: bool,
-    is_studio: bool,
-    game_meta: *const std::ffi::c_void,
-) {
-    unsafe {
-        ffi::luaL_checkstack(state, 5, c"require".as_ptr());
-        let mut debug: ffi::lua_Debug = std::mem::zeroed();
-        let mut level = 1;
-        while ffi::lua_getinfo(state, level, c"f".as_ptr(), &mut debug) != 0 {
-            level += 1;
-            if ffi::lua_iscfunction(state, -1) != 0 {
-                ffi::lua_pop(state, 1);
-                continue;
-            }
-            ffi::lua_getfenv(state, -1);
-            if ffi::lua_type(state, -1) != ffi::LUA_TTABLE || ffi::lua_rawequal(state, -1, ffi::LUA_GLOBALSINDEX) != 0 {
-                ffi::lua_pop(state, 2);
-                continue;
-            }
-            // (function, environment)
-            if need_script {
+            let game_meta = engine.map_or(std::ptr::null(), |engine| engine.game_env_meta.get());
+            let from_function = push_requiring_env(state);
+            // (environment; then the script: its own `script` when a function's, false when none called)
+            if !from_function {
+                ffi::lua_pushboolean(state, 0);
+            } else if need_script && ffi::lua_type(state, -1) == ffi::LUA_TTABLE {
                 ffi::lua_rawgetfield(state, -1, c"script".as_ptr());
             } else {
                 ffi::lua_pushnil(state);
@@ -186,29 +197,127 @@ unsafe fn push_requirer(
                 ffi::lua_pushboolean(state, 1);
             } else if !need_vm {
                 ffi::lua_pushnil(state);
-            } else if ffi::lua_getmetatable(state, -2) != 0 {
-                if ffi::lua_topointer(state, -1) == game_meta {
-                    ffi::lua_pop(state, 1);
-                    ffi::lua_pushnil(state);
-                } else {
-                    ffi::lua_rawgetfield(state, -1, VM_FIELD.as_ptr());
-                    ffi::lua_remove(state, -2);
-                }
             } else {
-                ffi::lua_pushnil(state);
+                ffi::lua_pushvalue(state, -2);
+                let realm = super::vms::env_realm(state, game_meta);
+                ffi::lua_pop(state, 1);
+                push_realm(state, realm);
             }
-            // (function, environment, script, vm)
-            ffi::lua_remove(state, -4);
+            // (environment, script, realm)
             ffi::lua_remove(state, -3);
+        })
+    }
+}
+
+/// A realm's value as prelude.luau Require takes it (lua/modules.rs realm_of) pushed: the private marker for the harness's own code,
+/// else the VM's key: nil for the game's, true for the Studio VM's, an Actor's whole key as its eight bytes (lua/vms.rs
+/// actor_key_value)
+unsafe fn push_realm(state: *mut ffi::lua_State, (vm, private): (super::vms::Vm, bool)) {
+    unsafe {
+        super::raw::stack_checked(state, 1, || match vm {
+            _ if private => ffi::lua_pushlightuserdata(state, super::modules::private_marker()),
+            super::vms::Vm::Game => ffi::lua_pushnil(state),
+            super::vms::Vm::Studio => ffi::lua_pushboolean(state, 1),
+            super::vms::Vm::Actor(key) => {
+                let bytes = key.to_le_bytes();
+                ffi::lua_pushlstring_(state, bytes.as_ptr().cast(), bytes.len());
+            }
+        })
+    }
+}
+
+/// getfenv and setfenv keep the harness's own environments the harness's: the VM's own functions (lbaselib), which call this check
+/// (patches/luau/34-fenv-guard.patch, lua_setfenvguard) in their own frame, after their own checks, so every other path is theirs
+/// (argument errors, their messages, positions and work counts, the safe-environment marks, cold calls). At identity 2 the harness's
+/// modules run in environments under a metatable of their own (lua/modules.rs environment_with; lua/vms.rs env_realm names it), by
+/// which what code requires is decided; so game code never obtains one, nor gives one to a function, nor changes a harness
+/// function's or thread's environment. Where getfenv would answer game code the harness's environment (of a harness function, of a
+/// stack level that is one, of level 0 or a C function on the harness's thread, where a game library the harness drives reads "the
+/// thread's environment": Jest's runtime does), it answers the calling code's own, which getfenv then marks unsafe as it marks any
+/// answer; with no Luau function calling (a coroutine made of getfenv itself on the harness's thread) it raises `'getfenv' cannot
+/// reach the harness's environment`. setfenv raises `'setfenv' cannot reach the harness's environment`. The code that calls is the
+/// harness's when its environment is one of the harness's ([`push_calling_env`]: the engine's own frames passed over by their
+/// mark; no fallback to the thread's globals, which a coroutine game code makes on the harness's thread inherits). The Studio VM and
+/// an Actor's VM have no such environment: nothing changes there.
+pub(crate) fn install_environment_guard() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the guard follows lua_FenvGuard's contract (the patch's lua.h): it leaves the stack as it found it, but for getfenv's
+    // answer, which it may replace
+    ONCE.call_once(|| unsafe { lua_setfenvguard(Some(environment_guard)) });
+}
+
+/// Whether the value at `index` is one of the harness's own environments: its metatable is the one they share (lua/modules.rs
+/// environment_with, kept in the registry under the private marker as under its name). Read with no string key and no allocation, so
+/// the check runs in the VM's getfenv and setfenv and charges a script nothing (a string key would be interned as the script's
+/// work). Leaves the stack as it was.
+unsafe fn harness_env_at(state: *mut ffi::lua_State, index: c_int) -> bool {
+    unsafe {
+        if ffi::lua_getmetatable(state, index) == 0 {
+            return false;
+        }
+        ffi::lua_pushlightuserdata(state, super::modules::private_marker());
+        ffi::lua_rawget(state, ffi::LUA_REGISTRYINDEX);
+        let private = ffi::lua_type(state, -1) == ffi::LUA_TTABLE && ffi::lua_rawequal(state, -1, -2) != 0;
+        ffi::lua_pop(state, 2);
+        private
+    }
+}
+
+/// [`install_environment_guard`]'s check: `change` 0, getfenv's answer at the top; 1, setfenv's function below the new environment
+/// at the top; 2, setfenv of level 0 (the running thread's globals), the new environment at the top
+unsafe extern "C-unwind" fn environment_guard(state: *mut ffi::lua_State, change: c_int) {
+    unsafe {
+        ffi::luaL_checkstack(state, 6, c"fenv".as_ptr());
+        if change == 0 {
+            if !harness_env_at(state, -1) {
+                return;
+            }
+            if !push_calling_env(state) {
+                ffi::luaL_error(state, c"'getfenv' cannot reach the harness's environment".as_ptr());
+            }
+            if harness_env_at(state, -1) {
+                ffi::lua_pop(state, 1);
+            } else {
+                // (the calling code's own, in the answer's place)
+                ffi::lua_replace(state, -2);
+            }
             return;
         }
-        ffi::lua_pushboolean(state, 0);
-        if is_studio {
-            ffi::lua_pushboolean(state, 1);
+        if change == 2 {
+            super::vms::lua_getthreadglobals(state, state);
         } else {
-            ffi::lua_pushnil(state);
+            ffi::lua_getfenv(state, -2);
+        }
+        let target = harness_env_at(state, -1);
+        ffi::lua_pop(state, 1);
+        if !target && !harness_env_at(state, -1) {
+            return;
+        }
+        let harness = push_calling_env(state) && {
+            let private = harness_env_at(state, -1);
+            ffi::lua_pop(state, 1);
+            private
+        };
+        if !harness {
+            ffi::luaL_error(state, c"'setfenv' cannot reach the harness's environment".as_ptr());
         }
     }
+}
+
+/// The environment of the code that calls the engine function now running ([`push_calling_env`]): none when no Luau function
+/// that is not the engine's own is on the stack
+pub(crate) fn calling_environment(lua: &Lua) -> Option<LuaTable> {
+    // SAFETY: the running thread; the environment found is pushed and taken by exec_raw as its result
+    unsafe {
+        lua.exec_raw::<Option<LuaTable>>((), |state| {
+            ffi::luaL_checkstack(state, 3, c"loadstring".as_ptr());
+            if !push_calling_env(state) {
+                ffi::lua_pushnil(state);
+            }
+        })
+    }
+    .ok()
+    .flatten()
 }
 
 // The slots of require's frame: its target, then what the continuation goes on with
@@ -227,6 +336,10 @@ unsafe fn require_body(state: *mut ffi::lua_State) -> c_int {
             && let Some(module) = super::raw::stack_instance(state, TARGET)
         {
             let engine = api.engine_ref();
+            // (a module of the harness's own tree has a record per realm: lua/modules.rs private_realm, by the slow path)
+            if super::modules::harness_owned(engine, module) {
+                return require_ask(state);
+            }
             let vm = if !engine.split_vms.get() {
                 super::vms::Vm::Game
             } else if super::vms::studio_thread_in(engine, state) {
@@ -286,9 +399,18 @@ unsafe fn require_ask(state: *mut ffi::lua_State) -> c_int {
         ffi::luaL_checkstack(state, 6, c"require".as_ptr());
         let api = require_api(state);
         let need_script = ffi::lua_type(state, TARGET) == ffi::LUA_TSTRING;
+        // (a path may name a module of the harness's tree, an instance is one or not)
+        let need_private = api.is_some_and(|api| {
+            let engine = api.engine_ref();
+            if need_script {
+                engine.modules.borrow().harness_mounted
+            } else {
+                super::raw::stack_instance(state, TARGET).is_some_and(|module| super::modules::harness_owned(engine, module))
+            }
+        });
         ffi::lua_pushvalue(state, extra(1));
         ffi::lua_pushvalue(state, TARGET);
-        push_caller(state, api, need_script);
+        push_caller(state, api, need_script, need_private);
         // (the VM's key, for RequireRun)
         ffi::lua_pushvalue(state, -1);
         ffi::lua_insert(state, 2);

@@ -2919,3 +2919,26 @@ pub fn stats(engine: &Engine) -> (usize, usize, usize) {
     let anchored = gc.anchored.iter().filter(|&&a| a).count();
     (live, anchored, gc.dead.len() + gc.orphans.len())
 }
+
+/// A Luau C-API helper's stack contract, checked where checks are on (a debug build, the library's own tests): runs `body`, the
+/// helper's work, and when it returns, by any return in it, checks that the stack is `pushed` slots higher than when it started (0
+/// for a helper that leaves the stack as it found it). An error that unwinds out of `body` (a Luau error, an allocation failure)
+/// skips the check: what the stack holds in the middle of an error is no helper's contract. Elsewhere it is `body()`.
+///
+/// # Safety
+/// `state` must be a live thread, and stay so while `body` runs.
+#[inline(always)]
+#[allow(unused_variables)]
+pub(crate) unsafe fn stack_checked<R>(state: *mut mlua::ffi::lua_State, pushed: c_int, body: impl FnOnce() -> R) -> R {
+    #[cfg(any(debug_assertions, test))]
+    // SAFETY: the caller's
+    let expected = unsafe { mlua::ffi::lua_gettop(state) } + pushed;
+    let result = body();
+    #[cfg(any(debug_assertions, test))]
+    {
+        // SAFETY: the caller's
+        let top = unsafe { mlua::ffi::lua_gettop(state) };
+        assert_eq!(top, expected, "a Luau C-API helper left the stack at {top} slots, its contract says {expected}");
+    }
+    result
+}

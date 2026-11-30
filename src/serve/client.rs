@@ -28,8 +28,8 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
         eprintln!("{} {}: {error}", host.name, if record { "record" } else { "run" });
         return 1;
     }
-    // (a profile is of this process: the client runs the command itself)
-    if ["RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) || crate::profiler::requested(&args) {
+    // (a profile is of this process, and so is a run's host, Context.HostCall's: the client runs the command itself)
+    if ["RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) || crate::profiler::requested(&args) || crate::hostcall::configured() {
         return run_here(&args, record);
     }
     let Some(state_dir) = super::default_state_dir("ree") else { return 2 };
@@ -43,10 +43,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
     let replied = match recorded {
         Ok(reply) => Ok(reply),
         Err(_) if burst => ensure(&state_dir).and_then(|info| post(&state_dir, &info, body.as_bytes())),
-        Err(_) => {
-            super::size_pool();
-            return run_here(&args, record);
-        }
+        Err(_) => return run_here(&args, record),
     };
     match replied {
         Ok(reply) => {
@@ -59,7 +56,6 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
         }
         Err(error) => {
             eprintln!("ree: no service ({error}); running here");
-            super::size_pool();
             run_here(&args, record)
         }
     }
@@ -70,6 +66,8 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
 /// it on the process's first thread, with 1 MiB). The charge tally (`RUR_CHARGE_TALLY`) is the thread's that ran the
 /// engine, so it is printed from there.
 fn run_here(args: &[String], record: bool) -> i32 {
+    // (the pool a run of its own sizes, whichever way the client came to run it: a profile, a host, no service)
+    super::size_pool();
     command::on_run_stack(|| {
         // (a host is its thread's: it holds the engine's constructor)
         let code = command::cli(args, &launch::Host::default(), record);
