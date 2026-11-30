@@ -727,7 +727,8 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
                     };
                     let price = name_price(engine, &state, class, id, name, changed).unwrap_or_else(|| crate::cost::write(&engine.reflection, class, property, changed, placed, engine.options.server()))
                         + levels
-                        + write_touch(&state, id, name, property, changed);
+                        + write_touch(&state, id, name, property, changed)
+                        + replicated_price(engine, &state, class, id, name, changed);
                     state.sched.charge(price);
                     cross_set(engine, &state, id, name, price, changed);
                     return Ok(());
@@ -751,6 +752,20 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
             Ok(())
         }
         _ => Err(not_a_member(engine, id, key)),
+    }
+}
+
+/// What a server spends more on a script's write that changes a property its clients get (cost.rs replicated_write:
+/// loopback/replicate.rs replication and property_replicates); nothing on a client, or for a change nobody else gets.
+fn replicated_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, name: NameId, changed: bool) -> f64 {
+    if !changed || !engine.options.server() {
+        return 0.0;
+    }
+    match crate::loopback::replicate::replication(engine, state, id) {
+        Some(clients) if crate::loopback::replicate::property_replicates(&engine.reflection, class, name) => {
+            crate::cost::replicated_write(&engine.reflection, class, engine.reflection.name(name), clients)
+        }
+        _ => 0.0,
     }
 }
 
@@ -1019,7 +1034,8 @@ pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, value:
         crate::cost::write(&engine.reflection, class, engine.reflection.name(name), changed, placed, engine.options.server())
             * crate::cost::place_write_scale(&engine.options.place_prices, engine.options.profile.game.place_id(), engine.reflection.name(name), placed)
     });
-    let mut paid = price + write_touch(&state, id, name, engine.reflection.name(name), changed);
+    // (what a server spends more on a change its clients get: replicated_price)
+    let mut paid = price + write_touch(&state, id, name, engine.reflection.name(name), changed) + replicated_price(engine, &state, class, id, name, changed);
     if changed {
         paid += changed_levels(&state, id, engine.reflection.name(name), false, levels, part_ancestry(engine, &state, class, id));
     } else if state.sched.is_muted() {
@@ -1093,7 +1109,9 @@ pub fn set_attribute(engine: &Engine, id: InstanceId, name: Str, value: Value) {
                 0.0
             }
         };
-        state.sched.charge(crate::cost::ATTRIBUTE_CHANGED + cold);
+        // (a server's attribute its clients get: cost.rs REPLICATED_ATTRIBUTE)
+        let replicated = if crate::loopback::replicate::replication(engine, &state, id).is_some() { crate::cost::REPLICATED_ATTRIBUTE } else { 0.0 };
+        state.sched.charge(crate::cost::ATTRIBUTE_CHANGED + cold + replicated);
         let hooks = engine.hooks.borrow();
         if !hooks.attribute_changed.is_empty() {
             let text = String::from_utf8_lossy(name.as_bytes()).into_owned();

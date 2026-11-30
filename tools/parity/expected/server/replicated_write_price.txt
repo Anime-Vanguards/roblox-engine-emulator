@@ -1,0 +1,5 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+NumberValue Value in ReplicatedStorage dearer than out of the DataModel by a quiet write true
+Part CFrame in ReplicatedStorage dearer than out of the DataModel by four quiet writes true
+SetAttribute in ReplicatedStorage dearer than out of the DataModel by two quiet writes true

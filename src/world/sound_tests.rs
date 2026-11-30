@@ -689,8 +689,10 @@ Rows(U, "unloaded")
                 assert!((got - member(property, heard)).abs() <= 3.0, "{context} {state} {row}: {got}
 {lines:#?}");
             }
-            // (Name by class in the DataModel, cost.rs name_write)
-            near(&at("name"), ns(name_write("Sound", true).unwrap()) - quiet);
+            // (Name by class in the DataModel, cost.rs name_write; a server's Sound in the Workspace replicates, cost.rs REPLICATED_WRITE,
+            // with no client in this run)
+            let replicated = if server { ns(REPLICATED_WRITE[0]) } else { 0.0 };
+            near(&at("name"), ns(name_write("Sound", true).unwrap()) + replicated - quiet);
         }
     }
 }

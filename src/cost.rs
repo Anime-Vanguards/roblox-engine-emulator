@@ -2972,6 +2972,39 @@ pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
     Some(1e-6 * if server { server_price } else { client })
 }
 
+/// What a server spends more on a script's write that changes a property its clients get: the instance in the replicated
+/// containers and the property one that replicates (loopback/replicate.rs replication), `[no client, clients]`. Measured in
+/// roblox-sim's 0.747 server (four sessions of a server and its client, two of a server and two clients, and the server's first
+/// frame before any client joined, twice; the least of 15 or 9 samples), each write in ReplicatedStorage against the same in
+/// ServerStorage, which costs what a client's does: a part's Transparency, Reflectance, CanCollide, CastShadow and Material, a
+/// Value's Value (numbers, bools, strings, Vector3s, CFrames), Name, a GUI object's BackgroundTransparency, Size, Position, Visible
+/// and ZIndex, a Sound's Volume, an Attachment's Position, a joint's C0, a light's, a ParticleEmitter's and a Humanoid's numbers
+/// 0.10-0.135 us more with no client, 0.17-0.22 with one and 0.18-0.25 with two (the same in a player's PlayerGui). A part's
+/// CFrame, Position and Orientation cost 0.49-0.63 more and its Size 0.38-0.48 ([`REPLICATED_PLACEMENT`], [`REPLICATED_SIZE`]), an
+/// attribute 0.22-0.32 ([`REPLICATED_ATTRIBUTE`]), with clients or none. Dearer and not modelled (with a client): a part's Color and
+/// BrickColor 0.37, Anchored 0.39-0.41, Massless 0.28; a GUI object's colours 0.25-0.28, a TextLabel's Text 0.31-0.34, an ImageLabel's
+/// Image 0.28-0.32; an ObjectValue's Value 0.31-0.35. A GUI object in the DataModel costs a server 0.14-0.30 more than a client's
+/// outside a PlayerGui, replicated or not (not modelled: [`write`]'s GUI prices are a PlayerGui's, which it matches within 0.05).
+pub const REPLICATED_WRITE: [f64; 2] = [0.115e-6, 0.19e-6];
+pub const REPLICATED_PLACEMENT: f64 = 0.58e-6;
+pub const REPLICATED_SIZE: f64 = 0.45e-6;
+pub const REPLICATED_ATTRIBUTE: f64 = 0.28e-6;
+/// [`REPLICATED_WRITE`] by property (`clients`: a client is connected); nothing for a member whose server price was measured whole
+/// (a Sound's: [`SOUND_TIME_POSITION_WRITE`], [`sound_write`]; [`measured_write`]'s)
+pub fn replicated_write(reflection: &Reflection, class: ClassId, property: &str, clients: bool) -> f64 {
+    if reflection.is_a(class, "BasePart") {
+        match property {
+            "CFrame" | "Position" | "Orientation" | "Rotation" => return REPLICATED_PLACEMENT,
+            "Size" => return REPLICATED_SIZE,
+            _ => {}
+        }
+    }
+    let name = &*reflection.class(class).name;
+    let sided = (name == "Sound" && (matches!(property, "TimePosition" | "PlaybackSpeed") || sound_write(property, false, true).is_some()))
+        || measured_write(name, property, true).is_some();
+    if sided { 0.0 } else { REPLICATED_WRITE[usize::from(clients)] }
+}
+
 /// A script's Name write that changes it, by class and whether the instance is in the DataModel, `[in, out]` in us (lua/instance.rs
 /// name_price); None for a class not measured, which keeps [`write`]'s 0.30. Measured in roblox-sim's 0.747 headless client (three
 /// sessions; each instance in a fresh Folder of the Workspace, in a fresh parentless Folder, or with no parent; the least of 15
@@ -2979,7 +3012,7 @@ pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
 /// Sound, Tool, the joints, ParticleEmitter, Beam, Highlight, PointLight, UICorner, RemoteEvent, BindableEvent, Animation); GUI
 /// objects 0.235-0.25 and 0.125-0.15 (a TextButton 0.26-0.27), the layer collectors 0.23-0.25 and 0.11-0.12; a Part 0.30-0.31 and
 /// 0.107, a MeshPart 0.24-0.25; an Accessory, a UIListLayout and a Humanoid 0.25, a Decal 0.26-0.28. Siblings change nothing (0 to
-/// 1,000 beside it); a server pays the same.
+/// 1,000 beside it); a server pays the same plus what a replicated write costs it ([`replicated_write`]).
 pub fn name_write(class: &str, in_data_model: bool) -> Option<f64> {
     let [inside, outside] = match class {
         "Part" => [0.305, 0.107],

@@ -1,5 +1,5 @@
 //! What scripts' property writes cost on the work clock against a 0.747 client's and server's measured prices (cost.rs
-//! numeric_string, name_write): each test runs one script on a client engine and a server engine and reads
+//! numeric_string, name_write, replicated_write): each test runs one script on a client engine and a server engine and reads
 //! the price of each row (two writes a call, the median call of 50, less an empty call and a quiet write's) from its prints.
 
 use std::{collections::HashMap, rc::Rc};
@@ -127,7 +127,7 @@ fn numeric_strings_cost_their_parse_by_member() {
 
 /// A Name write that changes it costs by class and by whether the instance is in the DataModel (cost.rs name_write, a 0.747
 /// client): about 0.21 us inside for most classes, 0.10 out of it, dearer for GUI objects and parts; a class not measured keeps
-/// 0.30. A server pays the same.
+/// 0.30. A server pays the same, and more in the replicated containers (cost.rs REPLICATED_WRITE; this server has no client).
 /// Each was 0.30 everywhere before.
 #[test]
 fn name_writes_cost_by_class_and_place() {
@@ -144,7 +144,7 @@ fn name_writes_cost_by_class_and_place() {
     for server in [false, true] {
         let side = if server { "server" } else { "client" };
         let found = prices(server, &source);
-        let replicated = 0.0;
+        let replicated = if server { crate::cost::REPLICATED_WRITE[0] * 1e9 } else { 0.0 };
         for class in classes {
             let (inside, outside) = match (crate::cost::name_write(class, true), crate::cost::name_write(class, false)) {
                 (Some(inside), Some(outside)) => (inside * 1e9, outside * 1e9),
@@ -157,4 +157,90 @@ fn name_writes_cost_by_class_and_place() {
             near(&found, &format!("out {class}"), outside - quiet, 1.0, side);
         }
     }
+}
+
+/// A server's write that changes a property its clients get costs it more (cost.rs replicated_write): an instance in the
+/// replicated containers (here ReplicatedStorage and the Workspace) against one in ServerStorage or out of the DataModel; a part's
+/// placement and Size and an attribute more again; nothing for a property that stays on the server (LocalTransparencyModifier), a
+/// write that changes nothing, a member whose server price is measured whole (a Sound's Volume), or on a client. This server has
+/// no client ([`server_writes_with_a_client_cost_more_again`] has one).
+#[test]
+fn server_writes_cost_more_where_they_replicate() {
+    let places = [("rs", "game:GetService(\"ReplicatedStorage\")"), ("ws", "workspace"), ("ss", "game:GetService(\"ServerStorage\")"), ("none", "nil")];
+    let mut source = String::from("local CF1, CF2 = CFrame.new(0, 100, 0), CFrame.new(0, 101, 0)\nlocal V1, V2 = Vector3.new(1, 2, 3), Vector3.new(2, 3, 4)\n");
+    for (place, parent) in places {
+        source.push_str(&format!(
+            "do\nlocal P = Instance.new(\"Folder\") P.Parent = {parent}\n\
+             local V = Instance.new(\"NumberValue\") V.Parent = P\nRow(\"value {place}\", function() V.Value = 1 V.Value = 2 end)\n\
+             Row(\"value held {place}\", function() V.Value = 2 V.Value = 2 end)\n\
+             local Q = Instance.new(\"Part\") Q.Anchored = true Q.Parent = P\nRow(\"cframe {place}\", function() Q.CFrame = CF1 Q.CFrame = CF2 end)\n\
+             Row(\"size {place}\", function() Q.Size = V1 Q.Size = V2 end)\n\
+             Row(\"modifier {place}\", function() Q.LocalTransparencyModifier = 0.1 Q.LocalTransparencyModifier = 0.2 end)\n\
+             local S = Instance.new(\"Sound\") S.Parent = P\nRow(\"volume {place}\", function() S.Volume = 0.5 S.Volume = 0.6 end)\n\
+             local A = Instance.new(\"Folder\") A.Parent = P\nRow(\"attribute {place}\", function() A:SetAttribute(\"A\", 1) A:SetAttribute(\"A\", 2) end)\nend\n"
+        ));
+    }
+    let ns = |seconds: f64| seconds * 1e9;
+    for server in [false, true] {
+        let side = if server { "server" } else { "client" };
+        let found = prices(server, &source);
+        for (place, _) in places {
+            let replicated = server && matches!(place, "rs" | "ws");
+            let more = |extra: f64| if replicated { ns(extra) } else { 0.0 };
+            // (against the same write in ServerStorage; the Workspace's part is placed, so its CFrame, Size and
+            // LocalTransparencyModifier rows have a base of their own and are left out)
+            let base = |row: &str| found[&format!("{row} ss")];
+            near(&found, &format!("value {place}"), base("value") + more(crate::cost::REPLICATED_WRITE[0]), 1.0, side);
+            near(&found, &format!("value held {place}"), base("value held"), 1.0, side);
+            near(&found, &format!("volume {place}"), base("volume"), 1.0, side);
+            near(&found, &format!("attribute {place}"), base("attribute") + more(crate::cost::REPLICATED_ATTRIBUTE), 1.0, side);
+            if place != "ws" {
+                near(&found, &format!("modifier {place}"), base("modifier"), 1.0, side);
+                near(&found, &format!("cframe {place}"), base("cframe") + more(crate::cost::REPLICATED_PLACEMENT), 1.0, side);
+                near(&found, &format!("size {place}"), base("size") + more(crate::cost::REPLICATED_SIZE), 1.0, side);
+            }
+        }
+    }
+}
+
+/// With a client connected (a loopback run), a server's replicated write costs [`crate::cost::REPLICATED_WRITE`]'s second price;
+/// a part's placement and an attribute what they cost with none.
+#[test]
+fn server_writes_with_a_client_cost_more_again() {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("ree-write-prices-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(dir.join("empty")).unwrap();
+    let harness = dir.join("Prices.luau");
+    let server = format!(
+        "\twhile #game:GetService(\"Players\"):GetPlayers() == 0 do task.wait() end\n\ttask.wait()\n{LIB}\n\
+         local CF1, CF2 = CFrame.new(0, 100, 0), CFrame.new(0, 101, 0)\n\
+         for _, Place in {{ \"ReplicatedStorage\", \"ServerStorage\" }} do\n\
+         local P = Instance.new(\"Folder\") P.Parent = game:GetService(Place)\n\
+         local V = Instance.new(\"NumberValue\") V.Parent = P\nRow(\"value \" .. Place, function() V.Value = 1 V.Value = 2 end)\n\
+         local Q = Instance.new(\"Part\") Q.Anchored = true Q.Parent = P\nRow(\"cframe \" .. Place, function() Q.CFrame = CF1 Q.CFrame = CF2 end)\n\
+         local A = Instance.new(\"Folder\") A.Parent = P\nRow(\"attribute \" .. Place, function() A:SetAttribute(\"A\", 1) A:SetAttribute(\"A\", 2) end)\nend\n"
+    );
+    std::fs::write(&harness, format!("return {{\n\tServer = function(Context)\n{server}\n\tend,\n\tClient = function(Context)\n\t\ttask.wait(2)\n\tend,\n}}\n")).unwrap();
+    let words: Vec<String> =
+        ["--harness", &harness.to_string_lossy(), "--roots", &dir.join("empty").to_string_lossy(), "--repo", &dir.to_string_lossy(), "--offline", "--seconds", "4", "--run-context", "loopback"]
+            .iter()
+            .map(|word| word.to_string())
+            .collect();
+    let summary = crate::record::run::run_only(&crate::record::run::parse(&words, false).unwrap(), &crate::launch::Host::default()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(summary["status"], "ok", "{summary}");
+    let mut found = HashMap::new();
+    for line in summary["output"].as_array().unwrap() {
+        if line["side"].as_str() != Some("server") {
+            continue;
+        }
+        if let Some(rest) = line["message"].as_str().and_then(|message| message.strip_prefix("price ")) {
+            let (name, ns) = rest.rsplit_once(' ').unwrap();
+            found.insert(name.to_string(), ns.parse::<f64>().unwrap());
+        }
+    }
+    let ns = |seconds: f64| seconds * 1e9;
+    near(&found, "value ReplicatedStorage", found["value ServerStorage"] + ns(crate::cost::REPLICATED_WRITE[1]), 1.0, "loopback server");
+    near(&found, "cframe ReplicatedStorage", found["cframe ServerStorage"] + ns(crate::cost::REPLICATED_PLACEMENT), 1.0, "loopback server");
+    near(&found, "attribute ReplicatedStorage", found["attribute ServerStorage"] + ns(crate::cost::REPLICATED_ATTRIBUTE), 1.0, "loopback server");
 }
