@@ -1,0 +1,14 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: rig at rest constraints 15 posed 0 placed true root HumanoidRootPart
+server: rig at rest tracks 0 
+server: rig constraints 15 posed 13 placed true root HumanoidRootPart
+server: rig tracks 1 Idle true
+server: grip Weld held true root HumanoidRootPart
+server: grip after the pose moved held true hand moved true
+server: own constraints 15 posed 13 placed true root HumanoidRootPart
+server: own tracks 1 Animation true
+client: rig constraints 15 posed 13 placed true root HumanoidRootPart
+client: rig tracks 1 Animation true
+client: own constraints 15 posed 13 placed true root HumanoidRootPart
+client: own tracks 1 Idle true

@@ -1701,6 +1701,83 @@ fn a_motor6d_applies_its_transform_after_presimulation() {
     );
 }
 
+/// A kinematic AnimationConstraint joins its attachments' parts as a Motor6D joins Part0 and Part1, its attachments' CFrames its C0
+/// and C1 (Studio 0.747, a playing client and its server: tools/parity/probes/animation_constraints.luau): placed at once when it
+/// links, its Transform and its attachments' CFrames applied after PreSimulation, IsKinematic turned on placing at rest at once;
+/// a Position write to its lower part rewrites nothing and leaves the part where the joint holds it.
+#[test]
+fn an_animation_constraint_joins_its_attachments_parts() {
+    check_running(
+        "play",
+        r#"
+        local RunService = game:GetService("RunService")
+        local Torso = Instance.new("Part")
+        Torso.Anchored = true
+        Torso.CFrame = CFrame.new(0, 3, 0)
+        Torso.Parent = workspace
+        local Arm = Instance.new("Part")
+        Arm.Size = Vector3.new(1, 2, 1)
+        Arm.Parent = workspace
+        local A0 = Instance.new("Attachment")
+        A0.CFrame = CFrame.new(1.5, 0.5, 0) * CFrame.Angles(0, 0.3, 0)
+        A0.Parent = Torso
+        local A1 = Instance.new("Attachment")
+        A1.CFrame = CFrame.new(0, 0.5, 0)
+        A1.Parent = Arm
+        local J = Instance.new("AnimationConstraint")
+        assert(J.IsKinematic == false and J.MaxForce == 10000 and J.MaxTorque == 10000 and not J.Active, "made not kinematic")
+        J.Attachment0, J.Attachment1 = A0, A1
+        J.Parent = Arm
+        assert(Arm.AssemblyRootPart == Arm and not J.Active, "a constraint that is not kinematic joined its parts")
+        J.IsKinematic = true
+        local function Joint()
+            return Torso.CFrame * A0.CFrame * J.Transform * A1.CFrame:Inverse()
+        end
+        assert(Arm.AssemblyRootPart == Torso and J.Active and near(Arm.CFrame, Joint()), "not joined and placed at rest")
+        task.wait()
+        local Changed = 0
+        J.Changed:Connect(function() Changed += 1 end)
+        local Rest = Joint()
+        J.Transform = CFrame.new(0, 0.2, 0) * CFrame.Angles(math.rad(60), 0, 0)
+        assert(near(Arm.CFrame, Rest), "Transform applied before the simulation step")
+        local AtPre, AtPost
+        local Pre, Post
+        Pre = RunService.PreSimulation:Connect(function() AtPre = Arm.CFrame Pre:Disconnect() end)
+        Post = RunService.PostSimulation:Connect(function() AtPost = Arm.CFrame Post:Disconnect() end)
+        task.wait()
+        assert(AtPre and near(AtPre, Rest) and AtPost and near(AtPost, Joint()), "the pose did not apply after PreSimulation")
+        assert(Changed == 0, "a Transform write fired Changed")
+        -- an attachment's CFrame waits for the step too
+        A0.CFrame = A0.CFrame * CFrame.new(0, 1, 0)
+        assert(not near(Arm.CFrame, Joint()), "an attachment's CFrame placed at once")
+        task.wait()
+        assert(near(Arm.CFrame, Joint()), "an attachment's CFrame did not place with the step")
+        -- a Position write to the arm leaves it held; one to the torso carries it
+        local Held = Arm.CFrame
+        Arm.Position += Vector3.new(0, 5, 0)
+        assert(near(Arm.CFrame, Held), "the arm moved away from its joint")
+        Torso.Position += Vector3.new(0, 1, 0)
+        assert(near(Arm.CFrame, Joint()), "the arm did not follow the torso")
+        -- IsKinematic turned off leaves the arm alone; turned on places it at rest at once, posed from the step
+        J.IsKinematic = false
+        assert(Arm.AssemblyRootPart == Arm and not J.Active, "still joined")
+        Arm.CFrame = Arm.CFrame * CFrame.new(3, 0, 0)
+        J.IsKinematic = true
+        assert(Arm.AssemblyRootPart == Torso and near(Arm.CFrame, Torso.CFrame * A0.CFrame * A1.CFrame:Inverse()), "not at rest at once")
+        task.wait()
+        assert(near(Arm.CFrame, Joint()), "not posed from the step")
+        -- Attachment1 under another part re-points the joint at once; both under one part link nothing
+        local Hand = Instance.new("Part")
+        Hand.Parent = workspace
+        A1.Parent = Hand
+        assert(Hand.AssemblyRootPart == Torso and Arm.AssemblyRootPart == Arm and near(Hand.CFrame, Joint()), "not re-pointed")
+        A1.Parent = Torso
+        assert(not J.Active and Hand.AssemblyRootPart == Hand, "one part at both ends joined")
+        "#,
+        0.3,
+    );
+}
+
 #[test]
 fn a_motor6d_transform_applies_in_edit_mode_too() {
     check_running(

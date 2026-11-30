@@ -96,7 +96,9 @@
 //!
 //! A legacy Motor turns by its CurrentAngle toward its DesiredAngle ([`legacy_angle`], [`step_motors`]). Each part's list of all its
 //! active joints ([`Joints::listed`]) answers world/parts.rs (GetJoints, GetConnectedParts, JointInstance.Active, BreakJoints).
-//! Not modelled: AnimationConstraint, RigidConstraint and the other constraints (solver-driven, nothing is simulated).
+//! An AnimationConstraint with IsKinematic on is a rigid joint of its own kind between its attachments' parts, posed by its
+//! Transform as a Motor6D ([`attached_parts`]: what places it when; not in the lists of active joints, as GetJoints lists it among the
+//! constraints). Not modelled: RigidConstraint and the other constraints (solver-driven, nothing is simulated).
 
 use std::{
     cell::{Cell, RefCell},
@@ -117,12 +119,15 @@ enum Kind {
     /// A rigid JointInstance: C0, C1 (and a Motor6D's Transform)
     Joint,
     WeldConstraint,
+    /// A kinematic AnimationConstraint: its parts are its attachments' parents, its C0 and C1 their CFrames, and its Transform
+    /// poses it as a Motor6D's does ([`attached_parts`])
+    Attached,
 }
 
 impl Kind {
     /// Whether it links parts into an assembly.
     fn rigid(self) -> bool {
-        matches!(self, Kind::Joint | Kind::WeldConstraint)
+        matches!(self, Kind::Joint | Kind::WeldConstraint | Kind::Attached)
     }
 
     /// Whether it is a JointInstance Workspace:UnjoinFromOutsiders takes out, which a part keeps in its list of active joints
@@ -158,6 +163,12 @@ struct Setup {
     workspace: Option<ClassId>,
     joints_service: Option<ClassId>,
     seats: Vec<ClassId>,
+    /// An AnimationConstraint's attachments and the switch that makes it a joint ([`Kind::Attached`])
+    attachment0: Option<NameId>,
+    attachment1: Option<NameId>,
+    is_kinematic: Option<NameId>,
+    /// Whether each class is a BasePart, by class id (an attachment's parent is an attached joint's part: [`attached_parts`])
+    parts: Vec<bool>,
     /// Kind by class id
     kinds: Vec<Kind>,
     /// The order a client takes each class's links in when it joins parts to anchored ones, by class id ([`claims`])
@@ -167,6 +178,10 @@ struct Setup {
 impl Setup {
     fn kind(&self, class: ClassId) -> Kind {
         self.kinds.get(class as usize).copied().unwrap_or(Kind::Other)
+    }
+
+    fn is_part_class(&self, class: ClassId) -> bool {
+        self.parts.get(class as usize).copied().unwrap_or(false)
     }
 
     /// Where a joint of `class` comes in [`claims`]' order: a Weld, ManualWeld, Snap, Glue or ManualGlue 0, a WeldConstraint 1, a
@@ -183,6 +198,9 @@ pub struct Joints {
     /// Joints the index keeps (rigid ones and WeldConstraints) made in this engine: none, and every entry
     /// point returns at once
     pub(crate) created: u32,
+    /// The attached joints among them ([`Kind::Attached`]): none, and no joint is asked whether it is one (the walks of an engine
+    /// without AnimationConstraints cost what they did)
+    attached_made: u32,
     /// Whether the joints made before the index existed have been indexed
     scanned: bool,
     /// Those joints by the parts they named when last indexed (candidates: a joint's current Part0
@@ -253,8 +271,14 @@ pub struct Joints {
     owed: FxHashSet<InstanceId>,
     /// While positive, the parts' CFrame writes are BulkMoveTo's, which pay nothing for the joints between assemblies ([`bulk_moves`])
     bulk: u32,
-    /// Motor6Ds whose Transform changed since the last simulation step
+    /// The attached joints ([`Kind::Attached`]) indexed with each attachment they name, and the attachments each names: an
+    /// attachment's move to another part re-points them, its CFrame write places them with the simulation step ([`attachment_changed`])
+    by_attachment: FxHashMap<InstanceId, Vec<InstanceId>>,
+    attachments_of: FxHashMap<InstanceId, [Option<InstanceId>; 2]>,
+    /// Motor6Ds and attached joints whose Transform (or attachments' CFrame, or IsKinematic) changed since the last simulation step
     pending: Vec<InstanceId>,
+    /// An attached joint placing its parts at rest, its Transform taken as the identity ([`kinematic_changed`])
+    resting: Option<InstanceId>,
     /// Motor6Ds whose Transform was ever written: their CurrentAngle no longer turns them ([`legacy_angle`])
     transformed: FxHashSet<InstanceId>,
     /// Motors whose CurrentAngle may still turn toward their DesiredAngle ([`step_motors`])
@@ -986,6 +1010,9 @@ pub fn install(engine: &Rc<Engine>) {
     // server: a part glued to an anchored part reads it as its AssemblyRootPart, takes the place C0 and C1 give it, moves with it and
     // adds to its AssemblyMass; tools/parity/probes/assembly_roots.luau); Rotate, RotateP, RotateV and VelocityMotor link nothing
     let rigid: Vec<ClassId> = ["Weld", "Snap", "ManualWeld", "Motor", "Glue", "ManualGlue"].iter().filter_map(|text| class(text)).collect();
+    // An AnimationConstraint with IsKinematic on links its attachments' parts as a Motor6D links Part0 and Part1 (Studio 0.747, a
+    // playing client and its server: tools/parity/probes/animation_constraints.luau; [`attached_parts`])
+    let animation_constraint = class("AnimationConstraint");
     let kinds = reflection
         .classes
         .iter()
@@ -994,6 +1021,8 @@ pub fn install(engine: &Rc<Engine>) {
                 Kind::WeldConstraint
             } else if rigid.iter().any(|&joint| info.is_a(joint)) {
                 Kind::Joint
+            } else if animation_constraint.is_some_and(|attached| info.is_a(attached)) {
+                Kind::Attached
             } else {
                 Kind::Other
             }
@@ -1039,6 +1068,10 @@ pub fn install(engine: &Rc<Engine>) {
         workspace: class("Workspace"),
         joints_service: class("JointsService"),
         seats: ["Seat", "VehicleSeat"].iter().filter_map(|text| class(text)).collect(),
+        attachment0: name("Attachment0"),
+        attachment1: name("Attachment1"),
+        is_kinematic: name("IsKinematic"),
+        parts: reflection.classes.iter().map(|info| info.is_a(base_part)).collect(),
         kinds,
         ranks,
     };
@@ -1068,6 +1101,13 @@ pub fn install(engine: &Rc<Engine>) {
     state.joints.watch = watched;
     drop(state);
     engine.hooks.borrow_mut().instance_freed.push(Box::new(forget));
+    // AnimationConstraint.Active: whether it links its two parts now (measured with attached_parts: false until it is in the world
+    // between two parts, false while disabled, not IsKinematic or with both attachments under one part)
+    if let (Some(attached), Some(active)) = (animation_constraint, name("Active")) {
+        engine.behaviors.borrow_mut().add_getter(attached, active, crate::services::getter(|_, engine, id| {
+            Ok(mlua::Value::Boolean(attached_active(&mut engine.state.borrow_mut(), &engine.reflection, id)))
+        }));
+    }
     if let Some(root_name) = name("AssemblyRootPart") {
         engine.behaviors.borrow_mut().add_getter(base_part, root_name, crate::services::getter(|lua, engine, id| {
             let root = root_part(&mut engine.state.borrow_mut(), &engine.reflection, id);
@@ -1149,8 +1189,10 @@ impl Joints {
     #[inline]
     pub fn note_created(&mut self, class: ClassId) {
         if let Some(setup) = &self.setup {
-            if setup.kind(class) != Kind::Other {
+            let kind = setup.kind(class);
+            if kind != Kind::Other {
                 self.created += 1;
+                self.attached_made += u32::from(kind == Kind::Attached);
             }
         }
     }
@@ -1715,6 +1757,13 @@ fn forget(state: &mut State, id: InstanceId) {
     }
     joints.transformed.remove(&id);
     joints.turning.remove(&id);
+    if !joints.attachments_of.is_empty() {
+        if let Some(was) = joints.attachments_of.remove(&id) {
+            untrack_attachments(joints, id, was);
+        }
+        // (a freed attachment's joints name nothing there now: reference filters it out)
+        joints.by_attachment.remove(&id);
+    }
 }
 
 fn setup_of(state: &State) -> Option<Rc<Setup>> {
@@ -1732,8 +1781,72 @@ fn reference(state: &State, id: InstanceId, name: NameId) -> Option<InstanceId> 
     state.dom.raw_get(id, name).and_then(Value::as_instance).filter(|&target| alive(state, target))
 }
 
+#[inline(always)]
 fn parts_of(state: &State, setup: &Setup, joint: InstanceId) -> [Option<InstanceId>; 2] {
+    // (an engine that made no attached joint asks no joint its kind: the walks cost what they did before there were any)
+    if state.joints.attached_made != 0 {
+        return parts_of_any(state, setup, joint);
+    }
     [reference(state, joint, setup.part0), reference(state, joint, setup.part1)]
+}
+
+#[inline(never)]
+fn parts_of_any(state: &State, setup: &Setup, joint: InstanceId) -> [Option<InstanceId>; 2] {
+    parts_of_kind(state, setup, joint, setup.kind(state.dom.at(joint).class))
+}
+
+/// [`parts_of`] for a joint whose kind the caller has read.
+#[inline]
+fn parts_of_kind(state: &State, setup: &Setup, joint: InstanceId, kind: Kind) -> [Option<InstanceId>; 2] {
+    if kind == Kind::Attached {
+        return attached_parts(state, setup, joint);
+    }
+    [reference(state, joint, setup.part0), reference(state, joint, setup.part1)]
+}
+
+/// An AnimationConstraint's attachments (Attachment0's first), those that are alive.
+fn attachments(state: &State, setup: &Setup, joint: InstanceId) -> [Option<InstanceId>; 2] {
+    [setup.attachment0, setup.attachment1].map(|name| name.and_then(|name| reference(state, joint, name)))
+}
+
+/// An attached joint's parts ([`Kind::Attached`]): the BasePart each of its attachments is parented to. It links them, when it is
+/// Enabled, IsKinematic and in their world, as a Motor6D with C0 = Attachment0.CFrame and C1 = Attachment1.CFrame links its Part0
+/// and Part1: Part1 = Part0 * Attachment0.CFrame * Transform * Attachment1.CFrame:Inverse() (Studio 0.747, a playing client and its
+/// server, two sessions each: to 1.5e-7; tools/parity/probes/animation_constraints.luau). Measured with it:
+/// - it joins one assembly, rooted as JointInstances' are (an anchored part, else the rank: a part named HumanoidRootPart before a
+///   larger one); not IsKinematic (the default of one made by Instance.new: MaxForce 10000, MaxTorque 10000), or one whose two
+///   attachments are under one part, or itself outside the parts' world, links nothing (each part its own assembly);
+/// - made in the world, Enabled, an Attachment0 / Attachment1 written, or an attachment moved under another part: the parts are
+///   placed at once, as a JointInstance's Part0 / Part1 / Enabled write places them; a Transform write, an attachment's CFrame write
+///   and IsKinematic turned on (which links at once) place them after PreSimulation, in the batch that applies Motor6D.Transform
+///   ([`step_transforms`]); a Transform write fires no Changed;
+/// - a Position / Orientation write to one of its parts rewrites no attachment: the part moves, and the assembly settles from its
+///   root at once, so a part below the root stays where the joint holds it and the root carries the rest ([`move_alone`]).
+fn attached_parts(state: &State, setup: &Setup, joint: InstanceId) -> [Option<InstanceId>; 2] {
+    attachments(state, setup, joint).map(|attachment| {
+        let parent = state.dom.parent_of(attachment?)?;
+        setup.is_part_class(state.dom.at(parent).class).then_some(parent)
+    })
+}
+
+/// Whether an attached joint is kinematic: one that is not links nothing (the solver drives it: not modelled).
+fn kinematic(state: &State, setup: &Setup, joint: InstanceId) -> bool {
+    setup.is_kinematic.is_some_and(|name| state.dom.boolean(joint, name) == Some(true))
+}
+
+/// [`across`] for an attached joint: its attachments' CFrames its C0 and C1, its Transform (the identity while it places its parts
+/// at rest: [`kinematic_changed`]), Attachment0's part its Part0.
+#[cold]
+fn attached_across(state: &State, setup: &Setup, joint: InstanceId, from: InstanceId) -> Affine3A {
+    let [c0, c1] = attachments(state, setup, joint).map(|attachment| attachment.map_or(Affine3A::IDENTITY, |attachment| cframe_of(state, setup, attachment)));
+    let transform = if state.joints.resting == Some(joint) { Affine3A::IDENTITY } else { frame::affine_of(state.dom.raw_get(joint, setup.transform)) };
+    let forward = c0 * transform * inverse(&c1);
+    if attached_parts(state, setup, joint)[0] == Some(from) { forward } else { inverse(&forward) }
+}
+
+/// Whether a joint of `class` has a Transform that poses it: a Motor6D, an AnimationConstraint.
+fn transformed_class(reflection: &Reflection, setup: &Setup, class: ClassId) -> bool {
+    setup.kind(class) == Kind::Attached || setup.motor6d.is_some_and(|motor| reflection.class(class).is_a(motor))
 }
 
 fn cframe_of(state: &State, setup: &Setup, id: InstanceId) -> Affine3A {
@@ -1756,6 +1869,9 @@ fn index_joint(state: &mut State, reflection: &Reflection, setup: &Setup, joint:
 /// to drop or keep up. `keep_up`: a link the joint made between its old parts leaves their kept component, which splits when
 /// nothing else links its sides ([`Joints::unlink`]), instead of dropping it.
 fn reindex(state: &mut State, reflection: &Reflection, setup: &Setup, joint: InstanceId, keep_up: bool) -> [Flip; 2] {
+    if state.joints.attached_made != 0 && setup.kind(state.dom.at(joint).class) == Kind::Attached {
+        track_attachments(state, setup, joint);
+    }
     let parts = parts_of(state, setup, joint);
     let homed = joint_home(state, joint).is_some();
     let joints = &mut state.joints;
@@ -1784,6 +1900,68 @@ fn reindex(state: &mut State, reflection: &Reflection, setup: &Setup, joint: Ins
     }
     joints.indexed.insert(joint, Indexed { parts, places, taken: 0, named, listed: 0 });
     relink(state, reflection, setup, joint)
+}
+
+/// Keeps [`Joints::by_attachment`] as an attached joint names its attachments now.
+fn track_attachments(state: &mut State, setup: &Setup, joint: InstanceId) {
+    let now = attachments(state, setup, joint);
+    let joints = &mut state.joints;
+    let was = joints.attachments_of.get(&joint).copied().unwrap_or_default();
+    if was == now {
+        return;
+    }
+    untrack_attachments(joints, joint, was);
+    for attachment in now.into_iter().flatten() {
+        let list = joints.by_attachment.entry(attachment).or_default();
+        if !list.contains(&joint) {
+            list.push(joint);
+        }
+    }
+    if now == [None, None] {
+        joints.attachments_of.remove(&joint);
+    } else {
+        joints.attachments_of.insert(joint, now);
+    }
+}
+
+fn untrack_attachments(joints: &mut Joints, joint: InstanceId, was: [Option<InstanceId>; 2]) {
+    for attachment in was.into_iter().flatten() {
+        if let Some(list) = joints.by_attachment.get_mut(&attachment) {
+            list.retain(|&kept| kept != joint);
+            if list.is_empty() {
+                joints.by_attachment.remove(&attachment);
+            }
+        }
+    }
+}
+
+/// An attachment some attached joint names changed: its CFrame (`placed`: the joints place their parts with the simulation step, as a
+/// Transform write does) or its parent (the joints are re-pointed to the part it is under now, placing at once).
+fn attachment_changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, attachment: InstanceId, placed: bool) {
+    let Some(joints) = state.joints.by_attachment.get(&attachment).cloned() else { return };
+    for joint in joints {
+        if !alive(state, joint) {
+            continue;
+        }
+        if placed {
+            transform_written(state, setup, joint);
+        } else if let Some(name) = setup.attachment0 {
+            changed(state, reflection, hooks, joint, name, None);
+        }
+    }
+}
+
+/// A joint's Transform (or what places it with its Transform) changed: its parts are placed with the next simulation step
+/// ([`step_transforms`]), until then not where it puts them.
+fn transform_written(state: &mut State, setup: &Setup, joint: InstanceId) {
+    if !state.joints.pending.contains(&joint) {
+        state.joints.pending.push(joint);
+    }
+    for part in parts_of(state, setup, joint).into_iter().flatten() {
+        if let Some(found) = state.joints.components.get(&part) {
+            found.settled.set(false);
+        }
+    }
 }
 
 /// The two parts an indexed joint links now, from its marks in their lists (None when it links none, or one part to itself).
@@ -2339,10 +2517,11 @@ fn active_parts(state: &State, reflection: &Reflection, setup: &Setup, joint: In
 fn listed_now(state: &State, reflection: &Reflection, setup: &Setup, joint: InstanceId, moving: Option<&Moving>) -> Option<[InstanceId; 2]> {
     let instance = state.dom.get(joint)?;
     let kind = setup.kind(instance.class);
-    if kind == Kind::Other || state.dom.boolean(joint, setup.enabled) == Some(false) {
+    // (an AnimationConstraint is a constraint to GetJoints, which lists it among them: world/parts.rs loose_joints)
+    if kind == Kind::Other || kind == Kind::Attached || state.dom.boolean(joint, setup.enabled) == Some(false) {
         return None;
     }
-    let [Some(part0), Some(part1)] = parts_of(state, setup, joint) else { return None };
+    let [Some(part0), Some(part1)] = parts_of_kind(state, setup, joint, kind) else { return None };
     if part0 == part1 || !is_part(state, reflection, setup, part0) || !is_part(state, reflection, setup, part1) {
         return None;
     }
@@ -2439,10 +2618,10 @@ fn homed_in(state: &State, reflection: &Reflection, setup: &Setup, kind: Kind, h
 fn link_in(state: &State, reflection: &Reflection, setup: &Setup, joint: InstanceId, part: InstanceId, world: InstanceId) -> Option<InstanceId> {
     let instance = state.dom.get(joint)?;
     let kind = setup.kind(instance.class);
-    if !kind.rigid() || state.dom.boolean(joint, setup.enabled) == Some(false) {
+    if !kind.rigid() || state.dom.boolean(joint, setup.enabled) == Some(false) || kind == Kind::Attached && !kinematic(state, setup, joint) {
         return None;
     }
-    let [Some(part0), Some(part1)] = parts_of(state, setup, joint) else { return None };
+    let [Some(part0), Some(part1)] = parts_of_kind(state, setup, joint, kind) else { return None };
     let other = if part0 == part {
         part1
     } else if part1 == part {
@@ -2610,6 +2789,16 @@ pub fn root_part(state: &mut State, reflection: &Reflection, part: InstanceId) -
     }
     let tree = assemblies_of(state, reflection, &setup, &found, part, None, true);
     tree.of(part).map(|(assembly, ..)| assembly.nodes[0].part)
+}
+
+/// Whether an attached joint links its two parts now ([`attached_parts`]).
+pub fn attached_active(state: &mut State, reflection: &Reflection, joint: InstanceId) -> bool {
+    let Some(setup) = setup_of(state) else { return false };
+    if setup.kind(state.dom.at(joint).class) != Kind::Attached {
+        return false;
+    }
+    ensure_scanned(state, reflection, &setup);
+    linked_pair(&state.joints, joint).is_some()
 }
 
 /// One of a part's joints as world/parts.rs reads them ([`part_joints`]).
@@ -3300,6 +3489,7 @@ fn across(state: &State, reflection: &Reflection, setup: &Setup, joint: Instance
     let class = state.dom.at(joint).class;
     let forward = match setup.kind(class) {
         Kind::WeldConstraint => frame::affine_of(state.dom.raw_get(joint, setup.cframe0)),
+        Kind::Attached => return attached_across(state, setup, joint, from),
         _ => {
             let c0 = frame::affine_of(state.dom.raw_get(joint, setup.c0));
             let c1 = frame::affine_of(state.dom.raw_get(joint, setup.c1));
@@ -3453,7 +3643,14 @@ fn changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
         return;
     };
     if name == setup.cframe {
-        if state.joints.quiet > 0 || !reflection.class(state.dom.at(id).class).is_a(setup.base_part) {
+        if state.joints.quiet > 0 {
+            return;
+        }
+        if !reflection.class(state.dom.at(id).class).is_a(setup.base_part) {
+            // (an attachment an attached joint names: its parts are placed with the simulation step)
+            if !state.joints.by_attachment.is_empty() && state.joints.by_attachment.contains_key(&id) {
+                attachment_changed(state, reflection, hooks, &setup, id, true);
+            }
             return;
         }
         let before = match old {
@@ -3465,11 +3662,21 @@ fn changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
             return;
         }
         part_moved(state, reflection, hooks, &setup, id, before);
-    } else if name == setup.c0 || name == setup.c1 || name == setup.part0 || name == setup.part1 || name == setup.enabled || Some(name) == setup.current_angle {
+    } else if Some(name) == setup.is_kinematic {
+        if setup.kind(state.dom.at(id).class) == Kind::Attached {
+            kinematic_changed(state, reflection, hooks, &setup, id);
+        }
+    } else if name == setup.c0 || name == setup.c1 || name == setup.part0 || name == setup.part1 || name == setup.enabled || Some(name) == setup.current_angle || Some(name) == setup.attachment0 || Some(name) == setup.attachment1 {
         let kind = setup.kind(state.dom.at(id).class);
         if kind == Kind::Other {
             return;
         }
+        // (an attached joint's attachments are its Part0 and Part1; a JointInstance has none, any other constraint is nothing here)
+        let attachment = Some(name) == setup.attachment0 || Some(name) == setup.attachment1;
+        if attachment != (kind == Kind::Attached) && !(kind == Kind::Attached && name == setup.enabled) {
+            return;
+        }
+        let name = if attachment { setup.part0 } else { name };
         if Some(name) == setup.current_angle {
             note_turning(state, reflection, &setup, id);
         }
@@ -3560,21 +3767,40 @@ fn changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
         // (a legacy motor given somewhere to turn to, or a speed: step_motors)
         note_turning(state, reflection, &setup, id);
     } else if name == setup.transform {
-        let is_motor = setup.motor6d.is_some_and(|motor| reflection.class(state.dom.at(id).class).is_a(motor));
-        if is_motor && !state.joints.pending.contains(&id) {
-            state.joints.pending.push(id);
-        }
-        if is_motor {
-            state.joints.transformed.insert(id);
-        }
-        // (its parts are no longer where it puts them until the simulation step)
-        if is_motor {
-            for part in parts_of(state, &setup, id).into_iter().flatten() {
-                if let Some(found) = state.joints.components.get(&part) {
-                    found.settled.set(false);
-                }
+        // (a Motor6D's or an AnimationConstraint's: its parts are no longer where it puts them until the simulation step)
+        let class = state.dom.at(id).class;
+        if transformed_class(reflection, &setup, class) {
+            if setup.kind(class) != Kind::Attached {
+                state.joints.transformed.insert(id);
             }
+            transform_written(state, &setup, id);
         }
+    }
+}
+
+/// An attached joint's IsKinematic changed: it links or unlinks its parts at once (their components are walked again); one that links
+/// places them at once at rest, as if its Transform were the identity, and with its Transform from the next simulation step (Studio
+/// 0.747, a playing client and its server, two sessions: AssemblyRootPart reads the joined root at once, the part is at Part0 *
+/// Attachment0.CFrame * Attachment1.CFrame:Inverse() and from PostSimulation on where the Transform puts it, the Transform kept;
+/// animation_constraints.luau. An Enabled write that links places it with its Transform at once.)
+fn kinematic_changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, joint: InstanceId) {
+    ensure_scanned(state, reflection, setup);
+    if state.joints.motion {
+        for part in parts_of(state, setup, joint).into_iter().flatten() {
+            state.joints.regroup(part);
+        }
+    }
+    index_joint(state, reflection, setup, joint);
+    let flips = relink(state, reflection, setup, joint);
+    drop_flipped(&mut state.joints, &flips);
+    if linked_pair(&state.joints, joint).is_some() {
+        if state.joints.quiet == 0 && state.joints.batch == 0 {
+            let seeds: Vec<InstanceId> = parts_of(state, setup, joint).into_iter().flatten().collect();
+            state.joints.resting = Some(joint);
+            settle_from_roots(state, reflection, hooks, setup, &seeds);
+            state.joints.resting = None;
+        }
+        transform_written(state, setup, joint);
     }
 }
 
@@ -4566,6 +4792,13 @@ pub(crate) fn taken_up(state: &State, root: InstanceId, stop: impl Fn(&State, In
 /// - The assemblies it joined, split or rooted elsewhere then take their roots' motion (world/gravity.rs assemblies_changed).
 pub fn reparented(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old_parent: Option<InstanceId>, new_parent: Option<InstanceId>) {
     moved_home(state, reflection, hooks, id, old_parent, new_parent);
+    // (an attachment an attached joint names, under another part now: the joint is re-pointed)
+    if !state.joints.by_attachment.is_empty()
+        && state.joints.by_attachment.contains_key(&id)
+        && let Some(setup) = setup_of(state)
+    {
+        attachment_changed(state, reflection, hooks, &setup, id, false);
+    }
     if state.joints.motion
         && let Some(setup) = setup_of(state)
     {
@@ -5041,6 +5274,7 @@ pub fn move_alone(state: &mut State, reflection: &Reflection, hooks: &Hooks, par
         return;
     };
     // (quiet while it writes the part and rewrites its joints: lowered when the guard drops, a panic's unwinding included)
+    let mut held = false;
     let (rewritten, inside, own) = {
         let mut quiet = Raised::new(state, |joints| &mut joints.quiet);
         let state = &mut *quiet;
@@ -5081,6 +5315,11 @@ pub fn move_alone(state: &mut State, reflection: &Reflection, hooks: &Hooks, par
                     };
                     core::raw_set(state, reflection, hooks, joint, name, frame::cframe_value(&value));
                 }
+                // (an attached joint rewrites no attachment: its assembly settles from the root below)
+                Kind::Attached => {
+                    held = true;
+                    continue;
+                }
                 Kind::Other => continue,
             }
             rewritten += 1;
@@ -5094,6 +5333,11 @@ pub fn move_alone(state: &mut State, reflection: &Reflection, hooks: &Hooks, par
     if work > 0.0 {
         state.sched.charge(work);
         crate::boundary::add_cost(work);
+    }
+    // (an attached joint holds the part where it puts it from the root, or carries the rest with the root: Studio 0.747, a Position
+    // or Orientation write to the part below the root moved nothing, one to the root moved the assembly; [`attached_parts`])
+    if held {
+        settle_from_roots(state, reflection, hooks, &setup, &[part]);
     }
     // (moved within its assembly, the part reads its velocity at its new place, and the assembly its centre's)
     state.joints.regroup(part);

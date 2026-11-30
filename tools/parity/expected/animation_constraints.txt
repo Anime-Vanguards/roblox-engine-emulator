@@ -1,0 +1,57 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+made ok false 10000 10000 true false true
+joined root R active true placed true at 0.5757 -1.4662 0.0859 0.9605 -0.1514 0.2334 0.2171 0.9324 -0.2888 -0.1739 0.3281 0.9285
+transform reads 0.1000 0.2000 0.3000 0.7816 -0.4829 0.3947 0.5501 0.8320 -0.0714 -0.2940 0.2730 0.9160 changed 0
+transform now false R | PreAnimation false R | PreSimulation false R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+transform at 0.8248 -1.1411 0.2623 0.5753 -0.4591 0.6769 0.7284 0.6640 -0.1688 -0.3720 0.5902 0.7164 changed 0
+attachment0 written now false R | PreAnimation false R | PreSimulation false R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+attachment1 written now false R | PreAnimation false R | PreSimulation false R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+disabled false L active false
+enabled now true R | PreAnimation true R | PreSimulation true R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+no attachment1 false L active false
+attachment1 back now true R | PreAnimation true R | PreSimulation true R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+not kinematic true L active false
+kinematic again now false R | PreAnimation false R | PreSimulation false R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+root position moved 1 placed true R
+part orientation moved false placed true R attachments kept true
+part position moved false placed true R
+part cframe root moved true placed true R
+outside L active false
+back R active true
+attachment1 moved R L placed true
+one part false R
+not kinematic made L active false moved false
+root by size L
+root by name HumanoidRootPart
+unanchored placed true root moved false
+chain placed true true root HumanoidRootPart socket active false
+constraints length 4.30000019 playing true moved true weight 1
+motors length 4.30000019 playing true moved true weight 1
+mixed length 4.30000019 playing true moved true weight 1
+times alike true true
+constraints posed 13 placed true root HumanoidRootPart
+motors posed 13 placed true root HumanoidRootPart
+mixed posed 13 placed true root HumanoidRootPart
+constraints playing turned true differs true parts true
+mixed playing turned true differs true parts true
+held placed PreAnimation true | PreSimulation false | PostSimulation true | PreAnimation true | PreSimulation true | PostSimulation true
+constraints held turned true differs true parts true
+mixed held turned true differs true parts true
+constraints fading turned true differs true parts true
+mixed fading turned true differs true parts true
+constraints adjusting turned true differs true parts true
+mixed adjusting turned true differs true parts true
+constraints stopped turned true differs true parts true
+constraints first length 4.30000019 playing false moved true weight 0
+constraints second length 4.30000019 playing true moved true weight 0.200000003
+written joint put back true
+constraints after stop posed 13 placed true root HumanoidRootPart
+not kinematic length 4.30000019 playing true moved true weight 1
+not kinematic posed true root LeftHand
+unanchored length 4.30000019 playing true moved true weight 1
+humanoid length 4.30000019 playing true moved true weight 1
+unanchored posed 13 placed true root HumanoidRootPart
+humanoid posed 13 placed true root HumanoidRootPart
+unanchored held turned true differs true parts true
+humanoid held turned true differs true parts true

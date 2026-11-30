@@ -284,5 +284,19 @@
 			"line": "client: sounds 9",
 			"why": "a client's own character sounds script (RbxCharacterSounds, which a client puts in its PlayerScripts) makes the Sounds in its character's root part; ree's client runs no such script, and the server makes none"
 		}
+	],
+	"animation_constraints": [
+		{
+			"line": "server: own constraints 15 posed 13 placed true root HumanoidRootPart",
+			"why": "the server sees no track of the client's own playback and no pose from it: an Animator's tracks do not replicate between the two sides in ree (a client's tracks on its own character, a server's on any rig, each played again by the other side's Animator in Roblox), whatever joins the rig"
+		},
+		{
+			"line": "server: own tracks 1 Animation true",
+			"why": "the server sees no track of the client's own playback and no pose from it: an Animator's tracks do not replicate between the two sides in ree (a client's tracks on its own character, a server's on any rig, each played again by the other side's Animator in Roblox), whatever joins the rig"
+		},
+		{
+			"line": "client: rig tracks 1 Animation true",
+			"why": "the client lists no track of the server's playback: an Animator's tracks do not replicate between the two sides in ree (the constraints' poses reach the client as their Transform values)"
+		}
 	]
 }

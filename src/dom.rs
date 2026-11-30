@@ -1026,9 +1026,9 @@ pub struct Dom {
     /// out in: (that version, the answers by instance)
     ancestry: std::cell::RefCell<(u64, FxHashMap<InstanceId, Ancestry>)>,
     /// Models whose rig animation caches (animation::pose), with a version a change inside one bumps: a child
-    /// attached or detached below it, or a Name / Part0 / Part1 / Scale written on it or below it
+    /// attached or detached below it, or a Name / Part0 / Part1 / Scale / Attachment0 / Attachment1 written on it or below it
     rig_watch: FxHashMap<InstanceId, u32>,
-    rig_props: [NameId; 4],
+    rig_props: [NameId; 6],
     /// Live slots of the classes someone asked to enumerate cheaply (`instances_of_class`), in
     /// slot order
     tracked: FxHashMap<ClassId, std::collections::BTreeSet<u32>>,
@@ -2048,7 +2048,7 @@ impl Dom {
     }
 
     /// Starts watching `model` for the rig cache (the properties that change a rig are `props`); its version now.
-    pub fn watch_rig(&mut self, model: InstanceId, props: [NameId; 4]) -> u32 {
+    pub fn watch_rig(&mut self, model: InstanceId, props: [NameId; 6]) -> u32 {
         self.rig_props = props;
         *self.rig_watch.entry(model).or_insert(0)
     }

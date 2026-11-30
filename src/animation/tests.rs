@@ -223,6 +223,75 @@ fn a_track_poses_its_rig_over_time() {
     );
 }
 
+/// A rig joined by AnimationConstraints alone plays (a rig of no Motor6D and no Bone does not): its time moves, the constraints are
+/// posed by their attachments' parts' names, and each one's Transform is its Motor6D twin's turned once more through its axis and
+/// angle (Studio 0.747, a playing client and its server: tools/parity/probes/animation_constraints.luau). One that is not kinematic
+/// is posed too, its parts left where they are.
+#[test]
+fn a_rig_joined_by_animation_constraints_plays() {
+    check(
+        r#"
+        local function Most(A, B)
+            local X, Y = { A:GetComponents() }, { B:GetComponents() }
+            local W = 0
+            for I = 1, 12 do W = math.max(W, math.abs(X[I] - Y[I])) end
+            return W
+        end
+        local function Turned(C)
+            local X, Y, Z, R00, R01, R02, R10, R11, R12, R20, R21, R22 = C:GetComponents()
+            assert(R00 + R11 + R22 > 0, "a turn this test does not read")
+            local S = math.sqrt(R00 + R11 + R22 + 1) * 2
+            local QX, QY, QZ, QW = (R21 - R12) / S, (R02 - R20) / S, (R10 - R01) / S, S / 4
+            local Sine = math.sqrt(1 - QW * QW)
+            local Half = (((-0.0187293 * QW + 0.0742610) * QW - 0.2121144) * QW + 1.5707288) * math.sqrt(1 - QW)
+            local K = math.sin(Half) / Sine
+            return CFrame.new(X, Y, Z, QX * K, QY * K, QZ * K, math.cos(Half))
+        end
+        local Animation = Sequence({ {0, 0}, {1, 2} })
+        local Model, Animator, Shoulder, Arm = Rig()
+        local Twin, TwinAnimator, TwinShoulder = Rig()
+        Twin:PivotTo(CFrame.new(10, 3, 0))
+        -- the first rig's Motor6Ds become kinematic AnimationConstraints between attachments at their C0 and C1
+        local Constraints = {}
+        for _, Motor in Model:GetDescendants() do
+            if Motor:IsA("Motor6D") then
+                local A0 = Instance.new("Attachment")
+                A0.CFrame = Motor.C0
+                A0.Parent = Motor.Part0
+                local A1 = Instance.new("Attachment")
+                A1.CFrame = Motor.C1
+                A1.Parent = Motor.Part1
+                local J = Instance.new("AnimationConstraint")
+                J.Name = Motor.Name
+                J.Attachment0, J.Attachment1, J.IsKinematic = A0, A1, true
+                J.Parent = Motor.Parent
+                Constraints[Motor.Name] = J
+                Motor:Destroy()
+            end
+        end
+        local Constraint = Constraints["Right Shoulder"]
+        local Track, TwinTrack = Animator:LoadAnimation(Animation), TwinAnimator:LoadAnimation(Animation)
+        Track:Play(0)
+        TwinTrack:Play(0)
+        task.wait(0.5)
+        assert(Track.TimePosition > 0.4 and Track.TimePosition == TwinTrack.TimePosition, "the time did not move: " .. Track.TimePosition)
+        assert(Most(Constraint.Transform, CFrame.identity) > 0.1, "the constraint was not posed")
+        assert(Most(Constraint.Transform, TwinShoulder.Transform) > 1e-6, "the constraint's turn is the Motor6D's")
+        assert(Most(Constraint.Transform, Turned(TwinShoulder.Transform)) < 1e-6, "the constraint's turn is not the Motor6D's turned")
+        local Torso = Model.Torso
+        local A0, A1 = Constraint.Attachment0, Constraint.Attachment1
+        assert(Most(Arm.CFrame, Torso.CFrame * A0.CFrame * Constraint.Transform * A1.CFrame:Inverse()) < 1e-4, "the arm is not where its joint puts it")
+        -- not kinematic: posed, the arm left where it is
+        Constraint.IsKinematic = false
+        local Left = Arm.CFrame
+        task.wait(0.2)
+        assert(Most(Arm.CFrame, Left) < 1e-6 and Arm.AssemblyRootPart == Arm, "a constraint that is not kinematic moved its arm")
+        assert(Most(Constraint.Transform, Turned(TwinShoulder.Transform)) < 1e-6, "a constraint that is not kinematic was not posed")
+        "#,
+        2.0,
+    );
+}
+
 /// A model can carry other rigs inside it, each with its own Humanoid or AnimationController and joints named like the
 /// outer rig's. A track poses the joints of the rig its animator belongs to, even when a carried rig comes first in the tree.
 #[test]

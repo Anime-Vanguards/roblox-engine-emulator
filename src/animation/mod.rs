@@ -1,6 +1,7 @@
 //! AnimationTracks: Animator:LoadAnimation (and the Humanoid's and AnimationController's), the
 //! track's playback members and events, and the Animator's step, which writes the blended pose into
-//! the rig's Motor6D.Transform and Bone.Transform each frame. A track plays a KeyframeSequence
+//! the rig's Motor6D.Transform, AnimationConstraint.Transform (its rotation turned once more: [`pose`]) and Bone.Transform each
+//! frame. A track plays a KeyframeSequence
 //! ([`clip`]) or a CurveAnimation ([`curve_clip`], measured in Studio; the curve instances' own
 //! members are in `curves`). A track of either steps as Studio 0.747 steps one (measured with
 //! Animator:StepAnimations in an edit session, docs/engine.md "Animation curves", Stepping; golden scripts in
@@ -144,6 +145,10 @@ struct Names {
     animation_class: ClassId,
     motor6d: ClassId,
     bone: ClassId,
+    /// AnimationConstraint, and the attachments that name its parts ([`rig_of`])
+    animation_constraint: Option<ClassId>,
+    attachment0: Option<NameId>,
+    attachment1: Option<NameId>,
     model: ClassId,
     humanoid: ClassId,
     animation_controller: ClassId,
@@ -189,6 +194,9 @@ impl Names {
             animation_class: c("Animation")?,
             motor6d: c("Motor6D")?,
             bone: c("Bone")?,
+            animation_constraint: c("AnimationConstraint"),
+            attachment0: n("Attachment0"),
+            attachment1: n("Attachment1"),
             model: c("Model")?,
             humanoid: c("Humanoid")?,
             animation_controller: c("AnimationController")?,
@@ -664,8 +672,9 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         crate::lua::instance::set_property(engine, id, n.time_position, shown);
         Ok(())
     }));
-    // A Transform a script writes fires no Changed, a Motor6D's or a Bone's (measured likewise), as the Animator's own writes
-    for class in [names.motor6d, names.bone] {
+    // A Transform a script writes fires no Changed, a Motor6D's, a Bone's or an AnimationConstraint's (measured likewise; the
+    // constraint's in a 0.747 client and server, animation_constraints.luau), as the Animator's own writes
+    for class in [Some(names.motor6d), Some(names.bone), names.animation_constraint].into_iter().flatten() {
         let n = names.clone();
         behaviors.add_setter(class, names.transform, Rc::new(move |lua, engine, id, value| {
             let class = engine.state.borrow().dom.at(id).class;
@@ -1168,8 +1177,9 @@ fn step_of(engine: &Rc<Engine>, delta: f64, only: Option<InstanceId>) {
             .collect()
     };
     held.retain(|_, skipped| *skipped);
-    // (measured: the tracks of an animator whose rig has no Motor6D and no Bone neither move nor take weight, and a stop
-    // still ends them: animation_stepping.luau)
+    // (measured: the tracks of an animator whose rig has no Motor6D, no Bone and no AnimationConstraint neither move nor take
+    // weight, and a stop still ends them: animation_stepping.luau; one whose joints are AnimationConstraints alone, kinematic or
+    // not, steps: animation_constraints.luau)
     let mut jointless: FxHashMap<InstanceId, bool> = FxHashMap::default();
     for id in active {
         refresh(engine, &shared, id);
@@ -1317,12 +1327,17 @@ type PosingTrack = (Arc<Clip>, f32, f32, u32);
 
 /// A rig's joints by the names an animation's Poses give them.
 struct Rig {
+    /// The Motor6Ds and AnimationConstraints by their parts' names (a constraint's parts are its attachments' parents), the first
+    /// in the model's order of each pair
     motors: FxHashMap<(Str, Str), InstanceId>,
     bones: FxHashMap<(Str, Str), InstanceId>,
-    /// The joints by the one name a CurveAnimation gives them: a Motor6D by its Part1's name, else a Bone by its own
+    /// The joints by the one name a CurveAnimation gives them: a Motor6D or AnimationConstraint by its Part1's name, else a Bone by
+    /// its own
     named: FxHashMap<Str, InstanceId>,
-    /// Every Motor6D and Bone of the rig, in the model's order
+    /// Every Motor6D, AnimationConstraint and Bone of the rig, in the model's order
     all: Vec<InstanceId>,
+    /// The AnimationConstraints among them ([`write_transform`])
+    constraints: rustc_hash::FxHashSet<InstanceId>,
     /// The rig's FaceControls: the first instance of that class and name in the model
     face: Option<InstanceId>,
     scale: f32,
@@ -1339,7 +1354,7 @@ thread_local! {
 fn cached_rig(shared: &Shared, state: &mut State, reflection: &Reflection, names: &Names, animator: InstanceId) -> Option<Rc<Rig>> {
     let owner = state.dom.get(animator)?.parent?;
     let model = state.dom.get(owner)?.parent?;
-    let version = state.dom.watch_rig(model, [crate::K::Name as NameId, names.part0, names.part1, names.scale]);
+    let version = state.dom.watch_rig(model, [crate::K::Name as NameId, names.part0, names.part1, names.scale, names.attachment0.unwrap_or(names.part0), names.attachment1.unwrap_or(names.part1)]);
     if let Some((cached_model, cached_version, rig)) = shared.borrow().rigs.get(&animator) {
         if *cached_model == model && *cached_version == version {
             return Some(rig.clone());
@@ -1365,7 +1380,7 @@ fn rig_of(state: &State, reflection: &Reflection, names: &Names, animator: Insta
     } else {
         1.0
     };
-    let mut rig = Rig { motors: FxHashMap::default(), bones: FxHashMap::default(), named: FxHashMap::default(), all: Vec::new(), face: None, scale };
+    let mut rig = Rig { motors: FxHashMap::default(), bones: FxHashMap::default(), named: FxHashMap::default(), all: Vec::new(), constraints: Default::default(), face: None, scale };
     let mut named_bones: Vec<(Str, InstanceId)> = Vec::new();
     let descendants = state.dom.descendants(model);
     // A model inside this one with its own Humanoid or AnimationController is a rig of its own: its joints are not this rig's,
@@ -1394,13 +1409,23 @@ fn rig_of(state: &State, reflection: &Reflection, names: &Names, animator: Insta
         if rig.face.is_none() && Some(state.dom.at(id).class) == names.face_controls && state.dom.at(id).name.as_bytes() == b"FaceControls" && !in_carried_rig(id) {
             rig.face = Some(id);
         }
-        if !(class.is_a(names.motor6d) || class.is_a(names.bone)) || in_carried_rig(id) {
+        let constraint = names.animation_constraint.is_some_and(|attached| class.is_a(attached));
+        if !(class.is_a(names.motor6d) || class.is_a(names.bone) || constraint) || in_carried_rig(id) {
             continue;
         }
         rig.all.push(id);
-        if class.is_a(names.motor6d) {
-            let part = |name| state.dom.raw_get(id, name).and_then(Value::as_instance).and_then(|part| state.dom.get(part)).map(|part| part.name.clone());
-            if let (Some(part0), Some(part1)) = (part(names.part0), part(names.part1)) {
+        if class.is_a(names.motor6d) || constraint {
+            let instance = |name| state.dom.raw_get(id, name).and_then(Value::as_instance).and_then(|target| state.dom.get(target).map(|_| target));
+            // (a Motor6D names its parts; an AnimationConstraint's are its attachments' parents, by the names the poses give them as a
+            // Motor6D's: measured, 13 joints of an R15 rig posed alike either way, animation_constraints.luau)
+            let ends = if constraint {
+                rig.constraints.insert(id);
+                [names.attachment0, names.attachment1].map(|name| name.and_then(instance).and_then(|attachment| state.dom.parent_of(attachment)))
+            } else {
+                [instance(names.part0), instance(names.part1)]
+            };
+            let name = |end: Option<InstanceId>| end.and_then(|part| state.dom.get(part)).map(|part| part.name.clone());
+            if let (Some(part0), Some(part1)) = (name(ends[0]), name(ends[1])) {
                 rig.named.entry(part1.clone()).or_insert(id);
                 rig.motors.entry((part0, part1)).or_insert(id);
             }
@@ -1503,6 +1528,13 @@ fn pose(engine: &Rc<Engine>, shared: &Shared, names: &Names, animator: InstanceI
         let (mut rotation, translation) = blend(&mut layers);
         if let Some(mut turning) = turning {
             rotation = blend(&mut turning).0;
+        }
+        // An AnimationConstraint takes the blended rotation once more through the axis and angle a sampled rotation goes through
+        // (Studio 0.747, a playing client and its server: each of 15 joints of an R15 rig, held, blending two tracks and at weight
+        // 0.3, reads its Motor6D twin's Transform so turned, within 2.1e-7 per entry, where the two differ by up to 1.2e-5; the
+        // translation is the same to the bit; animation_constraints.luau). A Transform a script writes is kept as written.
+        if !rig.constraints.is_empty() && rig.constraints.contains(&joint) {
+            rotation = clip::through_angle(rotation);
         }
         write_transform(&mut state, reflection, &hooks, names, joint, Affine3A::from_rotation_translation(rotation, (translation * scale).into()));
     }
