@@ -2736,7 +2736,7 @@ end)
 -- taken as the base limit's (not measured), and the limit set is the budget GetRequestBudgetForRequestType answers from then on (the
 -- documentation: it overrides the default). MemoryStoreService's GetSortedMap, GetHashMap and GetQueue cast their arguments (no name
 -- "Argument 1 missing or nil", a timeout that is no number "Unable to cast string to int") and then refuse a client: "MemoryStoreService
--- must be called from a Server." (a server's structures are server.luau's); GetDistributedCounter raises "MemoryStoreDistributedCounter
+-- must be called from a Server." (a server's structures are server.luau's; an edit run is no client); GetDistributedCounter raises "MemoryStoreDistributedCounter
 -- is not enabled." on both sides once its name is cast. ListDataStoresAsync and MessagingService's methods refuse a client likewise
 -- (lua/sides.rs), so a client's script reaches no store's network members.
 -- (a store's or a memory structure's name: server.luau's memory stores read theirs the same way)
@@ -2863,13 +2863,35 @@ Method("DataStoreService", "SetRateLimitForRequestType", function(_, ...)
 	end
 	RateLimits[Type.Name] = { Base, PerPlayer }
 end)
+-- A memory structure's instance: one a name (a queue's a name and invisibility timeout), a child of MemoryStoreService named
+-- "Instance" (measured, a 0.747 server: tools/parity/probes/stores_sync.luau), and whether this call made it. A server's hold
+-- server.luau's data; an edit run's, made as a server makes them (Studio's edit DataModel is both sides, lua/sides.rs), report
+-- their members not emulated, as an edit run's data stores do.
+local MemoryInstances = {}
+local function MemoryInstance(Class, Name, Extra)
+	local Id = `{Class}\0{Name}\0{Extra}`
+	local Made = MemoryInstances[Id]
+	if Made then
+		return Made, false
+	end
+	Made = R.Create(Class)
+	R.RawSet(Made, "Name", "Instance", true)
+	R.SetParent(Made, game:GetService("MemoryStoreService"))
+	MemoryInstances[Id] = Made
+	return Made, true
+end
+R.MemoryInstance = MemoryInstance
+local MemoryClasses = { GetSortedMap = "MemoryStoreSortedMap", GetHashMap = "MemoryStoreHashMap", GetQueue = "MemoryStoreQueue" }
 for _, Name in { "GetSortedMap", "GetHashMap", "GetQueue" } do
 	Method("MemoryStoreService", Name, function(_, Structure, Timeout)
 		if Name == "GetQueue" then
-			Cast.int(Timeout, 2, 30)
+			Timeout = Cast.int(Timeout, 2, 30)
 		end
-		StoreText(Structure, 1)
-		error("MemoryStoreService must be called from a Server.", 0)
+		Structure = StoreText(Structure, 1)
+		if R.Side == "client" then
+			error("MemoryStoreService must be called from a Server.", 0)
+		end
+		return (MemoryInstance(MemoryClasses[Name], Structure, if Name == "GetQueue" then Timeout else nil))
 	end)
 end
 Method("MemoryStoreService", "GetDistributedCounter", function(_, Name)

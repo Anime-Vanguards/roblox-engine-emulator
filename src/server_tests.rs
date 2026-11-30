@@ -518,6 +518,47 @@ fn a_client_keeps_its_stubs() {
     }
 }
 
+/// An edit run is no client: Studio's edit DataModel is both sides at once (lua/sides.rs), so MemoryStoreService makes its structures
+/// there as a server does (one instance a name and casts, a child of MemoryStoreService named "Instance": measured, a 0.747 server,
+/// tools/parity/probes/stores_sync.luau) and as an edit run's DataStoreService makes data stores; their members report themselves
+/// not emulated, as a data store's do there.
+#[test]
+fn an_edit_run_makes_memory_structures_as_a_server() {
+    let lines = run(
+        RunContext::Edit,
+        r#"
+        local RunService = game:GetService("RunService")
+        local MemoryStoreService = game:GetService("MemoryStoreService")
+        print("sides", RunService:IsClient(), RunService:IsServer())
+        local Map, Hash, Queue = MemoryStoreService:GetSortedMap("m"), MemoryStoreService:GetHashMap("m"), MemoryStoreService:GetQueue("m", 5)
+        for _, Structure in { Map, Hash, Queue } do
+            print("made", Structure.ClassName, Structure.Name, Structure.Parent == MemoryStoreService)
+        end
+        print("once", MemoryStoreService:GetSortedMap("m") == Map, MemoryStoreService:GetSortedMap(5) == MemoryStoreService:GetSortedMap("5"))
+        print("queue", MemoryStoreService:GetQueue("m", 5.2) == Queue, MemoryStoreService:GetQueue("m") == Queue)
+        print("cast", pcall(function() return MemoryStoreService:GetQueue("m", "x") end))
+        print("name", pcall(function() return MemoryStoreService:GetHashMap() end))
+        print("counter", pcall(function() return MemoryStoreService:GetDistributedCounter("c") end))
+        Map:GetAsync("k")
+        "#,
+        0.1,
+    );
+    for wanted in [
+        "print: sides true true",
+        "print: made MemoryStoreSortedMap Instance true",
+        "print: made MemoryStoreHashMap Instance true",
+        "print: made MemoryStoreQueue Instance true",
+        "print: once true true",
+        "print: queue true false",
+        "print: cast false Unable to cast string to int",
+        "print: name false Argument 1 missing or nil",
+        "print: counter false MemoryStoreDistributedCounter is not enabled.",
+        "missing: MemoryStoreSortedMap.GetAsync is not emulated",
+    ] {
+        assert!(has(&lines, wanted), "{wanted}: {lines:?}");
+    }
+}
+
 /// The stores' members a capture cannot answer (roblox-sim's stores are its own Luau), as Roblox's documentation describes them:
 /// ListDataStoresAsync lists the data stores that hold a key by name, with their first and last write; OnUpdate runs its callback
 /// with each value this server writes, as a deferred handler, until disconnected; BatchGetAsync reads an OrderedDataStore's keys at

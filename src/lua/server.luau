@@ -957,10 +957,8 @@ local function Live(Items, Key)
 	return Item
 end
 
--- A structure by its name, which takes any value as its text, as a data store's name does (services.luau StoreText): one instance a
--- name (a queue's a name and invisibility timeout), a child of MemoryStoreService named "Instance" (measured, a 0.747 server:
--- tools/parity/probes/stores_sync.luau)
-local MemoryInstances = {}
+-- A structure by its name, which takes any value as its text, as a data store's name does (services.luau StoreText), and its
+-- instance (services.luau MemoryInstance)
 local function Memory(Kind, Class, Name, At, Extra)
 	Name = R.StoreText(Name, 1)
 	local Structure = MemoryStores[Kind][Name]
@@ -972,13 +970,8 @@ local function Memory(Kind, Class, Name, At, Extra)
 			R.SeedMemory(Kind, Name, Structure)
 		end
 	end
-	local Id = `{Kind}\0{Name}\0{Extra}`
-	local Instance_ = MemoryInstances[Id]
-	if not Instance_ then
-		Instance_ = Create(Class)
-		RawSet(Instance_, "Name", "Instance", true)
-		R.SetParent(Instance_, game:GetService("MemoryStoreService"))
-		MemoryInstances[Id] = Instance_
+	local Instance_, Made = R.MemoryInstance(Class, Name, Extra)
+	if Made then
 		MemoryHandles[Instance_] = { Structure = Structure, Extra = Extra }
 	end
 	return Instance_
