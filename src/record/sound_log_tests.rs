@@ -214,6 +214,38 @@ fn the_spatial_fixture_is_what_the_recorder_writes() {
     assert_eq!(&listener[2][..3], [0.0, 10.0, 10.0]);
 }
 
+/// A local play is heard from where its Sound's parent was at the call, and stays there (a 0.747 client: the part moved, or the
+/// Sound reparented, while the copy plays changes nothing): its one row carries that place; a flat Sound's local play none
+#[test]
+fn a_local_play_is_heard_from_where_its_sound_was() {
+    let (events, _) = record(
+        "local-placed",
+        r#"
+	local P = Instance.new("Part")
+	P.Anchored = true
+	P.Position = Vector3.new(30, 0, 0)
+	P.Parent = workspace
+	local S = New(HALF, "Bell", P)
+	S.RollOffMinDistance = 4
+	Frames(2)
+	game:GetService("SoundService"):PlayLocalSound(S)
+	Frames(2)
+	P.Position = Vector3.new(-30, 0, 0)
+	Frames(3)
+	local F = New(HALF, "Flat")
+	Frames(2)
+	game:GetService("SoundService"):PlayLocalSound(F)
+"#,
+        0.3,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Bell local", "play 2 Flat local"]);
+    assert_eq!(rows[0]["emitter"], serde_json::json!({ "kind": "BasePart", "path": "Workspace.Part", "position": [30.0, 0.0, 0.0] }));
+    assert_eq!(number(&rows[0], "rollOffMinDistance"), 4.0);
+    assert!(rows[1].get("emitter").is_none(), "a flat Sound's local play is flat");
+    assert!(!events["listener"].as_array().unwrap().is_empty(), "a placed local play brings the listener");
+}
+
 /// Many voices moving in one frame: a row each a frame, each playing on without a seam; a listener that never moves is one entry
 #[test]
 fn many_voices_moving_at_once_each_play_on_without_a_seam() {

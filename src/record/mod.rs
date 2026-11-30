@@ -1092,18 +1092,18 @@ impl Inner {
         };
         let Some(heard) = world::sound::heard(state, id, change) else { return };
         // where it is heard from: looked at on a start, and for a voice placed before or moved in the hierarchy since the last sample
-        // (a voice never placed cannot be now otherwise: no look, so a flat recording costs what it did). A local play's copy plays
-        // flat: where a client hears one from is not measured.
+        // (a voice never placed cannot be now otherwise: no look, so a flat recording costs what it did). A local play's copy is
+        // heard from where the Sound's parent is at the call and stays there (a 0.747 client: its part moved or the Sound
+        // reparented while the copy plays changes nothing), so its one row carries that place.
         let look = match change {
-            Change::Local => false,
-            Change::Play | Change::Resume => true,
+            Change::Play | Change::Resume | Change::Local => true,
             _ => placed_before || (!self.reparented.is_empty() && self.reparented.contains(&id)),
         };
         let spot = if look { self.spot(state, engine, id) } else { None };
         let (voice, placed) = match change {
             Change::Local => {
                 self.last_voice += 1;
-                (self.last_voice, None)
+                (self.last_voice, spot.is_some().then(|| spot.clone()))
             }
             Change::Stop | Change::End => self.voices.remove(&id).map_or((0, None), |voice| (voice.id, voice.placed.map(|_| spot.clone()))),
             _ => {
