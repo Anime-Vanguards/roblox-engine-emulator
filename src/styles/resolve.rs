@@ -559,6 +559,13 @@ impl PassScratch {
     }
 }
 
+/// The signals a client's passes owe an instance this frame: whether it entered or left a link's reach, the styled names changed
+pub(crate) struct HeldSignals {
+    id: InstanceId,
+    reach: bool,
+    names: Vec<NameId>,
+}
+
 /// What the pass keeps between frames ([`super::Styles::pass`])
 #[derive(Default)]
 pub(crate) struct Pass {
@@ -575,6 +582,12 @@ pub(crate) struct Pass {
     pub ni_off: FxHashSet<InstanceId>,
     /// An own Interactable's flip is notifying its GuiState changes (its own root restyles them: no state root)
     pub flipping: bool,
+    /// The stored GuiState each state root had before this frame's first change of it (Nil: none): one back at it by the state
+    /// pass is not restyled ([`state_pass`]; a pass-driven flip notes none, so its root always restyles)
+    pub state_was: FxHashMap<InstanceId, Value>,
+    /// A client's signals this frame's passes owe, one entry an instance ([`release`]); `held_at` indexes it
+    pub held: Vec<HeldSignals>,
+    pub held_at: FxHashMap<InstanceId, usize>,
     /// Sheets whose rules, derives or tokens changed: the instances of every link whose cascade holds one restyle
     pub sheets: FxHashSet<InstanceId>,
     /// Rules whose Selector was written (their SelectorError, and their nested rules')
@@ -617,6 +630,7 @@ impl Pass {
         }
         self.roots.remove(&id);
         self.state_roots.remove(&id);
+        self.state_was.remove(&id);
         self.ni_off.remove(&id);
         self.selectors.remove(&id);
         self.sheets.remove(&id);
@@ -1595,18 +1609,93 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
 /// waits for the next frames' pass, tools/parity/probes/style_signals.luau). Only those roots: the transitions running step
 /// and the queries are checked at the frame's pass alone. One test while no layer stored a GuiState.
 pub(crate) fn state_pass(engine: &Rc<Engine>) {
-    {
+    let run = {
         let mut state = engine.state.borrow_mut();
-        let pass = &mut state.styles.pass;
-        if pass.state_roots.is_empty() {
+        let state = &mut *state;
+        if state.styles.pass.state_roots.is_empty() && state.styles.pass.held.is_empty() {
             return;
         }
-        if !pass.live {
-            pass.state_roots.clear();
-            return;
+        let was = std::mem::take(&mut state.styles.pass.state_was);
+        if !state.styles.pass.live {
+            state.styles.pass.state_roots.clear();
+        } else if !was.is_empty()
+            && let Some(names) = state.styles.names
+        {
+            // (a state the input stored and put back before this pass restyles nothing: measured in a 0.747 client, ST0
+            // st_states, a selection dropped at once: two Changed "GuiState", no StyledPropertiesChanged)
+            let dom = &state.dom;
+            state.styles.pass.state_roots.retain(|id| was.get(id).is_none_or(|was| !dom.raw_get(*id, names.gui_state).unwrap_or(&Value::Nil).same(was)));
+        }
+        !state.styles.pass.state_roots.is_empty()
+    };
+    if run {
+        run_pass(engine, true);
+    }
+    release(engine);
+}
+
+/// A client's style signals for the frame, after its state pass: StyledPropertiesChanged once on each instance this frame's
+/// passes restyled, then GetStyledPropertyChangedSignal for each name either changed (all on one that entered or left a link's
+/// reach), the instances in tree order (measured in a 0.747 client, ST0 st_states and ree's ST4b st4_interact, two sessions
+/// each: one StyledPropertiesChanged reading the frame's last values where the frame's pass and the input's state both
+/// restyled a button; the objects an input moved, in tree order). Deferred, so the handlers run after the PreRender handlers.
+fn release(engine: &Rc<Engine>) {
+    let mut state = engine.state.borrow_mut();
+    let state = &mut *state;
+    if state.styles.pass.held.is_empty() {
+        return;
+    }
+    let mut held = std::mem::take(&mut state.styles.pass.held);
+    state.styles.pass.held_at.clear();
+    let Some(names) = state.styles.names else { return };
+    if held.len() > 1 {
+        let mut keyed: Vec<(Vec<u32>, HeldSignals)> = held.drain(..).map(|entry| (tree_path(state, entry.id), entry)).collect();
+        keyed.sort_by(|a, b| a.0.cmp(&b.0));
+        held.extend(keyed.into_iter().map(|(_, entry)| entry));
+    }
+    let styled = state.styles.styled.clone();
+    let mut signal_buf: Vec<(NameId, crate::signal::SignalId)> = Vec::new();
+    for entry in &held {
+        let Some(instance) = state.dom.get(entry.id) else { continue };
+        if !instance.has_cold() {
+            continue;
+        }
+        let Some(signals) = instance.cold().signals.as_ref() else { continue };
+        let class = instance.class;
+        let styled_changed = signals.event(names.styled_changed);
+        signal_buf.clear();
+        if entry.reach || !entry.names.is_empty() {
+            signal_buf.extend_from_slice(&signals.styled);
+        }
+        if let Some(signal) = styled_changed {
+            core::fire(state, signal, Vec::new());
+        }
+        for &(name, signal) in &signal_buf {
+            let target = if styled.as_ref().is_some_and(|s| s.is_legacy(name)) {
+                styled.as_ref().and_then(|s| s.target(&engine.reflection, class, name)).map_or(name, |t| t.name)
+            } else {
+                name
+            };
+            if entry.reach || entry.names.contains(&super::view(&names, class, target)) {
+                core::fire(state, signal, Vec::new());
+            }
         }
     }
-    run_pass(engine, true);
+    held.clear();
+    state.styles.pass.held = held;
+}
+
+/// An instance's place in the tree: its ancestors' places in their parents' children, the outermost first
+fn tree_path(state: &State, id: InstanceId) -> Vec<u32> {
+    let mut path = Vec::new();
+    let mut at = Some(id);
+    while let Some(here) = at {
+        let Some(instance) = state.dom.get(here) else { break };
+        path.push(state.dom.sibling_place(here));
+        at = instance.parent;
+    }
+    path.reverse();
+    path
 }
 
 fn run_pass(engine: &Rc<Engine>, state_only: bool) {
@@ -1627,6 +1716,7 @@ fn run_pass(engine: &Rc<Engine>, state_only: bool) {
         if !styles.pass.state_roots.is_empty() && engine.options.server() {
             let roots = std::mem::take(&mut styles.pass.state_roots);
             styles.pass.roots.extend(roots);
+            styles.pass.state_was.clear();
         }
         if live != styles.pass.live {
             styles.pass.live = live;
@@ -2005,6 +2095,23 @@ fn deliver(engine: &Engine, state: &mut State, buf: &mut PassScratch, server: bo
             continue;
         }
         let Some(signals) = instance.cold().signals.as_ref() else { continue };
+        if !server {
+            // (a client's signals wait for the frame's state pass, one set an instance: release)
+            let changed = change.names(change_names);
+            let pass = &mut state.styles.pass;
+            let at = *pass.held_at.entry(id).or_insert_with(|| {
+                pass.held.push(HeldSignals { id, reach: false, names: Vec::new() });
+                pass.held.len() - 1
+            });
+            let entry = &mut pass.held[at];
+            entry.reach |= change.reach;
+            for &name in changed {
+                if !entry.names.contains(&name) {
+                    entry.names.push(name);
+                }
+            }
+            continue;
+        }
         let styled_changed = signals.event(names.styled_changed);
         let has_styled = if !signals.styled.is_empty() && (change.reach || change.names_len > 0) {
             signal_buf.clear();

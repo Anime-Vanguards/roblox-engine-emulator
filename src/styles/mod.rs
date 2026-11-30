@@ -99,6 +99,8 @@ pub struct Styles {
     pub(crate) names: Option<Names>,
     /// Cached `Interactable` NameId (`NameId::MAX` before install) for the 1-compare guard in `instance::notify_changed`
     pub(crate) interactable: NameId,
+    /// Cached `GuiState` NameId, likewise ([`gui_state_changing`])
+    pub(crate) gui_state: NameId,
     /// When each rule and derive last moved, and each Folder last moved into or out of a sheet or rule, by a count of such moves: the
     /// order rules entered their lists in. None for one that has not moved since it was made, loaded or copied (it entered with its
     /// tree, in the tree's order).
@@ -119,6 +121,7 @@ impl Default for Styles {
         Styles {
             names: None,
             interactable: NameId::MAX,
+            gui_state: NameId::MAX,
             entered: FxHashMap::default(),
             moves: 0,
             stray: FxHashSet::default(),
@@ -220,6 +223,7 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let mut state = engine.state.borrow_mut();
         state.styles.names = Some(names);
         state.styles.interactable = interactable;
+        state.styles.gui_state = names.gui_state;
         state.styles.styled = Some(Rc::new(cast::Styled::load(reflection)));
         // (the dom counts StyleLinks, StyleQueries, StyleSheets and StyleRules from here on)
         state.dom.count_of_class(link);
@@ -440,6 +444,18 @@ pub(crate) fn attribute_changed(state: &mut State, id: InstanceId) {
         let sheet = top_sheet(state, &names, Some(id));
         state.styles.pass.sheets.extend(sheet);
     }
+}
+
+/// Before a change of a GuiState a layer stored notifies (instance.rs notify_changed): the stored state `id` had before this
+/// frame's first change of it, so the state pass leaves one put back by then alone (resolve.rs state_pass). A pass-driven flip
+/// (no stored state before or now) notes nothing: its root always restyles.
+pub(crate) fn gui_state_changing(state: &mut State, id: InstanceId, old: Option<&Value>) {
+    let pass = &state.styles.pass;
+    if !pass.live || pass.flipping || (old.is_none() && state.dom.raw_get(id, state.styles.gui_state).is_none()) {
+        return;
+    }
+    let was = old.cloned().unwrap_or(Value::Nil);
+    state.styles.pass.state_was.entry(id).or_insert(was);
 }
 
 /// Whether GuiObject `id`'s own Interactable is false or, where its own is not, its styled one (measured in a 0.747 client,

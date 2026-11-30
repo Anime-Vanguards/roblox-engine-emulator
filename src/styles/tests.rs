@@ -820,6 +820,160 @@ fn styled_interactable_case(lua: &Lua, engine: &Rc<Engine>, server: bool) {
     );
 }
 
+/// A host's input step for the tests: at each `Phase::Input`, stores on each object whose attribute `Want` names a state it did
+/// not store yet that GuiState (`Flick`: Hover, then Idle again)
+fn input_wants(engine: &Rc<Engine>) {
+    let applied: Rc<std::cell::RefCell<rustc_hash::FxHashMap<crate::InstanceId, String>>> = Rc::default();
+    let hook: crate::scheduler::PhaseHook = Rc::new(move |_, engine, _| {
+        let reflection = &engine.reflection;
+        let gui_state = reflection.name_id("GuiState").unwrap();
+        let wants: Vec<(crate::InstanceId, String)> = {
+            let state = engine.state.borrow();
+            state
+                .dom
+                .descendants(engine.world().game)
+                .into_iter()
+                .filter_map(|node| match state.dom.at(node).attribute(b"Want") {
+                    Some(Value::String(want)) => Some((node, want.to_str_lossy().into_owned())),
+                    _ => None,
+                })
+                .collect()
+        };
+        for (id, want) in wants {
+            if applied.borrow().get(&id) == Some(&want) {
+                continue;
+            }
+            applied.borrow_mut().insert(id, want.clone());
+            let states: Vec<&str> = if want == "Flick" { vec!["Hover", "Idle"] } else { vec![want.as_str()] };
+            for name in states {
+                let item = reflection.enum_item("GuiState", name).unwrap();
+                let hooks = engine.hooks.borrow();
+                crate::instance::raw_set(&mut engine.state.borrow_mut(), reflection, &hooks, id, gui_state, Value::EnumItem(item));
+            }
+        }
+        Ok(())
+    });
+    engine.state.borrow_mut().sched.add_hook(scheduler::Phase::Input, hook);
+}
+
+/// A client's style signals come once a frame, after its state pass: an object the frame's pass restyled (a rule's value written
+/// between frames) and the input's state restyled again fires one StyledPropertiesChanged, reading the frame's last values, and
+/// the objects fire in tree order, not in the order their states were stored (measured in a 0.747 client: ST0 st_states, two
+/// sessions; ST4b st4_interact)
+#[test]
+fn a_frames_style_signals_come_once_an_object_after_the_state_pass_in_tree_order() {
+    let (lua, engine) = start_play();
+    input_wants(&engine);
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local RunService = game:GetService("RunService")
+        local Gui = Instance.new("ScreenGui")
+        -- (made N1 to N4, in the tree N4 to N1)
+        local Buttons = {}
+        for I = 1, 4 do
+            local B = Instance.new("TextButton")
+            B.Name = "N" .. I
+            Buttons[I] = B
+        end
+        for I = 4, 1, -1 do
+            Buttons[I].Parent = Gui
+        end
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local function Rule(Selector, Name, Value)
+            local R = Instance.new("StyleRule")
+            R.Selector = Selector
+            R:SetProperty(Name, Value)
+            R.Parent = Sheet
+            return R
+        end
+        Rule(":Hover", "BackgroundTransparency", 0.25)
+        local Border = Rule("TextButton", "BorderSizePixel", 2)
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        for _ = 1, 3 do task.wait() end
+        for _, O in Buttons do
+            O.StyledPropertiesChanged:Connect(function()
+                print(O.Name, O.GuiState.Name, O:GetStyled("BackgroundTransparency"), O:GetStyled("BorderSizePixel"))
+            end)
+        end
+        local Watch = true
+        RunService.RenderStepped:Connect(function()
+            if Watch then
+                Watch = false
+                print("RS")
+            end
+        end)
+        -- (one frame: the rule's value for the frame's pass, the states for the input after it)
+        Border:SetProperty("BorderSizePixel", 5)
+        for _, O in Buttons do
+            O:SetAttribute("Want", "Hover")
+        end
+        print("frame")
+        task.wait()
+        task.wait()
+        print("done")
+        "##,
+        0.3,
+    );
+    let from = output.iter().position(|line| line == "print: frame").expect("the frame");
+    assert_eq!(
+        output[from..],
+        [
+            "print: frame",
+            "print: RS",
+            "print: N4 Hover 0.25 5",
+            "print: N3 Hover 0.25 5",
+            "print: N2 Hover 0.25 5",
+            "print: N1 Hover 0.25 5",
+            "print: done",
+        ]
+    );
+}
+
+/// A state the input stores and puts back before the state pass restyles nothing: its two Changed "GuiState" fire, no
+/// StyledPropertiesChanged (measured in a 0.747 client, ST0 st_states: a script's selection a keyboard-and-mouse client
+/// dropped at once)
+#[test]
+fn a_state_put_back_before_the_state_pass_restyles_nothing() {
+    let (lua, engine) = start_play();
+    input_wants(&engine);
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        local B = Instance.new("TextButton")
+        B.Name = "B"
+        B.Parent = Gui
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = ":Hover"
+        Rule:SetProperty("BackgroundTransparency", 0.25)
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        B:SetAttribute("Want", "Idle")
+        for _ = 1, 3 do task.wait() end
+        B.Changed:Connect(function(Name) if Name == "GuiState" then print("Changed", B.GuiState.Name) end end)
+        B.StyledPropertiesChanged:Connect(function() print("Styled", B:GetStyled("BackgroundTransparency")) end)
+        B:SetAttribute("Want", "Flick")
+        for _ = 1, 3 do task.wait() end
+        B:SetAttribute("Want", "Hover")
+        for _ = 1, 3 do task.wait() end
+        "##,
+        0.4,
+    );
+    assert_eq!(output, ["print: Changed Idle", "print: Changed Idle", "print: Changed Hover", "print: Styled 0.25"]);
+}
+
 #[test]
 #[ignore]
 fn restyling_5000_instances() {

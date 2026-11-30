@@ -642,9 +642,11 @@ pub fn notify_changed(
     name: NameId,
     old: Option<Value>,
 ) {
-    // (a GuiObject's Interactable: GuiState's Changed first, styles/mod.rs)
+    // (a GuiObject's Interactable: GuiState's Changed first, styles/mod.rs; a GuiState: the state before the frame's first change)
     if name == state.styles.interactable {
         crate::styles::before_changed(state, reflection, hooks, id, name, old.as_ref());
+    } else if name == state.styles.gui_state {
+        crate::styles::gui_state_changing(state, id, old.as_ref());
     }
     notify_changed_events(state, reflection, hooks, id, name, old.as_ref());
     notify_changed_hooks(state, reflection, hooks, id, name, old);
