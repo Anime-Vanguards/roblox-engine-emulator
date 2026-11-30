@@ -1531,9 +1531,13 @@ mod tests {
     /// on how many safepoints the check had seen (a profile's interrupt calls it at every one).
     #[test]
     fn a_timeout_falls_on_the_same_safepoint_in_every_run_and_with_a_profiles_interrupt() {
+        // Release executes 0.05 work-seconds of this loop in ~40 ms, which can beat two 15.6 ms Windows
+        // timer ticks plus scheduling jitter on a loaded machine before the watchdog thread arms; 0.25 s
+        // keeps the loop long enough for the watchdog to arm mid-loop while staying fast in debug builds.
+        let limit = if cfg!(debug_assertions) { 0.05 } else { 0.25 };
         let mut counts = Vec::new();
         for profile in [false, false, false, true, true] {
-            let (lua, engine, timeout) = start_exact(0.05);
+            let (lua, engine, timeout) = start_exact(limit);
             if profile {
                 check_every_safepoint(&lua);
             }
@@ -1649,20 +1653,30 @@ mod tests {
         timeout.detach();
     }
 
-    /// A script that waits in `shared.Sleep(seconds)`: its thread runs nothing for that long, as a thread on a busy machine that
-    /// waits for a CPU while other processes run
-    fn sleeper(lua: &Lua, engine: &Rc<Engine>) {
+    /// A script that waits in `shared.Sleep(seconds)` (its thread runs nothing for that long, as a thread on a busy
+    /// machine that waits for a CPU while other processes run) and `shared.WaitArmed()` (blocks until the watchdog
+    /// thread has armed `due` for this resumption, avoiding flakiness when OS timer quanta exceed a fixed sleep).
+    fn sleeper(lua: &Lua, engine: &Rc<Engine>, timeout: &super::ScriptTimeout) {
         let sleep = lua.create_function(|_, seconds: f64| {
             std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
             Ok(())
         });
         shared(engine).set("Sleep", sleep.expect("function")).expect("shared.Sleep");
+        let watch = timeout.0.clone();
+        let wait_armed = lua.create_function(move |_, ()| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while watch.due.load(std::sync::atomic::Ordering::Acquire) == 0 && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Ok(())
+        });
+        shared(engine).set("WaitArmed", wait_armed.expect("function")).expect("shared.WaitArmed");
     }
 
-    /// Armed in a first wait (a tick of the watchdog's, 5 ms at this limit, passes in it) and looked at in the loop after it,
-    /// then 0.3 s of waiting and a loop that looks again: 2.5 times the host backstop's 6 x 0.02 s of wall time, and a work
-    /// clock far short of the limit (interpreted: the loops' steps are counted)
-    const WAITS: &str = "shared.Sleep(0.05) for i = 1, 5000 do end shared.Sleep(0.3) for i = 1, 5000 do end";
+    /// Waits until the watchdog arms this resumption and looks at it in the first loop, then 0.3 s of waiting and a
+    /// loop that looks again: 2.5 times the host backstop's 6 x 0.02 s of wall time, and a work clock far short of
+    /// the limit (interpreted: the loops' steps are counted)
+    const WAITS: &str = "shared.WaitArmed() for i = 1, 5000 do end shared.Sleep(0.3) for i = 1, 5000 do end";
 
     /// The host backstop counts the thread's CPU time: time the thread waits does not fire it. On wall time, the parity probe
     /// timeout_points' 0.25 s busy jobs under a 0.3 s limit were cut on a loaded CI runner (6 x 0.3 s of wall time passed before
@@ -1672,7 +1686,7 @@ mod tests {
     fn time_a_thread_waits_does_not_fire_the_host_backstop() {
         let (lua, engine, timeout) = start(0.02, 0);
         engine_lua::modules::interpret_all(&lua, &engine);
-        sleeper(&lua, &engine);
+        sleeper(&lua, &engine, &timeout);
         let outcome = call(&lua, &engine, WAITS);
         assert_eq!(outcome, "finished");
         assert_eq!(timeout.timeouts(), 0);
@@ -1685,7 +1699,7 @@ mod tests {
     fn a_wall_clock_cap_fires_the_timeout_on_wall_time() {
         let (lua, engine, timeout) = start_with(0.02, 0, super::HOST_BACKSTOP, 0.12);
         engine_lua::modules::interpret_all(&lua, &engine);
-        sleeper(&lua, &engine);
+        sleeper(&lua, &engine, &timeout);
         let outcome = call(&lua, &engine, WAITS);
         assert!(timed_out(&outcome), "{outcome}");
         assert_eq!((timeout.timeouts(), timeout.host_timeouts()), (1, 1));

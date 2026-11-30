@@ -356,12 +356,24 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 		directByEnv.push(direct);
 	}
 	const seenPids = new Set();
-	for (let index = 0; index < environments.length; index++) {
-		const { nodePath, value, servicesAfter } = environments[index];
-		const direct = directByEnv[index];
+	const pidByEnv = [];
+	const applyEnv = ({ nodePath, value }) => {
 		env.NODE_PATH = nodePath;
 		if (value === undefined) delete env.WORKER_VALUE;
 		else env.WORKER_VALUE = value;
+	};
+	for (let index = 0; index < environments.length; index++) {
+		const { servicesAfter } = environments[index];
+		const direct = directByEnv[index];
+		// Refresh earlier automatic services right before starting the next environment so none idles past the 20 s
+		// idle timeout while later environments warm up and run under parallel test load.
+		if (!manual) {
+			for (let prev = 0; prev < index; prev++) {
+				applyEnv(environments[prev]);
+				await warmService(ree, directory, [], pidByEnv[prev]);
+			}
+		}
+		applyEnv(environments[index]);
 
 		const started = manual ? startManualService(executable, directory, env) : null;
 		try {
@@ -370,6 +382,7 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 			assert(pid, "a changed worker environment must select a new service");
 			assert(!seenPids.has(pid), "each environment must select a distinct service");
 			seenPids.add(pid);
+			pidByEnv.push(pid);
 			const jobCounts = await serviceJobCounts(ree, directory);
 
 			// the served runs: the worker sees what the direct one saw
@@ -588,10 +601,11 @@ if (!WINDOWS) {
 			entries.splice(emptyAt, 0, "");
 			env.PATH = entries.join(path.delimiter);
 			await fetchAnimation(ree, first, 1301);
-			await warmService(ree, first);
-			await fetchAnimation(ree, first, 1302, true);
+			const firstPid = await warmService(ree, first);
+			await fetchAnimation(ree, first, 1302, true, [], firstPid);
 			const secondPid = await warmService(ree, second);
 			await fetchAnimation(ree, second, 1303, true, [], secondPid);
+			await warmService(ree, first, [], firstPid);
 			await fetchAnimation(ree, second, 1304, true, [], secondPid);
 			const rows = requests();
 			assert.equal(rows.length, 4);
@@ -693,13 +707,14 @@ check("relative workers belong to their client, including the service environmen
 	const first = project("first");
 	const second = project("second");
 	env.REE_ASSET_WORKER = `.${path.sep}helpers${path.sep}${WORKER_FILE}`;
-	// each client may fall back on its first call, then its own service must answer
+	// each client may fall back on its first call, then its own service must answer; run second's lone fallback before
+	// first's served job so first's automatic service only waits across one served run under parallel test load
 	await fetchAnimation(ree, first, 2001);
 	await fetchAnimationFallback(ree, first, 2002);
+	await fetchAnimationFallback(ree, second, 2004);
 	await fetchAnimation(ree, first, 2003, true);
 	const firstPid = [...(await serviceJobCounts(ree, first)).keys()][0];
 	// the second client names a different worker with the same text, so it must get its own service, not the first's
-	await fetchAnimationFallback(ree, second, 2004);
 	const secondJob = animationJob(second, 2005, true);
 	assertAnimation(await servedRun(inDirectory(ree, second), secondJob, undefined, { newService: true }));
 	const pids = [...(await serviceJobCounts(ree, second)).keys()];
@@ -707,8 +722,8 @@ check("relative workers belong to their client, including the service environmen
 	assert(pids.includes(firstPid));
 	const rows = requests();
 	assert.equal(rows.length, 5);
-	assert(rows.slice(0, 3).every((row) => row.worker.startsWith(first)), JSON.stringify(rows));
-	assert(rows.slice(3).every((row) => row.worker.startsWith(second)), JSON.stringify(rows));
+	assert.equal(rows.filter((row) => row.worker.startsWith(first)).length, 3, JSON.stringify(rows));
+	assert.equal(rows.filter((row) => row.worker.startsWith(second)).length, 2, JSON.stringify(rows));
 });
 
 check("relative state directories send absolute asset output paths", async ({ env, ree, project, requests }) => {
