@@ -571,12 +571,14 @@ Say("region-ended", S.IsPlaying, S.TimePosition)
     ]);
 }
 
-/// A TimePosition or PlaybackSpeed write is charged once, at what a 0.747 client spends (cost.rs SOUND_TIME_POSITION_WRITE): a
-/// TimePosition write a seek whatever it stores, more when it changes and more again for a Sound heard (playing and loaded); a
-/// PlaybackSpeed write quiet unless it changes (held at 20, NaN); a TimePosition of NaN quiet. Each was charged twice (the setter's
-/// write and assign_member's), 0.60 us for any change. A string takes the same price and the coercion's.
+/// A Sound's writes cost what a 0.747 client and server spend, each charged once (cost.rs SOUND_TIME_POSITION_WRITE, sound_write,
+/// numeric_string): a TimePosition write a seek whatever it stores, more when it changes and more again for a Sound heard (playing and
+/// loaded); a PlaybackSpeed write quiet unless it changes (held at 20, NaN); a TimePosition of NaN quiet; Volume, Looped and the
+/// regions dearer when heard, the roll-off distances and PlaybackRegionsEnabled not; a numeric string the parse's price more.
+/// TimePosition and PlaybackSpeed were charged twice (the setter's write and assign_member's), 0.60 us for any change, and the rest
+/// 0.30 on either side.
 #[test]
-fn time_position_and_speed_writes_cost_what_a_client_spends_once() {
+fn sound_writes_cost_what_a_client_and_a_server_spend_once() {
     use crate::cost::*;
     let body = r#"
 local function Each(Call)
@@ -587,7 +589,9 @@ local function Each(Call)
 	end
 	return (os.clock() - Start) / 50
 end
--- (each call writes twice, the statements of the quiet row's, so a row reads its price less a quiet write's)
+-- (each call writes twice, the statements of the quiet row's, so a row reads its price less a quiet write's; the ranges made
+-- once, as their constructor is priced apart)
+local R5, R6 = NumberRange.new(0, 5), NumberRange.new(0, 6)
 local function Rows(S, State)
 	local Empty = Each(function() end)
 	local Quiet = Each(function() S.Volume = 0.5 S.Volume = 0.5 end) - Empty
@@ -598,12 +602,22 @@ local function Rows(S, State)
 	Row("tp held", function() S.TimePosition = 0.1 S.TimePosition = 0.1 end)
 	Row("tp nan", function() S.TimePosition = 0 / 0 S.TimePosition = 0 / 0 end)
 	Row("tp text", function() S.TimePosition = "0.1" S.TimePosition = "0.2" end)
+	Row("tp held text", function() S.TimePosition = "0.1" S.TimePosition = "0.1" end)
 	Row("speed", function() S.PlaybackSpeed = 1 S.PlaybackSpeed = 1.25 end)
+	Row("speed text", function() S.PlaybackSpeed = "1" S.PlaybackSpeed = "1.25" end)
 	Row("speed held", function() S.PlaybackSpeed = 1 S.PlaybackSpeed = 1 end)
 	Row("speed past 20", function() S.PlaybackSpeed = 100 S.PlaybackSpeed = 100 end)
 	Row("speed nan", function() S.PlaybackSpeed = 0 / 0 S.PlaybackSpeed = 0 / 0 end)
 	S.PlaybackSpeed = 1
 	Row("volume", function() S.Volume = 0.5 S.Volume = 0.6 end)
+	Row("volume text", function() S.Volume = "0.5" S.Volume = "0.6" end)
+	Row("looped", function() S.Looped = false S.Looped = true end)
+	Row("roll-off", function() S.RollOffMaxDistance = 1000 S.RollOffMaxDistance = 2000 end)
+	Row("regions on", function() S.PlaybackRegionsEnabled = true S.PlaybackRegionsEnabled = false end)
+	Row("region", function() S.PlaybackRegion = R5 S.PlaybackRegion = R6 end)
+	Row("loop region", function() S.LoopRegion = R5 S.LoopRegion = R6 end)
+	Row("name", function() S.Name = "a" S.Name = "b" end)
+	S.Looped = true
 	Say("state", State, St(S))
 end
 -- (no handlers: a Changed handler's run would be priced on each change)
@@ -632,33 +646,51 @@ Rows(U, "unloaded")
 "#;
     let ns = |seconds: f64| seconds * 1e9;
     let quiet = ns(WRITE_QUIET);
-    for context in ["client", "server"] {
+    for (context, server) in [("client", false), ("server", true)] {
+        let side = usize::from(server);
         let lines = lines_of("setter-prices", context, body);
         let price = |row: &str| -> f64 {
             let line = lines.iter().find(|line| line.starts_with(&format!("price {row} "))).unwrap_or_else(|| panic!("no {row} in {lines:#?}"));
             line.rsplit(' ').next().unwrap().parse().unwrap()
         };
-        let near = |row: &str, want: f64, within: f64| {
+        let near = |row: &str, want: f64| {
             let got = price(row);
-            assert!((got - want).abs() <= within, "{context} {row}: {got} ns over a quiet write, not {want}\n{lines:#?}");
+            assert!((got - want).abs() <= 1.0, "{context} {row}: {got} ns over a quiet write, not {want}
+{lines:#?}");
         };
         let state_line = |state: &str| lines.iter().find(|line| line.starts_with(&format!("state {state} "))).cloned().unwrap_or_default();
         assert!(state_line("heard").contains("Playing=true") && state_line("heard").contains("IsLoaded=true"), "{lines:#?}");
         assert!(state_line("unloaded").contains("Playing=true") && state_line("unloaded").contains("IsLoaded=false"), "{lines:#?}");
+        let text = |property: &str| ns(numeric_string("Sound", property, server).unwrap());
+        let member = |property: &str, heard: bool| ns(sound_write(property, heard, server).unwrap()) - quiet;
         for state in ["heard", "paused", "stopped", "unloaded"] {
             let heard = state == "heard";
             let at = |row: &str| format!("{state}/{row}");
-            near(&at("tp"), ns(if heard { SOUND_TIME_POSITION_HEARD } else { SOUND_TIME_POSITION_CHANGED }) - quiet, 1.0);
-            near(&at("tp held"), ns(SOUND_TIME_POSITION_WRITE) - quiet, 1.0);
-            near(&at("tp nan"), 0.0, 1.0);
-            near(&at("speed"), ns(if heard { SOUND_SPEED_HEARD } else { SOUND_SPEED_CHANGED }) - quiet, 1.0);
+            let tp = ns(if heard { SOUND_TIME_POSITION_HEARD[side] } else { SOUND_TIME_POSITION_CHANGED[side] }) - quiet;
+            near(&at("tp"), tp);
+            near(&at("tp held"), ns(SOUND_TIME_POSITION_WRITE[side]) - quiet);
+            near(&at("tp nan"), 0.0);
+            near(&at("tp text"), tp + text("TimePosition"));
+            near(&at("tp held text"), ns(SOUND_TIME_POSITION_WRITE[side]) - quiet + text("TimePosition"));
+            let speed = ns(if heard { SOUND_SPEED_HEARD[side] } else { SOUND_SPEED_CHANGED[side] }) - quiet;
+            near(&at("speed"), speed);
+            near(&at("speed text"), speed + text("PlaybackSpeed"));
             for held in ["speed held", "speed past 20", "speed nan"] {
-                near(&at(held), 0.0, 1.0);
+                near(&at(held), 0.0);
             }
-            // (the string's coercion on the slow path, never a second write's price)
-            let text = price(&at("tp text")) - price(&at("tp"));
-            assert!((0.0..50.0).contains(&text), "{context} {state}: a string write {text} ns over a number's\n{lines:#?}");
-            near(&at("volume"), 0.30e3 - quiet, 1.0);
+            near(&at("volume"), member("Volume", heard));
+            near(&at("volume text"), member("Volume", heard) + text("Volume"));
+            near(&at("looped"), member("Looped", heard));
+            near(&at("roll-off"), member("RollOffMaxDistance", heard));
+            near(&at("regions on"), member("PlaybackRegionsEnabled", heard));
+            // (an upvalue against the quiet row's constant: an interpreted op apart)
+            for (row, property) in [("region", "PlaybackRegion"), ("loop region", "LoopRegion")] {
+                let got = price(&at(row));
+                assert!((got - member(property, heard)).abs() <= 3.0, "{context} {state} {row}: {got}
+{lines:#?}");
+            }
+            // (Name keeps cost.rs write's price on both sides: a Sound's is no member sound_write measured apart)
+            near(&at("name"), 0.30e3 - quiet);
         }
     }
 }

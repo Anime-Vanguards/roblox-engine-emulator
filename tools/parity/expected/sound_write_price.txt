@@ -10,6 +10,13 @@ playing PlaybackSpeed write cheaper than a TimePosition write of the value it ho
 playing PlaybackSpeed written the value it holds under 1.6 quiet writes true
 playing PlaybackSpeed written 100 again under 1.6 quiet writes true
 playing PlaybackSpeed written NaN under 1.6 quiet writes true
+playing Volume write cheaper than a RollOffMaxDistance write true
+playing Volume write cheaper than a Name write true
+playing Looped write cheaper than a RollOffMaxDistance write true
+playing Volume write dearer than three quiet writes false
+playing TimePosition write dearer than ten quiet writes false
+playing TimePosition written as a string dearer than as a number true
+playing Volume written as a string dearer than as a number true
 playing written the values they hold, Changed 0  TimePosition 0.29999999999999999
 paused Playing false IsLoaded false
 paused TimePosition write dearer than three quiet writes true
@@ -21,6 +28,13 @@ paused PlaybackSpeed write cheaper than a TimePosition write of the value it hol
 paused PlaybackSpeed written the value it holds under 1.6 quiet writes true
 paused PlaybackSpeed written 100 again under 1.6 quiet writes true
 paused PlaybackSpeed written NaN under 1.6 quiet writes true
+paused Volume write cheaper than a RollOffMaxDistance write true
+paused Volume write cheaper than a Name write true
+paused Looped write cheaper than a RollOffMaxDistance write true
+paused Volume write dearer than three quiet writes false
+paused TimePosition write dearer than ten quiet writes false
+paused TimePosition written as a string dearer than as a number true
+paused Volume written as a string dearer than as a number true
 paused written the values they hold, Changed 0  TimePosition 0.29999999999999999
 stopped Playing false IsLoaded false
 stopped TimePosition write dearer than three quiet writes true
@@ -32,4 +46,11 @@ stopped PlaybackSpeed write cheaper than a TimePosition write of the value it ho
 stopped PlaybackSpeed written the value it holds under 1.6 quiet writes true
 stopped PlaybackSpeed written 100 again under 1.6 quiet writes true
 stopped PlaybackSpeed written NaN under 1.6 quiet writes true
+stopped Volume write cheaper than a RollOffMaxDistance write true
+stopped Volume write cheaper than a Name write true
+stopped Looped write cheaper than a RollOffMaxDistance write true
+stopped Volume write dearer than three quiet writes false
+stopped TimePosition write dearer than ten quiet writes false
+stopped TimePosition written as a string dearer than as a number true
+stopped Volume written as a string dearer than as a number true
 stopped written the values they hold, Changed 0  TimePosition 0.29999999999999999

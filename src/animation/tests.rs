@@ -1228,3 +1228,77 @@ fn time_position_writes_read_as_taken_and_transform_writes_are_silent() {
         0.2,
     );
 }
+
+/// An AnimationTrack's TimePosition, Priority and Looped writes and a FloatCurve's Name cost what a 0.747 client and server spend,
+/// each charged once (cost.rs measured_write, ANIMATION_TRACK_WRITE; a numeric TimePosition string cost.rs numeric_string). The
+/// TimePosition and Name setters wrote through script_set_property and assign_member priced the write again: 0.60 us a change.
+#[test]
+fn track_and_curve_writes_cost_what_a_client_and_a_server_spend_once() {
+    use crate::cost::*;
+    let source = r#"
+        task.wait()
+        local _, Animator = Rig()
+        local Track = Animator:LoadAnimation(Sequence({ {0, 0}, {4.3, 1} }, true))
+        local Curve = Instance.new("FloatCurve")
+        Curve.Parent = workspace
+        local Action, Idle = Enum.AnimationPriority.Action, Enum.AnimationPriority.Idle
+        local function Each(Call)
+            Call()
+            local Start = os.clock()
+            for _ = 1, 50 do Call() end
+            return (os.clock() - Start) / 50
+        end
+        -- (two writes a call; a quiet write's statements, so a row reads its price less a quiet write's)
+        local Empty = Each(function() end)
+        local Quiet = Each(function() Curve.Name = "a" Curve.Name = "a" end) - Empty
+        local function Row(Name, Call)
+            print("price " .. Name .. " " .. string.format("%.1f", (Each(Call) - Empty - Quiet) / 2 * 1e9))
+        end
+        for _, State in { "playing", "stopped" } do
+            if State == "playing" then Track:Play(0) else Track:Stop(0) end
+            task.wait()
+            Row(State .. "/tp", function() Track.TimePosition = 0.5 Track.TimePosition = 1 end)
+            Row(State .. "/tp held", function() Track.TimePosition = 0.5 Track.TimePosition = 0.5 end)
+            Row(State .. "/tp text", function() Track.TimePosition = "0.5" Track.TimePosition = "1" end)
+            Row(State .. "/tp nan", function() Track.TimePosition = 0 / 0 Track.TimePosition = 0 / 0 end)
+            Track.TimePosition = 0.5
+            Track.TimePosition = 0 / 0
+            print("nan reads " .. Track.TimePosition)
+            Row(State .. "/priority", function() Track.Priority = Action Track.Priority = Idle end)
+            Row(State .. "/priority held", function() Track.Priority = Idle Track.Priority = Idle end)
+            Row(State .. "/looped", function() Track.Looped = false Track.Looped = true end)
+        end
+        Row("curve name", function() Curve.Name = "a" Curve.Name = "b" end)
+    "#;
+    let ns = |seconds: f64| seconds * 1e9;
+    for server in [false, true] {
+        let run_context = if server { crate::RunContext::Server } else { crate::RunContext::Client };
+        let engine = Engine::new(Options { mode: "play".into(), run_context, ..Options::default() }).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        let lines = run(&lua, &engine, source, 1.0);
+        let price = |row: &str| -> f64 {
+            let line = lines.iter().find(|line| line.starts_with(&format!("print: price {row} "))).unwrap_or_else(|| panic!("no {row} in {lines:#?}"));
+            line.rsplit(' ').next().unwrap().parse().unwrap()
+        };
+        let near = |row: &str, want: f64, within: f64| {
+            let got = price(row);
+            assert!((got - want).abs() <= within, "server {server} {row}: {got} ns over a quiet write, not {want}\n{lines:#?}");
+        };
+        let track = ns(ANIMATION_TRACK_WRITE[usize::from(server)] - WRITE_QUIET);
+        for state in ["playing", "stopped"] {
+            let at = |row: &str| format!("{state}/{row}");
+            near(&at("tp"), track, 1.0);
+            near(&at("tp held"), 0.0, 1.0);
+            near(&at("tp nan"), 0.0, 1.0);
+            near(&at("tp text"), track + ns(numeric_string("AnimationTrack", "TimePosition", server).unwrap()), 1.0);
+            // (an enum's upvalue and a boolean against the quiet row's constant: a few interpreted ops apart)
+            near(&at("priority"), track, 3.0);
+            near(&at("priority held"), 0.0, 3.0);
+            near(&at("looped"), track, 3.0);
+        }
+        // (NaN changes nothing: the time held reads on)
+        assert_eq!(lines.iter().filter(|line| line.as_str() == "print: nan reads 0.5").count(), 2, "{lines:#?}");
+        near("curve name", ns(measured_write("FloatCurve", "Name", server).unwrap() - WRITE_QUIET), 1.0);
+    }
+}

@@ -520,7 +520,7 @@ pub(crate) fn written(state: &State, id: InstanceId, name: NameId, value: &Value
 
 /// A script's write of a Sound's TimePosition (`time`) or PlaybackSpeed ([`written`]): stores it and says whether it changed and
 /// what it costs. NaN changes nothing; PlaybackSpeed is held to 0..20 (float32); a playing Sound's TimePosition is stored as its
-/// read before the write, so a write of the value it last held still moves the playhead. Priced as a client's (cost.rs
+/// read before the write, so a write of the value it last held still moves the playhead. Priced as a client's or a server's (cost.rs
 /// SOUND_TIME_POSITION_WRITE): a TimePosition write costs a seek whatever it stores, more when it changes and more again when the
 /// Sound is heard; a PlaybackSpeed write that stores nothing new is quiet.
 pub(crate) fn script_write(engine: &Engine, id: InstanceId, name: NameId, time: bool, value: &Value) -> (bool, f64) {
@@ -541,15 +541,28 @@ pub(crate) fn script_write(engine: &Engine, id: InstanceId, name: NameId, time: 
     let stored = if time { to } else { f64::from(to.clamp(0.0, 20.0) as f32) };
     let changed = crate::lua::instance::set_property(engine, id, name, Value::Number(stored));
     use crate::cost::*;
+    let side = usize::from(engine.options.server());
     let price = match (time, changed, heard) {
-        (true, false, _) => SOUND_TIME_POSITION_WRITE,
-        (true, true, false) => SOUND_TIME_POSITION_CHANGED,
-        (true, true, true) => SOUND_TIME_POSITION_HEARD,
+        (true, false, _) => SOUND_TIME_POSITION_WRITE[side],
+        (true, true, false) => SOUND_TIME_POSITION_CHANGED[side],
+        (true, true, true) => SOUND_TIME_POSITION_HEARD[side],
         (false, false, _) => WRITE_QUIET,
-        (false, true, false) => SOUND_SPEED_CHANGED,
-        (false, true, true) => SOUND_SPEED_HEARD,
+        (false, true, false) => SOUND_SPEED_CHANGED[side],
+        (false, true, true) => SOUND_SPEED_HEARD[side],
     };
     (changed, price)
+}
+
+/// What a script's write that changed another of a Sound's members costs (lua/instance.rs script_set_property, after the store):
+/// Volume, Looped and the regions more when the Sound is heard, playing and loaded (cost.rs sound_write); None for any other
+/// class (one compare of the class), a write that changed nothing, or a member not measured (cost.rs write prices it).
+#[inline]
+pub(crate) fn write_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, name: NameId, changed: bool) -> Option<f64> {
+    if class != state.sounds.sound_class || !changed {
+        return None;
+    }
+    let heard = state.sounds.advancing_count > 0 && state.sounds.kept.get(&id).is_some_and(|kept| kept.advancing);
+    crate::cost::sound_write(engine.reflection.name(name), heard, engine.options.server())
 }
 
 fn names(state: &State) -> Option<Rc<Names>> {

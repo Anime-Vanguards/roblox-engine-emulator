@@ -642,6 +642,11 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let class = engine.state.borrow().dom.at(id).class;
         let Some(info) = engine.reflection.class_property(class, n.time_position).cloned() else { return Ok(()) };
         let coerced = crate::lua::convert::coerce(lua, engine, &info, &value)?;
+        // (NaN changes nothing, a quiet write: the time held reads on, playing or not; measured, a 0.747 client and server, a track
+        // whose asset had not arrived: track_write_price.luau)
+        if matches!(coerced, Value::Number(time) if time.is_nan()) {
+            return Ok(());
+        }
         let mut shown = coerced.clone();
         if let Value::Number(time) = coerced {
             let looped = engine.state.borrow().dom.boolean(id, n.looped).unwrap_or(false);
@@ -655,7 +660,8 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
                 }
             }
         }
-        crate::lua::instance::script_set_property(engine, id, n.time_position, shown);
+        // (stored as the other setters store: assign_member prices the write once, cost.rs measured_write)
+        crate::lua::instance::set_property(engine, id, n.time_position, shown);
         Ok(())
     }));
     // A Transform a script writes fires no Changed, a Motor6D's or a Bone's (measured likewise), as the Animator's own writes

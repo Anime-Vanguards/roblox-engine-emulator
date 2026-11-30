@@ -725,7 +725,7 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
                             0.0
                         }
                     };
-                    let price = crate::cost::write(&engine.reflection, class, property, changed, placed) + levels + write_touch(&state, id, name, property, changed);
+                    let price = crate::cost::write(&engine.reflection, class, property, changed, placed, engine.options.server()) + levels + write_touch(&state, id, name, property, changed);
                     state.sched.charge(price);
                     cross_set(engine, &state, id, name, price, changed);
                     return Ok(());
@@ -1002,8 +1002,9 @@ pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, value:
     let state = engine.state.borrow();
     let class = state.dom.at(id).class;
     let (placed, levels) = if changed { part_placement(engine, &state, class, id) } else { (false, 0) };
-    let price = sound_price.unwrap_or_else(|| {
-        crate::cost::write(&engine.reflection, class, engine.reflection.name(name), changed, placed)
+    // (a Sound's other members by whether it is heard: world/sound.rs write_price)
+    let price = sound_price.or_else(|| crate::world::sound::write_price(engine, &state, class, id, name, changed)).unwrap_or_else(|| {
+        crate::cost::write(&engine.reflection, class, engine.reflection.name(name), changed, placed, engine.options.server())
             * crate::cost::place_write_scale(&engine.options.place_prices, engine.options.profile.game.place_id(), engine.reflection.name(name), placed)
     });
     let mut paid = price + write_touch(&state, id, name, engine.reflection.name(name), changed);

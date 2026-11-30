@@ -2847,10 +2847,17 @@ pub fn place_write_scale(prices: &PlacePrices, place_id: f64, property: &str, pl
 /// UIStroke, UIScale) 0.16-0.24; an Attachment's 0.115; a joint's C0 0.14; a Camera's CFrame, Focus and FieldOfView by where it is ([`camera_write`]); Name 0.30; a Bone's or
 /// Motor6D's Transform 0.06. A Studio playtest client, where these were measured before, read most of them 1.3-2.6x dearer and a
 /// part's geometry 0.77x: its Explorer and Properties window listen, and only a rendered client pays for what is drawn. Nothing changed:
-/// [`WRITE_QUIET`]. `placed` is whether the instance is in the workspace.
-pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: bool, placed: bool) -> f64 {
+/// [`WRITE_QUIET`]. `placed` is whether the instance is in the workspace; `server` whether a server writes, which only the members
+/// measured on both sides read ([`measured_write`]).
+pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: bool, placed: bool, server: bool) -> f64 {
     if !changed {
         return WRITE_QUIET;
+    }
+    // (the class's name only for a member measured_write may price: every other write pays a compare of its property's name)
+    if matches!(property, "TimePosition" | "Priority" | "Looped" | "Name")
+        && let Some(price) = measured_write(&reflection.class(class).name, property, server)
+    {
+        return price;
     }
     if property == "Name" {
         return 0.30e-6;
@@ -2928,19 +2935,79 @@ fn camera_write(property: &str, placed: bool) -> Option<f64> {
     })
 }
 
-/// A script's write of a Sound's TimePosition or PlaybackSpeed (world/sound.rs script_write), in a playing client (roblox-sim, Studio
-/// 0.747: a headless client and its server, three sessions; os.clock around 700-6,000 writes a sample alternating two values or
-/// writing the one held, the median of 15 less an empty loop; a Sound playing, paused and stopped, with a looped asset loaded and with
-/// none). TimePosition: 0.30 us whatever it stores (the value it holds 0.30-0.31, no Changed), 0.39 when it changes (0.37-0.41), 0.55
-/// when the Sound is heard, playing and loaded (0.54-0.60); NaN a quiet write ([`WRITE_QUIET`]). PlaybackSpeed: 0.14 when it changes
-/// (0.13-0.15), 0.185 heard (0.18-0.20), and quiet when it does not (the value held, NaN, a value held at 20). A server spends more:
-/// TimePosition 0.82-1.08 changed and 0.60-0.63 held, PlaybackSpeed 0.39-0.47 (and a Volume write 0.28-0.43, a client's 0.09-0.10);
-/// ree charges a client's.
-pub const SOUND_TIME_POSITION_WRITE: f64 = 0.30e-6;
-pub const SOUND_TIME_POSITION_CHANGED: f64 = 0.39e-6;
-pub const SOUND_TIME_POSITION_HEARD: f64 = 0.55e-6;
-pub const SOUND_SPEED_CHANGED: f64 = 0.14e-6;
-pub const SOUND_SPEED_HEARD: f64 = 0.185e-6;
+/// A script's write of a Sound's TimePosition or PlaybackSpeed (world/sound.rs script_write), `[client, server]` (index by
+/// `usize::from(server)`, as [`REQUIRE_LOADED`]): a playing client and its server (roblox-sim, Studio 0.747, headless; seven sessions
+/// of each; os.clock around 700-20,000 writes a sample alternating two values or writing the one held, the median of 15 less an empty
+/// loop; a Sound playing, paused and stopped, with a looped asset loaded and with none). TimePosition: a seek whatever it stores
+/// (the value it holds: a client 0.29-0.31 us, a server 0.55-0.70; no Changed), more when it changes (0.36-0.41 and 0.70-1.08) and
+/// more again when the Sound is heard, playing and loaded (0.54-0.60 and 0.86-1.14); NaN a quiet write ([`WRITE_QUIET`]), on either
+/// side. PlaybackSpeed: when it changes 0.11-0.15 and 0.33-0.47, heard 0.17-0.20 and 0.40-0.46, and quiet when it does not (the value
+/// held, NaN, a value held at 20).
+pub const SOUND_TIME_POSITION_WRITE: [f64; 2] = [0.30e-6, 0.60e-6];
+pub const SOUND_TIME_POSITION_CHANGED: [f64; 2] = [0.39e-6, 0.82e-6];
+pub const SOUND_TIME_POSITION_HEARD: [f64; 2] = [0.55e-6, 0.96e-6];
+pub const SOUND_SPEED_CHANGED: [f64; 2] = [0.125e-6, 0.37e-6];
+pub const SOUND_SPEED_HEARD: [f64; 2] = [0.18e-6, 0.43e-6];
+
+/// A script's write of another of a Sound's members that changes it (world/sound.rs write_price; one that changes nothing is
+/// [`WRITE_QUIET`] on either side), `[client, server]` in us, measured as [`SOUND_TIME_POSITION_WRITE`] (four sessions of each): Volume
+/// 0.088-0.094 and 0.25-0.28, heard 0.19-0.20 and 0.36-0.40; Looped 0.083-0.089 and 0.24-0.28, heard 0.26-0.27 and 0.45-0.49;
+/// PlaybackRegion and LoopRegion 0.12-0.13 and 0.27-0.33, heard 0.23-0.25 and 0.40-0.45, each with the NumberRange.new it was
+/// written (0.019 by ree's datatype price, taken off); RollOffMaxDistance and RollOffMinDistance
+/// 0.11-0.13 and 0.40-0.46, PlaybackRegionsEnabled 0.087-0.094 and 0.24-0.27, heard or not. ree charged [`write`]'s 0.30 for each
+/// (Name and the members not listed keep it).
+pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
+    let [client, server_price] = match (property, heard) {
+        ("Volume", false) => [0.09, 0.27],
+        ("Volume", true) => [0.19, 0.39],
+        ("Looped", false) => [0.087, 0.255],
+        ("Looped", true) => [0.27, 0.47],
+        ("PlaybackRegion" | "LoopRegion", false) => [0.106, 0.28],
+        ("PlaybackRegion", true) => [0.22, 0.41],
+        ("LoopRegion", true) => [0.21, 0.40],
+        ("RollOffMaxDistance" | "RollOffMinDistance", _) => [0.118, 0.42],
+        ("PlaybackRegionsEnabled", _) => [0.089, 0.25],
+        _ => return None,
+    };
+    Some(1e-6 * if server { server_price } else { client })
+}
+
+/// A script's write that changes a member [`write`] prices by its measurement on both sides, `[client, server]` in us, measured
+/// as [`SOUND_TIME_POSITION_WRITE`] (a 0.747 headless client and its server, several sessions of each, the median of 15 samples):
+/// an AnimationTrack's TimePosition, Priority and Looped (ANIMATION_TRACK_WRITE: a track whose asset had not arrived, playing or
+/// stopped; one that changes nothing costs a quiet write), and a FloatCurve's Name 0.26-0.28 and 0.48-0.51 (a Folder's and a
+/// NumberValue's 0.19-0.20 and 0.40-0.44 keep Name's 0.30). These went through setters that priced the write and had assign_member
+/// price it again; their setters now store it and assign_member prices it once.
+pub fn measured_write(class: &str, property: &str, server: bool) -> Option<f64> {
+    let [client, server_price] = match (class, property) {
+        ("AnimationTrack", "TimePosition" | "Priority" | "Looped") => ANIMATION_TRACK_WRITE,
+        ("FloatCurve", "Name") => [0.27e-6, 0.50e-6],
+        _ => return None,
+    };
+    Some(if server { server_price } else { client })
+}
+/// [`measured_write`]'s AnimationTrack members (three sessions of each side): TimePosition 0.63-0.72 us on a client and 0.96-1.28
+/// on a server, Priority 0.62-0.76 and 0.87-1.10, Looped 0.65-0.71 and 1.08-1.13. TimePosition written NaN changes nothing and is
+/// quiet (animation/mod.rs).
+pub const ANIMATION_TRACK_WRITE: [f64; 2] = [0.65e-6, 1.02e-6];
+
+/// What a numeric string written to a number property adds to the write (lua/convert.rs coerce, before the store: one price whether
+/// the write changes the value or not), for the members measured, `[client, server]` in us (as [`sound_write`], the string against
+/// the number in the same session; a server's rows are noisy): a Sound's TimePosition 0.09-0.11 changing and 0.09 the value held, a
+/// server about 0.08; Volume 0.063-0.075 and 0.045, a server 0.08-0.10 and 0.045-0.07; PlaybackSpeed 0.045-0.05 and 0.016-0.035, a
+/// server 0.08-0.09 and 0.018-0.02; an AnimationTrack's TimePosition 0.06-0.10 and 0.035-0.042, a server 0.06-0.14 and 0.04. Elsewhere a
+/// client's extra differs (a Part's Transparency 0.07 changing and 0.037 held, a NumberValue's Value 0.023, a Frame's
+/// BackgroundTransparency 0.04) and is not charged.
+pub fn numeric_string(class: &str, property: &str, server: bool) -> Option<f64> {
+    let [client, server_price] = match (class, property) {
+        ("Sound", "TimePosition") => [0.10, 0.08],
+        ("Sound", "Volume") => [0.06, 0.07],
+        ("Sound", "PlaybackSpeed") => [0.035, 0.05],
+        ("AnimationTrack", "TimePosition") => [0.055, 0.06],
+        _ => return None,
+    };
+    Some(1e-6 * if server { server_price } else { client })
+}
 
 /// Instance.new by class, in the parity bench: a Part 0.83 us, a MeshPart 1.89, a Model 0.58, a
 /// Frame 1.07, an ImageLabel 0.65 and ImageButton 1.07, a TextButton 1.44, a ScreenGui 1.54, a BillboardGui 1.18, a UIListLayout 1.41,

@@ -316,7 +316,8 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             let class = engine.state.borrow().dom.at(id).class;
             let Some(info) = engine.reflection.class_property(class, name).cloned() else { return Ok(()) };
             let coerced = crate::lua::convert::coerce(lua, engine, &info, &value)?;
-            crate::lua::instance::script_set_property(engine, id, name, coerced);
+            // (assign_member prices the write once, cost.rs measured_write)
+            crate::lua::instance::set_property(engine, id, name, coerced);
             Ok(())
         }));
     }

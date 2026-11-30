@@ -373,7 +373,16 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
             let number = match value {
                 LuaValue::Number(n) => *n,
                 LuaValue::Integer(n) => *n as f64,
-                LuaValue::String(_) => lua.coerce_number(value.clone())?.unwrap_or_else(|| conversion_failed(engine)),
+                LuaValue::String(_) => match lua.coerce_number(value.clone())? {
+                    Some(number) => {
+                        // (what a client's parse of the numeric string costs, for the members measured: cost.rs numeric_string)
+                        if let Some(extra) = crate::cost::numeric_string(&engine.reflection.class(info.owner).name, name, engine.options.server()) {
+                            super::cfunction::charge_error_work(engine, extra);
+                        }
+                        number
+                    }
+                    None => conversion_failed(engine),
+                },
                 _ => conversion_failed(engine),
             };
             let number = number_for(engine, info, number);
