@@ -75,7 +75,7 @@ struct Held {
 #[derive(Default)]
 pub(crate) struct Tools {
     /// The Tool class (the hot check: every move into a parent compares it)
-    class: Option<ClassId>,
+    pub(crate) class: Option<ClassId>,
     names: Option<Names>,
     /// The tools equipped now, in no order (a few at a time)
     held: Vec<Held>,
@@ -83,6 +83,13 @@ pub(crate) struct Tools {
     mouse: Option<InstanceId>,
     /// A loopback run's client: the server's grips arrive, so it makes none
     copies_grips: bool,
+}
+
+impl Tools {
+    #[inline]
+    pub(crate) fn has_held(&self) -> bool {
+        !self.held.is_empty()
+    }
 }
 
 pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) {
@@ -160,6 +167,7 @@ fn arm_of(state: &State, reflection: &Reflection, names: &Names, holder: Instanc
 
 /// A move of `id` out of `old` (instance.rs reparent, right after the old parent's ChildRemoved): an equipped tool leaving the model
 /// that holds it loses its grip (destroyed) and fires Unequipped. Anything else: one compare.
+#[inline(never)]
 pub(crate) fn left(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: InstanceId) {
     let tools = &mut state.collection.tools;
     if tools.held.is_empty() {
@@ -178,6 +186,7 @@ pub(crate) fn left(state: &mut State, reflection: &Reflection, hooks: &Hooks, id
 
 /// A move of `id` into `parent` (instance.rs reparent, at its end): a Tool coming into a model that holds a Humanoid is equipped when
 /// it can be (the module's rules): Equipped with the Mouse, then its grip. Anything that is no Tool: a compare or two.
+#[inline(never)]
 pub(crate) fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: Option<InstanceId>, parent: InstanceId) {
     let Some(class) = state.collection.tools.class else { return };
     if state.dom.at(id).class != class {

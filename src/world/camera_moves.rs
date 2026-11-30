@@ -522,10 +522,12 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, camera_cla
     if let (Some(world_root), Some(world_model), Some(base_part), Some(data_model)) =
         (engine.reflection.class_id("WorldRoot"), engine.reflection.class_id("WorldModel"), engine.reflection.class_id("BasePart"), engine.reflection.class_id("DataModel"))
     {
+        engine.state.borrow_mut().dom.count_of_class(world_model);
         let reflection = engine.reflection.clone();
         hooks.hierarchy_changed.push(Box::new(move |state, id, old, new| {
-            let models = state.dom.count_of_class(world_model) > 0;
+            let models = state.dom.tracked_count(world_model) > 0;
             let state = &mut *state;
+            super::broadphase::parent_write(state, id);
             let is_a = |state: &State, node: InstanceId, class: ClassId| reflection.class(state.dom.at(node).class).is_a(class);
             // (whether an instance is in the DataModel: up the parents of the outermost home above it, dom.rs Dom::homes_above,
             // one lookup however many WorldModels are nested above it; from the Workspace, one step)
@@ -544,6 +546,9 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, camera_cla
                 parent.and_then(|parent| if is_a(state, parent, world_root) { Some(parent) } else { super::world_root_of(state, &reflection, world_root, parent) })
             };
             let (before, after) = (nearest(state, old), nearest(state, new));
+            if !models && before == after {
+                return;
+            }
             // the wait of the moved subtree's own parts (those below no WorldRoot in it), before and after: a world's while its
             // WorldRoot is in the DataModel (the Workspace always is)
             let wait = |state: &State, root: Option<InstanceId>| match root {
@@ -552,7 +557,6 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, camera_cla
                 None => None,
             };
             let (from, to) = (wait(state, before), wait(state, after));
-            super::broadphase::parent_write(state, id);
             let moves = from != to && (to.is_some() || from.is_some_and(|from| from.holds_any(state)));
             // the WorldModels in the subtree (it too, if it is one) come into the DataModel with it, or leave it: asked only of a
             // subtree that can hold one

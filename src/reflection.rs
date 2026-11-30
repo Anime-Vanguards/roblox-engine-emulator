@@ -379,6 +379,40 @@ pub const CLASS_LOCKED: &[&str] = &[
     "PlayerScripts", "ScreenshotHud", "ServerReplicator", "StarterCharacterScripts", "StarterPlayerScripts", "Terrain", "TextFilterResult", "Translator",
 ];
 
+/// Precomputed per-class hot-path predicates (`ClassInfo::flags`), filled once when a [`Reflection`] loads so write
+/// pricing, reparent checks and event dispatch read a single bitmask instead of hashing class names.
+pub(crate) mod class_flags {
+    pub const BASE_PART: u16 = 1 << 0;
+    pub const CAMERA: u16 = 1 << 1;
+    pub const ATTACHMENT: u16 = 1 << 2;
+    pub const GUI_OBJECT: u16 = 1 << 3;
+    pub const TEXT_OBJECT: u16 = 1 << 4;
+    pub const UI_COMPONENT: u16 = 1 << 5;
+    pub const EFFECT: u16 = 1 << 6;
+    pub const TOGGLE_EFFECT: u16 = 1 << 7;
+    pub const JOINT: u16 = 1 << 8;
+    pub const TRANSFORM: u16 = 1 << 9;
+    pub const ANIMATION_TRACK: u16 = 1 << 10;
+    pub const FLOAT_CURVE: u16 = 1 << 11;
+    pub const VALUE_BASE: u16 = 1 << 12;
+    pub const SETTINGS_ROOT: u16 = 1 << 13;
+    pub const MODEL_NOT_WORLD: u16 = 1 << 14;
+    pub const TRUSS_PART: u16 = 1 << 15;
+}
+
+/// Precomputed per-class parent-rule tags (`ClassInfo::parent_rule`) checked by `instance::parent_rule`.
+pub(crate) mod parent_rules {
+    pub const CHILD_MASK: u8 = 0x0F;
+    pub const AD_PORTAL: u8 = 1;
+    pub const ANIMATOR: u8 = 2;
+    pub const BONE: u8 = 3;
+    pub const BASE_WRAP: u8 = 4;
+    /// `TextChannelWindow` parent: accepts only classes with `TEXT_CHANNEL_CHILD`
+    pub const TEXT_CHANNEL_WINDOW: u8 = 1 << 7;
+    /// Allowed child of `TextChannelWindow`
+    pub const TEXT_CHANNEL_CHILD: u8 = 1 << 6;
+}
+
 /// A class: the dump's (ReflectedClass) merged over rbx-dom's ([`ClassInfo::reflected`] tells them apart).
 #[derive(Debug)]
 #[non_exhaustive]
@@ -392,6 +426,10 @@ pub struct ClassInfo {
     pub parent_lock: ParentLock,
     /// Its instances are copied by nothing ([`crate::instance::UNCOPIED`])
     pub uncopied: bool,
+    /// Hot-path class flags ([`class_flags`])
+    pub(crate) flags: u16,
+    /// Hot-path parent rule tags ([`parent_rules`])
+    pub(crate) parent_rule: u8,
     ancestors: Box<[u64]>,
     /// Resolved (inherited) members
     pub properties: FxHashMap<NameId, u32>,
@@ -484,6 +522,8 @@ pub struct Reflection {
     restrictions: FxHashMap<(ClassId, NameId), Restriction>,
     /// The ids of the well-known classes this reflection has, by [`KClass`]'s number ([`Self::k`])
     well_known: Vec<Option<ClassId>>,
+    /// Cached NameId of `PrimaryPart` (used on reparent)
+    pub(crate) primary_part: Option<NameId>,
     /// What tells this reflection from every other the process made ([`Self::unique`])
     unique: Unique,
 }
@@ -1107,6 +1147,8 @@ impl Reflection {
         reflection.link_aliases();
         timer.stop();
         reflection.well_known = KClass::ALL.iter().map(|class| reflection.class_id(class.name())).collect();
+        reflection.primary_part = reflection.name_id("PrimaryPart");
+        reflection.compute_hot_flags();
 
         if let Some(bytes) = font_enums {
             if let Ok(fonts) = serde_json::from_slice::<FontEnums>(bytes) {
@@ -1392,6 +1434,8 @@ impl Reflection {
             service: false,
             parent_lock: ParentLock::Instance,
             uncopied: false,
+            flags: 0,
+            parent_rule: 0,
             ancestors: Box::new([]),
             properties: FxHashMap::default(),
             events: FxHashSet::default(),
@@ -1684,6 +1728,67 @@ impl Reflection {
         class.events = events;
         class.methods = methods;
         class.callbacks = callbacks;
+    }
+
+    fn compute_hot_flags(&mut self) {
+        let cid = |name: &str| self.class_id(name);
+        let base_part = cid("BasePart");
+        let attachment = cid("Attachment");
+        let gui_object = cid("GuiObject");
+        let ui_component = cid("UIComponent");
+        let joint = cid("JointInstance");
+        let motor6d = cid("Motor6D");
+        let bone = cid("Bone");
+        let value_base = cid("ValueBase");
+        let generic_settings = cid("GenericSettings");
+        let model = cid("Model");
+        let world_model = cid("WorldModel");
+        let truss_part = cid("TrussPart");
+        let effects: [Option<ClassId>; 8] = [
+            cid("ParticleEmitter"), cid("Beam"), cid("Trail"), cid("Light"),
+            cid("Highlight"), cid("Fire"), cid("Smoke"), cid("Sparkles"),
+        ];
+        let toggles: [Option<ClassId>; 3] = [cid("ParticleEmitter"), cid("Beam"), cid("Trail")];
+        let text_channel_children: [Option<ClassId>; 6] = [
+            cid("Script"), cid("LocalScript"), cid("ModuleScript"),
+            cid("UICorner"), cid("UIAspectRatioConstraint"), cid("UISizeConstraint"),
+        ];
+        for class in &mut self.classes {
+            let is = |target: Option<ClassId>| target.is_some_and(|id| class.is_a(id));
+            let mut flags = 0u16;
+            if is(base_part) { flags |= class_flags::BASE_PART; }
+            if &*class.name == "Camera" { flags |= class_flags::CAMERA; }
+            if is(attachment) { flags |= class_flags::ATTACHMENT; }
+            if is(gui_object) { flags |= class_flags::GUI_OBJECT; }
+            if matches!(&*class.name, "TextLabel" | "TextButton" | "TextBox") { flags |= class_flags::TEXT_OBJECT; }
+            if is(ui_component) { flags |= class_flags::UI_COMPONENT; }
+            if effects.iter().any(|&t| is(t)) { flags |= class_flags::EFFECT; }
+            if toggles.iter().any(|&t| is(t)) { flags |= class_flags::TOGGLE_EFFECT; }
+            if is(joint) { flags |= class_flags::JOINT; }
+            if is(motor6d) || is(bone) { flags |= class_flags::TRANSFORM; }
+            if &*class.name == "AnimationTrack" { flags |= class_flags::ANIMATION_TRACK; }
+            if &*class.name == "FloatCurve" { flags |= class_flags::FLOAT_CURVE; }
+            if is(value_base) { flags |= class_flags::VALUE_BASE; }
+            if is(generic_settings) { flags |= class_flags::SETTINGS_ROOT; }
+            if is(model) && !is(world_model) { flags |= class_flags::MODEL_NOT_WORLD; }
+            if is(truss_part) { flags |= class_flags::TRUSS_PART; }
+
+            let mut rule = match &*class.name {
+                "AdPortal" => parent_rules::AD_PORTAL,
+                "Animator" => parent_rules::ANIMATOR,
+                "Bone" => parent_rules::BONE,
+                "WrapLayer" | "WrapTarget" => parent_rules::BASE_WRAP,
+                _ => 0,
+            };
+            if &*class.name == "TextChannelWindow" {
+                rule |= parent_rules::TEXT_CHANNEL_WINDOW;
+            }
+            if text_channel_children.iter().any(|&t| is(t)) {
+                rule |= parent_rules::TEXT_CHANNEL_CHILD;
+            }
+            class.flags = flags;
+            class.parent_rule = rule;
+        }
     }
 
     /// Interns a member name (only during load; lookups use [`Self::name_id`]).

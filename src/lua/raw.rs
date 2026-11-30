@@ -177,6 +177,8 @@ struct Member {
     /// A BasePart's read of where it is or how it moves (CFrame, Position, Orientation, Velocity, RotVelocity,
     /// AssemblyAngularVelocity): a client works the part out again and keeps its motion (world/gravity.rs placed_read)
     placed: bool,
+    /// Precomputed write flags and prices for `Write::Plain` and `Write::Name`
+    write_plan: linstance::WritePlan,
 }
 
 fn base_method(name: NameId) -> Option<Base> {
@@ -212,7 +214,7 @@ fn compute_member(engine: &Engine, class: ClassId, key: NameId) -> Member {
     let base_class = reflection.class_id("Instance").expect("Instance class");
     // (a deprecated lower-case property is the property it stands for: its value, setter and Changed)
     let name = engine.member_name(class, key);
-    let mut member = Member { read: Read::Slow, write: Write::Slow, call: Call::NotMethod, index_fn: 0, call_fn: 0, cost: crate::cost::method(reflection.name(name)) as f32, name, placed: false };
+    let mut member = Member { read: Read::Slow, write: Write::Slow, call: Call::NotMethod, index_fn: 0, call_fn: 0, cost: crate::cost::method(reflection.name(name)) as f32, name, placed: false, write_plan: linstance::EMPTY_WRITE_PLAN };
     match engine.resolve_member(class, name) {
         Resolved::Property { property, getter, setter, write } => {
             member.placed = crate::world::gravity::placed_member(engine, class, name);
@@ -270,6 +272,9 @@ fn compute_member(engine: &Engine, class: ClassId, key: NameId) -> Member {
                     _ => Write::Slow,
                 }
             };
+            if matches!(member.write, Write::Plain(_) | Write::Name) {
+                member.write_plan = linstance::write_plan(engine, class, name);
+            }
         }
         Resolved::Method { implemented } => {
             member.read = Read::Method;
@@ -380,6 +385,7 @@ const EMPTY_MEMBER: Member = Member {
     cost: 0.0,
     name: 0,
     placed: false,
+    write_plan: linstance::EMPTY_WRITE_PLAN,
 };
 
 #[inline]
@@ -1421,7 +1427,7 @@ unsafe fn index_fast(state: *mut ffi::lua_State) -> Out {
         let mut name = name;
         let mut read = match name {
             Some(name) => api.member(class, name),
-            None => Member { read: Read::Child, write: Write::Slow, call: Call::NotMethod, index_fn: 0, call_fn: 0, cost: 0.0, name: 0, placed: false },
+            None => EMPTY_MEMBER,
         };
         // A key that names no member and no child reads the member it names with its first letter upper-cased
         // (`part.anchored`, instance.rs `get`): only after the child lookup has missed, so exact names never pay for it
@@ -1671,7 +1677,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                         None => return Out::Slow,
                     },
                 };
-                linstance::script_set_property(engine, id, member.name, value);
+                linstance::script_set_property_planned(engine, id, member.name, value, member.write_plan);
                 Out::Ret(0)
             }
             Write::Parent => {
@@ -1705,7 +1711,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                     ffi::lua_tolstring(state, 3, std::ptr::null_mut());
                 }
                 let Some(bytes) = arg_bytes(state, 3) else { return Out::Slow };
-                linstance::script_set_property(engine, id, K::Name as NameId, Value::String(Str::new(bytes)));
+                linstance::script_set_property_planned(engine, id, K::Name as NameId, Value::String(Str::new(bytes)), member.write_plan);
                 Out::Ret(0)
             }
             Write::Slow => Out::Slow,

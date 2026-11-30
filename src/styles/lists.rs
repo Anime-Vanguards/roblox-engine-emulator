@@ -134,6 +134,9 @@ pub(super) fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, 
     } else if class == names.derive {
         stamp(state, id);
     } else if class == names.folder {
+        if state.dom.tracked_count(names.sheet) == 0 && state.dom.tracked_count(names.rule) == 0 {
+            return;
+        }
         let (from, to) = (base_of(state, &names, old), base_of(state, &names, new));
         if from.is_none() && to.is_none() {
             return;

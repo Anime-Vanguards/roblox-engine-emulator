@@ -958,6 +958,8 @@ pub struct Hooks {
     property_keys: [u32; NAMED_PROPERTY_SLOTS],
     property_masks: [u16; NAMED_PROPERTY_SLOTS],
     property_used: u8,
+    /// Bit(s) in `property_masks` belonging to hooks that only run while `state.styles.any_live() && !state.styled_write`.
+    styles_live_bit: u16,
     /// A property of an instance changed (layout invalidation; after signals are queued)
     pub property_changed: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
     /// A write (instance::raw_set) stored the value the property already held: no Changed fires and
@@ -990,6 +992,7 @@ impl Default for Hooks {
             property_keys: [EMPTY_PROPERTY_NAME; NAMED_PROPERTY_SLOTS],
             property_masks: [0; NAMED_PROPERTY_SLOTS],
             property_used: 0,
+            styles_live_bit: 0,
             property_changed: Vec::new(),
             property_unchanged: Vec::new(),
             attribute_changed: Vec::new(),
@@ -1054,9 +1057,22 @@ impl Hooks {
         }
     }
 
+    /// Registers a keyed property hook that is skipped inline unless `state.styles.any_live() && !state.styled_write`.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn add_styles_live_property_hook(&mut self, names: &[NameId], hook: Box<dyn Fn(&mut State, InstanceId, NameId)>) {
+        let before = self.property_named.len();
+        self.add_property_hook_for(names, hook);
+        if self.property_named.len() > before {
+            self.styles_live_bit |= 1u16 << before;
+        }
+    }
+
     #[inline]
     pub(crate) fn run_property_changed(&self, state: &mut State, id: InstanceId, name: NameId) {
         let mut mask = self.property_mask_for(name);
+        if mask != 0 && (!state.styles.any_live() || state.styled_write) {
+            mask &= !self.styles_live_bit;
+        }
         while mask != 0 {
             let index = mask.trailing_zeros() as usize;
             mask &= mask - 1;

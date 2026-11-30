@@ -672,7 +672,7 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
                 if let Some(setter) = setter {
                     // (a part's version: a setter that stores nothing new on the part leaves it; for any other instance the dom's
                     // count of writes anywhere, which a setter that stores nothing new leaves; a Parent write moves or keeps its parent)
-                    let part = engine.reflection.is_a(class, "BasePart");
+                    let part = engine.reflection.class(class).flags & crate::reflection::class_flags::BASE_PART != 0;
                     let (version, written, kept) = {
                         let state = engine.state.borrow();
                         let target = if value.is_nil() { Some(None) } else { instance_id(value).map(Some) };
@@ -779,15 +779,9 @@ fn name_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, na
     crate::cost::name_write(&engine.reflection.class(class).name, inside)
 }
 
-/// Whether the instance (of `class`) is a part in the Workspace, and how many WorldModels are above it when it is a part (world/mod.rs
-/// placement: one lookup, whatever its depth); neither for any other instance.
-fn part_placement(engine: &Engine, state: &State, class: ClassId, id: InstanceId) -> (bool, u32) {
-    if engine.reflection.is_a(class, "BasePart") { crate::world::placement(&state.dom, &engine.reflection, engine.world().workspace, id) } else { (camera_placed(engine, state, class, id), 0) }
-}
-
 /// Whether `id` is a Camera in the Workspace, whose writes cost a client more than a loose camera's (cost.rs camera_write)
 fn camera_placed(engine: &Engine, state: &State, class: ClassId, id: InstanceId) -> bool {
-    engine.reflection.is_a(class, "Camera") && state.dom.is_descendant_of(id, engine.world().workspace)
+    engine.reflection.is_k(class, crate::reflection::KClass::Camera) && state.dom.is_descendant_of(id, engine.world().workspace)
 }
 
 /// What a change of `property` costs a part below `levels` WorldModels for them (cost.rs world_levels, part_changes;
@@ -815,17 +809,20 @@ fn changed_levels(state: &State, id: InstanceId, property: &str, id_changed: boo
 /// What is above a part and whether it is in the Workspace, for its change's price (dom.rs Dom::ancestry; cost.rs ancestor_levels);
 /// None for any other instance
 fn part_ancestry(engine: &Engine, state: &State, class: ClassId, id: InstanceId) -> Option<(crate::dom::Ancestry, bool)> {
-    if !engine.reflection.is_a(class, "BasePart") {
+    if engine.reflection.class(class).flags & crate::reflection::class_flags::BASE_PART == 0 {
         return None;
     }
-    let model = engine.reflection.class_id("Model");
-    let world_model = engine.reflection.class_id("WorldModel");
-    let data_model = engine.reflection.class_id("DataModel");
-    let above = state.dom.ancestry(id, |class| {
-        let info = engine.reflection.class(class);
-        (model.is_some_and(|model| info.is_a(model)) && !world_model.is_some_and(|world| info.is_a(world)), Some(class) == data_model)
-    });
-    Some((above, state.dom.is_descendant_of_home(id, engine.world().workspace)))
+    let placed = state.dom.is_descendant_of_home(id, engine.world().workspace);
+    Some((part_ancestry_only(engine, state, id), placed))
+}
+
+#[inline]
+fn part_ancestry_only(engine: &Engine, state: &State, id: InstanceId) -> crate::dom::Ancestry {
+    let data_model = engine.reflection.k(crate::reflection::KClass::DataModel);
+    state.dom.ancestry(id, |class| {
+        let flags = engine.reflection.class(class).flags;
+        (flags & crate::reflection::class_flags::MODEL_NOT_WORLD != 0, Some(class) == data_model)
+    })
 }
 
 /// A script's Source written by code allowed to write it, as the property's setter and ScriptEditorService:UpdateSourceAsync write it: the text
@@ -969,10 +966,11 @@ fn size_as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value) -
     let nan = size.x.is_nan() || size.y.is_nan() || size.z.is_nan();
     let state = engine.state.borrow();
     let class = state.dom.at(id).class;
-    if nan && engine.reflection.is_a(class, "BasePart") {
+    let flags = engine.reflection.class(class).flags;
+    if nan && flags & crate::reflection::class_flags::BASE_PART != 0 {
         return state.dom.raw_get(id, name).cloned().unwrap_or(value);
     }
-    if !nan && engine.reflection.is_a(class, "TrussPart") {
+    if !nan && flags & crate::reflection::class_flags::TRUSS_PART != 0 {
         let [x, y, z] = truss_size([size.x, size.y, size.z]);
         return Value::Vector3(rbx_dom_weak::types::Vector3::new(x, y, z));
     }
@@ -997,85 +995,286 @@ fn truss_size(size: [f32; 3]) -> [f32; 3] {
     kept
 }
 
+/// Precomputed flags and prices for a script property write on a `(ClassId, NameId)` pair (cached inside `raw::Member` so
+/// plain writes skip class-name hashing, string property matches and unrelated special-case checks).
+pub(crate) mod write_flags {
+    pub const CFRAME: u16 = 1 << 0;
+    pub const SIZE_PART: u16 = 1 << 1;
+    pub const HUMANOID_HEALTH: u16 = 1 << 2;
+    pub const TEXT_LOCALIZED: u16 = 1 << 3;
+    pub const PLAYER_CHARACTER: u16 = 1 << 4;
+    pub const SOUND_SCRIPT: u16 = 1 << 5;
+    pub const SOUND_PRICED: u16 = 1 << 6;
+    pub const IS_PART: u16 = 1 << 7;
+    pub const IS_CAMERA: u16 = 1 << 8;
+    pub const GEOMETRY: u16 = 1 << 9;
+    pub const TOGGLE: u16 = 1 << 10;
+    pub const NAME_PRICED: u16 = 1 << 11;
+    pub const SERVER_REPLICATED: u16 = 1 << 12;
+    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT;
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WritePlan {
+    /// Changed-write base price `[unplaced, placed]` (or `[out_dm, in_dm]` when `NAME_PRICED`), scaled by `place_write_scale`.
+    pub price: [f64; 2],
+    /// Server replicated write extra `[no_client, clients]` when `SERVER_REPLICATED`, else `[0.0, 0.0]`.
+    pub replicated: [f64; 2],
+    pub flags: u16,
+    /// `cost::part_changes(property, false)` for a `BasePart` (1..=5), 0 otherwise.
+    pub part_changes: u8,
+}
+
+pub(crate) const EMPTY_WRITE_PLAN: WritePlan = WritePlan { price: [0.0, 0.0], replicated: [0.0, 0.0], flags: 0, part_changes: 0 };
+
+/// Computes the static write plan for `(class, name)` on `engine` (called once per `(ClassId, NameId)` on cache miss).
+pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> WritePlan {
+    use crate::reflection::{KClass, class_flags as cf};
+    use write_flags as wf;
+    let reflection = &engine.reflection;
+    let cflags = reflection.class(class).flags;
+    let property = reflection.name(name);
+    let is_part = cflags & cf::BASE_PART != 0;
+    let is_camera = reflection.is_k(class, KClass::Camera);
+    let mut flags = 0u16;
+    if is_part {
+        flags |= wf::IS_PART;
+    }
+    if is_camera {
+        flags |= wf::IS_CAMERA;
+    }
+    if (property == "CFrame" && (is_camera || cflags & (cf::ATTACHMENT | cf::BASE_PART) != 0))
+        || (matches!(property, "C0" | "C1") && cflags & cf::JOINT != 0)
+    {
+        flags |= wf::CFRAME;
+    }
+    if name == K::Size as NameId && is_part {
+        flags |= wf::SIZE_PART;
+    }
+    if (name == K::Health as NameId || name == K::MaxHealth as NameId) && reflection.is_k(class, KClass::Humanoid) {
+        flags |= wf::HUMANOID_HEALTH;
+    }
+    let client = !engine.options.edit_mode() && !engine.options.server();
+    let place_id = engine.options.profile.game.place_id();
+    if name == K::Text as NameId && crate::cost::text_localization_in(&engine.options.place_prices, place_id, 1, client).is_some() {
+        flags |= wf::TEXT_LOCALIZED;
+    }
+    if Some(class) == reflection.k(KClass::Player) && property == "Character" {
+        flags |= wf::PLAYER_CHARACTER;
+    }
+    if Some(class) == reflection.k(KClass::Sound) {
+        if matches!(property, "TimePosition" | "PlaybackSpeed") {
+            flags |= wf::SOUND_SCRIPT;
+        } else if matches!(property, "Volume" | "Looped" | "PlaybackRegion" | "LoopRegion" | "RollOffMaxDistance" | "RollOffMinDistance" | "PlaybackRegionsEnabled") {
+            flags |= wf::SOUND_PRICED;
+        }
+    }
+    if (is_part || is_camera) && matches!(property, "CFrame" | "Position" | "Orientation" | "Rotation" | "Size") {
+        flags |= wf::GEOMETRY;
+    }
+    if name == K::Enabled as NameId && cflags & cf::TOGGLE_EFFECT != 0 {
+        flags |= wf::TOGGLE;
+    }
+    let server = engine.options.server();
+    let price = if name == K::Name as NameId
+        && let Some(outside) = crate::cost::name_write(&reflection.class(class).name, false)
+    {
+        flags |= wf::NAME_PRICED;
+        let inside = crate::cost::name_write(&reflection.class(class).name, true).unwrap_or(outside);
+        [outside, inside]
+    } else {
+        [
+            crate::cost::write(reflection, class, property, true, false, server)
+                * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, false),
+            crate::cost::write(reflection, class, property, true, true, server)
+                * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, true),
+        ]
+    };
+    let replicated = if server && crate::loopback::replicate::property_replicates(reflection, class, name) {
+        let no_client = crate::cost::replicated_write(reflection, class, property, false);
+        let with_clients = crate::cost::replicated_write(reflection, class, property, true);
+        if no_client > 0.0 || with_clients > 0.0 {
+            flags |= wf::SERVER_REPLICATED;
+            [no_client, with_clients]
+        } else {
+            [0.0, 0.0]
+        }
+    } else {
+        [0.0, 0.0]
+    };
+    let part_changes = if is_part { crate::cost::part_changes(property, false) as u8 } else { 0 };
+    WritePlan { price, replicated, flags, part_changes }
+}
+
 /// A script's property write: [`set_property`], charged to the work clock by what Studio spends on it
 /// (crate::cost::write: the property, whether it changed, whether the instance is in the workspace).
 pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, value: Value) -> bool {
-    let value = size_as_stored(engine, id, name, cframe_as_stored(engine, id, name, value));
-    // (a Humanoid's Health and MaxHealth: world/humanoid.rs)
-    let value = crate::world::humanoid::as_stored(engine, id, name, value);
-    // (a client looks a Text write up for translation: AutoLocalize on and a letter in it)
-    let client = !engine.options.edit_mode() && !engine.options.server();
-    let looked_up = match &value {
-        Value::String(text) if crate::cost::text_localization_in(&engine.options.place_prices, engine.options.profile.game.place_id(), 1, client).is_some() && engine.reflection.name(name) == "Text" => {
-            let text = String::from_utf8_lossy(text.as_bytes());
-            text.chars().any(char::is_alphabetic).then(|| text.chars().count())
+    let class = engine.state.borrow().dom.at(id).class;
+    let plan = write_plan(engine, class, name);
+    script_set_property_planned(engine, id, name, value, plan)
+}
+
+/// [`script_set_property`] with a precomputed [`WritePlan`] from `raw::Member`.
+pub(crate) fn script_set_property_planned(engine: &Engine, id: InstanceId, name: NameId, mut value: Value, plan: WritePlan) -> bool {
+    use write_flags as wf;
+    let flags = plan.flags;
+    let mut looked_up = None;
+    let mut character = false;
+    let mut sound = None;
+    if flags & wf::PRE_STORE != 0 {
+        if flags & wf::CFRAME != 0 {
+            value = cframe_as_stored(engine, id, name, value);
         }
-        _ => None,
-    };
-    // (a Player's Character: its events and, on a server, the old character's removal, services/players.rs)
-    // (a Sound's TimePosition and PlaybackSpeed: what they store and what a client spends on them, world/sound.rs)
-    let (character, sound) = {
+        if flags & wf::SIZE_PART != 0 {
+            value = size_as_stored(engine, id, name, value);
+        }
+        if flags & wf::HUMANOID_HEALTH != 0 {
+            value = crate::world::humanoid::as_stored(engine, id, name, value);
+        }
+        if flags & wf::TEXT_LOCALIZED != 0
+            && let Value::String(text) = &value
+        {
+            let text = String::from_utf8_lossy(text.as_bytes());
+            looked_up = text.chars().any(char::is_alphabetic).then(|| text.chars().count());
+        }
+        if flags & (wf::PLAYER_CHARACTER | wf::SOUND_SCRIPT) != 0 {
+            let state = engine.state.borrow();
+            if flags & wf::PLAYER_CHARACTER != 0 {
+                character = crate::services::players::is_character(&state, id, name);
+            }
+            if flags & wf::SOUND_SCRIPT != 0 {
+                sound = crate::world::sound::written(&state, id, name, &value);
+            }
+        }
+    }
+    if character || sound.is_some() {
+        let (changed, sound_price) = if character {
+            (crate::services::players::write_character(engine, id, value), None)
+        } else {
+            let (changed, price) = crate::world::sound::script_write(engine, id, name, sound.unwrap(), &value);
+            (changed, Some(price))
+        };
         let state = engine.state.borrow();
-        (crate::services::players::is_character(&state, id, name), crate::world::sound::written(&state, id, name, &value))
-    };
-    let (changed, sound_price) = if character {
-        (crate::services::players::write_character(engine, id, value), None)
-    } else if let Some(time) = sound {
-        let (changed, price) = crate::world::sound::script_write(engine, id, name, time, &value);
-        (changed, Some(price))
+        finish_script_write(engine, &state, id, name, changed, sound_price, looked_up, plan);
+        return changed;
+    }
+    let hooks = engine.hooks.borrow();
+    let mut state = engine.state.borrow_mut();
+    let changed = core::raw_set(&mut state, &engine.reflection, &hooks, id, name, value);
+    drop(hooks);
+    finish_script_write(engine, &state, id, name, changed, None, looked_up, plan);
+    changed
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn finish_script_write(
+    engine: &Engine,
+    state: &State,
+    id: InstanceId,
+    name: NameId,
+    changed: bool,
+    sound_price: Option<f64>,
+    looked_up: Option<usize>,
+    plan: WritePlan,
+) {
+    use write_flags as wf;
+    let instance = state.dom.at(id);
+    let (class, serial) = (instance.class, instance.serial);
+    let flags = plan.flags;
+    let (placed, levels) = if changed && (flags & (wf::IS_PART | wf::IS_CAMERA) != 0) {
+        if flags & wf::IS_PART != 0 {
+            crate::world::placement(&state.dom, &engine.reflection, engine.world().workspace, id)
+        } else {
+            (state.dom.is_descendant_of(id, engine.world().workspace), 0)
+        }
     } else {
-        (set_property(engine, id, name, value), None)
+        (false, 0)
     };
-    let state = engine.state.borrow();
-    let class = state.dom.at(id).class;
-    let (placed, levels) = if changed { part_placement(engine, &state, class, id) } else { (false, 0) };
-    // (a Sound's other members by whether it is heard: world/sound.rs write_price; a Name by class and place: name_price)
-    let price = sound_price.or_else(|| crate::world::sound::write_price(engine, &state, class, id, name, changed)).or_else(|| name_price(engine, &state, class, id, name, changed)).unwrap_or_else(|| {
-        crate::cost::write(&engine.reflection, class, engine.reflection.name(name), changed, placed, engine.options.server())
-            * crate::cost::place_write_scale(&engine.options.place_prices, engine.options.profile.game.place_id(), engine.reflection.name(name), placed)
-    });
-    // (what a server spends more on a change its clients get: replicated_price)
-    let mut paid = price + write_touch(&state, id, name, engine.reflection.name(name), changed) + replicated_price(engine, &state, class, id, name, changed);
+    let price = if let Some(price) = sound_price {
+        price
+    } else if !changed {
+        crate::cost::WRITE_QUIET
+    } else if flags & wf::SOUND_PRICED != 0 {
+        crate::world::sound::write_price(engine, state, class, id, name, true).unwrap_or(plan.price[usize::from(placed)])
+    } else if flags & wf::NAME_PRICED != 0 {
+        let inside = placed || (instance.parent.is_some() && state.dom.is_descendant_of(id, engine.world().game));
+        plan.price[usize::from(inside)]
+    } else {
+        plan.price[usize::from(placed)]
+    };
+    let replicated = if changed && flags & wf::SERVER_REPLICATED != 0 {
+        match crate::loopback::replicate::replication(engine, state, id) {
+            Some(clients) => plan.replicated[usize::from(clients)],
+            None => 0.0,
+        }
+    } else {
+        0.0
+    };
+    let mut touched = state.sched.touched.borrow_mut();
+    let first = touched.first_use(crate::cost::MemberUse::Write, name);
+    let touch = touched.touch(id.index, class, serial);
+    let touch_total = if changed && touch > 0.0 {
+        let extra = crate::cost::cold_write_extra(touched.kind(class), engine.reflection.name(name));
+        first + touch + touched.cold(extra, crate::cost::ColdKey::Instance(id.index, class))
+    } else {
+        first + touch
+    };
+    let mut paid = price + touch_total + replicated;
     if changed {
-        paid += changed_levels(&state, id, engine.reflection.name(name), false, levels, part_ancestry(engine, &state, class, id));
+        if flags & wf::IS_PART != 0 {
+            let ancestry = part_ancestry_only(engine, state, id);
+            let above = |changes: u32| {
+                (if levels == 0 { 0.0 } else { crate::cost::world_levels(levels, changes) })
+                    + crate::cost::ancestor_levels(&ancestry, placed, changes)
+            };
+            if !state.sched.is_muted() {
+                paid += above(u32::from(plan.part_changes));
+            } else {
+                let root = touched.pivot_root.take_if(|root| *root == id).is_some();
+                let changes = if root { u32::from(plan.part_changes) } else { 1 };
+                let extra = above(changes);
+                if extra > 0.0 {
+                    state.sched.charge_priced(extra);
+                }
+            }
+        } else if state.sched.is_muted() {
+            touched.pivot_root.take_if(|root| *root == id);
+        }
     } else if state.sched.is_muted() {
-        state.sched.touched.borrow_mut().pivot_root.take_if(|root| *root == id);
+        touched.pivot_root.take_if(|root| *root == id);
     }
-    {
-        let mut touched = state.sched.touched.borrow_mut();
-        // (where the write's price came from: cost.rs write_kinds)
-        touched.book_kinds_with(price, || crate::cost::write_kinds(&engine.reflection, class, engine.reflection.name(name), changed, placed));
-        touched.count(|ops| {
-            ops.writes += 1;
-            ops.changed += u64::from(changed);
-        });
-    }
+    // (where the write's price came from: cost.rs write_kinds)
+    touched.book_kinds_with(price, || crate::cost::write_kinds(&engine.reflection, class, engine.reflection.name(name), changed, placed));
+    touched.count(|ops| {
+        ops.writes += 1;
+        ops.changed += u64::from(changed);
+    });
     // (the frame's first geometry write on a part in the Workspace, and its first switch of an effect, run the engine's code for
     // them cold; an effect switched cold reads more: cost.rs Path::Geometry, Path::Toggle, TOGGLE_COLD)
     if changed {
-        let property = engine.reflection.name(name);
-        let mut touched = state.sched.touched.borrow_mut();
         let cold = touched.take_last_cold();
-        if placed && matches!(property, "CFrame" | "Position" | "Orientation" | "Rotation" | "Size") {
+        if placed && (flags & wf::GEOMETRY != 0) {
             touched.count(|ops| ops.geometry += 1);
             paid += touched.first_path(crate::cost::Path::Geometry);
-        } else if property == "Enabled" && ["ParticleEmitter", "Beam", "Trail"].iter().any(|kind| engine.reflection.is_a(class, kind)) {
+        } else if flags & wf::TOGGLE != 0 {
             touched.count(|ops| ops.toggles += 1);
             paid += touched.first_path(crate::cost::Path::Toggle)
                 + if cold { touched.cold(crate::cost::TOGGLE_COLD, crate::cost::ColdKey::Instance(id.index, class)) } else { 0.0 };
         }
     }
+    drop(touched);
     state.sched.charge(paid);
-    cross_set(engine, &state, id, name, paid, changed);
+    cross_set(engine, state, id, name, paid, changed);
     crate::cost::tally_write(&engine.reflection.class(class).name, engine.reflection.name(name), changed, placed, price);
     if let (true, Some(characters)) = (changed, looked_up) {
+        let client = !engine.options.edit_mode() && !engine.options.server();
         let auto_localize = engine.reflection.name_id("AutoLocalize").and_then(|auto| state.dom.boolean(id, auto)).unwrap_or(true);
         if let (true, Some(lookup)) = (auto_localize, crate::cost::text_localization_in(&engine.options.place_prices, engine.options.profile.game.place_id(), characters, client)) {
             state.sched.charge(lookup);
             crate::boundary::add_cost(lookup);
         }
     }
-    changed
 }
 
 /// A script's property write, for the boundary profiler (src/boundary.rs): nothing unless profiling, and nothing inside the
@@ -1146,8 +1345,10 @@ pub fn set_parent(engine: &Engine, id: InstanceId, parent: Option<InstanceId>) -
     let mut state = engine.state.borrow_mut();
     let moved = state.dom.get(id).is_some_and(|instance| instance.parent != parent);
     core::set_parent(&mut state, &engine.reflection, &hooks, id, parent).map_err(Flow::Error)?;
-    if moved && state.dom.get(id).is_some() {
-        let (_, levels) = part_placement(engine, &state, state.dom.at(id).class, id);
+    if moved && let Some(class) = state.dom.get(id).map(|instance| instance.class)
+        && engine.reflection.class(class).flags & crate::reflection::class_flags::BASE_PART != 0
+    {
+        let (_, levels) = crate::world::placement(&state.dom, &engine.reflection, engine.world().workspace, id);
         let seconds = if levels > 0 { changed_levels(&state, id, "Parent", false, levels, None) } else { 0.0 };
         if seconds > 0.0 {
             state.sched.charge(seconds);

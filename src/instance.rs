@@ -395,8 +395,9 @@ pub fn event_signal(state: &mut State, reflection: &Reflection, id: InstanceId, 
     signal
 }
 
+#[inline]
 fn is_value_object(reflection: &Reflection, class: ClassId) -> bool {
-    reflection.class_id("ValueBase").is_some_and(|base| reflection.class(class).is_a(base))
+    reflection.class(class).flags & crate::reflection::class_flags::VALUE_BASE != 0
 }
 
 /// GetPropertyChangedSignal's signal for `name` (created on first use).
@@ -575,17 +576,15 @@ pub fn raw_set_silent(state: &mut State, reflection: &Reflection, id: InstanceId
 /// did).
 fn store(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId, value: Value) -> (bool, Value) {
     let (changed, old) = state.dom.exchange(id, name, value);
-    if name == K::Name as NameId {
-        state.dom.refresh_name(reflection, id);
-    }
     if changed {
+        if name == K::Name as NameId {
+            state.dom.refresh_name(reflection, id);
+        }
         state.dom.touch_rigs_for_property(id, name);
         // (what a kept assembly was worked out from: world/joints.rs stored)
         super::world::joints::stored(state, id, name);
         // (a part's place in its world's spatial grid, filed again at the write: world/broadphase.rs stored)
         super::world::broadphase::stored(state, reflection, id, name);
-    }
-    if changed {
         state.dom.bump_version_of(id, name);
     }
     (changed, old)
@@ -644,7 +643,9 @@ pub fn notify_changed(
     old: Option<Value>,
 ) {
     // (a GuiObject's Interactable: GuiState's Changed first, styles/mod.rs)
-    crate::styles::before_changed(state, reflection, hooks, id, name, old.as_ref());
+    if name == state.styles.interactable {
+        crate::styles::before_changed(state, reflection, hooks, id, name, old.as_ref());
+    }
     notify_changed_events(state, reflection, hooks, id, name, old.as_ref());
     notify_changed_hooks(state, reflection, hooks, id, name, old);
 }
@@ -804,10 +805,25 @@ fn carried(
         Some(world) if Some(world) == touched.workspace => crate::cost::WORLD_WORKSPACE_PART,
         Some(_) => crate::cost::WORLD_MODEL_PART,
     };
-    let (before, after) = (world(old_parent), world(new_parent));
-    let crossed = if before == after { 0.0 } else { price(before) + price(after) };
     // (each instance, past the 2 kept ancestors its class's price was measured at, pays for the others: the same for every one)
     let each = kept.saturating_sub(2) as f64 * crate::cost::REPARENTED_KEPT;
+    let root_instance = state.dom.at(id);
+    if root_instance.children.is_empty() {
+        let part = touched.kind(root_instance.class) == crate::cost::ColdKind::Part;
+        let mut work = touched.reparented(root_instance.class) + each;
+        if part {
+            let (before, after) = (world(old_parent), world(new_parent));
+            if before != after {
+                work += price(before) + price(after);
+            }
+        }
+        if placed {
+            work += if part { crate::cost::PLACED_PART } else { crate::cost::PLACED_OTHER };
+        }
+        return work;
+    }
+    let (before, after) = (world(old_parent), world(new_parent));
+    let crossed = if before == after { 0.0 } else { price(before) + price(after) };
     let (mut work, mut nested) = (0.0, [0, 0]);
     // (each instance with its depth below the moved one, and whether a WorldRoot of the subtree holds it: the moved one never)
     let mut walk = vec![(id, 0usize, false)];
@@ -831,6 +847,9 @@ fn carried(
 /// How many instances `id`'s subtree holds, itself included, and the levels they sit below it past the first, summed for its other
 /// instances and its parts (cost.rs nested, REPARENTED_LOOSE_NESTED, MOVED_NESTED: a flat subtree has none).
 fn subtree_depths(state: &State, id: InstanceId) -> (usize, [usize; 2]) {
+    if state.dom.at(id).children.is_empty() {
+        return (1, [0, 0]);
+    }
     let touched = state.sched.touched.borrow();
     let (mut count, mut nested) = (0, [0, 0]);
     let mut walk = vec![(id, 0usize)];
@@ -852,15 +871,53 @@ fn subtree_depths(state: &State, id: InstanceId) -> (usize, [usize; 2]) {
     (count, nested)
 }
 
+/// Stack-backed ancestor chain (avoids two heap allocations per reparent for trees up to 16 deep).
+enum AncestryChain {
+    Inline { buf: [InstanceId; 16], len: u8 },
+    Heap(Vec<InstanceId>),
+}
+
+impl AncestryChain {
+    #[inline]
+    fn as_slice(&self) -> &[InstanceId] {
+        match self {
+            AncestryChain::Inline { buf, len } => &buf[..*len as usize],
+            AncestryChain::Heap(vec) => vec.as_slice(),
+        }
+    }
+}
+
+impl std::ops::Deref for AncestryChain {
+    type Target = [InstanceId];
+    #[inline]
+    fn deref(&self) -> &[InstanceId] {
+        self.as_slice()
+    }
+}
+
 /// `from` and its ancestors, nearest first.
-fn ancestry(state: &State, from: Option<InstanceId>) -> Vec<InstanceId> {
-    let mut chain = Vec::new();
+fn ancestry(state: &State, from: Option<InstanceId>) -> AncestryChain {
+    let mut buf = [InstanceId { index: 0, generation: 0 }; 16];
+    let mut len = 0usize;
     let mut current = from;
     while let Some(node) = current {
-        chain.push(node);
-        current = state.dom.at(node).parent;
+        if len < buf.len() {
+            buf[len] = node;
+            len += 1;
+            current = state.dom.at(node).parent;
+        } else {
+            let mut vec = Vec::with_capacity(32);
+            vec.extend_from_slice(&buf);
+            vec.push(node);
+            current = state.dom.at(node).parent;
+            while let Some(rest) = current {
+                vec.push(rest);
+                current = state.dom.at(rest).parent;
+            }
+            return AncestryChain::Heap(vec);
+        }
     }
-    chain
+    AncestryChain::Inline { buf, len: len as u8 }
 }
 
 /// FireDescendantEvents (DescendantAdded, DescendantRemoving), in the order a Studio client and the edit DataModel
@@ -974,7 +1031,7 @@ fn parent_lock(state: &State, reflection: &Reflection, id: InstanceId) -> Option
         return Some(Lock::Class);
     }
     if !locked {
-        return (instance.parent.is_none() && Some(instance.class) == reflection.class_id("DataModel")).then_some(Lock::Instance);
+        return (instance.parent.is_none() && Some(instance.class) == reflection.k(crate::reflection::KClass::DataModel)).then_some(Lock::Instance);
     }
     if is_service(state, reflection, id) {
         return Some(if class.parent_lock == ParentLock::Service { Lock::Class } else { Lock::Instance });
@@ -1039,7 +1096,7 @@ pub fn set_parent(
     // measured, roblox-sim 0.747, a client and a server, tools/parity/probes/instance_new_refusals.luau)
     if let Some(parent) = new_parent
         && reflection.class(state.dom.at(id).class).service
-        && Some(state.dom.at(parent).class) != reflection.class_id("DataModel")
+        && Some(state.dom.at(parent).class) != reflection.k(crate::reflection::KClass::DataModel)
     {
         let class = &reflection.class(state.dom.at(id).class).name;
         return Err(ScriptError::plain(format!("Invalid parent for Service. {class} cannot be parented to {} .", state.dom.at(parent).name)));
@@ -1058,36 +1115,52 @@ fn released_primaries(state: &State, reflection: &Reflection, leaving: &[Instanc
     if leaving.is_empty() {
         return None;
     }
-    let primary = reflection.name_id("PrimaryPart")?;
-    let models: Vec<InstanceId> = leaving
-        .iter()
-        .copied()
-        .filter(|&ancestor| match state.dom.raw_get(ancestor, primary) {
-            Some(Value::Instance(part)) => *part == id || state.dom.is_descendant_of(*part, id),
-            _ => false,
-        })
-        .collect();
-    (!models.is_empty()).then_some((primary, models))
+    let primary = reflection.primary_part?;
+    let mut models: Option<Vec<InstanceId>> = None;
+    for &ancestor in leaving {
+        let instance = state.dom.at(ancestor);
+        if !instance.has(flags::HOLDS_REFS) {
+            continue;
+        }
+        if let Some(Value::Instance(part)) = instance.stored(primary)
+            && (*part == id || state.dom.is_descendant_of(*part, id))
+        {
+            models.get_or_insert_with(Vec::new).push(ancestor);
+        }
+    }
+    models.map(|models| (primary, models))
 }
 
 /// The parent some classes require, as a playing client and a server refuse another (a Parent write and Instance.new's parent
 /// alike; nil and a parent's own move are fine): an AdPortal goes under a Part (no other BasePart), an Animator under a Humanoid or
 /// an AnimationController, a Bone under a BasePart or a Bone, a WrapLayer or WrapTarget under a MeshPart (measured, Studio 0.747:
 /// tools/parity/probes/instance_api_texts.luau).
+#[inline]
 fn parent_rule(reflection: &Reflection, class: ClassId, parent: ClassId) -> Option<&'static str> {
-    let is = |name: &str| reflection.is_a(parent, name);
+    use crate::reflection::parent_rules as pr;
+    let child_rule = reflection.class(class).parent_rule;
+    let parent_rule = reflection.class(parent).parent_rule;
+    if (parent_rule & pr::TEXT_CHANNEL_WINDOW) == 0 && (child_rule & pr::CHILD_MASK) == 0 {
+        return None;
+    }
+    parent_rule_slow(reflection, child_rule, parent_rule, parent)
+}
+
+#[cold]
+#[inline(never)]
+fn parent_rule_slow(reflection: &Reflection, child_rule: u8, parent_rule: u8, parent: ClassId) -> Option<&'static str> {
+    use crate::reflection::parent_rules as pr;
     // (a TextChannelWindow takes scripts and three UI objects only, a client and a server alike: measured, roblox-sim 0.747,
     // tools/parity/probes/parent_rules.luau)
-    if &*reflection.class(parent).name == "TextChannelWindow"
-        && !["Script", "LocalScript", "ModuleScript", "UICorner", "UIAspectRatioConstraint", "UISizeConstraint"].iter().any(|name| reflection.is_a(class, name))
-    {
+    if (parent_rule & pr::TEXT_CHANNEL_WINDOW) != 0 && (child_rule & pr::TEXT_CHANNEL_CHILD) == 0 {
         return Some("TextChannelWindow only accepts Script, LocalScript, ModuleScript, UICorner, UIAspectRatioConstraint, or UISizeConstraint as children");
     }
-    match &*reflection.class(class).name {
-        "AdPortal" if &*reflection.class(parent).name != "Part" => Some("AdPortal must be parented to a Part."),
-        "Animator" if !is("Humanoid") && !is("AnimationController") => Some("Animator has to be placed under Humanoid or AnimationController!"),
-        "Bone" if !is("BasePart") && !is("Bone") => Some("Bones must be parented to a BasePart or another Bone."),
-        "WrapLayer" | "WrapTarget" if !is("MeshPart") => Some("BaseWrap must be parented to a MeshPart."),
+    let is = |name: &str| reflection.is_a(parent, name);
+    match child_rule & pr::CHILD_MASK {
+        pr::AD_PORTAL if &*reflection.class(parent).name != "Part" => Some("AdPortal must be parented to a Part."),
+        pr::ANIMATOR if !is("Humanoid") && !is("AnimationController") => Some("Animator has to be placed under Humanoid or AnimationController!"),
+        pr::BONE if !is("BasePart") && !is("Bone") => Some("Bones must be parented to a BasePart or another Bone."),
+        pr::BASE_WRAP if !is("MeshPart") => Some("BaseWrap must be parented to a MeshPart."),
         _ => None,
     }
 }
@@ -1226,7 +1299,9 @@ fn reparent(
         super::services::context_actions::tool_moved(state, reflection, id, old, false);
         fire_event_measured(state, old, K::ChildRemoved as NameId, vec![Value::Instance(id)], SignalKind::ChildRemoved);
         // (an equipped tool leaving its model: its grip and Unequipped, before its AncestryChanged: services/tools.rs)
-        super::services::tools::left(state, reflection, hooks, id, old);
+        if state.collection.tools.has_held() {
+            super::services::tools::left(state, reflection, hooks, id, old);
+        }
     }
     if let Some(parent) = new_parent {
         // (Studio: every DescendantAdded of the subtree, then any before-child-added setup such as Players.PlayerAdded, then ChildAdded)
@@ -1263,7 +1338,9 @@ fn reparent(
         hook(state, id, old_parent, new_parent);
     }
     // (a Tool coming into a model with a Humanoid: Equipped, then its grip: services/tools.rs)
-    if let Some(parent) = new_parent {
+    if let Some(parent) = new_parent
+        && Some(state.dom.at(id).class) == state.collection.tools.class
+    {
         super::services::tools::entered(state, reflection, hooks, id, old_parent, parent);
     }
     // Joints and parts entering a WorldRoot link up, and those leaving every world leave their parts' lists of active joints

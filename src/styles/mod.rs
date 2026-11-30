@@ -92,10 +92,11 @@ pub(crate) struct Names {
 }
 
 /// What the engine keeps of styles beside the instances' own values ([`State::styles`])
-#[derive(Default)]
 pub struct Styles {
     /// The style classes' ids (None: the reflection has no styles)
     pub(crate) names: Option<Names>,
+    /// Cached `Interactable` NameId (`NameId::MAX` before install) for the 1-compare guard in `instance::notify_changed`
+    pub(crate) interactable: NameId,
     /// When each rule and derive last moved, and each Folder last moved into or out of a sheet or rule, by a count of such moves: the
     /// order rules entered their lists in. None for one that has not moved since it was made, loaded or copied (it entered with its
     /// tree, in the tree's order).
@@ -109,6 +110,29 @@ pub struct Styles {
     pub(crate) pass: resolve::Pass,
     /// The StyleQueries' activation
     pub(crate) queries: query::Queries,
+}
+
+impl Default for Styles {
+    fn default() -> Self {
+        Styles {
+            names: None,
+            interactable: NameId::MAX,
+            entered: FxHashMap::default(),
+            moves: 0,
+            stray: FxHashSet::default(),
+            styled: None,
+            pass: resolve::Pass::default(),
+            queries: query::Queries::default(),
+        }
+    }
+}
+
+impl Styles {
+    /// Whether any StyleLink or StyleQuery is currently live (inline guard for property/hierarchy hooks)
+    #[inline]
+    pub(crate) fn any_live(&self) -> bool {
+        self.pass.live || self.queries.live
+    }
 }
 
 /// Installs the style classes' behaviours and the hooks that keep their lists and note what the pass takes.
@@ -191,15 +215,17 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     {
         let mut state = engine.state.borrow_mut();
         state.styles.names = Some(names);
+        state.styles.interactable = interactable;
         state.styles.styled = Some(Rc::new(cast::Styled::load(reflection)));
-        // (the dom counts StyleLinks and StyleQueries from here on, whatever makes them: the pass's per-frame check)
+        // (the dom counts StyleLinks, StyleQueries, StyleSheets and StyleRules from here on)
         state.dom.count_of_class(link);
         state.dom.count_of_class(query);
+        state.dom.count_of_class(sheet);
+        state.dom.count_of_class(rule);
     }
     {
         let mut hooks = engine.hooks.borrow_mut();
-        hooks.hierarchy_changed.push(Box::new(lists::moved));
-        hooks.hierarchy_changed.push(Box::new(moved));
+        hooks.hierarchy_changed.push(Box::new(hierarchy_changed));
         hooks.instance_freed.push(Box::new(|state, id| {
             let styles = &mut state.styles;
             if !styles.entered.is_empty() || !styles.stray.is_empty() {
@@ -213,7 +239,11 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
                 styles.queries.freed(id, &mut styles.pass.roots);
             }
         }));
-        hooks.add_property_hook_for(&[priority, name, selector, properties, style_sheet, interactable, gui_state, conditions], Box::new(property_changed));
+        hooks.add_property_hook_for(&[priority], Box::new(lists::priority_changed));
+        hooks.add_styles_live_property_hook(
+            &[priority, name, selector, properties, style_sheet, interactable, gui_state, conditions],
+            Box::new(property_changed_live),
+        );
     }
     lists::install(engine, behaviors, &names, base);
     rules::install(engine, behaviors, &names);
@@ -235,7 +265,15 @@ fn top_sheet(state: &State, names: &Names, mut at: Option<InstanceId>) -> Option
     None
 }
 
-/// The hierarchy hook: what a move changes for the pass (two branches while no link and no query exists)
+/// Combined hierarchy hook: list order and what a move changes for the pass.
+fn hierarchy_changed(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+    lists::moved(state, id, old, new);
+    if state.styles.any_live() {
+        moved(state, id, old, new);
+    }
+}
+
+/// What a move changes for the pass (only called while a StyleLink or StyleQuery is live)
 fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
     if state.styles.queries.live {
         let queries = &mut state.styles.queries;
@@ -274,33 +312,31 @@ fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option
     }
 }
 
-/// The keyed property hook: Priority's list order, and what a change of a name, a selector, a rule's values, a link's or derive's
-/// sheet, Interactable or GuiState changes for the pass (a styled value the pass itself set is left out: State::styled_write)
-fn property_changed(state: &mut State, id: InstanceId, name: NameId) {
-    let Some(names) = state.styles.names.as_ref() else { return };
-    if name == names.priority {
-        lists::priority_changed(state, id, name);
+/// Property-change notification for the style pass and queries (`lists::priority_changed` stays registered on `Priority`).
+fn property_changed_live(state: &mut State, id: InstanceId, name: NameId) {
+    if state.styled_write {
+        return;
     }
+    let Some(names) = state.styles.names else { return };
     // (a query's conditions or name: it is checked again)
     if state.styles.queries.live
-        && let Some(names) = state.styles.names.as_ref()
         && (name == names.conditions || name == names.name)
         && state.dom.at(id).class == names.query
     {
         state.styles.queries.dirty.insert(id);
     }
-    if !state.styles.pass.live || state.styled_write {
+    if !state.styles.pass.live {
         return;
     }
-    let Some(names) = state.styles.names else { return };
-    let instance = state.dom.at(id);
-    let (class, parent) = (instance.class, instance.parent);
     if name == names.name {
+        let class = state.dom.at(id).class;
         // (a style instance's name changes nothing: a rule's names only its warnings)
         if class != names.rule && class != names.sheet && class != names.derive && class != names.link && class != names.folder && class != names.query {
             state.styles.pass.roots.insert(id);
         }
     } else if name == names.style_sheet {
+        let instance = state.dom.at(id);
+        let (class, parent) = (instance.class, instance.parent);
         if class == names.link {
             state.styles.pass.roots.extend(parent);
         } else if class == names.derive {
@@ -309,12 +345,15 @@ fn property_changed(state: &mut State, id: InstanceId, name: NameId) {
         }
     } else if name == names.interactable || name == names.gui_state {
         state.styles.pass.roots.insert(id);
-    } else if class == names.rule || class == names.derive {
-        let sheet = top_sheet(state, &names, Some(id));
-        let pass = &mut state.styles.pass;
-        pass.sheets.extend(sheet);
-        if name == names.selector {
-            pass.selectors.insert(id);
+    } else if name == names.priority || name == names.selector || name == names.properties {
+        let class = state.dom.at(id).class;
+        if class == names.rule || class == names.derive {
+            let sheet = top_sheet(state, &names, Some(id));
+            let pass = &mut state.styles.pass;
+            pass.sheets.extend(sheet);
+            if name == names.selector {
+                pass.selectors.insert(id);
+            }
         }
     }
 }

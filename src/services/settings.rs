@@ -169,8 +169,9 @@ impl Setting {
 }
 
 /// A settings root (GlobalSettings, UserSettings): a GenericSettings, the class of both.
+#[inline]
 pub fn is_root(reflection: &Reflection, class: ClassId) -> bool {
-    reflection.class_id("GenericSettings").is_some_and(|generic| reflection.class(class).is_a(generic))
+    reflection.class(class).flags & crate::reflection::class_flags::SETTINGS_ROOT != 0
 }
 
 /// The name a settings root's Parent write names: "The current thread cannot set 'settings parent' (lacking capability

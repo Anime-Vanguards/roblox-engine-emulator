@@ -39,12 +39,14 @@ pub fn tally_charge(seconds: f64) {
     }
 }
 
+#[inline]
 pub fn tally_write(class: &str, property: &str, changed: bool, placed: bool, seconds: f64) {
     if TALLY_ON.load(Ordering::Relaxed) {
         tally(format!("write {class}.{property} changed={changed} placed={placed}"), seconds);
     }
 }
 
+#[inline]
 pub fn tally_member(kind: &str, class: &str, member: impl FnOnce() -> String) {
     if TALLY_ON.load(Ordering::Relaxed) {
         tally(format!("{kind} {class}.{}", member()), 0.0);
@@ -2850,11 +2852,12 @@ pub fn place_write_scale(prices: &PlacePrices, place_id: f64, property: &str, pl
 /// [`WRITE_QUIET`]. `placed` is whether the instance is in the workspace; `server` whether a server writes, which only the members
 /// measured on both sides read ([`measured_write`]).
 pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: bool, placed: bool, server: bool) -> f64 {
+    use crate::reflection::class_flags as cf;
     if !changed {
         return WRITE_QUIET;
     }
-    // (the class's name only for a member measured_write may price: every other write pays a compare of its property's name)
-    if matches!(property, "TimePosition" | "Priority" | "Looped" | "Name")
+    let flags = reflection.class(class).flags;
+    if flags & (cf::ANIMATION_TRACK | cf::FLOAT_CURVE) != 0
         && let Some(price) = measured_write(&reflection.class(class).name, property, server)
     {
         return price;
@@ -2862,8 +2865,7 @@ pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: b
     if property == "Name" {
         return 0.30e-6;
     }
-    let part = reflection.is_a(class, "BasePart");
-    if part {
+    if flags & cf::BASE_PART != 0 {
         return 1e-6
             * match (placed, property) {
                 (true, "CFrame" | "Position" | "Orientation" | "Rotation" | "PivotOffset") => 1.43,
@@ -2877,25 +2879,24 @@ pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: b
                 (false, _) => 0.057,
             };
     }
-    if property == "Transform" && (reflection.is_a(class, "Motor6D") || reflection.is_a(class, "Bone")) {
+    if flags & cf::TRANSFORM != 0 && property == "Transform" {
         return 0.06e-6;
     }
-    if (property == "C0" || property == "C1") && reflection.is_a(class, "JointInstance") {
+    if flags & cf::JOINT != 0 && (property == "C0" || property == "C1") {
         return 0.14e-6;
     }
-    let name = &*reflection.class(class).name;
-    if property == "Text" && matches!(name, "TextLabel" | "TextButton" | "TextBox") {
+    if flags & cf::TEXT_OBJECT != 0 && property == "Text" {
         return TEXT_WRITE;
     }
-    if name == "Camera" {
+    if flags & cf::CAMERA != 0 {
         if let Some(price) = camera_write(property, placed) {
             return price;
         }
     }
-    if reflection.is_a(class, "Attachment") {
+    if flags & cf::ATTACHMENT != 0 {
         return 0.115e-6;
     }
-    if reflection.is_a(class, "GuiObject") {
+    if flags & cf::GUI_OBJECT != 0 {
         return 1e-6
             * match property {
                 "Size" => 0.245,
@@ -2907,10 +2908,10 @@ pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: b
                 _ => 0.203,
             };
     }
-    if reflection.is_a(class, "UIComponent") {
+    if flags & cf::UI_COMPONENT != 0 {
         return 1e-6 * if matches!(property, "Color" | "Transparency") { 0.218 } else { 0.20 };
     }
-    if ["ParticleEmitter", "Beam", "Trail", "Light", "Highlight", "Fire", "Smoke", "Sparkles"].iter().any(|kind| reflection.is_a(class, kind)) {
+    if flags & cf::EFFECT != 0 {
         return 0.176e-6;
     }
     0.30e-6
@@ -2992,7 +2993,7 @@ pub const REPLICATED_ATTRIBUTE: f64 = 0.28e-6;
 /// [`REPLICATED_WRITE`] by property (`clients`: a client is connected); nothing for a member whose server price was measured whole
 /// (a Sound's: [`SOUND_TIME_POSITION_WRITE`], [`sound_write`]; [`measured_write`]'s)
 pub fn replicated_write(reflection: &Reflection, class: ClassId, property: &str, clients: bool) -> f64 {
-    if reflection.is_a(class, "BasePart") {
+    if reflection.class(class).flags & crate::reflection::class_flags::BASE_PART != 0 {
         match property {
             "CFrame" | "Position" | "Orientation" | "Rotation" => return REPLICATED_PLACEMENT,
             "Size" => return REPLICATED_SIZE,
