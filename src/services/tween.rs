@@ -47,27 +47,82 @@ fn bounce_out(mut t: f64) -> f64 {
     }
 }
 
-fn ease_in(style: &str, t: f64) -> f64 {
-    let overshoot = f32r(1.70158);
-    let overshoot_plus_one = f32r(overshoot + 1.0);
-    match style {
-        "Linear" => t,
-        "Cubic" => f32r(t * t * t),
-        "Quart" => f32r(t * t * t * t),
-        "Quint" => f32r(t * t * t * t * t),
-        "Sine" => f32r(1.0 - (t * HALF_PI).cos()),
-        "Exponential" => f32r(2f64.powf(f32r(f32r(t - 1.0) * 10.0))),
-        "Circular" => f32r(1.0 - f32r(f32r(1.0 - f32r(t * t)).sqrt())),
-        "Back" => f32r(f32r(t * t) * f32r(f32r(overshoot_plus_one * t) - overshoot)),
-        "Elastic" => f32r((13.0 * HALF_PI * t).sin() * 2f64.powf(f32r(f32r(t - 1.0) * 10.0))),
-        "Bounce" => f32r(1.0 - bounce_out(f32r(1.0 - t))),
-        // Quad, and unknown styles
-        _ => f32r(t * t),
+/// Pre-parsed easing style for hot steppers (bit-exact with [`ease`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EaseStyle {
+    Linear,
+    Quad,
+    Cubic,
+    Quart,
+    Quint,
+    Sine,
+    Exponential,
+    Circular,
+    Back,
+    Elastic,
+    Bounce,
+}
+
+impl EaseStyle {
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "Linear" => Self::Linear,
+            "Cubic" => Self::Cubic,
+            "Quart" => Self::Quart,
+            "Quint" => Self::Quint,
+            "Sine" => Self::Sine,
+            "Exponential" => Self::Exponential,
+            "Circular" => Self::Circular,
+            "Back" => Self::Back,
+            "Elastic" => Self::Elastic,
+            "Bounce" => Self::Bounce,
+            _ => Self::Quad,
+        }
     }
 }
 
-/// Services.Ease (TweenService:GetValue for style / direction names).
-pub fn ease(alpha: f64, style: &str, direction: &str) -> f64 {
+/// Pre-parsed easing direction for hot steppers (bit-exact with [`ease`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EaseDirection {
+    In,
+    Out,
+    InOut,
+}
+
+impl EaseDirection {
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "In" => Self::In,
+            "Out" => Self::Out,
+            _ => Self::InOut,
+        }
+    }
+}
+
+#[inline]
+fn ease_in_fast(style: EaseStyle, t: f64) -> f64 {
+    match style {
+        EaseStyle::Linear => t,
+        EaseStyle::Cubic => f32r(t * t * t),
+        EaseStyle::Quart => f32r(t * t * t * t),
+        EaseStyle::Quint => f32r(t * t * t * t * t),
+        EaseStyle::Sine => f32r(1.0 - (t * HALF_PI).cos()),
+        EaseStyle::Exponential => f32r(2f64.powf(f32r(f32r(t - 1.0) * 10.0))),
+        EaseStyle::Circular => f32r(1.0 - f32r(f32r(1.0 - f32r(t * t)).sqrt())),
+        EaseStyle::Back => {
+            let overshoot = f32r(1.70158);
+            let overshoot_plus_one = f32r(overshoot + 1.0);
+            f32r(f32r(t * t) * f32r(f32r(overshoot_plus_one * t) - overshoot))
+        }
+        EaseStyle::Elastic => f32r((13.0 * HALF_PI * t).sin() * 2f64.powf(f32r(f32r(t - 1.0) * 10.0))),
+        EaseStyle::Bounce => f32r(1.0 - bounce_out(f32r(1.0 - t))),
+        EaseStyle::Quad => f32r(t * t),
+    }
+}
+
+/// [`ease`] with pre-parsed style and direction (no string matching per step).
+#[inline]
+pub(crate) fn ease_fast(alpha: f64, style: EaseStyle, direction: EaseDirection) -> f64 {
     let t = f32r(alpha);
     if t <= 0.0 {
         return 0.0;
@@ -75,11 +130,16 @@ pub fn ease(alpha: f64, style: &str, direction: &str) -> f64 {
         return 1.0;
     }
     match direction {
-        "In" => ease_in(style, t),
-        "Out" => f32r(1.0 - ease_in(style, f32r(1.0 - t))),
-        _ if t < 0.5 => f32r(ease_in(style, f32r(t * 2.0)) * 0.5),
-        _ => f32r(1.0 - f32r(ease_in(style, f32r(f32r(1.0 - t) * 2.0)) * 0.5)),
+        EaseDirection::In => ease_in_fast(style, t),
+        EaseDirection::Out => f32r(1.0 - ease_in_fast(style, f32r(1.0 - t))),
+        EaseDirection::InOut if t < 0.5 => f32r(ease_in_fast(style, f32r(t * 2.0)) * 0.5),
+        EaseDirection::InOut => f32r(1.0 - f32r(ease_in_fast(style, f32r(f32r(1.0 - t) * 2.0)) * 0.5)),
     }
+}
+
+/// Services.Ease (TweenService:GetValue for style / direction names).
+pub fn ease(alpha: f64, style: &str, direction: &str) -> f64 {
+    ease_fast(alpha, EaseStyle::from_name(style), EaseDirection::from_name(direction))
 }
 
 fn lerp_float(a: f64, b: f64, t: f64) -> f64 {
@@ -139,7 +199,29 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Pre-resolved interpolation descriptor for a style transition property (avoids reflection lookups per step).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct BlendSpec {
+    kind: Kind,
+    number: NumberKind,
+}
+
+/// Resolves the interpolation descriptor for a style transition property; None where it switches at midpoint instead.
+pub(crate) fn blend_spec(info: &crate::reflection::PropertyInfo) -> Option<BlendSpec> {
+    let kind = Kind::of(info.script_type, &info.script_type_name)?;
+    if matches!(kind, Kind::Boolean | Kind::CFrame) {
+        return None;
+    }
+    Some(BlendSpec { kind, number: number_kind(info) })
+}
+
+/// Blends `from` toward `to` by `eased` using a pre-resolved [`BlendSpec`].
+#[inline]
+pub(crate) fn blend_fast(spec: BlendSpec, from: &Value, to: &Value, eased: f64) -> Value {
+    lerp_value(spec.kind, spec.number, from, to, eased)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NumberKind {
     Double,
     Integer,
@@ -205,12 +287,9 @@ fn lerp(_lua: &Lua, kind: Kind, number: NumberKind, a: &LuaValue, b: &LuaValue, 
 /// A property's value `eased` of the way from `from` to `to`, as TweenService blends it, for a style transition
 /// (styles/transition.rs); None for a type a style transition switches at its midpoint instead (a bool, a string, an enum: measured,
 /// tools/parity/probes/style_motion.luau) and a CFrame (no styled property is one)
+#[allow(dead_code)]
 pub(crate) fn blend(info: &crate::reflection::PropertyInfo, from: &Value, to: &Value, eased: f64) -> Option<Value> {
-    let kind = Kind::of(info.script_type, &info.script_type_name)?;
-    if matches!(kind, Kind::Boolean | Kind::CFrame) {
-        return None;
-    }
-    Some(lerp_value(kind, number_kind(info), from, to, eased))
+    blend_spec(info).map(|spec| blend_fast(spec, from, to, eased))
 }
 
 fn number_kind(info: &crate::reflection::PropertyInfo) -> NumberKind {

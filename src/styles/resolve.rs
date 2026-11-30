@@ -31,6 +31,7 @@
 //! derive or token change: the instances whose link's sheet holds it), each against the rules its class, name or tags can
 //! match (Cascade's index by the last segment). The pass charges no script: only the calls are priced.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -45,6 +46,14 @@ use super::{
     transition::{self, Running, Timing},
 };
 use crate::{ClassId, Engine, InstanceId, NameId, Reflection, State, instance as core, value::{Str, Value}};
+
+/// Pre-cast values and warnings for one `(StyleRule, ClassId)` pair (valid for the lifetime of its [`Cascade`]).
+struct RuleApplied {
+    /// Sorted by `NameId`, last property wins within the rule (UICorner `CornerRadius` already expanded to its four corners).
+    values: Box<[(NameId, Value)]>,
+    /// Failed casts in original `rule.props` order: `(prop_index, reason)`.
+    warns: Box<[(u32, Box<str>)]>,
+}
 
 /// A rule's value under a name, its token resolved for the rule
 #[derive(Clone, Debug)]
@@ -73,6 +82,8 @@ pub(crate) struct Compiled {
     pub pseudo: Box<[PseudoGroup]>,
     pub props: Box<[Prop]>,
     pub transitions: Rc<transition::Compiled>,
+    /// Per-class pre-cast property results for this rule (typically 1-4 classes)
+    applied: std::cell::RefCell<Vec<(ClassId, RuleApplied)>>,
 }
 
 /// A linked sheet's rules in cascade order, indexed by what their groups' last segment names
@@ -85,6 +96,8 @@ pub(crate) struct Cascade {
     pub transitions: bool,
     /// A rule of it styles a pseudo-instance
     pub pseudo: bool,
+    /// A rule of it matches a `:State` selector (walk tracks DFS `NonInteractable` state only then)
+    pub states: bool,
     by_name: FxHashMap<Str, Vec<u32>>,
     by_tag: FxHashMap<Str, Vec<u32>>,
     by_class: FxHashMap<ClassId, Vec<u32>>,
@@ -100,6 +113,9 @@ impl Cascade {
             self.transitions |= !rule.transitions.is_empty();
             self.pseudo |= !rule.pseudo.is_empty();
             for group in rule.groups.iter().chain(rule.pseudo.iter().map(|pseudo| &pseudo.group)) {
+                if !self.states && group.segments.iter().any(|segment| segment.states != 0) {
+                    self.states = true;
+                }
                 let Some(target) = group.target() else { continue };
                 let list = if let Some(name) = &target.name {
                     self.by_name.entry(name.clone()).or_default()
@@ -137,25 +153,40 @@ impl Cascade {
         found
     }
 
-    /// The rules that may style an instance of `class` named `name` with `tags`, in cascade order, into `out`
-    fn candidates(&self, reflection: &Reflection, class: ClassId, name: &Str, tags: &[Str], out: &mut Vec<u32>) {
-        out.clear();
-        out.extend_from_slice(&self.class_rules(reflection, class));
+    /// Merges name/tag rules into `out` when any match `name` or `tags`, returning `true` if `out` was populated
+    /// (and `false` when `base` alone is the exact candidate list, avoiding a copy).
+    #[inline]
+    fn extra_candidates(&self, base: &[u32], instance: &crate::dom::Instance, out: &mut Vec<u32>) -> bool {
+        if self.by_name.is_empty() && self.by_tag.is_empty() {
+            return false;
+        }
+        let name_list = if self.by_name.is_empty() { None } else { self.by_name.get(&instance.name) };
+        let tags: &[Str] = if !self.by_tag.is_empty() && instance.has_cold() { &instance.cold().tags } else { &[] };
+        if name_list.is_none() && tags.is_empty() {
+            return false;
+        }
         let mut more = false;
-        if let Some(list) = self.by_name.get(name) {
+        if let Some(list) = name_list {
+            out.clear();
+            out.extend_from_slice(base);
             out.extend_from_slice(list);
             more = true;
         }
         for tag in tags {
             if let Some(list) = self.by_tag.get(tag) {
+                if !more {
+                    out.clear();
+                    out.extend_from_slice(base);
+                    more = true;
+                }
                 out.extend_from_slice(list);
-                more = true;
             }
         }
         if more {
             out.sort_unstable();
             out.dedup();
         }
+        more
     }
 }
 
@@ -209,18 +240,211 @@ fn get(values: &[(NameId, Value)], name: NameId) -> Option<&Value> {
 
 /// Sets (Some) or removes (None) a value by name in a sorted list
 fn put(values: &mut Vec<(NameId, Value)>, name: NameId, value: Option<Value>) {
-    match (values.binary_search_by_key(&name, |(id, _)| *id), value) {
-        (Ok(index), Some(value)) => values[index].1 = value,
-        (Err(index), Some(value)) => values.insert(index, (name, value)),
-        (Ok(index), None) => {
-            values.remove(index);
+    if let Some(value) = value {
+        if values.last().is_none_or(|(last, _)| *last < name) {
+            values.push((name, value));
+            return;
         }
-        (Err(_), None) => {}
+        match values.binary_search_by_key(&name, |(id, _)| *id) {
+            Ok(index) => values[index].1 = value,
+            Err(index) => values.insert(index, (name, value)),
+        }
+    } else if let Ok(index) = values.binary_search_by_key(&name, |(id, _)| *id) {
+        values.remove(index);
     }
 }
 
 /// A running transition's key: the instance, its pseudo-instance's class (None: its own property), the property
 pub(crate) type RunKey = (InstanceId, Option<ClassId>, NameId);
+
+/// Running transitions kept in exact start order so [`step`] iterates without allocating or sorting,
+/// while point lookups, frees, and per-instance removal stay O(1) when an instance has none.
+#[derive(Default)]
+pub(crate) struct RunningSet {
+    slots: Vec<Option<Running>>,
+    by_key: FxHashMap<RunKey, usize>,
+    per_instance: FxHashMap<InstanceId, u32>,
+    live: usize,
+    /// True if any instance has >1 running transition (conservatively cleared when `live == 0`)
+    multi_instance: bool,
+}
+
+impl RunningSet {
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
+
+    #[allow(dead_code)]
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.live
+    }
+
+    #[inline]
+    pub fn get(&self, key: &RunKey) -> Option<&Running> {
+        self.by_key.get(key).and_then(|&idx| self.slots[idx].as_ref())
+    }
+
+    pub fn insert(&mut self, key: RunKey, running: Running) {
+        let idx = self.slots.len();
+        self.slots.push(Some(running));
+        if let Some(old_idx) = self.by_key.insert(key, idx) {
+            self.slots[old_idx] = None;
+        } else {
+            self.live += 1;
+            let count = self.per_instance.entry(key.0).or_default();
+            *count += 1;
+            if *count > 1 {
+                self.multi_instance = true;
+            }
+        }
+    }
+
+    pub fn remove(&mut self, key: &RunKey) {
+        let Some(idx) = self.by_key.remove(key) else { return };
+        self.slots[idx] = None;
+        self.live -= 1;
+        self.dec_instance(key.0);
+        if self.live == 0 {
+            self.slots.clear();
+            self.multi_instance = false;
+        }
+    }
+
+    #[inline]
+    fn remove_slot(&mut self, idx: usize, key: RunKey) {
+        self.slots[idx] = None;
+        if self.by_key.remove(&key).is_some() {
+            self.live -= 1;
+            self.dec_instance(key.0);
+        }
+    }
+
+    #[inline]
+    fn dec_instance(&mut self, id: InstanceId) {
+        if let std::collections::hash_map::Entry::Occupied(mut entry) = self.per_instance.entry(id) {
+            let count = entry.get_mut();
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                entry.remove();
+            }
+        }
+    }
+
+    pub fn remove_instance(&mut self, id: InstanceId) {
+        if self.live == 0 || self.per_instance.remove(&id).is_none() {
+            return;
+        }
+        let mut removed = 0usize;
+        self.by_key.retain(|key, &mut idx| {
+            if key.0 == id {
+                self.slots[idx] = None;
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        self.live -= removed;
+        if self.live == 0 {
+            self.slots.clear();
+            self.multi_instance = false;
+        }
+    }
+
+    pub fn retain_for_instance(&mut self, id: InstanceId, keep: impl Fn(Option<ClassId>) -> bool) {
+        if self.live == 0 || !self.per_instance.contains_key(&id) {
+            return;
+        }
+        let mut removed = 0usize;
+        self.by_key.retain(|key, &mut idx| {
+            if key.0 == id && !keep(key.1) {
+                self.slots[idx] = None;
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        if removed == 0 {
+            return;
+        }
+        self.live -= removed;
+        if let std::collections::hash_map::Entry::Occupied(mut entry) = self.per_instance.entry(id) {
+            let left = entry.get().saturating_sub(removed as u32);
+            if left == 0 {
+                entry.remove();
+            } else {
+                *entry.get_mut() = left;
+            }
+        }
+        if self.live == 0 {
+            self.slots.clear();
+            self.multi_instance = false;
+        }
+    }
+
+    fn maybe_compact(&mut self) {
+        if self.live == 0 {
+            self.slots.clear();
+            self.multi_instance = false;
+            return;
+        }
+        if self.slots.len() > self.live.saturating_mul(2) + 64 {
+            let mut write = 0usize;
+            for read in 0..self.slots.len() {
+                if let Some(running) = self.slots[read].take() {
+                    let key = (running.id, running.pseudo, running.name);
+                    self.slots[write] = Some(running);
+                    if let Some(entry) = self.by_key.get_mut(&key) {
+                        *entry = write;
+                    }
+                    write += 1;
+                }
+            }
+            self.slots.truncate(write);
+        }
+    }
+}
+
+/// Reusable per-pass scratch buffers kept on [`Pass`] across frames to eliminate steady-state heap allocations.
+#[derive(Default)]
+pub(crate) struct PassScratch {
+    changes: Vec<Change>,
+    change_names: Vec<NameId>,
+    change_pseudo: Vec<(ClassId, NameId)>,
+    own_buf: Vec<(NameId, Value)>,
+    pseudo_buf: Vec<Pseudo>,
+    pseudo_pool: Vec<Vec<(NameId, Value)>>,
+    pseudo_made: Vec<ClassId>,
+    candidates: Vec<u32>,
+    ni_path: Vec<(InstanceId, bool)>,
+    walk_stack: Vec<(InstanceId, Option<u32>, bool, usize)>,
+    signal_buf: Vec<(NameId, crate::signal::SignalId)>,
+}
+
+impl PassScratch {
+    fn reset_for_pass(&mut self) {
+        self.changes.clear();
+        self.change_names.clear();
+        self.change_pseudo.clear();
+        self.own_buf.clear();
+        for mut old in self.pseudo_buf.drain(..) {
+            old.values.clear();
+            self.pseudo_pool.push(old.values);
+        }
+        self.pseudo_made.clear();
+        self.candidates.clear();
+        self.ni_path.clear();
+        self.walk_stack.clear();
+        self.signal_buf.clear();
+    }
+
+    fn release(&mut self) {
+        *self = Self::default();
+    }
+}
 
 /// What the pass keeps between frames ([`super::Styles::pass`])
 #[derive(Default)]
@@ -235,39 +459,46 @@ pub(crate) struct Pass {
     pub sheets: FxHashSet<InstanceId>,
     /// Rules whose Selector was written (their SelectorError, and their nested rules')
     pub selectors: FxHashSet<InstanceId>,
-    /// The tree changed: a link's sheet or a cascade's sheet may have entered or left the DataModel through an ancestor
+    /// A cascade member sheet may have entered or left the DataModel through a move
     pub moved: bool,
+    /// A StyleLink or StyleSheet moved/changed (or StyleLink count changed): rebuild `first_links` and `links`
+    pub links_dirty: bool,
+    /// StyleLink count observed at the last pass (catches cloned/freed links without hierarchy hooks)
+    pub last_link_count: usize,
     pub store: FxHashMap<InstanceId, Entry>,
     pub rules: FxHashMap<InstanceId, RuleCache>,
     /// By linked sheet
     pub cascades: FxHashMap<InstanceId, Rc<Cascade>>,
+    /// Each parent's first StyleLink child (persisted across frames; rebuilt when `full || links_dirty`)
+    pub first_links: FxHashMap<InstanceId, InstanceId>,
     /// Each link's sheet as the last pass found it (None: no sheet in the DataModel)
     pub links: FxHashMap<InstanceId, Option<InstanceId>>,
-    /// The transitions running, with the order they started in (their steps' signals follow it)
-    pub running: FxHashMap<RunKey, (u64, Running)>,
-    pub started: u64,
+    /// The transitions running, in the order they started in (their steps' signals follow it)
+    pub running: RunningSet,
     /// The pseudo-instance classes' defaults are made
     pub defaults: bool,
+    /// Reusable pass scratch buffers
+    scratch: PassScratch,
 }
 
 impl Pass {
     /// Whether the pass has anything to do (the per-frame check, after [`Pass::live`] is current)
     pub fn calm(&self) -> bool {
-        !self.full && self.roots.is_empty() && self.sheets.is_empty() && self.selectors.is_empty() && !self.moved && self.running.is_empty()
+        !self.full && !self.links_dirty && self.roots.is_empty() && self.sheets.is_empty() && self.selectors.is_empty() && !self.moved && self.running.is_empty()
     }
 
     /// Forgets an instance freed
     pub fn freed(&mut self, id: InstanceId) {
         self.store.remove(&id);
         self.rules.remove(&id);
-        self.links.remove(&id);
+        if self.links.remove(&id).is_some() || self.first_links.contains_key(&id) || self.cascades.remove(&id).is_some() {
+            self.links_dirty = true;
+            self.moved = true;
+        }
         self.roots.remove(&id);
         self.selectors.remove(&id);
         self.sheets.remove(&id);
-        self.cascades.remove(&id);
-        if !self.running.is_empty() {
-            self.running.retain(|key, _| key.0 != id);
-        }
+        self.running.remove_instance(id);
     }
 }
 
@@ -283,20 +514,6 @@ fn in_data_model(state: &State, id: InstanceId, game: InstanceId) -> bool {
     false
 }
 
-/// Whether instances below `id` may be styled: `id` in the DataModel, under the Workspace, StarterGui, Lighting or Players
-fn styled_place(state: &State, names: &Names, id: InstanceId, game: InstanceId) -> bool {
-    let mut below = None;
-    let mut at = Some(id);
-    while let Some(here) = at {
-        if here == game {
-            return below.is_some_and(|service: InstanceId| names.places.contains(&state.dom.at(service).class));
-        }
-        below = Some(here);
-        at = state.dom.at(here).parent;
-    }
-    false
-}
-
 /// A link's sheet: its StyleSheet if that is a sheet in the DataModel
 fn link_sheet(state: &State, names: &Names, link: InstanceId, game: InstanceId) -> Option<InstanceId> {
     let sheet = state.dom.raw_get(link, names.style_sheet).and_then(Value::as_instance)?;
@@ -304,21 +521,61 @@ fn link_sheet(state: &State, names: &Names, link: InstanceId, game: InstanceId) 
     (instance.class == names.sheet && in_data_model(state, sheet, game)).then_some(sheet)
 }
 
-/// The GuiState matching reads (mod.rs gui_state)
-struct States<'a> {
+/// The GuiState matching reads using the DFS walk's O(1) `NonInteractable` path state
+struct WalkStates<'a> {
     names: &'a Names,
     reflection: &'a Reflection,
+    /// Active DFS path from walk root to current instance: `(id, non_interactable)`
+    path: &'a [(InstanceId, bool)],
+    /// Cached default GuiState value for the most recently queried class
+    default_gui_state: Cell<(ClassId, u8)>,
 }
 
-impl Element for States<'_> {
+impl Element for WalkStates<'_> {
+    #[inline]
     fn state(&self, state: &State, id: InstanceId) -> Option<u8> {
-        let class = state.dom.at(id).class;
-        if !self.reflection.class(class).is_a(self.names.gui_object) {
+        let inst = state.dom.at(id);
+        let class = inst.class;
+        if self.reflection.class(class).flags & crate::reflection::class_flags::GUI_OBJECT == 0 {
             return None;
         }
-        let item = super::gui_state(state, self.reflection, self.names, id);
-        Some(self.reflection.enum_item_info(item).value as u8)
+        let ni = if let Some(&(last_id, last_ni)) = self.path.last()
+            && last_id == id
+        {
+            last_ni
+        } else if let Some(&(_, found_ni)) = self.path.iter().rev().find(|&&(at, _)| at == id) {
+            found_ni
+        } else {
+            super::non_interactable(state, self.names, self.reflection, id)
+        };
+        if ni {
+            return Some(self.names.non_interactable_value);
+        }
+        match inst.stored(self.names.gui_state) {
+            Some(Value::EnumItem(item)) if *item != self.names.non_interactable => Some(self.reflection.enum_item_info(*item).value as u8),
+            Some(_) => Some(self.names.idle_value),
+            None => {
+                let (cached_class, cached_val) = self.default_gui_state.get();
+                if cached_class == class {
+                    return Some(cached_val);
+                }
+                let val = match state.dom.defaults.get(class, self.names.gui_state) {
+                    Some(Value::EnumItem(item)) if *item != self.names.non_interactable => self.reflection.enum_item_info(*item).value as u8,
+                    _ => self.names.idle_value,
+                };
+                self.default_gui_state.set((class, val));
+                Some(val)
+            }
+        }
     }
+}
+
+/// Active StyleLink resolved once per scope root during [`Cx::walk`]
+struct WalkLink {
+    link: InstanceId,
+    root: InstanceId,
+    cascade: Rc<Cascade>,
+    affected: bool,
 }
 
 /// One pass's work, its state borrowed
@@ -328,28 +585,87 @@ struct Cx<'a> {
     names: Names,
     styled: &'a Styled,
     game: InstanceId,
-    /// Each parent's first StyleLink child
+    /// Each parent's first StyleLink child (taken from `Pass::first_links` for the walk, returned after)
     first_links: FxHashMap<InstanceId, InstanceId>,
     /// Links whose cascade changed (their instances restyle)
     affected: FxHashSet<InstanceId>,
     /// Rules composed this pass
     composed: FxHashMap<InstanceId, Rc<Selector>>,
     warnings: Vec<String>,
-    changes: Vec<Change>,
-    /// Each changed instance's place in `changes` (a pass that steps an instance's transition and restyles it fires its signals once)
+    /// Each changed instance's place in `buf.changes` (populated only when `step()` may collide with another step or `run()`)
     changed: FxHashMap<InstanceId, usize>,
     visited: FxHashSet<InstanceId>,
-    scratch: Vec<u32>,
     matched: Matched,
+    /// Persistent scratch buffers borrowed from `Pass::scratch` for the duration of the pass
+    buf: PassScratch,
+    /// Cached `Cascade::class_rules` for the most recent `(cascade, class)`
+    class_rules_cache: Option<(*const Cascade, ClassId, Rc<[u32]>)>,
+    /// Cached default `Interactable == false` for the most recent `GuiObject` class
+    last_ni_default: (ClassId, bool),
+    /// Whether any active cascade matches a `:State` selector
+    any_cascade_states: bool,
 }
 
-/// What the pass did to one instance: the names whose styled value changed (every one it had or has when it entered or left reach),
-/// and its pseudo-instances' (by class)
+/// What the pass did to one instance: slice ranges into `PassScratch::{change_names, change_pseudo}`.
+#[derive(Clone, Copy)]
 struct Change {
     id: InstanceId,
+    names_start: u32,
+    names_len: u32,
+    pseudo_start: u32,
+    pseudo_len: u32,
     reach: bool,
-    names: Vec<NameId>,
-    pseudo: Vec<(ClassId, NameId)>,
+}
+
+impl Change {
+    #[inline]
+    fn names<'a>(&self, pool: &'a [NameId]) -> &'a [NameId] {
+        let start = self.names_start as usize;
+        &pool[start..start + self.names_len as usize]
+    }
+
+    #[inline]
+    fn pseudo<'a>(&self, pool: &'a [(ClassId, NameId)]) -> &'a [(ClassId, NameId)] {
+        let start = self.pseudo_start as usize;
+        &pool[start..start + self.pseudo_len as usize]
+    }
+}
+
+/// Appends unique items to a `Change`'s slice in a flat arena, relocating the slice to the end only when needed.
+fn append_unique_arena<T: Copy + PartialEq>(pool: &mut Vec<T>, start: &mut u32, len: &mut u32, extra: &[T]) {
+    if extra.is_empty() {
+        return;
+    }
+    let s = *start as usize;
+    let l = *len as usize;
+    // Fast check: if all extra items are already present, do nothing.
+    let mut need_any = false;
+    for item in extra {
+        if !pool[s..s + l].contains(item) {
+            need_any = true;
+            break;
+        }
+    }
+    if !need_any {
+        return;
+    }
+    if s + l != pool.len() {
+        let new_start = pool.len();
+        pool.reserve(l + extra.len());
+        for i in 0..l {
+            let v = pool[s + i];
+            pool.push(v);
+        }
+        *start = new_start as u32;
+    }
+    let cur_start = *start as usize;
+    for &item in extra {
+        let cur_end = cur_start + *len as usize;
+        if !pool[cur_start..cur_end].contains(&item) {
+            pool.push(item);
+            *len += 1;
+        }
+    }
 }
 
 /// The rules that matched the instance `values` last resolved (only where its cascade has a transition: `settle` reads them)
@@ -360,26 +676,66 @@ struct Matched {
 }
 
 impl Cx<'_> {
-    /// The change this pass's transition steps made to `id` (a new one at first; a restyle after them merges into it)
-    fn change(&mut self, id: InstanceId) -> &mut Change {
-        let index = *self.changed.entry(id).or_insert_with(|| {
-            self.changes.push(Change { id, reach: false, names: Vec::new(), pseudo: Vec::new() });
-            self.changes.len() - 1
-        });
-        &mut self.changes[index]
+    /// Records one transition step's changed property for `id` (merging into an existing Change if `track_map`).
+    #[inline]
+    fn record_step(&mut self, id: InstanceId, of: Option<ClassId>, name: NameId, track_map: bool) {
+        if !track_map {
+            let (names_start, names_len, pseudo_start, pseudo_len) = match of {
+                None => {
+                    let s = self.buf.change_names.len() as u32;
+                    self.buf.change_names.push(name);
+                    (s, 1, 0, 0)
+                }
+                Some(class) => {
+                    let s = self.buf.change_pseudo.len() as u32;
+                    self.buf.change_pseudo.push((class, name));
+                    (0, 0, s, 1)
+                }
+            };
+            self.buf.changes.push(Change { id, names_start, names_len, pseudo_start, pseudo_len, reach: false });
+            return;
+        }
+        if let Some(&index) = self.changed.get(&id) {
+            let change = &mut self.buf.changes[index];
+            match of {
+                None => append_unique_arena(&mut self.buf.change_names, &mut change.names_start, &mut change.names_len, &[name]),
+                Some(class) => append_unique_arena(&mut self.buf.change_pseudo, &mut change.pseudo_start, &mut change.pseudo_len, &[(class, name)]),
+            }
+            return;
+        }
+        let (names_start, names_len, pseudo_start, pseudo_len) = match of {
+            None => {
+                let s = self.buf.change_names.len() as u32;
+                self.buf.change_names.push(name);
+                (s, 1, 0, 0)
+            }
+            Some(class) => {
+                let s = self.buf.change_pseudo.len() as u32;
+                self.buf.change_pseudo.push((class, name));
+                (0, 0, s, 1)
+            }
+        };
+        let index = self.buf.changes.len();
+        self.buf.changes.push(Change { id, names_start, names_len, pseudo_start, pseudo_len, reach: false });
+        self.changed.insert(id, index);
     }
 
-    /// The link styling an instance whose parent is `parent` (walking up): (link, scope root)
-    fn link_above(&self, state: &State, links: &FxHashMap<InstanceId, Option<InstanceId>>, mut at: Option<InstanceId>) -> Option<(InstanceId, InstanceId)> {
-        while let Some(here) = at {
-            if let Some(&link) = self.first_links.get(&here)
-                && links.get(&link).copied().flatten().is_some()
-            {
-                return Some((link, here));
-            }
-            at = state.dom.at(here).parent;
+    #[inline]
+    fn own_non_interactable(&mut self, state: &State, id: InstanceId, class: ClassId) -> bool {
+        if self.reflection.class(class).flags & crate::reflection::class_flags::GUI_OBJECT == 0 {
+            return false;
         }
-        None
+        match state.dom.at(id).stored(self.names.interactable) {
+            Some(Value::Bool(on)) => !*on,
+            Some(_) => false,
+            None => {
+                if self.last_ni_default.0 != class {
+                    let ni = state.dom.defaults.get(class, self.names.interactable).and_then(Value::as_bool) == Some(false);
+                    self.last_ni_default = (class, ni);
+                }
+                self.last_ni_default.1
+            }
+        }
     }
 
     /// A rule's own selector (cached by its Selector's bytes)
@@ -594,7 +950,14 @@ impl Cx<'_> {
                 })
                 .collect();
             let transitions = self.transitions(state, rules, rule);
-            out.rules.push(Compiled { rule, groups: groups.into(), pseudo: pseudo.into(), props, transitions });
+            out.rules.push(Compiled {
+                rule,
+                groups: groups.into(),
+                pseudo: pseudo.into(),
+                props,
+                transitions,
+                applied: std::cell::RefCell::new(Vec::new()),
+            });
         }
         ancestors.push(rule);
         for nested in rules_of(state, rule) {
@@ -603,11 +966,11 @@ impl Cx<'_> {
         ancestors.pop();
     }
 
-    /// One rule's values onto `out` for an instance (or pseudo-instance) of `class`: each cast to its property, a later rule's
-    /// replacing an earlier one's, one that does not cast warned and left (the fall-through)
-    #[allow(clippy::too_many_arguments)]
-    fn apply(engine: &Engine, reflection: &Reflection, styled: &Styled, names: &Names, warnings: &mut Vec<String>, state: &State, rule: &Compiled, class: ClassId, out: &mut Vec<(NameId, Value)>) {
-        for prop in rule.props.iter() {
+    /// Computes and caches the cast property values and failed-cast reasons for `(rule, class)`.
+    fn compute_applied(engine: &Engine, reflection: &Reflection, styled: &Styled, names: &Names, rule: &Compiled, class: ClassId) -> RuleApplied {
+        let mut values: Vec<(NameId, Value)> = Vec::new();
+        let mut warns: Vec<(u32, Box<str>)> = Vec::new();
+        for (prop_index, prop) in rule.props.iter().enumerate() {
             let Some(name) = prop.name else { continue };
             let Some(target) = styled.target(reflection, class, name) else { continue };
             let Some(info) = reflection.class_property(class, target.name) else { continue };
@@ -619,65 +982,120 @@ impl Cx<'_> {
                 // (a UICorner's CornerRadius is its four corners: measured, style_extras.luau "a later CornerRadius")
                 Cast::Value(value) if class == names.corner && target.name == names.corner_radius => {
                     for corner in names.corners {
-                        put(out, corner, Some(value.clone()));
+                        put(&mut values, corner, Some(value.clone()));
                     }
                 }
-                Cast::Value(value) => put(out, target.name, Some(value)),
-                Cast::Failed(reason) => warnings.push(format!(
-                    "Failed to apply StyleRule property '{}' from '{}': {reason}",
-                    prop.written,
-                    state.dom.at(rule.rule).name
-                )),
+                Cast::Value(value) => put(&mut values, target.name, Some(value)),
+                Cast::Failed(reason) => warns.push((prop_index as u32, reason.into_boxed_str())),
                 Cast::Refused => {}
+            }
+        }
+        RuleApplied { values: values.into_boxed_slice(), warns: warns.into_boxed_slice() }
+    }
+
+    /// One rule's values onto `out` for an instance (or pseudo-instance) of `class`: each cast to its property, a later rule's
+    /// replacing an earlier one's, one that does not cast warned and left (the fall-through)
+    #[allow(clippy::too_many_arguments)]
+    fn apply(engine: &Engine, reflection: &Reflection, styled: &Styled, names: &Names, warnings: &mut Vec<String>, state: &State, rule: &Compiled, class: ClassId, out: &mut Vec<(NameId, Value)>) {
+        let mut cache = rule.applied.borrow();
+        let pos = match cache.iter().position(|(c, _)| *c == class) {
+            Some(pos) => pos,
+            None => {
+                drop(cache);
+                let computed = Self::compute_applied(engine, reflection, styled, names, rule, class);
+                let mut cache_mut = rule.applied.borrow_mut();
+                let pos = cache_mut.len();
+                cache_mut.push((class, computed));
+                drop(cache_mut);
+                cache = rule.applied.borrow();
+                pos
+            }
+        };
+        let applied = &cache[pos].1;
+        if out.is_empty() {
+            out.extend(applied.values.iter().cloned());
+        } else {
+            for (name, value) in applied.values.iter() {
+                put(out, *name, Some(value.clone()));
+            }
+        }
+        if !applied.warns.is_empty() {
+            let rule_name = &state.dom.at(rule.rule).name;
+            for (prop_index, reason) in applied.warns.iter() {
+                warnings.push(format!(
+                    "Failed to apply StyleRule property '{}' from '{}': {reason}",
+                    rule.props[*prop_index as usize].written,
+                    rule_name
+                ));
             }
         }
     }
 
-    /// The styled values of `id` and its pseudo-instances under a link's cascade, with scope root `root`
-    fn values(&mut self, state: &State, cascade: &Cascade, id: InstanceId, root: InstanceId) -> (Vec<(NameId, Value)>, Vec<Pseudo>) {
+    /// Resolves the styled values of `id` and its pseudo-instances under `cascade` (scope root `root`)
+    /// into `self.buf.own_buf` and `self.buf.pseudo_buf`.
+    fn values_into(&mut self, state: &State, cascade: &Cascade, id: InstanceId, root: InstanceId) {
+        self.buf.own_buf.clear();
+        for mut old in self.buf.pseudo_buf.drain(..) {
+            old.values.clear();
+            self.buf.pseudo_pool.push(old.values);
+        }
         let instance = state.dom.at(id);
         let class = instance.class;
-        let mut candidates = std::mem::take(&mut self.scratch);
-        cascade.candidates(self.reflection, class, &instance.name, &instance.cold().tags, &mut candidates);
-        let element = States { names: &self.names, reflection: self.reflection };
-        let (mut own, mut pseudos): (Vec<(NameId, Value)>, Vec<Pseudo>) = (Vec::new(), Vec::new());
+        let cascade_ptr = cascade as *const Cascade;
+        let base_rc = match self.class_rules_cache.take() {
+            Some((ptr, cached_class, rc)) if ptr == cascade_ptr && cached_class == class => rc,
+            _ => cascade.class_rules(self.reflection, class),
+        };
+        let mut candidates_scratch = std::mem::take(&mut self.buf.candidates);
+        let used_scratch = cascade.extra_candidates(&base_rc, instance, &mut candidates_scratch);
+        let candidates: &[u32] = if used_scratch { &candidates_scratch } else { &base_rc };
+        let element = WalkStates {
+            names: &self.names,
+            reflection: self.reflection,
+            path: &self.buf.ni_path,
+            default_gui_state: Cell::new((ClassId::MAX, 0)),
+        };
         if cascade.transitions {
             self.matched.own.clear();
             self.matched.pseudo.clear();
         }
         // (only a GuiBase2d has pseudo-instances: a ScreenGui's are measured, style_extras.luau)
         let pseudo_capable = cascade.pseudo && self.reflection.class(class).is_a(self.names.gui_base);
-        for &index in &candidates {
+        for &index in candidates {
             let rule = &cascade.rules[index as usize];
-            if rule.groups.iter().any(|group| selector::matches(state, self.reflection, &element, group, id, root)) {
-                Self::apply(self.engine, self.reflection, self.styled, &self.names, &mut self.warnings, state, rule, class, &mut own);
+            if !rule.groups.is_empty() && rule.groups.iter().any(|group| selector::matches(state, self.reflection, &element, group, id, root)) {
+                Self::apply(self.engine, self.reflection, self.styled, &self.names, &mut self.warnings, state, rule, class, &mut self.buf.own_buf);
                 if cascade.transitions {
                     self.matched.own.push(index);
                 }
             }
-            if !pseudo_capable {
+            if !pseudo_capable || rule.pseudo.is_empty() {
                 continue;
             }
             // (each class once per rule, whichever of its groups matches)
-            let mut made: Vec<ClassId> = Vec::new();
+            let check_dup = rule.pseudo.len() > 1;
+            if check_dup {
+                self.buf.pseudo_made.clear();
+            }
             for pseudo in rule.pseudo.iter() {
-                if made.contains(&pseudo.class)
+                if (check_dup && self.buf.pseudo_made.contains(&pseudo.class))
                     || pseudo.name.as_ref().is_some_and(|name| name.as_bytes() != self.reflection.class(pseudo.class).name.as_bytes())
                     || !selector::matches(state, self.reflection, &element, &pseudo.group, id, root)
                 {
                     continue;
                 }
-                made.push(pseudo.class);
-                let at = match pseudos.iter().position(|held| held.class == pseudo.class) {
+                if check_dup {
+                    self.buf.pseudo_made.push(pseudo.class);
+                }
+                let at = match self.buf.pseudo_buf.iter().position(|held| held.class == pseudo.class) {
                     Some(at) => at,
                     None => {
-                        pseudos.push(Pseudo { class: pseudo.class, values: Vec::new() });
-                        pseudos.len() - 1
+                        let values = self.buf.pseudo_pool.pop().unwrap_or_default();
+                        self.buf.pseudo_buf.push(Pseudo { class: pseudo.class, values });
+                        self.buf.pseudo_buf.len() - 1
                     }
                 };
-                let mut values = std::mem::take(&mut pseudos[at].values);
-                Self::apply(self.engine, self.reflection, self.styled, &self.names, &mut self.warnings, state, rule, pseudo.class, &mut values);
-                pseudos[at].values = values;
+                Self::apply(self.engine, self.reflection, self.styled, &self.names, &mut self.warnings, state, rule, pseudo.class, &mut self.buf.pseudo_buf[at].values);
                 if cascade.transitions {
                     match self.matched.pseudo.iter_mut().find(|(held, _)| *held == pseudo.class) {
                         Some((_, list)) => list.push(index),
@@ -686,9 +1104,11 @@ impl Cx<'_> {
                 }
             }
         }
-        self.scratch = candidates;
-        pseudos.sort_unstable_by_key(|pseudo| pseudo.class);
-        (own, pseudos)
+        self.buf.candidates = candidates_scratch;
+        self.class_rules_cache = Some((cascade_ptr, class, base_rc));
+        if self.buf.pseudo_buf.len() > 1 {
+            self.buf.pseudo_buf.sort_unstable_by_key(|pseudo| pseudo.class);
+        }
     }
 
     /// The transition that moves `name` of `class` (an instance's own or a pseudo-instance's) given the rules that matched
@@ -726,7 +1146,7 @@ impl Cx<'_> {
         names.sort_unstable();
         for name in names {
             let key = (id, of, name);
-            let running = pass.running.get(&key).map(|(_, running)| running);
+            let running = pass.running.get(&key);
             let shown = get(old, name);
             // (what it was going to: a running transition's end, else what it showed)
             let was = match running {
@@ -753,10 +1173,9 @@ impl Cx<'_> {
                     let end = target.clone().unwrap_or_else(default);
                     let next = match running {
                         Some(running) => running.retarget(current.clone(), target, &end, timing, now),
-                        None => Running::new(id, of, name, current.clone(), target, timing, now),
+                        None => Running::new(self.reflection, id, of, class, name, current.clone(), target, timing, now),
                     };
-                    pass.started += 1;
-                    pass.running.insert(key, (pass.started, next));
+                    pass.running.insert(key, next);
                     put(new, name, Some(current));
                 }
                 None => {
@@ -766,155 +1185,262 @@ impl Cx<'_> {
         }
     }
 
-    /// Restyles one instance: its values under `link` (None: out of reach), against what the store held
-    fn restyle(&mut self, state: &State, pass: &mut Pass, id: InstanceId, link: Option<(InstanceId, InstanceId)>) {
+    /// Restyles one instance: its values under `link_idx` (None: out of reach), against what the store held
+    fn restyle(&mut self, state: &State, pass: &mut Pass, walk_links: &[WalkLink], id: InstanceId, link_idx: Option<u32>) {
         let class = state.dom.at(id).class;
-        let mut resolved: Option<Rc<Cascade>> = None;
-        let mut entry = match link {
-            Some((link, root)) if self.styled.any(class) => {
-                let sheet = pass.links.get(&link).copied().flatten();
-                sheet.map(|sheet| {
-                    let cascade = self.cascade(state, pass, sheet);
-                    let (values, pseudo) = self.values(state, &cascade, id, root);
-                    resolved = Some(cascade);
-                    Entry { link, values, pseudo }
-                })
-            }
+        let active = match link_idx {
+            Some(idx) if self.styled.any(class) => Some(&walk_links[idx as usize]),
             _ => None,
         };
-        // The common path (no transition can start or run): the new entry in the store's slot, one lookup
-        let moving = !pass.running.is_empty() || resolved.as_ref().is_some_and(|cascade| cascade.transitions);
+        let Some(wl) = active else {
+            // Out of reach or unstyled class
+            if !pass.running.is_empty() {
+                pass.running.retain_for_instance(id, |_| false);
+            }
+            if !pass.store.is_empty()
+                && let Some(mut old) = pass.store.remove(&id)
+            {
+                self.record_raw(id, Some((old.link, &old.values, &old.pseudo)), None);
+                for mut p in old.pseudo.drain(..) {
+                    p.values.clear();
+                    self.buf.pseudo_pool.push(p.values);
+                }
+            }
+            return;
+        };
+        self.values_into(state, &wl.cascade, id, wl.root);
+        // The common path (no transition can start or run): update the store entry in place without freeing/allocating Vecs
+        let moving = !pass.running.is_empty() || wl.cascade.transitions;
         if !moving {
-            match entry {
-                Some(entry) => match pass.store.entry(id) {
-                    std::collections::hash_map::Entry::Occupied(mut slot) => {
-                        let old = slot.insert(entry);
-                        self.record(id, Some(&old), Some(slot.get()));
+            match pass.store.entry(id) {
+                std::collections::hash_map::Entry::Occupied(mut slot) => {
+                    let existing = slot.get_mut();
+                    let mut own = std::mem::take(&mut self.buf.own_buf);
+                    let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
+                    self.record_raw(id, Some((existing.link, &existing.values, &existing.pseudo)), Some((wl.link, &own, &pseudo)));
+                    existing.link = wl.link;
+                    existing.values.clear();
+                    existing.values.extend(own.drain(..));
+                    self.buf.own_buf = own;
+                    if !existing.pseudo.is_empty() || !pseudo.is_empty() {
+                        let new_len = pseudo.len();
+                        while existing.pseudo.len() > new_len {
+                            if let Some(mut old_p) = existing.pseudo.pop() {
+                                old_p.values.clear();
+                                self.buf.pseudo_pool.push(old_p.values);
+                            }
+                        }
+                        for (i, mut new_p) in pseudo.drain(..).enumerate() {
+                            if i < existing.pseudo.len() {
+                                existing.pseudo[i].class = new_p.class;
+                                existing.pseudo[i].values.clear();
+                                existing.pseudo[i].values.extend(new_p.values.drain(..));
+                                self.buf.pseudo_pool.push(new_p.values);
+                            } else {
+                                existing.pseudo.push(new_p);
+                            }
+                        }
                     }
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        let new = slot.insert(entry);
-                        self.record(id, None, Some(new));
-                    }
-                },
-                None => {
-                    if let Some(old) = pass.store.remove(&id) {
-                        self.record(id, Some(&old), None);
-                    }
+                    self.buf.pseudo_buf = pseudo;
+                }
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    let mut own = std::mem::take(&mut self.buf.own_buf);
+                    let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
+                    self.record_raw(id, None, Some((wl.link, &own, &pseudo)));
+                    let values: Vec<(NameId, Value)> = if own.is_empty() { Vec::new() } else { own.drain(..).collect() };
+                    let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() { Vec::new() } else { pseudo.drain(..).collect() };
+                    slot.insert(Entry { link: wl.link, values, pseudo: pseudo_vec });
+                    self.buf.own_buf = own;
+                    self.buf.pseudo_buf = pseudo;
                 }
             }
             return;
         }
+        let values: Vec<(NameId, Value)> = if self.buf.own_buf.is_empty() { Vec::new() } else { self.buf.own_buf.drain(..).collect() };
+        let pseudo_vec: Vec<Pseudo> = if self.buf.pseudo_buf.is_empty() { Vec::new() } else { self.buf.pseudo_buf.drain(..).collect() };
+        let mut entry = Entry { link: wl.link, values, pseudo: pseudo_vec };
         let old = pass.store.remove(&id);
-        if old.is_none() && entry.is_none() {
-            return;
-        }
-        let reach = old.as_ref().map(|old| old.link) != entry.as_ref().map(|new| new.link);
+        let reach = old.as_ref().map(|old| old.link) != Some(entry.link);
         // Transitions: an instance that stays in the link's reach moves to its changed values where a matching rule has a transition
-        if let (false, Some(old), Some(new), Some(cascade)) = (reach, old.as_ref(), entry.as_mut(), resolved.as_ref()) {
+        if !reach
+            && let Some(old) = old.as_ref()
+        {
             let now = state.sched.now;
-            // (the matched rules values() kept, where the cascade has a transition)
-            let matched = if cascade.transitions { std::mem::take(&mut self.matched) } else { Matched::default() };
-            self.settle(state, pass, cascade, id, None, &matched.own, &old.values, &mut new.values, now);
+            // (the matched rules values_into() kept, where the cascade has a transition)
+            let matched = if wl.cascade.transitions { std::mem::take(&mut self.matched) } else { Matched::default() };
+            self.settle(state, pass, &wl.cascade, id, None, &matched.own, &old.values, &mut entry.values, now);
             let empty: Vec<u32> = Vec::new();
-            for at in 0..new.pseudo.len() {
-                let class = new.pseudo[at].class;
+            for at in 0..entry.pseudo.len() {
+                let class = entry.pseudo[at].class;
                 // (a pseudo-instance made now takes its values at once, as an instance entering reach does)
                 let Some(before) = old.pseudo(class) else { continue };
                 let rules = matched.pseudo.iter().find(|(held, _)| *held == class).map_or(&empty, |(_, list)| list);
-                let mut values = std::mem::take(&mut new.pseudo[at].values);
-                self.settle(state, pass, cascade, id, Some(class), rules, &before.values, &mut values, now);
-                new.pseudo[at].values = values;
+                let mut values = std::mem::take(&mut entry.pseudo[at].values);
+                self.settle(state, pass, &wl.cascade, id, Some(class), rules, &before.values, &mut values, now);
+                entry.pseudo[at].values = values;
             }
             self.matched = matched;
         }
         // (what leaves reach, or a pseudo-instance that goes, stops moving)
         if !pass.running.is_empty() {
-            let gone = match (&old, &entry) {
-                (Some(old), Some(new)) => reach || old.pseudo.iter().any(|held| new.pseudo(held.class).is_none()),
-                _ => true,
+            let gone = match &old {
+                Some(old) => reach || old.pseudo.iter().any(|held| entry.pseudo(held.class).is_none()),
+                None => true,
             };
             if gone {
-                pass.running.retain(|key, _| key.0 != id || entry.as_ref().is_some_and(|new| !reach && new.values_of(key.1).is_some()));
+                pass.running.retain_for_instance(id, |of| !reach && entry.values_of(of).is_some());
             }
         }
-        self.record(id, old.as_ref(), entry.as_ref());
-        if let Some(entry) = entry {
-            pass.store.insert(id, entry);
-        }
+        self.record_raw(
+            id,
+            old.as_ref().map(|o| (o.link, o.values.as_slice(), o.pseudo.as_slice())),
+            Some((entry.link, entry.values.as_slice(), entry.pseudo.as_slice())),
+        );
+        pass.store.insert(id, entry);
     }
 
     /// What a restyle changed for one instance, from its old entry to its new one, into this pass's changes (merged into the one a
     /// transition's step made: the steps run first)
-    fn record(&mut self, id: InstanceId, old: Option<&Entry>, new: Option<&Entry>) {
-        let reach = old.map(|old| old.link) != new.map(|new| new.link);
-        let empty: [(NameId, Value); 0] = [];
-        let mut names: Vec<NameId> = Vec::new();
-        diff(old.map_or(&empty[..], |old| &old.values[..]), new.map_or(&empty[..], |new| &new.values[..]), reach, &mut names);
-        let mut pseudo: Vec<(ClassId, NameId)> = Vec::new();
-        let none: [Pseudo; 0] = [];
-        let (pseudo_before, pseudo_after) = (old.map_or(&none[..], |old| &old.pseudo[..]), new.map_or(&none[..], |new| &new.pseudo[..]));
+    #[allow(clippy::type_complexity)]
+    fn record_raw(&mut self, id: InstanceId, old: Option<(InstanceId, &[(NameId, Value)], &[Pseudo])>, new: Option<(InstanceId, &[(NameId, Value)], &[Pseudo])>) {
+        let reach = old.map(|(link, _, _)| link) != new.map(|(link, _, _)| link);
+        let names_start = self.buf.change_names.len() as u32;
+        diff_into(old.map_or(&[], |(_, v, _)| v), new.map_or(&[], |(_, v, _)| v), reach, |name| self.buf.change_names.push(name));
+        let names_len = self.buf.change_names.len() as u32 - names_start;
+        let pseudo_start = self.buf.change_pseudo.len() as u32;
+        let (pseudo_before, pseudo_after) = (old.map_or(&[][..], |(_, _, p)| p), new.map_or(&[][..], |(_, _, p)| p));
         if !pseudo_before.is_empty() || !pseudo_after.is_empty() {
-            let mut classes: Vec<ClassId> = pseudo_before.iter().chain(pseudo_after.iter()).map(|held| held.class).collect();
-            classes.sort_unstable();
-            classes.dedup();
-            let mut scratch: Vec<NameId> = Vec::new();
-            for class in classes {
-                let a = pseudo_before.iter().find(|held| held.class == class);
-                let b = pseudo_after.iter().find(|held| held.class == class);
-                scratch.clear();
-                // (a pseudo-instance made or gone: every value it has or had)
+            let (mut i, mut j) = (0, 0);
+            while i < pseudo_before.len() || j < pseudo_after.len() {
+                let (class, a, b) = match (pseudo_before.get(i), pseudo_after.get(j)) {
+                    (Some(pa), Some(pb)) => match pa.class.cmp(&pb.class) {
+                        std::cmp::Ordering::Less => {
+                            i += 1;
+                            (pa.class, Some(pa.values.as_slice()), None)
+                        }
+                        std::cmp::Ordering::Greater => {
+                            j += 1;
+                            (pb.class, None, Some(pb.values.as_slice()))
+                        }
+                        std::cmp::Ordering::Equal => {
+                            i += 1;
+                            j += 1;
+                            (pa.class, Some(pa.values.as_slice()), Some(pb.values.as_slice()))
+                        }
+                    },
+                    (Some(pa), None) => {
+                        i += 1;
+                        (pa.class, Some(pa.values.as_slice()), None)
+                    }
+                    (None, Some(pb)) => {
+                        j += 1;
+                        (pb.class, None, Some(pb.values.as_slice()))
+                    }
+                    (None, None) => break,
+                };
+                // (a pseudo-instance made or gone: every value it has or had; a layer hears it as its Parent changing)
                 let made_or_gone = a.is_none() || b.is_none();
-                diff(a.map_or(&empty[..], |held| &held.values[..]), b.map_or(&empty[..], |held| &held.values[..]), reach || made_or_gone, &mut scratch);
-                // (a layer hears a pseudo-instance made or gone as its Parent changing)
                 if made_or_gone {
-                    pseudo.push((class, crate::reflection::K::Parent as NameId));
+                    self.buf.change_pseudo.push((class, crate::reflection::K::Parent as NameId));
                 }
-                pseudo.extend(scratch.iter().map(|&name| (class, name)));
+                diff_into(a.unwrap_or(&[]), b.unwrap_or(&[]), reach || made_or_gone, |name| self.buf.change_pseudo.push((class, name)));
             }
         }
-        match if self.changed.is_empty() { None } else { self.changed.get(&id) } {
-            Some(&index) => {
-                let change = &mut self.changes[index];
+        let pseudo_len = self.buf.change_pseudo.len() as u32 - pseudo_start;
+        match if self.changed.is_empty() { None } else { self.changed.get(&id).copied() } {
+            Some(index) => {
+                // Rare path: `step()` already recorded a change for `id` in this pass; merge newly pushed slices into it.
+                let new_names: Vec<NameId> = self.buf.change_names.drain(names_start as usize..).collect();
+                let new_pseudo: Vec<(ClassId, NameId)> = self.buf.change_pseudo.drain(pseudo_start as usize..).collect();
+                let change = &mut self.buf.changes[index];
                 change.reach |= reach;
-                for name in names {
-                    if !change.names.contains(&name) {
-                        change.names.push(name);
-                    }
-                }
-                for held in pseudo {
-                    if !change.pseudo.contains(&held) {
-                        change.pseudo.push(held);
-                    }
-                }
+                append_unique_arena(&mut self.buf.change_names, &mut change.names_start, &mut change.names_len, &new_names);
+                append_unique_arena(&mut self.buf.change_pseudo, &mut change.pseudo_start, &mut change.pseudo_len, &new_pseudo);
             }
-            None => self.changes.push(Change { id, reach, names, pseudo }),
+            None => self.buf.changes.push(Change { id, names_start, names_len, pseudo_start, pseudo_len, reach }),
         }
     }
 
     /// Restyles the instances below `root` (itself too): every one when `forced`, else those whose link's cascade changed
-    fn walk(&mut self, state: &State, pass: &mut Pass, root: InstanceId, forced: bool) {
+    fn walk(&mut self, state: &State, pass: &mut Pass, root: InstanceId, forced: bool, dedup: bool) {
         if state.dom.get(root).is_none() {
             return;
         }
-        let parent = state.dom.at(root).parent;
-        let placed = styled_place(state, &self.names, root, self.game);
-        let above = if placed { self.link_above(state, &pass.links, parent) } else { None };
-        let mut stack: Vec<(InstanceId, Option<(InstanceId, InstanceId)>)> = vec![(root, above)];
-        while let Some((id, mut link)) = stack.pop() {
-            if placed
-                && let Some(&first) = self.first_links.get(&id)
-                && pass.links.get(&first).copied().flatten().is_some()
+        let track_states = self.any_cascade_states;
+        // One combined ancestor walk above `root`: placed in a styled service, nearest active StyleLink, and whether any
+        // GuiObject ancestor above `root` has Interactable == false.
+        let mut below = Some(root);
+        let mut at = state.dom.at(root).parent;
+        let mut placed = false;
+        let mut above_link: Option<(InstanceId, InstanceId, InstanceId)> = None;
+        let mut above_ni = false;
+        while let Some(here) = at {
+            if above_link.is_none()
+                && let Some(&link) = self.first_links.get(&here)
+                && let Some(sheet) = pass.links.get(&link).copied().flatten()
             {
-                link = Some((first, id));
+                above_link = Some((link, here, sheet));
             }
-            if (forced || link.is_some_and(|(link, _)| self.affected.contains(&link))) && self.visited.insert(id) {
-                self.restyle(state, pass, id, link);
+            if here == self.game {
+                placed = below.is_some_and(|service: InstanceId| self.names.places.contains(&state.dom.at(service).class));
+                break;
             }
-            let children = &state.dom.at(id).children;
-            for &child in children.iter().rev() {
-                stack.push((child, link));
+            let inst = state.dom.at(here);
+            if track_states && !above_ni && self.own_non_interactable(state, here, inst.class) {
+                above_ni = true;
+            }
+            below = Some(here);
+            at = inst.parent;
+        }
+        let mut walk_links: Vec<WalkLink> = Vec::new();
+        let initial_link = if placed
+            && let Some((link, link_root, sheet)) = above_link
+        {
+            let cascade = self.cascade(state, pass, sheet);
+            let affected = self.affected.contains(&link);
+            walk_links.push(WalkLink { link, root: link_root, cascade, affected });
+            Some(0u32)
+        } else {
+            None
+        };
+        self.buf.ni_path.clear();
+        let mut stack = std::mem::take(&mut self.buf.walk_stack);
+        stack.clear();
+        stack.push((root, initial_link, above_ni, 0));
+        while let Some((id, mut link_idx, parent_ni, depth)) = stack.pop() {
+            let inst = state.dom.at(id);
+            let has_children = !inst.children.is_empty();
+            if placed && has_children
+                && let Some(&first) = self.first_links.get(&id)
+                && let Some(sheet) = pass.links.get(&first).copied().flatten()
+            {
+                let cascade = self.cascade(state, pass, sheet);
+                let affected = self.affected.contains(&first);
+                let idx = walk_links.len() as u32;
+                walk_links.push(WalkLink { link: first, root: id, cascade, affected });
+                link_idx = Some(idx);
+            }
+            let self_ni = if track_states {
+                self.buf.ni_path.truncate(depth);
+                let ni = parent_ni || self.own_non_interactable(state, id, inst.class);
+                self.buf.ni_path.push((id, ni));
+                ni
+            } else {
+                false
+            };
+            let should_restyle = forced || link_idx.is_some_and(|idx| walk_links[idx as usize].affected);
+            if should_restyle && (!dedup || self.visited.insert(id)) {
+                self.restyle(state, pass, &walk_links, id, link_idx);
+            }
+            if has_children {
+                let next_depth = depth + 1;
+                let children = &state.dom.at(id).children;
+                for &child in children.iter().rev() {
+                    stack.push((child, link_idx, self_ni, next_depth));
+                }
             }
         }
+        self.buf.walk_stack = stack;
     }
 
     /// SelectorError of a rule as this pass composed it, set where it changed (Changed fires, deferred)
@@ -939,12 +1465,18 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
         let mut state = engine.state.borrow_mut();
         let state = &mut *state;
         let Some(names) = state.styles.names else { return };
-        let live = state.dom.tracked_count(names.link) > 0;
+        let link_count = state.dom.tracked_count(names.link);
+        let live = link_count > 0;
         let queried = state.dom.tracked_count(names.query) > 0;
         let styles = &mut state.styles;
         if live != styles.pass.live {
             styles.pass.live = live;
             styles.pass.full = true;
+            styles.pass.links_dirty = true;
+        }
+        if link_count != styles.pass.last_link_count {
+            styles.pass.last_link_count = link_count;
+            styles.pass.links_dirty = true;
         }
         if queried != styles.queries.live {
             styles.queries.live = queried;
@@ -976,6 +1508,8 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
                 }
             }
         }
+        let mut buf = std::mem::take(&mut pass.scratch);
+        buf.reset_for_pass();
         let mut cx = Cx {
             engine,
             reflection: &engine.reflection,
@@ -986,18 +1520,21 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
             affected: FxHashSet::default(),
             composed: FxHashMap::default(),
             warnings: Vec::new(),
-            changes: Vec::new(),
             changed: FxHashMap::default(),
             visited: FxHashSet::default(),
-            scratch: Vec::new(),
             matched: Matched::default(),
+            buf,
+            class_rules_cache: None,
+            last_ni_default: (ClassId::MAX, false),
+            any_cascade_states: false,
         };
+        let will_run = pass.full || pass.links_dirty || !pass.roots.is_empty() || !pass.sheets.is_empty() || !pass.selectors.is_empty() || pass.moved;
         // (the transitions running step to this pass's time first: one this pass changes goes on from there, and one it starts
         // shows its start; measured, style_motion.luau "reversed after 6 frames" goes back from the 6th frame's 0.5)
         if !pass.running.is_empty() {
-            step(&mut cx, state, &mut pass);
+            step(&mut cx, state, &mut pass, will_run);
         }
-        if pass.full || !pass.roots.is_empty() || !pass.sheets.is_empty() || !pass.selectors.is_empty() || pass.moved {
+        if will_run {
             run(&mut cx, state, &mut pass);
         }
         // (the events: deferred, held on a server for after its Heartbeat handlers, scheduler.rs)
@@ -1025,14 +1562,21 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
                 state.styled_write = false;
             }
         }
-        let selectors: Vec<InstanceId> = cx.composed.keys().copied().collect();
-        cx.selector_errors(state, &selectors);
-        deliver(engine, state, &cx.changes, server);
+        if !cx.composed.is_empty() {
+            let selectors: Vec<InstanceId> = cx.composed.keys().copied().collect();
+            cx.selector_errors(state, &selectors);
+        }
+        deliver(engine, state, &mut cx.buf, server);
         if server {
             state.sched.hold(false);
         }
         pass.full = false;
         pass.moved = false;
+        pass.links_dirty = false;
+        if !pass.live && pass.store.is_empty() {
+            cx.buf.release();
+        }
+        pass.scratch = cx.buf;
         state.styles.pass = pass;
         std::mem::take(&mut cx.warnings)
     };
@@ -1041,48 +1585,80 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
     }
 }
 
-/// The names whose styled value differs between two lists (every one either holds where `all`) into `out`
-fn diff(before: &[(NameId, Value)], after: &[(NameId, Value)], all: bool, out: &mut Vec<NameId>) {
-    for (name, value) in before {
-        if all || get(after, *name).is_none_or(|now| !now.same(value)) {
-            out.push(*name);
+/// Calls `emit` for each name whose styled value differs between two sorted lists (every name either holds when `all`).
+#[inline]
+fn diff_into(before: &[(NameId, Value)], after: &[(NameId, Value)], all: bool, mut emit: impl FnMut(NameId)) {
+    let (mut i, mut j) = (0, 0);
+    while i < before.len() && j < after.len() {
+        let (bn, bv) = &before[i];
+        let (an, av) = &after[j];
+        match bn.cmp(an) {
+            std::cmp::Ordering::Less => {
+                emit(*bn);
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                emit(*an);
+                j += 1;
+            }
+            std::cmp::Ordering::Equal => {
+                if all || !av.same(bv) {
+                    emit(*bn);
+                }
+                i += 1;
+                j += 1;
+            }
         }
     }
-    for (name, _) in after {
-        if (all || get(before, *name).is_none()) && !out.contains(name) {
-            out.push(*name);
-        }
+    for (bn, _) in &before[i..] {
+        emit(*bn);
+    }
+    for (an, _) in &after[j..] {
+        emit(*an);
     }
 }
 
 /// Steps the running transitions to the pass's time, in the order they started; the values they move are this pass's changes
-fn step(cx: &mut Cx, state: &State, pass: &mut Pass) {
+fn step(cx: &mut Cx, state: &State, pass: &mut Pass, will_run: bool) {
     let now = state.sched.now;
-    let mut order: Vec<(u64, RunKey)> = pass.running.iter().map(|(key, (seq, _))| (*seq, *key)).collect();
-    order.sort_unstable_by_key(|(seq, _)| *seq);
-    for (_, key) in order {
-        let (id, of, name) = key;
-        let Some((_, running)) = pass.running.get_mut(&key) else { continue };
-        let (value, done) = running.step(cx.engine, state, now);
+    let track_map = will_run || pass.running.multi_instance;
+    let slots_len = pass.running.slots.len();
+    for idx in 0..slots_len {
+        let Some(running) = pass.running.slots[idx].as_mut() else { continue };
+        let id = running.id;
+        let of = running.pseudo;
+        let name = running.name;
+        let (value, done) = running.step(state, now);
         let gone = done && running.to.is_none();
         let Some(values) = pass.store.get_mut(&id).and_then(|entry| entry.values_of_mut(of)) else {
-            pass.running.remove(&key);
+            pass.running.remove_slot(idx, (id, of, name));
             continue;
         };
-        let changed = get(values, name).is_none_or(|held| !held.same(&value));
-        put(values, name, if gone { None } else { Some(value) });
+        let changed = match values.binary_search_by_key(&name, |(held, _)| *held) {
+            Ok(pos) => {
+                let diff = !values[pos].1.same(&value);
+                if gone {
+                    values.remove(pos);
+                } else {
+                    values[pos].1 = value;
+                }
+                diff
+            }
+            Err(pos) => {
+                if !gone {
+                    values.insert(pos, (name, value));
+                }
+                true
+            }
+        };
         if done {
-            pass.running.remove(&key);
+            pass.running.remove_slot(idx, (id, of, name));
         }
         if changed {
-            let change = cx.change(id);
-            match of {
-                None if !change.names.contains(&name) => change.names.push(name),
-                Some(class) if !change.pseudo.contains(&(class, name)) => change.pseudo.push((class, name)),
-                _ => {}
-            }
+            cx.record_step(id, of, name, track_map);
         }
     }
+    pass.running.maybe_compact();
 }
 
 fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
@@ -1091,24 +1667,25 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
     let sheets = std::mem::take(&mut pass.sheets);
     let selectors = std::mem::take(&mut pass.selectors);
     let names = cx.names;
-    // Each parent's first link child, and each link's sheet now
-    let links = state.dom.instances_of_class(names.link);
-    for &link in &links {
-        let Some(parent) = state.dom.at(link).parent else { continue };
-        let place = state.dom.sibling_place(link);
-        cx.first_links
-            .entry(parent)
-            .and_modify(|first| {
-                if place < state.dom.sibling_place(*first) {
-                    *first = link;
-                }
-            })
-            .or_insert(link);
-    }
     let mut extra_roots: Vec<InstanceId> = Vec::new();
-    let check_links = full || pass.moved || !sheets.is_empty() || !roots.is_empty();
+    let check_links = full || pass.links_dirty;
     if check_links {
-        let mut now: FxHashMap<InstanceId, Option<InstanceId>> = FxHashMap::default();
+        // Each parent's first link child, and each link's sheet now
+        pass.first_links.clear();
+        let links = state.dom.instances_of_class(names.link);
+        for &link in &links {
+            let Some(parent) = state.dom.at(link).parent else { continue };
+            let place = state.dom.sibling_place(link);
+            pass.first_links
+                .entry(parent)
+                .and_modify(|first| {
+                    if place < state.dom.sibling_place(*first) {
+                        *first = link;
+                    }
+                })
+                .or_insert(link);
+        }
+        let mut now: FxHashMap<InstanceId, Option<InstanceId>> = FxHashMap::with_capacity_and_hasher(links.len(), Default::default());
         for &link in &links {
             let sheet = link_sheet(state, &names, link, cx.game);
             if pass.links.get(&link) != Some(&sheet)
@@ -1119,6 +1696,7 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
             now.insert(link, sheet);
         }
         pass.links = now;
+        pass.links_dirty = false;
     }
     // The cascades: those holding a changed sheet, or a sheet that left or entered the DataModel, are made again
     if full {
@@ -1130,13 +1708,17 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
         });
     }
     // (a link whose cascade is made now restyles what it reaches)
-    let linked: Vec<(InstanceId, InstanceId)> = pass.links.iter().filter_map(|(&link, sheet)| sheet.map(|sheet| (link, sheet))).collect();
-    for (link, sheet) in linked {
-        if !pass.cascades.contains_key(&sheet) {
-            cx.cascade(state, pass, sheet);
-            cx.affected.insert(link);
+    if full || check_links || !sheets.is_empty() || pass.moved {
+        let linked: Vec<(InstanceId, InstanceId)> = pass.links.iter().filter_map(|(&link, sheet)| sheet.map(|sheet| (link, sheet))).collect();
+        for (link, sheet) in linked {
+            if !pass.cascades.contains_key(&sheet) {
+                cx.cascade(state, pass, sheet);
+                cx.affected.insert(link);
+            }
         }
     }
+    cx.first_links = std::mem::take(&mut pass.first_links);
+    cx.any_cascade_states = pass.cascades.values().any(|cascade| cascade.states);
     // Every instance a link reaches on a full pass (and those the store held, which may have left)
     if full {
         let mut tops: Vec<InstanceId> = cx.first_links.keys().copied().collect();
@@ -1150,26 +1732,35 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
             }
             true
         });
+        let had_store = !pass.store.is_empty();
+        let dedup = had_store || tops.len() > 1;
         for top in tops {
-            cx.walk(state, pass, top, true);
+            cx.walk(state, pass, top, true, dedup);
         }
-        let held: Vec<InstanceId> = pass.store.keys().copied().collect();
-        for id in held {
-            if !cx.visited.contains(&id) {
-                cx.walk(state, pass, id, true);
+        if had_store {
+            let held: Vec<InstanceId> = pass.store.keys().copied().collect();
+            for id in held {
+                if !cx.visited.contains(&id) {
+                    cx.walk(state, pass, id, true, true);
+                }
             }
         }
     } else {
+        let total_walks = roots.len() + extra_roots.len() + cx.affected.len();
+        let dedup = total_walks > 1;
         for root in roots.iter().copied().chain(extra_roots) {
-            cx.walk(state, pass, root, true);
+            cx.walk(state, pass, root, true, dedup);
         }
-        let affected: Vec<InstanceId> = cx.affected.iter().copied().collect();
-        for link in affected {
-            if let Some(parent) = state.dom.get(link).and_then(|instance| instance.parent) {
-                cx.walk(state, pass, parent, false);
+        if !cx.affected.is_empty() {
+            let affected: Vec<InstanceId> = cx.affected.iter().copied().collect();
+            for link in affected {
+                if let Some(parent) = state.dom.get(link).and_then(|instance| instance.parent) {
+                    cx.walk(state, pass, parent, false, dedup);
+                }
             }
         }
     }
+    pass.first_links = std::mem::take(&mut cx.first_links);
     // SelectorError of the rules written, and of the rules nested in them, that no cascade composed
     for rule in selectors {
         let mut stack = vec![rule];
@@ -1187,23 +1778,50 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
 
 /// The pass's signals and the layers' hooks (hooks.property_changed with State::styled_write raised, on a client; a
 /// pseudo-instance's value with State::styled_pseudo its class)
-fn deliver(engine: &Engine, state: &mut State, changes: &[Change], server: bool) {
+fn deliver(engine: &Engine, state: &mut State, buf: &mut PassScratch, server: bool) {
+    if buf.changes.is_empty() {
+        return;
+    }
     let Some(names) = state.styles.names else { return };
+    let styled = state.styles.styled.clone();
+    let changes = &buf.changes;
+    let change_names = &buf.change_names;
+    let change_pseudo = &buf.change_pseudo;
+    let signal_buf = &mut buf.signal_buf;
     for change in changes {
         let id = change.id;
-        if state.dom.get(id).is_none() {
+        let Some(instance) = state.dom.get(id) else { continue };
+        if !instance.has_cold() {
             continue;
         }
-        core::fire_event(state, id, names.styled_changed, Vec::new());
-        let signals: Vec<(NameId, crate::signal::SignalId)> = match state.dom.at(id).cold().signals.as_ref() {
-            Some(signals) if !signals.styled.is_empty() => signals.styled.clone(),
-            _ => Vec::new(),
+        let Some(signals) = instance.cold().signals.as_ref() else { continue };
+        let styled_changed = signals.event(names.styled_changed);
+        let has_styled = if !signals.styled.is_empty() && (change.reach || change.names_len > 0) {
+            signal_buf.clear();
+            signal_buf.extend_from_slice(&signals.styled);
+            true
+        } else {
+            false
         };
-        for (name, signal) in signals {
-            let class = state.dom.at(id).class;
-            let target = state.styles.styled.as_ref().and_then(|styled| styled.target(&engine.reflection, class, name)).map_or(name, |target| target.name);
-            if change.reach || change.names.contains(&super::view(&names, class, target)) {
-                core::fire(state, signal, Vec::new());
+        let class = instance.class;
+        if let Some(signal) = styled_changed {
+            core::fire(state, signal, Vec::new());
+        }
+        if has_styled {
+            let names_slice = change.names(change_names);
+            for &(name, signal) in signal_buf.iter() {
+                if change.reach {
+                    core::fire(state, signal, Vec::new());
+                } else {
+                    let target = if styled.as_ref().is_some_and(|s| s.is_legacy(name)) {
+                        styled.as_ref().and_then(|s| s.target(&engine.reflection, class, name)).map_or(name, |t| t.name)
+                    } else {
+                        name
+                    };
+                    if names_slice.contains(&super::view(&names, class, target)) {
+                        core::fire(state, signal, Vec::new());
+                    }
+                }
             }
         }
     }
@@ -1212,18 +1830,79 @@ fn deliver(engine: &Engine, state: &mut State, changes: &[Change], server: bool)
     }
     let hooks = engine.hooks.borrow();
     state.styled_write = true;
-    for change in changes {
-        if state.dom.get(change.id).is_none() {
-            continue;
+    if hooks.has_unkeyed_property_hooks() {
+        for change in changes {
+            if state.dom.get(change.id).is_none() {
+                continue;
+            }
+            for &name in change.names(change_names) {
+                hooks.run_property_changed(state, change.id, name);
+            }
+            let pseudo_slice = change.pseudo(change_pseudo);
+            if !pseudo_slice.is_empty() {
+                for &(class, name) in pseudo_slice {
+                    state.styled_pseudo = Some(class);
+                    hooks.run_property_changed(state, change.id, name);
+                }
+                state.styled_pseudo = None;
+            }
         }
-        for &name in &change.names {
-            hooks.run_property_changed(state, change.id, name);
+    } else {
+        let mut last_name = NameId::MAX;
+        let mut last_mask = 0u16;
+        for change in changes {
+            let names_slice = change.names(change_names);
+            let pseudo_slice = change.pseudo(change_pseudo);
+            let mut checked_alive = false;
+            let mut alive = true;
+            for &name in names_slice {
+                let mask = if name == last_name {
+                    last_mask
+                } else {
+                    last_name = name;
+                    last_mask = hooks.styled_write_mask(name);
+                    last_mask
+                };
+                if mask != 0 {
+                    if !checked_alive {
+                        checked_alive = true;
+                        alive = state.dom.get(change.id).is_some();
+                    }
+                    if !alive {
+                        break;
+                    }
+                    hooks.run_property_changed(state, change.id, name);
+                }
+            }
+            if !alive || pseudo_slice.is_empty() {
+                continue;
+            }
+            let mut set_pseudo = false;
+            for &(class, name) in pseudo_slice {
+                let mask = if name == last_name {
+                    last_mask
+                } else {
+                    last_name = name;
+                    last_mask = hooks.styled_write_mask(name);
+                    last_mask
+                };
+                if mask != 0 {
+                    if !checked_alive {
+                        checked_alive = true;
+                        alive = state.dom.get(change.id).is_some();
+                    }
+                    if !alive {
+                        break;
+                    }
+                    state.styled_pseudo = Some(class);
+                    set_pseudo = true;
+                    hooks.run_property_changed(state, change.id, name);
+                }
+            }
+            if set_pseudo {
+                state.styled_pseudo = None;
+            }
         }
-        for &(class, name) in &change.pseudo {
-            state.styled_pseudo = Some(class);
-            hooks.run_property_changed(state, change.id, name);
-        }
-        state.styled_pseudo = None;
     }
     state.styled_write = false;
 }

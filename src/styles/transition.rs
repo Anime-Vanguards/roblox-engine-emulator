@@ -22,7 +22,13 @@
 //! Cost: a transition steps only while it runs (the pass's `running` list); a frame with none does no transition work.
 
 use super::codec::Transition;
-use crate::{ClassId, Engine, InstanceId, NameId, reflection::EnumItemId, scheduler::f32r, value::Value};
+use crate::{
+    ClassId, Engine, InstanceId, NameId, Reflection,
+    reflection::EnumItemId,
+    scheduler::f32r,
+    services::tween::{BlendSpec, EaseDirection, EaseStyle, blend_fast, blend_spec, ease_fast},
+    value::Value,
+};
 
 /// A rule's transitions as a cascade reads them: by property (its target for the class is read per instance), and its default
 #[derive(Clone, Debug, Default)]
@@ -37,13 +43,13 @@ impl Compiled {
     }
 }
 
-/// The timing of a transition, its easing named as TweenService reads it
+/// The timing of a transition, its easing pre-parsed as TweenService reads it
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Timing {
     pub time: f64,
     pub delay: f64,
-    pub style: EnumItemId,
-    pub direction: EnumItemId,
+    pub style: EaseStyle,
+    pub direction: EaseDirection,
 }
 
 impl Timing {
@@ -59,7 +65,9 @@ impl Timing {
             let found = &reflection.enums[id as usize];
             found.by_value.get(&(value as i64)).copied().or_else(|| found.items.first().copied())
         };
-        Some(Timing { time, delay, style: item("EasingStyle", transition.style)?, direction: item("EasingDirection", transition.direction)? })
+        let style = EaseStyle::from_name(&reflection.enum_item_info(item("EasingStyle", transition.style)?).name);
+        let direction = EaseDirection::from_name(&reflection.enum_item_info(item("EasingDirection", transition.direction)?).name);
+        Some(Timing { time, delay, style, direction })
     }
 }
 
@@ -69,7 +77,11 @@ pub(crate) struct Running {
     pub id: InstanceId,
     /// The pseudo-instance's class whose value it moves (None: the instance's own)
     pub pseudo: Option<ClassId>,
+    /// The resolved class whose property moves (`pseudo` or the instance's class)
+    class: ClassId,
     pub name: NameId,
+    /// Pre-resolved interpolation descriptor for `(class, name)` (None: switches at midpoint)
+    blend: Option<BlendSpec>,
     pub from: Value,
     /// The end (None: the property's default, where no rule styles it any more)
     pub to: Option<Value>,
@@ -86,20 +98,34 @@ pub(crate) struct Running {
     last: f64,
 }
 
-/// The class whose property a running transition moves
-fn class_of(state: &crate::State, running: &Running) -> ClassId {
-    running.pseudo.unwrap_or_else(|| state.dom.at(running.id).class)
-}
-
 impl Running {
     /// A transition of `name` from `from` to `to` (None: the default) starting at the pass at time `now`
-    pub fn new(id: InstanceId, pseudo: Option<ClassId>, name: NameId, from: Value, to: Option<Value>, timing: Timing, now: f64) -> Running {
-        Running { id, pseudo, name, back: from.clone(), from, to, timing, shortening: 1.0, progress: 0.0, elapsed: 0.0, waited: 0.0, waiting: timing.delay > 0.0, last: now }
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(reflection: &Reflection, id: InstanceId, pseudo: Option<ClassId>, class: ClassId, name: NameId, from: Value, to: Option<Value>, timing: Timing, now: f64) -> Running {
+        let blend = reflection.class_property(class, name).and_then(blend_spec);
+        Running {
+            id,
+            pseudo,
+            class,
+            name,
+            blend,
+            back: from.clone(),
+            from,
+            to,
+            timing,
+            shortening: 1.0,
+            progress: 0.0,
+            elapsed: 0.0,
+            waited: 0.0,
+            waiting: timing.delay > 0.0,
+            last: now,
+        }
     }
 
     /// Steps it to the pass at time `now` as TweenService steps a tween (services/tween.rs: each step's time added in float32; the
     /// step that ends the delay plays nothing): its value then, and whether it has ended
-    pub fn step(&mut self, engine: &Engine, state: &crate::State, now: f64) -> (Value, bool) {
+    #[inline]
+    pub fn step(&mut self, state: &crate::State, now: f64) -> (Value, bool) {
         let delta = f32r(now - self.last);
         self.last = now;
         if self.waiting {
@@ -110,23 +136,21 @@ impl Running {
             return (self.from.clone(), false);
         }
         self.elapsed = f32r(self.elapsed + delta);
-        let class = class_of(state, self);
-        let to = match &self.to {
-            Some(value) => value.clone(),
-            None => state.dom.defaults.get(class, self.name).cloned().unwrap_or(Value::Nil),
+        let to_ref: &Value = match &self.to {
+            Some(value) => value,
+            None => state.dom.defaults.get(self.class, self.name).unwrap_or(&Value::Nil),
         };
         if self.timing.time <= 0.0 || self.elapsed >= self.timing.time {
             self.progress = 1.0;
-            return (to, true);
+            return (to_ref.clone(), true);
         }
-        let reflection = &engine.reflection;
         let alpha = f32r(self.elapsed / self.timing.time);
-        let eased = crate::services::tween::ease(alpha, &reflection.enum_item_info(self.timing.style).name, &reflection.enum_item_info(self.timing.direction).name);
+        let eased = ease_fast(alpha, self.timing.style, self.timing.direction);
         self.progress = eased;
-        let value = match reflection.class_property(class, self.name).and_then(|info| crate::services::tween::blend(info, &self.from, &to, eased)) {
-            Some(value) => value,
+        let value = match self.blend {
+            Some(spec) => blend_fast(spec, &self.from, to_ref, eased),
             // (switched past the middle: measured for a TextLabel's Text and Visible over 12 frames, the end at the 7th)
-            None if eased > 0.5 => to,
+            None if eased > 0.5 => to_ref.clone(),
             None => self.from.clone(),
         };
         (value, false)
@@ -136,7 +160,23 @@ impl Running {
     /// (CSS's reversal rule: back to where this one started, the time scaled by how far it has gone)
     pub fn retarget(&self, current: Value, to: Option<Value>, end_now: &Value, timing: Timing, now: f64) -> Running {
         let reversed = end_now.same(&self.back);
-        let mut next = Running::new(self.id, self.pseudo, self.name, current, to, timing, now);
+        let mut next = Running {
+            id: self.id,
+            pseudo: self.pseudo,
+            class: self.class,
+            name: self.name,
+            blend: self.blend,
+            back: current.clone(),
+            from: current,
+            to,
+            timing,
+            shortening: 1.0,
+            progress: 0.0,
+            elapsed: 0.0,
+            waited: 0.0,
+            waiting: timing.delay > 0.0,
+            last: now,
+        };
         if reversed {
             let shortening = (self.progress * self.shortening + 1.0 - self.shortening).abs().clamp(0.0, 1.0);
             next.timing.time = f32r(timing.time * shortening);

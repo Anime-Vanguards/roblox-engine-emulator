@@ -86,9 +86,11 @@ pub(crate) struct Names {
     pub interactable: NameId,
     pub gui_state: NameId,
     pub name: NameId,
-    /// GuiState's NonInteractable and Idle
+    /// GuiState's NonInteractable and Idle (enum item ids and numeric values)
     pub non_interactable: EnumItemId,
     pub idle: EnumItemId,
+    pub non_interactable_value: u8,
+    pub idle_value: u8,
 }
 
 /// What the engine keeps of styles beside the instances' own values ([`State::styles`])
@@ -211,6 +213,8 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         name,
         non_interactable,
         idle,
+        non_interactable_value: reflection.enum_item_info(non_interactable).value as u8,
+        idle_value: reflection.enum_item_info(idle).value as u8,
     };
     {
         let mut state = engine.state.borrow_mut();
@@ -273,31 +277,69 @@ fn hierarchy_changed(state: &mut State, id: InstanceId, old: Option<InstanceId>,
     }
 }
 
+/// Whether `at` (an ancestor) is inside the DataModel
+#[inline]
+fn in_data_model_root(state: &State, mut at: Option<InstanceId>) -> bool {
+    let dm = crate::reflection::KClass::DataModel as ClassId;
+    while let Some(here) = at {
+        let Some(instance) = state.dom.get(here) else { return false };
+        if instance.class == dm {
+            return true;
+        }
+        at = instance.parent;
+    }
+    false
+}
+
+/// Whether `sheet` is `root` or a descendant of `root`
+fn is_at_or_below(state: &State, sheet: InstanceId, root: InstanceId) -> bool {
+    let mut at = Some(sheet);
+    while let Some(here) = at {
+        if here == root {
+            return true;
+        }
+        at = state.dom.get(here).and_then(|instance| instance.parent);
+    }
+    false
+}
+
 /// What a move changes for the pass (only called while a StyleLink or StyleQuery is live)
 fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+    let instance = state.dom.at(id);
+    let class = instance.class;
+    let has_children = !instance.children.is_empty();
+    let crossed_dm = has_children && old != new && (in_data_model_root(state, old) != in_data_model_root(state, new));
     if state.styles.queries.live {
-        let queries = &mut state.styles.queries;
-        queries.moved = true;
-        if state.styles.names.as_ref().is_some_and(|names| state.dom.at(id).class == names.query) {
-            queries.dirty.insert(id);
+        if let Some(names) = state.styles.names
+            && class == names.query
+        {
+            state.styles.queries.dirty.insert(id);
+        }
+        if crossed_dm {
+            state.styles.queries.moved = true;
         }
     }
     if !state.styles.pass.live {
         return;
     }
     let Some(names) = state.styles.names else { return };
-    let class = state.dom.at(id).class;
     let (from, to) = if class == names.rule || class == names.derive || class == names.folder {
         (top_sheet(state, &names, old), top_sheet(state, &names, new))
     } else {
         (None, None)
     };
     let pass = &mut state.styles.pass;
-    pass.moved = true;
+    if crossed_dm {
+        pass.moved = true;
+        pass.links_dirty = true;
+    }
     if class == names.link {
+        pass.links_dirty = true;
         pass.roots.extend(old);
         pass.roots.extend(new);
     } else if class == names.sheet {
+        pass.moved = true;
+        pass.links_dirty = true;
         pass.sheets.insert(id);
     } else if from.is_some() || to.is_some() {
         pass.sheets.extend(from);
@@ -338,6 +380,7 @@ fn property_changed_live(state: &mut State, id: InstanceId, name: NameId) {
         let instance = state.dom.at(id);
         let (class, parent) = (instance.class, instance.parent);
         if class == names.link {
+            state.styles.pass.links_dirty = true;
             state.styles.pass.roots.extend(parent);
         } else if class == names.derive {
             let sheet = top_sheet(state, &names, parent);
@@ -389,11 +432,13 @@ pub(crate) fn attribute_changed(state: &mut State, id: InstanceId) {
 }
 
 /// Whether a GuiObject `id` is not Interactable, or one above it is not
-fn non_interactable(state: &State, names: &Names, reflection: &Reflection, id: InstanceId) -> bool {
+pub(crate) fn non_interactable(state: &State, names: &Names, reflection: &Reflection, id: InstanceId) -> bool {
     let mut at = Some(id);
     while let Some(here) = at {
         let instance = state.dom.at(here);
-        if reflection.class(instance.class).is_a(names.gui_object) && state.dom.raw_get(here, names.interactable).and_then(Value::as_bool) == Some(false) {
+        if reflection.class(instance.class).flags & crate::reflection::class_flags::GUI_OBJECT != 0
+            && state.dom.raw_get(here, names.interactable).and_then(Value::as_bool) == Some(false)
+        {
             return true;
         }
         at = instance.parent;
@@ -602,19 +647,22 @@ pub(crate) fn attached(state: &mut State, id: InstanceId) {
         state.styles.queries.full = true;
     }
     if state.styles.pass.live {
+        let Some(names) = state.styles.names else { return };
+        let enclosing = top_sheet(state, &names, Some(id));
+        let mut invalidated: Vec<InstanceId> = Vec::new();
+        for cascade in state.styles.pass.cascades.values() {
+            for &(sheet, _) in &cascade.members {
+                if is_at_or_below(state, sheet, id) {
+                    invalidated.push(sheet);
+                }
+            }
+        }
         let pass = &mut state.styles.pass;
         pass.roots.insert(id);
         pass.moved = true;
-        // (the sheets in it: their cascades are made again)
-        let Some(names) = state.styles.names else { return };
-        let mut stack = vec![id];
-        while let Some(at) = stack.pop() {
-            let Some(instance) = state.dom.get(at) else { continue };
-            if instance.class == names.sheet {
-                state.styles.pass.sheets.insert(at);
-            }
-            stack.extend(instance.children.iter().copied());
-        }
+        pass.links_dirty = true;
+        pass.sheets.extend(enclosing);
+        pass.sheets.extend(invalidated);
     }
 }
 

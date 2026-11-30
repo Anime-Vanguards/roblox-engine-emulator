@@ -471,7 +471,8 @@ pub(crate) trait Element {
     fn state(&self, state: &State, id: InstanceId) -> Option<u8>;
 }
 
-fn segment_matches(state: &State, reflection: &Reflection, element: &dyn Element, segment: &Segment, id: InstanceId) -> bool {
+#[inline]
+fn segment_matches<E: Element>(state: &State, reflection: &Reflection, element: &E, segment: &Segment, id: InstanceId) -> bool {
     let instance = state.dom.at(id);
     if let Some(class) = segment.class
         && !reflection.class(instance.class).is_a(class)
@@ -500,14 +501,15 @@ fn segment_matches(state: &State, reflection: &Reflection, element: &dyn Element
 }
 
 /// Whether `group` (no pseudo-instance) styles `id` under the scope root `root`
-pub(crate) fn matches(state: &State, reflection: &Reflection, element: &dyn Element, group: &Group, id: InstanceId, root: InstanceId) -> bool {
+#[inline]
+pub(crate) fn matches<E: Element>(state: &State, reflection: &Reflection, element: &E, group: &Group, id: InstanceId, root: InstanceId) -> bool {
     let segments = &group.segments;
     let Some(last) = segments.last() else { return false };
     segment_matches(state, reflection, element, last, id) && chain(state, reflection, element, segments, segments.len() - 1, id, root)
 }
 
 /// Whether the segments before `index` match above `id` (which `segments[index]` matched), within the scope root
-fn chain(state: &State, reflection: &Reflection, element: &dyn Element, segments: &[Segment], index: usize, id: InstanceId, root: InstanceId) -> bool {
+fn chain<E: Element>(state: &State, reflection: &Reflection, element: &E, segments: &[Segment], index: usize, id: InstanceId, root: InstanceId) -> bool {
     let combinator = segments[index].combinator;
     if index == 0 {
         return match combinator {

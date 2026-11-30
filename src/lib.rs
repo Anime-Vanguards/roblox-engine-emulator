@@ -1068,6 +1068,16 @@ impl Hooks {
     }
 
     #[inline]
+    pub(crate) fn styled_write_mask(&self, name: NameId) -> u16 {
+        self.property_mask_for(name) & !self.styles_live_bit
+    }
+
+    #[inline]
+    pub(crate) fn has_unkeyed_property_hooks(&self) -> bool {
+        !self.property_changed.is_empty()
+    }
+
+    #[inline]
     pub(crate) fn run_property_changed(&self, state: &mut State, id: InstanceId, name: NameId) {
         let mut mask = self.property_mask_for(name);
         if mask != 0 && (!state.styles.any_live() || state.styled_write) {

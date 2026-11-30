@@ -98,8 +98,15 @@ impl Styled {
     }
 
     /// Whether `class` styles anything
+    #[inline]
     pub fn any(&self, class: ClassId) -> bool {
         !self.of(class).is_empty()
+    }
+
+    /// Whether `name` is one of the 4 legacy styled names (BackgroundColor, Transparency, TextColor, Font)
+    #[inline]
+    pub fn is_legacy(&self, name: NameId) -> bool {
+        self.legacy.iter().any(|&(legacy, _)| legacy == name)
     }
 
     /// Where a value named `name` goes on an instance of `class`, None where it styles nothing
