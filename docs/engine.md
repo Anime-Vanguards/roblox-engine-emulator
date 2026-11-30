@@ -42,6 +42,7 @@ src/animation/           AnimationTracks, Animator stepping, KeyframeSequence & 
 src/meshes.rs, images.rs EditableMesh and EditableImage
 src/content_id.rs        How a client reads an asset's content id (pinned versions, animation ids)
 src/path2d.rs            Path2D control points, splines, and curve queries
+src/styles/              StyleSheets, StyleRules, StyleDerives and StyleQueries as data: their tables, blobs and rule lists
 src/serve/               Warm background service (`ree serve`) and `--service` client
 src/watchdog.rs          Script timeout, wall-clock cap, and parent-exit watchdog
 src/trace.rs, census.rs  Context.TraceWrites and Context.Census (plus lua/holders.rs for Context.Holders)
@@ -551,6 +552,18 @@ The services a play run lists and what they hold before a script makes anything.
 - **`FilterAndTranslateStringAsync`** refuses as `FilterStringAsync` does, then reports itself and answers `nil`: the translated result is not emulated.
 - **`Chat:FilterStringAsync`** and **`FilterStringForBroadcast`** answer the text on a client too, which warns at the session's first call of either that they are deprecated there. **`FilterStringForPlayerAsync`** logs that it is deprecated at each call (an error line, with no `ScriptContext.Error`), raises on a client (`ChatService:FilterString called on a client, only works from server.`), answers `""` for `""` at once and any other text as it is after a yield (the web's answer in Roblox; `thread is not yieldable` where it cannot).
 - **Prices (calm):** `TextService:FilterStringAsync` 1.25 µs, the result's methods 0.09 and 0.16, `Chat`'s 0.26 and 0.21, a refusal 5.3.
+
+## Styles (`src/styles/`)
+
+The data of Roblox's UI styling: `StyleSheet`, `StyleRule`, `StyleDerive`, `StyleLink` and `StyleQuery`, as a 0.747 playing client and its server keep them (measured with `style_values.luau`, `style_transitions.luau`, `style_queries.luau`, `style_cascade.luau`, `style_nesting.luau`, twice on each side). **`ree` does not resolve styles yet:** `GetStyled` reads the own value, no `StyleQuery` is active and no transition runs; the probes' lines that need the style pass are known differences until it lands.
+
+- **A rule's values** (`SetProperty`, `SetProperties`, `GetProperty`, `GetProperties`): any name (a number as its text, `""` too) and any value the attribute encoding holds, kept as given, never cast or checked against what it will style; `nil` removes one, `SetProperties` replaces the table, `GetProperties` is a new table each call. An Instance or a table is dropped with the warning ``Type `Instance` is not supported as a StyleRule property value`` (`` `Array` ``).
+- **Transitions:** `SetPropertyTransition(name, tweenInfo)` for any name, `SetDefaultPropertyTransition(tweenInfo)` for every property; `nil` removes one and any other value is ignored. `SetPropertyTransitions` replaces the table, keeping its TweenInfos.
+- **A query's conditions** are `MinSize`, `MaxSize`, `AspectRatioRange`, `PreferredInput`, `PreferredTextSize`, `ReducedMotionEnabled` and `ViewportDisplaySize`: `SetCondition` keeps any value for one of them and nothing for another name; `SetConditions` replaces them, `GetConditions` is a copy.
+- **Files:** the three tables are the blobs a model file holds (`StyleRule.PropertiesSerialize`, `PropertyTransitionsSerialize`, `StyleQuery.ConditionsSerialize`; `src/styles/codec.rs`), stored as the instance's own values, so a model file, a clone and replication carry them as the client wrote them (a recording's scene leaves `PropertiesSerialize` out: the model writer cannot write the type rbx-dom gives it). Each is Roblox's attribute encoding (a u32 count, then each entry sorted by name: a u32 name length, the name, a type byte, the value); the transitions start with a u16 version 2 and hold TweenInfos of type `0x24` (f32 Time, f32 DelayTime, i32 RepeatCount, u32 EasingStyle, u32 EasingDirection, u8 Reverses), the default under `*`.
+- **Rule lists:** a rule is in the list of its nearest ancestor that is no Folder, when that is a sheet or a rule (a rule under a `StyleLink` is in none). `GetStyleRules` orders the list by `Priority`, then by when each rule entered it (a model file's or a clone's rules in the tree's order); `StyleRulesChanged` fires, deferred, for each rule in or out and for a listed rule's new `Priority`. `InsertStyleRule(rule, priority)` sets the `Priority` (`nil`: 0) and parents the rule. `SetStyleRules(list)` empties the list, unparents the rules not given (warning `Unparenting existing styles in SetStyles().`), then gives each given rule its index as `Priority` and parents it: a given rule that was in the list, or a child already, stays out of the list until it moves. Errors: `InsertStyleRule(): Expected StyleRule, got nil`, `Expected StyleRule at index <i>, got <nil|ClassName>` (from 0), `Expected table argument, got number`.
+- **Derives:** `GetDerives` gives the sheets of a sheet's `StyleDerive`s, ordered as rules are; `SetDerives(list)` destroys them and makes one `StyleDerive` per sheet, its index as `Priority` (`Expected StyleSheet at index <i>, got <nil|ClassName>`).
+- **Cost:** nothing runs per frame; an instance that is no rule, derive or Folder costs the hierarchy hook a class test. A change of a rule's values re-encodes its one blob.
 
 ## Settings roots (`src/services/settings.rs`)
 

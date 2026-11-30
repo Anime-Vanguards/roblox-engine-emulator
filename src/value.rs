@@ -521,6 +521,8 @@ pub fn from_dom(reflection: &Reflection, value: &Variant) -> Option<Value> {
         Variant::Float64(n) => Value::Number(*n),
         Variant::String(s) => Value::String(Str::from(s.as_str())),
         Variant::BinaryString(s) => Value::String(Str::new(s.as_ref())),
+        // (a property rbx-dom reads as attributes, StyleRule.PropertiesSerialize: kept as the bytes the file held, styles/codec.rs)
+        Variant::Attributes(attributes) => Value::String(Str::new(&attribute_bytes(attributes))),
         Variant::ContentId(s) => Value::String(Str::from(s.as_str())),
         Variant::Content(content) => Value::Content(Rc::new(match content.as_uri() {
             Some(uri) if !uri.is_empty() => ContentValue::Uri(Str::from(uri)),
@@ -561,6 +563,16 @@ pub fn from_dom(reflection: &Reflection, value: &Variant) -> Option<Value> {
         | Variant::PhysicalProperties(_) => Value::Dom(Rc::new(value.clone())),
         _ => return None,
     })
+}
+
+/// The bytes of a property rbx-dom reads as attributes (StyleRule.PropertiesSerialize), as a client writes them: Roblox's attribute
+/// encoding, four zero bytes for none (where rbx-dom writes nothing)
+pub(crate) fn attribute_bytes(attributes: &dom::Attributes) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if attributes.is_empty() || attributes.to_writer(&mut bytes).is_err() {
+        return vec![0; 4];
+    }
+    bytes
 }
 
 /// A default the dump records as text in `s`: a part's ResizeableFaces ("Right, Top, Back, Left, Bottom, Front"), Handles.Faces,

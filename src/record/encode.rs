@@ -233,6 +233,8 @@ pub fn untyped_variant(engine: &Engine, value: &Value, engine_type: crate::refle
             _ => Variant::Float64(*n),
         },
         Value::String(s) if engine_type == EngineType::ContentId => Variant::ContentId(s.to_str_lossy().as_ref().into()),
+        // (bytes that are no text, such as StyleRule.PropertyTransitionsSerialize's, are written as they are)
+        Value::String(s) if std::str::from_utf8(s.as_bytes()).is_err() => Variant::BinaryString(s.as_bytes().to_vec().into()),
         Value::String(s) => Variant::String(s.to_str_lossy().into_owned()),
         Value::EnumItem(item) => Variant::Enum(dom::Enum::from_u32(engine.reflection.enum_item_info(*item).value as u32)),
         Value::UDim(u) => Variant::UDim(*u),

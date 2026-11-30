@@ -719,6 +719,8 @@ fn plan_val(reflection: &Reflection, text: &mut Text, floats: &mut Vec<f32>, oth
     Some(match variant {
         Variant::String(s) => PlanVal::Text(text.add(s.as_bytes())),
         Variant::BinaryString(s) => PlanVal::Text(text.add(s.as_ref())),
+        // (StyleRule.PropertiesSerialize, which rbx-dom reads as attributes: its bytes, value::attribute_bytes)
+        Variant::Attributes(attributes) => PlanVal::Text(text.add(&value::attribute_bytes(attributes))),
         Variant::ContentId(s) => PlanVal::Text(text.add(s.as_str().as_bytes())),
         Variant::CFrame(c) | Variant::OptionalCFrame(Some(c)) => PlanVal::CFrame(*c),
         other => match value::from_dom(reflection, other)? {

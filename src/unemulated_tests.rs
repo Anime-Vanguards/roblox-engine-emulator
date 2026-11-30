@@ -124,7 +124,6 @@ fn an_unemulated_method_answers_a_value_of_its_type() {
 	One:Disconnect()
 	assert(not One.Connected and Two.Connected)
 	-- nothing the type fixes: one nil; a Tuple and nothing: no value
-	Is("nil nil", Instance.new("StyleRule"):GetProperty("x"))
 	Is("nil nil", game:GetService("TeleportService"):GetArrivingTeleportGui())
 	Is("nil nil", game:GetService("UserInputService"):GetDeviceGravity())
 	Is("nil nil", Instance.new("TextChannel"):DisplaySystemMessage("x"))
@@ -142,7 +141,7 @@ end
     assert!(other_lines(&summary).is_empty(), "{summary}");
     let counts: std::collections::HashMap<&str, u64> =
         summary["unemulated"].as_array().unwrap().iter().map(|entry| (entry["member"].as_str().unwrap(), entry["count"].as_u64().unwrap())).collect();
-    assert_eq!(counts.len(), 22, "{summary}");
+    assert_eq!(counts.len(), 21, "{summary}");
     assert_eq!((counts["AudioFader.GetInputPins"], counts["DragDetector.AddConstraintFunction"], counts["Terrain.CopyRegion"]), (3, 2, 2));
     assert_eq!(counts["AssetService.CreateTextureAsync"], 1);
 }

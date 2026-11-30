@@ -692,6 +692,9 @@ const PROPERTY_SUPPLEMENT: &[(&str, &str, &str, &str, bool, bool)] = &[
     ("Path2D", "Transparency", "number", "float", true, true),
     ("Path2D", "SelectedControlPoint", "number", "int", true, false),
     ("Path2D", "SelectedControlPointData", "any", "", true, false),
+    // (a StyleQuery's conditions, as a model file holds them: a BinaryString only the engine reads, styles/codec.rs; measured in
+    // Studio 0.747's model file of style instances, data/reflection-security.json's type)
+    ("StyleQuery", "ConditionsSerialize", "any", "BinaryString", false, true),
     ("Workspace", "StreamingMinRadius", "number", "int", true, true),
     ("Workspace", "StreamingTargetRadius", "number", "int", true, true),
     ("Workspace", "StreamOutBehavior", "EnumItem", "StreamOutBehavior", true, true),

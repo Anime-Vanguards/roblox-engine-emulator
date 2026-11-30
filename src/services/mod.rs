@@ -915,6 +915,8 @@ pub fn install(engine: &Rc<Engine>) {
     crate::meshes::install(engine, &mut behaviors);
     input_actions::install(engine, &mut behaviors);
     crate::path2d::install(engine, &mut behaviors);
+    // StyleSheets, StyleRules, StyleDerives and StyleQueries: their tables and lists (styles/mod.rs)
+    crate::styles::install(engine, &mut behaviors);
     query::install(engine, &mut behaviors);
     // (on every side: a playing client answers its members as a server does, measured)
     encoding::install(engine, &mut behaviors);

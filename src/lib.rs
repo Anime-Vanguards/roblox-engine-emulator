@@ -52,6 +52,7 @@ pub mod serve;
 pub mod services;
 pub mod signal;
 pub mod sound_length;
+mod styles;
 pub(crate) mod sort;
 pub mod text_measure;
 pub mod timing;
@@ -932,6 +933,8 @@ pub struct State {
     pub ancestry_signals: u32,
     /// The scripts a running game starts and stops (scripts.rs)
     pub scripts: scripts::Scripts,
+    /// What the engine keeps of styles beside the style instances' own values: their lists' order (styles/mod.rs)
+    pub(crate) styles: styles::Styles,
 }
 
 /// Inline open-addressed dispatch table for built-in property hooks that watch fixed `NameId`s (power of two).
@@ -1164,6 +1167,7 @@ impl Engine {
                 quiet_write: false,
                 ancestry_signals: 0,
                 scripts: Default::default(),
+                styles: Default::default(),
             }),
             options,
             lua: RefCell::new(lua::LuaRefs::default()),
