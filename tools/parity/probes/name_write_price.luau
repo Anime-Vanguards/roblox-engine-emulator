@@ -63,3 +63,33 @@ for _, Name in { "folderIn", "folderOut" } do
 	Price[Name] = Time(Name) - Empty
 end
 print("Folder Name in the DataModel dearer than out of it by a quiet write", Price.folderIn - Price.folderOut > Quiet)
+-- A Part's Name in the Workspace against a Folder's beside it, the two sampled in turn: a Part's costs 0.02-0.05 us more (a first row
+-- timed alone reads high: the line comparing them flipped between sessions while they were timed one after the other)
+local PartIn, FolderBeside = Instance.new("Part"), Instance.new("Folder")
+PartIn.Anchored = true
+PartIn.Parent = Holder
+FolderBeside.Parent = Holder
+local function Names(X)
+	return function(N)
+		local T = os.clock()
+		for _ = 1, N do
+			X.Name = "a"
+			X.Name = "b"
+		end
+		return os.clock() - T
+	end
+end
+local Pair = { empty = Rounds.empty, part = Names(PartIn), folder = Names(FolderBeside) }
+task.wait()
+local Most = math.max(Pair.part(100), Pair.folder(100)) / 100
+local Count = math.clamp(math.floor(0.002 / math.max(Most, 1e-9)), 200, 20000)
+local Least = { empty = math.huge, part = math.huge, folder = math.huge }
+for _ = 1, 15 do
+	task.wait()
+	for _, Name in { "empty", "part", "folder" } do
+		Least[Name] = math.min(Least[Name], Pair[Name](Count) / Count)
+	end
+end
+local PartName, FolderName = (Least.part - Least.empty) / 2, (Least.folder - Least.empty) / 2
+print("Part Name in the Workspace dearer than a Folder's", PartName > FolderName)
+print("Part Name in the Workspace dearer than a Folder's by less than one and a half quiet writes", PartName - FolderName < 1.5 * Quiet)

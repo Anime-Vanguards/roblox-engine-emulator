@@ -3144,13 +3144,14 @@ pub fn name_by_place(reflection: &Reflection, class: ClassId, server: bool) -> O
 /// sessions; each instance in a fresh Folder of the Workspace, in a fresh parentless Folder, or with no parent; the least of 15
 /// samples): most classes 0.21-0.23 in the DataModel and 0.10-0.12 out of it (Model, Folder, Configuration, the Values, Attachment,
 /// Sound, Tool, the joints, ParticleEmitter, Beam, Highlight, PointLight, UICorner, RemoteEvent, BindableEvent, Animation); GUI
-/// objects 0.235-0.25 and 0.125-0.15 (a TextButton 0.26-0.27), the layer collectors 0.23-0.25 and 0.11-0.12; a Part 0.30-0.31 and
-/// 0.107, a MeshPart 0.24-0.25; an Accessory, a UIListLayout and a Humanoid 0.25, a Decal 0.26-0.28. Siblings change nothing (0 to
-/// 1,000 beside it); a server pays the same plus what a replicated write costs it ([`replicated_write`]), and a GUI object by where
-/// it is ([`GUI_NAME`]).
+/// objects 0.235-0.25 and 0.125-0.15 (a TextButton 0.26-0.27), the layer collectors 0.23-0.25 and 0.11-0.12; a Part 0.23-0.25 and
+/// 0.107 (in the Workspace, anchored or not; 0.215-0.22 in ReplicatedStorage: four drained sessions timing it in turn with a
+/// Folder's, which it costs 0.02-0.04 more, where the three before had read 0.30-0.31 on a first, cold row), a MeshPart 0.24-0.25;
+/// an Accessory, a UIListLayout and a Humanoid 0.25, a Decal 0.26-0.28. Siblings change nothing (0 to 1,000 beside it); a server pays
+/// the same plus what a replicated write costs it ([`replicated_write`]), and a GUI object by where it is ([`GUI_NAME`]).
 pub fn name_write(class: &str, in_data_model: bool) -> Option<f64> {
     let [inside, outside] = match class {
-        "Part" => [0.305, 0.107],
+        "Part" => [0.235, 0.107],
         "MeshPart" => [0.245, 0.108],
         "Frame" | "ImageLabel" | "TextLabel" => [0.24, 0.128],
         "ScrollingFrame" => [0.25, 0.128],
