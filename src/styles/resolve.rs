@@ -568,6 +568,11 @@ pub(crate) struct Pass {
     pub full: bool,
     /// Instances whose subtree restyles (moved, renamed, tagged, a state or a link's sheet changed)
     pub roots: FxHashSet<InstanceId>,
+    /// Instances whose GuiState a layer's input stored: restyled by the frame's state pass, after its PreRender handlers
+    /// ([`state_pass`]), not by the pass that starts the frame
+    pub state_roots: FxHashSet<InstanceId>,
+    /// An own Interactable's flip is notifying its GuiState changes (its own root restyles them: no state root)
+    pub flipping: bool,
     /// Sheets whose rules, derives or tokens changed: the instances of every link whose cascade holds one restyle
     pub sheets: FxHashSet<InstanceId>,
     /// Rules whose Selector was written (their SelectorError, and their nested rules')
@@ -609,6 +614,7 @@ impl Pass {
             self.moved = true;
         }
         self.roots.remove(&id);
+        self.state_roots.remove(&id);
         self.selectors.remove(&id);
         self.sheets.remove(&id);
         self.running.remove_instance(id);
@@ -1572,7 +1578,36 @@ impl Cx<'_> {
 
 /// The pass (scheduler.rs: a client's at its frame's start, a server's after its resumptions): what changed since the last one
 pub(crate) fn pass(engine: &Rc<Engine>) {
-    let names = {
+    run_pass(engine, false);
+}
+
+/// A playing client's state pass, after the frame's PreRender handlers: the GuiState a layer's input stored this frame restyles
+/// here, where the pass that starts the frame left it (measured in a 0.747 client, ST4b st4_order, two sessions: the input's
+/// MouseEnter and Changed "GuiState" run before the render-step bindings, which and RenderStepped still read the styled values
+/// of before, and StyledPropertiesChanged comes after RenderStepped, before Heartbeat; a script's change in a PreRender handler
+/// waits for the next frames' pass, tools/parity/probes/style_signals.luau). Only those roots: the transitions running step
+/// and the queries are checked at the frame's pass alone. One test while no layer stored a GuiState.
+pub(crate) fn state_pass(engine: &Rc<Engine>) {
+    {
+        let mut state = engine.state.borrow_mut();
+        let pass = &mut state.styles.pass;
+        if pass.state_roots.is_empty() {
+            return;
+        }
+        if !pass.live {
+            pass.state_roots.clear();
+            return;
+        }
+    }
+    run_pass(engine, true);
+}
+
+fn run_pass(engine: &Rc<Engine>, state_only: bool) {
+    let names = if state_only {
+        let state = engine.state.borrow();
+        let Some(names) = state.styles.names else { return };
+        names
+    } else {
         let mut state = engine.state.borrow_mut();
         let state = &mut *state;
         let Some(names) = state.styles.names else { return };
@@ -1580,6 +1615,12 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
         let live = link_count > 0;
         let queried = state.dom.tracked_count(names.query) > 0;
         let styles = &mut state.styles;
+        // (a server runs no state pass: the states stored since its last pass restyle at this one. A client's wait for its
+        // state pass, input between frames as well: the bindings read the styled values of before, as a client's do)
+        if !styles.pass.state_roots.is_empty() && engine.options.server() {
+            let roots = std::mem::take(&mut styles.pass.state_roots);
+            styles.pass.roots.extend(roots);
+        }
         if live != styles.pass.live {
             styles.pass.live = live;
             styles.pass.full = true;
@@ -1604,6 +1645,11 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
         let mut state = engine.state.borrow_mut();
         let state = &mut *state;
         let mut pass = std::mem::take(&mut state.styles.pass);
+        // (a state pass restyles the stored states' roots alone: what the frame's pass is to do waits for it)
+        let set_aside = state_only.then(|| {
+            let roots = std::mem::replace(&mut pass.roots, std::mem::take(&mut pass.state_roots));
+            (roots, std::mem::take(&mut pass.sheets), std::mem::take(&mut pass.selectors), std::mem::take(&mut pass.moved), std::mem::take(&mut pass.links_dirty), std::mem::take(&mut pass.full))
+        });
         let styled = state.styles.styled.clone();
         let Some(styled) = styled else {
             state.styles.pass = pass;
@@ -1642,7 +1688,7 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
         let will_run = pass.full || pass.links_dirty || !pass.roots.is_empty() || !pass.sheets.is_empty() || !pass.selectors.is_empty() || pass.moved;
         // (the transitions running step to this pass's time first: one this pass changes goes on from there, and one it starts
         // shows its start; measured, style_motion.luau "reversed after 6 frames" goes back from the 6th frame's 0.5)
-        if !pass.running.is_empty() {
+        if !pass.running.is_empty() && !state_only {
             step(&mut cx, state, &mut pass, will_run);
         }
         if will_run {
@@ -1653,7 +1699,7 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
             state.sched.hold(true);
         }
         // The queries: IsActive at this pass, the `@Name` matches it changed at the next
-        if !state.styles.queries.calm() {
+        if !state_only && !state.styles.queries.calm() {
             let mut queries = std::mem::take(&mut state.styles.queries);
             if queries.device.is_none() {
                 queries.device = Some(super::query::Device::of(&engine.profile(), state, &engine.reflection));
@@ -1677,18 +1723,29 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
             let selectors: Vec<InstanceId> = cx.composed.keys().copied().collect();
             cx.selector_errors(state, &selectors);
         }
+        pass.full = false;
+        pass.moved = false;
+        pass.links_dirty = false;
+        if let Some((roots, sheets, selectors, moved, links_dirty, full)) = set_aside {
+            pass.roots.extend(roots);
+            pass.sheets.extend(sheets);
+            pass.selectors.extend(selectors);
+            pass.moved |= moved;
+            pass.links_dirty |= links_dirty;
+            pass.full |= full;
+        }
+        let release = !pass.live && pass.store.is_empty();
+        // (the pass back in place before its changes are delivered: a layer's hook reads the styled values this pass gave,
+        // `styles::styled` and `non_interactable` alike)
+        state.styles.pass = pass;
         deliver(engine, state, &mut cx.buf, server);
         if server {
             state.sched.hold(false);
         }
-        pass.full = false;
-        pass.moved = false;
-        pass.links_dirty = false;
-        if !pass.live && pass.store.is_empty() {
+        if release {
             cx.buf.release();
         }
-        pass.scratch = cx.buf;
-        state.styles.pass = pass;
+        state.styles.pass.scratch = cx.buf;
         std::mem::take(&mut cx.warnings)
     };
     for warning in warnings {

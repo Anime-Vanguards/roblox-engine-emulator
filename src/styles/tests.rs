@@ -411,15 +411,19 @@ fn a_run_with_no_link_runs_no_pass() {
 }
 
 /// `styles::styled` gives a layer what GetStyled reads where a style gives it, and nothing where the own value differs from the
-/// default; the pass tells the property hooks of each styled value it changes, with `State::styled_write` raised, and fires no
-/// Changed.
+/// default; the pass tells the property hooks of each styled value it changes, with `State::styled_write` raised and the new
+/// value readable there, and fires no Changed.
 #[test]
 fn a_layer_reads_styled_values_and_hears_them_change() {
     let (lua, engine) = start_play();
-    let heard: Rc<std::cell::RefCell<Vec<(crate::InstanceId, crate::NameId, bool)>>> = Rc::default();
+    type Heard = Vec<(crate::InstanceId, crate::NameId, bool, Option<f64>)>;
+    let heard: Rc<std::cell::RefCell<Heard>> = Rc::default();
     {
         let heard = heard.clone();
-        engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| heard.borrow_mut().push((id, name, state.styled_write))));
+        engine.hooks.borrow_mut().property_changed.push(Box::new(move |state, id, name| {
+            let styled = super::styled(state, id, name).and_then(Value::as_number);
+            heard.borrow_mut().push((id, name, state.styled_write, styled));
+        }));
     }
     let output = run_in(
         &lua,
@@ -454,8 +458,8 @@ fn a_layer_reads_styled_values_and_hears_them_change() {
         assert_eq!(super::styled(&state, frame, name).and_then(Value::as_number), Some(0.5));
         assert_eq!(super::styled(&state, frame, crate::K::BackgroundColor3 as crate::NameId).map(|_| ()), None);
     }
-    let styled: Vec<_> = heard.borrow().iter().filter(|(id, _, styled)| *id == frame && *styled).map(|&(_, name, _)| name).collect();
-    assert_eq!(styled, [name]);
+    let styled: Vec<_> = heard.borrow().iter().filter(|(id, _, styled, _)| *id == frame && *styled).map(|&(_, name, _, value)| (name, value)).collect();
+    assert_eq!(styled, [(name, Some(0.5))]);
     // (an own value that differs from the default: the layer reads it, not the style)
     crate::lua::instance::set_property(&engine, frame, name, Value::Number(0.25));
     assert_eq!(super::styled(&engine.state.borrow(), frame, name).map(|_| ()), None);
@@ -668,6 +672,84 @@ fn a_query_is_active_with_no_link() {
 
 /// The pass's host time for 5,000 instances restyled through one token (`cargo test --release -- --ignored --nocapture
 /// restyling_5000`): the client takes about 1 us an instance (styling/probes/reference cost-1.txt); prints the median of 9.
+/// A layer's input state, stored at `Phase::Input` (its input step), restyles at the frame's state pass after the PreRender
+/// handlers: its Changed "GuiState" runs before the render-step bindings, which and RenderStepped read the styled value of
+/// before, and StyledPropertiesChanged comes before Heartbeat (measured in a 0.747 client, roblox-sim native input, two
+/// sessions: ST4b st4_order)
+#[test]
+fn a_layers_input_state_restyles_after_the_prerender_handlers() {
+    let (lua, engine) = start_play();
+    {
+        // (a host's input step: stores Hover on the Frame named B once its attribute asks for it)
+        let hook: crate::scheduler::PhaseHook = Rc::new(|_, engine, _| {
+            let reflection = &engine.reflection;
+            let (gui_state, hover) = (reflection.name_id("GuiState").unwrap(), reflection.enum_item("GuiState", "Hover").unwrap());
+            let target = {
+                let state = engine.state.borrow();
+                state.dom.descendants(engine.world().game).into_iter().find(|&node| {
+                    &*state.dom.at(node).name.to_str_lossy() == "B"
+                        && state.dom.at(node).attribute(b"Hover").is_some_and(|value| matches!(value, Value::Bool(true)))
+                        && !matches!(state.dom.raw_get(node, gui_state), Some(Value::EnumItem(item)) if *item == hover)
+                })
+            };
+            if let Some(target) = target {
+                let hooks = engine.hooks.borrow();
+                crate::instance::raw_set(&mut engine.state.borrow_mut(), reflection, &hooks, target, gui_state, Value::EnumItem(hover));
+            }
+            Ok(())
+        });
+        engine.state.borrow_mut().sched.add_hook(scheduler::Phase::Input, hook);
+    }
+    let output = run_in(
+        &lua,
+        &engine,
+        r#"
+        local RunService = game:GetService("RunService")
+        local Gui = Instance.new("ScreenGui")
+        local B = Instance.new("TextButton")
+        B.Name = "B"
+        B.Parent = Gui
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = ":Hover"
+        Rule:SetProperty("BackgroundTransparency", 0.25)
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        Gui.Parent = workspace
+        local Log, Watch, Beats = {}, false, 0
+        local function Note(Where)
+            if Watch then
+                table.insert(Log, string.format("%s %s/%g", Where, B.GuiState.Name, B:GetStyled("BackgroundTransparency")))
+            end
+        end
+        RunService:BindToRenderStep("Probe", Enum.RenderPriority.First.Value, function() Note("bind") end)
+        RunService.RenderStepped:Connect(function() Note("RS") end)
+        B.StyledPropertiesChanged:Connect(function() Note("Styled") end)
+        B.Changed:Connect(function(Name) if Name == "GuiState" then Note("GuiState") end end)
+        RunService.Heartbeat:Connect(function()
+            Note("HB")
+            if Watch then
+                Beats += 1
+                if Beats == 2 then
+                    Watch = false
+                    print(table.concat(Log, ", "))
+                end
+            end
+        end)
+        task.wait()
+        task.wait()
+        Watch = true
+        B:SetAttribute("Hover", true)
+        "#,
+        0.2,
+    );
+    // (the watch starts in a resumption, before that frame's Heartbeat handlers; the attribute is taken at the next frame's input)
+    assert_eq!(output, ["print: HB Idle/0, GuiState Hover/0, bind Hover/0, RS Hover/0, Styled Hover/0.25, HB Hover/0.25"]);
+}
+
 #[test]
 #[ignore]
 fn restyling_5000_instances() {

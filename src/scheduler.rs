@@ -156,6 +156,12 @@ impl Ord for Timer {
 pub enum Phase {
     Simulation,
     Heartbeat,
+    /// A host's input on a client: the frame's pointer movement and what it hovers and presses, after the style pass that
+    /// starts the frame and before the render-step bindings. Measured in a 0.747 client (roblox-sim native input, two sessions;
+    /// ST4b st4_order): a move's MouseEnter, InputBegan, Changed "GuiState" and UserInputService.InputChanged run before the
+    /// bindings, which and RenderStepped still read the styled values of before; the GuiState stored here restyles at the
+    /// frame's state pass, after the PreRender handlers (styles::state_pass)
+    Input,
     /// The render-step bindings
     RenderStep,
     /// The frame's layout point: after the render-step bindings, before RenderStepped (a host's lazy layout marks it here)
@@ -2639,6 +2645,8 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
             deliver_lines(lua, engine, &mut lines)?;
         }
     }
+    // (a host's input step: its events' handlers run before the bindings, each event's before the next one's)
+    run_hooks(lua, engine, Phase::Input, delta)?;
     run_phase(lua, engine, Phase::RenderStep, "renderBindings", delta)?;
     let server = engine.options.server();
     let edit_mode = engine.state.borrow().sched.edit_mode;
@@ -2685,6 +2693,11 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         super::lua::actors::parallel_point(lua, engine)?;
     }
     run_hooks(lua, engine, Phase::PreRender, delta)?;
+    // (the input state a layer stored this frame restyles now, before the frame is laid out and drawn: its
+    // StyledPropertiesChanged comes in the flush below, before Heartbeat; styles/resolve.rs state_pass)
+    if !engine.options.server() {
+        crate::styles::state_pass(engine);
+    }
     run_hooks(lua, engine, Phase::Render, delta)?;
     flush_deferred(lua, engine)?;
     // Frees unreachable parentless instances now and then (lua/raw.rs)

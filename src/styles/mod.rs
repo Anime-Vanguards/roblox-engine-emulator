@@ -43,7 +43,7 @@ pub(crate) use codec::{DEFAULT_TRANSITION, Held, Table, Transition, Transitions}
 #[allow(unused_imports)]
 pub(crate) use lists::{base_of, derives_of, rules_of};
 pub use pseudo::Pseudo;
-pub(crate) use resolve::pass;
+pub(crate) use resolve::{pass, state_pass};
 #[allow(unused_imports)]
 pub(crate) use rules::{conditions, properties, transitions};
 
@@ -357,6 +357,11 @@ fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option
 /// Property-change notification for the style pass and queries (`lists::priority_changed` stays registered on `Priority`).
 fn property_changed_live(state: &mut State, id: InstanceId, name: NameId) {
     if state.styled_write {
+        // (a GuiState a layer's hook stores on the pass's own change is input state all the same: the state pass takes it)
+        let pass = &state.styles.pass;
+        if pass.live && !pass.flipping && state.styles.names.as_ref().is_some_and(|names| names.gui_state == name) {
+            state.styles.pass.state_roots.insert(id);
+        }
         return;
     }
     let Some(names) = state.styles.names else { return };
@@ -386,8 +391,14 @@ fn property_changed_live(state: &mut State, id: InstanceId, name: NameId) {
             let sheet = top_sheet(state, &names, parent);
             state.styles.pass.sheets.extend(sheet);
         }
-    } else if name == names.interactable || name == names.gui_state {
+    } else if name == names.interactable {
         state.styles.pass.roots.insert(id);
+    } else if name == names.gui_state {
+        // (the input state a layer stores restyles at the frame's state pass, after its PreRender handlers: resolve.rs
+        // state_pass; an own Interactable's flip notes its root for the next frame's pass instead)
+        if !state.styles.pass.flipping {
+            state.styles.pass.state_roots.insert(id);
+        }
     } else if name == names.priority || name == names.selector || name == names.properties {
         let class = state.dom.at(id).class;
         if class == names.rule || class == names.derive {
@@ -503,9 +514,12 @@ pub(crate) fn before_changed(state: &mut State, reflection: &Reflection, hooks: 
         }
         stack.extend(state.dom.at(at).children.iter().rev().copied());
     }
+    // (Interactable's own root restyles them at the next pass: no state root)
+    state.styles.pass.flipping = true;
     for at in flipped {
         core::notify_changed(state, reflection, hooks, at, names.gui_state, None);
     }
+    state.styles.pass.flipping = false;
 }
 
 /// What GetStyled reads for property `name` of `id` (lua/instance.rs): Some(value) for a styled property (the own value where it
