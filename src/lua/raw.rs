@@ -1637,8 +1637,12 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                 let info = engine.reflection.property(property);
                 let value = match (info.script_type, kind) {
                     (ScriptType::Number, ffi::LUA_TNUMBER) => {
-                        let number = ffi::lua_tonumberx(state, 3, std::ptr::null_mut());
-                        Value::Number(super::convert::number_for(engine, info, number))
+                        let number = super::convert::number_for(engine, info, ffi::lua_tonumberx(state, 3, std::ptr::null_mut()));
+                        // (a number the property refuses raises on the general path: convert.rs refused_number)
+                        if info.limits == crate::reflection::Limits::Positive && !(number > 0.0) {
+                            return Out::Slow;
+                        }
+                        Value::Number(number)
                     }
                     (ScriptType::Boolean, ffi::LUA_TBOOLEAN) => Value::Bool(ffi::lua_toboolean(state, 3) != 0),
                     (ScriptType::Boolean, ffi::LUA_TNIL) => Value::Bool(false),

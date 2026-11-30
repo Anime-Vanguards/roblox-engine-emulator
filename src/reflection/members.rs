@@ -647,6 +647,7 @@ impl Members {
                     display: Box::new([]),
                     permits: Permits::default(),
                     origin: MemberOrigin::Engine,
+                    limits: super::Limits::None,
                 });
             }
             own[PROPERTIES].1 = members.properties.len() as u32;

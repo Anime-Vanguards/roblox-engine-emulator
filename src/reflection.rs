@@ -266,6 +266,55 @@ pub struct PropertyInfo {
     /// `Read`, `Write` and `ReadParallel`, with their capabilities ([`Permits`]); none for a property the dump does not list
     pub permits: Permits,
     pub origin: MemberOrigin,
+    /// The range a number (a Vector2: each axis) written to it or given it by a style is kept in ([`Limits::of`])
+    pub limits: Limits,
+}
+
+/// The range a property keeps a number in, a written one and a styled one alike (lua/convert.rs number_for, styles/cast.rs). Measured
+/// in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_clamps.luau and
+/// style_values.luau, twice on each side): an end is kept for a number past it, infinity too, and not-a-number stays (an int
+/// property's not-a-number is first its least value, which then reads as the lower end).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Limits {
+    None,
+    Range(f64, f64),
+    /// More than 0, or refused: a write raises "UIAspectRatioConstraint.AspectRatio set to a non-positive value. Value must be a
+    /// positive." and the property keeps what it holds; a style's is not applied
+    Positive,
+}
+
+impl Limits {
+    /// The limits of property `name` as class `owner` declares it: ImageTransparency, ScrollBarImageTransparency, GroupTransparency and
+    /// UIShadow's and UIBlur's Transparency from 0 to 1; AnchorPoint's axes from 0 to 1; LineHeight 0 to 3; MaxVisibleGraphemes -1 at
+    /// least; ScrollBarThickness 0 at least; BorderSizePixel 0 to 100; UITextSizeConstraint's MaxTextSize and MinTextSize 1 to 100;
+    /// UIScale.Scale float32(1e-7) to 1000; UIAspectRatioConstraint.AspectRatio more than 0. BackgroundTransparency, TextTransparency,
+    /// TextStrokeTransparency, UIStroke's Transparency and Thickness, Rotation and the others keep any number.
+    fn of(owner: &str, name: &str) -> Self {
+        match (owner, name) {
+            ("ImageLabel" | "ImageButton" | "ViewportFrame", "ImageTransparency")
+            | ("ScrollingFrame", "ScrollBarImageTransparency")
+            | ("CanvasGroup", "GroupTransparency")
+            | ("UIShadow" | "UIBlur", "Transparency")
+            | ("GuiObject", "AnchorPoint") => Limits::Range(0.0, 1.0),
+            ("TextLabel" | "TextButton" | "TextBox", "LineHeight") => Limits::Range(0.0, 3.0),
+            ("TextLabel" | "TextButton" | "TextBox", "MaxVisibleGraphemes") => Limits::Range(-1.0, f64::INFINITY),
+            ("ScrollingFrame", "ScrollBarThickness") => Limits::Range(0.0, f64::INFINITY),
+            ("GuiObject", "BorderSizePixel") => Limits::Range(0.0, 100.0),
+            ("UITextSizeConstraint", "MaxTextSize" | "MinTextSize") => Limits::Range(1.0, 100.0),
+            ("UIScale", "Scale") => Limits::Range(1e-7_f32 as f64, 1000.0),
+            ("UIAspectRatioConstraint", "AspectRatio") => Limits::Positive,
+            _ => Limits::None,
+        }
+    }
+
+    /// `number` kept within the range (not-a-number stays)
+    #[inline]
+    pub fn keep(self, number: f64) -> f64 {
+        match self {
+            Limits::Range(low, high) => number.clamp(low, high),
+            _ => number,
+        }
+    }
 }
 
 impl PropertyInfo {
@@ -1464,9 +1513,11 @@ impl Reflection {
         owner: ClassId,
         origin: MemberOrigin,
     ) -> u32 {
+        let limits = Limits::of(&self.classes[owner as usize].name, name);
         let name = self.intern(name);
         let index = self.properties.len() as u32;
         self.properties.push(PropertyInfo {
+            limits,
             name,
             script_type: ScriptType::parse(script_type),
             script_type_name: script_type.into(),

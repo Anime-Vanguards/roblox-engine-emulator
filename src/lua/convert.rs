@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     Engine, ScriptError,
-    reflection::{ClassId, EngineType, PropertyInfo, ScriptType},
+    reflection::{ClassId, EngineType, Limits, PropertyInfo, ScriptType},
     value::{Str, Value},
 };
 
@@ -236,11 +236,6 @@ fn vector3_for(engine: &Engine, info: &PropertyInfo, x: f32, y: f32, z: f32) -> 
     Value::Vector3(dom::Vector3::new(x, y, z))
 }
 
-/// UIScale.Scale stays within [float32(1e-7), 1000] (measured, tools/studio/layout-probe-zeroscale2:
-/// 0, 1e-9, -1 and -inf read back as 1.0000000116860974e-07, inf and 1e30 as 1000, NaN stays NaN).
-const MIN_UI_SCALE: f64 = 1e-7_f32 as f64;
-const MAX_UI_SCALE: f64 = 1000.0;
-
 /// An `int` property's value for an assigned number, as a C cast to a 32-bit integer gives it: toward zero, and the
 /// minimum for a number out of range or not finite (measured in a playing client, Studio 0.744,
 /// tools/parity/probes/coercion.luau: ZIndex = 2.7, -2.7, 2^31, 1e20, NaN, inf read 2, -2, then -2147483648).
@@ -310,14 +305,13 @@ pub fn int64_argument(engine: &Engine, value: &LuaValue, index: usize) -> Result
 }
 
 /// The number a numeric property stores for an assigned number (`int` properties truncate, `int64` ones round,
-/// float properties round to float32, TextSize of text objects and GetTextBoundsParams.Size are whole and clamped, BorderSizePixel clamped,
-/// UIScale.Scale clamped).
+/// float properties round to float32, TextSize of text objects and GetTextBoundsParams.Size are whole and clamped), kept within the
+/// property's [`Limits`] (BorderSizePixel 0 to 100, UIScale.Scale, the transparencies of 0 to 1, LineHeight, ...).
 #[inline]
 pub fn number_for(engine: &Engine, info: &PropertyInfo, number: f64) -> f64 {
-    if info.engine_type == EngineType::Integer {
-        let whole = int32_for(number);
-        // GuiObject.BorderSizePixel stays within [0, 100] (measured: -2.7, 2^31 and "1e3" read 0, 0 and 100)
-        if info.name == crate::K::BorderSizePixel as crate::NameId { whole.clamp(0.0, 100.0) } else { whole }
+    let number = if info.engine_type == EngineType::Integer {
+        // (GuiObject.BorderSizePixel then within [0, 100]: -2.7, 2^31 and "1e3" read 0, 0 and 100)
+        int32_for(number)
     } else if info.engine_type == EngineType::Int64 {
         int64_for(number)
     } else if info.engine_type == EngineType::Float {
@@ -328,17 +322,37 @@ pub fn number_for(engine: &Engine, info: &PropertyInfo, number: f64) -> f64 {
             // 1 to 100 first, then a whole number as an int property takes it (measured, tools/parity/probes/text_bounds.luau: 14.99
             // reads 14, 0.2 and -inf 1, 2^31 and inf 100, and NaN -2^31)
             int32_for(number.clamp(1.0, 100.0))
-        } else if info.name == crate::K::Scale as crate::NameId
-            && !number.is_nan()
-            && &*engine.reflection.class(info.owner).name == "UIScale"
-        {
-            (number as f32 as f64).clamp(MIN_UI_SCALE, MAX_UI_SCALE)
         } else {
+            // (UIScale.Scale then within [float32(1e-7), 1000], measured, tools/studio/layout-probe-zeroscale2: 0, 1e-9, -1 and -inf read
+            // back as 1.0000000116860974e-07, inf and 1e30 as 1000, NaN stays NaN)
             number as f32 as f64
         }
     } else {
         number
+    };
+    info.limits.keep(number)
+}
+
+/// A Vector2 property's value for an assigned one, each axis kept within the property's [`Limits`] (AnchorPoint's 0 to 1)
+#[inline]
+pub fn vector2_for(info: &PropertyInfo, value: dom::Vector2) -> dom::Vector2 {
+    match info.limits {
+        Limits::None => value,
+        limits => dom::Vector2::new(limits.keep(value.x as f64) as f32, limits.keep(value.y as f64) as f32),
     }
+}
+
+/// A write refused for the property's [`Limits`]: UIAspectRatioConstraint.AspectRatio's number that is not more than 0
+#[inline]
+pub fn refused_number(engine: &Engine, info: &PropertyInfo, number: f64) -> Option<Flow> {
+    (info.limits == Limits::Positive && !(number > 0.0)).then(|| {
+        let reflection = &engine.reflection;
+        Flow::Error(ScriptError::plain(format!(
+            "{}.{} set to a non-positive value. Value must be a positive.",
+            reflection.class(info.owner).name,
+            reflection.name(info.name)
+        )))
+    })
 }
 
 /// A number property's value for a value that is no number nor a numeric string: 0, at what a client spends on the conversion it
@@ -362,7 +376,11 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
                 LuaValue::String(_) => lua.coerce_number(value.clone())?.unwrap_or_else(|| conversion_failed(engine)),
                 _ => conversion_failed(engine),
             };
-            Ok(Value::Number(number_for(engine, info, number)))
+            let number = number_for(engine, info, number);
+            if let Some(refused) = refused_number(engine, info, number) {
+                return Err(refused);
+            }
+            Ok(Value::Number(number))
         }
         ScriptType::String => match value {
             LuaValue::String(s) => Ok(Value::String(Str::new(&s.as_bytes()))),
@@ -477,7 +495,7 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
                     }
                     ScriptType::Vector2 => {
                         if let Ok(v) = ud.borrow::<lune::Vector2>() {
-                            return Ok(Value::Vector2(dom::Vector2::from(*v)));
+                            return Ok(Value::Vector2(vector2_for(info, dom::Vector2::from(*v))));
                         }
                     }
                     ScriptType::Vector3 => {
@@ -536,6 +554,9 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
                 _ => false,
             };
             if matches {
+                if let Value::Vector2(v) = &converted {
+                    return Ok(Value::Vector2(vector2_for(info, *v)));
+                }
                 if let Value::Vector3(v) = &converted {
                     if info.name == crate::K::Size as crate::NameId && part_size_owner(engine, info) {
                         return Ok(Value::Vector3(dom::Vector3::new(v.x.clamp(0.001, 2048.0), v.y.clamp(0.001, 2048.0), v.z.clamp(0.001, 2048.0))));

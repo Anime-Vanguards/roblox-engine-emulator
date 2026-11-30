@@ -1864,6 +1864,52 @@ fn number_and_boolean_properties_take_any_value_as_in_roblox() {
     );
 }
 
+/// Number and Vector2 properties keep the ranges a client keeps (measured, a 0.747 playing client and its server:
+/// tools/parity/probes/style_clamps.luau, twice on each side): ImageTransparency within 0 to 1 (infinity 1, not-a-number staying),
+/// AnchorPoint's axes too, LineHeight 0 to 3, MaxVisibleGraphemes -1 at least (an int's least value too), ScrollBarThickness 0 at
+/// least, the text size constraint's sizes 1 to 100, and a non-positive AspectRatio refused with its error, the value kept.
+#[test]
+fn number_and_vector2_properties_keep_the_ranges_a_client_keeps() {
+    assert_script(
+        r#"
+        local Image = Instance.new("ImageLabel")
+        Image.ImageTransparency = 3
+        assert(Image.ImageTransparency == 1)
+        Image.ImageTransparency = -1
+        assert(Image.ImageTransparency == 0)
+        Image.ImageTransparency = math.huge
+        assert(Image.ImageTransparency == 1)
+        Image.ImageTransparency = 0 / 0
+        assert(Image.ImageTransparency ~= Image.ImageTransparency)
+        local Label = Instance.new("TextLabel")
+        Label.AnchorPoint = Vector2.new(3, -4)
+        assert(Label.AnchorPoint == Vector2.new(1, 0))
+        Label.LineHeight = 9
+        assert(Label.LineHeight == 3)
+        Label.LineHeight = -2
+        assert(Label.LineHeight == 0)
+        Label.MaxVisibleGraphemes = -5
+        assert(Label.MaxVisibleGraphemes == -1)
+        Label.MaxVisibleGraphemes = 2 ^ 40
+        assert(Label.MaxVisibleGraphemes == -1)
+        Label.TextTransparency = 2
+        assert(Label.TextTransparency == 2)
+        local Scroll = Instance.new("ScrollingFrame")
+        Scroll.ScrollBarThickness = -5
+        Scroll.ScrollBarImageTransparency = 2
+        assert(Scroll.ScrollBarThickness == 0 and Scroll.ScrollBarImageTransparency == 1)
+        local Size = Instance.new("UITextSizeConstraint")
+        Size.MaxTextSize = 200
+        Size.MinTextSize = -3
+        assert(Size.MaxTextSize == 100 and Size.MinTextSize == 1)
+        local Ratio = Instance.new("UIAspectRatioConstraint")
+        local Ok, Error = pcall(function() Ratio.AspectRatio = 0 end)
+        assert(not Ok and Error == "UIAspectRatioConstraint.AspectRatio set to a non-positive value. Value must be a positive.", Error)
+        assert(Ratio.AspectRatio == 1)
+        "#,
+    );
+}
+
 #[test]
 fn enums_and_engine_datatypes() {
     assert_script(
