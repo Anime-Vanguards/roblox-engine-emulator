@@ -1,0 +1,79 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+fresh {} false
+set MinSize Vector2:10, 20 ok  | get ok Vector2:10, 20
+set MaxSize Vector2:5000, 6000 ok  | get ok Vector2:5000, 6000
+set AspectRatioRange NumberRange:0.5 2  ok  | get ok NumberRange:0.5 2 
+set PreferredInput EnumItem:Enum.PreferredInput.KeyboardAndMouse ok  | get ok EnumItem:Enum.PreferredInput.KeyboardAndMouse
+set PreferredTextSize EnumItem:Enum.PreferredTextSize.Medium ok  | get ok EnumItem:Enum.PreferredTextSize.Medium
+set ReducedMotionEnabled boolean:false ok  | get ok boolean:false
+set ViewportDisplaySize EnumItem:Enum.DisplaySize.Medium ok  | get ok EnumItem:Enum.DisplaySize.Medium
+set Nope 1 ok  | get ok nil:nil
+set minsize Vector2:1, 1 ok  | get ok nil:nil
+set MinSize 5 ok  | get ok 5
+set MinSize string:x ok  | get ok string:x
+set PreferredInput string:Touch ok  | get ok string:Touch
+set MinSize nil:nil ok  | get ok nil:nil
+all {AspectRatioRange=NumberRange:0.5 2 ,MaxSize=Vector2:5000, 6000,PreferredInput=string:Touch,PreferredTextSize=EnumItem:Enum.PreferredTextSize.Medium,ReducedMotionEnabled=boolean:false,ViewportDisplaySize=EnumItem:Enum.DisplaySize.Medium}
+setconditions ok  {MinSize=Vector2:1, 1}
+setconditions errors error Unable to cast double to Dictionary error Unable to cast Array to Dictionary error Argument 1 missing or nil
+getconditions is a copy ok Vector2:1, 1
+no query | active nil | F L at the pass 0 0 | a frame later 0 0 active nil
+Small max 200 in F | active true | F L at the pass 0 0 | a frame later 0.25 0.5 active true
+Small max 50 in F | active true | F L at the pass 0.25 0.5 | a frame later 0.25 0.5 active true
+Small no conditions in F | active true | F L at the pass 0.25 0.5 | a frame later 0.25 0.5 active true
+Small max 200 in L | active true | F L at the pass 0.25 0.5 | a frame later 0 0.25 active true
+Small max 50 in L | active true | F L at the pass 0 0.25 | a frame later 0 0.25 active true
+Small no conditions in L | active true | F L at the pass 0 0.25 | a frame later 0 0.25 active true
+Small max 200 in Gui | active true | F L at the pass 0 0.25 | a frame later 0 0 active true
+Small max 50 in Gui | active true | F L at the pass 0 0 | a frame later 0 0 active true
+Small no conditions in Gui | active true | F L at the pass 0 0 | a frame later 0 0 active true
+Small max 200 in Sheet | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small max 50 in Sheet | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small no conditions in Sheet | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small max 200 in Link | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small max 50 in Link | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small no conditions in Link | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small max 200 in Rule | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small max 50 in Rule | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Small no conditions in Rule | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide min 150, F 100x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide min 150, F 160x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide min 150, F 150x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide min 100x50, F 100x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide min 100x51, F 100x50 | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide max 100x50, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Wide max 101x51, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide max 101x50, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide max 100.5x50.5, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide min 0 max 0 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false
+Wide aspect 2.5-4, F 150x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Wide aspect 2.5-4, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide aspect 2-3, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide aspect 1-2, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide aspect 2-2, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide aspect 0-1, F 100x0 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide aspect 0-1e9, F 100x0 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide aspect 0-1, F 0x0 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide input KeyboardAndMouse | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide input Touch | active false | F L at the pass 0.75 0 | a frame later 0 0 active false
+Wide input Gamepad | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide display Small | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Wide display Medium | active false | F L at the pass 0.75 0 | a frame later 0 0 active false
+Wide text Medium | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Wide text Large | active false | F L at the pass 0.75 0 | a frame later 0 0 active false
+Wide reduced false | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Wide reduced true | active false | F L at the pass 0.75 0 | a frame later 0 0 active false
+Wide two conditions, one fails | active false | F L at the pass 0 0 | a frame later 0 0 active false
+Wide MinSize a string | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Wide MinSize a number | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide PreferredInput a string | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide PreferredInput another enum | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+Wide an unknown condition | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true
+device Enum.PreferredInput.KeyboardAndMouse Enum.PreferredTextSize.Medium false Enum.DisplaySize.Small
+renamed Other | active false | F L at the pass 0.75 0 | a frame later 0 0 active false
+renamed Wide | active false | F L at the pass 0 0 | a frame later 0 0 active false
+min 150, F 100x50 under UIScale 2 | active false | F L at the pass 0 0 | a frame later 0 0 active false
+  F under UIScale 2 200, 100
+min half the gui, F scale 0.5 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true
+Frame@Wide > TextLabel, @Wide:Idle | active true | F L at the pass 0.375 0.125 | a frame later 0.375 0.125 active true

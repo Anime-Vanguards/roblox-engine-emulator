@@ -1,0 +1,29 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+linked in G: F 0.5 | another gui 0
+linked in the gui's parent: F 0.5 | another gui 0.5
+linked in F: F 0.5 | F's child 0.5 | F's sibling 0
+child moved out 0
+child moved back 0.5
+through a Folder 0.5
+a Part 0 4, 1.2000000476837158, 2 | a light 1 | a value 0 | a frame in a BillboardGui in the part 0.5
+outside the data model 0
+a gui in StarterGui 0.5
+a gui in ReplicatedStorage 0
+a gui in ReplicatedFirst 0
+a gui in Lighting 0.5
+a gui in SoundService 0
+a gui in Teams 0
+a gui in StarterPack 0
+a gui in StarterPlayer 0
+a gui in Chat 0
+a gui in TextChatService 0
+a gui in LocalizationService 0
+a gui in TestService 0
+a gui in MaterialService 0
+a gui in Players 0.5
+a gui in Workspace 0.5
+a gui in Workspace 0.5
+a gui in Camera 0.5
+a gui in ServerStorage 0
+a gui in a Folder in the Workspace 0.5

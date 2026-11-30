@@ -212,5 +212,39 @@
 			"line": "client4: players 4,3,1,2 children 4,3,1,2 joins J3,J1,J2,J4",
 			"why": "a roster's clients join together, at one frame boundary, and each lists the other players as they came into the game; the real session's clients joined one after another, ten seconds apart, and a later one listed what came in before it in another order (the last to come in first): the order of a staggered join, which one boundary does not have"
 		}
+	],
+	"style_replication": [
+		{
+			"line": "server: built | rules Main | Main #F 2 {BackgroundTransparency=string:$Tok} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.25 | derives 1 | F own 0 styled 0.25 Color3:0, 0, 1 | F modified false",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "server: changed | rules Second,Main | Main #F 2 {BackgroundTransparency=0.5} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.75 | derives 1 | F own 0 styled 0.5 Color3:1, 0, 0 | F modified false",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "server: selector and a direct write | rules Second,Main | Main Frame 2 {BackgroundTransparency=string:$Tok} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.75 | derives 1 | F own 0.10000000149011612 styled 0.10000000149011612 Color3:1, 0, 0 | F modified true",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "server: after the client's own change | rules Second,Main | Main Frame 2 {BackgroundTransparency=string:$Tok} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.75 | derives 1 | F own 0.10000000149011612 styled 0.10000000149011612 Color3:1, 0, 0 | F modified true",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "client: joined | rules Main | Main #F 2 {BackgroundTransparency=string:$Tok} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.25 | derives 1 | F own 0 styled 0.25 Color3:0, 0, 1 | F modified false",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "client: server changes | rules Second,Main | Main #F 2 {BackgroundTransparency=0.5} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.75 | derives 1 | F own 0 styled 0.5 Color3:1, 0, 0 | F modified false",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "client: selector and a direct write | rules Second,Main | Main Frame 2 {BackgroundTransparency=string:$Tok} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.75 | derives 1 | F own 0.10000000149011612 styled 0.10000000149011612 Color3:1, 0, 0 | F modified true",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "client: the client's own change | rules Second,Main | Main Frame 2 {BackgroundTransparency=0.90000000000000002} {Size=TweenInfo:Time:0.5 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad} | token 0.75 | derives 1 | F own 0.10000000149011612 styled 0.10000000149011612 Color3:1, 0, 0 | F modified true",
+			"why": "each side's GetStyled reads the styled value its own style pass resolved: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
 	]
 }

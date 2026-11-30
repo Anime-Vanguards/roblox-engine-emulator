@@ -1,0 +1,141 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+== rule value
+  +1 PreRender 0.25
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.25
+== the same value
+  +1 StyledPropertiesChanged
+== another property, unstyled before
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.25
+== selector off
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+== selector on
+  +1 PreRender 0.25
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.25
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.25
+== token
+  +1 PreRender 0.75
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.75
+== token value
+  +1 PreRender 0.125
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125
+== direct write
+  +0 after the change 0.89999997615814209
+  +0 Changed BackgroundTransparency
+  +0 PropertyChangedSignal
+== direct write of the styled value
+  +0 after the change 0.125
+  +0 Changed BackgroundTransparency
+  +0 PropertyChangedSignal
+== reset
+  +0 Changed BackgroundTransparency
+  +0 PropertyChangedSignal
+== tag selector
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+== tag added
+  +1 PreRender 0.125
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.125
+== tag removed
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+== name selector and rename
+  +0 Changed Name
+  +1 PreRender 0.125
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.125
+== renamed back
+  +0 Changed Name
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+== unparented
+  +0 Changed Parent
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+  +1 StyledPropertyChangedSignal Visible 0
+== parented again
+  +0 Changed Parent
+  +1 PreRender 0.125
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.125
+  +1 StyledPropertyChangedSignal Visible 0.125
+== link's sheet removed
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+  +1 StyledPropertyChangedSignal Visible 0
+== link's sheet set
+  +1 PreRender 0.125
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.125
+  +1 StyledPropertyChangedSignal Visible 0.125
+== rule unparented
+  +0 StyleRulesChanged
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+== rule parented again
+  +0 StyleRulesChanged
+  +1 PreRender 0.125
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125
+  +1 StyledPropertyChangedSignal BorderSizePixel 0.125
+== NonInteractable selector, Interactable false
+  +0 Changed GuiState
+  +0 Changed Interactable
+  +1 StyledPropertiesChanged
+== Interactable true
+  +0 Changed GuiState
+  +0 Changed Interactable
+  +1 PreRender 0
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0
+  +1 StyledPropertyChangedSignal BorderSizePixel 0
+== a change in Heartbeat
+  +1 PreRender 0.31000000238418579
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.31000000238418579
+== a change in PreSimulation
+  +1 PreRender 0.31999999284744263
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.31999999284744263
+== a change in PostSimulation
+  +1 PreRender 0.33000001311302185
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.33000001311302185
+== a change in PreAnimation
+  +1 PreRender 0.34000000357627869
+  +1 StyledPropertiesChanged
+  +1 StyledPropertyChangedSignal BackgroundTransparency 0.34000000357627869
+== a change in PreRender
+  +2 PreRender 0.34999999403953552
+  +2 StyledPropertiesChanged
+  +2 StyledPropertyChangedSignal BackgroundTransparency 0.34999999403953552
+== a change in a task.delay(0) callback
+  +2 PreRender 0.36000001430511475
+  +2 StyledPropertiesChanged
+  +2 StyledPropertyChangedSignal BackgroundTransparency 0.36000001430511475
+reads before the pass true | after it true

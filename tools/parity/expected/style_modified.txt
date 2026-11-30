@@ -1,0 +1,16 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+untouched | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible true false false | ZIndex 1 5 false
+the defaults written | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible true false false | ZIndex 1 5 false
+own values | own 0.89999997615814209 styled 0.89999997615814209 modified true | Text mine mine true | Visible false false true | ZIndex 2 2 true
+own values, then the defaults written (before a pass) | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false
+own values, then the defaults written | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false
+own value equal to the styled one | own 0.40000000596046448 styled 0.40000000596046448 modified true | Text Label styled false | Visible false false true | ZIndex 1 5 false
+reset (before a pass) | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false
+reset | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false
+button 0.639216, 0.635294, 0.647059 1, 0, 0 false
+button written white 1, 1, 1 true
+clone of a styled label 0 false Label false
+clone in reach | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false
+clone of an untouched styled label, untagged | own 0 styled 0 modified false | Text Label Label false | Visible true true false | ZIndex 1 1 false
+reads 0 0 ok nil

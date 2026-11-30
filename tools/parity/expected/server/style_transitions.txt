@@ -1,0 +1,24 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+set TweenInfo ok  | get ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}
+set number ok  | get ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}
+set table ok  | get ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}
+set string ok  | get ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}
+set nil ok  | get ok {}
+set negative ok  | get ok {}
+set zero ok  | get ok {}
+set TweenInfo again ok  | get ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}
+errors error Argument 1 missing or nil error Unable to cast double to Dictionary ok  ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad,Nope=TweenInfo:Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}
+default ok nil:nil ok  ok TweenInfo:Time:0.3 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad ok  ok TweenInfo:Time:0.3 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad ok  ok nil:nil
+table ok  ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Linear}
+table replaces ok  ok {BackgroundTransparency=TweenInfo:Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Linear}
+linear 0.2 s, 0.5 to 1 from 0.50 to 1.00 moved true on the curve true
+linear 0.2 s, 1 to 0 from 1.00 to 0.00 moved true on the curve true
+quad out 0.2 s, 0 to 1 from 0.00 to 1.00 moved true on the curve true
+quad out 0.2 s against a linear curve from 1.00 to 0.00 moved true on the curve false
+reversed half way to 1.00
+a later rule without a transition takes over from 1.00 to 0.25 moved true on the curve true
+it goes, the first rule's 1 comes back from 0.25 to 1.00 moved true on the curve true
+unmatched by the selector from 0.00 to 0.00 moved false on the curve true
+a direct write during it 0.69999998807907104
+signals over a 0.2 s transition per frame per frame

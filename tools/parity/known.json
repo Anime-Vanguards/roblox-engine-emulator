@@ -1271,6 +1271,2372 @@
 			"why": "the sim's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
 		}
 	],
+	"style_cascade": [
+		{
+			"line": "two equal rules 0.20000000298023224 R1/0,R2/0 changes 2",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "R1 Priority 1 0.10000000149011612 R2/0,R1/1",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "R1 Priority -1 0.20000000298023224 R1/-1,R2/0",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "R1 parented again 0.10000000149011612 R2/0,R1/0",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "R1 renamed 0.10000000149011612 R2/0,Z1/0",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Frame, #A, .T1 0.40000000596046448",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Frame, .T1, #A 0.30000001192092896",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": ".T1, #A, Frame 0.10000000149011612",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "..., ScreenGui > Frame 0.5",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "after inserts 0.5",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "after set new 0.62000000476837158 | warn Unparenting existing styles in SetStyles().",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "after set old + new 0.62999999523162842 | warn Unparenting existing styles in SetStyles().",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "derive only 0.10999999940395355 Base",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "own and derived 0.2199999988079071",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "derived rule Priority 10 0.2199999988079071",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "derives Base, Base2 0.33000001311302185 0.43999999761581421 Base,Base2",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Base's derive Priority 5 0.10999999940395355 Base2,Base",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Base's derive parented again 0.10999999940395355 Base2,Base",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "after SetDerives{Base2, Base} 0.10999999940395355",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "chain S1 > Base > Base2 0.10999999940395355 0.10999999940395355",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "cycle Base2 > S1 0.10999999940395355 0.55000001192092896",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "links S1 then Base 0.89999997615814209",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "links Base then S1 0.10999999940395355",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "links Base, S1, Base2 0.10999999940395355",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "outer S1 and Base2 linked in A 0.33000001311302185 0.43999999761581421",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "S1 linked in the gui and in A 0.89999997615814209 0.89999997615814209",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "sheet in ReplicatedStorage 0.6600000262260437",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "sheet in ServerStorage 0.6600000262260437",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "sheet in Workspace 0.6600000262260437",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "sheet in G 0.6600000262260437",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "link to S1 again 0.89999997615814209",
+			"why": "the cascade (rule order, derives, links) is resolved at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_gui_state": [
+		{
+			"line": "start Frame=Idle/0.25 TextLabel=Idle/0.25 TextButton=Idle/0.25 TextBox=Idle/0.25 ImageButton=Idle/0.25 ScrollingFrame=Idle/0.25 CanvasGroup=Idle/0.25 | UICorner 0, 8 | events ",
+			"why": "state selectors (:Idle, :NonInteractable) match at the style pass, and GuiState is NonInteractable while Interactable is false: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Interactable false, before a pass Frame=NonInteractable/0.25 TextLabel=NonInteractable/0.25 TextButton=NonInteractable/0.25 TextBox=NonInteractable/0.25 ImageButton=NonInteractable/0.25 ScrollingFrame=NonInteractable/0.25 CanvasGroup=NonInteractable/0.25 | UICorner 0, 8 | events ",
+			"why": "state selectors (:Idle, :NonInteractable) match at the style pass, and GuiState is NonInteractable while Interactable is false: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Interactable false, a frame later Frame=NonInteractable/0.75 TextLabel=NonInteractable/0.75 TextButton=NonInteractable/0.75 TextBox=NonInteractable/0.75 ImageButton=NonInteractable/0.75 ScrollingFrame=NonInteractable/0.75 CanvasGroup=NonInteractable/0.75 | UICorner 0, 8 | events Frame NonInteractable,TextLabel NonInteractable,TextButton NonInteractable,TextBox NonInteractable,ImageButton NonInteractable,ScrollingFrame NonInteractable,CanvasGroup NonInteractable",
+			"why": "state selectors (:Idle, :NonInteractable) match at the style pass, and GuiState is NonInteractable while Interactable is false: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Interactable false Frame=NonInteractable/0.75 TextLabel=NonInteractable/0.75 TextButton=NonInteractable/0.75 TextBox=NonInteractable/0.75 ImageButton=NonInteractable/0.75 ScrollingFrame=NonInteractable/0.75 CanvasGroup=NonInteractable/0.75 | UICorner 0, 8 | events ",
+			"why": "state selectors (:Idle, :NonInteractable) match at the style pass, and GuiState is NonInteractable while Interactable is false: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "one hidden and interactable Frame=NonInteractable/0.75 TextLabel=NonInteractable/0.75 TextButton=Idle/0.25 TextBox=NonInteractable/0.75 ImageButton=NonInteractable/0.75 ScrollingFrame=NonInteractable/0.75 CanvasGroup=NonInteractable/0.75 | UICorner 0, 8 | events TextButton Idle",
+			"why": "state selectors (:Idle, :NonInteractable) match at the style pass, and GuiState is NonInteractable while Interactable is false: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Active true Frame=Idle/0.25 TextLabel=Idle/0.25 TextButton=Idle/0.25 TextBox=Idle/0.25 ImageButton=Idle/0.25 ScrollingFrame=Idle/0.25 CanvasGroup=Idle/0.25 | UICorner 0, 8 | events Frame Idle,TextLabel Idle,TextBox Idle,ImageButton Idle,ScrollingFrame Idle,CanvasGroup Idle",
+			"why": "state selectors (:Idle, :NonInteractable) match at the style pass, and GuiState is NonInteractable while Interactable is false: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_modified": [
+		{
+			"line": "untouched | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible true false false | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "the defaults written | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible true false false | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "own values, then the defaults written (before a pass) | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "own values, then the defaults written | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "own value equal to the styled one | own 0.40000000596046448 styled 0.40000000596046448 modified true | Text Label styled false | Visible false false true | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "reset (before a pass) | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "reset | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "button 0.639216, 0.635294, 0.647059 1, 0, 0 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "clone in reach | own 0 styled 0.40000000596046448 modified false | Text Label styled false | Visible false false true | ZIndex 1 5 false",
+			"why": "GetStyled reads the styled value where the own value is the default: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_nesting": [
+		{
+			"line": "[Frame]{:Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{>> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{TextLabel} err=[Merging two incompatible class filters] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{Frame} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{.T2} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{#B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{> #B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{#A} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{>> Frame} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{> #B, :Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{, TextLabel} err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{&:Idle} err=[Expected a selector part, but found nothing.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]{} err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{:Idle} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{> TextLabel} err=[] match=L1",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{>> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{Frame} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{#B} err=[Merging two incompatible name filters] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{> #B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{#A} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{>> Frame} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{> #B, :Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{, TextLabel} err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{&:Idle} err=[Expected a selector part, but found nothing.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A]{} err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{:Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{>> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{Frame} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{.T2} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{#B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{> #B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{#A} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{>> Frame} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{> #B, :Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{, TextLabel} err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{&:Idle} err=[Expected a selector part, but found nothing.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1]{} err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{:Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{>> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{TextLabel} err=[Merging two incompatible class filters] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{Frame} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{.T2} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{#B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{> #B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{#A} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{>> Frame} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{> #B, :Idle} err=[] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{, TextLabel} err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{&:Idle} err=[Expected a selector part, but found nothing.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Idle]{} err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{:Idle} err=[] match=A,L1,B,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{>> TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{TextLabel} err=[Merging two incompatible class filters] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{Frame} err=[Merging two incompatible class filters] match=A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{.T2} err=[] match=L1,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{#B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{> #B} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{#A} err=[] match=A",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{>> Frame} err=[] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{> #B, :Idle} err=[] match=A,L1,B,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{, TextLabel} err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{&:Idle} err=[Expected a selector part, but found nothing.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel]{} err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{:Idle} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{TextLabel} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{Frame} err=[Merging two incompatible class filters] match=B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{.T2} err=[] match=L1",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{> #B, :Idle} err=[] match=L1,L2",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{, TextLabel} err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{&:Idle} err=[Expected a selector part, but found nothing.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel]{} err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "parent invalid Expected a selector part, but found nothing. | child Ancestor StyleRule has invalid selector. | match ",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "parent with a dropped part Unknown state `Nope` | child  | match A,B",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "grandchild #A{> Frame{> TextLabel}} L2=0.75 | rules 1 1 1",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "parent then its child A=0.20000000298023224",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a later sibling after the nested rule A=0.30000001192092896",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "nested Priority 10 A=0.30000001192092896",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "parent Priority 1 (nested 10) A=0.20000000298023224",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "later sibling Priority -1 A=0.20000000298023224",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "two nested rules A=0.40000000596046448",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "second nested Priority -1 A=0.20000000298023224",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "folder rules A=0.60000002384185791,L1=0.69999998807907104 | sheet rules #L1 ; #A | holder rules 1",
+			"why": "nested rules compose with their parents at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_properties": [
+		{
+			"line": "Frame styled=Style,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Frame not=AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextLabel styled=Font,FontFace,LineHeight,MaxVisibleGraphemes,OpenTypeFeatures,RichText,Text,TextColor,TextColor3,TextDirection,TextScaled,TextSize,TextStrokeColor3,TextStrokeTransparency,TextTransparency,TextTruncate,TextWrapped,TextXAlignment,TextYAlignment,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextLabel not=FontSize,TextWrap,AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextButton styled=Font,FontFace,LineHeight,MaxVisibleGraphemes,OpenTypeFeatures,RichText,Text,TextColor,TextColor3,TextDirection,TextScaled,TextSize,TextStrokeColor3,TextStrokeTransparency,TextTransparency,TextTruncate,TextWrapped,TextXAlignment,TextYAlignment,AutoButtonColor,Modal,Style,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextButton not=FontSize,TextWrap,Selected,AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextBox styled=ClearTextOnFocus,Font,FontFace,LineHeight,MaxVisibleGraphemes,MultiLine,OpenTypeFeatures,PlaceholderColor3,PlaceholderText,RichText,ShowNativeInput,Text,TextColor,TextColor3,TextDirection,TextEditable,TextScaled,TextSize,TextStrokeColor3,TextStrokeTransparency,TextTransparency,TextTruncate,TextWrapped,TextXAlignment,TextYAlignment,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextBox not=CursorPosition,FontSize,SelectionStart,TextWrap,AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ImageLabel styled=Image,ImageColor3,ImageContent,ImageRectOffset,ImageRectSize,ResampleMode,ScaleType,SliceCenter,SliceScale,TileSize,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ImageLabel not=ImageTransparency(1),AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ImageButton styled=HoverImage,HoverImageContent,Image,ImageColor3,ImageContent,ImageRectOffset,ImageRectSize,PressedImage,PressedImageContent,ResampleMode,ScaleType,SliceCenter,SliceScale,TileSize,AutoButtonColor,Modal,Style,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ImageButton not=ImageTransparency(1),Selected,AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ScrollingFrame styled=AutomaticCanvasSize,BottomImage,BottomImageContent,CanvasSize,ElasticBehavior,HorizontalScrollBarInset,MidImage,MidImageContent,ScrollBarImageColor3,ScrollBarThickness,ScrollingDirection,ScrollingEnabled,TopImage,TopImageContent,VerticalScrollBarInset,VerticalScrollBarPosition,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ScrollingFrame not=CanvasPosition,ScrollBarImageTransparency(1),AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,SelectionGroup,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ViewportFrame styled=Ambient,ImageColor3,LightColor,LightDirection,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ViewportFrame not=ImageTransparency(1),AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "CanvasGroup styled=GroupColor3,Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "CanvasGroup not=GroupTransparency(1),AnchorPoint(1, 1),BorderColor,ClipsDescendants,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "VideoFrame styled=Active,AutomaticSize,BackgroundColor,BackgroundColor3,BackgroundTransparency,BorderColor3,BorderMode,BorderSizePixel,ClipsDescendants,InputSink,Interactable,LayoutOrder,Position,Rotation,Selectable,SelectionOrder,Size,SizeConstraint,Transparency,Visible,ZIndex,AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "VideoFrame not=Looped,Playing,RollOffMaxDistance,RollOffMinDistance,RollOffMode,TimePosition,Video,VideoContent,Volume,AnchorPoint(1, 1),BorderColor,Draggable,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ScreenGui styled=AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "ScreenGui not=ClipToDeviceSafeArea,DisplayOrder,IgnoreGuiInset,SafeAreaCompatibility,ScreenInsets,Enabled,ResetOnSpawn,ZIndexBehavior,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "SurfaceGui styled=AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "SurfaceGui not=AlwaysOnTop,Brightness,CanvasSize,ClipsDescendants,LightInfluence,MaxDistance,PixelsPerStud,SizingMode,ToolPunchThroughDistance,ZOffset,Active,Face,Enabled,ResetOnSpawn,ZIndexBehavior,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BillboardGui styled=AutoLocalize,SelectionGroup",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BillboardGui not=Active,AlwaysOnTop,Brightness,ClipsDescendants,DistanceLowerLimit,DistanceStep,DistanceUpperLimit,ExtentsOffset,ExtentsOffsetWorldSpace,LightInfluence,MaxDistance(inf),Size,SizeOffset,StudsOffset,StudsOffsetWorldSpace,Enabled,ResetOnSpawn,ZIndexBehavior,Localize,SelectionBehaviorDown,SelectionBehaviorLeft,SelectionBehaviorRight,SelectionBehaviorUp,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UICorner styled=BottomLeftRadius,BottomRightRadius,CornerRadius,TopLeftRadius,TopRightRadius",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UICorner not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIStroke styled=ApplyStrokeMode,BorderOffset,BorderStrokePosition,Color,Enabled,LineJoinMode,StrokeSizingMode,Thickness,Transparency,ZIndex",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIStroke not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIGradient styled=Color,Enabled,Offset,Rotation,Scale,TileMode,Transparency,Type",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIGradient not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIPadding styled=PaddingBottom,PaddingLeft,PaddingRight,PaddingTop",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIPadding not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIScale styled=Scale",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIScale not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIListLayout styled=HorizontalFlex,ItemLineAlignment,Padding,VerticalFlex,Wraps,FillDirection,HorizontalAlignment,SortOrder,VerticalAlignment",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIListLayout not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIGridLayout styled=CellPadding,CellSize,FillDirectionMaxCells,StartCorner,FillDirection,HorizontalAlignment,SortOrder,VerticalAlignment",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIGridLayout not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIPageLayout styled=Animated,Circular,EasingDirection,EasingStyle,GamepadInputEnabled,Padding,ScrollWheelInputEnabled,TouchInputEnabled,TweenTime,FillDirection,HorizontalAlignment,SortOrder,VerticalAlignment",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIPageLayout not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UITableLayout styled=HorizontalAlignment,SortOrder,VerticalAlignment",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UITableLayout not=FillEmptySpaceColumns,FillEmptySpaceRows,MajorAxis,Padding,FillDirection,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIAspectRatioConstraint styled=AspectRatio,AspectType,DominantAxis",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIAspectRatioConstraint not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UISizeConstraint styled=MaxSize,MinSize",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UISizeConstraint not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UITextSizeConstraint styled=MinTextSize",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UITextSizeConstraint not=MaxTextSize,Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIFlexItem styled=FlexMode,GrowRatio,ItemLineAlignment,ShrinkRatio",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIFlexItem not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIShadow styled=BlurRadius,Color,Enabled,Inset,Mode,Offset,ShowBehindParent,Spread,ZIndex",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIShadow not=Transparency(1),Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIBlur styled=Color,Enabled,Strength",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "UIBlur not=Transparency(1),Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Path2D styled=Closed,Color3,Thickness,Visible,ZIndex",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Path2D not=Archivable,Name,Sandboxed,archivable",
+			"why": "which properties of which classes take styles is the style pass's (ReflectionService:GetStyledPropertyNames' lists): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_pseudo": [
+		{
+			"line": "pseudo UIBlur err=[Class UIBlur is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo UIDragDetector err=[Class UIDragDetector is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo UIComponent err=[Class UIComponent is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo UIBase err=[Class UIBase is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo UIConstraint err=[Class UIConstraint is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo UILayout err=[Class UILayout is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo UIGridStyleLayout err=[Class UIGridStyleLayout is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo Frame err=[Class Frame is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo Folder err=[Class Folder is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo Part err=[Class Part is not allowed as a pseudo-selector]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo uicorner err=[No class named `uicorner` exists]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "pseudo Nope err=[No class named `Nope` exists]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "size constraint 50, 40 | children 2 descendants 2 added 0 | find nil nil | query ok 0",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled ok 50, 40 ok 0, 0",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "with a real constraint 30, 200",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "list layout 200, 200 | B 0, 0 | L1 0, 105",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "no rule makes it 200, 200 | B 0, 0 | L1 0, 0 | getstyled error GetStyled: Selector segment 'UIListLayout' not found (pseudo-instance does not exist)",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [::UICorner] ok 0, 9",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled TopLeftRadius [::UICorner] ok 0, 9",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [UICorner] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled BackgroundTransparency [] error GetStyled(): Selectors are not supported on class Frame",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled BackgroundTransparency [::UICorner] error GetStyled: Property 'BackgroundTransparency' not found on class 'UICorner'",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [::UIStroke] error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist)",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [::Nope] error GetStyled: Unknown pseudo-instance class 'Nope'",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled BackgroundTransparency [:Hover] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled BackgroundTransparency [#A] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled BackgroundTransparency [Frame] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled BackgroundTransparency [!!] error GetStyled: Invalid selector: Expected a selector part, but found nothing.",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [ ::UICorner ] ok 0, 9",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [::UICorner::UIStroke] error GetStyled: Invalid selector: Pseudo-element `::UIStroke` is not a valid child of `::UICorner`.",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled CornerRadius [::UICorner, ::UIStroke] error GetStyled: Invalid selector: Trailing characters after parsed selector",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "getstyled on a frame with no pseudo error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "token value 0, 3",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "state rule on the pseudo 0, 12 err=[]",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "two rules, one stroke ok 3 ok 1, 0, 0 | B's stroke ok 1",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		},
+		{
+			"line": "children still 2 added 2",
+			"why": "pseudo-instances (::UICorner and the like) are made and read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for pseudo-instances)"
+		}
+	],
+	"style_queries": [
+		{
+			"line": "Small max 200 in F | active true | F L at the pass 0 0 | a frame later 0.25 0.5 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small max 50 in F | active false | F L at the pass 0.25 0.5 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small no conditions in F | active true | F L at the pass 0 0 | a frame later 0.25 0.5 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small max 200 in L | active true | F L at the pass 0.25 0.5 | a frame later 0 0.25 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small max 50 in L | active true | F L at the pass 0 0.25 | a frame later 0 0.25 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small no conditions in L | active true | F L at the pass 0 0.25 | a frame later 0 0.25 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small max 200 in Gui | active false | F L at the pass 0 0.25 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Small no conditions in Gui | active true | F L at the pass 0 0 | a frame later 0 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide min 150, F 160x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide min 150, F 150x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide min 100x50, F 100x50 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide min 100x51, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide max 101x51, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide max 101x50, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide max 100.5x50.5, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide min 0 max 0 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide aspect 2.5-4, F 150x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide aspect 2.5-4, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide aspect 2-3, F 100x50 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide aspect 1-2, F 100x50 | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide aspect 0-1, F 0x0 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide input KeyboardAndMouse | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide input Touch | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide display Small | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide display Medium | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide text Medium | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide text Large | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide reduced false | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide reduced true | active false | F L at the pass 0.75 0 | a frame later 0 0 active false",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide MinSize a string | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide MinSize a number | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide PreferredInput a string | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide PreferredInput another enum | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Wide an unknown condition | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "renamed Other | active true | F L at the pass 0.75 0 | a frame later 0 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "renamed Wide | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "min 150, F 100x50 under UIScale 2 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "  F under UIScale 2 200, 100",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass; the size also needs a GUI layout (run.mjs --rur): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "min half the gui, F scale 0.5 | active true | F L at the pass 0.75 0 | a frame later 0.75 0 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		},
+		{
+			"line": "Frame@Wide > TextLabel, @Wide:Idle | active true | F L at the pass 0.375 0.125 | a frame later 0.375 0.125 active true",
+			"why": "a StyleQuery's IsActive and the styles @Query gates are set at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for queries)"
+		}
+	],
+	"style_scope": [
+		{
+			"line": "linked in G: F 0.5 | another gui 0",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "linked in the gui's parent: F 0.5 | another gui 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "linked in F: F 0.5 | F's child 0.5 | F's sibling 0",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "child moved back 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "through a Folder 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a Part 0 4, 1.2000000476837158, 2 | a light 1 | a value 0 | a frame in a BillboardGui in the part 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in StarterGui 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in Lighting 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in Players 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in Workspace 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in PlayerGui 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in Camera 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in Player 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "a gui in a Folder in the Workspace 0.5",
+			"why": "which instances a StyleLink reaches is the style pass's: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_selectors": [
+		{
+			"line": "[Frame] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[frame] err=[No class named `frame` exists] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[FRAME] err=[No class named `FRAME` exists] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[GuiObject] err=[] match=A,L1,B,L2,Btn,Img,Top,S,C,D,Off,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[GuiButton] err=[] match=Btn,Top,Off,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[GuiBase2d] err=[] match=A,L1,B,L2,Btn,Img,Top,S,C,D,Off,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Instance] err=[] match=A,L1,B,L2,Btn,Img,Top,S,C,D,Off,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Nope] err=[No class named `Nope` exists] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[123] err=[No class named `123` exists] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[*] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1] err=[] match=A,B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1.T2] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T2.T1] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame.T2] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.a-b] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.a_b] err=[] match=Top",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.2x] err=[] match=L1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame.T1.T1] err=[] match=A,B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#N-1] err=[] match=N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame#B] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#B.T1] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[TextButton#Btn] err=[] match=Btn",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A#B] err=[Matching more than one name on the same element is impossible] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A.T1.a-b] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:Idle] err=[] match=A,L1,B,L2,Btn,Img,Top,S,C,D,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:IDLE] err=[] match=A,L1,B,L2,Btn,Img,Top,S,C,D,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:NonInteractable] err=[] match=Off",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:nonInteractable] err=[] match=Off",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[ImageButton:NonInteractable] err=[] match=Off",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:Focus] err=[Unknown state `Focus`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:Selected] err=[Unknown state `Selected`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:Nope] err=[Unknown state `Nope`] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1:Idle] err=[] match=A,B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:Idle.T1] err=[] match=A,B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[:Idle#A] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A Frame] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1 .T2] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame TextLabel] err=[Matching more than one class on the same element is impossible] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame Frame] err=[Matching more than one class on the same element is impossible] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[ Frame ] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[frame.T1] err=[No class named `frame` exists] match=A,B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame>TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame >> TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame>>TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame\\t>\\tTextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame\\n>TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A > Frame > TextButton] err=[] match=Btn",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A >> TextButton] err=[] match=Btn",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A >> #L2] err=[] match=L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[ScreenGui > Frame] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[ScreenGui >> Frame] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Folder > Frame] err=[] match=D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#S > Frame] err=[] match=C",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.T1 > .T2] err=[] match=L1,B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[> Frame] err=[] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[>> Frame] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[>>Frame] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[> #A > Frame] err=[] match=B",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[>> Frame >> TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[> > Frame] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > > TextLabel] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[TextLabel < Frame] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame ~ TextLabel] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame + TextLabel] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame >] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame >>] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame, TextLabel] err=[] match=A,L1,B,L2,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame,TextLabel] err=[] match=A,L1,B,L2,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#L1, #L2] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[TextLabel, TextLabel] err=[] match=L1,L2",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame > TextLabel, #N-1] err=[] match=L1,L2,N-1",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A, frame] err=[No class named `frame` exists] match=A",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame ,] err=[Selector groups cannot include empty selectors] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[, Frame] err=[Selector groups must start with a selector and be separated by ','] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#A,] err=[Selector groups cannot include empty selectors] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame::Nope] err=[No class named `Nope` exists] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame::] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame::UICorner > TextLabel] err=[Pseudo-element `::UICorner` cannot contain children (>).] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame[Visible=false]] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame[LayoutOrder=1]] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame[Visible = false]] err=[] match=A,B,C,D",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame[Visible]] err=[Unrecognized property comparator] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[[Name=A]] err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[[Nope]] err=[Unrecognized property comparator] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame[] err=[Expected ident to follow '['] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame]] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[@] err=[Expected ident to follow `@`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[] err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[ ] err=[Selector was invalid, but no error message was generated.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#] err=[Expected ident to follow `#`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[.] err=[Expected ident to follow `.`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame!!] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame#] err=[Expected ident to follow `#`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame.] err=[Expected ident to follow `.`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[*Frame] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame:not(.T1)] err=[Unknown state `not`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[#Ä] err=[Expected ident to follow `#`] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "[Frame\\.x] err=[Expected a selector part, but found nothing.] match=",
+			"why": "SelectorError is set, and the selector matched, at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_signals": [
+		{
+			"line": "  +1 PreRender 0.25",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.25",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.25",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.25",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.25",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.25",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.75",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.75",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal Visible 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal Visible 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal Visible 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal Visible 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0.125",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +0 Changed GuiState",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +0 Changed GuiState",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BorderSizePixel 0",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.31000000238418579",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.31000000238418579",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.31999999284744263",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.31999999284744263",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.33000001311302185",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.33000001311302185",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 PreRender 0.34000000357627869",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +1 StyledPropertyChangedSignal BackgroundTransparency 0.34000000357627869",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +2 PreRender 0.34999999403953552",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +2 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +2 StyledPropertyChangedSignal BackgroundTransparency 0.34999999403953552",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +2 PreRender 0.36000001430511475",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +2 StyledPropertiesChanged",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "  +2 StyledPropertyChangedSignal BackgroundTransparency 0.36000001430511475",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "reads before the pass true | after it true",
+			"why": "StyledPropertiesChanged and GetStyledPropertyChangedSignal fire at the style pass, and GetStyled reads its values: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_tokens": [
+		{
+			"line": "BackgroundColor3 = \"$Primary\" | styled Color3:200,100,50",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$primary\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Nope\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Num\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast double to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Alias\" | styled Color3:200,100,50",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Two\" | styled Color3:200,100,50",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Loop\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Ping\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Bad\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$$Primary\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \" $Primary\" | styled Color3:200,100,50",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Primary \" | styled Color3:200,100,50",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"\t$Primary\\\\x0A\" | styled Color3:200,100,50",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundColor3 = \"$Pri mary\" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundTransparency = \"$Num\" | styled number:0.5",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "BackgroundTransparency = \"$Flag\" | styled number:1",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"$Greeting\" | styled string:hi",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"$5\" | styled string:$5",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"$Nope\" | styled string:$Nope",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"$Primary\" | styled string:0.784314, 0.392157, 0.196078",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"$Num\" | styled string:0.5",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"a $Greeting\" | styled string:a $Greeting",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Text = \"$Greeting!\" | styled string:$Greeting!",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "Size = \"$SizeTok\" | styled UDim2:{0, 9}, {0, 9}",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "TextXAlignment = \"$Greeting\" | styled EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where on a derived sheet Color3:5,5,5",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where on the derive Color3:5,5,5",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where on the sheet Color3:6,6,6",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where on the parent rule Color3:7,7,7",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where on the rule Color3:8,8,8",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where rule's removed Color3:7,7,7",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where parent rule's removed Color3:6,6,6",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "where sheet's removed Color3:5,5,5",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "derived rule, both sheets have it Color3:9,9,9",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "token changed Color3:200,100,50 -> Color3:0,255,0",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "alias retargeted to a number Color3:27,42,53 | Failed to apply StyleRule property 'TextColor3' from 'StyleRule': Unable to cast string to Color3 ; Failed to apply StyleRule property 'BorderColor3' from 'Probe': Unable to cast double to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "alias removed Color3:27,42,53 | Failed to apply StyleRule property 'TextColor3' from 'StyleRule': Unable to cast string to Color3 ; Failed to apply StyleRule property 'BorderColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "tokens ($Name) are read at the style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
+	"style_transitions": [
+		{
+			"line": "linear 0.2 s, 0.5 to 1 from 0.50 to 1.00 moved true on the curve true",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "linear 0.2 s, 1 to 0 from 1.00 to 0.00 moved true on the curve true",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "quad out 0.2 s, 0 to 1 from 0.00 to 1.00 moved true on the curve true",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "quad out 0.2 s against a linear curve from 1.00 to 0.00 moved true on the curve false",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "reversed half way to 1.00",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "a later rule without a transition takes over from 1.00 to 0.25 moved true on the curve true",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "it goes, the first rule's 1 comes back from 0.25 to 1.00 moved true on the curve true",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		},
+		{
+			"line": "signals over a 0.2 s transition per frame per frame",
+			"why": "a transition moves GetStyled's value at each frame's style pass: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2, then ST3 for transitions)"
+		}
+	],
+	"style_values": [
+		{
+			"line": "L BackgroundColor3 = Color3:10,20,30 | set ok  | get ok Color3:10,20,30 | styled ok Color3:10,20,30 | own ok Color3:163,162,165",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Size = UDim2:{0, 33}, {0, 44} | set ok  | get ok UDim2:{0, 33}, {0, 44} | styled ok UDim2:{0, 33}, {0, 44} | own ok UDim2:{0, 0}, {0, 0}",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Visible = boolean:false | set ok  | get ok boolean:false | styled ok boolean:false | own ok boolean:true",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Text = string:hello | set ok  | get ok string:hello | styled ok string:hello | own ok string:Label",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextBounds = Vector2:1, 1 | set ok  | get ok Vector2:1, 1 | styled ok Vector2:27, 12 | own ok Vector2:27, 12",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast); the size also needs a GUI layout (run.mjs --rur): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundColor = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok BrickColor:Bright red | own ok BrickColor:Medium stone grey",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Transparency = number:0.5 | set ok  | get ok number:0.5 | styled ok number:0.5 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextColor = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok BrickColor:Bright red | own ok BrickColor:Black",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Font = EnumItem:Enum.Font.Arial | set ok  | get ok EnumItem:Enum.Font.Arial | styled ok EnumItem:Enum.Font.Arial | own ok EnumItem:Enum.Font.Legacy",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "legacy BackgroundColor -> BackgroundColor3 Color3:196,40,28 | own Color3:163,162,165",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "legacy Transparency -> BackgroundTransparency number:0.5 | own number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "legacy TextColor -> TextColor3 Color3:196,40,28 | own Color3:27,42,53",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "legacy Font -> FontFace Font:Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal } | own Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal }",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundColor3 = string:red | set ok  | get ok string:red | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundColor3 = number:5 | set ok  | get ok number:5 | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast double to Color3",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundColor3 = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok Color3:196,40,28 | own ok Color3:163,162,165",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundColor3 = Vector3:1, 0, 0 | set ok  | get ok Vector3:1, 0, 0 | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast Vector3 to Color3",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundColor3 = boolean:true | set ok  | get ok boolean:true | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast bool to Color3",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Size = string:100,100 | set ok  | get ok string:100,100 | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Failed to apply StyleRule property 'Size' from 'Probe': Unable to cast string to UDim2",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Size = Vector2:1, 2 | set ok  | get ok Vector2:1, 2 | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Failed to apply StyleRule property 'Size' from 'Probe': Unable to cast Vector2 to UDim2",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Size = UDim:1, 2 | set ok  | get ok UDim:1, 2 | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Failed to apply StyleRule property 'Size' from 'Probe': Unable to cast UDim to UDim2",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundTransparency = string:0.5 | set ok  | get ok string:0.5 | styled ok number:0.5 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundTransparency = string: 0.5  | set ok  | get ok string: 0.5  | styled ok number:0.5 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundTransparency = string:0x10 | set ok  | get ok string:0x10 | styled ok number:16 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundTransparency = boolean:true | set ok  | get ok boolean:true | styled ok number:1 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundTransparency = number:2 | set ok  | get ok number:2 | styled ok number:2 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L BackgroundTransparency = number:-1 | set ok  | get ok number:-1 | styled ok number:-1 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Visible = number:0 | set ok  | get ok number:0 | styled ok boolean:false | own ok boolean:true",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Visible = string:false | set ok  | get ok string:false | styled ok boolean:false | own ok boolean:true",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Visible = string: | set ok  | get ok string: | styled ok boolean:true | own ok boolean:true | warn Failed to apply StyleRule property 'Visible' from 'Probe': Unable to cast string to bool",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Text = number:5 | set ok  | get ok number:5 | styled ok string:5 | own ok string:Label",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Text = number:0.10000000000000001 | set ok  | get ok number:0.10000000000000001 | styled ok string:0.10000000000000000555 | own ok string:Label",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Text = boolean:true | set ok  | get ok boolean:true | styled ok string:true | own ok string:Label",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Text = Color3:255,0,0 | set ok  | get ok Color3:255,0,0 | styled ok string:1, 0, 0 | own ok string:Label",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Text = EnumItem:Enum.Font.Arial | set ok  | get ok EnumItem:Enum.Font.Arial | styled ok string:Arial | own ok string:Label",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L ZIndex = number:2.7000000000000002 | set ok  | get ok number:2.7000000000000002 | styled ok number:3 | own ok number:1",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L ZIndex = number:2.5 | set ok  | get ok number:2.5 | styled ok number:3 | own ok number:1",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L ZIndex = number:-2.5 | set ok  | get ok number:-2.5 | styled ok number:-3 | own ok number:1",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L ZIndex = string:4 | set ok  | get ok string:4 | styled ok number:4 | own ok number:1",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L LayoutOrder = number:1099511627776 | set ok  | get ok number:1099511627776 | styled ok number:-2147483648 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L LayoutOrder = number:-1099511627776 | set ok  | get ok number:-1099511627776 | styled ok number:-2147483648 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L LayoutOrder = nan | set ok  | get ok number:nan | styled ok number:-2147483648 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextXAlignment = EnumItem:Enum.TextXAlignment.Left | set ok  | get ok EnumItem:Enum.TextXAlignment.Left | styled ok EnumItem:Enum.TextXAlignment.Left | own ok EnumItem:Enum.TextXAlignment.Center",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextXAlignment = string:Right | set ok  | get ok string:Right | styled ok EnumItem:Enum.TextXAlignment.Center | own ok EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextXAlignment = number:2 | set ok  | get ok number:2 | styled ok EnumItem:Enum.TextXAlignment.Center | own ok EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextXAlignment = EnumItem:Enum.Font.Arial | set ok  | get ok EnumItem:Enum.Font.Arial | styled ok EnumItem:Enum.TextXAlignment.Center | own ok EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextSize = nan | set ok  | get ok number:nan | styled ok number:nan | own ok number:8",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextSize = number:inf | set ok  | get ok number:inf | styled ok number:inf | own ok number:8",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextSize = number:1000 | set ok  | get ok number:1000 | styled ok number:1000 | own ok number:8",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L TextSize = number:-5 | set ok  | get ok number:-5 | styled ok number:-5 | own ok number:8",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L FontFace = string:rbxasset://fonts/families/Arial.json | set ok  | get ok string:rbxasset://fonts/families/Arial.json | styled ok Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal } | own ok Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal } | warn Failed to apply StyleRule property 'FontFace' from 'Probe': Unable to cast string to Font",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L Rotation = string:12 | set ok  | get ok string:12 | styled ok number:12 | own ok number:0",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "L MaxVisibleGraphemes = number:3.5 | set ok  | get ok number:3.5 | styled ok number:4 | own ok number:-1",
+			"why": "GetStyled reads the value the style pass cast and resolved (and warns for a failed cast): ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "clamp Img ImageTransparency number:3 | styled number:1 | written ok  number:1",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp Img ImageTransparency number:-1 | styled number:0 | written ok  number:0",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp L AnchorPoint Vector2:3, -4 | styled Vector2:1, 0 | written ok  Vector2:1, 0",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp L TextTransparency number:2 | styled number:2 | written ok  number:2",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp L TextStrokeTransparency number:-2 | styled number:-2 | written ok  number:-2",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp L LineHeight number:9 | styled number:3 | written ok  number:3",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp L TextSize number:200 | styled number:200 | written ok  number:100",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp L MaxVisibleGraphemes number:-5 | styled number:-1 | written ok  number:-1",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "clamp Img SliceScale number:-1 | styled number:-1 | written ok  number:-1",
+			"why": "GetStyled reads the clamped styled value, and a direct write clamps ImageTransparency (0..1), AnchorPoint (0..1 an axis), LineHeight (to 3) and MaxVisibleGraphemes (from -1), which ree's writes do not: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2), which shares the clamps"
+		},
+		{
+			"line": "fall through Color3:0,255,0 | Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "the style pass casts each value, warns for one that fails and applies the rule below: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "warned again at the next pass 1",
+			"why": "the style pass casts each value, warns for one that fails and applies the rule below: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		},
+		{
+			"line": "corner radius and a corner UDim:0, 4 UDim:0, 4 | StyleRule 'StyleRule': 'CornerRadius' and individual corner radius properties cannot be styled simultaneously. Use 'CornerRadius' for uniform corners or individual properties for per-corner control. ; Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3",
+			"why": "the style pass casts each value, warns for one that fails and applies the rule below: ree does not run the style pass yet, which a client runs once a frame (UI styling package ST2)"
+		}
+	],
 	"table_breadth": [
 		{
 			"line": "json fan 10000x1000: ok 20020001",

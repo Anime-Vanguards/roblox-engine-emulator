@@ -1,0 +1,93 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+L BackgroundColor3 = Color3:10,20,30 | set ok  | get ok Color3:10,20,30 | styled ok Color3:10,20,30 | own ok Color3:163,162,165
+L Size = UDim2:{0, 33}, {0, 44} | set ok  | get ok UDim2:{0, 33}, {0, 44} | styled ok UDim2:{0, 33}, {0, 44} | own ok UDim2:{0, 0}, {0, 0}
+L Visible = boolean:false | set ok  | get ok boolean:false | styled ok boolean:false | own ok boolean:true
+L Text = string:hello | set ok  | get ok string:hello | styled ok string:hello | own ok string:Label
+L Name = string:Other | set ok  | get ok string:Other | styled ok string:L | own ok string:L
+L Parent = Instance:Workspace | set ok  | get ok nil:nil | styled ok nil:nil | own ok Instance:G | warn Type `Instance` is not supported as a StyleRule property value
+L Archivable = boolean:false | set ok  | get ok boolean:false | styled ok boolean:true | own ok boolean:true
+L ClassName = string:Frame | set ok  | get ok string:Frame | styled ok string:TextLabel | own ok string:TextLabel
+L AbsoluteSize = Vector2:1, 1 | set ok  | get ok Vector2:1, 1 | styled ok Vector2:0, 0 | own ok Vector2:0, 0
+L GuiState = EnumItem:Enum.GuiState.Hover | set ok  | get ok EnumItem:Enum.GuiState.Hover | styled ok EnumItem:Enum.GuiState.Idle | own ok EnumItem:Enum.GuiState.Idle
+L TextBounds = Vector2:1, 1 | set ok  | get ok Vector2:1, 1 | styled ok Vector2:27, 12 | own ok Vector2:27, 12
+L Nope = number:1 | set ok  | get ok number:1 | styled error GetStyled(): No such property named `Nope` | own error Nope is not a valid member of TextLabel "Players.Player.PlayerGui.G.L"
+L size = UDim2:{0, 1}, {0, 1} | set ok  | get ok UDim2:{0, 1}, {0, 1} | styled error GetStyled(): No such property named `size` | own ok UDim2:{0, 0}, {0, 0}
+L RobloxLocked = boolean:true | set ok  | get ok boolean:true | styled error The current thread cannot call GetStyled() on 'RobloxLocked' (lacking capability Plugin) | own error The current thread cannot read 'RobloxLocked' (lacking capability Plugin)
+L Tags = table | set ok  | get ok nil:nil | styled error GetStyled(): No such property named `Tags` | own error Tags is not a valid member of TextLabel "Players.Player.PlayerGui.G.L" | warn Type `Array` is not supported as a StyleRule property value
+L BackgroundColor = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok BrickColor:Bright red | own ok BrickColor:Medium stone grey
+L Transparency = number:0.5 | set ok  | get ok number:0.5 | styled ok number:0.5 | own ok number:0
+L TextColor = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok BrickColor:Bright red | own ok BrickColor:Black
+L Font = EnumItem:Enum.Font.Arial | set ok  | get ok EnumItem:Enum.Font.Arial | styled ok EnumItem:Enum.Font.Arial | own ok EnumItem:Enum.Font.Legacy
+L BorderColor = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok BrickColor:Black | own ok BrickColor:Black
+L FontSize = EnumItem:Enum.FontSize.Size24 | set ok  | get ok EnumItem:Enum.FontSize.Size24 | styled ok EnumItem:Enum.FontSize.Size8 | own ok EnumItem:Enum.FontSize.Size8
+L TextWrap = boolean:true | set ok  | get ok boolean:true | styled ok boolean:false | own ok boolean:false
+legacy BackgroundColor -> BackgroundColor3 Color3:196,40,28 | own Color3:163,162,165
+legacy Transparency -> BackgroundTransparency number:0.5 | own number:0
+legacy TextColor -> TextColor3 Color3:196,40,28 | own Color3:27,42,53
+legacy Font -> FontFace Font:Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal } | own Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal }
+legacy BorderColor -> BorderColor3 Color3:27,42,53 | own Color3:27,42,53
+legacy FontSize -> TextSize number:8 | own number:8
+legacy TextWrap -> TextWrapped boolean:false | own boolean:false
+L BackgroundColor3 = string:red | set ok  | get ok string:red | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+L BackgroundColor3 = number:5 | set ok  | get ok number:5 | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast double to Color3
+L BackgroundColor3 = BrickColor:Bright red | set ok  | get ok BrickColor:Bright red | styled ok Color3:196,40,28 | own ok Color3:163,162,165
+L BackgroundColor3 = Vector3:1, 0, 0 | set ok  | get ok Vector3:1, 0, 0 | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast Vector3 to Color3
+L BackgroundColor3 = boolean:true | set ok  | get ok boolean:true | styled ok Color3:163,162,165 | own ok Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast bool to Color3
+L Size = string:100,100 | set ok  | get ok string:100,100 | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Failed to apply StyleRule property 'Size' from 'Probe': Unable to cast string to UDim2
+L Size = table | set ok  | get ok nil:nil | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Type `Array` is not supported as a StyleRule property value
+L Size = Vector2:1, 2 | set ok  | get ok Vector2:1, 2 | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Failed to apply StyleRule property 'Size' from 'Probe': Unable to cast Vector2 to UDim2
+L Size = UDim:1, 2 | set ok  | get ok UDim:1, 2 | styled ok UDim2:{0, 0}, {0, 0} | own ok UDim2:{0, 0}, {0, 0} | warn Failed to apply StyleRule property 'Size' from 'Probe': Unable to cast UDim to UDim2
+L BackgroundTransparency = string:0.5 | set ok  | get ok string:0.5 | styled ok number:0.5 | own ok number:0
+L BackgroundTransparency = string: 0.5  | set ok  | get ok string: 0.5  | styled ok number:0.5 | own ok number:0
+L BackgroundTransparency = string:0x10 | set ok  | get ok string:0x10 | styled ok number:16 | own ok number:0
+L BackgroundTransparency = boolean:true | set ok  | get ok boolean:true | styled ok number:1 | own ok number:0
+L BackgroundTransparency = number:2 | set ok  | get ok number:2 | styled ok number:2 | own ok number:0
+L BackgroundTransparency = number:-1 | set ok  | get ok number:-1 | styled ok number:-1 | own ok number:0
+L Visible = number:0 | set ok  | get ok number:0 | styled ok boolean:false | own ok boolean:true
+L Visible = number:1 | set ok  | get ok number:1 | styled ok boolean:true | own ok boolean:true
+L Visible = string:false | set ok  | get ok string:false | styled ok boolean:false | own ok boolean:true
+L Visible = string: | set ok  | get ok string: | styled ok boolean:true | own ok boolean:true | warn Failed to apply StyleRule property 'Visible' from 'Probe': Unable to cast string to bool
+L Text = number:5 | set ok  | get ok number:5 | styled ok string:5 | own ok string:Label
+L Text = number:0.10000000000000001 | set ok  | get ok number:0.10000000000000001 | styled ok string:0.10000000000000000555 | own ok string:Label
+L Text = boolean:true | set ok  | get ok boolean:true | styled ok string:true | own ok string:Label
+L Text = Color3:255,0,0 | set ok  | get ok Color3:255,0,0 | styled ok string:1, 0, 0 | own ok string:Label
+L Text = EnumItem:Enum.Font.Arial | set ok  | get ok EnumItem:Enum.Font.Arial | styled ok string:Arial | own ok string:Label
+L ZIndex = number:2.7000000000000002 | set ok  | get ok number:2.7000000000000002 | styled ok number:3 | own ok number:1
+L ZIndex = number:2.5 | set ok  | get ok number:2.5 | styled ok number:3 | own ok number:1
+L ZIndex = number:-2.5 | set ok  | get ok number:-2.5 | styled ok number:-3 | own ok number:1
+L ZIndex = string:4 | set ok  | get ok string:4 | styled ok number:4 | own ok number:1
+L LayoutOrder = number:1099511627776 | set ok  | get ok number:1099511627776 | styled ok number:-2147483648 | own ok number:0
+L LayoutOrder = number:-1099511627776 | set ok  | get ok number:-1099511627776 | styled ok number:-2147483648 | own ok number:0
+L LayoutOrder = nan | set ok  | get ok number:nan | styled ok number:-2147483648 | own ok number:0
+L TextXAlignment = EnumItem:Enum.TextXAlignment.Left | set ok  | get ok EnumItem:Enum.TextXAlignment.Left | styled ok EnumItem:Enum.TextXAlignment.Left | own ok EnumItem:Enum.TextXAlignment.Center
+L TextXAlignment = string:Right | set ok  | get ok string:Right | styled ok EnumItem:Enum.TextXAlignment.Center | own ok EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed
+L TextXAlignment = number:2 | set ok  | get ok number:2 | styled ok EnumItem:Enum.TextXAlignment.Center | own ok EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed
+L TextXAlignment = EnumItem:Enum.Font.Arial | set ok  | get ok EnumItem:Enum.Font.Arial | styled ok EnumItem:Enum.TextXAlignment.Center | own ok EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed
+L TextSize = nan | set ok  | get ok number:nan | styled ok number:nan | own ok number:8
+L TextSize = number:inf | set ok  | get ok number:inf | styled ok number:inf | own ok number:8
+L TextSize = number:1000 | set ok  | get ok number:1000 | styled ok number:1000 | own ok number:8
+L TextSize = number:-5 | set ok  | get ok number:-5 | styled ok number:-5 | own ok number:8
+L FontFace = string:rbxasset://fonts/families/Arial.json | set ok  | get ok string:rbxasset://fonts/families/Arial.json | styled ok Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal } | own ok Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal } | warn Failed to apply StyleRule property 'FontFace' from 'Probe': Unable to cast string to Font
+L Rotation = string:12 | set ok  | get ok string:12 | styled ok number:12 | own ok number:0
+L MaxVisibleGraphemes = number:3.5 | set ok  | get ok number:3.5 | styled ok number:4 | own ok number:-1
+clamp Img ImageTransparency number:3 | styled number:1 | written ok  number:1
+clamp Img ImageTransparency number:-1 | styled number:0 | written ok  number:0
+clamp L AnchorPoint Vector2:3, -4 | styled Vector2:1, 0 | written ok  Vector2:1, 0
+clamp L TextTransparency number:2 | styled number:2 | written ok  number:2
+clamp L TextStrokeTransparency number:-2 | styled number:-2 | written ok  number:-2
+clamp L LineHeight number:9 | styled number:3 | written ok  number:3
+clamp L TextSize number:200 | styled number:200 | written ok  number:100
+clamp L MaxVisibleGraphemes number:-5 | styled number:-1 | written ok  number:-1
+clamp Img SliceScale number:-1 | styled number:-1 | written ok  number:-1
+setprops ok 
+getprops BackgroundColor3=string:x,Nope=number:5,Size=UDim2:{0, 1}, {0, 1}
+setprops replaces ok  ok 1
+setprops errors error Unable to cast Array to Dictionary error Invalid table key type used error Argument 1 missing or nil error Unable to cast string to Dictionary
+setprop errors error Argument 1 missing or nil ok  ok number:1 ok  ok number:1
+getprop ok nil:nil error Argument 1 missing or nil
+getprop is a copy ok string:a
+fall through Color3:0,255,0 | Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+warned again at the next pass 1
+no pass for the rule, no warning 0
+corner radius and a corner UDim:0, 4 UDim:0, 4 | StyleRule 'StyleRule': 'CornerRadius' and individual corner radius properties cannot be styled simultaneously. Use 'CornerRadius' for uniform corners or individual properties for per-corner control. ; Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3

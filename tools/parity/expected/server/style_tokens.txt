@@ -1,0 +1,48 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+BackgroundColor3 = "$Primary" | styled Color3:200,100,50
+BackgroundColor3 = "$primary" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = "$Nope" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = "$Num" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast double to Color3
+BackgroundColor3 = "$Alias" | styled Color3:200,100,50
+BackgroundColor3 = "$Two" | styled Color3:200,100,50
+BackgroundColor3 = "$Loop" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = "$Ping" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = "$Bad" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = "$" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = "$$Primary" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundColor3 = " $Primary" | styled Color3:200,100,50
+BackgroundColor3 = "$Primary " | styled Color3:200,100,50
+BackgroundColor3 = "	$Primary\\x0A" | styled Color3:200,100,50
+BackgroundColor3 = "$Pri mary" | styled Color3:163,162,165 | warn Failed to apply StyleRule property 'BackgroundColor3' from 'Probe': Unable to cast string to Color3
+BackgroundTransparency = "$Num" | styled number:0.5
+BackgroundTransparency = "$Flag" | styled number:1
+Visible = "$Flag" | styled boolean:true
+Visible = "$Num" | styled boolean:true
+Text = "$Greeting" | styled string:hi
+Text = "$5" | styled string:$5
+Text = "$Nope" | styled string:$Nope
+Text = "$Primary" | styled string:0.784314, 0.392157, 0.196078
+Text = "$Num" | styled string:0.5
+Text = "a $Greeting" | styled string:a $Greeting
+Text = "$Greeting!" | styled string:$Greeting!
+Size = "$SizeTok" | styled UDim2:{0, 9}, {0, 9}
+TextXAlignment = "$Greeting" | styled EnumItem:Enum.TextXAlignment.Center | warn Failed to apply StyleRule property 'TextXAlignment' from 'Probe': Variant cast failed
+where nowhere Color3:163,162,165
+where on the instance Color3:163,162,165
+where on the gui Color3:163,162,165
+where on the link Color3:163,162,165
+where on a derived sheet Color3:5,5,5
+where on the derive Color3:5,5,5
+where on the sheet Color3:6,6,6
+where on the parent rule Color3:7,7,7
+where on the rule Color3:8,8,8
+where rule's removed Color3:7,7,7
+where parent rule's removed Color3:6,6,6
+where sheet's removed Color3:5,5,5
+derived rule, both sheets have it Color3:9,9,9
+derived rule, only the deriving sheet has it Color3:27,42,53
+derived chain to the deriving sheet's token Color3:27,42,53
+token changed Color3:200,100,50 -> Color3:0,255,0
+alias retargeted to a number Color3:27,42,53 | Failed to apply StyleRule property 'TextColor3' from 'StyleRule': Unable to cast string to Color3 ; Failed to apply StyleRule property 'BorderColor3' from 'Probe': Unable to cast double to Color3
+alias removed Color3:27,42,53 | Failed to apply StyleRule property 'TextColor3' from 'StyleRule': Unable to cast string to Color3 ; Failed to apply StyleRule property 'BorderColor3' from 'Probe': Unable to cast string to Color3
