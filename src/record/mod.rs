@@ -418,6 +418,10 @@ struct SnapshotPlan {
 
 #[derive(Default)]
 struct Inner {
+    /// The copies of the recorded instances' pseudo-instances (styles::pseudo), by instance: (class, record, shown)
+    pseudo: FxHashMap<InstanceId, Vec<(ClassId, usize, bool)>>,
+    /// Instances whose pseudo-instances the style pass changed since the last sample
+    pseudo_dirty: FxHashSet<InstanceId>,
     frame: u32,
     fps: f64,
     /// The moments of frames 1.. when they are not every 1 / fps (`--frame-times`)
@@ -593,6 +597,11 @@ impl Recorder {
         let reflection = engine.reflection.clone();
         hooks.property_changed.push(Box::new(move |state: &mut State, id, name| {
             let mut inner = writes.borrow_mut();
+            // (a pseudo-instance's value: its copy follows at the sample, sample_pseudo)
+            if state.styled_pseudo.is_some() {
+                inner.pseudo_dirty.insert(id);
+                return;
+            }
             if Some(name) == adornee {
                 inner.adornee_written = true;
             }
@@ -1236,7 +1245,8 @@ fn current(state: &State, engine: &Engine, id: InstanceId, name: NameId, track: 
         // (a relative local file as the file the engine read: encode::local_uri)
         return Some(json!(encode::local_uri(engine, &uri).unwrap_or(uri)));
     }
-    let value = state.dom.raw_get(id, name)?;
+    // (what a client draws: a styled property's styled value, ST3)
+    let value = drawn(state, id, name)?;
     let content = matches!(value, Value::Content(_))
         || engine.reflection.class_property(class, name).is_some_and(|property| property.engine_type == crate::reflection::EngineType::ContentId);
     match to_json(engine, value)? {
@@ -1439,7 +1449,7 @@ fn snapshot(state: &State, engine: &Engine, id: InstanceId, plan: &SnapshotPlan)
         {
             encode::content_uri_to_variant(uri, prop.data_type)
         } else {
-            state.dom.raw_get(id, prop.stored).and_then(|value| encode::to_variant(engine, value, prop.data_type, &|_| None))
+            drawn(state, id, prop.stored).and_then(|value| encode::to_variant(engine, value, prop.data_type, &|_| None))
         };
         if let Some(mut variant) = variant {
             encode::localize(engine, &mut variant);
@@ -1452,7 +1462,7 @@ fn snapshot(state: &State, engine: &Engine, id: InstanceId, plan: &SnapshotPlan)
         {
             Some(encode::content_uri_untyped(uri))
         } else {
-            state.dom.raw_get(id, prop.name).and_then(|value| encode::untyped_variant(engine, value, prop.engine_type))
+            drawn(state, id, prop.name).and_then(|value| encode::untyped_variant(engine, value, prop.engine_type))
         };
         if let Some(mut variant) = variant {
             encode::localize(engine, &mut variant);
@@ -1809,7 +1819,7 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
                 _ => None,
             }).unwrap_or_default();
             Some(json!(encode::local_uri(engine, &uri).unwrap_or(uri)))
-        } else if let Some(raw) = state.dom.raw_get(id, prop.name) {
+        } else if let Some(raw) = drawn(state, id, prop.name) {
             let content = prop.is_content_id || matches!(raw, Value::Content(_));
             to_json(engine, raw).map(|encoded| match encoded {
                 Json::String(uri) if content => json!(encode::local_uri(engine, &uri).unwrap_or(uri)),
@@ -1975,6 +1985,10 @@ fn sample(inner: &mut Inner, engine: &Rc<Engine>) {
         inner.adornee_written = false;
     }
     crate::timing::time("frames: sample: changes", || sample_changes(inner, &state, engine, lighting));
+    // (styled GUI: the pseudo-instances a client draws)
+    if !inner.pseudo.is_empty() || !inner.pseudo_dirty.is_empty() {
+        sample_pseudo(inner, &state, engine, walk);
+    }
     if inner.client {
         player_references(inner, &state);
         core_gui_switches(inner, &state);
@@ -2163,6 +2177,10 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
             }
             continue;
         };
+        // (an instance appearing or coming back with pseudo-instances: their copies follow, sample_pseudo)
+        if !crate::styles::pseudo(state, id).is_empty() {
+            inner.pseudo_dirty.insert(id);
+        }
         match inner.by_id.get(&id).copied() {
             None => {
                 let index = appear(inner, state, engine, id, parent, in_lighting);
@@ -2417,6 +2435,151 @@ fn camera_view(state: &State, engine: &Engine, camera: Option<InstanceId>) -> (A
         }
     }
 }
+
+/// What a client draws of a property: its styled value where a style gives it (styles::styled), else what it holds
+#[inline]
+fn drawn(state: &State, id: InstanceId, name: NameId) -> Option<&Value> {
+    crate::styles::styled(state, id, name).or_else(|| state.dom.raw_get(id, name))
+}
+
+/// The pseudo-instances (styles::pseudo) of the recorded instances: each a copy of its class under its instance's copy, made when
+/// it appears, its tracked values changed as they change, parented out while its instance is gone or no rule makes it. A real
+/// child of the class draws instead of it (as a client draws: measured for a UISizeConstraint, style_pseudo.luau). The instances
+/// looked at: those whose pseudo-instances the pass changed (it tells the property hooks of each one made, so a new instance's
+/// come that way), and when the world was walked (`walked`: instances may have come or gone) those that have copies.
+fn sample_pseudo(inner: &mut Inner, state: &State, engine: &Engine, walked: bool) {
+    let owners: Vec<InstanceId> = if walked {
+        let mut owners: Vec<InstanceId> = inner.pseudo.keys().copied().chain(inner.pseudo_dirty.drain()).collect();
+        owners.sort_unstable_by_key(|id| (id.index, id.generation));
+        owners.dedup();
+        owners
+    } else {
+        let mut owners: Vec<InstanceId> = inner.pseudo_dirty.drain().collect();
+        owners.sort_unstable_by_key(|id| (id.index, id.generation));
+        owners
+    };
+    for owner in owners {
+        pseudo_records(inner, state, engine, owner);
+    }
+}
+
+fn pseudo_records(inner: &mut Inner, state: &State, engine: &Engine, owner: InstanceId) {
+    let frame = inner.frame;
+    let owner_index = inner.by_id.get(&owner).copied().filter(|&index| inner.present.get(index).copied().unwrap_or(false));
+    let live = state.dom.get(owner).is_some();
+    let wanted: Vec<&crate::styles::Pseudo> = match owner_index {
+        Some(_) if live => crate::styles::pseudo(state, owner)
+            .iter()
+            .filter(|pseudo| !state.dom.children_of(owner).iter().any(|&child| state.dom.at(child).class == pseudo.class))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut held = inner.pseudo.remove(&owner).unwrap_or_default();
+    // (gone: parented out until it comes back)
+    for (class, index, shown) in held.iter_mut() {
+        if *shown && !wanted.iter().any(|pseudo| pseudo.class == *class) {
+            *shown = false;
+            hide(&mut inner.records[*index], engine, frame);
+        }
+    }
+    for pseudo in wanted {
+        let class = pseudo.class;
+        let value_of = |name: NameId| pseudo.get(name).or_else(|| state.dom.defaults.get(class, name));
+        match held.iter_mut().find(|(held_class, _, _)| *held_class == class) {
+            None => {
+                let Some(parent) = owner_index else { continue };
+                let index = pseudo_appear(inner, state, engine, owner, parent, pseudo);
+                held.push((class, index, true));
+            }
+            Some((_, index, shown)) => {
+                let index = *index;
+                if !*shown {
+                    *shown = true;
+                    show(&mut inner.records[index], state, engine, frame);
+                }
+                for &(name, track) in tracked(inner, engine, class).iter() {
+                    if matches!(track, Track::Motion | Track::Attachment | Track::Effective) {
+                        continue;
+                    }
+                    if let Some(json) = value_of(name).and_then(|value| to_json(engine, value)) {
+                        change(&mut inner.records[index], name, track, json, frame);
+                    }
+                }
+            }
+        }
+    }
+    if !held.is_empty() {
+        inner.pseudo.insert(owner, held);
+    }
+}
+
+/// A new copy of a pseudo-instance under its instance's copy (record `parent`), appearing at the current frame
+fn pseudo_appear(inner: &mut Inner, state: &State, engine: &Engine, owner: InstanceId, parent: usize, pseudo: &crate::styles::Pseudo) -> usize {
+    let frame = inner.frame;
+    let class = pseudo.class;
+    let class_name = class_name(engine, class).to_string();
+    let unique = unique_name(inner, Some(parent), &class_name);
+    let path = join(Some(inner.records[parent].path.as_str()), &unique);
+    let plan = snapshot_plan(inner, engine, class);
+    let value_of = |name: NameId| pseudo.get(name).or_else(|| state.dom.defaults.get(class, name));
+    let mut properties = Vec::with_capacity(plan.serialized.len() + plan.extra.len());
+    for prop in plan.serialized.iter().filter(|prop| !prop.is_ref) {
+        if let Some(mut variant) = value_of(prop.stored).and_then(|value| encode::to_variant(engine, value, prop.data_type, &|_| None)) {
+            encode::localize(engine, &mut variant);
+            properties.push((prop.dom_name, variant));
+        }
+    }
+    for prop in &plan.extra {
+        if let Some(mut variant) = value_of(prop.name).and_then(|value| encode::untyped_variant(engine, value, prop.engine_type)) {
+            encode::localize(engine, &mut variant);
+            properties.push((prop.dom_name, variant));
+        }
+    }
+    let mut file = FxHashMap::default();
+    for prop in &plan.tracked {
+        if let Some(json) = value_of(prop.name).and_then(|value| to_json(engine, value)) {
+            file.insert(prop.file_key, json);
+        }
+    }
+    let home = inner.records[parent].path.clone();
+    let mut record = Record {
+        id: owner,
+        class,
+        class_name,
+        name: unique,
+        path,
+        parent: Some(parent),
+        appear: frame,
+        visibility: Visibility::Detach,
+        properties,
+        references: Vec::new(),
+        file,
+        last: FxHashMap::default(),
+        changes: Vec::new(),
+        emits: Vec::new(),
+        clears: Vec::new(),
+        refs: Vec::new(),
+        ref_changes: Vec::new(),
+        rest: None,
+        motion: Vec::new(),
+        physics_from: None,
+        physics_steered: false,
+        parents: Vec::new(),
+        parent_id: Some(owner),
+        home,
+        lighting_child: false,
+        screen: false,
+        attachment: false,
+        holder: None,
+    };
+    if frame > 0 {
+        hide_in_file(&mut record, engine);
+        show(&mut record, state, engine, frame);
+    }
+    inner.records.push(record);
+    inner.records.len() - 1
+}
+
 
 /// The record of a look the renderer's stage draws: Lighting's own properties (`id` Lighting), the
 /// Terrain's Clouds (`id` the Workspace holding them). It holds no values from before the run: the

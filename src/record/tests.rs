@@ -4545,3 +4545,70 @@ fn reduce_motion_falls_back_on_subnormal_slopes() {
     let reduced = super::reduce_motion(keys);
     assert_eq!(reduced.len(), 3, "subnormal cone slope must fall back to exact residual test and keep middle key");
 }
+
+/// Styled GUI is recorded as a client draws it: a styled Frame's BackgroundTransparency is its styled value (the file's and each
+/// change's), and the pseudo-instances its rules make (`#Panel::UICorner`, `::UIStroke`) are copies of their class under its copy,
+/// their values followed and parented out once no rule makes them.
+#[test]
+fn styled_gui_is_recorded_as_a_client_draws_it() {
+    let (playback, _, scene, _) = record(
+        r##"
+        local PlayerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        local Gui = Instance.new("ScreenGui")
+        Gui.Name = "Hud"
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "#Panel"
+        Rule:SetProperty("BackgroundTransparency", 0.25)
+        Rule.Parent = Sheet
+        local Corner = Instance.new("StyleRule")
+        Corner.Selector = "#Panel::UICorner"
+        Corner:SetProperty("CornerRadius", UDim.new(0, 9))
+        Corner.Parent = Sheet
+        local Stroke = Instance.new("StyleRule")
+        Stroke.Selector = "#Panel::UIStroke"
+        Stroke:SetProperty("Thickness", 3)
+        Stroke.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        local Panel = Instance.new("Frame")
+        Panel.Name = "Panel"
+        Panel.Parent = Gui
+        Gui.Parent = PlayerGui
+        task.delay(0.1, function()
+            Rule:SetProperty("BackgroundTransparency", 0.75)
+            Stroke:SetProperty("Thickness", 5)
+        end)
+        task.delay(0.2, function()
+            Stroke.Selector = "#Nope::UIStroke"
+        end)
+        "##,
+        20,
+    );
+    let target = "PlayerGui.Hud.Panel";
+    let transparency: Vec<f64> = find(&playback["actions"], |a| a["target"] == target && a["set"]["BackgroundTransparency"].is_number())
+        .iter()
+        .map(|a| a["set"]["BackgroundTransparency"].as_f64().unwrap())
+        .collect();
+    assert_eq!(transparency, [0.25, 0.75], "the styled values, not the own 0: {playback}");
+    let corner = instance(&scene, &["PlayerGui", "Hud", "Panel", "UICorner"]);
+    assert_eq!(corner.class, "UICorner");
+    assert!(
+        matches!(corner.properties.get(&rbx_dom_weak::ustr("CornerRadius")), Some(Variant::UDim(radius)) if radius.offset == 9),
+        "{:?}",
+        corner.properties
+    );
+    let stroke = instance(&scene, &["PlayerGui", "Hud", "Panel", "UIStroke"]);
+    assert!(matches!(stroke.properties.get(&rbx_dom_weak::ustr("Thickness")), Some(Variant::Float32(thickness)) if *thickness == 3.0), "{:?}", stroke.properties);
+    let thickness = find(&playback["actions"], |a| a["target"] == "PlayerGui.Hud.Panel.UIStroke" && a["set"]["Thickness"].is_number());
+    assert!(thickness.iter().any(|a| a["set"]["Thickness"].as_f64() == Some(5.0)), "{playback}");
+    let parents: Vec<(f64, String)> = find(&playback["actions"], |a| a["target"] == "PlayerGui.Hud.Panel.UIStroke" && a["parent"].is_string())
+        .iter()
+        .map(|a| (a["at"].as_f64().unwrap(), a["parent"].as_str().unwrap().to_string()))
+        .collect();
+    assert!(parents.last().is_some_and(|(at, parent)| parent.is_empty() && (at - 0.2).abs() < 0.04), "parented out once no rule makes it: {parents:?}");
+    // (no copy of the Panel's own UICorner: it has none)
+    assert_eq!(instance(&scene, &["PlayerGui", "Hud", "Panel"]).children().len(), 2);
+}
