@@ -48,6 +48,12 @@ pub fn on_request(lua: &Lua) -> Option<LuaFunction> {
     lua.named_registry_value::<LuaTable>(STUBS).ok()?.raw_get("OnRequest").ok()?
 }
 
+/// server.luau's R.AutoLoad (a server run's only): the character load the engine makes itself, for Players.CharacterAutoLoads
+/// (services/players.rs network_step)
+pub fn auto_load(lua: &Lua) -> Option<LuaFunction> {
+    lua.named_registry_value::<LuaTable>(STUBS).ok()?.raw_get("AutoLoad").ok()
+}
+
 /// The data of a harness's change to the profile (Context.SetClientProfile, after [`set_profile`]), written to the stores a
 /// script has got (server.luau R.DataChanged); the stores answer a server run alone
 pub fn data_changed(lua: &Lua, patch: &serde_json::Value) -> LuaResult<()> {
@@ -198,6 +204,10 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             behaviors.add_lua_method(class, name, function);
             if super::arguments::is_checked_stand_in(&e, &e.reflection.class(class).name, e.reflection.name(name)) {
                 behaviors.check_arguments(class, name);
+            }
+            // (a Luau behaviour of a method a game script may not call refuses such code first: lua/capabilities.rs EMULATED)
+            if super::capabilities::EMULATED.contains(&(class_name.as_str(), e.reflection.name(name))) {
+                behaviors.guard(class, name);
             }
             Ok(())
         })?,
@@ -402,6 +412,36 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // Player:LoadCharacter on a server (server.luau): the built character becomes the player's, in a load's order of events
+    // (services/players.rs load_character)
+    let e = engine.clone();
+    r.set(
+        "SpawnCharacter",
+        super::lua_fn(lua, move |_, (player, model, appearance): (LuaValue, LuaValue, bool)| {
+            let (player, model) = (instance_of(&player)?, instance_of(&model)?);
+            crate::services::players::load_character(&e, player, model, appearance);
+            Ok(())
+        })?,
+    )?;
+    // The SpawnLocations under the Workspace, in its order (server.luau LoadCharacter picks among them)
+    let e = engine.clone();
+    r.set(
+        "SpawnLocations",
+        super::lua_fn(lua, move |lua, ()| {
+            let found: Vec<crate::InstanceId> = {
+                let state = e.state.borrow();
+                match (e.reflection.class_id("SpawnLocation"), state.collection.departures.workspace()) {
+                    (Some(class), Some(workspace)) => state.dom.descendants_where(workspace, |instance| instance.class == class),
+                    _ => Vec::new(),
+                }
+            };
+            let table = lua.create_table_with_capacity(found.len(), 0)?;
+            for id in found {
+                table.raw_push(instance_value(lua, &e, id)?)?;
+            }
+            Ok(table)
+        })?,
+    )?;
     // The engine's Luau that prices its own methods (services.luau Priced): Mute(true) drops the Instance API's
     // charges until Mute(false), Charge adds the method's own cost
     let e = engine.clone();
@@ -437,6 +477,9 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         ("TeleportThrottled", crate::cost::TELEPORT_THROTTLED),
         ("TeleportAsked", crate::cost::TELEPORT_ASKED),
         ("ReserveAsked", crate::cost::RESERVE_ASKED),
+        ("CharacterLoadBase", crate::cost::CHARACTER_LOAD_BASE),
+        ("CharacterLoadPart", crate::cost::CHARACTER_LOAD_PART),
+        ("CharacterLoadR15", crate::cost::CHARACTER_LOAD_R15),
     ] {
         costs.set(name, seconds)?;
     }

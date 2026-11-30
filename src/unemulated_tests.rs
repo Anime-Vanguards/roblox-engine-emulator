@@ -380,6 +380,7 @@ fn the_offline_players_group_answers_stay_quiet_on_both_sides() {
         "groups",
         r#"return {
 	Server = function(Context)
+		game:GetService("Players").CharacterAutoLoads = false
 		game:GetService("Players").PlayerAdded:Connect(function(Player)
 			print("server", Player:IsInGroupAsync(7), Player:GetRankInGroupAsync(7), Player:GetRoleInGroupAsync(7), Player:IsInGroup(7))
 		end)
@@ -410,6 +411,7 @@ fn a_loopback_run_lists_both_sides() {
         "unemulated",
         r#"return {
 	Server = function(Context)
+		game:GetService("Players").CharacterAutoLoads = false
 		Instance.new("Humanoid"):UnequipTools()
 	end,
 	Client = function(Context)
@@ -429,7 +431,7 @@ fn a_loopback_run_lists_both_sides() {
     let list = summary["unemulated"].as_array().unwrap();
     assert_eq!(list[0]["member"], "Humanoid.UnequipTools");
     assert_eq!(list[0]["count"], 3);
-    assert_eq!(list[1], json!({ "member": "ContextActionService.BindActivate", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:9" }));
+    assert_eq!(list[1], json!({ "member": "ContextActionService.BindActivate", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:10" }));
 }
 
 /// Stand-ins for what a client fetches from the web (another account's name, an avatar, a badge) answer as before and report

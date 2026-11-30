@@ -1,5 +1,6 @@
 return function(Context)
 	local Players = game:GetService("Players")
+	Players.CharacterAutoLoads = false
 	local Teleport = game:GetService("TeleportService")
 	local Ann = Context.Join({ identity = { name = "Ann" } })
 	print("unanswered", Teleport:TeleportAsync(7, { Ann }), (Teleport:ReserveServer(7)))

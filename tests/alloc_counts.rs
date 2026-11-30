@@ -80,8 +80,14 @@ mod loopback_alloc {
 
     fn pair() -> Emulator {
         let client = loopback::start(&Engine::new, &options(RunContext::Loopback), &ProjectSpec::default(), loopback::Spec::default(), &|_, _| {}).unwrap();
+        no_characters(&client);
         loopback::join(&client.lua, &client.engine).unwrap();
         client
+    }
+
+    /// The pair's own allocations, without a joined player's character (whose free root part the world steps: world/gravity.rs)
+    fn no_characters(client: &Emulator) {
+        client.engine.run_on_server("NoCharacters", "game:GetService('Players').CharacterAutoLoads = false").unwrap();
     }
 
     /// Allocations over `frames` idle frames of `emulator`, after it settled
@@ -112,6 +118,7 @@ mod loopback_alloc {
         opts.profile = profile(1);
         opts.roster = vec![profile(2), profile(3)];
         let session = loopback::start(&Engine::new, &opts, &ProjectSpec::default(), loopback::Spec::default(), &|_, _| {}).unwrap();
+        no_characters(&session);
         loopback::join(&session.lua, &session.engine).unwrap();
         let (server, client, session) = (idle_allocations(&server, 100), idle_allocations(&client, 100), idle_allocations(&session, 100));
         eprintln!("allocations over 100 idle frames (3 clients): server {server}, client {client}, session {session}");

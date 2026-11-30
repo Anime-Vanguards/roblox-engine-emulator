@@ -1019,7 +1019,7 @@ Method("Player", "HasAppearanceLoaded", function()
 	return true
 end)
 -- Character control without a character (Roblox's ControlModule binds Move at load). Move walks the player's character (Roblox's Player documentation), so without one it does nothing, as in a client; RequestStreamAroundAsync asks for what a run holds whole already (no instance streaming); the rest are not emulated
-for _, Name in { "Kick", "Move", "LoadCharacter", "LoadCharacterAsync", "RequestStreamAroundAsync" } do
+for _, Name in { "Kick", "Move", "RequestStreamAroundAsync" } do
 	Method("Player", Name, function(Self) if Name == "RequestStreamAroundAsync" or (Name == "Move" and RawGet(Self, "Character") == nil) then return end Missing("Player", Name) end)
 end
 Method("Player", "DistanceFromCharacter", function()
@@ -3184,6 +3184,26 @@ do
 			Missing("TeleportService", Name)
 		end)
 	end
+end
+
+-- Player:LoadCharacter and its family on a client: refused, all four with one text (measured, roblox-sim 0.747, a playing client:
+-- tools/parity/probes/loopback/character_load.luau; LoadCharacterBlocking lacks LocalUser: lua/method_capabilities.rs). A server loads
+-- (server.luau); an edit run reports them as not emulated.
+do
+	local Refusal = "LoadCharacter can only be called by the backend server"
+	for _, Name in { "LoadCharacter", "LoadCharacterAsync", "LoadCharacterWithHumanoidDescription", "LoadCharacterWithHumanoidDescriptionAsync" } do
+		Method("Player", Name, function()
+			if R.Side == "client" then
+				error(Refusal, 0)
+			end
+			Missing("Player", Name)
+		end)
+	end
+	-- (a game script lacks LoadCharacterBlocking's capability, LocalUser, on both sides: measured, the capability's text; the method is
+	-- guarded, lua/capabilities.rs EMULATED)
+	Method("Player", "LoadCharacterBlocking", function()
+		error("The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)", 0)
+	end)
 end
 
 return true

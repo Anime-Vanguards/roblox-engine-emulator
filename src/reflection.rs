@@ -585,7 +585,8 @@ impl std::fmt::Debug for DumpSource {
 const BEHAVIOR_ONLY_NAMES: &[&str] = &[
     "DistanceFromCharacter", "GetFriendsOnline", "GetJoinData", "GetMouse", "GetNetworkPing", "GetRankInGroup",
     "GetRankInGroupAsync", "GetRoleInGroup", "GetRoleInGroupAsync", "HasAppearanceLoaded", "IsFriendsWith", "IsInGroup",
-    "IsInGroupAsync", "IsVerified", "LoadCharacter", "LoadCharacterAsync",
+    "IsInGroupAsync", "IsVerified", "LoadCharacter", "LoadCharacterAsync", "LoadCharacterBlocking", "LoadCharacterWithHumanoidDescription",
+    "LoadCharacterWithHumanoidDescriptionAsync",
     "RequestStreamAroundAsync", "Kick", "Move", "AddReplicationFocus", "RemoveReplicationFocus",
     "IsFriendsWithAsync", "GetFriendsOnlineAsync", "GetFriendsInServerAsync", "GetFriendsInUniverseAsync",
 ];
@@ -670,8 +671,9 @@ const EVENT_SUPPLEMENT: &[(&str, &[&str])] = &[
 // Defaults of classes only rbx-dom describes, where it records none: a player starts neutral, on no team (Neutral true,
 // TeamColor White, measured in a 0.747 play session: services/teams.rs), and reads AgeChecked Unchecked, DeviceTrustLevel Pending,
 // FrustumStreaming Default and HasRobloxSubscription false (a 0.747 client's and server's player of an offline session:
-// tools/parity/probes/player_members.luau)
-fn default_supplement() -> [(&'static str, &'static str, Variant); 6] {
+// tools/parity/probes/player_members.luau), and loads its avatar's appearance (CanLoadCharacterAppearance true: a joining player's,
+// tools/parity/probes/loopback/character_load.luau)
+fn default_supplement() -> [(&'static str, &'static str, Variant); 7] {
     let first = || Variant::Enum(rbx_dom_weak::types::Enum::from_u32(0));
     [
         ("Player", "Neutral", Variant::Bool(true)),
@@ -680,6 +682,7 @@ fn default_supplement() -> [(&'static str, &'static str, Variant); 6] {
         ("Player", "DeviceTrustLevel", first()),
         ("Player", "FrustumStreaming", first()),
         ("Player", "HasRobloxSubscription", Variant::Bool(false)),
+        ("Player", "CanLoadCharacterAppearance", Variant::Bool(true)),
     ]
 }
 

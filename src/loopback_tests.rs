@@ -1126,8 +1126,9 @@ fn a_place_boots_both_sides_from_its_own_scripts() {
 /// by meta files; two captures alike): the server's Server Scripts anywhere (ServerStorage and the Starter containers too) and its
 /// Legacy ones under the Workspace and ServerScriptService; the client's Client Scripts anywhere (StarterPlayerScripts' in place and
 /// as its PlayerScripts copy, StarterCharacterScripts', StarterGui's, StarterPack's), its LocalScripts under ReplicatedFirst and in
-/// PlayerScripts, ReplicatedFirst's first. Each starts once. (The session's player also spawns, and its PlayerGui, Backpack and
-/// character copies of the Starter containers' scripts start then: ree spawns no character, LoadCharacter is not emulated.)
+/// PlayerScripts, ReplicatedFirst's first. Each starts once. The session's player also spawns (ree's 0.7 s and 11 frames on:
+/// services/players.rs), and its PlayerGui, Backpack and character copies of the Starter containers' scripts start then, by the
+/// same rules.
 #[test]
 fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
     let root = scratch("boot-run-context");
@@ -1156,7 +1157,7 @@ fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
             "ServerScriptService": {"$path": "c/ServerScriptService"}, "ServerStorage": {"$path": "c/ServerStorage"}, "Lighting": {"$path": "c/Lighting"}}}"#,
     );
     let project = root.join("default.project.json").to_string_lossy().into_owned();
-    let words: Vec<String> = ["--rojo", &project, "--seconds", "1", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let words: Vec<String> = ["--rojo", &project, "--seconds", "1.5", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
     let args = run::parse(&words, false).unwrap();
     let summary = run::run_only(&args, &Host::default()).unwrap();
     let lines = lines(&summary);
@@ -1167,10 +1168,13 @@ fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
         list
     };
     let server = [
-        "Lighting.S Script/Server", "ReplicatedFirst.S Script/Server", "ReplicatedStorage.S Script/Server", "ServerScriptService.G Script/Legacy",
+        "Lighting.S Script/Server", "Players.Player.Backpack.G Script/Legacy", "Players.Player.Backpack.S Script/Server",
+        "Players.Player.PlayerGui.G Script/Legacy", "Players.Player.PlayerGui.Gui.G Script/Legacy", "Players.Player.PlayerGui.Gui.S Script/Server",
+        "Players.Player.PlayerGui.S Script/Server", "ReplicatedFirst.S Script/Server", "ReplicatedStorage.S Script/Server", "ServerScriptService.G Script/Legacy",
         "ServerScriptService.S Script/Server", "ServerStorage.S Script/Server", "StarterGui.Gui.S Script/Server", "StarterGui.S Script/Server",
         "StarterPack.S Script/Server", "StarterPlayer.StarterCharacterScripts.S Script/Server", "StarterPlayer.StarterPlayerScripts.S Script/Server",
-        "Workspace.G Script/Legacy", "Workspace.Inner.G Script/Legacy", "Workspace.Inner.S Script/Server", "Workspace.S Script/Server",
+        "Workspace.G Script/Legacy", "Workspace.Inner.G Script/Legacy", "Workspace.Inner.S Script/Server", "Workspace.Player.G Script/Legacy",
+        "Workspace.Player.S Script/Server", "Workspace.S Script/Server",
     ];
     assert_eq!(sorted(started("server")), server, "{lines:?}");
     let client = started("client");
@@ -1184,6 +1188,8 @@ fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
     .map(str::to_string)
     .into_iter()
     .chain([format!("Players.{player}.PlayerScripts.C Script/Client"), format!("Players.{player}.PlayerScripts.L LocalScript")])
+    .chain(["Backpack", "PlayerGui", "PlayerGui.Gui"].into_iter().flat_map(|at| [format!("Players.{player}.{at}.C Script/Client"), format!("Players.{player}.{at}.L LocalScript")]))
+    .chain([format!("Workspace.{player}.C Script/Client"), format!("Workspace.{player}.L LocalScript")])
     .collect();
     wanted.sort();
     assert_eq!(sorted(client[2..].to_vec()), wanted, "{lines:?}");
@@ -3455,4 +3461,48 @@ return {
     );
     let lines = lines(&summary);
     assert!(has(&lines, "client print: client Body Workspace Named"), "{lines:?}");
+}
+
+/// What a server's engine takes out of the tree reaches the client even when no script holds it (replicate.rs: kept until the
+/// frame's flush): a character the server loads is the client's Character and the spawn's old Backpack leaves the client's
+/// player (before, the client kept two Backpacks)
+#[test]
+fn a_loaded_characters_spawn_reaches_the_client() {
+    let summary = run_pair(
+        "loaded",
+        r##"
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		local Player = Context.Player
+		Player.CanLoadCharacterAppearance = false
+		local Ref = Instance.new("ObjectValue")
+		Ref.Name = "Ref"
+		Ref.Parent = workspace
+		task.wait()
+		Player:LoadCharacter()
+		local Folder = Instance.new("Folder")
+		Folder.Name = "Named"
+		Ref.Value = Folder
+		Folder.Parent = workspace
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer
+		task.wait(0.3)
+		local Packs = 0
+		for _, X in Me:GetChildren() do
+			if X:IsA("Backpack") then
+				Packs += 1
+			end
+		end
+		print("client", Me.Character and Me.Character.Name, Me.Character and Me.Character.Parent, Packs, workspace.Ref.Value and workspace.Ref.Value.Name)
+		print("@done")
+	end,
+}
+"##,
+        None,
+        &["--player", "Tester"],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "client print: client Tester Workspace 1 Named"), "{lines:?}");
 }

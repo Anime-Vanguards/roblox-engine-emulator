@@ -1508,6 +1508,15 @@ pub const TELEPORT_REFUSED_CLIENT: f64 = 16.5e-6;
 pub const TELEPORT_THROTTLED: f64 = 31.5e-6;
 pub const TELEPORT_ASKED: f64 = 205e-6;
 pub const RESERVE_ASKED: f64 = 55e-6;
+/// Player:LoadCharacter's own work on a server, past the call (server.luau): a load that does not yield took a 0.747 server 1.74 ms
+/// for a StarterCharacter of 2 parts, 3.80 ms for one of 51 and 2.69 ms for the default R6 rig of 7 (the median of 9 loads each, a
+/// headless play session on a busy machine; 200 overlapping parts 20.9 ms, their contacts), so a base and a price a part of the new
+/// character; the default R15 rig a server builds from its avatar data, which ree stands in for with its root alone, took 5.3 to 5.8
+/// ms in the quietest of three sessions (10.1 to 11.9 in the others), charged whole. What a load that waits for the avatar costs
+/// the frames it waits is not measured.
+pub const CHARACTER_LOAD_BASE: f64 = 1.7e-3;
+pub const CHARACTER_LOAD_PART: f64 = 42e-6;
+pub const CHARACTER_LOAD_R15: f64 = 5.3e-3;
 
 /// An error a dictionary key's `__tostring` raises while a copy names the key (lua/bindable.rs key_name), beyond the [`RAISED`] the
 /// call charges when it raises it again. A 0.747 playing client and server (roblox-sim, three sessions each; 20 calls a sample, the

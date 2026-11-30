@@ -1218,6 +1218,8 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
                     }
                     // (its team before PlayerAdded: the team's PlayerAdded fires first, teams.rs)
                     teams::assign_joining(state, &reflection_for_enter, hooks, engine.world().game, id);
+                    // (its character, with CharacterAutoLoads, once its client would have loaded the place: players.rs)
+                    players::joined(state, id);
                 }
                 core::fire_event(state, new, added, vec![Value::Instance(id)]);
             }));

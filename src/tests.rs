@@ -16890,7 +16890,9 @@ fn a_field_read_through_a_field_global_reads_the_value_of_the_moment() {
 #[test]
 fn distributed_game_time_is_the_game_time_of_the_last_simulation_step() {
     use super::RunContext;
+    // (the server's player loads no character: its lines are not this test's)
     let script = r#"
+        game:GetService("Players").CharacterAutoLoads = false
         local RunService = game:GetService("RunService")
         local W = workspace
         task.wait(1)
@@ -17076,7 +17078,9 @@ fn a_long_frame_moves_every_clock_and_every_wait_on() {
 #[test]
 fn a_busy_loop_before_the_first_frame_leaves_the_clock_where_it_took_it() {
     use super::RunContext;
+    // (the server's player loads no character: its lines are not this test's)
     let script = r#"
+        game:GetService("Players").CharacterAutoLoads = false
         local function Now() return workspace:GetServerTimeNow() end
         local Clock, Server = os.clock(), Now()
         while os.clock() - Clock < 0.14 do end

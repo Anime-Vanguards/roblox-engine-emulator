@@ -1804,4 +1804,466 @@ R.AnswerIn = function(Registrar, Handler, Request)
 end
 RunRequest = ({ function(Handler, Request) return xpcall(Handler, debug.traceback, Request) end })[1]
 
+-- Characters: Player:LoadCharacter and its family, and the loads the engine makes itself (Players.CharacterAutoLoads: a joining
+-- player's at the next frame, a dead one's after RespawnTime: services/players.rs). Measured in roblox-sim 0.747 sessions of a
+-- server and a client (tools/parity/probes/loopback/character_load.luau, character_spawn.luau; docs/engine.md "Characters"):
+--
+-- - What loads: a copy of StarterPlayer's StarterCharacter (a Model) when there is one; else the default rig of the game's avatar
+--   type (StarterPlayer.GameSettingsAvatar): R6's Parts and Motor6Ds, as Roblox's documentation has them, with the attachments,
+--   the head's mesh and face and the Humanoid's Status a server gives them; for R15, whose body parts a server builds from the
+--   avatar's assets, only the root part, the Humanoid and the scripts (the body is reported: Output `missing`). The copy is named
+--   after the player, not archivable, its Humanoid's DisplayName the player's; a default rig's Humanoid takes StarterPlayer's
+--   StarterHumanoid's values (its Health too) when there is one. Then copies of StarterCharacterScripts' children in their order,
+--   then the default Health Script and Animate LocalScript unless a copy has that name (an Animate copy gets its
+--   ScaleDampeningPercent, and on R15 its mood, added), and an Animator under the Humanoid when it has none.
+-- - Where: the player's RespawnLocation when it is an enabled SpawnLocation in the Workspace the player may use (a Neutral one,
+--   or its team's colour), else one of those it may use picked at random, else (0, 100, 0); on a spawn a random point of its top,
+--   or its centre when the top is small for the character (Place); the character turned to the spawn's heading, the lowest point
+--   of its parts 0.01 above the point. A spawn with a Duration gives the character a ForceField for that long.
+-- - When: a load that takes the avatar's appearance (Player.CanLoadCharacterAppearance on, no StarterCharacter) waits for it on
+--   R15, 11 frames for LoadCharacter and 29 for LoadCharacterAsync (10 to 12 and 27 to 30 measured: Roblox's web), 1 for a
+--   description's; then it spawns, CharacterAppearanceLoaded among its events. On R6 it spawns at once and the appearance's event
+--   comes 11 frames later. Without the appearance nothing waits and that event never fires. The spawn's events are
+--   services/players.rs load_character's.
+-- - The price: the caller pays Cost.CharacterLoadBase and Cost.CharacterLoadPart for each part of the copy, or the default R15
+--   rig's Cost.CharacterLoadR15, at the call; the loads the engine makes itself cost no script anything.
+do
+	local StarterPlayer = game:GetService("StarterPlayer")
+	local RunService = game:GetService("RunService")
+	-- (the spawn's random picks: a xorshift of its own, so neither math.random's stream nor a Random object a harness reseeds moves)
+	local SpawnSeed = 0x2545F491
+	local function Draw()
+		SpawnSeed = bit32.bxor(SpawnSeed, bit32.lshift(SpawnSeed, 13))
+		SpawnSeed = bit32.bxor(SpawnSeed, bit32.rshift(SpawnSeed, 17))
+		SpawnSeed = bit32.bxor(SpawnSeed, bit32.lshift(SpawnSeed, 5))
+		return SpawnSeed / 4294967296
+	end
+	local Charge, Cost, RawGet = R.Charge, R.Cost, R.RawGet
+
+	local function Make(Class, Name, Parent, Values)
+		local X = Create(Class)
+		X.Name = Name
+		for Key, Value in Values or {} do
+			X[Key] = Value
+		end
+		if Parent then
+			R.SetParent(X, Parent)
+		end
+		return X
+	end
+	local function Attachment(Name, Parent, Position)
+		return Make("Attachment", Name, Parent, { CFrame = CFrame.new(Position) })
+	end
+
+	-- The default Animate's values (its code is the client's and is not emulated: the LocalScript holds none), by rig
+	local R6_ANIMATIONS = {
+		{ "idle", { { "Animation1", 180435571, 9 }, { "Animation2", 180435792, 1 } } },
+		{ "walk", { { "WalkAnim", 180426354 } } },
+		{ "run", { { "RunAnim", 180426354 } } },
+		{ "jump", { { "JumpAnim", 125750702 } } },
+		{ "climb", { { "ClimbAnim", 180436334 } } },
+		{ "toolnone", { { "ToolNoneAnim", 182393478 } } },
+		{ "fall", { { "FallAnim", 180436148 } } },
+		{ "sit", { { "SitAnim", 178130996 } } },
+		{ "PlayEmote" },
+		{ "ScaleDampeningPercent" },
+	}
+	local R15_ANIMATIONS = {
+		{ "cheer", { { "CheerAnim", 507770677 } } },
+		{ "climb", { { "ClimbAnim", 507765644 } } },
+		{ "dance", { { "Animation1", 507771019, 10 }, { "Animation2", 507771955, 10 }, { "Animation3", 507772104, 10 } } },
+		{ "dance2", { { "Animation1", 507776043, 10 }, { "Animation2", 507776720, 10 }, { "Animation3", 507776879, 10 } } },
+		{ "dance3", { { "Animation1", 507777268, 10 }, { "Animation2", 507777451, 10 }, { "Animation3", 507777623, 10 } } },
+		{ "fall", { { "FallAnim", 507767968 } } },
+		{ "idle", { { "Animation1", 507766388, 9 }, { "Animation2", 507766666, 1 } } },
+		{ "jump", { { "JumpAnim", 507765000 } } },
+		{ "laugh", { { "LaughAnim", 507770818 } } },
+		{ "point", { { "PointAnim", 507770453 } } },
+		{ "sit", { { "SitAnim", 2506281703 } } },
+		{ "toollunge", { { "ToolLungeAnim", 522638767 } } },
+		{ "toolnone", { { "ToolNoneAnim", 507768375 } } },
+		{ "toolslash", { { "ToolSlashAnim", 522635514 } } },
+		{ "wave", { { "WaveAnim", 507770239 } } },
+		{ "ScaleDampeningPercent" },
+		{ "run", { { "RunAnim", 913376220 } } },
+		{ "swim", { { "Swim", 913384386 } } },
+		{ "swimidle", { { "SwimIdle", 913389285 } } },
+		{ "walk", { { "WalkAnim", 913402848 } } },
+		{ "PlayEmote" },
+		{ "mood", { { "Animation1", 14366558676 } } },
+	}
+	local function AnimateValues(Animate, List)
+		for _, Entry in List do
+			if Entry[1] == "ScaleDampeningPercent" then
+				Make("NumberValue", "ScaleDampeningPercent", Animate, { Value = 1 })
+			elseif Entry[1] == "PlayEmote" then
+				Make("BindableFunction", "PlayEmote", Animate)
+			else
+				local Holder = Make("StringValue", Entry[1], Animate)
+				for _, Animation in Entry[2] do
+					local Made = Make("Animation", Animation[1], Holder, { AnimationId = `http://www.roblox.com/asset/?id={Animation[2]}` })
+					if Animation[3] then
+						Make("NumberValue", "Weight", Made, { Value = Animation[3] })
+					end
+				end
+			end
+		end
+	end
+
+	-- What the default Health script does (ree's own Luau; measured: a Humanoid below MaxHealth gains 1 % of MaxHealth for each
+	-- second its one-second waits take, 40 to 41.0166 after 61 frames, until it is full, and waits for a change of Health then)
+	local HEALTH = [[
+local Humanoid = script.Parent:WaitForChild("Humanoid")
+while true do
+	while Humanoid.Health < Humanoid.MaxHealth do
+		local Elapsed = task.wait(1)
+		local Health = Humanoid.Health
+		if Health > 0 and Health < Humanoid.MaxHealth then
+			Humanoid.Health = math.min(Health + Elapsed * 0.01 * Humanoid.MaxHealth, Humanoid.MaxHealth)
+		end
+	end
+	Humanoid.HealthChanged:Wait()
+end
+]]
+
+	local function R6Rig()
+		local Model = Create("Model")
+		local function Body(Name, Size, Position, Collides, Bottom, Top)
+			return Make("Part", Name, Model, { Size = Size, CFrame = CFrame.new(Position), CanCollide = Collides, Locked = true, BottomSurface = Bottom, TopSurface = Top })
+		end
+		local S = Enum.SurfaceType
+		local Head = Body("Head", Vector3.new(2, 1, 1), Vector3.new(0, 4.5, 0), true, S.Inlet, S.Smooth)
+		Make("SpecialMesh", "Mesh", Head, { MeshType = Enum.MeshType.Head, Scale = Vector3.new(1.25, 1.25, 1.25) })
+		Make("Decal", "face", Head, { Texture = "rbxasset://textures/face.png" })
+		Attachment("HairAttachment", Head, Vector3.new(0, 0.6, 0))
+		Attachment("HatAttachment", Head, Vector3.new(0, 0.6, 0))
+		Attachment("FaceFrontAttachment", Head, Vector3.new(0, 0, -0.6))
+		Attachment("FaceCenterAttachment", Head, Vector3.zero)
+		local Torso = Body("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), true, S.Inlet, S.Studs)
+		Make("Decal", "roblox", Torso)
+		for _, Spot in { { "NeckAttachment", 0, 1, 0 }, { "BodyFrontAttachment", 0, 0, -0.5 }, { "BodyBackAttachment", 0, 0, 0.5 }, { "LeftCollarAttachment", -1, 1, 0 }, { "RightCollarAttachment", 1, 1, 0 }, { "WaistFrontAttachment", 0, -1, -0.5 }, { "WaistCenterAttachment", 0, -1, 0 }, { "WaistBackAttachment", 0, -1, 0.5 } } do
+			Attachment(Spot[1], Torso, Vector3.new(Spot[2], Spot[3], Spot[4]))
+		end
+		local LeftArm = Body("Left Arm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), false, S.Inlet, S.Studs)
+		Attachment("LeftShoulderAttachment", LeftArm, Vector3.new(0, 1, 0))
+		Attachment("LeftGripAttachment", LeftArm, Vector3.new(0, -1, 0))
+		local RightArm = Body("Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), false, S.Inlet, S.Studs)
+		Attachment("RightShoulderAttachment", RightArm, Vector3.new(0, 1, 0))
+		Attachment("RightGripAttachment", RightArm, Vector3.new(0, -1, 0))
+		local LeftLeg = Body("Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0), false, S.Smooth, S.Studs)
+		Attachment("LeftFootAttachment", LeftLeg, Vector3.new(0, -1, 0))
+		local RightLeg = Body("Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0), false, S.Smooth, S.Studs)
+		Attachment("RightFootAttachment", RightLeg, Vector3.new(0, -1, 0))
+		local Humanoid = Make("Humanoid", "Humanoid", Model, { RigType = Enum.HumanoidRigType.R6, HipHeight = 0 })
+		Make("Status", "Status", Humanoid)
+		Make("Animator", "Animator", Humanoid)
+		local Root = Body("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), false, S.Smooth, S.Smooth)
+		Root.Transparency = 1
+		Attachment("RootAttachment", Root, Vector3.zero)
+		local Up = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, -0)
+		local Right = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, -0, -0)
+		local Left = CFrame.new(0, 0, 0, -0, -0, -1, 0, 1, 0, 1, 0, 0)
+		local function Joint(Name, Parent, Part0, Part1, C0, C1)
+			Make("Motor6D", Name, Parent, { Part0 = Part0, Part1 = Part1, C0 = C0, C1 = C1, MaxVelocity = 0.1 })
+		end
+		Joint("Right Shoulder", Torso, Torso, RightArm, CFrame.new(1, 0.5, 0) * Right, CFrame.new(-0.5, 0.5, 0) * Right)
+		Joint("Left Shoulder", Torso, Torso, LeftArm, CFrame.new(-1, 0.5, 0) * Left, CFrame.new(0.5, 0.5, 0) * Left)
+		Joint("Right Hip", Torso, Torso, RightLeg, CFrame.new(1, -1, 0) * Right, CFrame.new(0.5, 1, 0) * Right)
+		Joint("Left Hip", Torso, Torso, LeftLeg, CFrame.new(-1, -1, 0) * Left, CFrame.new(-0.5, 1, 0) * Left)
+		Joint("Neck", Torso, Torso, Head, CFrame.new(0, 1, 0) * Up, CFrame.new(0, -0.5, 0) * Up)
+		Joint("RootJoint", Root, Root, Torso, Up, Up)
+		Model.PrimaryPart = Head
+		return Model, Humanoid
+	end
+
+	-- R15's stand-in: what a server makes beside the avatar's body parts (the root part and its attachments, the Humanoid)
+	local function R15Rig()
+		local Model = Create("Model")
+		local S = Enum.SurfaceType
+		local Root = Make("Part", "HumanoidRootPart", Model, { Size = Vector3.new(2, 2, 1), CFrame = CFrame.new(0, 3, 0), Transparency = 1, BottomSurface = S.Inlet, TopSurface = S.Studs })
+		local Rig = Attachment("RootRigAttachment", Root, Vector3.new(0, -1, 0))
+		Make("Vector3Value", "OriginalPosition", Rig, { Value = Vector3.new(0, -0.35, 0) })
+		Make("Vector3Value", "OriginalSize", Root, { Value = Vector3.new(2, 2, 1) })
+		Attachment("RootAttachment", Root, Vector3.zero)
+		local Humanoid = Make("Humanoid", "Humanoid", Model, { RigType = Enum.HumanoidRigType.R15, HipHeight = 2 })
+		Make("Status", "Status", Humanoid)
+		Make("Animator", "Animator", Humanoid)
+		Model.PrimaryPart = Root
+		return Model, Humanoid
+	end
+
+	local function Usable(Player, Spawn)
+		return Spawn ~= nil and Spawn:IsA("SpawnLocation") and Spawn.Enabled and Spawn:IsDescendantOf(workspace)
+			and (Spawn.Neutral or (not Player.Neutral and Spawn.TeamColor == Player.TeamColor))
+	end
+	local function SpawnOf(Player)
+		if Usable(Player, Player.RespawnLocation) then
+			return Player.RespawnLocation
+		end
+		local Found = {}
+		for _, Spawn in R.SpawnLocations() do
+			if Usable(Player, Spawn) then
+				table.insert(Found, Spawn)
+			end
+		end
+		return if #Found == 0 then nil else Found[math.min(#Found, 1 + math.floor(Draw() * #Found))]
+	end
+	-- Each part's box across the world's axes: its lowest and highest points
+	local function Span(Part)
+		local Frame, Size = Part.CFrame, Part.Size
+		local _, _, _, _, _, _, R10, R11, R12 = Frame:GetComponents()
+		local Half = (math.abs(R10) * Size.X + math.abs(R11) * Size.Y + math.abs(R12) * Size.Z) / 2
+		return Frame.Position.Y - Half, Frame.Position.Y + Half
+	end
+	-- Where the character goes (measured: character_spawn.luau). The model is turned to the spawn's heading about its pivot, then
+	-- moved so the lowest point of its parts is 0.01 above the spawn's top: at a random point of it, the root part within the top,
+	-- when the top is larger than the root across both axes (a 2 x 2 x 1 root, with or without a leg below it, took a random point
+	-- on a 6 x 6 spawn and up), for the default R15 rig when the top is over 64 square studs (the centre on 8 x 8, a point on 9 x 9
+	-- and 4 x 40); else on its centre, the base its centre's height, lifted until no part that can collide is in the spawn, as
+	-- Model:MoveTo lifts a model. With no spawn the point is (0, 100, 0). `Reach` is how far R15's stand-in reaches below and above
+	-- its root, the body it lacks. Not followed: a rig of loose parts 5 studs tall took the centre of a 16 x 4 spawn, unexplained.
+	local function Place(Model, Spawn, Reach)
+		local Base, Heading, Centred, Top = Vector3.new(0, 100, 0), CFrame.identity, false, 0
+		local Pivot = Model:GetPivot()
+		local Root = Model.PrimaryPart
+		if Spawn then
+			local Look = Spawn.CFrame.LookVector
+			if math.abs(Look.X) + math.abs(Look.Z) > 1e-6 then
+				Heading = CFrame.lookAt(Vector3.zero, Vector3.new(Look.X, 0, Look.Z))
+			end
+		end
+		Model:PivotTo(CFrame.new(Pivot.Position) * Heading)
+		local Bottom, High = math.huge, -math.huge
+		for _, Part in Model:GetDescendants() do
+			if Part:IsA("BasePart") then
+				local Low, Up = Span(Part)
+				Bottom, High = math.min(Bottom, Low), math.max(High, Up)
+			end
+		end
+		if Bottom == math.huge then
+			return
+		end
+		if Reach and Root then
+			local Low, Up = Span(Root)
+			Bottom, High = math.min(Bottom, Low - Reach[1]), math.max(High, Up + Reach[2])
+		end
+		if Spawn then
+			local Size, Frame = Spawn.Size, Spawn.CFrame
+			local Half = if Root then Root.Size / 2 else Vector3.zero
+			Top = Frame.Position.Y + Size.Y / 2
+			if if Reach then Size.X * Size.Z > 64 else Size.X / 2 > Half.X and Size.Z / 2 > Half.Z then
+				local Offset = Frame:VectorToWorldSpace(Vector3.new((Draw() * 2 - 1) * math.max(Size.X / 2 - Half.X, 0), 0, (Draw() * 2 - 1) * math.max(Size.Z / 2 - Half.Z, 0)))
+				Base = Frame.Position + Vector3.new(Offset.X, Size.Y / 2, Offset.Z)
+			else
+				Base, Centred = Frame.Position, true
+			end
+		end
+		Pivot = Model:GetPivot()
+		local Rise = Base.Y + 0.01 - Bottom
+		if Centred then
+			-- (lifted clear of the spawn by the parts that can collide)
+			local Lowest = math.huge
+			for _, Part in Model:GetDescendants() do
+				if Part:IsA("BasePart") and Part.CanCollide then
+					Lowest = math.min(Lowest, (Span(Part)))
+				end
+			end
+			if Lowest + Rise < Top then
+				Rise += Top - (Lowest + Rise)
+			end
+		end
+		Model:PivotTo(Pivot + Vector3.new(Base.X - Pivot.X, Rise, Base.Z - Pivot.Z))
+	end
+
+	-- Whole frames: each wait resumes in the next one
+	local function Frames(Count)
+		for _ = 1, Count do
+			task.wait()
+		end
+	end
+
+	-- The avatar's appearance put on a default rig: the description's copy (R15's scale values before it, in the order a server
+	-- makes them) under the Humanoid and Body Colors after the scripts (an R6 rig's parts coloured so). Offline the avatar is a blank
+	-- HumanoidDescription; its body, clothes and accessories are assets ree does not load.
+	local SCALES = { { "BodyTypeScale", "BodyTypeScale" }, { "BodyProportionScale", "ProportionScale" }, { "BodyWidthScale", "WidthScale" }, { "BodyHeightScale", "HeightScale" }, { "BodyDepthScale", "DepthScale" }, { "HeadScale", "HeadScale" } }
+	local function Dress(Model, Humanoid, Description, R6)
+		if Humanoid then
+			if not R6 then
+				for _, Scale in SCALES do
+					Make("NumberValue", Scale[1], Humanoid, { Value = Description[Scale[2]] })
+				end
+			end
+			local Copy = Description:Clone()
+			Copy.Name = "HumanoidDescription"
+			R.SetParent(Copy, Humanoid)
+		end
+		local Colors = { HeadColor3 = Description.HeadColor, TorsoColor3 = Description.TorsoColor, LeftArmColor3 = Description.LeftArmColor, RightArmColor3 = Description.RightArmColor, LeftLegColor3 = Description.LeftLegColor, RightLegColor3 = Description.RightLegColor }
+		Make("BodyColors", "Body Colors", Model, Colors)
+		if R6 then
+			for Name, Key in { Head = "HeadColor3", Torso = "TorsoColor3", ["Left Arm"] = "LeftArmColor3", ["Right Arm"] = "RightArmColor3", ["Left Leg"] = "LeftLegColor3", ["Right Leg"] = "RightLegColor3" } do
+				local Part = Model:FindFirstChild(Name)
+				if Part then
+					Part.Color = Colors[Key]
+				end
+			end
+		end
+	end
+
+	-- A load (Kind: "LoadCharacter", "LoadCharacterAsync", a description's, or "auto" for the engine's own)
+	local function Load(Player, Kind, Description)
+		local Players_ = Player.Parent
+		if Players_ == nil or not Players_:IsA("Players") then
+			return
+		end
+		local Template = StarterPlayer:FindFirstChild("StarterCharacter")
+		if Template and not Template:IsA("Model") then
+			Template = nil
+		end
+		local R6 = RawGet(StarterPlayer, "GameSettingsAvatar") == Enum.GameAvatarType.R6
+		-- (the engine's own load gives way to a character a script sets meanwhile)
+		local Held = Player.Character
+		local Appearance = Template == nil and (Description ~= nil or (Player.CanLoadCharacterAppearance and RawGet(StarterPlayer, "LoadCharacterAppearance") ~= false))
+		local Model, Humanoid
+		Mute(true)
+		if Template then
+			Model = Template:Clone()
+			Humanoid = Model and Model:FindFirstChildOfClass("Humanoid")
+		elseif R6 then
+			Model, Humanoid = R6Rig()
+		else
+			Model, Humanoid = R15Rig()
+		end
+		local Parts = 0
+		for _, Part in if Model then Model:GetDescendants() else {} do
+			if Part:IsA("BasePart") then
+				Parts += 1
+			end
+		end
+		Mute(false)
+		if Model == nil then
+			return
+		end
+		if Kind ~= "auto" then
+			Charge(if Template == nil and not R6 then Cost.CharacterLoadR15 else Cost.CharacterLoadBase + Parts * Cost.CharacterLoadPart)
+		end
+		if Appearance and not R6 then
+			Frames(if Description then 1 elseif Kind == "LoadCharacterAsync" then 29 else 11)
+			if Player.Parent ~= Players_ or (Kind == "auto" and Player.Character ~= Held) then
+				return
+			end
+		end
+		Mute(true)
+		if Template == nil and not R6 then
+			Missing("Player", "LoadCharacter (an R15 avatar's body parts)")
+		end
+		Model.Name = Player.Name
+		Model.Archivable = false
+		local Avatar = if Appearance then Description or Create("HumanoidDescription") else nil
+		if Humanoid then
+			local Starter = Template == nil and StarterPlayer:FindFirstChild("StarterHumanoid")
+			if Starter and Starter:IsA("Humanoid") then
+				-- (its own values, an Animator and then the rig's Status in it)
+				local Kept = Humanoid
+				Humanoid = Starter:Clone()
+				Humanoid.Name = "Humanoid"
+				Humanoid.RigType, Humanoid.HipHeight = Kept.RigType, Kept.HipHeight
+				if Humanoid:FindFirstChildOfClass("Animator") == nil then
+					Make("Animator", "Animator", Humanoid)
+				end
+				for _, Child in Kept:GetChildren() do
+					if not Child:IsA("Animator") then
+						R.SetParent(Child, Humanoid)
+					end
+				end
+				R.SetParent(Humanoid, Model)
+				Kept:Destroy()
+			end
+			Humanoid.DisplayName = Player.DisplayName
+			if Humanoid:FindFirstChildOfClass("Animator") == nil then
+				Make("Animator", "Animator", Humanoid)
+			end
+		end
+		local Scripts = StarterPlayer:FindFirstChildOfClass("StarterCharacterScripts")
+		local Own = {}
+		if Scripts then
+			for _, Child in Scripts:GetChildren() do
+				local Copy = Child:Clone()
+				if Copy then
+					Own[Copy.Name] = Copy
+					R.SetParent(Copy, Model)
+				end
+			end
+		end
+		if Own.Health == nil then
+			local Health = Make("Script", "Health", nil)
+			RawSet(Health, "Source", HEALTH, true)
+			R.SetParent(Health, Model)
+		end
+		local Animate = Own.Animate or Make("LocalScript", "Animate", Model)
+		-- (the Animate's values are its Humanoid's rig's: a StarterCharacter's R6 Humanoid gets R6's in an R15 game)
+		local Rigged6 = if Humanoid then Humanoid.RigType == Enum.HumanoidRigType.R6 else R6
+		if Own.Animate then
+			if not Rigged6 then
+				Make("StringValue", "mood", Animate)
+			end
+			Make("NumberValue", "ScaleDampeningPercent", Animate, { Value = 1 })
+		else
+			AnimateValues(Animate, if Rigged6 then R6_ANIMATIONS else R15_ANIMATIONS)
+		end
+		if Avatar and not R6 then
+			Dress(Model, Humanoid, Avatar, false)
+		end
+		local Spawn = SpawnOf(Player)
+		Place(Model, Spawn, if Template == nil and not R6 and Humanoid then { Humanoid.HipHeight, 1.6 } else nil)
+		if Spawn and Spawn.Duration > 0 then
+			local Field = Make("ForceField", "ForceField", Model)
+			local Duration = Spawn.Duration
+			task.delay(Duration, function()
+				Mute(true)
+				if Field.Parent then
+					Field:Destroy()
+				end
+				Mute(false)
+			end)
+		end
+		R.SpawnCharacter(Player, Model, Avatar ~= nil and not R6)
+		Mute(false)
+		if Avatar and R6 then
+			-- (an R6 rig's appearance comes after its spawn)
+			task.delay(11 / 60, function()
+				if Player.Character == Model then
+					Mute(true)
+					Dress(Model, Humanoid, Avatar, true)
+					Mute(false)
+					R.FireEvent(Player, "CharacterAppearanceLoaded", Model)
+				end
+			end)
+		end
+	end
+
+	local function Description(Value)
+		if Value == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif typeof(Value) ~= "Instance" then
+			error("Unable to cast value to Object", 0)
+		elseif not Value:IsA("HumanoidDescription") then
+			error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
+		end
+		return Value
+	end
+	for _, Name in { "LoadCharacter", "LoadCharacterAsync" } do
+		Method("Player", Name, function(Self)
+			Load(Self, Name)
+		end)
+	end
+	for _, Name in { "LoadCharacterWithHumanoidDescription", "LoadCharacterWithHumanoidDescriptionAsync" } do
+		Method("Player", Name, function(Self, Given)
+			Load(Self, Name, Description(Given))
+		end)
+	end
+	R.AutoLoad = function(Player)
+		task.spawn(Load, Player, "auto")
+	end
+end
+
 return true

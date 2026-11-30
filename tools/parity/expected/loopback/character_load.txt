@@ -1,0 +1,96 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: first: a Model Player in Workspace, archivable false, Humanoid true, root true, scripts [Script:Health LocalScript:Animate]
+server: default: true, waits frames, new true, in Workspace, named Player, archivable false, same Backpack false
+server: default events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, CharacterAppearanceLoaded, Workspace.ChildAdded
+server: default holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator NumberValue:BodyTypeScale NumberValue:BodyProportionScale NumberValue:BodyWidthScale NumberValue:BodyHeightScale NumberValue:BodyDepthScale NumberValue:HeadScale HumanoidDescription:HumanoidDescription], root true, primary HumanoidRootPart
+server: default pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: default old: destroyed a second on
+server: default async: true, waits frames, new true, in Workspace, named Player, archivable false, same Backpack false
+server: default async events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, CharacterAppearanceLoaded, Workspace.ChildAdded
+server: default async holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator NumberValue:BodyTypeScale NumberValue:BodyProportionScale NumberValue:BodyWidthScale NumberValue:BodyHeightScale NumberValue:BodyDepthScale NumberValue:HeadScale HumanoidDescription:HumanoidDescription], root true, primary HumanoidRootPart
+server: default async pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: default async old: destroyed a second on
+server: no appearance root 103.010009765625, hip 2, Animate [StringValue:cheer StringValue:climb StringValue:dance StringValue:dance2 StringValue:dance3 StringValue:fall StringValue:idle StringValue:jump StringValue:laugh StringValue:point StringValue:sit StringValue:toollunge StringValue:toolnone StringValue:toolslash StringValue:wave NumberValue:ScaleDampeningPercent StringValue:run StringValue:swim StringValue:swimidle StringValue:walk BindableFunction:PlayEmote StringValue:mood]
+server: no appearance: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: no appearance events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: no appearance holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator], root true, primary HumanoidRootPart
+server: no appearance pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: no appearance old: destroyed a second on
+server: no appearance async: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: no appearance async events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: no appearance async holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator], root true, primary HumanoidRootPart
+server: no appearance async pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: no appearance async old: destroyed a second on
+server: StarterCharacter children [Part:HumanoidRootPart Part:Torso Part:Head Humanoid:Humanoid Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], root 101.01000213623047, Animate [StringValue:idle StringValue:walk StringValue:run StringValue:jump StringValue:climb StringValue:toolnone StringValue:fall StringValue:sit BindableFunction:PlayEmote NumberValue:ScaleDampeningPercent]
+server: StarterCharacter: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: StarterCharacter events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: StarterCharacter holds: scripts [Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R6 walk 30 display Player kids [Animator:Animator], root true, primary HumanoidRootPart
+server: StarterCharacter pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: StarterCharacter old: destroyed a second on
+server: StarterCharacter async: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: StarterCharacter async events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: StarterCharacter async holds: scripts [Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R6 walk 30 display Player kids [Animator:Animator], root true, primary HumanoidRootPart
+server: StarterCharacter async pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: StarterCharacter async old: destroyed a second on
+server: StarterCharacter with appearance: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: StarterCharacter with appearance events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: StarterCharacter with appearance holds: scripts [Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R6 walk 30 display Player kids [Animator:Animator], root true, primary HumanoidRootPart
+server: StarterCharacter with appearance pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: StarterCharacter with appearance old: destroyed a second on
+server: description: true, waits frames, new true, in Workspace, named Player, archivable false, same Backpack false
+server: description events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, CharacterAppearanceLoaded, Workspace.ChildAdded
+server: description holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator NumberValue:BodyTypeScale NumberValue:BodyProportionScale NumberValue:BodyWidthScale NumberValue:BodyHeightScale NumberValue:BodyDepthScale NumberValue:HeadScale HumanoidDescription:HumanoidDescription], root true, primary HumanoidRootPart
+server: description pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: description old: destroyed a second on
+server: description: Body Colors true, HumanoidDescription true
+server: description async: true, waits frames, new true, in Workspace, named Player, archivable false, same Backpack false
+server: description async events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, CharacterAppearanceLoaded, Workspace.ChildAdded
+server: description async holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator NumberValue:BodyTypeScale NumberValue:BodyProportionScale NumberValue:BodyWidthScale NumberValue:BodyHeightScale NumberValue:BodyDepthScale NumberValue:HeadScale HumanoidDescription:HumanoidDescription], root true, primary HumanoidRootPart
+server: description async pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: description async old: destroyed a second on
+server: StarterHumanoid: Humanoid walk 25 max 250 health 100 rig R15
+server: StarterHumanoid: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: StarterHumanoid events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: StarterHumanoid holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate], Humanoid true R15 walk 25 display Player kids [Animator:Animator Status:Status], root true, primary HumanoidRootPart
+server: StarterHumanoid pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: StarterHumanoid old: destroyed a second on
+server: own Animate and Health: true, waits no frame, new true, in Workspace, named Player, archivable false, same Backpack false
+server: own Animate and Health events: CharacterRemoving, Workspace.ChildRemoved, CharacterAdded, Character changed, Workspace.ChildAdded
+server: own Animate and Health holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 LocalScript:Animate Script:Health], Humanoid true R15 walk 16 display Player kids [Status:Status Animator:Animator], root true, primary HumanoidRootPart
+server: own Animate and Health pack [Tool:PackTool], gui [ScreenGui:Reset]
+server: own Animate and Health old: destroyed a second on
+server: own Animate holds [StringValue:mood NumberValue:ScaleDampeningPercent]
+server: Blocking error The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)
+server: description nil error Argument 1 missing or nil
+server: description part error Argument 1 is invalid: expected 'HumanoidDescription' instance type
+server: description 5 error Unable to cast value to Object
+server: async dot error Expected ':' not '.' calling member function LoadCharacterAsync
+server: dot workspace error Expected ':' not '.' calling member function LoadCharacter
+client: default events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: default holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: default async events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: default async holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: no appearance events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: no appearance holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: no appearance async events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: no appearance async holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: StarterCharacter events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: StarterCharacter holds: scripts [Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: StarterCharacter async events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: StarterCharacter async holds: scripts [Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: StarterCharacter with appearance events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: StarterCharacter with appearance holds: scripts [Folder:Mark Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: description events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: description holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: description async events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: description async holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: StarterHumanoid events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: StarterHumanoid holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 Script:Health LocalScript:Animate]
+client: own Animate and Health events: Workspace.ChildRemoved, Workspace.ChildAdded, CharacterRemoving, CharacterAdded, Character changed
+client: own Animate and Health holds: scripts [Script:S1 LocalScript:L1 ModuleScript:M1 Folder:F1 LocalScript:Animate Script:Health]
+client: client LoadCharacter error LoadCharacter can only be called by the backend server
+client: client LoadCharacterAsync error LoadCharacter can only be called by the backend server
+client: client LoadCharacterBlocking error The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)
+client: client LoadCharacterWithHumanoidDescription error LoadCharacter can only be called by the backend server
+client: client LoadCharacterWithHumanoidDescriptionAsync error LoadCharacter can only be called by the backend server

@@ -605,6 +605,10 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
     let mut state = engine.state.borrow_mut();
     state_events(&mut state, names, id, from, to);
     send(engine, &mut state, names, id, to);
+    // (a player's character dead on a server loads again RespawnTime on: services/players.rs)
+    if to == DEAD && frame.server && !frame.copied {
+        crate::services::players::humanoid_died(&mut state, id);
+    }
 }
 
 /// The state as a loopback run's server sends it to its client (NetworkHumanoidState, which no script reads and no Changed names).

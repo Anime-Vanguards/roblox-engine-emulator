@@ -1,0 +1,28 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-11-30
+server: no spawn: root 0 101.01000213623047 0
+server: no spawn, a leg below: root 0 103.01000213623047 0
+server: 6 x 6 spawn, a leg below: within the root's reach true, height 13.510000228881836
+server: 6 x 6 spawn: within the root's reach true, height 11.510000228881836
+server: spawn 8 1 8: centred 0/6, within the root's reach 6/6, heights 11.510000228881836
+server: spawn 16 1 4: centred 0/6, within the root's reach 6/6, heights 11.510000228881836
+server: spawn 1 3 1: centred 6/6, within the root's reach 0/6, heights 12.500007629394531
+server: spawn 17 1 4: centred 0/6, within the root's reach 6/6, heights 11.510000228881836
+server: spawn 8.5 1 8.5: centred 0/6, within the root's reach 6/6, heights 11.510000228881836
+server: spawn 20 3 20: centred 0/6, within the root's reach 6/6, heights 12.510000228881836
+server: spawn 40 1 4: centred 0/6, within the root's reach 6/6, heights 11.510000228881836
+server: turned spawn: within the root's reach true, height 11.510000228881836, turned -4.3711388286737929e-08 0 1 0 1 0 -1 0 -4.3711388286737929e-08
+server: two spawns: both picked true
+server: A disabled: at B, within the root's reach true, height 21.510000228881836
+server: team blue: at B
+server: team red: at A
+server: neutral player, team spawns only: root 0 101.01000213623047
+server: RespawnLocation of another team: at A
+server: RespawnLocation neutral: at N
+server: RespawnLocation out of the Workspace: at A
+server: Duration 10: a ForceField ForceField, visible true
+server: Duration 0: nil
+server: Duration 1: gone after about a second true
+server: regeneration: 40 41 42 43
+server: CharacterAutoLoads true: died true, a new character a second on, the dead one still the character false
+server: CharacterAutoLoads false: died true, no new character, the dead one still the character true

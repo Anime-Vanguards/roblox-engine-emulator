@@ -33,7 +33,8 @@ fn run(options: Options, source: &str) -> (Vec<String>, Vec<String>) {
     };
     let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
     env.raw_set("Context", crate::record::run::players_context(&lua, &engine)).expect("Context");
-    let function = lua.load(format!("{TRY}{source}\nprint('done')")).set_name("=Test").set_environment(env).into_function().expect("compile");
+    // (its players load no characters: a character's lines are no filter's)
+    let function = lua.load(format!("{TRY}game:GetService('Players').CharacterAutoLoads = false\n{source}\nprint('done')")).set_name("=Test").set_environment(env).into_function().expect("compile");
     let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
     if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
         panic!("test script failed: {message}");

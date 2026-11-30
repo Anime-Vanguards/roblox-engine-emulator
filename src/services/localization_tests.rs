@@ -29,7 +29,8 @@ fn run_with(options: Options, source: &str) -> Vec<String> {
         crate::instance::create_named(&mut state, &engine.reflection, class, "Test")
     };
     let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
-    let function = lua.load(format!("{HELPERS}\n{source}")).set_name("=Test").set_environment(env).into_function().expect("compile");
+    // (its players load no characters: a character's lines are no translator's)
+    let function = lua.load(format!("{HELPERS}\ngame:GetService('Players').CharacterAutoLoads = false\n{source}")).set_name("=Test").set_environment(env).into_function().expect("compile");
     let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
     if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
         panic!("test script failed: {message}");

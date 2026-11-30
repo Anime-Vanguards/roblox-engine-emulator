@@ -366,6 +366,24 @@ pub fn moved(state: &mut State, node: InstanceId, root: InstanceId, old_chain: &
     }
 }
 
+/// A player's Character became `character` (services/players.rs set_character): on a client, when it is the local player's, the
+/// LocalScripts in the model that now run there start, as a 0.747 client starts its character's (a loaded character arrives before
+/// its Character change: StarterCharacterScripts' copies run, measured in a session's boot; loopback_tests.rs). A model that is no
+/// character's, or one out of the DataModel, starts nothing; one in the character already has started.
+pub fn character_changed(state: &mut State, player: InstanceId, character: Option<InstanceId>) {
+    let scripts = &state.scripts;
+    let (Some(names), Some(Side::Client), Some(local), Some(character)) = (scripts.names, scripts.side, scripts.local_player, character) else { return };
+    if player != local || !scripts.watching() || state.dom.get(character).is_none() {
+        return;
+    }
+    let found = state.dom.descendants_where(character, |instance| instance.class == names.local_script);
+    for script in found {
+        if enabled(state, &names, script) && !state.scripts.runs.contains_key(&script) && located(state, script, None) {
+            start(state, script);
+        }
+    }
+}
+
 fn enabled_changed(state: &mut State, id: InstanceId, name: NameId, names: Names) {
     if state.dom.get(id).is_none() || !is_script(state, &names, id) {
         return;

@@ -803,6 +803,7 @@ fn a_server_makes_r6_rigs_raises_on_load_asset_and_loads_no_character() {
         local AsyncBefore = time()
         local AsyncOk, AsyncMessage = pcall(game:GetService("AssetService").LoadAssetAsync, game:GetService("AssetService"), 789)
         print("async", AsyncOk, AsyncMessage, time() > AsyncBefore)
+        Players.CharacterAutoLoads = false
         local Player = Context.Join()
         print("character", select('#', Player:LoadCharacterAsync()), Player.Character)
         "#,
@@ -816,7 +817,131 @@ fn a_server_makes_r6_rigs_raises_on_load_asset_and_loads_no_character() {
     assert!(has(&lines, "print: load false InsertService:LoadAsset: asset 123 cannot be loaded offline true"), "{lines:?}");
     assert!(has(&lines, "print: version false InsertService:LoadAssetVersion: asset version 456 cannot be loaded offline true"), "{lines:?}");
     assert!(has(&lines, "print: async false AssetService:LoadAssetAsync: asset 789 cannot be loaded offline true"), "{lines:?}");
-    assert!(has(&lines, "print: character 0 nil"), "{lines:?}");
+    assert!(has(&lines, "print: character 0 Player"), "{lines:?}");
+}
+
+/// A server's Player:LoadCharacter (server.luau "Characters", services/players.rs load_character; measured in roblox-sim 0.747,
+/// tools/parity/probes/loopback/character_load.luau): it waits for the avatar's appearance (11 frames), then spawns in one step,
+/// CharacterRemoving, the old character out, CharacterAdded, Character's Changed, CharacterAppearanceLoaded, then the character
+/// entering the Workspace, its scripts after StarterCharacterScripts' copies; the old one is destroyed a second on. Without the
+/// appearance it waits for nothing and that event does not fire; a StarterCharacter is copied as it is.
+#[test]
+fn a_server_loads_characters_in_a_spawns_order() {
+    let lines = run(
+        RunContext::Server,
+        r#"
+        local Players = game:GetService("Players")
+        Players.CharacterAutoLoads = false
+        local Scripts = game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterCharacterScripts")
+        Instance.new("Folder", Scripts).Name = "Own"
+        local Player = Context.Join()
+        local Order = {}
+        Player.CharacterRemoving:Connect(function() table.insert(Order, "CharacterRemoving") end)
+        Player.CharacterAdded:Connect(function() table.insert(Order, "CharacterAdded") end)
+        Player.CharacterAppearanceLoaded:Connect(function() table.insert(Order, "CharacterAppearanceLoaded") end)
+        Player:GetPropertyChangedSignal("Character"):Connect(function() table.insert(Order, "Character") end)
+        workspace.ChildAdded:Connect(function(C) table.insert(Order, "in " .. C.Name) end)
+        workspace.ChildRemoved:Connect(function(C) table.insert(Order, "out " .. C.Name) end)
+        task.wait()
+        local Frames = 0
+        local Counting = game:GetService("RunService").Heartbeat:Connect(function() Frames += 1 end)
+        Player:LoadCharacter()
+        print("first waited", Frames)
+        local First = Player.Character
+        local Destroyed = false
+        First.Destroying:Connect(function() Destroyed = true end)
+        Frames = 0
+        Player:LoadCharacter()
+        print("second waited", Frames)
+        task.wait()
+        print("order", table.concat(Order, ", "))
+        local C = Player.Character
+        local Names = {}
+        for _, X in C:GetChildren() do table.insert(Names, X.Name) end
+        print("holds", table.concat(Names, ","), C.Name, C.Archivable, C.PrimaryPart.Name, C.Humanoid.RigType.Name, string.format("%.2f", C.HumanoidRootPart.Position.Y))
+        task.wait(1.1)
+        print("first destroyed", Destroyed, First.Parent)
+        table.clear(Order)
+        Player.CanLoadCharacterAppearance = false
+        Frames = 0
+        Player:LoadCharacter()
+        local Waited = Frames
+        task.wait()
+        print("no appearance", Waited, table.concat(Order, ", "))
+        local Rig = Instance.new("Model")
+        Rig.Name = "StarterCharacter"
+        local Root = Instance.new("Part")
+        Root.Name = "HumanoidRootPart"
+        Root.Size = Vector3.new(2, 2, 1)
+        Root.Parent = Rig
+        Instance.new("Humanoid").Parent = Rig
+        Rig.PrimaryPart = Root
+        Rig.Parent = game:GetService("StarterPlayer")
+        Player.CanLoadCharacterAppearance = true
+        Frames = 0
+        Player:LoadCharacter()
+        table.clear(Names)
+        for _, X in Player.Character:GetChildren() do table.insert(Names, X.ClassName) end
+        print("starter", Frames, table.concat(Names, ","), string.format("%.2f", Player.Character.HumanoidRootPart.Position.Y), Player.Character.Humanoid:FindFirstChildOfClass("Animator") ~= nil)
+        print("blocking", pcall(Player.LoadCharacterBlocking, Player))
+        print("description", pcall(Player.LoadCharacterWithHumanoidDescription, Player, Instance.new("Part")))
+        Counting:Disconnect()
+        "#,
+        3.0,
+    );
+    assert!(has(&lines, "print: first waited 11"), "{lines:?}");
+    assert!(has(&lines, "print: second waited 11"), "{lines:?}");
+    assert!(
+        has(&lines, "print: order CharacterAdded, Character, CharacterAppearanceLoaded, in Player, CharacterRemoving, out Player, CharacterAdded, Character, CharacterAppearanceLoaded, in Player"),
+        "{lines:?}"
+    );
+    // (the offline avatar's appearance: a blank HumanoidDescription's Body Colors)
+    assert!(has(&lines, "print: holds HumanoidRootPart,Humanoid,Own,Health,Animate,Body Colors Player false HumanoidRootPart R15 103.01"), "{lines:?}");
+    assert!(has(&lines, "print: first destroyed true nil"), "{lines:?}");
+    assert!(has(&lines, "print: no appearance 0 CharacterRemoving, out Player, CharacterAdded, Character, in Player"), "{lines:?}");
+    assert!(has(&lines, "print: starter 0 Part,Humanoid,Folder,Script,LocalScript 101.01 true"), "{lines:?}");
+    assert!(has(&lines, "print: blocking false The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)"), "{lines:?}");
+    assert!(has(&lines, "print: description false Argument 1 is invalid: expected 'HumanoidDescription' instance type"), "{lines:?}");
+    assert!(lines.iter().any(|line| line.starts_with("missing: Player.LoadCharacter (an R15 avatar's body parts) is not emulated")), "{lines:?}");
+}
+
+/// Players.CharacterAutoLoads (services/players.rs joined, humanoid_died; measured: tools/parity/probes/loopback/character_spawn.luau):
+/// a joining player's character loads by itself once its client would have loaded the place (0.7 s on, then the avatar's 11 frames),
+/// a dead one's again RespawnTime after the death, and none with it off at the death.
+#[test]
+fn a_server_loads_characters_by_itself() {
+    let lines = run(
+        RunContext::Server,
+        r#"
+        local Players = game:GetService("Players")
+        Players.RespawnTime = 1
+        local Player = Context.Join()
+        print("at once", Player.Character)
+        local T0 = time()
+        local First = Player.CharacterAdded:Wait()
+        -- (a network step 0.7 s on, as the client loads the place, then the avatar's 11 frames)
+        print("loaded", First.Name, First.Parent, math.round((time() - T0) * 60))
+        Player.CanLoadCharacterAppearance = false
+        task.wait(0.2)
+        local Added = nil
+        Player.CharacterAdded:Connect(function() Added = time() end)
+        local Died = time()
+        First.Humanoid.Health = 0
+        task.wait(1.5)
+        print("respawned", Player.Character ~= First, Added and math.round((Added - Died) * 60))
+        Players.CharacterAutoLoads = false
+        local Second = Player.Character
+        task.wait(0.2)
+        Second.Humanoid.Health = 0
+        task.wait(1.5)
+        print("off", Player.Character == Second)
+        "#,
+        4.0,
+    );
+    assert!(has(&lines, "print: at once nil"), "{lines:?}");
+    assert!(has(&lines, "print: loaded Player Workspace 53"), "{lines:?}");
+    assert!(has(&lines, "print: respawned true 61"), "{lines:?}");
+    assert!(has(&lines, "print: off true"), "{lines:?}");
 }
 
 #[test]
@@ -998,7 +1123,7 @@ fn leaving(run_context: RunContext, leave: &str, character: bool, behavior: Opti
 #[inline(never)]
 fn leaving_scene(character: bool) -> (Lua, Rc<Engine>, super::InstanceId, super::InstanceId) {
     let (lua, engine) = start(RunContext::Server);
-    let source = format!("local Character = {character}\n{}", LEAVING_SCENE.split("\nlocal function Mine").next().unwrap());
+    let source = format!("game:GetService('Players').CharacterAutoLoads = false\nlocal Character = {character}\n{}", LEAVING_SCENE.split("\nlocal function Mine").next().unwrap());
     run_in(&lua, &engine, &source, 0.1);
     let players = crate::services::find_service(&engine, engine.world().game, "Players").unwrap();
     let workspace = engine.world().workspace;

@@ -28,7 +28,8 @@ pub(crate) const METHOD_CAPABILITIES: &[(&str, &str, &str)] = include!("method_c
 
 /// Those the engine emulates for code that may call them; every other one is an unemulated method, past its refusal.
 pub(crate) const EMULATED: &[(&str, &str)] = &[
-    ("Animator", "StepAnimations"), ("DataModel", "GetJobsInfo"), ("Instance", "GetDebugId"), ("RenderSettings", "GetMaxQualityLevel"),
+    ("Animator", "StepAnimations"), ("DataModel", "GetJobsInfo"), ("Instance", "GetDebugId"), ("Player", "LoadCharacterBlocking"),
+    ("RenderSettings", "GetMaxQualityLevel"),
     ("RunService", "IsEdit"), ("ScriptEditorService", "GetEditorSource"), ("ScriptEditorService", "UpdateSourceAsync"),
 ];
 

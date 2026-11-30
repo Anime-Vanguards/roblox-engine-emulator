@@ -212,5 +212,17 @@
 			"line": "client4: players 4,3,1,2 children 4,3,1,2 joins J3,J1,J2,J4",
 			"why": "a roster's clients join together, at one frame boundary, and each lists the other players as they came into the game; the real session's clients joined one after another, ten seconds apart, and a later one listed what came in before it in another order (the last to come in first): the order of a staggered join, which one boundary does not have"
 		}
+	],
+	"character_load": [
+		{
+			"line": "server: no appearance root 103.010009765625, hip 2, Animate [StringValue:cheer StringValue:climb StringValue:dance StringValue:dance2 StringValue:dance3 StringValue:fall StringValue:idle StringValue:jump StringValue:laugh StringValue:point StringValue:sit StringValue:toollunge StringValue:toolnone StringValue:toolslash StringValue:wave NumberValue:ScaleDampeningPercent StringValue:run StringValue:swim StringValue:swimidle StringValue:walk BindableFunction:PlayEmote StringValue:mood]",
+			"why": "the default R15 rig's root is placed by its body's lowest point, which a server works out in float32 steps on the body's parts; ree's stand-in has no body, so its root lands at 103.01 as a double rounds (1e-5 apart)"
+		}
+	],
+	"character_spawn": [
+		{
+			"line": "server: spawn 1 3 1: centred 6/6, within the root's reach 0/6, heights 12.500007629394531",
+			"why": "a spawn too small for the root takes its centre and lifts the character clear of it as Model:MoveTo does, a client's landing a few float steps higher (12.500008 for 12.5), as MoveTo's own lift (services.luau Lift) does not follow"
+		}
 	]
 }
