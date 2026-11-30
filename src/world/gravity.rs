@@ -41,6 +41,14 @@
 //! 200 out past 530), and starts within that reach about the character (380 out does, 390 does not),
 //! within the target radius about an added focus (400 out does).
 //!
+//! A server simulates every assembly, streaming or not: holding to foci is a client's (measured
+//! 2026-11-30 on roblox-sim's 0.747 server, a place with the game's streaming settings and one
+//! without, four sessions: 4-stud cubes 600 studs over the character, beside a focus the server
+//! added 3,000 studs off, 4,200 and 12,700 studs from every focus, a welded pair and mesh-less
+//! MeshParts grown 4 and 70 times their InitialSize all fell alike from the same frame, owned by the
+//! server; their client, as measured before, held its own copies past its reach and never received
+//! the far ones).
+//!
 //! LockedToPart particles do not follow what physics moves (measured: four locked particles, their
 //! emitters enabled or not, TimeScale 1 or 0.125, stayed where they were while their parts fell 27
 //! studs; a CFrame write carries them): the recorder marks a part's motion from the frame physics
@@ -331,7 +339,7 @@ fn held(state: &State, reflection: &Reflection, setup: &Setup, part: InstanceId,
 }
 
 /// A MeshPart without a mesh grown to 5 times its InitialSize or more on any axis, which a streaming
-/// place never simulates (measured: an effect's FX.Emit part, saved mesh-less at InitialSize 1 and
+/// place's client never simulates (measured: an effect's FX.Emit part, saved mesh-less at InitialSize 1 and
 /// Size 70, cloned in a streaming playtest's client, stands still at 70, 48, 5 and 70 x 1 x 1 and falls
 /// at 4.5, 4 and 2, beside the character or 2,000 studs off once a focus reaches it, where a new
 /// MeshPart of 70 and Parts of 70 fall; without streaming it falls).
@@ -383,11 +391,11 @@ struct Focus {
 /// and Player.ReplicationFocus's reach is StreamingTargetRadius cut down to a whole 64 studs, an added
 /// focus's 32 less (measured in a playtest client of a streaming place: target 400 holds
 /// bounding spheres to 384 about the character and a ReplicationFocus part, 352 about one
-/// AddReplicationFocus adds; target 1,024 to 1,024).
+/// AddReplicationFocus adds; target 1,024 to 1,024). A server simulates everywhere (module documentation).
 fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine) -> Option<(Vec<Focus>, f32)> {
     let world = engine.world();
     let streams = setup.streaming.is_some_and(|name| state.dom.boolean(world.workspace, name) == Some(true));
-    if !streams {
+    if !streams || engine.options.server() {
         return None;
     }
     let radius = setup.radius.and_then(|name| state.dom.number(world.workspace, name)).unwrap_or(1024.0) as f32;

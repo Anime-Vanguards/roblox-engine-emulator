@@ -1587,6 +1587,8 @@ fn check_with(options: Options, source: &str, seconds: f64) {
         crate::instance::create_named(&mut state, &engine.reflection, class, "Test")
     };
     let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    // (a test script lets its players in as a harness does: Context.Join, record/run.rs)
+    env.set("Context", crate::record::run::players_context(&lua, &engine)).expect("Context");
     let prelude = "local function near(a, b) return (a.Position - b.Position).Magnitude < 1e-3 and a.XVector:Dot(b.XVector) > 0.99999 and a.YVector:Dot(b.YVector) > 0.99999 end\n";
     let function = lua.load(format!("{prelude}{source}")).set_name("=Test").set_environment(env).into_function().expect("compile");
     let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
@@ -8198,6 +8200,47 @@ fn a_streaming_place_holds_an_assembly_to_its_focus_reach() {
         assert(Beyond.Position.Y == 0, "a part past the character's reach fell")
         "#,
         2.0,
+    );
+}
+
+/// A server simulates every assembly whatever its players' foci: holding to them is a client's (roblox-sim's 0.747 server with the
+/// game's streaming settings, 2026-11-30: cubes beside a focus it added and 4,200 and 12,700 studs from every focus fell alike from
+/// the same frame; ree's server held all but the focus's).
+#[test]
+fn a_streaming_server_simulates_beyond_its_players_foci() {
+    check_with(
+        Options {
+            mode: "play".into(),
+            run_context: crate::RunContext::Server,
+            local_player: false,
+            profile: crate::client_profile::ClientProfile::parse(r#"{"game":{"streamingTargetRadius":400}}"#).unwrap(),
+            ..Options::default()
+        },
+        r#"
+        assert(workspace.StreamingEnabled, "the place does not stream")
+        local Player = Context.Join()
+        local Focus = Instance.new("Part")
+        Focus.Anchored = true
+        Focus.CFrame = CFrame.new(3000, 600, 0)
+        Focus.Parent = workspace
+        Player:AddReplicationFocus(Focus)
+        local Parts = {}
+        for Name, At in { focus = Vector3.new(3040, 600, 0), far = Vector3.new(-3000, 600, 3000), farther = Vector3.new(9000, 600, -9000) } do
+            local P = Instance.new("Part")
+            P.Anchored = false
+            P.CanCollide = false
+            P.CFrame = CFrame.new(At)
+            P.Parent = workspace
+            Parts[Name] = P
+        end
+        task.wait(0.5)
+        local Drop = 600 - Parts.focus.Position.Y
+        assert(Drop > 15, `the part beside the focus fell {Drop}`)
+        for Name, P in Parts do
+            assert(600 - P.Position.Y == Drop, `{Name} fell {600 - P.Position.Y}, the focus's {Drop}`)
+        end
+        "#,
+        1.0,
     );
 }
 
