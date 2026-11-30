@@ -383,11 +383,14 @@ local function ScaleEffect(Descendant, Ratio)
 		Descendant.StudsOffsetWorldSpace *= Ratio
 	end
 end
+-- A model sizes each part it scales from the part's size at scale 1, in doubles, while the part keeps the size the model last gave it and its parent (measured in a playing client, roblox-sim 0.747: 4x1x10 at ScaleTo(1e-4) reads 0.001 each way, past Size's 0.001-2048 hold, and is 4x1x10 again at 1; 30 steps from 1e-4 to 1 end at 8x1x30 exactly);
+-- another Size, a clone, a nested model's own ScaleTo or leaving the model starts again from Size / scale: a part that leaves and comes back to the same parent before the next ScaleTo keeps it here, where the client drops it
+local HeldSizes = setmetatable({}, { __mode = "k" })
 Method("Model", "ScaleTo", Priced(function(Self, Scale)
 	assert(type(Scale) == "number" and Scale > 0 and Scale < math.huge, "Scale must be positive and finite")
-	local Ratio = Scale / Self:GetScale()
+	local Old = Self:GetScale(); local Ratio = Scale / Old
 	local Pivot = Self:GetPivot()
-	local Looked, Parts, Attachments, Joints = 0, 0, 0, 0
+	local Looked, Parts, Attachments, Joints, Held = 0, 0, 0, 0, nil
 	local function Scaled(Transform)
 		return Transform.Rotation + Transform.Position * Ratio
 	end
@@ -397,12 +400,15 @@ Method("Model", "ScaleTo", Priced(function(Self, Scale)
 			ScaleEffect(Descendant, Ratio)
 			if Descendant:IsA("BasePart") then
 				Parts += 1
-				Descendant.Size *= Ratio
+				local Kept = HeldSizes[Self] and HeldSizes[Self][Descendant] -- ({ x, y, z at scale 1, the size it gave, parent })
+				local From = if Kept and Kept[4] == Descendant.Size and Kept[5] == Descendant.Parent then Kept else { Descendant.Size.X / Old, Descendant.Size.Y / Old, Descendant.Size.Z / Old }
+				Descendant.Size = Vector3.new(From[1] * Scale, From[2] * Scale, From[3] * Scale)
+				Held = Held or setmetatable({}, { __mode = "k" }); Held[Descendant] = { From[1], From[2], From[3], Descendant.Size, Descendant.Parent }
 				Descendant.CFrame = Pivot * Scaled(Pivot:ToObjectSpace(Descendant.CFrame))
 				Descendant.PivotOffset = Scaled(Descendant.PivotOffset)
 			elseif Descendant:IsA("Model") then
-				-- (measured 2026-10-16: a nested model's stored pivot scales about the pivot like its parts)
-				local Inner = StoredPivot(Descendant)
+				-- (measured 2026-10-16: a nested model's stored pivot scales about the pivot like its parts; measured 2026-11-30 in a playing client, roblox-sim 0.747: its own scale goes with it, an inner model reading the outer ratio)
+				local Inner = StoredPivot(Descendant); RawSet(Descendant, "Scale", Descendant:GetScale() * Ratio, true)
 				if Inner then
 					StorePivot(Descendant, Pivot * Scaled(Pivot:ToObjectSpace(Inner)))
 				end
@@ -429,6 +435,7 @@ Method("Model", "ScaleTo", Priced(function(Self, Scale)
 		end
 	end)
 	RawSet(Self, "Scale", Scale, true)
+	HeldSizes[Self] = Held -- (only the parts this call scaled: one that left the model starts from its Size)
 	-- (Studio looks at every descendant either way; a rescale costs more for the parts, attachments and joints it rewrites, a placed model's parts most)
 	local Cost_ = Looked * Cost.ScaleScanned
 	if Ratio ~= 1 then
@@ -452,13 +459,6 @@ end)
 -- Animator / AnimationTrack are Rust (src/animation)
 -- Humanoid's health, states and MoveTo are Rust (src/world/humanoid.rs). What is left of the Humanoid's methods here does nothing and
 -- reports itself. (The comment keeps the count of the lines that stood here, so the lines below keep their numbers in recorded traces.)
---
---
---
---
---
---
---
 for _, Name in { "ApplyDescription", "ApplyDescriptionAsync", "ApplyDescriptionReset", "BuildRigFromAttachments" } do
 	Method("Humanoid", Name, function() Missing("Humanoid", Name) end)
 end

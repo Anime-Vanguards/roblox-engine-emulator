@@ -3969,6 +3969,97 @@ fn scale_to_scales_effect_geometry() {
     );
 }
 
+/// Model:ScaleTo scales a part on from its size before Size's 0.001-2048 hold, as long as the part keeps the size the model
+/// gave it and its parent (measured in a playing client, roblox-sim 0.747.0.7471481): an effect that grows a model from
+/// ScaleTo(~0) kept every part at 0.001 x 0.001 x 0.001 and then grew them as cubes, 47 studs across where the client's
+/// were 1.8 x 0.46 x 4.1, filling a cutscene's whole view.
+#[test]
+fn scale_to_scales_on_from_the_size_before_the_hold() {
+    assert_script(
+        r#"
+        local function Make(Size)
+            local Model, Part = Instance.new("Model"), Instance.new("Part")
+            Part.Size, Part.CFrame, Part.Parent = Size, CFrame.new(3, 2, 1), Model
+            Model.Parent = workspace
+            return Model, Part
+        end
+        -- (within a millionth of a stud: a held size is f32, as a client's is: it reads 499.99997 for 0.5 at 0.001 then 1)
+        local function Near(Got, Want) return (Got - Want).Magnitude < 1e-6 * math.max(1, Want.Magnitude) end
+        local Model, Part = Make(Vector3.new(4, 1, 10))
+        Model:ScaleTo(0.0001)
+        assert(Near(Part.Size, Vector3.new(0.001, 0.001, 0.001)), "held: " .. tostring(Part.Size))
+        Model:ScaleTo(0.5)
+        assert(Near(Part.Size, Vector3.new(2, 0.5, 5)), "0.5: " .. tostring(Part.Size))
+        Model:ScaleTo(1)
+        assert(Near(Part.Size, Vector3.new(4, 1, 10)), "1: " .. tostring(Part.Size))
+        Model:ScaleTo(1e-5)
+        Model:ScaleTo(10)
+        assert(Near(Part.Size, Vector3.new(40, 10, 100)), "1e-5 then 10: " .. tostring(Part.Size))
+        Model:ScaleTo(1000)
+        assert(Near(Part.Size, Vector3.new(2048, 1000, 2048)), "held at 2048: " .. tostring(Part.Size))
+        Model:ScaleTo(1)
+        assert(Near(Part.Size, Vector3.new(4, 1, 10)), "back from 2048: " .. tostring(Part.Size))
+        -- the held size written again, a move, other writes and the model's own reparenting keep it
+        Model:ScaleTo(0.0001)
+        Part.Size = Vector3.new(0.001, 0.002, 0.001)
+        Part.Size = Vector3.new(0.001, 0.001, 0.001)
+        Part.CFrame += Vector3.new(1, 0, 0)
+        Part.Anchored = true
+        Model.Parent = nil
+        Model.Parent = workspace
+        Model:ScaleTo(1)
+        assert(Near(Part.Size, Vector3.new(4, 1, 10)), "kept: " .. tostring(Part.Size))
+        -- another size starts from it
+        Model:ScaleTo(0.001)
+        Part.Size = Vector3.new(0.5, 0.5, 0.5)
+        Model:ScaleTo(1)
+        assert(Near(Part.Size, Vector3.new(500, 500, 500)), "a written size: " .. tostring(Part.Size))
+        -- a clone, a nested model's own ScaleTo and a part moved out start from the held size
+        local Cloned = Make(Vector3.new(4, 1, 10))
+        Cloned:ScaleTo(0.0001)
+        local Copy = Cloned:Clone()
+        Copy.Parent = workspace
+        Copy:ScaleTo(1)
+        assert(Near(Copy:FindFirstChildOfClass("Part").Size, Vector3.new(10, 10, 10)), "a clone: " .. tostring(Copy:FindFirstChildOfClass("Part").Size))
+        local Outer = Instance.new("Model")
+        Outer.Parent = workspace
+        local Inner, InnerPart = Make(Vector3.new(4, 1, 10))
+        Inner.Parent = Outer
+        Outer:ScaleTo(0.0001)
+        Outer:ScaleTo(1)
+        assert(Near(InnerPart.Size, Vector3.new(4, 1, 10)), "nested, the outer model again: " .. tostring(InnerPart.Size))
+        Outer:ScaleTo(0.0001)
+        Inner:ScaleTo(1)
+        assert(Near(InnerPart.Size, Vector3.new(10, 10, 10)), "nested, the inner model's own: " .. tostring(InnerPart.Size))
+        local Moved, MovedPart = Make(Vector3.new(4, 1, 10))
+        Moved:ScaleTo(0.0001)
+        MovedPart.Parent = workspace
+        Moved:ScaleTo(1)
+        MovedPart.Parent = Moved
+        Moved:ScaleTo(10)
+        assert(Near(MovedPart.Size, Vector3.new(0.01, 0.01, 0.01)), "moved out: " .. tostring(MovedPart.Size))
+        -- a nested model's scale goes with the outer one's, and many small steps end at the part's size exactly
+        local Box = Instance.new("Model")
+        Box.Parent = workspace
+        local Nested, NestedPart = Make(Vector3.new(4, 1, 10))
+        Nested.Parent = Box
+        Box:ScaleTo(0.25)
+        assert(Nested:GetScale() == 0.25 and NestedPart.Size == Vector3.new(1, 0.25, 2.5), "nested scale: " .. Nested:GetScale())
+        local Grown, Bar = Make(Vector3.new(8, 1, 30))
+        Grown:ScaleTo(1e-4)
+        for Step = 1, 30 do
+            Grown:ScaleTo(math.clamp(Step / 30, 1e-4, 1))
+        end
+        assert(Bar.Size == Vector3.new(8, 1, 30), "grown in 30 steps: " .. tostring(Bar.Size))
+        -- a size written below the hold is held when written
+        local Small, SmallPart = Make(Vector3.new(4, 1, 10))
+        SmallPart.Size = Vector3.new(0.0001, 1, 1)
+        Small:ScaleTo(100)
+        assert(Near(SmallPart.Size, Vector3.new(0.1, 100, 100)), "written below the hold: " .. tostring(SmallPart.Size))
+        "#,
+    );
+}
+
 /// Model:ScaleTo scales a SpecialMesh's Scale only for a file mesh: the other shapes follow their
 /// part's Size (measured in Studio 2026-10-11 with a 2x1x1 part, Scale 1.25 and ScaleTo(2): Head and
 /// Sphere stay 1.25, FileMesh becomes 2.5). Characters' heads (Head meshes) grew into domes.
