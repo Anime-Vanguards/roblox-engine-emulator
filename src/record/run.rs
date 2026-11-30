@@ -2149,6 +2149,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             }
             let mount = project::Mount { segments: segments.clone(), target: project::MountTarget::Path(file), ignored: Vec::new(), emit_legacy_scripts: true, node: project::RojoNode::default() };
             crate::timing::time("harness: Context.Mount", || project::mount_at(&e, &mount)).map_err(|error| LuaError::runtime(format!("Context.Mount: {error}")))?;
+            project::resolve_rojo_refs(&e);
             let game = e.world().game;
             let mut found = services::find_service(&e, game, &segments[0]);
             for segment in &segments[1..] {

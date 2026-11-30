@@ -377,6 +377,29 @@ fn write_part_model(file: &Path) {
     std::fs::write(file, bytes).unwrap();
 }
 
+/// The model file `r.rbxm` the refs fixture `$path`s to, as Rojo built it for the probe: a Folder holding a Part whose `Rojo_Id`
+/// is rbxm1 and an ObjectValue whose `Rojo_Target_Value` is node1
+fn write_ref_model(file: &Path) {
+    use rbx_dom_weak::{
+        InstanceBuilder, WeakDom,
+        types::{Attributes, Variant},
+    };
+    let attributes = |name: &str, value: &str| {
+        let mut list = Attributes::new();
+        list.insert(name.into(), Variant::String(value.into()));
+        list
+    };
+    let folder = InstanceBuilder::new("Folder")
+        .with_name("M")
+        .with_child(InstanceBuilder::new("Part").with_name("P").with_property("Attributes", attributes("Rojo_Id", "rbxm1")))
+        .with_child(InstanceBuilder::new("ObjectValue").with_name("V").with_property("Attributes", attributes("Rojo_Target_Value", "node1")));
+    let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+    let top = dom.insert(dom.root_ref(), folder);
+    let mut bytes = Vec::new();
+    rbx_binary::to_writer(&mut bytes, &dom, &[top]).unwrap();
+    std::fs::write(file, bytes).unwrap();
+}
+
 /// A fixture case copied to a scratch folder, with the model file it names
 fn properties_case(case: &str) -> PathBuf {
     let root = scratch(&format!("properties-{case}"));
@@ -384,6 +407,7 @@ fn properties_case(case: &str) -> PathBuf {
     match case {
         "paths" => write_part_model(&root.join("x.rbxm")),
         "nested" => write_part_model(&root.join("nest/x.rbxm")),
+        "refs" => write_ref_model(&root.join("r.rbxm")),
         _ => {}
     }
     root
@@ -393,13 +417,15 @@ fn properties_case(case: &str) -> PathBuf {
 /// property (the --rojo mounts, and a folder's own default.project.json that a `$path` names: "nested"), and says what Rojo warns
 /// of (a `Name` given); an empty Tags or Attributes given over a meta or model file's empties them ("emptyValues"); a node
 /// whose optional `$path` is missing is its `$className`'s instance, or a service's, with its values and children ("optional");
-/// a node named as something its parent's `$path` made is another instance, after it ("sameName", "paths" F15, "nested")
+/// a node named as something its parent's `$path` made is another instance, after it ("sameName", "paths" F15, "nested");
+/// `Rojo_Target_<Property>` attributes set Ref properties to the instances whose `$id`, meta or model `id` or `Rojo_Id` they
+/// name ("refs")
 #[test]
 fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
     let data = properties_data();
     let dump = std::fs::read_to_string(data.join("dump.luau")).unwrap().replace("\r\n", "\n");
     let dump = dump.trim_end().strip_suffix("return dump").expect("dump.luau returns dump");
-    let cases: [(&str, &[&str]); 13] = [
+    let cases: [(&str, &[&str]); 14] = [
         ("implicit", &[]),
         ("explicit", &[]),
         ("attributes", &[]),
@@ -413,6 +439,7 @@ fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
         ("emptyValues", &[]),
         ("optional", &[]),
         ("sameName", &[]),
+        ("refs", &["Attribute Rojo_Target_Value is of type Float64 when it was expected to be a String"]),
     ];
     for (case, named) in cases {
         let root = properties_case(case);
@@ -434,11 +461,12 @@ fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
         let keys: std::collections::HashSet<String> = expected.iter().map(|line| key(line)).collect();
         let dumped: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: @@")).filter(|line| keys.contains(&key(line))).collect();
         assert_eq!(dumped, expected, "{case}");
-        // (Rojo warns of a Name it ignores, and of nothing else these projects give)
+        // (Rojo warns of a Name it ignores and of a Ref attribute that is no string, and of nothing else these projects give)
         let warnings: Vec<&String> = lines.iter().filter(|line| line.starts_with("warn:")).collect();
         assert_eq!(warnings.len(), named.len(), "{case}: {warnings:?}");
         for (warning, name) in warnings.iter().zip(named) {
-            assert!(warning.starts_with(&format!("warn: Property 'Name' cannot be set manually, ignoring. Attempted to set in '{name}' at ")), "{case}: {warning}");
+            let wanted = if name.contains(' ') { format!("warn: {name}") } else { format!("warn: Property 'Name' cannot be set manually, ignoring. Attempted to set in '{name}' at ") };
+            assert!(warning.starts_with(&wanted), "{case}: {warning}");
         }
     }
 }
@@ -577,4 +605,35 @@ fn a_folders_own_project_keeps_a_node_whose_optional_path_is_missing() {
     let _ = std::fs::remove_dir_all(&root);
     assert!(lines.iter().any(|line| line == "print: config Configuration 1 BoolValue nil"), "{lines:?}");
     assert!(!lines.iter().any(|line| line.starts_with("warn:")), "{lines:?}");
+}
+
+/// A `Rojo_Target_<Property>` attribute naming a property that is no Ref is reported in rbx_binary's words, as `rojo build` 7.6.1
+/// refuses the build ("Property type mismatch: ... but it was of type Ref on instance ..."), and sets nothing; a harness's
+/// Context.Mount of a project folder resolves the Ref attributes of what it mounted too
+#[test]
+fn a_rojo_target_on_a_property_that_is_no_ref_is_reported_in_rojos_words() {
+    let root = scratch("ref-refused");
+    write(
+        &root,
+        &[
+            (
+                "place/default.project.json",
+                r#"{"name": "M", "tree": {"$className": "DataModel", "ReplicatedStorage": {"T": {"$className": "Part", "$id": "t"}, "S": {"$className": "StringValue", "$attributes": {"Rojo_Target_Value": "t"}}}}}"#,
+            ),
+            ("kit/default.project.json", r#"{"name": "Kit", "tree": {"$className": "Folder", "P": {"$className": "Part", "$id": "p"}, "V": {"$className": "ObjectValue", "$attributes": {"Rojo_Target_Value": "p"}}}}"#),
+            ("Harness.luau", "return function(Context)\n local Kit = Context.Mount('ReplicatedStorage/Kit', Context.KitPath)\n print('kit', Kit.V.Value == Kit.P, game:GetService('ReplicatedStorage').S.Value)\n end"),
+        ],
+    );
+    let harness = root.join("Harness.luau").to_string_lossy().into_owned();
+    let project = root.join("place/default.project.json").to_string_lossy().into_owned();
+    let context = serde_json::json!({ "KitPath": root.join("kit").to_string_lossy() }).to_string();
+    let (_, lines) = run_words(&["--harness", &harness, "--rojo", &project, "--mode", "edit", "--seconds", "0.05", "--context", &context]);
+    let _ = std::fs::remove_dir_all(&root);
+    let warnings: Vec<&String> = lines.iter().filter(|line| line.starts_with("warn:")).collect();
+    assert_eq!(
+        warnings,
+        ["warn: Property type mismatch: Expected StringValue.Value to be of type String, ContentId, Tags, Attributes, MaterialColors, or BinaryString, but it was of type Ref on instance ReplicatedStorage.S (Rojo refuses the build); Rojo_Target_Value not applied"],
+        "{lines:?}"
+    );
+    assert!(lines.iter().any(|line| line == "print: kit true "), "{lines:?}");
 }

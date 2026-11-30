@@ -87,6 +87,11 @@ pub struct ProjectState {
     /// The names of what a Rojo tree node's `$path` made below its instance, kept for the node's child nodes: one of those names
     /// is another instance ([`mount_at`], [`RojoNode::beside_path`])
     rojo_made: FxHashMap<InstanceId, FxHashSet<Box<[u8]>>>,
+    /// The ids Rojo's Ref attributes name that the mount gave instances: a node's `$id`, a meta file's or a .model.json's `id`
+    /// (a later one for an instance over an earlier) ([`resolve_rojo_refs`])
+    rojo_ids: Vec<(InstanceId, Box<str>)>,
+    /// The instances made holding a `Rojo_Id` or `Rojo_Target_*` attribute ([`resolve_rojo_refs`])
+    rojo_refs: Vec<InstanceId>,
 }
 
 /// The children the listings of the directories made while roots mount over one another ([`begin_root_listings`]), by the
@@ -2865,6 +2870,9 @@ fn mount_project_node(
         }
         None => ensure_child_indexed(&mut engine.state.borrow_mut(), reflection, parent, name, class_name.unwrap_or("Folder"), mount, parent_index),
     };
+    if let Some(id) = tree.get("$id").and_then(serde_json::Value::as_str) {
+        note_rojo_id(&mut engine.state.borrow_mut(), instance, id);
+    }
     // (checked when the project was read: nested_project, mount_project_file)
     if let Ok(Some(values)) = json_model::NodeValues::new(tree.get("$properties"), tree.get("$attributes"), relative, project_file) {
         apply_node_values(engine, instance, &values);
@@ -3058,6 +3066,9 @@ fn read_meta(engine: &Engine, path: &str, directory: bool) -> Option<json_model:
 /// AdjacentMetadata / DirectoryMetadata apply_properties: resolved by the target's class, as `rojo build` 7.6.1 writes them).
 /// One Rojo refuses ("error applying meta file", an attribute it can't resolve) is reported and not applied.
 fn apply_meta(engine: &Engine, target: InstanceId, meta: json_model::Meta, path: &str) {
+    if let Some(id) = &meta.id {
+        note_rojo_id(&mut engine.state.borrow_mut(), target, id);
+    }
     if meta.is_empty() {
         return;
     }
@@ -3233,7 +3244,13 @@ fn mount_file_rule<'a>(
     } else if file_name.ends_with(".model.json") {
         // Rojo's JSON model (project/json_model.rs): one instance, named after the file
         match mounted_plan(engine, full_path) {
-            Some(plan) => instantiate_model(engine, &plan, name, instance, parent_index).map(|made| (made, None)),
+            Some(plan) => {
+                let made = instantiate_model(engine, &plan, name, instance, parent_index);
+                if let (Some(made), Some(id)) = (made, model_json_id(full_path)) {
+                    note_rojo_id(&mut engine.state.borrow_mut(), made, &id);
+                }
+                made.map(|made| (made, None))
+            }
             None => {
                 mount.skipped += 1;
                 None
@@ -3416,6 +3433,14 @@ fn decode_model_file(engine: &Engine, path: &str, bytes: &[u8]) -> Option<(WeakD
             }
         }
     } else {
+        // (the top instance's `id`, for Rojo's Ref attributes: kept by the file's path, as its plan is kept)
+        let id = bytes.windows(2).any(|pair| pair == b"id").then(|| json_model::top_id(bytes)).flatten();
+        if let Ok(mut ids) = model_json_ids().lock() {
+            match id {
+                Some(id) => crate::alloc::long_lived(|| ids.insert(path.to_string(), id)),
+                None => ids.remove(path),
+            };
+        }
         match json_model::decode(bytes, &file_name[..file_name.len() - ".model.json".len()]) {
             Ok(dom) => dom?,
             Err(message) => {
@@ -3426,6 +3451,109 @@ fn decode_model_file(engine: &Engine, path: &str, bytes: &[u8]) -> Option<(WeakD
     };
     received::as_received(&mut dom);
     Some((dom, noted))
+}
+
+/// The `id` of each `.model.json` read whose top instance gives one, by path, as the file read last ([`decode_model_file`])
+fn model_json_ids() -> &'static std::sync::Mutex<FxHashMap<String, String>> {
+    static IDS: std::sync::OnceLock<std::sync::Mutex<FxHashMap<String, String>>> = std::sync::OnceLock::new();
+    IDS.get_or_init(|| crate::alloc::long_lived(Default::default))
+}
+
+/// The `id` the `.model.json` at `path` gives its top instance
+fn model_json_id(path: &str) -> Option<String> {
+    model_json_ids().lock().ok()?.get(path).cloned()
+}
+
+/// Notes `rojo_id` as the id of `instance`, which Rojo's Ref attributes name ([`resolve_rojo_refs`])
+pub(crate) fn note_rojo_id(state: &mut State, instance: InstanceId, rojo_id: &str) {
+    state.project.rojo_ids.push((instance, Box::from(rojo_id)));
+}
+
+/// Notes `instance`, made holding a `Rojo_Id` or `Rojo_Target_*` attribute ([`resolve_rojo_refs`])
+pub(crate) fn note_rojo_ref(state: &mut State, instance: InstanceId) {
+    state.project.rojo_refs.push(instance);
+}
+
+/// Rojo's Ref attributes, as `rojo build` 7.6.1 resolves them once a project's tree is built (kit
+/// parity-backlog/probe/rojo-properties, group refs): an instance's id is its node's `$id`, its meta file's `id` or its .model.json's
+/// top `id`, unless it has a string `Rojo_Id` attribute, which wins; each `Rojo_Target_<Property>` attribute naming the id of one
+/// instance sets that Ref property to it. An id no instance or two have sets nothing, nor does a property the class lacks or
+/// `Name`; a value that is no string is reported as Rojo warns of it; a property that is no Ref is reported in rbx_binary's words,
+/// as Rojo refuses the build. The attributes stay. Nothing to do (the usual case) costs a check of two empty lists.
+pub fn resolve_rojo_refs(engine: &Engine) {
+    let (ids, holders) = {
+        let mut state = engine.state.borrow_mut();
+        if state.project.rojo_refs.is_empty() {
+            state.project.rojo_ids.clear();
+            return;
+        }
+        (std::mem::take(&mut state.project.rojo_ids), std::mem::take(&mut state.project.rojo_refs))
+    };
+    let reflection = &engine.reflection;
+    let mut warnings = Vec::new();
+    {
+        let mut state = engine.state.borrow_mut();
+        let alive = |state: &State, id: InstanceId| state.dom.get(id).is_some();
+        // (each instance's id: the last noted, then its Rojo_Id attribute)
+        let mut id_of: FxHashMap<InstanceId, Box<str>> = FxHashMap::default();
+        for (instance, id) in ids {
+            id_of.insert(instance, id);
+        }
+        for &holder in &holders {
+            if !alive(&state, holder) {
+                continue;
+            }
+            if let Some(Value::String(id)) = state.dom.at(holder).cold().attributes.get(b"Rojo_Id") {
+                id_of.insert(holder, Box::from(id.to_str_lossy().as_ref()));
+            }
+        }
+        // (an id two instances have names neither)
+        let mut by_id: FxHashMap<Box<str>, Option<InstanceId>> = FxHashMap::default();
+        for (instance, id) in id_of {
+            if alive(&state, instance) {
+                by_id.entry(id).and_modify(|found| *found = None).or_insert(Some(instance));
+            }
+        }
+        let mut seen = FxHashSet::default();
+        for holder in holders {
+            if !seen.insert(holder) || !alive(&state, holder) {
+                continue;
+            }
+            let targets: Vec<(String, Value)> = state.dom.at(holder).cold().attributes.iter().filter_map(|(name, value)| {
+                let name = name.to_str_lossy();
+                name.starts_with("Rojo_Target_").then(|| (name.into_owned(), value.clone()))
+            }).collect();
+            for (attribute, value) in targets {
+                let property = &attribute["Rojo_Target_".len()..];
+                let Value::String(id) = &value else {
+                    let kind = crate::record::attribute_variant(engine, &value).map_or_else(|| "another type".to_string(), |variant| format!("{:?}", variant.ty()));
+                    warnings.push(format!("Attribute {attribute} is of type {kind} when it was expected to be a String"));
+                    continue;
+                };
+                let Some(&Some(target)) = by_id.get(id.to_str_lossy().as_ref()) else { continue };
+                let class = state.dom.at(holder).class;
+                let Some(info) = reflection.name_id(property).and_then(|name| reflection.class_property(class, name)) else { continue };
+                if property == "Name" {
+                    continue;
+                }
+                if info.instance_type.is_none() {
+                    let name = String::from_utf8_lossy(state.dom.at(holder).name.as_bytes()).into_owned();
+                    if let Some(problem) = json_model::ref_refused(&reflection.class(class).name, &name, property) {
+                        let full_name = state.dom.full_name(reflection, holder);
+                        warnings.push(format!("{} (Rojo refuses the build); {attribute} not applied", problem.replace(&format!("DataModel.{name}"), &full_name)));
+                    }
+                    continue;
+                }
+                if info.instance_class.is_some_and(|wanted| !reflection.class(state.dom.at(target).class).is_a(wanted)) {
+                    continue;
+                }
+                core::raw_set_silent(&mut state, reflection, holder, info.name, Value::Instance(target));
+            }
+        }
+    }
+    for warning in warnings {
+        engine.warn(warning);
+    }
 }
 
 /// A model file's load notes ([`decode_model`]) as warnings that name the file.
@@ -3514,6 +3642,8 @@ pub(crate) struct RojoNode {
     pub beside_path: bool,
     /// The node has child nodes: the names its `$path` makes below its instance are kept for them
     pub has_child_nodes: bool,
+    /// The node's `$id`, which Rojo's Ref attributes name ([`resolve_rojo_refs`])
+    pub id: Option<String>,
 }
 
 /// A Rojo project node's `$className` beside its `$path`, and the project file that gives it ([`Mount::class`])
@@ -3650,6 +3780,9 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
         if !made.is_empty() {
             state.project.rojo_made.insert(mounted, made);
         }
+    }
+    if let (Some(mounted), Some(id)) = (mounted, &spec.node.id) {
+        note_rojo_id(&mut engine.state.borrow_mut(), mounted, id);
     }
     if let (Some(mounted), Some(class), MountTarget::Path(path)) = (mounted, &spec.node.class, &spec.target)
         && let Err(made) = take_node_class(engine, mounted, &class.class_name)

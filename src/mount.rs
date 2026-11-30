@@ -218,6 +218,8 @@ pub(crate) fn begin_project_with_prescan(
     if !spec.mounts.is_empty() {
         mounting.phase(engine, "mounts");
     }
+    // (Rojo's Ref attributes, once everything a project builds is there)
+    project::resolve_rojo_refs(engine);
     project::mount_stand_in_packages(engine, &place_roots);
     join_local_player(engine);
     mounting.phase(engine, "stand-ins, player");

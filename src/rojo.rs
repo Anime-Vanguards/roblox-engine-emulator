@@ -386,6 +386,8 @@ struct Built {
     children: Vec<(String, Built)>,
     /// The `$properties` and `$attributes` its instance takes, in order
     values: Vec<Arc<NodeValues>>,
+    /// Its `$id` (else a `$path`ed project file's root's), which Rojo's Ref attributes name
+    id: Option<String>,
 }
 
 /// What a node's `$path` (one that isn't a project file) names
@@ -446,7 +448,7 @@ impl Walk<'_> {
     /// follow those. `files` are the project files the node sits in, the outermost first.
     fn build(&mut self, node: &Node, name: &str, (base, spelled): (&Path, &Path), files: &mut Vec<(PathBuf, PathBuf)>) -> Result<Built, String> {
         let file = files.last().map_or(self.file.as_path(), |(file, _)| file.as_path()).display().to_string();
-        let mut built = Built { class: node.string("$className").map(str::to_string), file, ..Built::default() };
+        let mut built = Built { class: node.string("$className").map(str::to_string), file, id: node.string("$id").map(str::to_string), ..Built::default() };
         let (path_value, optional) = match node.get("$path") {
             Some(Node::String(path)) => (Some(path.as_str()), false),
             Some(optional @ Node::Object(_)) => (optional.string("optional"), true),
@@ -464,6 +466,7 @@ impl Walk<'_> {
                 built.source = project.source;
                 built.children = project.children;
                 built.values = project.values;
+                built.id = built.id.or(project.id);
             } else {
                 let spelled = spelled.join(path_value);
                 let ignored = self.ignored.iter().filter_map(|(glob, folder)| IgnoreRule::spelled(glob.clone(), folder, &spelled)).collect();
@@ -529,7 +532,7 @@ impl Walk<'_> {
     /// The mounts of built node `node` at instance path `segments`, then its children's below it. `beside_path`: the node's
     /// parent has a `$path`, whose instances of the node's name are others ([`crate::project::RojoNode::beside_path`])
     fn place(&mut self, node: Built, segments: &mut Vec<String>, beside_path: bool) {
-        let rojo = |values, class| crate::project::RojoNode { values, class, in_tree: true, beside_path, has_child_nodes: !node.children.is_empty() };
+        let rojo = |values, class| crate::project::RojoNode { values, class, id: node.id.clone(), in_tree: true, beside_path, has_child_nodes: !node.children.is_empty() };
         let mut path_made = false;
         match node.source {
             // (Rojo reads no Roblox archive: a $path to a .rbx file makes nothing, though `--mount` reads one)
@@ -550,7 +553,7 @@ impl Walk<'_> {
                     (Some(class), [_, _, ..]) => self.mounts.push(Placed { mount: Mount { instance: true, path, value: class }, ignored: Vec::new(), emit_legacy_scripts: true, node: rojo(node.values, None), values_only: false }),
                     // (the values of a service, or of a place's own instance Rojo names by its parent's class, StarterPlayerScripts and the
                     // like: an instance there already, which the mount finds)
-                    _ if !node.values.is_empty() => {
+                    _ if !node.values.is_empty() || node.id.is_some() => {
                         let class = match segments.as_slice() {
                             [service] => Some(service.clone()),
                             [service, name] => crate::project::place_class(service, name).map(str::to_string),

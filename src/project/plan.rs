@@ -1122,6 +1122,15 @@ impl ModelPlan {
         (node.extra != NO_EXTRA).then(|| &self.extras[node.extra as usize])
     }
 
+    /// Whether node `index` holds an attribute Rojo resolves Ref properties by (`Rojo_Id`, `Rojo_Target_<Property>`)
+    fn holds_rojo_ref(&self, index: usize) -> bool {
+        let Some(extra) = self.extra(&self.nodes[index]) else { return false };
+        self.attributes[extra.attributes.range()].iter().any(|attribute| {
+            let name = self.bytes(attribute.name);
+            name == b"Rojo_Id" || name.starts_with(b"Rojo_Target_")
+        })
+    }
+
     /// The root nodes, in order.
     fn roots(&self) -> impl Iterator<Item = u32> + '_ {
         self.siblings_from(0, self.nodes.len() as u32)
@@ -1187,6 +1196,12 @@ impl ModelPlan {
         for (index, &id) in ids.iter().enumerate() {
             fill(&mut state, reflection, self, index as u32, id, &mut texts, None, |target| ids[target as usize]);
         }
+        // (the instances holding Rojo's Ref attributes, which a project's mount resolves: project::resolve_rojo_refs)
+        for (index, &id) in ids.iter().enumerate() {
+            if self.holds_rojo_ref(index) {
+                crate::project::note_rojo_ref(&mut state, id);
+            }
+        }
         result
     }
 
@@ -1198,6 +1213,9 @@ impl ModelPlan {
     pub fn merge_root_into(&self, state: &mut State, reflection: &Reflection, target: InstanceId, given: Given) {
         debug_assert_eq!(self.root_count(), 1);
         let mut texts = Texts::default();
+        if self.holds_rojo_ref(0) {
+            crate::project::note_rojo_ref(state, target);
+        }
         let node = &self.nodes[0];
         let extra = self.extra(node).copied().unwrap_or_default();
         let values: Vec<(NameId, Value)> = self.props[node.props.range()]

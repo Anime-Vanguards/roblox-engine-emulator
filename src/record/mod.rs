@@ -1805,7 +1805,7 @@ fn snapshot(state: &State, engine: &Engine, id: InstanceId, plan: &SnapshotPlan)
     (properties, references)
 }
 
-fn attribute_variant(engine: &Engine, value: &Value) -> Option<Variant> {
+pub(crate) fn attribute_variant(engine: &Engine, value: &Value) -> Option<Variant> {
     Some(match value {
         Value::Bool(b) => Variant::Bool(*b),
         Value::Number(n) => Variant::Float64(*n),

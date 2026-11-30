@@ -349,6 +349,8 @@ struct DirectoryMetadata {
 /// A meta file's values, read as Rojo reads it (lenient JSON, data_files.rs)
 pub(crate) struct Meta {
     pub class_name: Option<String>,
+    /// Its `id`, which Rojo's Ref attributes name ([`crate::project::resolve_rojo_refs`])
+    pub id: Option<String>,
     properties: Vec<(String, UnresolvedValue)>,
     attributes: Vec<(String, UnresolvedValue)>,
 }
@@ -368,19 +370,19 @@ impl Meta {
     /// contains no JSON value", "Invalid JSON structure (...)"), which Rojo prefixes with "File contained malformed
     /// .meta.json data" (or "init.meta.json") and the file.
     pub(crate) fn read(bytes: &[u8], directory: bool) -> Result<Meta, String> {
-        let (class_name, properties, attributes) = if directory {
+        let (class_name, id, properties, attributes) = if directory {
             let meta: DirectoryMetadata = super::data_files::read_json_as(bytes)?;
-            (meta.class_name, meta.properties, meta.attributes)
+            (meta.class_name, meta.id, meta.properties, meta.attributes)
         } else {
             let meta: AdjacentMetadata = super::data_files::read_json_as(bytes)?;
-            (None, meta.properties, meta.attributes)
+            (None, meta.id, meta.properties, meta.attributes)
         };
         // (Rojo drains hash maps, in no order: in name order here, so the first error is always the same one)
         let mut properties: Vec<(String, UnresolvedValue)> = properties.into_iter().collect();
         crate::sort::by(&mut properties, |(a, _), (b, _)| a.cmp(b));
         let mut attributes: Vec<(String, UnresolvedValue)> = attributes.into_iter().collect();
         crate::sort::by(&mut attributes, |(a, _), (b, _)| a.cmp(b));
-        Ok(Meta { class_name, properties, attributes })
+        Ok(Meta { class_name, id, properties, attributes })
     }
 
     /// Whether it sets no value
@@ -421,6 +423,24 @@ impl Meta {
         }
         written(builder).map(|dom| (dom, left_out)).map_err(MetaError::Write)
     }
+}
+
+/// The `id` a `.model.json` gives its top instance, which Rojo's Ref attributes name (`rojo build` 7.6.1; a child's `id` names
+/// nothing); None for one that gives none or doesn't read
+pub(crate) fn top_id(bytes: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Top {
+        id: Option<String>,
+    }
+    super::data_files::read_json_as::<Top>(bytes).ok()?.id
+}
+
+/// What rbx_binary says writing a Ref into property `property` of an instance of class `class_name` named `name`, which is no Ref
+/// property ("Property type mismatch: Expected StringValue.Value to be of type String, ..."): Rojo refuses such a build. None
+/// when it writes (a property rbx-dom doesn't know)
+pub(crate) fn ref_refused(class_name: &str, name: &str, property: &str) -> Option<String> {
+    let builder = InstanceBuilder::new(class_name).with_name(name).with_property(property, rbx_dom_weak::types::Ref::new());
+    written(builder).err()
 }
 
 /// A Rojo project node's `$properties` and `$attributes` (its ProjectNode's), as the project file `file` gives them. Checked
@@ -465,7 +485,7 @@ impl NodeValues {
     pub(crate) fn model(&self, class_name: &str, name: &str) -> Result<(WeakDom, Vec<String>), MetaError> {
         // (each value deserialized when the project was read)
         let read = |entries: &[(String, serde_json::Value)]| entries.iter().filter_map(|(key, value)| Some((key.clone(), UnresolvedValue::deserialize(value).ok()?))).collect();
-        let meta = Meta { class_name: None, properties: read(&self.properties), attributes: read(&self.attributes) };
+        let meta = Meta { class_name: None, id: None, properties: read(&self.properties), attributes: read(&self.attributes) };
         meta.model_skipping(class_name, name, &["Name", "Parent"])
     }
 }
