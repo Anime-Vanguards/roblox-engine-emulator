@@ -1037,6 +1037,12 @@ pub struct Dom {
     /// private_realm) wherever they are moved; the mark is the instance's (a slot's bit is cleared when it is freed, and read for
     /// the slot's live generation alone), so a slot freed and made again is no one's
     harness_owned: Vec<u64>,
+    /// Bitset by `ClassId` of the keys in `tracked`: `create_with_serial` and `free` test one bit
+    /// instead of probing the hash map for every non-tracked class
+    tracked_bits: Vec<u64>,
+    /// Live instance count by `ClassId` for tracked classes (0 for untracked ones): O(1) reads for
+    /// `count_of_class` and `tracked_count` without touching the hash map
+    tracked_counts: Vec<u32>,
     /// What changed under the subtree the spatial index keeps, while it keeps one (world/broadphase.rs)
     pub watch: Option<Watch>,
     /// Each instance's home, by slot, once [`Dom::keep_homes`] named the home classes: its nearest ancestor of one of them (the
@@ -1509,14 +1515,15 @@ impl Dom {
             let slot = &mut self.slots[index as usize];
             slot.instance = Some(instance);
             slot.place.set(PLACE_UNKNOWN);
-            if let Some(set) = self.tracked.get_mut(&class) {
-                set.insert(index);
+            let generation = slot.generation;
+            if self.is_tracked(class) {
+                self.track_insert(class, index);
             }
             if let Some(home) = self.homes.get_mut(index as usize) {
                 *home = None;
                 self.above[index as usize] = Above::default();
             }
-            return InstanceId { index, generation: slot.generation };
+            return InstanceId { index, generation };
         }
         let index = self.slots.len() as u32;
         self.slots.push(Slot { generation: 0, instance: Some(instance), place: std::cell::Cell::new(PLACE_UNKNOWN) });
@@ -1524,30 +1531,68 @@ impl Dom {
             self.homes.push(None);
             self.above.push(Above::default());
         }
-        if let Some(set) = self.tracked.get_mut(&class) {
-            set.insert(index);
+        if self.is_tracked(class) {
+            self.track_insert(class, index);
         }
         InstanceId { index, generation: 0 }
+    }
+
+    #[inline(always)]
+    fn is_tracked(&self, class: ClassId) -> bool {
+        let word = (class as usize) >> 6;
+        self.tracked_bits.get(word).is_some_and(|&bits| (bits >> (class & 63)) & 1 != 0)
+    }
+
+    #[inline(never)]
+    fn track_insert(&mut self, class: ClassId, index: u32) {
+        if let Some(set) = self.tracked.get_mut(&class)
+            && set.insert(index)
+        {
+            self.tracked_counts[class as usize] = set.len() as u32;
+        }
+    }
+
+    #[inline(never)]
+    fn track_remove(&mut self, class: ClassId, index: u32) {
+        if let Some(set) = self.tracked.get_mut(&class)
+            && set.remove(&index)
+        {
+            self.tracked_counts[class as usize] = set.len() as u32;
+        }
     }
 
     /// The live instances of exactly `class`, in slot order (the order of a walk over every
     /// slot). The first call for a class scans the arena; later ones read the index `create` /
     /// `free` keep for it.
     pub fn instances_of_class(&mut self, class: ClassId) -> Vec<InstanceId> {
-        self.track_class(class);
+        if !self.is_tracked(class) {
+            self.track_class(class);
+        }
         self.tracked[&class].iter().filter_map(|&index| self.id_at_slot(index)).collect()
     }
 
+    /// Live slots of a class already tracked (`count_of_class` / `instances_of_class`), in slot order, without allocating.
+    #[inline]
+    pub fn tracked_slots(&self, class: ClassId) -> Option<&std::collections::BTreeSet<u32>> {
+        if !self.is_tracked(class) {
+            return None;
+        }
+        self.tracked.get(&class)
+    }
+
     /// How many live instances of exactly `class` there are (the index [`Dom::instances_of_class`] keeps).
+    #[inline]
     pub fn count_of_class(&mut self, class: ClassId) -> usize {
-        self.track_class(class);
-        self.tracked[&class].len()
+        if !self.is_tracked(class) {
+            self.track_class(class);
+        }
+        self.tracked_counts[class as usize] as usize
     }
 
     /// [`Dom::count_of_class`] of a class counted already (0 for one no call has asked for yet)
     #[inline]
     pub fn tracked_count(&self, class: ClassId) -> usize {
-        self.tracked.get(&class).map_or(0, |set| set.len())
+        self.tracked_counts.get(class as usize).copied().unwrap_or(0) as usize
     }
 
     /// Gives a live instance another class in place (a bundle's placeholder becoming the bundle's root:
@@ -1560,11 +1605,11 @@ impl Dom {
         }
         self.defaults.ensure(reflection, class);
         let was_home = self.is_home(id);
-        if let Some(set) = self.tracked.get_mut(&old) {
-            set.remove(&id.index);
+        if self.is_tracked(old) {
+            self.track_remove(old, id.index);
         }
-        if let Some(set) = self.tracked.get_mut(&class) {
-            set.insert(id.index);
+        if self.is_tracked(class) {
+            self.track_insert(class, id.index);
         }
         let default_name = match self.defaults.get(class, K::Name as NameId) {
             Some(Value::String(name)) => name.clone(),
@@ -1843,12 +1888,23 @@ impl Dom {
         self.above_walk = walk;
     }
 
+    #[inline(never)]
     fn track_class(&mut self, class: ClassId) {
         if !self.tracked.contains_key(&class) {
-            let set = (0..self.slots.len() as u32)
+            let set: std::collections::BTreeSet<u32> = (0..self.slots.len() as u32)
                 .filter(|&index| self.slots[index as usize].instance.as_ref().is_some_and(|i| i.class == class))
                 .collect();
+            let count = set.len() as u32;
             self.tracked.insert(class, set);
+            let word = (class as usize) >> 6;
+            if self.tracked_bits.len() <= word {
+                self.tracked_bits.resize(word + 1, 0);
+            }
+            self.tracked_bits[word] |= 1u64 << (class & 63);
+            if self.tracked_counts.len() <= class as usize {
+                self.tracked_counts.resize(class as usize + 1, 0);
+            }
+            self.tracked_counts[class as usize] = count;
         }
     }
 
@@ -1861,8 +1917,8 @@ impl Dom {
         }
         let instance = slot.instance.take()?;
         slot.generation = slot.generation.wrapping_add(1);
-        if let Some(set) = self.tracked.get_mut(&instance.class) {
-            set.remove(&id.index);
+        if self.is_tracked(instance.class) {
+            self.track_remove(instance.class, id.index);
         }
         // (the index drops what it held of it: the stale id says so)
         if instance.flags & flags::INDEXED != 0 {

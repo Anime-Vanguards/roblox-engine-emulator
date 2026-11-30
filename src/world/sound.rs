@@ -1432,29 +1432,42 @@ fn copyable(state: &State, names: &Names, id: InstanceId) -> bool {
 /// recording as [`Change::Removed`], in id order. A move within the DataModel, or outside it, plays none. Only asked with an
 /// observer, for a move from a parent of a Sound or of an instance that holds others; a removal from the DataModel with a Sound in the engine looks at the Sounds when there are
 /// fewer of them than the removed instance has children, else walks what left once more (the move itself walked it).
-fn removed(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+#[inline(never)]
+fn removed(weak: &Weak<Engine>, state: &mut State, names: &Names, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
     let Some(from) = old else { return };
-    let game = engine.world().game;
-    let under = |parent: InstanceId| parent == game || in_data_model(state, game, parent);
-    if new.is_some_and(under) || !under(from) {
-        return;
-    }
     // (the Sound class counted from the recording's first removal on: a run that records nothing pays no class index for Sounds)
     let sounds = state.dom.count_of_class(names.sound);
     if sounds == 0 {
         return;
     }
-    let children = state.dom.at(id).children.len();
-    let all = if children > sounds { Some(state.dom.instances_of_class(names.sound)) } else { None };
-    let state = &*state;
-    let on = |inst: &crate::dom::Instance| inst.class == names.sound && matches!(inst.stored(names.play_on_remove), Some(Value::Bool(true)));
-    let mut left = if on(state.dom.at(id)) { vec![id] } else { Vec::new() };
-    match all {
-        Some(all) => left.extend(all.into_iter().filter(|&sound| sound != id && on(state.dom.at(sound)) && state.dom.is_descendant_of(sound, id))),
-        None if children > 0 => left.extend(state.dom.descendants_where(id, on)),
-        None => {}
+    let Some(engine) = weak.upgrade() else { return };
+    let game = engine.world().game;
+    let under = |parent: InstanceId| parent == game || in_data_model(state, game, parent);
+    if new.is_some_and(under) || !under(from) {
+        return;
     }
-    crate::sort::ord(&mut left);
+    let state = &*state;
+    let children = state.dom.at(id).children.len();
+    let on = |inst: &crate::dom::Instance| inst.class == names.sound && matches!(inst.stored(names.play_on_remove), Some(Value::Bool(true)));
+    let mut left = Vec::new();
+    if on(state.dom.at(id)) {
+        left.push(id);
+    }
+    if children > sounds {
+        if let Some(slots) = state.dom.tracked_slots(names.sound) {
+            for &slot in slots {
+                let Some(sound) = state.dom.id_at_slot(slot) else { continue };
+                if sound != id && on(state.dom.at(sound)) && state.dom.is_descendant_of(sound, id) {
+                    left.push(sound);
+                }
+            }
+        }
+    } else if children > 0 {
+        left.extend(state.dom.descendants_where(id, on));
+    }
+    if left.len() > 1 {
+        crate::sort::ord(&mut left);
+    }
     for sound in left {
         if copyable(state, names, sound) {
             report(state, sound, Change::Removed { from });
@@ -1628,31 +1641,40 @@ pub(super) fn install(engine: &Rc<Engine>) {
     hooks.hierarchy_changed.push(Box::new(move |state, id, old, new| {
         let inst = state.dom.at(id);
         let is_this_sound = inst.class == sound;
-        let leaf = inst.children.is_empty();
         // (PlayOnRemove's copies, for a recording only, of a move from a parent of a Sound or of what holds anything)
-        if old.is_some()
-            && (is_this_sound || !leaf)
-            && state.sounds.observer.is_some()
-            && let Some(engine) = weak.upgrade()
+        if state.sounds.observer.is_some()
+            && old.is_some()
+            && (is_this_sound || !inst.children.is_empty())
         {
-            removed(&engine, state, &n, id, old, new);
+            removed(&weak, state, &n, id, old, new);
         }
-        let inst = state.dom.at(id);
-        let mut upgraded = None;
         if is_this_sound {
             // (a destroyed Sound's playback closes where its playhead is, before it unloads)
-            if state.sounds.observer.is_some() && inst.has(crate::dom::flags::DESTROYED) {
+            if state.sounds.observer.is_some() && state.dom.at(id).has(crate::dom::flags::DESTROYED) {
                 report(state, id, Change::Stop);
             }
             let Some(engine) = weak.upgrade() else { return };
             refresh_load(&engine, state, &n, id, false);
-            upgraded = Some(engine);
+            if !state.sounds.stepped.is_empty() {
+                let bump = u64::from(old.is_some()) + u64::from(new.is_some());
+                if state.sounds.checked_structure.wrapping_add(bump) == state.dom.structure_version {
+                    let same_side = state.dom.at(id).children.is_empty() || {
+                        let game = engine.world().game;
+                        let under = |p: Option<InstanceId>| p.is_some_and(|p| p == game || in_data_model(state, game, p));
+                        under(old) == under(new)
+                    };
+                    if same_side {
+                        state.sounds.checked_structure = state.dom.structure_version;
+                    }
+                }
+            }
+            return;
         }
         if !state.sounds.stepped.is_empty() {
             let bump = u64::from(old.is_some()) + u64::from(new.is_some());
             if state.sounds.checked_structure.wrapping_add(bump) == state.dom.structure_version {
-                let same_side = leaf
-                    || upgraded.or_else(|| weak.upgrade()).is_some_and(|engine| {
+                let same_side = state.dom.at(id).children.is_empty()
+                    || weak.upgrade().is_some_and(|engine| {
                         let game = engine.world().game;
                         let under = |p: Option<InstanceId>| p.is_some_and(|p| p == game || in_data_model(state, game, p));
                         under(old) == under(new)

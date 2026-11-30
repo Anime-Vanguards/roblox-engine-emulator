@@ -408,12 +408,17 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     let input = extension(engine).clone();
     // (the wheel's actions go back at the first frame it did not turn in: deliver_wheel)
     let wheel_input = input.clone();
-    engine.state.borrow_mut().sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(move |_, engine, _| {
-        if wheel_input.wheel_frame.get().is_some() {
-            wheel_rest(engine);
-        }
-        Ok(())
-    }));
+    {
+        let mut state = engine.state.borrow_mut();
+        // (live count of InputAction instances so deliver / deliver_wheel skip the DataModel walk when none exist)
+        state.dom.count_of_class(n.action);
+        state.sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(move |_, engine, _| {
+            if wheel_input.wheel_frame.get().is_some() {
+                wheel_rest(engine);
+            }
+            Ok(())
+        }));
+    }
     let mut hooks = engine.hooks.borrow_mut();
     let (context, action, binding) = (n.context, n.action, n.binding);
     let (move_input, move_names) = (input.clone(), n.clone());
@@ -522,6 +527,12 @@ fn changed(state: &mut State, input: &InputActions, names: &Names, id: InstanceI
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times `reachable` walked the DataModel on this thread (tests)
+    pub(crate) static DELIVER_WALKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// A device's key or mouse button (`key`, a KeyCode item: MouseLeftButton, MouseRightButton and MouseMiddleButton for the
 /// buttons) went down or up: the actions bound to it take it as Roblox delivers it (the module's comment). A host calls it
 /// with no engine borrow held, after it fired UserInputService.InputBegan / InputEnded for the input, and not for input a
@@ -536,10 +547,14 @@ pub fn deliver(engine: &Engine, key: EnumItemId, down: bool) {
             keys.push(key);
         }
     }
-    let mut state = engine.state.borrow_mut();
     if down {
+        let mut state = engine.state.borrow_mut();
+        if state.dom.count_of_class(names.action) == 0 {
+            return;
+        }
         press(&mut state, input, &names, key);
-    } else {
+    } else if !input.holds.borrow().is_empty() {
+        let mut state = engine.state.borrow_mut();
         release(&mut state, input, &names, key);
     }
 }
@@ -553,6 +568,9 @@ pub fn deliver_wheel(engine: &Engine, notches: f64) {
     let Some(wheel) = names.mouse_wheel else { return };
     let input = extension(engine);
     let mut state = engine.state.borrow_mut();
+    if state.dom.count_of_class(names.action) == 0 {
+        return;
+    }
     input.wheel_frame.set(Some(state.sched.frame));
     let groups = reachable(&state, input, &names);
     let mut level: Option<f32> = None;
@@ -657,6 +675,8 @@ fn composite(state: &State, names: &Names, binding: InstanceId, kind: Kind, held
 /// The actions device input reaches, grouped by context in delivery order: (context, its actions), an action without a
 /// context under None last.
 fn reachable(state: &State, input: &InputActions, names: &Names) -> Vec<(Option<InstanceId>, Vec<InstanceId>)> {
+    #[cfg(test)]
+    DELIVER_WALKS.with(|walks| walks.set(walks.get() + 1));
     let Some(game) = state.collection.game else { return Vec::new() };
     let mut found: Vec<(Option<InstanceId>, InstanceId)> = Vec::new();
     let mut stack: Vec<(InstanceId, Option<InstanceId>)> = state.dom.children_of(game).iter().rev().map(|&child| (child, None)).collect();

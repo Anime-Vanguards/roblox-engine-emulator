@@ -14786,6 +14786,62 @@ fn device_input_reaches_bound_actions() {
     assert_eq!(steps, wanted);
 }
 
+/// Device input with no InputAction skips the DataModel walk (deliver and deliver_wheel), while still tracking keys held
+/// down so a press before an action appears and the matching press/release after behave identically to walking every time.
+#[test]
+fn device_input_skips_walk_without_actions_and_tracks_held_keys() {
+    let (lua, engine) = start();
+    run(&lua, &engine, r#"
+        local Folder = Instance.new("Folder")
+        for i = 1, 200 do
+            local p = Instance.new("Part")
+            p.Parent = Folder
+        end
+        Folder.Parent = workspace
+        shared.Log = {}
+    "#);
+    let key = |name: &str| engine.reflection.enum_item("KeyCode", name).unwrap();
+    crate::services::input_actions::DELIVER_WALKS.with(|walks| walks.set(0));
+    // Press LeftShift and E while no InputAction exists: zero walks, keys still tracked as down
+    crate::services::input_actions::deliver(&engine, key("LeftShift"), true);
+    crate::services::input_actions::deliver(&engine, key("E"), true);
+    crate::services::input_actions::deliver_wheel(&engine, 2.0);
+    scheduler::flush_deferred(&lua, &engine).unwrap();
+    assert_eq!(crate::services::input_actions::DELIVER_WALKS.with(|walks| walks.get()), 0, "no walk without InputActions");
+
+    // Actions appear while LeftShift and E are already held
+    run(&lua, &engine, r#"
+        local RS = game:GetService("ReplicatedStorage")
+        local ctx = Instance.new("InputContext")
+        local eAct = Instance.new("InputAction")
+        eAct.Parent = ctx
+        local eBind = Instance.new("InputBinding")
+        eBind.KeyCode = Enum.KeyCode.E
+        eBind.Parent = eAct
+        eAct.Pressed:Connect(function() table.insert(shared.Log, "e+") end)
+        eAct.Released:Connect(function() table.insert(shared.Log, "e-") end)
+
+        local shiftK = Instance.new("InputAction")
+        shiftK.Parent = ctx
+        local skBind = Instance.new("InputBinding")
+        skBind.KeyCode = Enum.KeyCode.K
+        skBind.PrimaryModifier = Enum.KeyCode.LeftShift
+        skBind.Parent = shiftK
+        shiftK.Pressed:Connect(function() table.insert(shared.Log, "shiftK+") end)
+        shiftK.Released:Connect(function() table.insert(shared.Log, "shiftK-") end)
+        ctx.Parent = RS
+    "#);
+    // Releasing E (which was pressed before the action existed) does nothing; pressing K sees LeftShift held; releasing LeftShift releases shiftK
+    for (name, down) in [("E", false), ("K", true), ("LeftShift", false), ("K", false)] {
+        crate::services::input_actions::deliver(&engine, key(name), down);
+        scheduler::flush_deferred(&lua, &engine).unwrap();
+    }
+    let output = run(&lua, &engine, r#"print("log", table.concat(shared.Log, ","))"#);
+    let line = output.iter().find_map(|line| line.strip_prefix("print: log ")).unwrap_or_default();
+    assert_eq!(line, "shiftK+,shiftK-");
+    assert_eq!(crate::services::input_actions::DELIVER_WALKS.with(|walks| walks.get()), 1, "only K press walked");
+}
+
 /// PhysicsService's collision group registry on a server (measured in roblox-sim's 0.747 server: tools/parity/probes/
 /// collision_groups.luau and collision_group_args.luau): Default alone at the start, groups at the lowest free id, the
 /// masks a collidable pair gives, a rename, an unregister and the id a later group takes, the casts, the errors, the
