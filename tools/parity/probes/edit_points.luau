@@ -1,0 +1,311 @@
+-- parity: context=edit capture=studio
+-- Where Studio's edit session runs deferred work, as a plugin's code gets it (captured by a local plugin in a Studio edit
+-- session, script identity 5, by hand: README.md): which RunService events fire, then a task.defer chain started at each
+-- resumption point (a task.wait, task.delay or legacy wait / delay / spawn resumption, a Heartbeat or render-step handler, a
+-- binding, a deferred event's handler, a deferred thread) against the Heartbeats, several timers due together, and where a
+-- ScriptContext.Error handler queued by a deferred handler's error runs.
+local RunService = game:GetService("RunService")
+local ScriptContext = game:GetService("ScriptContext")
+P.sync()
+
+-- 1. which of RunService's events fire in an edit session
+local Names = { "PreRender", "RenderStepped", "PreAnimation", "Stepped", "PreSimulation", "PostSimulation", "Heartbeat" }
+local Fired, Watch = {}, {}
+for _, Name in Names do
+	Fired[Name] = false
+	table.insert(Watch, RunService[Name]:Connect(function()
+		Fired[Name] = true
+	end))
+end
+task.wait(0.25)
+for _, Connection in Watch do
+	Connection:Disconnect()
+end
+local Parts = {}
+for _, Name in Names do
+	table.insert(Parts, Name .. "=" .. tostring(Fired[Name]))
+end
+print("fires " .. table.concat(Parts, ","))
+
+-- the Heartbeats ("|") among what each case notes, from its first note to its last
+local Log = {}
+local function Note(Text)
+	table.insert(Log, Text)
+end
+local Beat = RunService.Heartbeat:Connect(function()
+	Note("|")
+end)
+local Ended = false
+-- (until the case says it has ended, or for `Frames` frames)
+local function Show(Label, Frames)
+	local Since, Count = os.clock(), 0
+	repeat
+		task.wait()
+		Count += 1
+	until (if Frames then Count >= Frames else Ended) or os.clock() - Since > 2
+	task.wait()
+	local First, Last = nil, nil
+	for Index, Entry in Log do
+		if Entry ~= "|" then
+			First = First or Index
+			Last = Index
+		end
+	end
+	print(Label .. " " .. (if First then table.concat(Log, " ", First, Last) else ""))
+	table.clear(Log)
+	Ended = false
+end
+-- a chain of six task.defer steps, begun where it is called
+local function Chain()
+	Note("c0")
+	local Step = 0
+	local function Next()
+		Step += 1
+		Note("c" .. Step)
+		if Step < 6 then
+			task.defer(Next)
+		else
+			Ended = true
+		end
+	end
+	task.defer(Next)
+end
+
+-- 2. a chain from each resumption point
+P.sync()
+table.clear(Log)
+Chain()
+Show("from-resumption")
+P.sync()
+table.clear(Log)
+task.spawn(function()
+	task.wait()
+	Chain()
+end)
+Show("from-wait")
+P.sync()
+table.clear(Log)
+task.delay(0, Chain)
+Show("from-delay")
+P.sync()
+table.clear(Log)
+task.spawn(function()
+	wait()
+	Chain()
+end)
+Show("from-legacy-wait")
+P.sync()
+table.clear(Log)
+delay(0, Chain)
+Show("from-legacy-delay")
+P.sync()
+table.clear(Log)
+spawn(Chain)
+Show("from-legacy-spawn")
+P.sync()
+table.clear(Log)
+task.defer(Chain)
+Show("from-defer")
+P.sync()
+table.clear(Log)
+local Event = Instance.new("BindableEvent")
+Event.Event:Once(Chain)
+Event:Fire()
+Show("from-event")
+P.sync()
+table.clear(Log)
+local Value = Instance.new("IntValue")
+Value.Changed:Once(Chain)
+Value.Value = 1
+Show("from-changed")
+for _, Name in { "Heartbeat", "RenderStepped", "PreRender" } do
+	P.sync()
+	table.clear(Log)
+	RunService[Name]:Once(Chain)
+	Show("from-" .. Name)
+end
+P.sync()
+table.clear(Log)
+RunService:BindToRenderStep("parity-edit-chain", 100, function()
+	RunService:UnbindFromRenderStep("parity-edit-chain")
+	Chain()
+end)
+Show("from-bindtorenderstep")
+
+-- 3. the render step's points: a chain from a binding and from RenderStepped against that render step's RenderStepped (R) and
+-- PreRender (P)
+local Marking = false
+local Render = {}
+table.insert(Render, RunService.RenderStepped:Connect(function()
+	if Marking then
+		Note("R")
+	end
+end))
+table.insert(Render, RunService.PreRender:Connect(function()
+	if Marking then
+		Note("P")
+		Marking = false
+	end
+end))
+P.sync()
+table.clear(Log)
+Marking = true
+RunService:BindToRenderStep("parity-edit-marks", 100, function()
+	RunService:UnbindFromRenderStep("parity-edit-marks")
+	Chain()
+end)
+Show("bindtorenderstep-marks")
+P.sync()
+table.clear(Log)
+Marking = true
+RunService.RenderStepped:Once(Chain)
+Show("renderstepped-marks")
+for _, Connection in Render do
+	Connection:Disconnect()
+end
+
+-- 4. deferred events: a chain of events, a handler that defers and fires, a property write from a deferred thread, a thread
+-- waiting on a signal
+P.sync()
+table.clear(Log)
+local E1, E2, E3 = Instance.new("BindableEvent"), Instance.new("BindableEvent"), Instance.new("BindableEvent")
+E1.Event:Connect(function()
+	Note("e1")
+	E2:Fire()
+end)
+E2.Event:Connect(function()
+	Note("e2")
+	E3:Fire()
+end)
+E3.Event:Connect(function()
+	Note("e3")
+end)
+Note("start")
+E1:Fire()
+Show("event-chain", 6)
+P.sync()
+table.clear(Log)
+local F1, F2 = Instance.new("BindableEvent"), Instance.new("BindableEvent")
+F1.Event:Connect(function()
+	Note("f1")
+	task.defer(Note, "f1-defer")
+	F2:Fire()
+end)
+F2.Event:Connect(function()
+	Note("f2")
+end)
+Note("start")
+task.defer(function()
+	Note("d")
+	F1:Fire()
+end)
+F1:Fire()
+Show("mixed", 6)
+P.sync()
+table.clear(Log)
+local Counter = Instance.new("IntValue")
+Counter.Changed:Connect(function(New)
+	Note("changed" .. New)
+	if New == 1 then
+		task.defer(function()
+			Note("defer-from-changed")
+			Counter.Value = 2
+		end)
+	end
+end)
+Note("start")
+Counter.Value = 1
+Show("property", 6)
+P.sync()
+table.clear(Log)
+local Signal = Instance.new("BindableEvent")
+task.spawn(function()
+	Signal.Event:Wait()
+	Note("waiter")
+	task.defer(Note, "waiter-defer")
+end)
+Signal.Event:Connect(function()
+	Note("handler")
+end)
+Note("start")
+task.defer(function()
+	Note("d")
+	task.spawn(Note, "spawned")
+	Signal:Fire()
+	Note("d-end")
+end)
+Show("spawn-and-wait", 6)
+
+-- 5. timers due together, each deferring work
+P.sync()
+table.clear(Log)
+task.spawn(function()
+	task.wait()
+	Note("wait-a")
+	task.defer(function()
+		Note("wait-a-d1")
+		task.defer(Note, "wait-a-d2")
+	end)
+end)
+task.delay(0, function()
+	Note("delay-a")
+	task.defer(Note, "delay-a-d1")
+end)
+task.spawn(function()
+	task.wait()
+	Note("wait-b")
+	task.defer(Note, "wait-b-d1")
+end)
+task.delay(0, function()
+	Note("delay-b")
+	Ended = true
+end)
+Show("task-due-together")
+P.sync()
+table.clear(Log)
+task.spawn(function()
+	wait()
+	Note("lwait-a")
+	task.defer(function()
+		Note("lwait-a-d1")
+		task.defer(Note, "lwait-a-d2")
+	end)
+end)
+delay(0, function()
+	Note("ldelay-a")
+	task.defer(Note, "ldelay-a-d1")
+end)
+task.spawn(function()
+	wait()
+	Note("lwait-b")
+	task.defer(Note, "lwait-b-d1")
+	Ended = true
+end)
+Show("legacy-due-together")
+
+-- 6. a deferred handler's error: where ScriptContext.Error's handler runs
+P.sync()
+table.clear(Log)
+local Failing = Instance.new("BindableEvent")
+Failing.Event:Connect(function()
+	Note("handler")
+	error("parity-edit handler error")
+end)
+local Heard = ScriptContext.Error:Connect(function(Message)
+	if string.find(Message, "parity%-edit") then
+		Note("error")
+		Ended = true
+	end
+end)
+Failing:Fire()
+Note("fired")
+Show("handler-error")
+P.sync()
+table.clear(Log)
+task.defer(function()
+	Note("deferred")
+	error("parity-edit deferred error")
+end)
+Show("deferred-error")
+Heard:Disconnect()
+Beat:Disconnect()

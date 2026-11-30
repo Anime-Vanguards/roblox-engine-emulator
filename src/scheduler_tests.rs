@@ -160,6 +160,53 @@ fn a_playing_clients_resumption_points_run_as_measured() {
 }
 
 #[test]
+fn an_edit_sessions_resumption_points_run_as_a_playing_clients() {
+    // Measured in Studio 0.748's edit session (a plugin's code, three sessions: tools/parity/probes/edit_points.luau): every due
+    // task.wait / task.delay thread resumes first, then one pass over the deferred queue, then the Heartbeat handlers; every due
+    // wait / delay / spawn thread first, then a full flush; what a binding defers gets one pass before RenderStepped, the rest
+    // runs after the PreRender handlers.
+    let (lua, engine) = start();
+    run(
+        &lua,
+        &engine,
+        r#"
+        local RunService = game:GetService("RunService")
+        _G.Log = {}
+        local function Note(Text) table.insert(_G.Log, Text) end
+        local function Chain(Tag)
+            Note(Tag .. "0")
+            task.defer(function()
+                Note(Tag .. "1")
+                task.defer(function() Note(Tag .. "2") end)
+            end)
+        end
+        for _, Name in { "PreRender", "Heartbeat" } do
+            RunService[Name]:Connect(function() Note("|" .. Name) end)
+        end
+        task.delay(0, function() Chain("d") end)
+        task.spawn(function() task.wait() Chain("w") end)
+        spawn(function() Chain("s") end)
+        delay(0, function() Chain("l") end)
+        RunService:BindToRenderStep("chain", 100, function()
+            RunService:UnbindFromRenderStep("chain")
+            Chain("b")
+        end)
+        "#,
+    );
+    for _ in 0..3 {
+        scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    }
+    let log: Vec<String> = match global(&engine, "Log") {
+        LuaValue::Table(table) => table.sequence_values::<String>().map(Result::unwrap).collect(),
+        other => panic!("{other:?}"),
+    };
+    let log = log.join(" ");
+    assert!(log.contains("d0 w0 d1 w1 |Heartbeat d2 w2"), "{log}");
+    assert!(log.contains("b0 b1 |PreRender b2"), "{log}");
+    assert!(log.contains("s0 l0 s1 l1 s2 l2"), "{log}");
+}
+
+#[test]
 fn a_playing_clients_tween_step_follows_the_prerender_handlers() {
     // Measured in roblox-sim's rendered and headless clients (Studio 0.744's engine, notes/macro/orderprobe.luau and
     // bindprobe.luau): the RenderStepped and PreRender handlers read a tween's value from before the frame's tween step, a tween

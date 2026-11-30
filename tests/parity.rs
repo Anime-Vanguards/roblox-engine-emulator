@@ -146,9 +146,12 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
     if directive("flag=FFlagEnableLoadModule") {
         args.push("--load-module".into());
     }
-    // ("identity=4": the harness's own code at the command bar's identity, as the capture's job ran: run.mjs runInRee)
-    if directive("identity=4") {
-        args.extend(["--identity", "4"].map(str::to_owned));
+    // ("identity=4": the harness's own code at the command bar's identity, as the capture's job ran; "identity=2" with
+    // "context=edit": an edit run whose code is a game script's: run.mjs runInRee)
+    for identity in ["4", "2"] {
+        if directive(&format!("identity={identity}")) {
+            args.extend(["--identity".to_owned(), identity.to_owned()]);
+        }
     }
     // ("studio=false": what a running game refuses that Studio allows: run.mjs runInRee)
     if directive("studio=false") {

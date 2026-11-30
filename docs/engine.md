@@ -349,7 +349,12 @@ Instances expose 16-byte tagged Luau userdata (`slot`, `generation`, API table p
 6. `Heartbeat` → full deferred flush → its parallel point → `LogService.MessageOut` flush
 7. Render step: a client's style pass ("Styles") → `BindToRenderStep` callbacks → `RenderStepped` / `PreRender` → `TweenService` step → full deferred flush (tween events first, then callback-deferred work) → its parallel point
 
-Edit mode (`--mode edit`) keeps Studio's edit order (flush after each resumption, tween step right after callbacks; display cadence keeps 240 Hz edit Heartbeats).
+**Edit mode (`--mode edit`, measured in Studio 0.748's edit session, a plugin's code: `edit_points`):** no simulation step (`PreAnimation`, `Stepped`, `PreSimulation` and `PostSimulation` never fire) and several Heartbeats to a render step (240 Hz edit Heartbeats; the display cadence keeps them). Each Heartbeat resumes as a playing client's frame does:
+1. Legacy `wait` / `delay` / `spawn` resumptions → full deferred flush
+2. Due `task.wait` / `task.delay` threads (in scheduled order) → single deferred pass (newly deferred work waits, and so does a `ScriptContext.Error` handler queued by a deferred handler's error)
+3. `Heartbeat` → full deferred flush → `LogService.MessageOut` flush
+
+The render step: `BindToRenderStep` callbacks → `TweenService` step → single deferred pass → `RenderStepped` / `PreRender` → full deferred flush (the tween step's events first).
 
 ### Timer, TweenService, and re-entrancy rules
 

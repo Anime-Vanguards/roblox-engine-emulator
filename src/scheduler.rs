@@ -2201,14 +2201,13 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
     Ok(())
 }
 
-/// How a timer step lets the deferred work of the threads it resumed run.
+/// How a timer step lets the deferred work of the threads it resumed run: a playing client, a server and Studio's edit session
+/// alike (edit: Studio 0.748, a plugin's code, tools/parity/probes/edit_points.luau)
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TimerFlush {
-    /// a full flush after each resumption (edit mode, as measured in Studio's edit DataModel)
-    EachResumption,
-    /// every due timer first, then one pass (a playing client's task.wait / task.delay step), Heartbeat's handlers taken before it
+    /// every due timer first, then one pass (the task.wait / task.delay step), Heartbeat's handlers taken before it
     OncePass,
-    /// every due timer first, then a full flush (a playing client's wait / delay / spawn step)
+    /// every due timer first, then a full flush (the wait / delay / spawn step)
     AfterAll,
 }
 
@@ -2295,12 +2294,8 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             // (task.delay of a thread that died on an error: refused_resume)
             refused_resume(lua, engine, &timer.thread);
         }
-        if flush == TimerFlush::EachResumption {
-            flush_deferred(lua, engine)?;
-        }
     }
     match flush {
-        TimerFlush::EachResumption => Ok(()),
         TimerFlush::OncePass => {
             // A server's spatial index takes in what entered the Workspace (since its physics step) right after the task.wait /
             // task.delay resumptions, before their deferred pass; it steps no physics there (an unanchored part made at the
@@ -2457,8 +2452,14 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
     if crate::world::sound::step(engine) {
         flush_deferred(lua, engine)?;
     }
-    run_timers(lua, engine, true, None, TimerFlush::EachResumption)?;
-    run_timers(lua, engine, false, limit, TimerFlush::EachResumption)
+    // Studio's edit session resumes its timers as a playing client does (measured, Studio 0.748, a plugin's code in the edit
+    // DataModel, three sessions: tools/parity/probes/edit_points.luau): every due wait / delay / spawn thread first, then a full
+    // flush; then every due task.wait / task.delay thread, in the order they were scheduled, and one pass over the deferred
+    // queue before the Heartbeat handlers (a task.defer chain begun there runs its first step there, the rest after them; a
+    // ScriptContext.Error handler queued by a deferred handler's error runs after them). An edit session has no simulation
+    // step: these open each of its Heartbeats, several to a render step
+    run_timers(lua, engine, true, None, TimerFlush::AfterAll)?;
+    run_timers(lua, engine, false, limit, TimerFlush::OncePass)
 }
 
 /// A server's tween step (heartbeat_timers): the tween step, then the frame's layout point, their events queued as deferred work.
@@ -2668,16 +2669,13 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         drop(point);
     } else {
         // A server (its tweens step before its Heartbeat handlers: heartbeat_timers) and edit mode: the tween step after the
-        // bindings, its events after the RenderStepped and PreRender handlers, one pass for the bindings' deferred work (edit
-        // mode: a full flush)
+        // bindings, its events after the RenderStepped and PreRender handlers, one pass for the bindings' deferred work before
+        // RenderStepped, the rest after PreRender (edit mode measured: Studio 0.748, a plugin's binding that begins a task.defer
+        // chain, tools/parity/probes/edit_points.luau)
         if !server {
             step_tweens_held(lua, engine, &[Phase::TweenStep, Phase::Tween], delta)?;
         }
-        if edit_mode {
-            flush_deferred(lua, engine)?;
-        } else {
-            flush_deferred_once(lua, engine)?;
-        }
+        flush_deferred_once(lua, engine)?;
         {
             let mut state = engine.state.borrow_mut();
             let held = std::mem::take(&mut state.sched.held);
