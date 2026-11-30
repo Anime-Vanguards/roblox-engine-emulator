@@ -391,13 +391,14 @@ fn properties_case(case: &str) -> PathBuf {
 
 /// Each fixture's project mounted by `ree run --rojo` has the values `rojo build` 7.6.1 wrote into its place, property by
 /// property (the --rojo mounts, and a folder's own default.project.json that a `$path` names: "nested"), and says what Rojo warns
-/// of (a `Name` given)
+/// of (a `Name` given); an empty Tags or Attributes given over a meta or model file's empties them ("emptyValues"); a node
+/// whose optional `$path` is missing is its `$className`'s instance, or a service's, with its values and children ("optional")
 #[test]
 fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
     let data = properties_data();
     let dump = std::fs::read_to_string(data.join("dump.luau")).unwrap().replace("\r\n", "\n");
     let dump = dump.trim_end().strip_suffix("return dump").expect("dump.luau returns dump");
-    let cases: [(&str, &[&str]); 10] = [
+    let cases: [(&str, &[&str]); 12] = [
         ("implicit", &[]),
         ("explicit", &[]),
         ("attributes", &[]),
@@ -408,6 +409,8 @@ fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
         ("emitTrue", &[]),
         ("modelRoot", &[]),
         ("modelClass", &[]),
+        ("emptyValues", &[]),
+        ("optional", &[]),
     ];
     for (case, named) in cases {
         let root = properties_case(case);
@@ -541,3 +544,35 @@ fn a_rojo_projects_values_rojo_refuses_are_reported_in_its_words() {
     assert!(lines.iter().any(|line| line.starts_with("warn: ") && line.ends_with(refusal)), "{lines:?}");
 }
 
+/// A folder's own default.project.json (project.rs mount_project_node, the nested mount) takes a node whose optional `$path` is
+/// missing as `rojo build` 7.6.1 does: one with a `$className` is that instance with its values and children, one without is left
+/// out with its children
+#[test]
+fn a_folders_own_project_keeps_a_node_whose_optional_path_is_missing() {
+    let root = scratch("optional-nested");
+    write(
+        &root,
+        &[
+            ("place/default.project.json", r#"{"name": "Place", "tree": {"$className": "DataModel", "ReplicatedStorage": {"Kit": {"$path": "kit"}}}}"#),
+            (
+                "place/kit/default.project.json",
+                r#"{"name": "Kit", "tree": {"$className": "Folder",
+                    "Config": {"$className": "Configuration", "$path": {"optional": "missing"}, "$attributes": {"o": 1}, "Kid": {"$className": "BoolValue"}},
+                    "Gone": {"$path": {"optional": "missing"}, "Kid": {"$className": "BoolValue"}}}}"#,
+            ),
+            (
+                "Harness.luau",
+                "return function(Context)\n\
+                 local Kit = game:GetService('ReplicatedStorage').Kit\n\
+                 print('config', Kit.Config.ClassName, Kit.Config:GetAttribute('o'), Kit.Config.Kid.ClassName, Kit:FindFirstChild('Gone'))\n\
+                 end",
+            ),
+        ],
+    );
+    let harness = root.join("Harness.luau").to_string_lossy().into_owned();
+    let project = root.join("place/default.project.json").to_string_lossy().into_owned();
+    let (_, lines) = run_words(&["--harness", &harness, "--rojo", &project, "--mode", "edit", "--seconds", "0.05"]);
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(lines.iter().any(|line| line == "print: config Configuration 1 BoolValue nil"), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.starts_with("warn:")), "{lines:?}");
+}

@@ -2805,7 +2805,7 @@ fn mount_project_node(
     name: &str,
     mount: &mut MountCounts,
     relative: &str,
-    parent_index: Option<&mut ChildIndex>,
+    mut parent_index: Option<&mut ChildIndex>,
 ) -> Option<InstanceId> {
     let reflection = &engine.reflection;
     let class_name = tree.get("$className").and_then(|value| value.as_str()).filter(|class_name| reflection.class_id(class_name).is_some_and(|class| !reflection.class(class).service));
@@ -2817,17 +2817,24 @@ fn mount_project_node(
                 engine.warn(format!("{project_file}: $path {path} leaves the project's folder; not mounted"));
                 return None;
             }
-            let found = mount_listed_path(engine, base, path, &segments, parent, name, mount, relative, parent_index);
+            let found = mount_listed_path(engine, base, path, &segments, parent, name, mount, relative, parent_index.as_deref_mut());
             if found.is_none() && optional.is_none() {
                 engine.warn(format!("{project_file}: $path {path} names nothing ree can mount; not mounted"));
             }
-            let found = found?;
-            if let Some(class_name) = class_name
-                && let Err(made) = take_node_class(engine, found, class_name)
-            {
-                engine.warn(class_refused(project_file, name, class_name, path, &made));
+            match (found, class_name) {
+                (Some(found), class_name) => {
+                    if let Some(class_name) = class_name
+                        && let Err(made) = take_node_class(engine, found, class_name)
+                    {
+                        engine.warn(class_refused(project_file, name, class_name, path, &made));
+                    }
+                    found
+                }
+                // (an optional `$path` that is missing leaves a node with a `$className` that instance, its values and children, as
+                // `rojo build` 7.6.1 makes it; one without is left out with its children)
+                (None, Some(class_name)) if optional.is_some() => ensure_child_indexed(&mut engine.state.borrow_mut(), reflection, parent, name, class_name, mount, parent_index),
+                (None, _) => return None,
             }
-            found
         }
         None => ensure_child_indexed(&mut engine.state.borrow_mut(), reflection, parent, name, class_name.unwrap_or("Folder"), mount, parent_index),
     };
@@ -3040,8 +3047,13 @@ fn written_where(engine: &Engine, target: InstanceId, name: &str, problem: Strin
 /// them): each property over the target's own, its attributes and tags, when it has some, in place of the target's
 fn merge_values(engine: &Engine, target: InstanceId, dom: &WeakDom) {
     let plan = ModelPlan::new(&engine.reflection, dom, dom.root().children());
+    // (an empty Tags or Attributes given replaces what the instance had: `rojo build` 7.6.1 writes them over a meta file's)
+    let given = dom.root().children().first().and_then(|&root| dom.get_by_ref(root)).map_or(plan::Given::default(), |root| plan::Given {
+        attributes: root.properties.contains_key(&rbx_dom_weak::ustr("Attributes")),
+        tags: root.properties.contains_key(&rbx_dom_weak::ustr("Tags")),
+    });
     let mut state = engine.state.borrow_mut();
-    plan.merge_root_into(&mut state, &engine.reflection, target);
+    plan.merge_root_into(&mut state, &engine.reflection, target, given);
     // (a Source given so is the module's, over the file it came from: a JSON module that has one is a script)
     let instance = state.dom.at_mut(target);
     if instance.source().is_some() {

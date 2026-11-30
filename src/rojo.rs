@@ -366,6 +366,16 @@ fn identity(file: &Path) -> PathBuf {
     std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
 }
 
+/// Whether instance path `segments` names a service or a place's own instance Rojo names by its parent's class
+/// (StarterPlayerScripts, StarterCharacterScripts, Terrain): instances a node needs no `$className` for
+fn is_place_instance(segments: &[String]) -> bool {
+    match segments {
+        [service] => is_service(service),
+        [service, name] => crate::project::place_class(service, name).is_some(),
+        _ => false,
+    }
+}
+
 /// A tree node as Rojo builds it, before it is placed: what its `$path` names, its class and its children
 #[derive(Default)]
 struct Built {
@@ -528,8 +538,10 @@ impl Walk<'_> {
                 self.mounts.push(Placed { mount, ignored, emit_legacy_scripts, values: node.values, values_only: false, class });
             }
             Source::Missing(source) => self.missing.push(Mount { instance: false, path: segments.join("/"), value: source.to_string_lossy().into_owned() }),
-            Source::Skipped => {}
-            Source::None => {
+            // (a node whose optional `$path` is missing is one without a `$path` when Rojo can give it a class: its `$className`,
+            // a service's or a place's own instance's (`rojo build` 7.6.1); else it is left out with its children)
+            Source::Skipped if node.class.is_none() && !is_place_instance(segments) => return,
+            Source::Skipped | Source::None => {
                 let path = segments.join("/");
                 match (node.class, segments.as_slice()) {
                     (Some(class), [_, _, ..]) => self.mounts.push(Placed { mount: Mount { instance: true, path, value: class }, ignored: Vec::new(), emit_legacy_scripts: true, values: node.values, values_only: false, class: None }),

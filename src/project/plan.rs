@@ -326,6 +326,14 @@ impl UnmodeledEntry {
     }
 }
 
+/// Which of the properties [`ModelPlan::merge_root_into`] reads apart the merged root was given, so that they replace the
+/// target's even when empty
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Given {
+    pub attributes: bool,
+    pub tags: bool,
+}
+
 /// A plan's unmodeled values (instances made of the plan share it).
 #[derive(Debug, Default)]
 struct UnmodeledTable {
@@ -1185,8 +1193,9 @@ impl ModelPlan {
     /// Gives `target` the values of the plan's one root: its properties over the target's (one the root lacks is kept), its
     /// attributes and tags when it has any, its Source in memory, and the values the engine doesn't model over the target's.
     /// The target keeps its class, name, children and identity, and no event fires: what a Rojo meta file or project node sets
-    /// on the instance its file, directory or `$path` made (project.rs merge_values).
-    pub fn merge_root_into(&self, state: &mut State, reflection: &Reflection, target: InstanceId) {
+    /// on the instance its file, directory or `$path` made (project.rs merge_values). `given`: the root was given its Attributes
+    /// and its Tags as properties, which then replace the target's even when they hold none (`"Tags": []`, as `rojo build` writes it).
+    pub fn merge_root_into(&self, state: &mut State, reflection: &Reflection, target: InstanceId, given: Given) {
         debug_assert_eq!(self.root_count(), 1);
         let mut texts = Texts::default();
         let node = &self.nodes[0];
@@ -1206,11 +1215,11 @@ impl ModelPlan {
                 _ => None,
             })
             .collect();
-        if !attributes.is_empty() {
+        if !attributes.is_empty() || given.attributes {
             state.dom.at_mut(target).cold_mut().attributes = attributes.into();
         }
         let tags: Vec<Str> = self.tags[extra.tags.range()].iter().map(|&tag| texts.get(self, tag)).collect();
-        if !tags.is_empty() {
+        if !tags.is_empty() || given.tags {
             for tag in &tags {
                 services::note_tag(state, target, tag);
             }
