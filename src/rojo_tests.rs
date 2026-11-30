@@ -341,7 +341,8 @@ fn a_rojo_project_folder_is_the_place_root_for_studio_names() {
 
 /// tests/data/rojo-properties: Rojo projects whose nodes give `$properties` and `$attributes` (every value form, services,
 /// `$className` and `$path` nodes, meta files, model files, nested projects, emitLegacyScripts), each with the values of the place
-/// `rojo build` 7.6.1 made of it (expected.txt: the fixture's dump.luau run on that place in Lune 0.10.5, as spec.json says)
+/// `rojo build` 7.6.1 made of it (expected.txt: the fixture's dump.luau run on that place in Lune 0.10.5, as spec.json says,
+/// but for TagsI's tag held twice, which a client reads once)
 fn properties_data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/rojo-properties")
 }

@@ -3885,6 +3885,30 @@ fn model_files_keep_their_enum_item_attributes() {
     assert!(output.contains(&"print: binary Enum.Font.SourceSans nil".to_string()), "{output:?}");
 }
 
+/// A tag a model file holds twice (`rojo build` writes `"Tags": ["b", "a", "b"]` as given) is one tag, as a 0.747 server and
+/// client read such a place (roblox-sim, two sessions alike; kit parity-backlog/probe/rojo-properties dup-tags): GetTags gives
+/// a and b, GetTagged counts the instance once, and one RemoveTag removes it
+#[test]
+fn a_tag_a_model_file_holds_twice_is_one_tag() {
+    use super::project::{Mount, mount_at};
+    let dir = std::env::temp_dir().join(format!("ree-dup-tags-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Twice.model.json"), r#"{ "className": "Folder", "properties": { "Tags": ["b", "a", "b"] } }"#).unwrap();
+    let (lua, engine) = start();
+    mount_at(&engine, &Mount::parse(&format!("ReplicatedStorage/Twice={}", dir.join("Twice.model.json").to_string_lossy()), false).unwrap()).unwrap();
+    let output = run(&lua, &engine, r#"
+        local Twice = game:GetService("ReplicatedStorage").Twice
+        print("tags", table.concat(Twice:GetTags(), ","), Twice:HasTag("b"), #game:GetService("CollectionService"):GetTagged("b"))
+        Twice:RemoveTag("b")
+        print("removed", table.concat(Twice:GetTags(), ","), Twice:HasTag("b"))
+    "#);
+    drop(lua);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(output.contains(&"print: tags a,b true 1".to_string()), "{output:?}");
+    assert!(output.contains(&"print: removed a false".to_string()), "{output:?}");
+}
+
 /// Model files hold properties and enum items the engine's reflection (data/reflection.json, a newer Studio) has and
 /// rbx-dom's database does not: an InputBinding's Type and PrimaryModifier, KeyCode.MouseWheel, a SurfaceAppearance's
 /// ResampleMode. A Rojo JSON model gives them implicitly or explicitly (`rojo build` 7.7 takes both), and binary and XML

@@ -85,7 +85,7 @@ ReplicatedStorage/StrI StringValue
 ReplicatedStorage/StrI .Value = "x\ny"
 ReplicatedStorage/TagsEmpty Folder
 ReplicatedStorage/TagsI Folder
-ReplicatedStorage/TagsI #tags = a,b,b
+ReplicatedStorage/TagsI #tags = a,b
 ReplicatedStorage/V3I Vector3Value
 ReplicatedStorage/V3I .Value = Vector3(1,2,3)
 ReplicatedStorage/ZBig TextLabel

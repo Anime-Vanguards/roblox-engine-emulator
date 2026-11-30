@@ -883,6 +883,17 @@ impl ModelPlan {
                 Some(Variant::SharedString(names)) => tags.extend(names.data().split(|&byte| byte == 0).filter(|name| !name.is_empty()).map(|name| text.add(name))),
                 _ => {}
             }
+            // (a tag a file holds twice is one tag: a 0.747 server and client give `b, a, b` as a and b, and one RemoveTag removes it;
+            // the first of each kept, a tag's text being one span)
+            let mut kept = tags_start as usize;
+            for index in tags_start as usize..tags.len() {
+                let tag = tags[index];
+                if !tags[tags_start as usize..kept].contains(&tag) {
+                    tags[kept] = tag;
+                    kept += 1;
+                }
+            }
+            tags.truncate(kept);
             let code = match source.properties.get(&source_key) {
                 Some(Variant::String(code)) if !code.is_empty() && memo.script(reflection, class) => Some(text.add(code.as_bytes())),
                 _ => None,
