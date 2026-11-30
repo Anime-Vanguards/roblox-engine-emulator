@@ -254,8 +254,8 @@ pub struct Scheduler {
     /// before the first step, where it reads time() (services/mod.rs install_workspace_and_camera)
     pub game_time: Option<f64>,
     pub frame: u64,
-    /// A playing client's or a server's output lines waiting for LogService.MessageOut: it gets them after the frame's
-    /// Heartbeat handlers and the deferred work they leave ([`deliver_log`])
+    /// The output lines waiting for LogService.MessageOut (a playing client's, a server's, an edit run's): it gets them after
+    /// the frame's Heartbeat handlers and the deferred work they leave ([`deliver_log`])
     pub log_queue: Vec<crate::LogLine>,
     /// While MessageOut's handlers run: a line they log reaches no handler (measured)
     pub delivering_log: bool,
@@ -2093,18 +2093,10 @@ pub(crate) fn refuse_waiter(state: &mut crate::State) {
 }
 
 /// An engine error with no stack where only the State is at hand, logged as [`Engine::output`] logs one: the Output, LogService's
-/// history and, on a playing client and a server, the line MessageOut delivers later in the frame (bare text, as the engine's
-/// messages arrive)
+/// history and the line MessageOut delivers later in the frame (bare text, as the engine's messages arrive)
 fn log_engine_error(state: &mut crate::State, message: String) {
     let now = state.sched.now;
-    if state.log_history.len() == crate::LOG_HISTORY_CAP {
-        state.log_history.pop_front();
-    }
-    let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-    state.log_history.push_back(crate::LogEntry { kind: "error", text: message.clone(), timestamp });
-    if !state.sched.edit_mode && !state.sched.delivering_log {
-        state.sched.log_queue.push(crate::LogLine { kind: "error", text: message.clone(), context: None });
-    }
+    crate::log_line(state, "error", std::rc::Rc::from(message.as_str()), None);
     state.output.add("error", message, None, now);
 }
 
@@ -2484,18 +2476,32 @@ fn heartbeat_handlers(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<(
     deliver_log(lua, engine)
 }
 
-/// LogService.MessageOut on a playing client and on a server: the lines logged since the last delivery, each with its
+/// LogService.MessageOut on a playing client, on a server and in an edit run: the lines logged since the last delivery, each with its
 /// MessageType and a context table, after the frame's Heartbeat handlers and the deferred work they leave, handlers called
 /// later-connected first. Measured in a playing client (Studio 0.744, tools/parity/probes/logservice.luau): a warning logged
 /// at a resumption point, in a deferred thread or in a Heartbeat handler arrives after that frame's Heartbeat handlers, after
 /// the deferred events queued beside it; a line a MessageOut handler logs reaches no handler. A server's game script measured
-/// the same order and the same dropped line. The third argument is always a table (measured, client and server: select("#")
-/// is 3 for print and warn too): a LogService method's converted context, else a new empty one.
+/// the same order and the same dropped line, and so did Studio's edit session (0.748, a plugin's code:
+/// tools/parity/probes/logservice_edit.luau). The third argument is always a table (measured, client, server and edit session:
+/// select("#") is 3 for print and warn too): a LogService method's converted context, else a new empty one.
 pub fn deliver_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
-    let lines = std::mem::take(&mut engine.state.borrow_mut().sched.log_queue);
-    if lines.is_empty() {
+    if engine.state.borrow().sched.log_queue.is_empty() {
         return Ok(());
     }
+    let mut lines = std::mem::take(&mut engine.state.borrow_mut().sched.log_queue);
+    let result = deliver_lines(lua, engine, &mut lines);
+    // (the emptied buffer is the next frame's queue, so a frame of many lines grows nothing: what logging costs a run that never
+    // listens is a slot and a reference count a line; a buffer grown past a few thousand lines is let go)
+    lines.clear();
+    let mut state = engine.state.borrow_mut();
+    if state.sched.log_queue.is_empty() && lines.capacity() <= 4096 {
+        state.sched.log_queue = lines;
+    }
+    result
+}
+
+/// [`deliver_log`]'s lines to MessageOut's handlers, none where LogService or its MessageOut was never made
+fn deliver_lines(lua: &Lua, engine: &Rc<Engine>, lines: &mut Vec<crate::LogLine>) -> LuaResult<()> {
     let Some(log) = crate::services::find_service(engine, engine.world().game, "LogService") else { return Ok(()) };
     let signal = {
         let state = engine.state.borrow();
@@ -2504,7 +2510,7 @@ pub fn deliver_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let Some(signal) = signal else { return Ok(()) };
     engine.state.borrow_mut().sched.delivering_log = true;
     let mut result = Ok(());
-    for line in lines {
+    for line in lines.drain(..) {
         let item = engine.reflection.enum_item("MessageType", match line.kind {
             "warn" => "MessageWarning",
             "error" => "MessageError",
@@ -2522,7 +2528,7 @@ pub fn deliver_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 }
             },
         };
-        result = crate::lua::instance::fire_immediate(lua, engine, signal, &[Value::String(crate::value::Str::from(line.text.as_str())), Value::EnumItem(item), context]);
+        result = crate::lua::instance::fire_immediate(lua, engine, signal, &[Value::String(crate::value::Str::from(&*line.text)), Value::EnumItem(item), context]);
         if result.is_err() {
             break;
         }

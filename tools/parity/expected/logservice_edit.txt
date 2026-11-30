@@ -1,0 +1,58 @@
+# engine: Roblox Studio 0.748.0.7481526, an edit session's plugin code (script identity 5; Workspace.SignalBehavior Deferred)
+# captured: 2026-11-30
+warn after-call,end-of-step,deferred,event,|Hear,out(MessageWarning:parity-log warn one)
+warn history MessageWarning:parity-log warn one
+print after-call,|Hear,out(MessageOutput:parity-log print alone)
+print history MessageOutput:parity-log print alone
+print-and-warns after-calls,|Hear,out(MessageOutput:parity-log print 1 nil true),out(MessageWarning:parity-log warn two),out(MessageWarning:parity-log warn three)
+print-and-warns history MessageOutput:parity-log print 1 nil true,MessageWarning:parity-log warn two,MessageWarning:parity-log warn three
+line-breaks |Hear,out(MessageOutput:parity-log print / second line),out(MessageWarning:parity-log warn / second line)
+line-breaks history MessageOutput:parity-log print / second line,MessageWarning:parity-log warn / second line
+from-heartbeat hb-after-call,|Hear,out(MessageWarning:parity-log from heartbeat)
+from-heartbeat history MessageWarning:parity-log from heartbeat
+from-defer defer-after-call,|Hear,out(MessageWarning:parity-log from defer)
+from-defer history MessageWarning:parity-log from defer
+spawned-error after-spawn,error(parity-log spawned error;;Instance),|Hear,out(MessageError:parity-log spawned error),out(MessageInfo:Stack Begin),out(MessageInfo:Stack End)
+spawned-error history MessageError:parity-log spawned error,MessageInfo:Stack Begin,MessageInfo:Stack End
+index-error error(@144: attempt to index nil with 'parity-log field';<probe>, line @144 / ;Instance),|Hear,out(MessageError:@144: attempt to index nil with 'parity-log field'),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @144),out(MessageInfo:Stack End)
+index-error history MessageError:@144: attempt to index nil with 'parity-log field',MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @144,MessageInfo:Stack End
+named-error error(@148: parity-log named error;<probe>, line @148 - function Inner / <probe>, line @151 - function Outer / ;Instance),|Hear,out(MessageError:@148: parity-log named error),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @148 - function Inner),out(MessageInfo:Script '<probe>', Line @151 - function Outer),out(MessageInfo:Stack End)
+named-error history MessageError:@148: parity-log named error,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @148 - function Inner,MessageInfo:Script '<probe>', Line @151 - function Outer,MessageInfo:Stack End
+level-0 error(parity-log level 0;<probe>, line @156 / ;Instance),|Hear,out(MessageError:parity-log level 0),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @156),out(MessageInfo:Stack End)
+level-0 history MessageError:parity-log level 0,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @156,MessageInfo:Stack End
+table-error error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-error history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+table-empty error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-empty history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+table-two error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-two history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+table-key error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-key history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+table-mixed error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-mixed history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+table-nested error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-nested history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+table-tostring error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+table-tostring history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+number-error error(@177: 5;<probe>, line @177 / ;Instance),|Hear,out(MessageError:@177: 5),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+number-error history MessageError:@177: 5,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+boolean-error error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+boolean-error history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+vector-error error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+vector-error history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+instance-error error(Error occurred, no output from Luau.;<probe>, line @177 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @177),out(MessageInfo:Stack End)
+instance-error history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @177,MessageInfo:Stack End
+nil-error error(Error occurred, no output from Luau.;<probe>, line @182 / ;Instance),|Hear,out(MessageError:Error occurred, no output from Luau.),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @182),out(MessageInfo:Stack End)
+nil-error history MessageError:Error occurred, no output from Luau.,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @182,MessageInfo:Stack End
+handler-error after-fire,|Hear,error(@189: parity-log handler error;<probe>, line @189 / ;Instance),out(MessageError:@189: parity-log handler error),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @189),out(MessageInfo:Stack End)
+handler-error history MessageError:@189: parity-log handler error,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @189,MessageInfo:Stack End
+deferred-error |Hear,error(parity-log deferred error;;Instance),out(MessageError:parity-log deferred error),out(MessageInfo:Stack Begin),out(MessageInfo:Stack End)
+deferred-error history MessageError:parity-log deferred error,MessageInfo:Stack Begin,MessageInfo:Stack End
+log-error after-spawn,error(parity-log log error;<probe>, line @197 / ;Instance),|Hear,out(MessageError:parity-log log error),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @197),out(MessageInfo:Stack End)
+log-error history MessageError:parity-log log error,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @197,MessageInfo:Stack End
+engine-message after-connect,|Hear,out(MessageError:Attempt to connect failed: Passed value is not a function),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @205),out(MessageInfo:Stack End)
+engine-message history MessageError:Attempt to connect failed: Passed value is not a function,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @205,MessageInfo:Stack End
+argument-warning after-info,|Hear,out(MessageWarning:argument #1 expects a string, but boolean was passed),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @210),out(MessageInfo:Stack End),out(MessageInfo:true)
+argument-warning history MessageWarning:argument #1 expects a string, but boolean was passed,MessageInfo:Stack Begin,MessageInfo:Script '<probe>', Line @210,MessageInfo:Stack End,MessageInfo:true
+nested |Hear,nested-after-call,out(MessageWarning:parity-log outer)
+nested history MessageWarning:parity-log outer

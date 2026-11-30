@@ -8751,7 +8751,7 @@ fn camera_roll_render_cframe_and_the_legacy_methods() {
         "##,
     );
     let state = engine.state.borrow();
-    let warned = state.log_history.iter().filter(|entry| entry.text == "SetRoll can only be used on Camera objects with a CameraType of Scriptable").count();
+    let warned = state.log_history.iter().filter(|entry| &*entry.text == "SetRoll can only be used on Camera objects with a CameraType of Scriptable").count();
     assert_eq!(warned, 2, "SetRoll's warnings, on the Fixed camera and the CurrentCamera");
     assert!(!state.log_history.iter().any(|entry| entry.text.contains("is not emulated")));
 }

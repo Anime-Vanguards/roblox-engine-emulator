@@ -704,8 +704,11 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
     }
     let LuaValue::Function(callback) = args.get(1).clone() else {
         // Roblox raises nothing: it logs the message and returns a connection that is not connected, which firing the
-        // signal skips (measured in a playing client, Studio 0.744: tools/parity/probes/signals.luau)
-        engine.output("error", "Attempt to connect failed: Passed value is not a function", None);
+        // signal skips (measured in a playing client, Studio 0.744: tools/parity/probes/signals.luau). Studio's edit session
+        // logs the calling script's stack after it (0.748: tools/parity/probes/logservice_edit.luau); a client's line was
+        // measured as its first line only, so a play run logs the message alone, as before.
+        let trace = engine.options.edit_mode().then(|| super::script_traceback(lua));
+        engine.output("error", "Attempt to connect failed: Passed value is not a function", trace);
         super::cfunction::charge_error_work(engine, crate::cost::CONNECT_FAILED_LOGGED);
         let userdata = lua.create_any_userdata(LConnection(ConnectionId::DISCONNECTED))?;
         return Ok(values([LuaValue::UserData(userdata)]));

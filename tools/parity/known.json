@@ -317,6 +317,16 @@
 			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); ree runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
 		}
 	],
+	"logservice_edit": [
+		{
+			"line": "handler-error after-fire,|Hear,error(@189: parity-log handler error;<probe>, line @189 / ;Instance),out(MessageError:@189: parity-log handler error),out(MessageInfo:Stack Begin),out(MessageInfo:Script '<probe>', Line @189),out(MessageInfo:Stack End)",
+			"why": "edit mode's task.wait resumption: ree flushes the deferred queue fully after it (its older edit measurements), where this Studio 0.748 edit session ran one pass, as a playing client does, so a ScriptContext.Error handler queued by deferred work runs after the Heartbeat handlers in Studio and before them in ree"
+		},
+		{
+			"line": "deferred-error |Hear,error(parity-log deferred error;;Instance),out(MessageError:parity-log deferred error),out(MessageInfo:Stack Begin),out(MessageInfo:Stack End)",
+			"why": "edit mode's task.wait resumption: ree flushes the deferred queue fully after it (its older edit measurements), where this Studio 0.748 edit session ran one pass, as a playing client does, so a ScriptContext.Error handler queued by deferred work runs after the Heartbeat handlers in Studio and before them in ree"
+		}
+	],
 	"logservice_text": [
 		{
 			"line": "nested-functions out MessageError[@41: parity-text named /     Stack Begin /     Script '<probe>', Line @41 - function Named /     Script '<probe>', Line @44 - function Outer /     Stack End] trace [=ParticleSim, line 316 - function Named / =ParticleSim, line 319 - function Outer / ]",

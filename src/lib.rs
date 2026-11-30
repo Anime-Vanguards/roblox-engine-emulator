@@ -311,6 +311,24 @@ fn client_error_text(message: &str, trace: &str) -> String {
     text
 }
 
+/// One line for LogService: GetLogHistory's entry at once, and MessageOut's later in the frame ([`scheduler::deliver_log`]),
+/// unless MessageOut's handlers are running: a line they log reaches no handler (measured on a client, a server and in Studio's
+/// edit session), and in the edit session no history either (0.748: tools/parity/probes/logservice_edit.luau `nested`; a
+/// client's history of such a line is not measured, so a play run keeps it, as before).
+pub(crate) fn log_line(state: &mut State, kind: &'static str, text: Rc<str>, context: Option<Value>) {
+    let delivering = state.sched.delivering_log;
+    if matches!(kind, "print" | "info" | "warn" | "error") && !(delivering && state.sched.edit_mode) {
+        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        if state.log_history.len() == LOG_HISTORY_CAP {
+            state.log_history.pop_front();
+        }
+        state.log_history.push_back(LogEntry { kind, text: text.clone(), timestamp });
+    }
+    if !delivering {
+        state.sched.log_queue.push(LogLine { kind, text, context });
+    }
+}
+
 /// The frames of a Luau traceback (`<chunk>:<line>[ function <name>]` a line) as Roblox's stack text names them, the script's
 /// own code only: `Script '<chunk>', Line <n>`, with ` - function <name>` for a named function ([`client_error_text`]).
 pub(crate) fn stack_frames(trace: &str) -> Vec<String> {
@@ -358,10 +376,11 @@ pub(crate) fn script_error_trace(trace: &str) -> String {
 }
 
 /// An output line LogService.MessageOut has yet to get ([`scheduler::deliver_log`]): its kind (print, info, warn, error), its
-/// text, and the converted context a LogService method gave (MessageOut's third argument; a line without one gets an empty table).
+/// text (the history's entry's own: one allocation a line, held by both until the delivery), and the converted context a
+/// LogService method gave (MessageOut's third argument; a line without one gets an empty table).
 pub struct LogLine {
     pub kind: &'static str,
-    pub text: String,
+    pub text: Rc<str>,
     pub context: Option<Value>,
 }
 
@@ -370,7 +389,7 @@ pub const LOG_HISTORY_CAP: usize = 10_000;
 
 pub struct LogEntry {
     pub kind: &'static str,
-    pub text: String,
+    pub text: Rc<str>,
     pub timestamp: f64,
 }
 
@@ -1187,9 +1206,11 @@ impl Engine {
     }
 
     /// Output.Add with the virtual clock, and the line for LogService.MessageOut, with `context` (a LogService method's converted
-    /// context table) as its third argument. Kinds: print, info (MessageInfo: LogService:Info), warn, error.
+    /// context table) as its third argument. Kinds: print, info (MessageInfo: LogService:Info), warn, error. An error line fires
+    /// ScriptContext.Error in a play run, as ree always has (not measured on a client); Studio's edit session fires it for a
+    /// script's error alone, not for a line the engine logs (measured: a failed Connect; tools/parity/probes/logservice_edit.luau).
     pub fn output_with_context(&self, kind: &'static str, message: impl Into<String>, trace: Option<String>, context: Option<Value>) {
-        self.output_full(kind, message.into(), trace, context, None, kind == "error");
+        self.output_full(kind, message.into(), trace, context, None, kind == "error" && !self.options.edit_mode());
     }
 
     /// An uncaught script error from the scheduler: logs to output and MessageOut, and when `fire_script_context` is true
@@ -1201,7 +1222,8 @@ impl Engine {
     /// An uncaught error raised before any frame ran on its thread: a legacy spawn's or delay's value that is no function
     /// ("attempt to call a number value"). A client's line is the message, a line break and the four spaces its empty stack
     /// leaves, with no Stack Begin and Stack End; ScriptContext.Error gets the message and an empty trace (measured in a 0.747
-    /// playing client and a server: tools/parity/probes/legacy_spawn_args.luau).
+    /// playing client and a server: tools/parity/probes/legacy_spawn_args.luau). An edit run logs the message alone, with no
+    /// stack lines after it (not measured in Studio's edit session: what its other errors suggest).
     pub fn output_error_frameless(&self, message: String, script: Option<InstanceId>) {
         let text = format!("{message}\n    ");
         self.output_text("error", message, Some(text), Some(String::new()), None, script, true);
@@ -1232,29 +1254,37 @@ impl Engine {
     ) {
         let mut state = self.state.borrow_mut();
         let now = state.sched.now;
-        let text = match (text, &trace) {
-            (Some(text), _) => text,
-            (None, Some(trace)) if kind == "error" || kind == "warn" => client_error_text(&message, trace),
-            (None, _) => message.clone(),
+        // (an error's stack, and an engine warning's that carries the script's: a LogService method's argument warning)
+        let stack = match (&text, &trace) {
+            (None, Some(trace)) if kind == "error" || kind == "warn" => Some(trace.as_str()),
+            _ => None,
         };
-        if matches!(kind, "print" | "info" | "warn" | "error") {
-            let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-            if state.log_history.len() == LOG_HISTORY_CAP {
-                state.log_history.pop_front();
+        // LogService.MessageOut gets each line later in the frame (scheduler::deliver_log), and the history at once. On a playing
+        // client and on a server an error's stack is in its text (client_error_text; measured in a server's game script too:
+        // tools/parity/probes/logservice.luau and logservice_text.luau run with run.mjs --server). Studio's edit session logs the
+        // message alone and the stack after it as MessageInfo lines of their own, "Stack Begin", a line per frame (stack_frames)
+        // and "Stack End", to MessageOut and to the history, for a plugin's code (identity 5) and Studio's MCP code (10) alike
+        // (measured in 0.748: tools/parity/probes/logservice_edit.luau): an edit run does the same, given `--identity 2` too, as
+        // the lines are the session's (an edit session runs no game script to measure).
+        if self.options.edit_mode() {
+            log_line(&mut state, kind, Rc::from(message.as_str()), context);
+            if let Some(trace) = stack {
+                log_line(&mut state, "info", Rc::from("Stack Begin"), None);
+                for frame in stack_frames(trace) {
+                    log_line(&mut state, "info", Rc::from(frame), None);
+                }
+                log_line(&mut state, "info", Rc::from("Stack End"), None);
             }
-            state.log_history.push_back(LogEntry { kind, text: text.clone(), timestamp });
+        } else {
+            let text = match (text, stack) {
+                (Some(text), _) => Rc::from(text),
+                (None, Some(trace)) => Rc::from(client_error_text(&message, trace)),
+                (None, None) => Rc::from(message.as_str()),
+            };
+            log_line(&mut state, kind, text, context);
         }
-        if !self.options.edit_mode() && fire_script_context {
+        if fire_script_context {
             self.fire_script_error(&mut state, &message, trace.as_deref(), script);
-        }
-        if !self.options.edit_mode() && !state.sched.delivering_log {
-            // LogService.MessageOut gets the line later in the frame, on a playing client and on a server alike
-            // (scheduler::deliver_log; measured in a server game script, Studio 0.744: print, LogService:Info, :Warn and :Error's
-            // lines of one step arrive after that frame's Heartbeat handlers and the deferred work beside them). An error, and
-            // an engine warning that carries the script's stack, has its stack lines in the text, on a client and on a server
-            // alike (measured in a server's game script too: tools/parity/probes/logservice.luau and logservice_text.luau run
-            // with run.mjs --server).
-            state.sched.log_queue.push(LogLine { kind, text, context });
         }
         state.output.add(kind, message, trace, now);
         if state.output.cap_exceeded {
@@ -1268,26 +1298,29 @@ impl Engine {
     /// when it was called, so the thread's end logs no error line of its own but the stack, each line apart as MessageInfo:
     /// "Stack Begin", a `Script '<chunk>', Line <n>` line per frame, "Stack End". Measured in a playing client (Studio 0.744):
     /// so for a spawned thread, a deferred one, an event handler and a caught table thrown again; ScriptContext.Error gets the
-    /// error's text as for any error.
+    /// error's text as for any error. Studio's edit session the same (0.748, a spawned thread: logservice_edit.luau).
     pub fn uncaught_log_error(&self, message: &str, trace: Option<String>, script: Option<InstanceId>) {
         self.output("info", "Stack Begin", None);
         for frame in trace.as_deref().map(stack_frames).unwrap_or_default() {
             self.output("info", frame, None);
         }
         self.output("info", "Stack End", None);
-        if !self.options.edit_mode() {
-            self.fire_script_error(&mut self.state.borrow_mut(), message, trace.as_deref(), script);
-        }
+        self.fire_script_error(&mut self.state.borrow_mut(), message, trace.as_deref(), script);
     }
 
-    /// ScriptContext.Error (message, stackTrace, script) for a script error, on both playing clients and servers
-    /// (measured in Studio 0.747, tools/parity/probes/logservice.luau & logservice_text.luau). Only when the service
-    /// was made and the event connected.
+    /// ScriptContext.Error (message, stackTrace, script) for a script error, on playing clients, servers and in Studio's edit
+    /// session alike (measured in Studio 0.747, tools/parity/probes/logservice.luau & logservice_text.luau; an edit session
+    /// in 0.748, logservice_edit.luau). Only when the service was made and the event has a handler or a waiter (the trace is
+    /// formatted only then: a run that never listens pays nothing for it).
     fn fire_script_error(&self, state: &mut State, message: &str, trace: Option<&str>, script: Option<InstanceId>) {
         let Some(world) = self.world.get() else { return };
         let reflection = &self.reflection;
-        let found = state.dom.at(world.game).children.iter().copied().find(|&child| &*reflection.class(state.dom.at(child).class).name == "ScriptContext");
+        let Some(class) = reflection.k(KClass::ScriptContext) else { return };
+        let found = state.dom.at(world.game).children.iter().copied().find(|&child| state.dom.at(child).class == class);
         if let (Some(context), Some(event)) = (found, reflection.name_id("Error")) {
+            if !instance::has_event_handlers(state, context, event) {
+                return;
+            }
             let formatted_trace = trace.map(script_error_trace).unwrap_or_default();
             let script_value = script
                 .filter(|&id| state.dom.get(id).is_some())

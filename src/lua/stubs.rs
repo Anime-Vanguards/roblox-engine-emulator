@@ -521,7 +521,7 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let history = lua.create_table_with_capacity(state.log_history.len(), 0)?;
         for (index, line) in state.log_history.iter().enumerate() {
             let entry = lua.create_table_with_capacity(0, 3)?;
-            entry.raw_set("message", line.text.as_str())?;
+            entry.raw_set("message", &*line.text)?;
             let name = match line.kind {
                 "warn" => "MessageWarning",
                 "error" => "MessageError",

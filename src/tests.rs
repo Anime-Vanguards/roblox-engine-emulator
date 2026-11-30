@@ -11726,6 +11726,70 @@ fn a_playing_clients_message_out_arrives_after_the_frames_heartbeat() {
 }
 
 #[test]
+fn an_edit_runs_message_out_and_script_errors_come_as_studios_edit_session_logs_them() {
+    // Measured in a Studio 0.748 edit session, a plugin's code (identity 5) and StudioMCP's (10) alike
+    // (tools/parity/probes/logservice_edit.luau): every line after the frame's Heartbeat; an error's message alone, then its
+    // stack as MessageInfo lines; ScriptContext.Error for a script's error, not for a failed Connect's line, which carries the
+    // stack in edit; a line a MessageOut handler logs reaches neither MessageOut nor the history. An edit run's code at
+    // `--identity 2` gets the same lines.
+    for explicit in [false, true] {
+        let (lua, engine) = start_with(Options { run_context: super::RunContext::Edit, explicit_identity: explicit, ..Options::default() });
+        let output = run(
+            &lua,
+            &engine,
+            r##"
+            local LogService = game:GetService("LogService")
+            local Log = {}
+            local function Mark(Text)
+                Text = string.gsub(table.concat(string.split(Text, "\n"), "/"), "%d+", "N")
+                if Text ~= "|hb" or Log[#Log] ~= "|hb" then
+                    table.insert(Log, Text)
+                end
+            end
+            game:GetService("RunService").Heartbeat:Connect(function()
+                Mark("|hb")
+            end)
+            LogService.MessageOut:Connect(function(Message, Kind)
+                Mark(Kind.Name .. "[" .. Message .. "]")
+                if Message == "outer" then
+                    warn("inner")
+                end
+            end)
+            game:GetService("ScriptContext").Error:Connect(function(Message, Trace, Script)
+                Mark("error[" .. Message .. "|" .. Trace .. "|" .. typeof(Script) .. "]")
+            end)
+            task.wait()
+            warn("outer")
+            Mark("after-call")
+            local function Named()
+                error("named")
+            end
+            task.spawn(Named)
+            task.spawn(error, { "table" })
+            Instance.new("BindableEvent").Event:Connect(nil)
+            task.wait()
+            task.wait()
+            local History = {}
+            for _, Entry in LogService:GetLogHistory() do
+                table.insert(History, Entry.messageType.Name .. "[" .. string.gsub(Entry.message, "%d+", "N") .. "]")
+            end
+            print(table.concat(Log, ","))
+            print(table.concat(History, ","))
+            "##,
+        );
+        let errors = "MessageError[Test:N: named],MessageInfo[Stack Begin],MessageInfo[Script 'Test', Line N - function Named],MessageInfo[Stack End],\
+            MessageError[Error occurred, no output from Luau.],MessageInfo[Stack Begin],MessageInfo[Stack End],\
+            MessageError[Attempt to connect failed: Passed value is not a function],MessageInfo[Stack Begin],MessageInfo[Script 'Test', Line N],MessageInfo[Stack End]";
+        let log = format!(
+            "after-call,error[Test:N: named|Test, line N - function Named/|Instance],error[Error occurred, no output from Luau.||Instance],|hb,MessageWarning[outer],{errors},|hb"
+        );
+        let history = format!("print: MessageWarning[outer],{errors}");
+        assert!(output.iter().any(|line| line.starts_with("print: ") && line.ends_with(&log)), "identity 2 given: {explicit}\n{output:#?}");
+        assert!(output.contains(&history), "identity 2 given: {explicit}\n{output:#?}");
+    }
+}
+
+#[test]
 fn log_history_is_ordered_bounded_and_returns_independent_tables() {
     for server in [false, true] {
         let (lua, engine) = start_with(Options { mode: "play".into(), run_context: if server { super::RunContext::Server } else { super::RunContext::Client }, ..Options::default() });

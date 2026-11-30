@@ -472,7 +472,10 @@ function capture(names, server = false, loopback = false) {
 	// (a top-bar probe needs the client's core scripts, which capture_sim.py does not run: README.md says how it was captured)
 	const topbar = names.filter(name => !loopback && probeOptions(name).topbar);
 	for (const name of topbar) console.error(`parity: ${name}: a top-bar probe, left out: capture it on a client running its core scripts (README.md)`);
-	names = names.filter(name => !topbar.includes(name));
+	// (a probe captured in Studio's edit session, as a plugin's code, which no capture command runs: README.md says how)
+	const studio = names.filter(name => !loopback && probeOptions(name).capture === "studio");
+	for (const name of studio) console.error(`parity: ${name}: captured in a Studio edit session by hand, left out (README.md)`);
+	names = names.filter(name => !topbar.includes(name) && !studio.includes(name));
 	if (!names.length) return;
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-"));
 	const input = path.join(scratch, "bodies.json");
