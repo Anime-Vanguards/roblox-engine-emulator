@@ -13786,6 +13786,43 @@ fn a_mount_leaves_out_a_link_back_up_its_way_down() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A place's own instances take the values the place file stores for them from place content's `init.meta.json` files, in Rojo's
+/// meta file form: `<Place>/Players/init.meta.json` gives Players the published place's CharacterAutoLoads and RespawnTime (the
+/// match place: false and 3, read from its file with Lune), as loading the place file would; a folder that names no instance,
+/// or a value Rojo refuses, is reported
+#[test]
+fn place_content_gives_a_places_services_their_stored_values() {
+    let repo = std::env::temp_dir().join(format!("ree-place-values-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    let place = repo.join("data/place-content/Game");
+    for (file, text) in [
+        ("Players/init.meta.json", r#"{ "properties": { "CharacterAutoLoads": false, "RespawnTime": 3 } }"#),
+        ("Workspace/Nowhere/init.meta.json", r#"{ "properties": { "Gravity": 1 } }"#),
+        ("Lighting/init.meta.json", r#"{ "properties": { "ClockTime": "noon" } }"#),
+        ("init.meta.json", r#"{ "properties": {} }"#),
+    ] {
+        let file = place.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let engine = Engine::new(Options { repo: repo.clone(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    super::project::mount_place_content(&engine, "Game.json");
+    let output = run(&lua, &engine, r#"
+        local Players = game:GetService("Players")
+        print("players", Players.CharacterAutoLoads, Players.RespawnTime)
+    "#);
+    drop(lua);
+    let _ = std::fs::remove_dir_all(&repo);
+    assert!(output.contains(&"print: players false 3".to_string()), "{output:?}");
+    let warnings: Vec<&String> = output.iter().filter(|line| line.starts_with("warn:")).collect();
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    assert!(warnings.iter().any(|line| line.ends_with("Workspace/Nowhere/init.meta.json: no Nowhere in the place")), "{warnings:?}");
+    assert!(warnings.iter().any(|line| line.contains("Lighting/init.meta.json: error applying meta file (Wrong type of value for property Lighting.ClockTime. Expected Float32, got a string")), "{warnings:?}");
+    assert!(warnings.iter().any(|line| line.contains("init.meta.json goes in the folder of its instance's path")), "{warnings:?}");
+}
+
 /// Place content's walk leaves out a link back up its way down, as a mount does.
 #[test]
 fn place_content_leaves_out_a_link_back_up_its_way_down() {

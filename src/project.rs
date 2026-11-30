@@ -4417,9 +4417,9 @@ pub fn use_studio_hierarchy(engine: &Engine, roots: &[String]) -> Option<String>
     Some(path)
 }
 
-/// The model files below place-content directory `dir`, reached through the directories `up`; a link
-/// back to one of those directories is not followed, but noted in `loops` (the link, that directory).
-fn place_content_files(dir: &Path, up: Option<&Above>, files: &mut Vec<PathBuf>, loops: &mut Vec<(String, String)>) {
+/// The model files below place-content directory `dir`, reached through the directories `up`, and its `init.meta.json` files
+/// (`metas`); a link back to one of those directories is not followed, but noted in `loops` (the link, that directory).
+fn place_content_files(dir: &Path, up: Option<&Above>, files: &mut Vec<PathBuf>, metas: &mut Vec<PathBuf>, loops: &mut Vec<(String, String)>) {
     crate::files::note_listing(dir);
     let Ok(read) = std::fs::read_dir(dir) else { return };
     let path = dir.to_string_lossy();
@@ -4431,10 +4431,12 @@ fn place_content_files(dir: &Path, up: Option<&Above>, files: &mut Vec<PathBuf>,
             let via_link = !entry.file_type().is_ok_and(|kind| !kind.is_symlink());
             match via_link.then(|| here.looped_by(&child)).flatten() {
                 Some(above) => loops.push((child.to_string_lossy().into_owned(), above.to_string())),
-                None => place_content_files(&child, Some(&here), files, loops),
+                None => place_content_files(&child, Some(&here), files, metas, loops),
             }
         } else if name.ends_with(".rbxm") || name.ends_with(".rbxmx") || name.ends_with(".rbx") {
             files.push(child);
+        } else if name == "init.meta.json" {
+            metas.push(child);
         }
     }
 }
@@ -4444,8 +4446,10 @@ fn place_content_files(dir: &Path, up: Option<&Above>, files: &mut Vec<PathBuf>,
 /// <Place>/<parent path>/*.rbxm` (or `.rbxmx`, `.rbx`) holds them as Studio serialized them: the directories below the place
 /// are the path of the parent (`ReplicatedStorage/Shared/Rigs`), each file's
 /// roots become its children and replace the snapshot's placeholders of the same names, and the
-/// snapshot adds nothing below them (it can be older than the place). Returns how many roots were
-/// mounted.
+/// snapshot adds nothing below them (it can be older than the place). An `init.meta.json` there gives the place's instance at its
+/// folder's path the values the place file stores for it, in Rojo's meta file form (`{ "properties": { ... }, "attributes": { ... } }`,
+/// [`apply_meta`]): `<Place>/Players/init.meta.json` holds the place's Players' properties (CharacterAutoLoads, RespawnTime), as
+/// a place file carries its services' values. Returns how many roots were mounted.
 pub fn mount_place_content(engine: &Engine, hierarchy: &str) -> usize {
     // a standalone run has no checkout of its own: it reads place content only from a repo named with `--repo`
     let names_input_repo = !engine.options.repo.as_os_str().is_empty();
@@ -4455,8 +4459,9 @@ pub fn mount_place_content(engine: &Engine, hierarchy: &str) -> usize {
     let Some(place) = Path::new(hierarchy).file_stem().map(|stem| stem.to_string_lossy().into_owned()) else { return 0 };
     let top = repo_path(engine, "data/place-content").join(&place);
     let mut files = Vec::new();
+    let mut metas = Vec::new();
     let mut loops = Vec::new();
-    place_content_files(&top, None, &mut files, &mut loops);
+    place_content_files(&top, None, &mut files, &mut metas, &mut loops);
     for (link, above) in loops {
         engine.warn(format!("place content {}: a link back to {}, which would hold itself; not read", normalize(&link), normalize(&above)));
     }
@@ -4546,6 +4551,41 @@ pub fn mount_place_content(engine: &Engine, hierarchy: &str) -> usize {
             state.dom.at_mut(root).set_studio_node(StudioNode::None);
         }
         mounted += roots.len();
+    }
+    // (then the values the place stores for its own instances, a service's first)
+    crate::sort::ord(&mut metas);
+    for file in metas {
+        let path = normalize(&file.to_string_lossy());
+        let segments: Vec<String> = file.parent().and_then(|dir| dir.strip_prefix(&top).ok()).map(|rel| rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        let Some(service_name) = segments.first() else {
+            engine.warn(format!("place content {path}: an init.meta.json goes in the folder of its instance's path (Players/init.meta.json)"));
+            continue;
+        };
+        let game = engine.world().game;
+        let Ok(mut target) = services::get_service(engine, game, service_name) else {
+            engine.warn(format!("place content {path}: {service_name} is not a service"));
+            continue;
+        };
+        let mut missing = None;
+        for segment in &segments[1..] {
+            crate::lua::instance::materialize(engine, target);
+            match find_child(&engine.state.borrow(), target, segment) {
+                Some(child) => target = child,
+                None => {
+                    missing = Some(segment.clone());
+                    break;
+                }
+            }
+        }
+        if let Some(segment) = missing {
+            engine.warn(format!("place content {path}: no {segment} in the place"));
+            continue;
+        }
+        let Some(meta) = read_meta(engine, &path, true) else { continue };
+        if let Some(class_name) = &meta.class_name {
+            engine.warn(format!("place content {path}: className {class_name} names no class here (the place's instance is there); its values are applied"));
+        }
+        apply_meta(engine, target, meta, &path);
     }
     mounted
 }
