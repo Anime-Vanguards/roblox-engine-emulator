@@ -620,6 +620,22 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // SoundService:SetListener's choice (lua/services.luau), kept where a recording reads where it hears from (world/sound.rs Listener)
+    let e = engine.clone();
+    r.set(
+        "SoundListener",
+        super::lua_fn(lua, move |_, (kind, value): (String, LuaValue)| {
+            use crate::world::sound::Listener;
+            let listener = match kind.as_str() {
+                "CFrame" => crate::world::cframe_arg(&value).map(|cframe| Listener::CFrame(Box::new(cframe))),
+                "ObjectPosition" => super::instance_id(&value).map(Listener::ObjectPosition),
+                "ObjectCFrame" => super::instance_id(&value).map(Listener::ObjectCFrame),
+                _ => None,
+            };
+            e.state.borrow_mut().sounds.listener = listener.unwrap_or_default();
+            Ok(())
+        })?,
+    )?;
     let e = engine.clone();
     r.set(
         "LocalPlayer",

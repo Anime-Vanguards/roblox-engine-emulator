@@ -137,6 +137,122 @@ fn the_shared_fixture_is_what_the_recorder_writes() {
     assert!((0.2..0.33).contains(&looped), "the loop goes round within its region: {looped}");
     near(number(&rows[9], "timePosition"), 1.5, "a local play starts where Play would");
     assert_eq!(summary["sounds"], 5, "the starts: plays, resumes, local plays");
+    // its Sounds play flat: no place on any row and no listener (the file a recorder wrote before voices had places)
+    assert!(rows.iter().all(|row| row.get("emitter").is_none() && row.get("rollOffMode").is_none()), "flat rows carry no place");
+    assert!(events.get("listener").is_none(), "no listener without a placed voice");
+}
+
+/// Each `set` that only places a voice anew carries the playhead a reader that started the voice from the voice's previous row
+/// has reached (ror's audio.rs Voice: held to the played part's start, on by time × speed, round the loop), unrounded: a flat
+/// reader that starts the voice again at every row plays on without a seam. `lengths`: each sound id's asset length.
+fn seamless(rows: &[Json], lengths: &[(&str, f64)]) -> usize {
+    let transport = ["soundId", "volume", "groupVolume", "playbackSpeed", "looped", "playbackRegion", "loopRegion"];
+    let mut checked = 0;
+    let mut last: std::collections::HashMap<u64, &Json> = std::collections::HashMap::new();
+    for row in rows {
+        let voice = row["voice"].as_u64().unwrap();
+        if let Some(prev) = last.get(&voice)
+            && row["event"] == "set"
+            && transport.iter().all(|key| row[key] == prev[key])
+            && ["emitter", "rollOffMode", "rollOffMinDistance", "rollOffMaxDistance", "rollOffScale"].iter().any(|key| row.get(key) != prev.get(key))
+        {
+            let length = lengths.iter().find(|(id, _)| row["soundId"] == *id).map_or(f64::INFINITY, |(_, length)| *length);
+            let at = number(prev, "timePosition") + (number(row, "time") - number(prev, "time")) * number(prev, "playbackSpeed");
+            let wanted = if prev["looped"] == true && at >= length { at % length } else { at };
+            let got = number(row, "timePosition");
+            assert!((got - wanted).abs() < 1e-9, "voice {voice} moves on from {got}, a reader has it at {wanted}: {row}");
+            checked += 1;
+        }
+        last.insert(voice, row);
+    }
+    checked
+}
+
+/// tests/data/sound-log/spatial/events.json is what the recorder writes of spatial/harness.luau, byte for byte
+/// (`REE_WRITE_SOUND_FIXTURE=1` rewrites it): where each voice is heard from (#80 D), the rows that only place a voice anew, and the
+/// listener (a renderer's mixer reads it)
+#[test]
+fn the_spatial_fixture_is_what_the_recorder_writes() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("sound-log").join("spatial");
+    let source = std::fs::read_to_string(data.join("harness.luau")).unwrap();
+    let (events, _) = record_file("spatial", &source, 1.5, &[]);
+    let fixture = data.join("events.json");
+    if std::env::var_os("REE_WRITE_SOUND_FIXTURE").is_some() {
+        std::fs::write(&fixture, &events).unwrap();
+    }
+    let kept = std::fs::read_to_string(&fixture).unwrap_or_default().replace("\r\n", "\n");
+    assert_eq!(events, kept, "the recorder no longer writes tests/data/sound-log/spatial/events.json: rewrite it with REE_WRITE_SOUND_FIXTURE=1 once the change is meant");
+    let events: Json = serde_json::from_str(&events).unwrap();
+    let rows = rows(&events);
+    // the flat Sound's rows carry no place; every row of the others does
+    for row in &rows {
+        assert_eq!(row.get("emitter").is_none(), row["sound"] == "Workspace.Flat", "{row}");
+    }
+    let of = |name: &str| -> Vec<&Json> { rows.iter().filter(|row| row["sound"].as_str().unwrap().ends_with(name)).collect() };
+    let tone = of("Tone");
+    assert_eq!(tone[0]["event"], "play");
+    assert_eq!(tone[0]["emitter"], serde_json::json!({ "kind": "BasePart", "path": "Workspace.Speaker", "position": [0.0, 10.0, -5.0] }));
+    assert_eq!((tone[0]["rollOffMode"].as_str(), number(tone[0], "rollOffMinDistance"), number(tone[0], "rollOffMaxDistance"), number(tone[0], "rollOffScale")), (Some("Linear"), 4.0, 40.0, 1.0));
+    // a set a frame while the part moves, to x = 30, none while it keeps still, then the roll-off, flat, placed again, stop
+    let moves: Vec<f64> = tone.iter().filter(|row| row["event"] == "set" && row["emitter"].is_object() && number(row, "rollOffMaxDistance") == 40.0).map(|row| row["emitter"]["position"][0].as_f64().unwrap()).collect();
+    assert_eq!(moves, (1..=30).map(f64::from).collect::<Vec<_>>(), "one set a frame as it moves");
+    let tail: Vec<String> = tone.iter().skip(31).map(|row| format!("{} {}", row["event"].as_str().unwrap(), row["emitter"].get("position").map_or("null".to_string(), |at| at.to_string()))).collect();
+    assert_eq!(tail, ["set [30.0,10.0,-5.0]", "set null", "set [30.0,10.0,-5.0]", "stop [30.0,10.0,-5.0]"]);
+    assert_eq!(number(tone[31], "rollOffMaxDistance"), 20.0);
+    assert!(tone[32].get("rollOffMode").is_none(), "a flat row has no roll-off");
+    // the Sound in the attachment of the turned part, heard at the attachment's world position
+    let chime = of("Chime");
+    assert_eq!(chime[0]["emitter"], serde_json::json!({ "kind": "Attachment", "path": "Workspace.Post.Bell", "position": [4.0, 10.0, 0.0] }));
+    assert_eq!(chime.iter().map(|row| row["event"].as_str().unwrap()).collect::<Vec<_>>(), ["play", "stop"], "a still emitter writes nothing");
+    assert_eq!(seamless(&rows, &[("rbxassetid://9100000007", 2.0), ("rbxassetid://9100000006", 0.5)]), 33);
+    // the listener: the CFrame, the part's CFrame, the camera's
+    let listener: Vec<Vec<f64>> = events["listener"].as_array().unwrap().iter().map(|entry| entry["cframe"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
+    assert_eq!(listener.len(), 3, "{listener:?}");
+    assert_eq!(listener[0], [0.0, 10.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(&listener[1][..3], [10.0, 10.0, 0.0]);
+    near(listener[1][5], 1.0, "the part's turn");
+    assert_eq!(&listener[2][..3], [0.0, 10.0, 10.0]);
+}
+
+/// Many voices moving in one frame: a row each a frame, each playing on without a seam; a listener that never moves is one entry
+#[test]
+fn many_voices_moving_at_once_each_play_on_without_a_seam() {
+    let (events, _) = record(
+        "many-moving",
+        r#"
+	local Sounds = {}
+	for Index = 1, 12 do
+		local P = Instance.new("Part")
+		P.Anchored = true
+		P.Position = Vector3.new(Index, 0, -10)
+		P.Parent = workspace
+		local S = New(if Index % 2 == 0 then TWO else HALF, "Voice" .. Index, P)
+		S.Looped = true
+		S:Play()
+		table.insert(Sounds, S)
+	end
+	Frames(2)
+	for Step = 1, 20 do
+		for Index, S in Sounds do
+			S.Parent.Position = Vector3.new(Index, Step * 0.5, -10)
+			if Step == 10 then
+				S.RollOffMode = Enum.RollOffMode.LinearSquare -- the same frame: one row
+			end
+		end
+		task.wait()
+	end
+"#,
+        0.8,
+    );
+    let rows = rows(&events);
+    let mut per_frame: std::collections::HashMap<(u64, u64), usize> = std::collections::HashMap::new();
+    for row in rows.iter().filter(|row| row["event"] == "set") {
+        *per_frame.entry((row["voice"].as_u64().unwrap(), row["frame"].as_u64().unwrap())).or_default() += 1;
+    }
+    assert!(per_frame.values().all(|&count| count == 1), "a row a voice a frame");
+    assert_eq!(per_frame.len(), 12 * 20);
+    assert_eq!(seamless(&rows, &[("rbxassetid://9100000007", 2.0), ("rbxassetid://9100000006", 0.5)]), 12 * 20);
+    assert_eq!(events["listener"].as_array().unwrap().len(), 1, "the camera keeps still");
 }
 
 /// Two changes before a sample keep their own values, a rename shows from the change after it, and a Sound destroyed (and freed)

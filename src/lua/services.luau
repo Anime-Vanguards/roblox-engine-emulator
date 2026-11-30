@@ -2323,7 +2323,8 @@ end)
 
 -- SoundService's listener: Camera until set; SetListener(type, value) takes a CFrame for CFrame, a BasePart or Model for the
 -- Object types ("SoundService:SetListener called with an incorrect argument." without one, "SoundService:SetListener value
--- given is not a valid CFrame when given Enum.ListenerType.CFrame" for anything else there), and GetListener answers it. (The
+-- given is not a valid CFrame when given Enum.ListenerType.CFrame" for anything else there), and GetListener answers it. The
+-- engine keeps the choice too (R.SoundListener: world/sound.rs Listener), where a recording reads where the listener is. (The
 -- mixer's clock, GetMixerTime, is the audio device's: not emulated.)
 Method("SoundService", "GetListener", function(Self)
 	local Listener = Extra(Self).Listener
@@ -2345,6 +2346,7 @@ Method("SoundService", "SetListener", function(Self, Type, ...)
 		Value = nil
 	end
 	Extra(Self).Listener = { Type, Value }
+	R.SoundListener(Type.Name, Value)
 end)
 
 -- MaterialService: a material's base override is the material's name until SetBaseMaterialOverride names another (any text,

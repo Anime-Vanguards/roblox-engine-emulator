@@ -413,7 +413,7 @@ fn holder(state: &State, engine: &Engine, id: InstanceId) -> Holder {
 
 /// Model:GetPivot as lua/services.luau has it: the PrimaryPart's pivot, else the stored
 /// WorldPivotData, else the centre of its parts' world-axis bounds (the identity without parts).
-fn model_pivot(state: &State, engine: &Engine, model: InstanceId) -> Affine3A {
+pub(crate) fn model_pivot(state: &State, engine: &Engine, model: InstanceId) -> Affine3A {
     let reflection = &engine.reflection;
     if let Some(Value::Instance(primary)) = name(engine, "PrimaryPart").and_then(|primary| state.dom.raw_get(model, primary)) {
         let offset = name(engine, "PivotOffset").map(|offset| frame::affine_of(state.dom.raw_get(*primary, offset))).unwrap_or(Affine3A::IDENTITY);

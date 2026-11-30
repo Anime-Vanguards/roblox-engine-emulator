@@ -40,9 +40,10 @@
 //!   the rest.
 //!
 //! Not modelled: where in the frame a client's mixer moves the playhead (a 1024-sample block of its 48 kHz output, 21.33 ms of real
-//! time, whenever it falls), PlayOnRemove's copy (nothing a script reads), roll-off, SoundGroups beyond the gain a recording
-//! hears ([`group_volume`]), PlaybackLoudness (a playing Sound's read reports itself, Output `missing`), and a mounted
-//! Sound whose Playing is set before any script touches it (it starts when something asks of it).
+//! time, whenever it falls), PlayOnRemove's copy (nothing a script reads), roll-off and panning (nothing a script reads: a
+//! recording says where each voice is heard from, [`Listener`], and a renderer's mixer applies them), SoundGroups beyond the gain
+//! a recording hears ([`group_volume`]), PlaybackLoudness (a playing Sound's read reports itself, Output `missing`), and a
+//! mounted Sound whose Playing is set before any script touches it (it starts when something asks of it).
 //!
 //! **What a recording hears** (record/mod.rs's sound log, through [`Sounds::observe`]; nothing is reported without an observer): each
 //! [`Change`] of what a mixer would play, at the moment it happens, as this module's own state has it. A Sound is heard while its
@@ -220,8 +221,24 @@ struct DefaultGetters {
     is_paused: Option<(NameId, WeakGetter)>,
 }
 
+/// Where SoundService hears from (lua/services.luau's SetListener tells it, `R.SoundListener`): the CurrentCamera until set.
+/// A recording reads the CFrame it gives each frame (record/mod.rs `listen`), as a 0.747 client hears (measured 2026-11-30 on
+/// own tones, docs/cli.md "Where a voice is heard from"): `Camera` the CurrentCamera's CFrame, `CFrame` the one given (the camera
+/// moving changes nothing), `ObjectPosition` the object's position turned as the camera is, `ObjectCFrame` the object's CFrame;
+/// a Model's is its pivot. An object that left the DataModel is heard where it was. (The CFrame boxed: State's layout as it was.)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Listener {
+    #[default]
+    Camera,
+    CFrame(Box<glam::Affine3A>),
+    ObjectPosition(InstanceId),
+    ObjectCFrame(InstanceId),
+}
+
 /// The engine's Sounds (State.sounds).
 pub struct Sounds {
+    /// Where SoundService hears from ([`Listener`])
+    pub listener: Listener,
     names: Option<Rc<Names>>,
     pub kept: FxHashMap<InstanceId, Playback>,
     /// Those the step looks at: a load due or waiting, or playing and loaded
@@ -253,6 +270,7 @@ pub struct Sounds {
 impl Default for Sounds {
     fn default() -> Self {
         Sounds {
+            listener: Listener::Camera,
             names: None,
             kept: FxHashMap::default(),
             stepped: Vec::new(),

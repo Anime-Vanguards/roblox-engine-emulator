@@ -84,7 +84,7 @@ use super::{
     world::{self, Emission, WorldEvent, frame},
 };
 use crate::dom::flags;
-use encode::{cframe_json, numbers, round, to_json};
+use encode::{cframe_json, cframe_numbers, numbers, round, to_json};
 
 /// How a tracked property plays back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,8 +336,8 @@ struct PlayerTrack {
 const SOUND_VERSION: u32 = 2;
 
 /// One row of events.json's sound log: a change of one voice (a playback a mixer plays on its own), with everything it plays from
-/// then, as it was at the change (world/sound.rs [`world::sound::Heard`]). Field order is the file's.
-#[derive(Serialize)]
+/// then, as it was at the change (world/sound.rs [`world::sound::Heard`]). Field order is the file's (its `Serialize`).
+#[derive(Clone)]
 struct SoundRow {
     /// Seconds on the recording's timeline (the frames' virtual clock) when the change happened
     time: f64,
@@ -348,20 +348,114 @@ struct SoundRow {
     local: bool,
     /// The Sound's full name at the change (a display path: the voice is what follows one playback)
     sound: String,
-    #[serde(rename = "soundId")]
     sound_id: String,
     volume: f64,
-    #[serde(rename = "groupVolume")]
     group_volume: f64,
-    #[serde(rename = "playbackSpeed")]
     speed: f64,
-    #[serde(rename = "timePosition")]
     position: f64,
     looped: bool,
-    #[serde(rename = "playbackRegion")]
     playback_region: Option<[f64; 2]>,
-    #[serde(rename = "loopRegion")]
     loop_region: Option<[f64; 2]>,
+    /// Where the voice is heard from ([`Spot`]): on every row of a voice once it has been heard from a part or an attachment
+    /// (`emitter` null while it plays flat); None on the rows of a voice that never was, which keep the fields they had before
+    /// #80 D (boxed: a flat row is no bigger than it was)
+    place: Option<Box<RowPlace>>,
+}
+
+/// A spatial voice's row's `emitter` (None: `null`, flat now) and, with an emitter, its `rollOffMode`, `rollOffMinDistance`,
+/// `rollOffMaxDistance` and `rollOffScale`.
+#[derive(Clone)]
+struct RowPlace {
+    emitter: Option<Emitter>,
+    roll_off: Option<(&'static str, f64, f64, f64)>,
+}
+
+impl Serialize for SoundRow {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let placed = self.place.as_ref().map_or(0, |place| if place.roll_off.is_some() { 5 } else { 1 });
+        let mut row = serializer.serialize_struct("SoundRow", 14 + placed)?;
+        row.serialize_field("time", &self.time)?;
+        row.serialize_field("frame", &self.frame)?;
+        row.serialize_field("event", self.event)?;
+        row.serialize_field("voice", &self.voice)?;
+        row.serialize_field("local", &self.local)?;
+        row.serialize_field("sound", &self.sound)?;
+        row.serialize_field("soundId", &self.sound_id)?;
+        row.serialize_field("volume", &self.volume)?;
+        row.serialize_field("groupVolume", &self.group_volume)?;
+        row.serialize_field("playbackSpeed", &self.speed)?;
+        row.serialize_field("timePosition", &self.position)?;
+        row.serialize_field("looped", &self.looped)?;
+        row.serialize_field("playbackRegion", &self.playback_region)?;
+        row.serialize_field("loopRegion", &self.loop_region)?;
+        if let Some(place) = &self.place {
+            row.serialize_field("emitter", &place.emitter)?;
+            if let Some((mode, min, max, scale)) = place.roll_off {
+                row.serialize_field("rollOffMode", mode)?;
+                row.serialize_field("rollOffMinDistance", &min)?;
+                row.serialize_field("rollOffMaxDistance", &max)?;
+                row.serialize_field("rollOffScale", &scale)?;
+            }
+        }
+        row.end()
+    }
+}
+
+impl SoundRow {
+    /// Fills in where the row's voice is heard from ([`Spot`]): nothing for a voice never heard from a part or an attachment,
+    /// `emitter: null` for one flat now, else the emitter and its roll-off.
+    fn place(&mut self, placed: Option<&Option<Spot>>, state: &State, reflection: &crate::Reflection) {
+        self.place = placed.map(|spot| {
+            Box::new(match spot {
+                None => RowPlace { emitter: None, roll_off: None },
+                Some(spot) => RowPlace {
+                    emitter: Some(Emitter { kind: spot.kind, path: state.dom.full_name(reflection, spot.parent), position: spot.position }),
+                    roll_off: Some((spot.mode, spot.min, spot.max, spot.scale)),
+                },
+            })
+        });
+    }
+}
+
+/// Where a reader that started a voice from `row` has its playhead at `now` (ror's crates/ror/src/audio.rs `Voice`): the row's
+/// position held to the played part's start, on by the time since the row times its playbackSpeed, gone round the looped part
+/// (`length`: the asset's, once loaded). What a row that only places the voice anew carries ([`Inner::moved`]).
+fn advanced(row: &SoundRow, now: f64, length: Option<f64>) -> f64 {
+    let length = length.unwrap_or(f64::INFINITY);
+    let (start, end) = match row.playback_region {
+        Some([min, max]) if max > min => (min.max(0.0).min(length), max.min(length)),
+        _ => (0.0, length),
+    };
+    let (loop_start, loop_end) = match row.loop_region {
+        Some([min, max]) if max > min && max.min(end) > min.max(start) => (min.max(start), max.min(end)),
+        _ => (start, end),
+    };
+    let at = row.position.max(start) + (now - row.time) * row.speed;
+    if row.looped && loop_end > loop_start && loop_end.is_finite() && at >= loop_end { loop_start + (at - loop_end) % (loop_end - loop_start) } else { at }
+}
+
+/// A spatial row's `emitter`: what the Sound is heard from (its parent, a `BasePart` or an `Attachment`) and where, in world studs.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Emitter {
+    kind: &'static str,
+    /// The parent's full name (a display path)
+    path: String,
+    position: [f64; 3],
+}
+
+/// Where a Sound is heard from and how it rolls off, as a 0.747 client hears it (measured 2026-11-30: docs/engine.md "Sounds"): a
+/// Sound whose parent is a BasePart is heard at the part's position (its centre, whatever its size), one in an Attachment at the
+/// attachment's world position, anything else flat. Rounded as the rows are, so a part that keeps still writes nothing.
+#[derive(Clone, Debug, PartialEq)]
+struct Spot {
+    kind: &'static str,
+    parent: InstanceId,
+    position: [f64; 3],
+    mode: &'static str,
+    min: f64,
+    max: f64,
+    scale: f64,
 }
 
 /// A Sound's open voice: from the first start heard until its stop or end ([`Inner::hear`]).
@@ -371,6 +465,36 @@ struct Voice {
     heard: bool,
     /// The SoundGroup gain its last row had (a group's change writes a row where it differs)
     group_volume: f64,
+    /// Where its last row put it: None while it never was heard from a part or an attachment (its rows carry no emitter),
+    /// `Some(None)` flat since
+    placed: Option<Option<Spot>>,
+    /// Its last row ([`Inner::sound_log`]): a row that only moves it plays on from there ([`Inner::moved`])
+    last_row: usize,
+}
+
+/// What a recording reads to place its voices ([`Inner::spot`]), interned once.
+struct SpotNames {
+    part: ClassId,
+    attachment: ClassId,
+    mode: NameId,
+    min: NameId,
+    max: NameId,
+    scale: NameId,
+    sound_service: ClassId,
+}
+
+impl SpotNames {
+    fn of(reflection: &crate::Reflection) -> Option<SpotNames> {
+        Some(SpotNames {
+            part: reflection.class_id("BasePart")?,
+            attachment: reflection.class_id("Attachment")?,
+            mode: reflection.name_id("RollOffMode")?,
+            min: reflection.name_id("RollOffMinDistance")?,
+            max: reflection.name_id("RollOffMaxDistance")?,
+            scale: reflection.name_id("RolloffScale")?,
+            sound_service: reflection.class_id("SoundService")?,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -456,6 +580,17 @@ struct Inner {
     /// The SoundGroup class and the Volume name (a group's change reaches the voices in it)
     sound_group: Option<ClassId>,
     volume: Option<NameId>,
+    /// What places a voice ([`Inner::spot`]); None where the reflection lacks it
+    spot_names: Option<SpotNames>,
+    /// The game, and its SoundService once found (a spatial voice reads its RolloffScale)
+    game: Option<InstanceId>,
+    sound_service: Option<InstanceId>,
+    /// Sounds with an open voice that moved in the hierarchy since the last sample: a flat one may now be heard from a part
+    reparented: Vec<InstanceId>,
+    /// A voice has been heard from a part or an attachment: the listener is followed from then on ([`listen`])
+    spatial: bool,
+    /// events.json's `listener`: where the recorded world hears from, at the first spatial voice and at each change after
+    listener: Vec<(f64, [f64; 12])>,
     /// Attachment records sampled every frame
     sampled: FxHashSet<usize>,
     camera: Vec<(u32, Affine3A, f64)>,
@@ -570,20 +705,31 @@ impl Recorder {
         }
         state.sound_group = engine.reflection.class_id("SoundGroup");
         state.volume = engine.reflection.name_id("Volume");
+        state.spot_names = SpotNames::of(&engine.reflection);
+        state.game = Some(engine.world().game);
         let lighting_id = state.lighting_id;
         let inner = Rc::new(RefCell::new(state));
         // the sound log: every change of what a mixer plays, as world/sound.rs makes it (the recorded engine's only)
+        // (the hooks live in the engine: they hold it weakly)
         let heard = inner.clone();
-        let reflection = engine.reflection.clone();
-        engine.state.borrow_mut().sounds.observe(Rc::new(move |state: &State, id, change| heard.borrow_mut().hear(state, &reflection, id, change)));
+        let weak = Rc::downgrade(engine);
+        engine.state.borrow_mut().sounds.observe(Rc::new(move |state: &State, id, change| {
+            if let Some(engine) = weak.upgrade() {
+                heard.borrow_mut().hear(state, &engine, id, change);
+            }
+        }));
         let mut hooks = engine.hooks.borrow_mut();
         let moves = inner.clone();
-        let reflection = engine.reflection.clone();
+        let weak = Rc::downgrade(engine);
         hooks.hierarchy_changed.push(Box::new(move |state: &mut State, id, old, new| {
             let mut inner = moves.borrow_mut();
             // (a SoundGroup moved into or out of another: the gain of the voices in it)
-            if !inner.voices.is_empty() && inner.sound_group == Some(state.dom.at(id).class) {
-                inner.regroup(state, &reflection);
+            if !inner.voices.is_empty() && inner.sound_group == Some(state.dom.at(id).class) && let Some(engine) = weak.upgrade() {
+                inner.regroup(state, &engine);
+            }
+            // (a Sound with an open voice moved: the next sample places it again)
+            if inner.voices.contains_key(&id) {
+                inner.reparented.push(id);
             }
             let Some(lighting) = inner.lighting_id else { return };
             let into = new == Some(lighting);
@@ -594,7 +740,7 @@ impl Recorder {
         }));
         let writes = inner.clone();
         let adornee = engine.reflection.name_id("Adornee");
-        let reflection = engine.reflection.clone();
+        let weak = Rc::downgrade(engine);
         hooks.property_changed.push(Box::new(move |state: &mut State, id, name| {
             let mut inner = writes.borrow_mut();
             // (a pseudo-instance's value: its copy follows at the sample, sample_pseudo)
@@ -606,8 +752,8 @@ impl Recorder {
                 inner.adornee_written = true;
             }
             // (a SoundGroup's Volume: the gain of the voices in it)
-            if Some(name) == inner.volume && !inner.voices.is_empty() && inner.sound_group == Some(state.dom.at(id).class) {
-                inner.regroup(state, &reflection);
+            if Some(name) == inner.volume && !inner.voices.is_empty() && inner.sound_group == Some(state.dom.at(id).class) && let Some(engine) = weak.upgrade() {
+                inner.regroup(state, &engine);
             }
             if inner.dirty_set.insert((id, name)) {
                 inner.dirty.push((id, name));
@@ -709,7 +855,11 @@ impl Recorder {
         }
         crate::timing::time("write: playback.json", || write_playback(&out.join("playback.json"), &playback))?;
         let spooled = engine.state.borrow_mut().output.take_spool();
-        let events = events(engine);
+        let mut events = events(engine);
+        // (where the world heard from, once a voice was heard from a part or an attachment: before `sounds`, which stays last)
+        if !inner.listener.is_empty() {
+            events["listener"] = Json::Array(inner.listener.iter().map(|(time, cframe)| json!({ "time": time, "cframe": cframe })).collect());
+        }
         let sounds = sound_rows(&inner);
         let counts = {
             let state = engine.state.borrow();
@@ -926,9 +1076,10 @@ impl Inner {
     /// before the sample keep it). A start opens the Sound's voice (a fresh one after a stop or an end), a hold keeps it for a
     /// resume, a stop or an end closes it; a change to no open voice, or a hold of a held one, writes nothing. Each local play is a
     /// voice of its own, heard once.
-    fn hear(&mut self, state: &State, reflection: &crate::Reflection, id: InstanceId, change: world::sound::Change) {
+    fn hear(&mut self, state: &State, engine: &Engine, id: InstanceId, change: world::sound::Change) {
         use world::sound::Change;
-        let open = self.voices.get(&id).map(|voice| voice.heard);
+        let reflection = &engine.reflection;
+        let (open, placed_before) = self.voices.get(&id).map_or((None, false), |voice| (Some(voice.heard), voice.placed.is_some()));
         let event = match (change, open) {
             (Change::Play, _) => "play",
             (Change::Resume, _) => "resume",
@@ -940,15 +1091,24 @@ impl Inner {
             _ => return,
         };
         let Some(heard) = world::sound::heard(state, id, change) else { return };
-        let voice = match change {
+        // where it is heard from: looked at on a start, and for a voice placed before or moved in the hierarchy since the last sample
+        // (a voice never placed cannot be now otherwise: no look, so a flat recording costs what it did). A local play's copy plays
+        // flat: where a client hears one from is not measured.
+        let look = match change {
+            Change::Local => false,
+            Change::Play | Change::Resume => true,
+            _ => placed_before || (!self.reparented.is_empty() && self.reparented.contains(&id)),
+        };
+        let spot = if look { self.spot(state, engine, id) } else { None };
+        let (voice, placed) = match change {
             Change::Local => {
                 self.last_voice += 1;
-                self.last_voice
+                (self.last_voice, None)
             }
-            Change::Stop | Change::End => self.voices.remove(&id).map_or(0, |voice| voice.id),
+            Change::Stop | Change::End => self.voices.remove(&id).map_or((0, None), |voice| (voice.id, voice.placed.map(|_| spot.clone()))),
             _ => {
                 let next = self.last_voice + 1;
-                let voice = self.voices.entry(id).or_insert(Voice { id: next, heard: false, group_volume: heard.group_volume });
+                let voice = self.voices.entry(id).or_insert(Voice { id: next, heard: false, group_volume: heard.group_volume, placed: None, last_row: 0 });
                 if voice.id == next {
                     self.last_voice = next;
                 }
@@ -958,11 +1118,16 @@ impl Inner {
                     _ => voice.heard,
                 };
                 voice.group_volume = heard.group_volume;
-                voice.id
+                if spot.is_some() || voice.placed.is_some() {
+                    voice.placed = Some(spot.clone());
+                }
+                voice.last_row = self.sound_log.len();
+                (voice.id, voice.placed.clone())
             }
         };
+        self.spatial |= spot.is_some();
         let span = |region: Option<(f64, f64)>| region.map(|(start, end)| [round(start), round(end)]);
-        self.sound_log.push(SoundRow {
+        let mut row = SoundRow {
             time: round(state.sched.time_on_frames()),
             frame: 0,
             event,
@@ -977,16 +1142,98 @@ impl Inner {
             looped: heard.looped,
             playback_region: span(heard.playback_region),
             loop_region: span(heard.loop_region),
-        });
+            place: None,
+        };
+        row.place(placed.as_ref(), state, reflection);
+        self.sound_log.push(row);
+    }
+
+    /// Where `id` is heard from now ([`Spot`]); None when it plays flat (its parent is no BasePart or Attachment).
+    fn spot(&mut self, state: &State, engine: &Engine, id: InstanceId) -> Option<Spot> {
+        let names = self.spot_names.as_ref()?;
+        let parent = state.dom.parent_of(id)?;
+        let class = engine.reflection.class(state.dom.at(parent).class);
+        let kind = if class.is_a(names.part) {
+            "BasePart"
+        } else if class.is_a(names.attachment) {
+            "Attachment"
+        } else {
+            return None;
+        };
+        let at = world::world_cframe(state, engine, parent).translation;
+        let mode = match state.dom.raw_get(id, names.mode) {
+            Some(Value::EnumItem(item)) => match &*engine.reflection.enum_item_info(*item).name {
+                "Linear" => "Linear",
+                "LinearSquare" => "LinearSquare",
+                "InverseTapered" => "InverseTapered",
+                _ => "Inverse",
+            },
+            _ => "Inverse",
+        };
+        let (min, max) = (state.dom.number(id, names.min).unwrap_or(10.0), state.dom.number(id, names.max).unwrap_or(10_000.0));
+        // (SoundService's RolloffScale: the service found once, again if it went)
+        let service = match self.sound_service.filter(|&service| state.dom.get(service).is_some()) {
+            Some(service) => Some(service),
+            None => {
+                let found = self.game.and_then(|game| state.dom.children_of(game).iter().copied().find(|&child| state.dom.at(child).class == names.sound_service));
+                self.sound_service = found;
+                found
+            }
+        };
+        let scale = service.and_then(|service| state.dom.number(service, names.scale)).unwrap_or(1.0);
+        Some(Spot {
+            kind,
+            parent,
+            position: [round(at.x as f64), round(at.y as f64), round(at.z as f64)],
+            mode,
+            min: round(min),
+            max: round(max),
+            scale: round(scale),
+        })
+    }
+
+    /// A `set` that only places a heard voice anew (its emitter moved, its roll-off or SoundService's RolloffScale changed, it went
+    /// flat or into a part): its last row's state, where a reader that started the voice from that row has its playhead now
+    /// ([`advanced`], unrounded: a reader that starts the voice again from each row plays on without a seam), placed at `spot`.
+    fn moved(&mut self, state: &State, reflection: &crate::Reflection, id: InstanceId, spot: Option<Spot>) {
+        let time = round(state.sched.time_on_frames());
+        let length = match state.sounds.kept.get(&id).map(|kept| kept.load) {
+            Some(world::sound::Load::Loaded(length)) => Some(length),
+            _ => None,
+        };
+        let next = self.sound_log.len();
+        let Some(voice) = self.voices.get_mut(&id) else { return };
+        let Some(last) = self.sound_log.get(voice.last_row) else { return };
+        let mut row = SoundRow {
+            time,
+            frame: 0,
+            event: "set",
+            voice: last.voice,
+            local: last.local,
+            sound: state.dom.full_name(reflection, id),
+            sound_id: last.sound_id.clone(),
+            volume: last.volume,
+            group_volume: last.group_volume,
+            speed: last.speed,
+            position: advanced(last, time, length),
+            looped: last.looped,
+            playback_region: last.playback_region,
+            loop_region: last.loop_region,
+            place: None,
+        };
+        voice.placed = Some(spot);
+        voice.last_row = next;
+        row.place(voice.placed.as_ref(), state, reflection);
+        self.sound_log.push(row);
     }
 
     /// A SoundGroup's Volume or place changed: a `set` for each open voice whose group gain it changed, in voice order.
-    fn regroup(&mut self, state: &State, reflection: &crate::Reflection) {
+    fn regroup(&mut self, state: &State, engine: &Engine) {
         let mut changed: Vec<(u32, InstanceId)> =
             self.voices.iter().filter(|(id, voice)| world::sound::group_volume(state, **id) != voice.group_volume).map(|(&id, voice)| (voice.id, id)).collect();
         crate::sort::ord(&mut changed);
         for (_, id) in changed {
-            self.hear(state, reflection, id, world::sound::Change::Set);
+            self.hear(state, engine, id, world::sound::Change::Set);
         }
     }
 }
@@ -994,13 +1241,13 @@ impl Inner {
 /// The sound log at a sample (`frame`): the first seeds a voice for each Sound heard before the recorder could hear it start; a
 /// frame that ran over its length moved every heard playhead on with time() (it ran ahead of the frames), a `set` of each heard
 /// voice where it is now; the rows since the last sample are this frame's.
-fn sound_frame(inner: &mut Inner, state: &State, reflection: &crate::Reflection, frame: u32) {
+fn sound_frame(inner: &mut Inner, state: &State, engine: &Engine, frame: u32) {
     if !inner.sounds_seeded {
         inner.sounds_seeded = true;
         let mut heard: Vec<InstanceId> = state.sounds.kept.iter().filter(|(id, kept)| kept.advancing && !inner.voices.contains_key(*id)).map(|(&id, _)| id).collect();
         crate::sort::ord(&mut heard);
         for id in heard {
-            inner.hear(state, reflection, id, world::sound::Change::Resume);
+            inner.hear(state, engine, id, world::sound::Change::Resume);
         }
         inner.game_ahead = state.sched.game_ahead();
     }
@@ -1010,13 +1257,75 @@ fn sound_frame(inner: &mut Inner, state: &State, reflection: &crate::Reflection,
         let mut heard: Vec<(u32, InstanceId)> = inner.voices.iter().filter(|(_, voice)| voice.heard).map(|(&id, voice)| (voice.id, id)).collect();
         crate::sort::ord(&mut heard);
         for (_, id) in heard {
-            inner.hear(state, reflection, id, world::sound::Change::Set);
+            inner.hear(state, engine, id, world::sound::Change::Set);
         }
     }
+    place_voices(inner, state, engine);
     for row in &mut inner.sound_log[inner.sound_framed..] {
         row.frame = frame;
     }
     inner.sound_framed = inner.sound_log.len();
+}
+
+/// Where the heard voices are heard from at a sample (#80 D): each one heard from a part or an attachment, and each that moved in
+/// the hierarchy since the last sample, placed again; a `set` for each placed anew ([`Inner::moved`]), in voice order. A voice
+/// that keeps still, or that never was heard from a part or an attachment and did not move, costs nothing here.
+fn place_voices(inner: &mut Inner, state: &State, engine: &Engine) {
+    let reparented = std::mem::take(&mut inner.reparented);
+    if inner.voices.is_empty() {
+        return;
+    }
+    let mut look: Vec<(u32, InstanceId)> = inner.voices.iter().filter(|(_, voice)| voice.heard && matches!(voice.placed, Some(Some(_)))).map(|(&id, voice)| (voice.id, id)).collect();
+    for id in reparented {
+        if let Some(voice) = inner.voices.get(&id)
+            && voice.heard
+            && !matches!(voice.placed, Some(Some(_)))
+        {
+            look.push((voice.id, id));
+        }
+    }
+    if look.is_empty() {
+        return;
+    }
+    crate::sort::ord(&mut look);
+    look.dedup();
+    for (_, id) in look {
+        let spot = inner.spot(state, engine, id);
+        let Some(voice) = inner.voices.get(&id) else { continue };
+        if (spot.is_some() || voice.placed.is_some()) && voice.placed.as_ref().and_then(Option::as_ref) != spot.as_ref() {
+            inner.spatial |= spot.is_some();
+            inner.moved(state, &engine.reflection, id, spot);
+        }
+    }
+}
+
+/// events.json's `listener`: where the recorded world hears from now (world/sound.rs [`world::sound::Listener`], read as a 0.747
+/// client hears: the frame's CurrentCamera, a CFrame given, an object's position turned as the camera is, an object's CFrame; a
+/// Model's pivot), an entry where it changed. An object that is gone leaves the last entry standing.
+fn listen(inner: &mut Inner, state: &State, engine: &Engine) {
+    use world::sound::Listener;
+    let camera = camera_view(state, engine, inner.drawn_camera).0;
+    let object = |id: InstanceId| -> Option<Affine3A> {
+        let class = state.dom.get(id)?.class;
+        if engine.reflection.is_a(class, "BasePart") {
+            Some(frame::affine_of(state.dom.raw_get(id, world::cframe_name(engine))))
+        } else if engine.reflection.is_a(class, "Model") {
+            Some(world::model_pivot(state, engine, id))
+        } else {
+            None
+        }
+    };
+    let cframe = match &state.sounds.listener {
+        Listener::Camera => Some(camera),
+        Listener::CFrame(cframe) => Some(**cframe),
+        Listener::ObjectPosition(id) => object(*id).map(|at| Affine3A { matrix3: camera.matrix3, translation: at.translation }),
+        Listener::ObjectCFrame(id) => object(*id),
+    };
+    let Some(cframe) = cframe.filter(finite_affine) else { return };
+    let numbers = cframe_numbers(&cframe);
+    if inner.listener.last().is_none_or(|(_, last)| *last != numbers) {
+        inner.listener.push((round(state.sched.time_on_frames()), numbers));
+    }
 }
 
 fn time_of(inner: &Inner, frame: u32) -> f64 {
@@ -2397,7 +2706,11 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
     }
 
     // Sounds: the rows since the last sample were taken at their changes (Inner::hear); this sample seeds, reconciles and dates them
-    sound_frame(inner, state, &engine.reflection, frame);
+    sound_frame(inner, state, engine, frame);
+    // (and, once a voice has been heard from a part or an attachment, where the world hears from)
+    if inner.spatial {
+        listen(inner, state, engine);
+    }
 
     // The camera the frame is drawn from, when it moves or another takes its place
     let (cframe, fov) = camera_view(state, engine, inner.drawn_camera);
