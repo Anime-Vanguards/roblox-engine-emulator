@@ -71,3 +71,19 @@
 | `vehicles/rolling-drum-cart` | A two-drum cart rolls down a ramp on passive axle bearings and onto a level floor. | `cart`, `drums`, `bearings`, `chaotic` |
 | `vehicles/sprung-buggy` | Four guided spring-mounted wheels carry a buggy over four crosswise bumps. | `suspension`, `spring`, `bumps`, `chaotic` |
 | `vehicles/towed-trailer` | A powered chassis straightens a trailer that starts angled across the road. | `vehicle`, `trailer`, `hinge`, `chaotic` |
+
+## Contact measurements
+
+These probes use isolated geometry and sample each body's pose and velocities after simulation. Run the server cases without characters or assign their assemblies to the server. For the client comparison, run the same source against locally created parts. Select Adaptive or Fixed in the place before starting the stepping tests.
+
+| Scenario in `measure-contact/` | Measurement |
+| --- | --- |
+| `step-flight`, `step-birth`, `step-stall` | Substep size across collidable bodies, first frame, rest, sliding and frame stalls |
+| `drop-shapes` | Drop, rebound and final clearance of four shapes at four sizes |
+| `rebound-grid`, `rebound-height`, `rebound-threshold`, `rebound-cutoff` | Normal speed ratio, apex and low-speed response |
+| `slide-grid`, `incline`, `rolling-spin` | Sliding and breakaway friction, directional response, rolling and spin |
+| `overlap`, `recovery-clock` | Separation from shallow penetration and containment inside a wall, with a moving time reference |
+| `tower-mass` | Stack motion, drift and settling across mass ratios |
+| `sleep-speeds`, `sleep-writes`, `awake-count` | Residual motion, responses to writes and contact, awake counts for assemblies |
+| `thin-wall` | Crossing a wall across speeds, thicknesses, shapes and approach phases |
+| `moving-base` | Velocity-driven conveyors and supports moved by CFrame |
