@@ -16,7 +16,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,
     dom::{StudioNode, flags},
-    instance as core, services,
+    instance as core,
+    reflection::{EnumItemId, KClass},
+    services,
     value::{Str, Value},
 };
 use ignore_paths::{IgnoreRule, LeftOut};
@@ -641,6 +643,14 @@ enum ScriptKind {
     Module,
 }
 
+/// The RunContext [`ScriptKind::class`] writes on a Script that needs a non-default one
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RunContextKind {
+    Server,
+    Client,
+    Plugin,
+}
+
 impl ScriptKind {
     /// The class and the RunContext a script of this kind is made with, as `rojo build` 7.6.1 and 7.7.0 make it: with the
     /// `emitLegacyScripts` of the project file it belongs to true (the default, also when it is absent or null), a server script
@@ -648,14 +658,14 @@ impl ScriptKind {
     /// LocalScript; with it false, Scripts with RunContext Server and Client. Each project file's own setting decides for its
     /// tree, a project inside another included (one without it is true whatever the outer one says); modules and plugin scripts
     /// are the same either way, and a meta file's RunContext is written after it.
-    fn class(self, emit_legacy_scripts: bool) -> (&'static str, Option<&'static str>) {
+    fn class(self, emit_legacy_scripts: bool) -> (KClass, Option<RunContextKind>) {
         match (self, emit_legacy_scripts) {
-            (ScriptKind::Server, true) => ("Script", None),
-            (ScriptKind::Server, false) => ("Script", Some("Server")),
-            (ScriptKind::Client, true) => ("LocalScript", None),
-            (ScriptKind::Client, false) => ("Script", Some("Client")),
-            (ScriptKind::Plugin, _) => ("Script", Some("Plugin")),
-            (ScriptKind::Module, _) => ("ModuleScript", None),
+            (ScriptKind::Server, true) => (KClass::Script, None),
+            (ScriptKind::Server, false) => (KClass::Script, Some(RunContextKind::Server)),
+            (ScriptKind::Client, true) => (KClass::LocalScript, None),
+            (ScriptKind::Client, false) => (KClass::Script, Some(RunContextKind::Client)),
+            (ScriptKind::Plugin, _) => (KClass::Script, Some(RunContextKind::Plugin)),
+            (ScriptKind::Module, _) => (KClass::ModuleScript, None),
         }
     }
 }
@@ -739,6 +749,35 @@ fn stand_in_file(name: &str) -> Option<&'static str> {
     PACKAGE_STAND_INS.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
 }
 
+/// Reflection ids cached once per mount for [`set_run_context`] so each script avoids hashing "RunContext" and its items.
+#[derive(Debug, Clone, Copy)]
+struct MountIds {
+    run_context: Option<NameId>,
+    rc_server: Option<EnumItemId>,
+    rc_client: Option<EnumItemId>,
+    rc_plugin: Option<EnumItemId>,
+}
+
+impl MountIds {
+    fn new(reflection: &Reflection) -> Self {
+        Self {
+            run_context: reflection.name_id("RunContext"),
+            rc_server: reflection.enum_item("RunContext", "Server"),
+            rc_client: reflection.enum_item("RunContext", "Client"),
+            rc_plugin: reflection.enum_item("RunContext", "Plugin"),
+        }
+    }
+
+    #[inline]
+    fn run_context_item(&self, kind: RunContextKind) -> Option<EnumItemId> {
+        match kind {
+            RunContextKind::Server => self.rc_server,
+            RunContextKind::Client => self.rc_client,
+            RunContextKind::Plugin => self.rc_plugin,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct MountCounts {
     pub created: u32,
@@ -751,16 +790,21 @@ pub struct MountCounts {
     projects: u32,
     /// The `emitLegacyScripts` of the project file the directory at hand belongs to ([`ScriptKind::class`])
     emit_legacy_scripts: bool,
+    /// Reflection ids cached lazily for [`set_run_context`]
+    ids: Option<MountIds>,
+}
+
+impl MountCounts {
+    #[inline]
+    fn ids(&mut self, reflection: &Reflection) -> MountIds {
+        *self.ids.get_or_insert_with(|| MountIds::new(reflection))
+    }
 }
 
 impl Default for MountCounts {
     fn default() -> MountCounts {
-        MountCounts { created: 0, scripts: 0, conflicts: 0, skipped: 0, project_depth: 0, projects: 0, emit_legacy_scripts: true }
+        MountCounts { created: 0, scripts: 0, conflicts: 0, skipped: 0, project_depth: 0, projects: 0, emit_legacy_scripts: true, ids: None }
     }
-}
-
-fn is_a(reflection: &Reflection, class: ClassId, ancestor: &str) -> bool {
-    reflection.is_a(class, ancestor)
 }
 
 fn find_child(state: &State, parent: InstanceId, name: &str) -> Option<InstanceId> {
@@ -865,14 +909,14 @@ pub fn materialize(state: &mut State, reflection: &Reflection, id: InstanceId) {
         }
         // Scripts that only exist in Studio stay absent, except packages with stand-ins
         let class = reflection.class_id(class_name);
-        let is_script = class.is_some_and(|c| is_a(reflection, c, "LuaSourceContainer"));
+        let is_script = class.is_some_and(|c| reflection.is_k(c, KClass::LuaSourceContainer));
         let stand_in = stand_in_file(&name.to_str_lossy()).filter(|_| class_name == "ModuleScript");
         if is_script && stand_in.is_none() {
             continue;
         }
         let create_class = match class {
             Some(c) if !reflection.class(c).service => c,
-            _ => reflection.class_id("Folder").expect("Folder"),
+            _ => reflection.k(KClass::Folder).expect("Folder"),
         };
         let placeholder = core::create(state, reflection, create_class);
         core::raw_set_silent(state, reflection, placeholder, K::Name as NameId, Value::String(name.clone()));
@@ -936,7 +980,7 @@ pub fn placeholder_used(state: &mut State, reflection: &Reflection, id: Instance
     let class = state.dom.at(id).class;
     let full_name = state.dom.full_name(reflection, id);
     let class_name = reflection.class(class).name.to_string();
-    if is_a(reflection, class, "GuiBase2d") && state.project.studio_only_gui.len() < 40 {
+    if reflection.is_k(class, KClass::GuiBase2d) && state.project.studio_only_gui.len() < 40 {
         state.project.studio_only_gui.push(format!("{full_name} ({class_name})"));
     }
     if let Some(parent) = state.dom.at(id).parent {
@@ -2415,9 +2459,10 @@ fn script_info(file_name: &str) -> Option<(&str, ScriptKind)> {
 
 /// Gives `script`, a script a file made, the RunContext its kind has ([`ScriptKind::class`]), unless it is no Script (a name an
 /// earlier root's instance of another class holds)
-fn set_run_context(state: &mut State, reflection: &Reflection, script: InstanceId, run_context: &str) {
-    if let (Some(property), true) = (reflection.name_id("RunContext"), reflection.is_a(state.dom.at(script).class, "Script"))
-        && let Some(item) = reflection.enum_item("RunContext", run_context)
+fn set_run_context(state: &mut State, reflection: &Reflection, mount: &mut MountCounts, script: InstanceId, run_context: RunContextKind) {
+    let ids = mount.ids(reflection);
+    if let (Some(property), true) = (ids.run_context, reflection.is_k(state.dom.at(script).class, KClass::Script))
+        && let Some(item) = ids.run_context_item(run_context)
     {
         core::raw_set_silent(state, reflection, script, property, Value::EnumItem(item));
     }
@@ -2450,58 +2495,80 @@ impl std::hash::Hash for ChildKey {
     }
 }
 
-/// A directory listing's children as its entries mount: the first child of each name (built for a directory of 16 entries or more,
-/// so each entry finds its child in O(1)), and the children the listing's own entries made or took. Rojo keeps every entry of a
-/// directory: two entries of one name (`foo.luau` and `foo/`, `foo.json` and `foo.txt`) are two children (`rojo build` 7.6.1 and
-/// 7.7.0-rc.1), so an entry whose name a child of the same listing has makes a child of its own; one an earlier root or snapshot
-/// made is still the entry's to merge into ([`ensure_child_indexed`]).
+/// A directory listing's pre-existing children as its entries mount: only children `parent` already had before this listing
+/// started can be merged into (`ensure_child_indexed`). Rojo keeps every entry of a directory: two entries of one name
+/// (`foo.luau` and `foo/`, `foo.json` and `foo.txt`) are two children (`rojo build` 7.6.1 and 7.7.0-rc.1), so children created
+/// during this listing are never merged into by later entries; one an earlier root or snapshot made is still the entry's to
+/// merge into.
 struct ChildIndex {
+    /// The children `parent` had before this directory listing started
+    existing: Vec<InstanceId>,
+    /// First pre-existing child of each name when `existing.len() >= 16`
     by_name: Option<FxHashMap<ChildKey, InstanceId>>,
+    /// Pre-existing children already taken when `by_name` is used (smaller dirs remove taken ids from `existing`)
     claimed: FxHashSet<InstanceId>,
+    /// Remaining unclaimed pre-existing children
+    unclaimed: usize,
     /// The children an entry's script replaced, each with its replacement (old, new)
     replaced: Vec<(InstanceId, InstanceId)>,
 }
 
 impl ChildIndex {
-    fn new(state: &State, parent: InstanceId, reserve: usize) -> Self {
-        let existing = &state.dom.at(parent).children;
-        let by_name = (existing.len() + reserve >= 16).then(|| {
-            let mut by_name = FxHashMap::with_capacity_and_hasher(existing.len() + reserve, Default::default());
-            for &child in existing {
+    fn new(state: &State, parent: InstanceId) -> Self {
+        let children = &state.dom.at(parent).children;
+        if children.is_empty() {
+            return ChildIndex { existing: Vec::new(), by_name: None, claimed: FxHashSet::default(), unclaimed: 0, replaced: Vec::new() };
+        }
+        let existing: Vec<InstanceId> = children.iter().copied().collect();
+        let unclaimed = existing.len();
+        let by_name = (unclaimed >= 16).then(|| {
+            let mut by_name = FxHashMap::with_capacity_and_hasher(unclaimed, Default::default());
+            for &child in &existing {
                 by_name.entry(ChildKey(state.dom.at(child).name.clone())).or_insert(child);
             }
             by_name
         });
-        ChildIndex { by_name, claimed: FxHashSet::default(), replaced: Vec::new() }
+        ChildIndex { existing, by_name, claimed: FxHashSet::default(), unclaimed, replaced: Vec::new() }
     }
 
-    /// The child named `name` an entry of this listing mounts into: the first such child no earlier entry made or took
-    fn get(&self, state: &State, parent: InstanceId, name: &str) -> Option<InstanceId> {
-        let first = match &self.by_name {
-            Some(by_name) => by_name.get(name.as_bytes()).copied(),
-            None => find_child(state, parent, name),
-        }?;
+    /// The child named `name` an entry of this listing mounts into: the first pre-existing child no earlier entry took
+    #[inline]
+    fn get(&self, state: &State, name: &str) -> Option<InstanceId> {
+        if self.unclaimed == 0 {
+            return None;
+        }
+        let Some(by_name) = &self.by_name else {
+            return self.existing.iter().copied().find(|&child| state.dom.at(child).name.as_bytes() == name.as_bytes());
+        };
+        let first = by_name.get(name.as_bytes()).copied()?;
         if !self.claimed.contains(&first) {
             return Some(first);
         }
-        state.dom.at(parent).children.iter().copied().find(|child| !self.claimed.contains(child) && state.dom.at(*child).name.as_bytes() == name.as_bytes())
+        self.existing.iter().copied().find(|child| !self.claimed.contains(child) && state.dom.at(*child).name.as_bytes() == name.as_bytes())
     }
 
-    /// `id` is the child an entry made or took, named `name`; `replaced`: the child it took the place of
-    fn claim(&mut self, name: Str, id: InstanceId, replaced: Option<InstanceId>) {
-        self.claimed.insert(id);
-        if let Some(old) = replaced {
-            self.replaced.push((old, id));
+    /// Marks pre-existing child `existing` taken by an entry of this listing (`replacement`: the child that replaced it)
+    fn claim_existing(&mut self, existing: InstanceId, replacement: Option<InstanceId>) {
+        self.unclaimed -= 1;
+        if let Some(new) = replacement {
+            self.replaced.push((existing, new));
         }
-        if let Some(by_name) = &mut self.by_name {
-            match by_name.get_mut(name.as_bytes()) {
-                Some(first) if Some(*first) == replaced => *first = id,
-                Some(_) => {}
-                None => {
-                    by_name.insert(ChildKey(name), id);
-                }
-            }
+        if self.by_name.is_some() {
+            self.claimed.insert(existing);
+        } else if let Some(pos) = self.existing.iter().position(|&id| id == existing) {
+            self.existing.remove(pos);
         }
+    }
+}
+
+#[inline]
+fn resolve_mount_class(reflection: &Reflection, class_name: &str) -> Option<ClassId> {
+    match class_name {
+        "Folder" => reflection.k(KClass::Folder),
+        "ModuleScript" => reflection.k(KClass::ModuleScript),
+        "Script" => reflection.k(KClass::Script),
+        "LocalScript" => reflection.k(KClass::LocalScript),
+        _ => reflection.class_id(class_name),
     }
 }
 
@@ -2518,50 +2585,77 @@ fn ensure_child_indexed(
     name: &str,
     class_name: &str,
     mount: &mut MountCounts,
+    index: Option<&mut ChildIndex>,
+) -> InstanceId {
+    ensure_child_opt_class(state, reflection, parent, name, resolve_mount_class(reflection, class_name), mount, index)
+}
+
+fn ensure_child_class_indexed(
+    state: &mut State,
+    reflection: &Reflection,
+    parent: InstanceId,
+    name: &str,
+    class: ClassId,
+    mount: &mut MountCounts,
+    index: Option<&mut ChildIndex>,
+) -> InstanceId {
+    ensure_child_opt_class(state, reflection, parent, name, Some(class), mount, index)
+}
+
+fn ensure_child_opt_class(
+    state: &mut State,
+    reflection: &Reflection,
+    parent: InstanceId,
+    name: &str,
+    target: Option<ClassId>,
+    mount: &mut MountCounts,
     mut index: Option<&mut ChildIndex>,
 ) -> InstanceId {
     let found = match &index {
-        Some(idx) => idx.get(state, parent, name),
+        Some(idx) => idx.get(state, name),
         None => find_child(state, parent, name),
     };
-    let (child, replaced) = match found {
+    match found {
         Some(existing) => {
-            let existing_class = state.dom.at(existing).class;
-            let existing_is_script = is_a(reflection, existing_class, "LuaSourceContainer");
-            let wants_script = reflection.class_id(class_name).is_some_and(|c| is_a(reflection, c, "LuaSourceContainer"));
-            let replaces_folder = !existing_is_script && wants_script && &*reflection.class(existing_class).name == "Folder";
-            if &*reflection.class(existing_class).name != class_name && ((existing_is_script && wants_script) || replaces_folder) {
-                let class = reflection.class_id(class_name).expect("script class");
-                let replacement = core::create_named(state, reflection, class, name);
-                state.dom.hand_children(existing, replacement);
-                state.dom.replace_child(parent, existing, replacement);
-                (replacement, Some(existing))
-            } else {
-                if wants_script && !existing_is_script && &*reflection.class(existing_class).name != class_name {
-                    mount.conflicts += 1;
+            let (child, replacement) = if let Some(target) = target {
+                let existing_class = state.dom.at(existing).class;
+                let existing_is_script = reflection.is_k(existing_class, KClass::LuaSourceContainer);
+                let wants_script = reflection.is_k(target, KClass::LuaSourceContainer);
+                let replaces_folder = !existing_is_script && wants_script && Some(existing_class) == reflection.k(KClass::Folder);
+                if existing_class != target && ((existing_is_script && wants_script) || replaces_folder) {
+                    let replacement = core::create_named(state, reflection, target, name);
+                    state.dom.hand_children(existing, replacement);
+                    state.dom.replace_child(parent, existing, replacement);
+                    (replacement, Some(replacement))
+                } else {
+                    if wants_script && !existing_is_script && existing_class != target {
+                        mount.conflicts += 1;
+                    }
+                    (existing, None)
                 }
+            } else {
                 (existing, None)
+            };
+            if let Some(idx) = index.as_deref_mut() {
+                idx.claim_existing(existing, replacement);
             }
+            child
         }
         None => {
-            let class = reflection.class_id(class_name).expect("mounted class");
+            let class = target.expect("mounted class");
             let created = core::create_named(state, reflection, class, name);
             state.dom.attach(created, parent);
             mount.created += 1;
-            (created, None)
+            created
         }
-    };
-    if let Some(idx) = index.as_deref_mut() {
-        idx.claim(state.dom.at(child).name.clone(), child, replaced);
     }
-    child
 }
 
 /// A scanned directory's entries mounted as the children of `instance`, in the listing's order ([`sort_listing`]).
 fn mount_directory(engine: &Engine, node: &ScanNode, instance: InstanceId, mount: &mut MountCounts, relative: &str) {
     let has_loops = !node.loops.is_empty();
     let has_dirs = !node.dirs.is_empty();
-    let mut child_index = Some(ChildIndex::new(&engine.state.borrow(), instance, node.entries.len()));
+    let mut child_index = Some(ChildIndex::new(&engine.state.borrow(), instance));
     // (while roots mount over one another: the child each entry made or took, [`merge_listed`])
     let mut made = match engine.state.borrow_mut().project.listed.as_mut() {
         Some(listed) => Some(listed.spare.pop().unwrap_or_default()),
@@ -2904,9 +2998,9 @@ fn take_node_class(engine: &Engine, found: InstanceId, class_name: &str) -> Resu
     let reflection = &engine.reflection;
     let Some(class) = reflection.class_id(class_name).filter(|&class| !reflection.class(class).service) else { return Ok(()) };
     let mut state = engine.state.borrow_mut();
-    let made = &reflection.class(state.dom.at(found).class).name;
-    if &**made != "Folder" {
-        return Err(made.to_string());
+    let made_class = state.dom.at(found).class;
+    if Some(made_class) != reflection.k(KClass::Folder) {
+        return Err(reflection.class(made_class).name.to_string());
     }
     state.dom.set_class(reflection, found, class);
     state.project.implicit_dirs.retain(|&dir| dir != found);
@@ -2960,12 +3054,12 @@ fn mount_plain_directory_as(
     let meta = meta_file.as_deref().and_then(|file| read_meta(engine, file, true));
     // (a class the engine's reflection does not have: `rojo build` 7.6.1 builds an instance of that class name, which ree
     // cannot make; a service's class, such as Workspace, both make, as a child like any other)
-    let meta_class = meta.as_ref().and_then(|m| m.class_name.as_deref()).filter(|class_name| {
-        let known = reflection.class_id(class_name).is_some();
-        if !known {
+    let meta_class = meta.as_ref().and_then(|m| m.class_name.as_deref()).and_then(|class_name| {
+        let id = resolve_mount_class(reflection, class_name);
+        if id.is_none() {
             engine.warn(format!("{}: className {class_name} is no class ree knows (Rojo builds an instance of that class name); mounted as a Folder", meta_file.as_deref().unwrap_or_default()));
         }
-        known
+        id.map(|id| (class_name, id))
     });
     let init = best_init.map(|(_, index, kind)| {
         let found = &node.entries[index];
@@ -2977,9 +3071,9 @@ fn mount_plain_directory_as(
     // (Rojo applies the className first: refused there, the meta file's values are not applied either)
     let made_by_file = init.is_some() || table.is_some();
     let class_refused = meta_class.is_some() && made_by_file;
-    if let (Some(meta_class), Some(file), true) = (meta_class, &meta_file, class_refused) {
+    if let (Some((meta_class_name, _)), Some(file), true) = (meta_class, &meta_file, class_refused) {
         let kind = if init.is_some() { "script" } else { "LocalizationTable" };
-        engine.warn(format!("{file}: className in init.meta.json can only be specified if the affected directory would turn into a Folder instance (Rojo refuses the build); the directory is its init file's {kind}, not a {meta_class}"));
+        engine.warn(format!("{file}: className in init.meta.json can only be specified if the affected directory would turn into a Folder instance (Rojo refuses the build); the directory is its init file's {kind}, not a {meta_class_name}"));
     }
     let known = match relative {
         "StarterPlayer/StarterPlayerScripts" => Some("StarterPlayerScripts"),
@@ -2987,19 +3081,24 @@ fn mount_plain_directory_as(
         "Workspace/Terrain" => Some("Terrain"),
         _ => None,
     };
-    let explicit_class = init.as_ref().map(|&(_, c, _)| c).or(table.as_ref().map(|_| "LocalizationTable")).or(meta_class).or(known);
+    let explicit_class = init
+        .as_ref()
+        .and_then(|&(_, c, _)| reflection.k(c))
+        .or_else(|| table.as_ref().and_then(|_| reflection.class_id("LocalizationTable")))
+        .or_else(|| meta_class.map(|(_, id)| id))
+        .or_else(|| known.and_then(|name| reflection.class_id(name)));
     let implicit = explicit_class.is_none();
-    let class_name = explicit_class.unwrap_or("Folder");
+    let class_id = explicit_class.or_else(|| reflection.k(KClass::Folder)).expect("mounted class");
     let child = {
         let mut state = engine.state.borrow_mut();
-        let child = ensure_child_indexed(&mut state, reflection, parent, name, class_name, mount, parent_index);
+        let child = ensure_child_class_indexed(&mut state, reflection, parent, name, class_id, mount, parent_index);
         if let Some((path, _, run_context)) = &init {
             let instance = state.dom.at_mut(child);
             instance.set_source_path(Some(Rc::from(path.as_str())));
             instance.set_source(None);
             mount.scripts += 1;
-            if let Some(run_context) = run_context {
-                set_run_context(&mut state, reflection, child, run_context);
+            if let Some(run_context) = *run_context {
+                set_run_context(&mut state, reflection, mount, child, run_context);
             }
         }
         if let Some(contents) = table {
@@ -3165,7 +3264,10 @@ fn mount_file(
     let made = mount_file_rule(engine, full_path, file_name, name, instance, mount, parent_index, folder)?;
     // (Rojo's rules for scripts, JSON modules, text files, localization tables, TOML and YAML each read the meta file beside
     // the file; project files and models read none)
-    if let (Some(rule_name), Some(separator)) = (made.1, full_path.rfind(['/', '\\'])) {
+    if let Some(rule_name) = made.1
+        && folder.is_none_or(|folder| folder.meta_files)
+        && let Some(separator) = full_path.rfind(['/', '\\'])
+    {
         if let Some(meta_path) = adjacent_meta_file(folder, &full_path[..separator], rule_name) {
             if let Some(meta) = read_meta(engine, &meta_path, false) {
                 apply_meta(engine, made.0, meta, &meta_path);
@@ -3189,11 +3291,12 @@ fn mount_file_rule<'a>(
 ) -> Option<(InstanceId, Option<&'a str>)> {
     let reflection = &engine.reflection;
     if let Some((script_name, kind)) = script_info(file_name) {
-        let (class_name, run_context) = kind.class(mount.emit_legacy_scripts);
+        let (script_class, run_context) = kind.class(mount.emit_legacy_scripts);
+        let class_id = reflection.k(script_class).expect("mounted class");
         let mut state = engine.state.borrow_mut();
-        let child = ensure_child_indexed(&mut state, reflection, instance, name.unwrap_or(script_name), class_name, mount, parent_index);
+        let child = ensure_child_class_indexed(&mut state, reflection, instance, name.unwrap_or(script_name), class_id, mount, parent_index);
         let class = state.dom.at(child).class;
-        if is_a(reflection, class, "LuaSourceContainer") {
+        if reflection.is_k(class, KClass::LuaSourceContainer) {
             let instance = state.dom.at_mut(child);
             instance.set_source_path(Some(Rc::from(full_path)));
             instance.set_source(None);
@@ -3203,7 +3306,7 @@ fn mount_file_rule<'a>(
         }
         // (`.plugin.luau`: a Script that runs in a plugin alone, which a playing client or server never starts: scripts.rs)
         if let Some(run_context) = run_context {
-            set_run_context(&mut state, reflection, child, run_context);
+            set_run_context(&mut state, reflection, mount, child, run_context);
         }
         Some((child, Some(script_name)))
     } else if file_name.ends_with(".project.json") {
@@ -3245,7 +3348,7 @@ fn mount_file_rule<'a>(
         // Rojo's JSON model (project/json_model.rs): one instance, named after the file
         match mounted_plan(engine, full_path) {
             Some(plan) => {
-                let made = instantiate_model(engine, &plan, name, instance, parent_index);
+                let made = instantiate_model(engine, &plan, name, instance);
                 if let (Some(made), Some(id)) = (made, model_json_id(full_path)) {
                     note_rojo_id(&mut engine.state.borrow_mut(), made, &id);
                 }
@@ -3260,9 +3363,10 @@ fn mount_file_rule<'a>(
         // JSON modules (Rojo / JSON-backed data) return the decoded value; read on require
         let rule_name = &file_name[..file_name.len() - 5];
         let module_name = name.unwrap_or(rule_name);
+        let class_id = reflection.k(KClass::ModuleScript).expect("mounted class");
         let mut state = engine.state.borrow_mut();
-        let child = ensure_child_indexed(&mut state, reflection, instance, module_name, "ModuleScript", mount, parent_index);
-        if is_a(reflection, state.dom.at(child).class, "LuaSourceContainer") {
+        let child = ensure_child_class_indexed(&mut state, reflection, instance, module_name, class_id, mount, parent_index);
+        if reflection.is_k(state.dom.at(child).class, KClass::LuaSourceContainer) {
             let instance = state.dom.at_mut(child);
             instance.set_source_path(Some(Rc::from(full_path)));
             instance.set_source(None);
@@ -3285,7 +3389,7 @@ fn mount_file_rule<'a>(
             mount.skipped += 1;
             return None;
         }
-        instantiate_model(engine, &plan, Some(name.unwrap_or(file_stem(file_name))), instance, parent_index).map(|made| (made, None))
+        instantiate_model(engine, &plan, Some(name.unwrap_or(file_stem(file_name))), instance).map(|made| (made, None))
     } else if let Some(toml) = [(".toml", true), (".yaml", false), (".yml", false)].into_iter().find_map(|(suffix, toml)| file_name.ends_with(suffix).then_some(toml)) {
         // Rojo's TOML and YAML modules: a ModuleScript named by the file's stem whose source returns the file's data, the source
         // Rojo writes (data_files.rs); one Rojo refuses is reported and not mounted
@@ -3305,9 +3409,10 @@ fn mount_file_rule<'a>(
                 return None;
             }
         };
+        let class_id = reflection.k(KClass::ModuleScript).expect("mounted class");
         let mut state = engine.state.borrow_mut();
-        let child = ensure_child_indexed(&mut state, reflection, instance, name.unwrap_or(file_stem(file_name)), "ModuleScript", mount, parent_index);
-        if is_a(reflection, state.dom.at(child).class, "LuaSourceContainer") {
+        let child = ensure_child_class_indexed(&mut state, reflection, instance, name.unwrap_or(file_stem(file_name)), class_id, mount, parent_index);
+        if reflection.is_k(state.dom.at(child).class, KClass::LuaSourceContainer) {
             let instance = state.dom.at_mut(child);
             instance.set_source_path(None);
             instance.set_source(Some(Rc::from(source.into_bytes())));
@@ -3395,18 +3500,13 @@ fn mount_project_file(
 
 /// A mounted model file's instances made under `parent`; with `name` (Rojo: a model file is one instance, named by its file or
 /// its project node) a single top instance takes that name. Each is a child of its own (never merged into one of its name).
-fn instantiate_model(engine: &Engine, plan: &ModelPlan, name: Option<&str>, parent: InstanceId, parent_index: Option<&mut ChildIndex>) -> Option<InstanceId> {
+fn instantiate_model(engine: &Engine, plan: &ModelPlan, name: Option<&str>, parent: InstanceId) -> Option<InstanceId> {
     let created = plan.instantiate(engine, Some(parent));
     if let (Some(name), [root]) = (name, created.as_slice()) {
         let mut state = engine.state.borrow_mut();
         core::raw_set_silent(&mut state, &engine.reflection, *root, K::Name as NameId, Value::String(Str::from(name)));
     }
     let state = engine.state.borrow();
-    if let Some(idx) = parent_index {
-        for &root in &created {
-            idx.claim(state.dom.at(root).name.clone(), root, None);
-        }
-    }
     match name {
         Some(name) => created.iter().copied().find(|root| state.dom.at(*root).name.as_bytes() == name.as_bytes()),
         None => created.first().copied(),
@@ -3764,7 +3864,7 @@ pub fn mount_at(engine: &Engine, spec: &Mount) -> Result<MountCounts, String> {
                 if ends_with_ignore_ascii_case(&file_name, ".rbx") {
                     // a Roblox archive mounted on its own, as a model file is (a Rojo tree holds none: Rojo does not
                     // read them, so mount_file leaves them out of directories)
-                    mounted_plan(engine, &path).and_then(|plan| instantiate_model(engine, &plan, Some(last), parent, None))
+                    mounted_plan(engine, &path).and_then(|plan| instantiate_model(engine, &plan, Some(last), parent))
                 } else {
                     mount_file(engine, &path, &file_name, Some(last), parent, &mut mount, None, None)
                 }
@@ -4317,7 +4417,7 @@ fn mount_stand_in(engine: &Engine, parent: InstanceId, name: &str, file: &str) -
         return false;
     }
     let Some(source) = stand_in_source(file) else { return false };
-    let module = core::create_named(&mut state, reflection, reflection.class_id("ModuleScript").unwrap(), name);
+    let module = core::create_named(&mut state, reflection, reflection.k(KClass::ModuleScript).unwrap(), name);
     let instance = state.dom.at_mut(module);
     instance.set_source(Some(source));
     instance.set_stand_in(Some(Rc::from(file)));
@@ -4401,14 +4501,14 @@ pub fn use_studio_hierarchy(engine: &Engine, roots: &[String]) -> Option<String>
     // class's defaults; the place's own values are place content's: mount_place_content). A Folder, a script class or a
     // service there leaves it a Folder.
     let reflection = &engine.reflection;
-    let folder = reflection.class_id("Folder");
+    let folder = reflection.k(KClass::Folder);
     for id in std::mem::take(&mut state.project.implicit_dirs) {
         if state.dom.get(id).is_none() || Some(state.dom.at(id).class) != folder {
             continue;
         }
         let Some(node) = studio_node_of(&mut state, id) else { continue };
         let Some(class) = reflection.class_id(index.class_name(node)) else { continue };
-        if Some(class) == folder || reflection.class(class).service || is_a(reflection, class, "LuaSourceContainer") {
+        if Some(class) == folder || reflection.class(class).service || reflection.is_k(class, KClass::LuaSourceContainer) {
             continue;
         }
         state.dom.set_class(reflection, id, class);
@@ -4532,7 +4632,7 @@ pub fn mount_place_content(engine: &Engine, hierarchy: &str) -> usize {
                     let state = engine.state.borrow();
                     let kid_name = state.dom.at(kid).name.clone();
                     find_child(&state, root, &kid_name.to_str_lossy()).map(|stored| {
-                        let script = |id: InstanceId| is_a(&engine.reflection, state.dom.at(id).class, "LuaSourceContainer");
+                        let script = |id: InstanceId| engine.reflection.is_k(state.dom.at(id).class, KClass::LuaSourceContainer);
                         (stored, script(stored) && script(kid))
                     })
                 };
