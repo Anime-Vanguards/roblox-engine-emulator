@@ -2561,90 +2561,116 @@ unsafe fn sync_if_moved(state: *mut ffi::lua_State, api: &Api) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe { sync(state, api) }));
 }
 
+thread_local! {
+    static SYNC_MOVED: RefCell<Vec<Moved>> = const { RefCell::new(Vec::new()) };
+    static SYNC_WALK: RefCell<Vec<InstanceId>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Applies queued parent changes to the anchor table: userdata of instances that entered the
 /// DataModel are anchored, those that left it are released (and their roots become collection
 /// candidates).
 unsafe fn sync(state: *mut ffi::lua_State, api: &Api) {
     unsafe {
-        let moved = std::mem::take(&mut *api.moved.borrow_mut());
+        if api.moved.borrow().is_empty() {
+            return;
+        }
         let engine = api.engine();
         let Ok(dom_state) = engine.state.try_borrow() else {
-            api.moved.borrow_mut().extend(moved);
             return;
         };
         let game = dom_state.collection.game;
-        for entry in moved {
-            if dom_state.dom.get(entry.id).is_none() {
-                continue;
-            }
-            if entry.unparented && dom_state.dom.at(entry.id).parent.is_none() {
-                api.gc.borrow_mut().orphans.push(entry.id);
-            }
-            let in_game = rooted(&dom_state, entry.id, game);
-            if entry.subtree && !in_game {
-                release_children_lists(state, api, &dom_state, entry.id);
-            }
-            let nodes = if entry.subtree {
-                let mut nodes = vec![entry.id];
-                nodes.extend(dom_state.dom.descendants(entry.id));
-                nodes
-            } else {
-                vec![entry.id]
+        SYNC_MOVED.with(|moved_cell| {
+            let mut moved_guard = moved_cell.try_borrow_mut();
+            let mut fallback_moved = Vec::new();
+            let moved: &mut Vec<Moved> = match &mut moved_guard {
+                Ok(vec) => vec,
+                Err(_) => &mut fallback_moved,
             };
-            for node in nodes {
-                let index = node.index as usize;
-                let (live, anchored) = {
-                    let gc = api.gc.borrow();
-                    (gc.live.get(index).copied().unwrap_or(0), gc.anchored.get(index).copied().unwrap_or(false))
+            moved.clear();
+            {
+                let mut src = api.moved.borrow_mut();
+                moved.extend_from_slice(&src);
+                src.clear();
+            }
+            SYNC_WALK.with(|walk_cell| {
+                let mut walk_guard = walk_cell.try_borrow_mut();
+                let mut fallback_walk = Vec::new();
+                let walk: &mut Vec<InstanceId> = match &mut walk_guard {
+                    Ok(vec) => vec,
+                    Err(_) => &mut fallback_walk,
                 };
-                if live == 0 || anchored == in_game {
-                    continue;
-                }
-                let slot = node.index as c_int + 1;
-                ffi::lua_rawgeti_(state, REGISTRY, api.refs.anchors);
-                if in_game {
-                    ffi::lua_rawgeti_(state, REGISTRY, api.refs.instances);
-                    ffi::lua_rawgeti_(state, -1, slot);
-                    ffi::lua_remove(state, -2);
-                    if ffi::lua_type(state, -1) != ffi::LUA_TUSERDATA {
-                        ffi::lua_pop(state, 2);
+                for &entry in moved.iter() {
+                    if dom_state.dom.get(entry.id).is_none() {
                         continue;
                     }
-                } else {
-                    ffi::lua_pushnil(state);
+                    if entry.unparented && dom_state.dom.at(entry.id).parent.is_none() {
+                        api.gc.borrow_mut().orphans.push(entry.id);
+                    }
+                    let in_game = rooted(&dom_state, entry.id, game);
+                    let drop_children = entry.subtree && !in_game && !api.values.borrow().map.is_empty();
+                    let mut freed_slots: Vec<c_int> = Vec::new();
+                    walk.clear();
+                    walk.push(entry.id);
+                    let mut gc = Some(api.gc.borrow_mut());
+                    while let Some(node) = walk.pop() {
+                        if entry.subtree {
+                            let children = &dom_state.dom.at(node).children;
+                            if !children.is_empty() {
+                                walk.extend(children.iter().rev().copied());
+                            }
+                        }
+                        if drop_children {
+                            let mut cache = api.values.borrow_mut();
+                            if let Some((_, slot)) = cache.map.remove(&(node, CHILDREN_KEY)) {
+                                cache.free.push(slot);
+                                freed_slots.push(slot);
+                            }
+                        }
+                        let index = node.index as usize;
+                        let gc_ref = gc.get_or_insert_with(|| api.gc.borrow_mut());
+                        if gc_ref.live.get(index).copied().unwrap_or(0) == 0
+                            || gc_ref.anchored.get(index).copied().unwrap_or(false) == in_game
+                        {
+                            continue;
+                        }
+                        drop(gc.take());
+                        let slot = node.index as c_int + 1;
+                        ffi::lua_rawgeti_(state, REGISTRY, api.refs.anchors);
+                        if in_game {
+                            ffi::lua_rawgeti_(state, REGISTRY, api.refs.instances);
+                            ffi::lua_rawgeti_(state, -1, slot);
+                            ffi::lua_remove(state, -2);
+                            if ffi::lua_type(state, -1) != ffi::LUA_TUSERDATA {
+                                ffi::lua_pop(state, 2);
+                                continue;
+                            }
+                        } else {
+                            ffi::lua_pushnil(state);
+                        }
+                        ffi::lua_rawseti_(state, -2, slot);
+                        ffi::lua_pop(state, 1);
+                        api.gc.borrow_mut().anchored[index] = in_game;
+                    }
+                    drop(gc);
+                    if !freed_slots.is_empty() {
+                        ffi::lua_rawgeti_(state, REGISTRY, api.refs.values);
+                        for slot in freed_slots {
+                            ffi::lua_pushnil(state);
+                            ffi::lua_rawseti_(state, -2, slot);
+                        }
+                        ffi::lua_pop(state, 1);
+                    }
                 }
-                ffi::lua_rawseti_(state, -2, slot);
-                ffi::lua_pop(state, 1);
-                api.gc.borrow_mut().anchored[index] = in_game;
+                walk.clear();
+                if walk.capacity() > 4096 {
+                    walk.shrink_to(4096);
+                }
+            });
+            moved.clear();
+            if moved.capacity() > 4096 {
+                moved.shrink_to(4096);
             }
-        }
-    }
-}
-
-/// Drops the cached GetChildren lists of a subtree (they hold its children's userdata).
-unsafe fn release_children_lists(state: *mut ffi::lua_State, api: &Api, dom_state: &State, root: InstanceId) {
-    let mut slots = Vec::new();
-    {
-        let mut cache = api.values.borrow_mut();
-        let mut nodes = vec![root];
-        nodes.extend(dom_state.dom.descendants(root));
-        for node in nodes {
-            if let Some((_, slot)) = cache.map.remove(&(node, CHILDREN_KEY)) {
-                cache.free.push(slot);
-                slots.push(slot);
-            }
-        }
-    }
-    if slots.is_empty() {
-        return;
-    }
-    unsafe {
-        ffi::lua_rawgeti_(state, REGISTRY, api.refs.values);
-        for slot in slots {
-            ffi::lua_pushnil(state);
-            ffi::lua_rawseti_(state, -2, slot);
-        }
-        ffi::lua_pop(state, 1);
+        });
     }
 }
 

@@ -290,4 +290,46 @@ mod query_memory {
         eprintln!("peak heap over a BulkMoveTo of 1,000,000 holes and a part: {peak} B");
         assert!(peak < 100_000, "the move rose the heap {peak} B");
     }
+
+    /// Plain steady-state reparents inside the Workspace avoid eager ChildRemoved signal argument allocations and reuse
+    /// thread-local walk buffers, so reparent loops do zero Rust heap allocations per reparent.
+    #[test]
+    fn hot_reparents_allocate_nothing() {
+        let emulator = Emulator::start(Engine::new(Options { mode: "play".into(), ..Options::default() }).unwrap(), &ProjectSpec::default()).unwrap();
+        run(
+            &emulator,
+            "Setup",
+            r#"
+            local Sound = Instance.new("Sound")
+            Sound.Parent = workspace
+            local A = Instance.new("Folder")
+            local B = Instance.new("Folder")
+            A.Parent = workspace
+            B.Parent = workspace
+            local Leaf = Instance.new("Folder")
+            Leaf.Parent = A
+            function shared.Warm()
+                for _ = 1, 4 do
+                    Leaf.Parent = B
+                    Leaf.Parent = A
+                end
+            end
+            function shared.Churn()
+                for _ = 1, 1000 do
+                    Leaf.Parent = B
+                    Leaf.Parent = A
+                end
+            end
+            "#,
+        );
+        // Step one frame so gravity's initial scan completes (steady-state frame behavior)
+        emulator.step(1.0 / 60.0).unwrap();
+        run(&emulator, "Warm", "shared.Warm()");
+        let before = super::allocations();
+        run(&emulator, "Churn", "shared.Churn()");
+        let allocs = super::allocations() - before;
+        eprintln!("allocations over 2,000 steady-state Folder reparents: {allocs}");
+        // Only the small fixed chunk-load overhead of `emulator.run` is allowed; per-reparent allocations would be >= 2,000.
+        assert!(allocs < 200, "expected ~0 per-reparent heap allocations, got {allocs} across 2,000 reparents");
+    }
 }
