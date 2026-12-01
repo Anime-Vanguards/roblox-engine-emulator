@@ -2031,10 +2031,13 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             Err(problem) => Ok((LuaValue::Nil, Some(problem))),
         }
     })?;
-    let chunk = lua
-        .load("local Read = ... return function(Script) local Text, Problem = Read(Script) if Problem then error(Problem, 2) end return Text end")
-        .set_name("=ree.readsource")
-        .into_function()?;
+    let chunk = modules::load_tiny_engine_luau(
+        lua,
+        engine,
+        "local Read = ... return function(Script) local Text, Problem = Read(Script) if Problem then error(Problem, 2) end return Text end",
+        "=ree.readsource",
+        None,
+    )?;
     context.set("ReadSource", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(read)?)?;
     // Context.Checkpoint(): what the harness did so far is the same for every run with these
     // arguments, so a service may run it ahead of the job and go on from here (record/prepare.rs).
@@ -2067,10 +2070,13 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             Ok(())
         })?
     };
-    let chunk = lua
-        .load("local Check, Yield, Pass, Missed = ... return function() if not pcall(if Check() then Yield else Pass) then Missed() end end")
-        .set_name("=ree.checkpoint")
-        .into_function()?;
+    let chunk = modules::load_tiny_engine_luau(
+        lua,
+        engine,
+        "local Check, Yield, Pass, Missed = ... return function() if not pcall(if Check() then Yield else Pass) then Missed() end end",
+        "=ree.checkpoint",
+        None,
+    )?;
     let function: LuaFunction = crate::cost::engine_luau(lua, chunk)?.call((check, raw_yield.clone(), pass, missed))?;
     context.set("Checkpoint", function.clone())?;
     // Context.FrameCheckpoint(): Checkpoint for a setup that runs frames (a server's boot): on the
@@ -2098,13 +2104,14 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             Ok(())
         })?
     };
-    let framed = lua
-        .load(
-            "local Armed, Before, Between, Yield, Unparked = ... \
-             return function() if Armed() then return Before() end if Between() and not pcall(Yield) then Unparked() end end",
-        )
-        .set_name("=ree.framecheckpoint")
-        .into_function()?;
+    let framed = modules::load_tiny_engine_luau(
+        lua,
+        engine,
+        "local Armed, Before, Between, Yield, Unparked = ... \
+         return function() if Armed() then return Before() end if Between() and not pcall(Yield) then Unparked() end end",
+        "=ree.framecheckpoint",
+        None,
+    )?;
     let armed = {
         let checkpoint = checkpoint.clone();
         crate::lua::lua_fn(lua, move |lua, ()| Ok(checkpoint.armed.get() && checkpoint.harness.borrow().as_ref().is_some_and(|thread| thread.state() == lua.state())))?
@@ -2199,10 +2206,13 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             Err(problem) => Ok(Some(format!("Context.SetClientProfile: {problem}"))),
         }
     })?;
-    let chunk = lua
-        .load("local Set = ... return function(Patch) local Problem = Set(Patch) if Problem then error(Problem, 0) end end")
-        .set_name("=ree.setclientprofile")
-        .into_function()?;
+    let chunk = modules::load_tiny_engine_luau(
+        lua,
+        engine,
+        "local Set = ... return function(Patch) local Problem = Set(Patch) if Problem then error(Problem, 0) end end",
+        "=ree.setclientprofile",
+        None,
+    )?;
     context.set("SetClientProfile", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(set_profile)?)?;
     context.set("Null", LuaValue::NULL)?;
     // Context.FireEvent(Instance, Event, ...): fires an engine event the emulator does not raise itself, to the
@@ -2280,10 +2290,13 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
                 }
             }
         })?;
-        let chunk = lua
-            .load("local Call = ... return function(Request) local Reply, Problem = Call(Request) if Problem then error(Problem, 2) end return Reply end")
-            .set_name("=rur.hostcall")
-            .into_function()?;
+        let chunk = modules::load_tiny_engine_luau(
+            lua,
+            engine,
+            "local Call = ... return function(Request) local Reply, Problem = Call(Request) if Problem then error(Problem, 2) end return Reply end",
+            "=rur.hostcall",
+            None,
+        )?;
         context.set("HostCall", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(call)?)?;
     }
     // Context.ReseedRandoms(Seed): every Random alive now (made with or without a seed, a Prepare's

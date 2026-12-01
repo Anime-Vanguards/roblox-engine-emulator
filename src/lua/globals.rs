@@ -1137,18 +1137,12 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         #[cfg(feature = "jit")]
         {
             if !modules::interprets_all(engine) && unsafe { mlua::ffi::luau_codegen_supported() } != 0 {
-                unsafe extern "C" {
-                    fn luau_codegen_set_tiered_load(state: *mut mlua::ffi::lua_State, enabled: std::ffi::c_int);
-                }
-                unsafe {
-                    lua.exec_raw::<()>((), |state| {
-                        luau_codegen_set_tiered_load(state, 0);
-                    })?;
-                }
+                modules::set_tiered_load(lua, false)?;
             }
             lua.enable_jit(!modules::interprets_all(engine));
         }
     }
+    modules::finish_boot(engine);
 
     // Scheduler.Configure: math.random starts from the run's seed
     randomseed(engine)?;
@@ -1941,5 +1935,64 @@ mod tests {
             all_host > 100_000,
             "interpret_all_from_start must keep engine Luau interpreted (got {all_host} host instructions)"
         );
+    }
+
+    #[cfg(feature = "jit")]
+    #[test]
+    fn late_engine_chunks_arm_for_tiered_jit_without_eager_codegen_and_restore_post_boot_mode() {
+        if unsafe { mlua::ffi::luau_codegen_supported() } == 0 {
+            return;
+        }
+        static LATE_PROBE: &str = "return function(n) local s = 0 for i = 1, n do s += i end return s end";
+        let options = Options { mode: "play".into(), run_context: RunContext::Client, ..Options::default() };
+        let engine = Engine::new(options).unwrap();
+        let emulator = Emulator::start(engine, &ProjectSpec::default()).unwrap();
+        crate::cost::set_work_counting(&emulator.lua, true);
+        let read_host = || -> u64 {
+            unsafe {
+                let mut out = 0u64;
+                emulator
+                    .lua
+                    .exec_raw::<()>((), |state| {
+                        let c = &*crate::cost::lua_workcounters(state);
+                        out = crate::cost::host_instructions(c);
+                    })
+                    .unwrap();
+                out
+            }
+        };
+        let chunk = crate::lua::modules::load_tiny_engine_luau(&emulator.lua, &emulator.engine, LATE_PROBE, "=ree.lateprobe", None).unwrap();
+        let func: mlua::Function = crate::cost::engine_luau(&emulator.lua, chunk).unwrap().call(()).unwrap();
+        // First call must run interpreted (not eagerly JIT-compiled), counting host instructions
+        let b1 = read_host();
+        assert_eq!(func.call::<i64>(100).unwrap(), 5050);
+        let first_call = read_host().saturating_sub(b1);
+        assert!(first_call > 50, "late engine chunk must start interpreted before tiering (got {first_call} host instructions)");
+        // Warm up past the 16-call tier threshold; hot calls must run natively (0 host instructions)
+        for _ in 0..20 {
+            assert_eq!(func.call::<i64>(10).unwrap(), 55);
+        }
+        let b2 = read_host();
+        assert_eq!(func.call::<i64>(500).unwrap(), 125250);
+        let hot_call = read_host().saturating_sub(b2);
+        assert_eq!(hot_call, 0, "hot late engine chunk must tier-compile natively (got {hot_call} host instructions)");
+        // Post-boot JIT mode must be restored so direct user chunks still compile eagerly
+        let direct: mlua::Function = emulator.lua.load("local s = 0 for i = 1, 500 do s += i end return s").into_function().unwrap();
+        let read_user = || -> u64 {
+            unsafe {
+                let mut out = 0u64;
+                emulator
+                    .lua
+                    .exec_raw::<()>((), |state| {
+                        let c = &*crate::cost::lua_workcounters(state);
+                        out = c.ops.iter().sum::<u64>();
+                    })
+                    .unwrap();
+                out
+            }
+        };
+        let u0 = read_user();
+        assert_eq!(direct.call::<i64>(()).unwrap(), 125250);
+        assert_eq!(read_user().saturating_sub(u0), 0, "direct chunk after late engine load must still compile eagerly");
     }
 }

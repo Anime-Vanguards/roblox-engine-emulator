@@ -103,6 +103,9 @@ pub struct ModuleRecords {
     interpret_all: bool,
     /// On-demand tiered JIT (`--native`): chunks load without eager codegen and hot Protos compile in place
     tiered_jit: bool,
+    /// Set once `globals::start` has finished loading engine boot chunks and restored the VM's post-boot JIT mode
+    #[cfg_attr(not(feature = "jit"), allow(dead_code))]
+    boot_finished: bool,
     /// Whether stored bytecode loads lazily ([`set_lazy_chunks`]); None: as the VM's mode decides ([`lazy_chunks`])
     lazy: Option<bool>,
     /// The modules whose pinned file lost its text, each warned of once ([`source_lost`])
@@ -993,6 +996,48 @@ pub fn use_tiered_jit(engine: &Engine) {
     engine.modules.borrow_mut().tiered_jit = true;
 }
 
+/// Records that `globals::start` has finished loading engine boot chunks: later engine chunk loads in
+/// default mode temporarily arm on-demand tiered compilation instead of eager x86-64 codegen ([`with_tiered_load`]).
+pub(crate) fn finish_boot(engine: &Engine) {
+    engine.modules.borrow_mut().boot_finished = true;
+}
+
+/// Sets whether newly loaded Luau protos arm for on-demand tiered native compilation.
+#[cfg(feature = "jit")]
+pub(crate) fn set_tiered_load(lua: &Lua, enabled: bool) -> LuaResult<()> {
+    unsafe extern "C" {
+        fn luau_codegen_set_tiered_load(state: *mut mlua::ffi::lua_State, enabled: std::ffi::c_int);
+    }
+    // SAFETY: `state` is the live Luau VM state; tiered_on_load is a plain boolean field on `global_State`.
+    unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_tiered_load(state, std::ffi::c_int::from(enabled))) }
+}
+
+/// Loads a late engine Luau chunk armed for on-demand tiered compilation rather than eager x86-64 codegen
+/// when the VM is running in default mode after boot (during boot, `--native`, or `interpret_all` the VM is
+/// already configured so this is a direct call).
+#[cfg(feature = "jit")]
+pub(crate) fn with_tiered_load<T>(lua: &Lua, engine: &Engine, load: impl FnOnce() -> LuaResult<T>) -> LuaResult<T> {
+    let toggle = {
+        let m = engine.modules.borrow();
+        m.boot_finished && !engine.options.native && !m.interpret_all
+    } && unsafe { mlua::ffi::luau_codegen_supported() } != 0;
+    if !toggle {
+        return load();
+    }
+    lua.enable_jit(false);
+    set_tiered_load(lua, true)?;
+    let result = load();
+    let restore = set_tiered_load(lua, false);
+    lua.enable_jit(true);
+    restore?;
+    result
+}
+
+#[cfg(not(feature = "jit"))]
+pub(crate) fn with_tiered_load<T>(_lua: &Lua, _engine: &Engine, load: impl FnOnce() -> LuaResult<T>) -> LuaResult<T> {
+    load()
+}
+
 /// Whether [`interpret_all`] is on for this engine's VM
 pub fn interprets_all(engine: &Engine) -> bool {
     engine.modules.borrow().interpret_all
@@ -1396,9 +1441,53 @@ pub fn load_engine_luau(lua: &Lua, source: &'static str, name: &str, env: Option
     load_engine_luau_from(lua, store::default_store, source, name, env)
 }
 
-/// [`load_engine_luau`] for `engine`, whose module store holds the chunk for the processes after this one
+/// [`load_engine_luau`] for `engine`, whose module store holds the chunk for the processes after this one;
+/// chunks loaded after boot in default mode arm for on-demand tiered compilation ([`with_tiered_load`])
+/// instead of eagerly JIT-compiling every cold stub function.
 pub(crate) fn load_engine_luau_in(lua: &Lua, engine: &Engine, source: &'static str, name: &str, env: Option<LuaTable>) -> LuaResult<LuaFunction> {
-    load_engine_luau_from(lua, || store::for_engine(engine), source, name, env)
+    with_tiered_load(lua, engine, || load_engine_luau_from(lua, || store::for_engine(engine), source, name, env))
+}
+
+/// Compiled bytecode of tiny compiled-in engine wrappers (record/run.rs Context helpers), kept in memory
+/// once per process without touching the disk module store or [`ENGINE_COMPILES`].
+static TINY_ENGINE_BYTECODE: std::sync::Mutex<Vec<(EngineKey, std::sync::Arc<[u8]>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Loads a tiny compiled-in engine Luau wrapper (a few lines, e.g. record/run.rs Context helpers): compiles its
+/// bytecode once per process in memory and loads it armed for on-demand tiered compilation after boot
+/// ([`with_tiered_load`]) instead of eager x86-64 codegen.
+pub(crate) fn load_tiny_engine_luau(
+    lua: &Lua,
+    engine: &Engine,
+    source: &'static str,
+    name: &str,
+    env: Option<LuaTable>,
+) -> LuaResult<LuaFunction> {
+    let key = engine_key(source);
+    let bytecode = {
+        let kept = TINY_ENGINE_BYTECODE.lock().unwrap_or_else(|e| e.into_inner());
+        kept.iter().find(|(at, _)| *at == key).map(|(_, bytes)| bytes.clone())
+    };
+    let bytecode = match bytecode {
+        Some(bytes) => bytes,
+        None => {
+            let compiled = engine_compiler().compile(source).map_err(|error| LuaError::runtime(error.to_string()))?;
+            let bytes: std::sync::Arc<[u8]> = crate::alloc::long_lived(|| std::sync::Arc::from(compiled.as_slice()));
+            let mut kept = TINY_ENGINE_BYTECODE.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, existing)) = kept.iter().find(|(at, _)| *at == key) {
+                existing.clone()
+            } else {
+                crate::alloc::long_lived(|| kept.push((key, bytes.clone())));
+                bytes
+            }
+        }
+    };
+    with_tiered_load(lua, engine, || {
+        let chunk = lua.load(&*bytecode).set_mode(mlua::chunk::ChunkMode::Binary).set_name(name);
+        match env {
+            Some(env) => chunk.set_environment(env).into_function(),
+            None => chunk.into_function(),
+        }
+    })
 }
 
 fn load_engine_luau_from(

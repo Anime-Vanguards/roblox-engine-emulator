@@ -41,15 +41,6 @@ pub(crate) static PROFILE: &str = include_str!("profile.luau");
 pub(crate) static RIGS_SOURCE: &str = include_str!("rigs.luau");
 const RIGS: &str = "ree.rigs";
 
-/// Whether chunks loaded now are armed for on-demand native compilation (globals.rs arms the engine's boot chunks so)
-#[cfg(feature = "jit")]
-fn tiered_load(lua: &Lua, on: bool) -> LuaResult<()> {
-    unsafe extern "C" {
-        fn luau_codegen_set_tiered_load(state: *mut mlua::ffi::lua_State, enabled: std::ffi::c_int);
-    }
-    unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_tiered_load(state, on as std::ffi::c_int)) }
-}
-
 /// The named registry value holding server.luau's R.SetJoinData (a server run's only): what
 /// Context.SetJoinData calls to give a player the join data Player:GetJoinData returns
 pub const SET_JOIN_DATA: &str = "ree.setjoindata";
@@ -1115,22 +1106,7 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 return Ok(rigs);
             }
             let shared = e.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
-            // (as the engine's boot chunks load, globals.rs: bytecode, its hot functions compiled natively once called often; a
-            // running VM's default load compiles all of a chunk to machine code first, 4 to 6 ms for this one against 0.15)
-            #[cfg(feature = "jit")]
-            let eager = !e.options.native && !modules::interprets_all(&e) && unsafe { mlua::ffi::luau_codegen_supported() } != 0;
-            #[cfg(feature = "jit")]
-            if eager {
-                lua.enable_jit(false);
-                tiered_load(lua, true)?;
-            }
-            let chunk = modules::load_engine_luau_in(lua, &e, RIGS_SOURCE, "=rur.rigs", Some(shared));
-            #[cfg(feature = "jit")]
-            if eager {
-                tiered_load(lua, false)?;
-                lua.enable_jit(true);
-            }
-            let chunk = chunk?;
+            let chunk = modules::load_engine_luau_in(lua, &e, RIGS_SOURCE, "=rur.rigs", Some(shared))?;
             let stubs: LuaTable = lua.named_registry_value(STUBS)?;
             let rigs: LuaTable = crate::cost::engine_luau(lua, chunk)?.call(stubs)?;
             lua.set_named_registry_value(RIGS, rigs.clone())?;
