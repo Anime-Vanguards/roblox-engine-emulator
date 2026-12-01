@@ -695,8 +695,21 @@ struct Inner {
     /// Per record: the last walk that found it in the world ([`Inner::walks`])
     seen: Vec<u32>,
     walks: u32,
-    /// The last walk's instances, kept for its buffer
-    walk_buffer: Vec<InstanceId>,
+    /// The last walk's entries and list, kept for their buffers
+    walk_buffer: Vec<Listed>,
+    listed_buffer: Vec<InstanceId>,
+    /// The subtrees of the Workspace the walks keep while their shape stays as it was, by root ([`Segment`])
+    segments: FxHashMap<InstanceId, Segment>,
+    /// The drawn camera at the last walk (None before the first): a walk after it changed keeps no segment
+    segment_camera: Option<Option<InstanceId>>,
+    /// Every walk lists the whole world, keeping no segment (a test's reference), and how many walks kept one (tests)
+    #[cfg(test)]
+    whole_walks: bool,
+    #[cfg(test)]
+    kept_walks: u32,
+    /// Per slot, the walk that listed the instance in it before the PlayerGui's adorned GUIs were looked at (its generation and
+    /// the walk's number: [`walk_world`]), kept for its buffer
+    drawn_stamps: Vec<u64>,
     /// Property writes since the last sample, in order (deduplicated)
     dirty: Vec<(InstanceId, NameId)>,
     dirty_set: FxHashSet<(InstanceId, NameId)>,
@@ -976,6 +989,19 @@ impl Recorder {
     #[cfg(test)]
     pub(crate) fn walk_every_frame(&self) {
         self.inner.borrow_mut().walk_always = true;
+    }
+
+    /// Lists the whole world at every walk, as the recorder did before it kept the subtrees whose shape did not change (a test's
+    /// reference)
+    #[cfg(test)]
+    pub(crate) fn walk_whole(&self) {
+        self.inner.borrow_mut().whole_walks = true;
+    }
+
+    /// How many walks kept a subtree as the last walk listed it (tests)
+    #[cfg(test)]
+    pub(crate) fn kept_walks(&self) -> u32 {
+        self.inner.borrow().kept_walks
     }
 
     /// Records the work each frame does (the summary's `frame_work_ms`): a timing check compares it between its probes, as a
@@ -2602,7 +2628,7 @@ fn holds(state: &State, engine: &Engine, id: InstanceId) -> bool {
 
 /// Before `id` (not a placeholder), the placeholder folders and models above it that hold it, outermost first, once a walk
 /// (parents first, as the walk lists everything).
-fn push_holders(state: &State, engine: &Engine, id: InstanceId, now: &mut Vec<InstanceId>, holders: &mut FxHashSet<InstanceId>) {
+fn push_holders(state: &State, engine: &Engine, id: InstanceId, now: &mut Vec<Listed>, listed: &mut Vec<InstanceId>, holders: &mut FxHashSet<InstanceId>) {
     let mut chain: Vec<InstanceId> = Vec::new();
     let mut at = state.dom.parent_of(id);
     while let Some(parent) = at.filter(|&parent| state.dom.at(parent).has(flags::STUDIO_ONLY)) {
@@ -2613,7 +2639,8 @@ fn push_holders(state: &State, engine: &Engine, id: InstanceId, now: &mut Vec<In
     }
     for &holder in chain.iter().rev() {
         holders.insert(holder);
-        now.push(holder);
+        now.push(Listed::Instance(holder));
+        listed.push(holder);
     }
 }
 
@@ -2964,42 +2991,113 @@ fn stage_moves(inner: &mut Inner, state: &State, engine: &Engine) {
 }
 
 /// Appearances, comings back, moves inside the world and departures since the last walk.
+///
+/// A subtree of the Workspace whose shape did not change since the last walk ([`Segment`]) is not walked again: what that walk
+/// listed of it is taken as it was, its records found where they were. It holds no instance whose place in the recording depends
+/// on what is above the subtree (a Studio-only placeholder, a bundle's root, a Camera or the Terrain), its root's parent is the
+/// one it had and holds the record it held, and every record in it was in the world at the last walk: the walk would list the
+/// same instances in the same order and find each recorded, in the world and under the parent it has, which changes nothing
+/// ([`check_walk`] holds a walk to that, in tests).
 #[inline(never)]
 fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: Option<InstanceId>) {
     let world = engine.world();
     let frame = inner.frame;
+    // (the shape epoch this walk sees the tree in: a subtree marked in it or later changed after this walk listed it)
+    let epoch = state.dom.next_shape_epoch();
+    let last_walk = inner.walks;
+    // (a walk after the drawn camera changed, an Adornee was written or with styled pseudo-instances lists everything again)
+    let reuse = !inner.adornee_written && inner.segment_camera == Some(inner.drawn_camera) && !crate::styles::has_pseudo(state);
+    #[cfg(test)]
+    let reuse = reuse && !inner.whole_walks;
+    inner.segment_camera = Some(inner.drawn_camera);
 
-    // What is in the world now, parents first
-    let mut now: Vec<InstanceId> = std::mem::take(&mut inner.walk_buffer);
+    // What is in the world now, parents first: each instance, or a kept segment in its subtree's place
+    let mut now: Vec<Listed> = std::mem::take(&mut inner.walk_buffer);
     now.clear();
-    let mut stack: Vec<InstanceId> = state.dom.children_of(world.workspace).iter().rev().copied().collect();
+    // (every instance the walk lists, a kept segment's included, in the same order)
+    let mut listed: Vec<InstanceId> = std::mem::take(&mut inner.listed_buffer);
+    listed.clear();
+    let mut stack: Vec<Visit> = state.dom.children_of(world.workspace).iter().rev().map(|&id| Visit::Enter(id, Above::World)).collect();
     // (the placeholder folders and models of this walk drawn for what is under them)
     let mut holders: FxHashSet<InstanceId> = FxHashSet::default();
-    while let Some(id) = stack.pop() {
+    // (the subtrees walked whole that may be kept: their roots and where they start in `now` and `listed`, and the segments
+    // directly inside them)
+    let mut open: Vec<Open> = Vec::new();
+    let mut made: Vec<Made> = Vec::new();
+    while let Some(visit) = stack.pop() {
+        let (id, above) = match visit {
+            Visit::Enter(id, above) => (id, above),
+            Visit::Exit => {
+                let done = open.pop().expect("an exit closes an open subtree");
+                let len = listed.len() - done.listed;
+                if let Some(parent) = open.last_mut() {
+                    parent.tainted |= done.tainted;
+                }
+                if !done.tainted && len >= MIN_SEGMENT {
+                    if let Some(parent) = open.last_mut() {
+                        parent.nested.push(done.id);
+                    }
+                    made.push(Made { id: done.id, parent: done.parent, parent_record: done.parent_record, entries: done.entry..now.len(), listed: done.listed..listed.len(), nested: done.nested });
+                }
+                continue;
+            }
+        };
         let class = state.dom.at(id).class;
         let walk = walk_of(inner, engine, class);
         if walk == Walk::Skip {
             if is_world_camera(state, engine, id) {
                 // (a post effect of a camera that is not the CurrentCamera draws nothing)
                 let current = Some(id) == inner.drawn_camera;
-                stack.extend(state.dom.children_of(id).iter().rev().copied().filter(|&child| current || !is_a(engine, state.dom.at(child).class, "PostEffect")));
+                stack.extend(state.dom.children_of(id).iter().rev().copied().filter(|&child| current || !is_a(engine, state.dom.at(child).class, "PostEffect")).map(|child| Visit::Enter(child, Above::Placed)));
+                taint(&mut open);
             } else if is_drawn_terrain(state, engine, id) {
-                stack.extend(state.dom.children_of(id).iter().rev().copied());
+                stack.extend(state.dom.children_of(id).iter().rev().map(|&child| Visit::Enter(child, Above::Placed)));
+                taint(&mut open);
+            } else if is_a(engine, class, "Camera") || is_a(engine, class, "Terrain") {
+                taint(&mut open);
             }
             continue;
         }
         // (a Studio-only placeholder is not drawn for itself, whenever it was built; what the run put in it is, under the
         // placeholder folders and models above it)
-        if state.dom.at(id).has(flags::STUDIO_ONLY) {
+        let instance = state.dom.at(id);
+        if instance.has(flags::STUDIO_ONLY) || instance.has(flags::BUNDLE_ROOT) {
+            taint(&mut open);
+        }
+        if instance.has(flags::STUDIO_ONLY) {
             if walk == Walk::Open {
-                stack.extend(state.dom.children_of(id).iter().rev().copied());
+                stack.extend(state.dom.children_of(id).iter().rev().map(|&child| Visit::Enter(child, Above::Placed)));
             }
             continue;
         }
-        push_holders(state, engine, id, &mut now, &mut holders);
-        now.push(id);
+        // (a subtree whose shape is as the last walk found it: kept as it was)
+        let parent_record = (above == Above::World).then(|| parent_record(inner, state, world.workspace, id)).flatten();
+        if reuse && walk == Walk::Open && let Some(parent_record) = parent_record {
+            let kept = inner.segments.get(&id).filter(|segment| {
+                segment.walk == last_walk && state.dom.shape_mark(id) < segment.epoch && state.dom.parent_of(id) == Some(segment.parent) && segment.parent_record == parent_record
+            });
+            if let Some(segment) = kept {
+                listed.extend_from_slice(&segment.ids);
+                now.push(Listed::Kept(id));
+                if let Some(parent) = open.last_mut() {
+                    parent.nested.push(id);
+                }
+                continue;
+            }
+        }
+        push_holders(state, engine, id, &mut now, &mut listed, &mut holders);
+        let entry = now.len();
+        now.push(Listed::Instance(id));
+        listed.push(id);
         if walk == Walk::Open {
-            stack.extend(state.dom.children_of(id).iter().rev().copied());
+            let children = state.dom.children_of(id);
+            if let Some(parent_record) = parent_record {
+                open.push(Open { id, parent: state.dom.parent_of(id).expect("a walked instance has a parent"), parent_record, entry, listed: listed.len() - 1, tainted: false, nested: Vec::new() });
+                stack.push(Visit::Exit);
+                stack.extend(children.iter().rev().map(|&child| Visit::Enter(child, Above::World)));
+            } else {
+                stack.extend(children.iter().rev().map(|&child| Visit::Enter(child, above)));
+            }
         }
     }
     // a CurrentCamera out of the world still draws its post effects (a rendered 0.747 client: a ColorCorrectionEffect under a
@@ -3007,7 +3105,10 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
     if let Some(camera) = inner.drawn_camera
         && !state.dom.is_descendant_of(camera, world.workspace)
     {
-        now.extend(state.dom.children_of(camera).iter().copied().filter(|&child| is_a(engine, state.dom.at(child).class, "PostEffect")));
+        for &child in state.dom.children_of(camera).iter().filter(|&&child| is_a(engine, state.dom.at(child).class, "PostEffect")) {
+            now.push(Listed::Instance(child));
+            listed.push(child);
+        }
     }
     // SurfaceGuis and BillboardGuis in the local player's PlayerGui adorned to something in the world
     // draw there as if parented to it (a portal window can host its SurfaceGui in PlayerGui); its
@@ -3015,8 +3116,12 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
     inner.adorned.clear();
     inner.screens.clear();
     if let Some(player_gui) = world.local_player.and_then(|player| state.dom.children_of(player).iter().copied().find(|&c| is_a(engine, state.dom.at(c).class, "PlayerGui"))) {
-        // (what the walk found so far: built only once a GUI here names an Adornee)
-        let mut drawn: Option<FxHashSet<InstanceId>> = None;
+        // (what the walk found so far, each instance stamped by slot with its generation and this walk: stamped only once a GUI
+        // here names an Adornee)
+        let mut stamps = std::mem::take(&mut inner.drawn_stamps);
+        let token = u64::from(inner.walks + 1);
+        let stamp = |id: InstanceId| u64::from(id.generation) << 32 | token;
+        let mut stamped = false;
         let adornee_name = engine.reflection.name_id("Adornee");
         // (instance, inside a ScreenGui)
         let mut guis: Vec<(InstanceId, bool)> = state.dom.children_of(player_gui).iter().rev().map(|&c| (c, false)).collect();
@@ -3025,7 +3130,19 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
             let adorned = (is_a(engine, class, "SurfaceGuiBase") || is_a(engine, class, "BillboardGui"))
                 .then(|| adornee_name.and_then(|name| state.dom.raw_get(id, name)).and_then(Value::as_instance))
                 .flatten()
-                .filter(|adornee| drawn.get_or_insert_with(|| now.iter().copied().collect()).contains(adornee));
+                .filter(|adornee| {
+                    if !stamped {
+                        stamped = true;
+                        for &id in &listed {
+                            let slot = id.index as usize;
+                            if stamps.len() <= slot {
+                                stamps.resize(slot + 1, 0);
+                            }
+                            stamps[slot] = stamp(id);
+                        }
+                    }
+                    stamps.get(adornee.index as usize) == Some(&stamp(*adornee))
+                });
             let screen = !in_screen && class_name(engine, class) == "ScreenGui";
             if let Some(adornee) = adorned {
                 inner.adorned.insert(id, adornee);
@@ -3047,12 +3164,14 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
                     guis.push((item, true));
                     continue;
                 }
-                now.push(item);
+                now.push(Listed::Instance(item));
+                listed.push(item);
                 if walk == Walk::Open {
                     subtree.extend(state.dom.children_of(item).iter().rev().copied());
                 }
             }
         }
+        inner.drawn_stamps = stamps;
     }
     if let Some(lighting) = lighting {
         let mut stack: Vec<InstanceId> = state
@@ -3068,21 +3187,41 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
             })
             .collect();
         while let Some(id) = stack.pop() {
-            now.push(id);
+            now.push(Listed::Instance(id));
+            listed.push(id);
             stack.extend(state.dom.children_of(id).iter().rev().copied());
         }
     }
     // a client's players, the local player first, with the stats its player list shows, and the teams
     inner.held.clear();
     if inner.client {
-        walk_players(inner, state, engine, &mut now);
+        let from = listed.len();
+        walk_players(inner, state, engine, &mut listed);
+        now.extend(listed[from..].iter().map(|&id| Listed::Instance(id)));
+    }
+    #[cfg(test)]
+    {
+        check_walk(inner, state, engine, lighting, &now, &listed).unwrap_or_else(|problem| panic!("frame {frame}: {problem}"));
+        inner.kept_walks += u32::from(now.iter().any(|entry| matches!(entry, Listed::Kept(_))));
     }
     inner.walks += 1;
     let walk = inner.walks;
     let mut found: Vec<usize> = Vec::with_capacity(inner.present_list.len() + 16);
+    // (where each listed entry's records start in `found`, for the segments this walk keeps)
+    let mut found_at: Vec<usize> = Vec::with_capacity(if made.is_empty() { 0 } else { now.len() + 1 });
 
     // Appearances, comings back and moves inside the world
-    for &id in &now {
+    for &entry in &now {
+        if !made.is_empty() {
+            found_at.push(found.len());
+        }
+        let id = match entry {
+            Listed::Instance(id) => id,
+            Listed::Kept(root) => {
+                keep_segment(inner, &mut found, root, walk);
+                continue;
+            }
+        };
         let Some((parent, in_lighting)) = parent_slot(inner, state, engine, id) else {
             // (recorded and in the world, though drawn under nothing now: still there)
             if let Some(&index) = inner.by_id.get(&id) {
@@ -3123,6 +3262,19 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
             }
         }
     }
+    // The subtrees walked whole this time, kept for the next walks
+    if !made.is_empty() {
+        found_at.push(found.len());
+        for segment in made {
+            let records = found[found_at[segment.entries.start]..found_at[segment.entries.end]].to_vec();
+            let ids = listed[segment.listed].to_vec();
+            inner.segments.insert(segment.id, Segment { epoch, walk, parent: segment.parent, parent_record: segment.parent_record, ids, records, nested: segment.nested });
+        }
+    }
+    // (segments no walk found since the last one: their subtrees left or changed)
+    if inner.segments.len() > 64 && walk.is_multiple_of(64) {
+        inner.segments.retain(|_, segment| segment.walk == walk);
+    }
     // Departures: what was there at the last walk and is not now
     let previous = std::mem::replace(&mut inner.present_list, found);
     for &index in &previous {
@@ -3137,6 +3289,189 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
     }
     inner.present_list = found;
     inner.walk_buffer = now;
+    inner.listed_buffer = listed;
+}
+
+/// The fewest instances a subtree lists for the walk to keep it as a [`Segment`]
+const MIN_SEGMENT: usize = 32;
+
+/// A subtree of the Workspace as a walk listed it ([`walk_world`]): kept for the next walks while its shape stays as it was.
+struct Segment {
+    /// The shape epoch of the walk that listed it (dom.rs shape marks): a mark of its root in it or later is a change since
+    epoch: u32,
+    /// The last walk that found it (listed it, or took it as it was)
+    walk: u32,
+    /// Its root's parent and that parent's record (None: the Workspace)
+    parent: InstanceId,
+    parent_record: Option<usize>,
+    /// What the walk listed of it, in order, and the records it found there
+    ids: Vec<InstanceId>,
+    records: Vec<usize>,
+    /// The roots of the segments directly inside it, found with it
+    nested: Vec<InstanceId>,
+}
+
+/// A walk's entry ([`walk_world`]): an instance to look at, or a kept segment's root
+#[derive(Clone, Copy, Debug)]
+enum Listed {
+    Instance(InstanceId),
+    Kept(InstanceId),
+}
+
+/// What is above an instance the walk visits: the Workspace and recorded instances only ([`Above::World`]), or a placeholder, a
+/// Camera or the Terrain somewhere above it ([`Above::Placed`]: nothing below one is kept as a segment)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Above {
+    World,
+    Placed,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Visit {
+    Enter(InstanceId, Above),
+    /// The last open subtree is done
+    Exit,
+}
+
+/// A subtree the walk is listing whole ([`walk_world`])
+struct Open {
+    id: InstanceId,
+    parent: InstanceId,
+    parent_record: Option<usize>,
+    /// Where it starts in the walk's entries and in its list
+    entry: usize,
+    listed: usize,
+    /// It holds what cannot be kept (a placeholder, a bundle's root, a Camera, the Terrain)
+    tainted: bool,
+    nested: Vec<InstanceId>,
+}
+
+/// A subtree the walk listed whole, to be kept ([`Segment`])
+struct Made {
+    id: InstanceId,
+    parent: InstanceId,
+    parent_record: Option<usize>,
+    entries: std::ops::Range<usize>,
+    listed: std::ops::Range<usize>,
+    nested: Vec<InstanceId>,
+}
+
+/// Every open subtree holds what cannot be kept
+fn taint(open: &mut [Open]) {
+    for subtree in open {
+        subtree.tainted = true;
+    }
+}
+
+/// The record of the parent of `id`, a child of the Workspace or of a recorded instance in it: Some(None) for the Workspace, None
+/// when the parent is not recorded (nothing under it is kept)
+fn parent_record(inner: &Inner, state: &State, workspace: InstanceId, id: InstanceId) -> Option<Option<usize>> {
+    let parent = state.dom.parent_of(id)?;
+    if parent == workspace {
+        return Some(None);
+    }
+    inner.by_id.get(&parent).map(|&index| Some(index))
+}
+
+/// The kept segment of `root`, found again: its records are in the world, and it and the segments inside it were found by this
+/// walk
+fn keep_segment(inner: &mut Inner, found: &mut Vec<usize>, root: InstanceId, walk: u32) {
+    let Some(segment) = inner.segments.get_mut(&root) else { return };
+    let records = std::mem::take(&mut segment.records);
+    let mut nested = segment.nested.clone();
+    segment.walk = walk;
+    for &index in &records {
+        mark_seen(inner, found, index, walk);
+    }
+    if let Some(segment) = inner.segments.get_mut(&root) {
+        segment.records = records;
+    }
+    while let Some(inside) = nested.pop() {
+        if let Some(segment) = inner.segments.get_mut(&inside) {
+            segment.walk = walk;
+            nested.extend_from_slice(&segment.nested);
+        }
+    }
+}
+
+/// A walk that lists the world as [`walk_world`] did before it kept segments, every instance looked at
+#[cfg(test)]
+fn walked_whole(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: Option<InstanceId>, listed_after: &[InstanceId]) -> Vec<InstanceId> {
+    let world = engine.world();
+    let mut now: Vec<InstanceId> = Vec::new();
+    let mut stack: Vec<InstanceId> = state.dom.children_of(world.workspace).iter().rev().copied().collect();
+    let mut holders: FxHashSet<InstanceId> = FxHashSet::default();
+    let mut ignored = Vec::new();
+    while let Some(id) = stack.pop() {
+        let class = state.dom.at(id).class;
+        let walk = walk_of(inner, engine, class);
+        if walk == Walk::Skip {
+            if is_world_camera(state, engine, id) {
+                let current = Some(id) == inner.drawn_camera;
+                stack.extend(state.dom.children_of(id).iter().rev().copied().filter(|&child| current || !is_a(engine, state.dom.at(child).class, "PostEffect")));
+            } else if is_drawn_terrain(state, engine, id) {
+                stack.extend(state.dom.children_of(id).iter().rev().copied());
+            }
+            continue;
+        }
+        if state.dom.at(id).has(flags::STUDIO_ONLY) {
+            if walk == Walk::Open {
+                stack.extend(state.dom.children_of(id).iter().rev().copied());
+            }
+            continue;
+        }
+        push_holders(state, engine, id, &mut ignored, &mut now, &mut holders);
+        now.push(id);
+        if walk == Walk::Open {
+            stack.extend(state.dom.children_of(id).iter().rev().copied());
+        }
+    }
+    let _ = lighting;
+    // (the camera's post effects, the PlayerGui's, Lighting's and the players' entries come after the Workspace's, listed the same
+    // way by both walks: taken from the walk under test)
+    let workspace_len = now.len();
+    now.extend_from_slice(&listed_after[workspace_len.min(listed_after.len())..]);
+    now
+}
+
+/// Holds a walk with kept segments ([`walk_world`]) to the walk of everything: the same list, and every instance of a kept segment
+/// recorded, in the world at the last walk, under the parent its record has and without pseudo-instances (looking at it would have
+/// changed nothing)
+#[cfg(test)]
+fn check_walk(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: Option<InstanceId>, now: &[Listed], listed: &[InstanceId]) -> Result<(), String> {
+    let kept: Vec<InstanceId> = now.iter().filter_map(|entry| if let Listed::Kept(root) = entry { Some(*root) } else { None }).collect();
+    if kept.is_empty() {
+        return Ok(());
+    }
+    // (the Workspace's part of the list ends where the walk of everything's does: the rest is the same code's)
+    let whole = walked_whole(inner, state, engine, lighting, listed);
+    if whole != listed {
+        let at = whole.iter().zip(listed).position(|(a, b)| a != b).unwrap_or(whole.len().min(listed.len()));
+        let name = |list: &[InstanceId]| list.get(at).map(|&id| state.dom.full_name(&engine.reflection, id)).unwrap_or_default();
+        return Err(format!("the walk with kept segments listed {} instances, the walk of everything {}; they part at {at}: {} and {}", listed.len(), whole.len(), name(listed), name(&whole)));
+    }
+    for root in kept {
+        let segment = &inner.segments[&root];
+        for &id in &segment.ids {
+            let Some(&index) = inner.by_id.get(&id) else { return Err(format!("{id:?} in a kept segment is not recorded")) };
+            if !inner.present.get(index).copied().unwrap_or(false) {
+                return Err(format!("{id:?} in a kept segment was not in the world"));
+            }
+            if parent_slot(inner, state, engine, id).is_none() {
+                return Err(format!("{id:?} in a kept segment has no parent record"));
+            }
+            if inner.records[index].parent_id != drawn_parent(inner, state, engine, id) {
+                return Err(format!("{id:?} in a kept segment moved"));
+            }
+            if !crate::styles::pseudo(state, id).is_empty() {
+                return Err(format!("{id:?} in a kept segment has pseudo-instances"));
+            }
+            if !segment.records.contains(&index) {
+                return Err(format!("{id:?}'s record is not among its kept segment's"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The Players service's Players (the local player first), each one's `leaderstats` and the [`STATS`] in it, and the Teams

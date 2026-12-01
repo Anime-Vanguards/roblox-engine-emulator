@@ -672,6 +672,11 @@ fn styled_lookup(state: &State, id: InstanceId, name: NameId) -> Option<&Value> 
 /// for pseudo in styles::pseudo(state, id) { layout.add_component(pseudo.class, &pseudo.values); }
 /// ```
 #[inline]
+/// Whether the styles pass keeps anything for any instance (pseudo-instances included): none in a world without styled GUI
+pub(crate) fn has_pseudo(state: &State) -> bool {
+    !state.styles.pass.store.is_empty()
+}
+
 pub fn pseudo(state: &State, id: InstanceId) -> &[Pseudo] {
     if state.styles.pass.store.is_empty() {
         return &[];

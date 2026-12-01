@@ -803,6 +803,8 @@ struct Slot {
     instance: Option<Instance>,
     /// Where its instance is for a write's price ([`Dom::place_of`]), with the structure version that was worked out in
     place: std::cell::Cell<u64>,
+    /// The shape epoch in which its subtree last changed shape ([`Dom::shape_mark`])
+    shape: u32,
 }
 
 /// A slot's place not worked out yet ([`Dom::place_of`])
@@ -1016,6 +1018,10 @@ pub struct Dom {
     pub defaults: Defaults,
     /// Bumped on every parent change anywhere (structure version)
     pub structure_version: u64,
+    /// The epoch of shape marks ([`Dom::shape_mark`]): each slot holds the epoch in which its subtree last changed shape, so a
+    /// reader that moves the epoch on ([`Dom::next_shape_epoch`]) knows which subtrees kept their shape since (the recorder's
+    /// world walk, record/mod.rs). 0 until the first reader moves it on.
+    shape_epoch: std::cell::Cell<u32>,
     /// Bumped on every property, attribute or tag change anywhere (what the world's query cache
     /// checks, with the structure version)
     pub write_version: u64,
@@ -1509,6 +1515,7 @@ impl Dom {
 
     /// Creates an unparented instance of `class` with a serial [`Dom::reserve_serials`] reserved.
     pub fn create_with_serial(&mut self, reflection: &Reflection, class: ClassId, serial: u32) -> InstanceId {
+        let shape = self.shape_epoch.get();
         self.defaults.ensure(reflection, class);
         let name = match self.defaults.get(class, K::Name as NameId) {
             Some(Value::String(name)) => name.clone(),
@@ -1532,6 +1539,7 @@ impl Dom {
             let slot = &mut self.slots[index as usize];
             slot.instance = Some(instance);
             slot.place.set(PLACE_UNKNOWN);
+            slot.shape = shape;
             let generation = slot.generation;
             if self.is_tracked(class) {
                 self.track_insert(class, index);
@@ -1543,7 +1551,7 @@ impl Dom {
             return InstanceId { index, generation };
         }
         let index = self.slots.len() as u32;
-        self.slots.push(Slot { generation: 0, instance: Some(instance), place: std::cell::Cell::new(PLACE_UNKNOWN) });
+        self.slots.push(Slot { generation: 0, instance: Some(instance), place: std::cell::Cell::new(PLACE_UNKNOWN), shape });
         if !self.home_classes.is_empty() {
             self.homes.push(None);
             self.above.push(Above::default());
@@ -1643,6 +1651,7 @@ impl Dom {
         }
         self.structure_version += 1;
         self.write_version += 1;
+        self.shape_changed(id);
         if self.watched(id) {
             self.log_moved(id);
         }
@@ -1922,6 +1931,43 @@ impl Dom {
                 self.tracked_counts.resize(class as usize + 1, 0);
             }
             self.tracked_counts[class as usize] = count;
+        }
+    }
+
+    /// Moves the shape epoch on ([`Dom::shape_mark`]) and returns the new one: marks made from now on are in it, later than every
+    /// mark made before.
+    pub fn next_shape_epoch(&self) -> u32 {
+        let next = self.shape_epoch.get() + 1;
+        self.shape_epoch.set(next);
+        next
+    }
+
+    /// The epoch in which `id`'s subtree last changed shape: a child attached, detached, reordered or replaced at or below it, an
+    /// instance at or below it given another class, `id` attached somewhere, or `id` made. Never earlier than a descendant's: a
+    /// mark goes up to the first ancestor marked in the same epoch.
+    pub fn shape_mark(&self, id: InstanceId) -> u32 {
+        self.slots.get(id.index as usize).filter(|slot| slot.generation == id.generation).map_or(u32::MAX, |slot| slot.shape)
+    }
+
+    /// Marks `child`, attached to `parent` now, and `parent`'s ancestors ([`Dom::shape_mark`]). Marked before, while it was
+    /// somewhere else, the child's mark says nothing of the ancestors it has now: they are marked from `parent` up.
+    fn shape_attached(&mut self, child: InstanceId, parent: InstanceId) {
+        self.slots[child.index as usize].shape = self.shape_epoch.get();
+        self.shape_changed(parent);
+    }
+
+    /// Marks `id` and its ancestors in the shape epoch now ([`Dom::shape_mark`]); the first ancestor marked in it already has
+    /// every ancestor above it marked (an instance attached somewhere is marked from its new parent up: [`Dom::shape_attached`])
+    fn shape_changed(&mut self, id: InstanceId) {
+        let epoch = self.shape_epoch.get();
+        let mut at = Some(id);
+        while let Some(node) = at {
+            let slot = &mut self.slots[node.index as usize];
+            if slot.shape == epoch {
+                break;
+            }
+            slot.shape = epoch;
+            at = slot.instance.as_ref().and_then(|instance| instance.parent);
         }
     }
 
@@ -2220,6 +2266,7 @@ impl Dom {
             self.edit_child_names(parent, 1, |index| index.insert(key, place));
         }
         self.structure_version += 1;
+        self.shape_attached(child, parent);
         if self.watched(parent) {
             self.log_moved(child);
         }
@@ -2272,6 +2319,7 @@ impl Dom {
         }
         self.at_mut(child).parent = None;
         self.structure_version += 1;
+        self.shape_changed(parent);
         searched
     }
 
@@ -2292,6 +2340,8 @@ impl Dom {
             self.at_mut(child).parent = Some(to);
         }
         self.at_mut(to).children = children;
+        self.shape_changed(from);
+        self.shape_changed(to);
     }
 
     /// Puts `parent`'s children in `order`, a permutation of them (rur replays a place's Studio order: its engine/order.rs), each at
@@ -2305,6 +2355,7 @@ impl Dom {
             self.at_mut(child).place = place as u32;
         }
         self.at_mut(parent).children = children;
+        self.shape_changed(parent);
     }
 
     /// Puts `first` (children of `parent`) before its other children, in this order; the others keep theirs.
@@ -2338,6 +2389,7 @@ impl Dom {
             instance.place = place as u32;
         }
         self.structure_version += 1;
+        self.shape_attached(new, parent);
         if self.watched(parent) {
             self.log_leaving(old);
             self.log_moved(new);
@@ -2814,6 +2866,55 @@ impl Dom {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A subtree's shape mark: an instance's is never earlier than a descendant's, also when a subtree marked while it was
+    /// detached is attached under instances marked before (its marks say nothing of its new ancestors); an epoch moved on leaves
+    /// every mark earlier than it, and only what changes after is marked in it.
+    #[test]
+    fn shape_marks_reach_every_ancestor_of_what_changed() {
+        let reflection = Reflection::shared().unwrap();
+        let folder = reflection.class_id("Folder").unwrap();
+        let mut dom = Dom::default();
+        let root = dom.create(&reflection, folder);
+        let map = dom.create(&reflection, folder);
+        dom.attach(map, root);
+        let inside = dom.create(&reflection, folder);
+        dom.attach(inside, map);
+        let epoch = dom.next_shape_epoch();
+        for id in [root, map, inside] {
+            assert!(dom.shape_mark(id) < epoch, "nothing changed since the epoch moved on");
+        }
+        // a subtree built while detached (its root marked in this epoch), then attached below `inside`
+        let detached = dom.create(&reflection, folder);
+        let leaf = dom.create(&reflection, folder);
+        dom.attach(leaf, detached);
+        assert_eq!(dom.shape_mark(detached), epoch);
+        dom.attach(detached, inside);
+        for id in [root, map, inside, detached] {
+            assert_eq!(dom.shape_mark(id), epoch, "an ancestor of what was attached");
+        }
+        // a detach marks its old parent and up; a class change the instance and up; a reorder the parent and up
+        let epoch = dom.next_shape_epoch();
+        dom.detach(leaf);
+        assert!([detached, inside, map, root].iter().all(|&id| dom.shape_mark(id) == epoch));
+        let epoch = dom.next_shape_epoch();
+        let model = reflection.class_id("Model").unwrap();
+        dom.set_class(&reflection, inside, model);
+        assert_eq!((dom.shape_mark(inside), dom.shape_mark(root), dom.shape_mark(detached)), (epoch, epoch, epoch - 1));
+        let epoch = dom.next_shape_epoch();
+        let other = dom.create(&reflection, folder);
+        dom.attach(other, map);
+        let epoch_after = dom.next_shape_epoch();
+        dom.lead_children(map, &[other]);
+        assert_eq!((dom.shape_mark(map), dom.shape_mark(root), dom.shape_mark(inside)), (epoch_after, epoch_after, epoch - 1));
+        // a freed slot made again is marked anew
+        dom.detach(other);
+        dom.free(other);
+        let epoch = dom.next_shape_epoch();
+        let again = dom.create(&reflection, folder);
+        assert_eq!(dom.shape_mark(again), epoch);
+        assert_eq!(dom.shape_mark(other), u32::MAX, "a stale id reads as changed");
+    }
 
     /// The engines of one thread that use the process's shared reflection share one table of class defaults, each
     /// class's computed once and equal to what an engine alone computes; another thread has its own table.

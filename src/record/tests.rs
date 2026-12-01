@@ -19,6 +19,10 @@ static TEST_DIRS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 thread_local! {
     /// The camera track (camera.json) of this thread's last recording
     static LAST_CAMERA: std::cell::RefCell<Json> = const { std::cell::RefCell::new(Json::Null) };
+    /// This thread's next recording lists the whole world at every walk ([`Recorder::walk_whole`]); and how many walks of its
+    /// last recording kept a subtree
+    static WHOLE_WALKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static KEPT_WALKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// The camera track of this thread's last [`record`]
@@ -85,6 +89,9 @@ fn record_prepared_dyn(options: Options, source: &str, frames: u32, walk_always:
     if walk_always {
         recorder.walk_every_frame();
     }
+    if WHOLE_WALKS.with(|whole| whole.replace(false)) {
+        recorder.walk_whole();
+    }
     let script = {
         let mut state = engine.state.borrow_mut();
         let class = engine.reflection.class_id("ModuleScript").unwrap();
@@ -113,6 +120,7 @@ fn record_prepared_dyn(options: Options, source: &str, frames: u32, walk_always:
     let unique = TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let out = std::env::temp_dir().join(format!("rur-record-test-{}-{}-{unique}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let summary = recorder.write(&engine, &out, Map::new()).expect("write");
+    KEPT_WALKS.with(|kept| kept.set(recorder.kept_walks()));
     let read = |name: &str| -> Json { serde_json::from_str(&std::fs::read_to_string(out.join(name)).unwrap()).unwrap() };
     let playback = read("playback.json");
     let events = read("events.json");
@@ -4611,4 +4619,86 @@ fn styled_gui_is_recorded_as_a_client_draws_it() {
     assert!(parents.last().is_some_and(|(at, parent)| parent.is_empty() && (at - 0.2).abs() < 0.04), "parented out once no rule makes it: {parents:?}");
     // (no copy of the Panel's own UICorner: it has none)
     assert_eq!(instance(&scene, &["PlayerGui", "Hud", "Panel"]).children().len(), 2);
+}
+
+/// A walk keeps the subtrees of the Workspace whose shape did not change since the last walk, and records what listing everything
+/// records: a large static map, and inside and around it parts added and destroyed, a model moved to another folder and back, a
+/// subtree taken out and put back, a model built while out of the world and put in, a camera with a part under it, a subtree
+/// emptied, a part moved out. Every walk is held to the walk of everything as it goes (record/mod.rs check_walk).
+#[test]
+fn kept_subtrees_record_what_listing_everything_records() {
+    let source = r#"
+        local Map = Instance.new("Folder")
+        Map.Name = "Map"
+        for M = 1, 4 do
+            local Model = Instance.new("Model")
+            Model.Name = "M" .. M
+            for P = 1, 40 do
+                local Part = Instance.new("Part")
+                Part.Name = "P" .. P
+                Part.Anchored = true
+                Part.CFrame = CFrame.new(M * 10, P, 0)
+                Part.Parent = Model
+            end
+            Model.Parent = Map
+        end
+        Map.Parent = workspace
+        local Other = Instance.new("Folder")
+        Other.Name = "Other"
+        Other.Parent = workspace
+        local Out, Built
+        local Frame = 0
+        game:GetService("RunService").Heartbeat:Connect(function()
+            Frame += 1
+            if Frame == 3 then
+                local Part = Instance.new("Part")
+                Part.Name = "New"
+                Part.Parent = Map.M1
+            elseif Frame == 5 then
+                Map.M2.P3:Destroy()
+            elseif Frame == 7 then
+                Map.M3.Parent = Other
+            elseif Frame == 9 then
+                Out = Map.M4
+                Out.Parent = nil
+            elseif Frame == 11 then
+                Built = Instance.new("Model")
+                Built.Name = "Built"
+                for P = 1, 40 do
+                    local Part = Instance.new("Part")
+                    Part.Name = "B" .. P
+                    Part.Parent = Built
+                end
+            elseif Frame == 13 then
+                Out.Parent = Map
+                Built.Parent = Map.M1
+            elseif Frame == 15 then
+                local Camera = Instance.new("Camera")
+                Camera.Parent = Map.M2
+                local Part = Instance.new("Part")
+                Part.Name = "Seen"
+                Part.Parent = Camera
+            elseif Frame == 17 then
+                Other.M3.P5.Parent = Map.M1
+                Other.M3.Parent = Map
+            elseif Frame == 19 then
+                Map.M1.Built:ClearAllChildren()
+            elseif Frame == 21 then
+                Map.M2.P7.Transparency = 0.5
+                Map.M2.P8.Parent = Other
+            elseif Frame == 23 then
+                local Part = Instance.new("Part")
+                Part.Name = "Late"
+                Part.Parent = Other
+            end
+        end)
+    "#;
+    let options = || Options { mode: "play".into(), ..Options::default() };
+    WHOLE_WALKS.with(|whole| whole.set(true));
+    let (whole_playback, _, _, _, whole_scene) = record_prepared(options(), source, 26, false, |_| {});
+    assert_eq!(KEPT_WALKS.with(std::cell::Cell::get), 0);
+    let (playback, _, _, _, scene) = record_prepared(options(), source, 26, false, |_| {});
+    assert!(KEPT_WALKS.with(std::cell::Cell::get) >= 5, "subtrees were kept: {}", KEPT_WALKS.with(std::cell::Cell::get));
+    assert_eq!(playback, whole_playback);
+    assert_eq!(scene, whole_scene);
 }
