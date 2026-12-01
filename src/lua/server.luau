@@ -1817,13 +1817,6 @@ end
 		end
 		return if #Found == 0 then nil else Found[math.min(#Found, 1 + math.floor(Draw() * #Found))]
 	end
-	-- Each part's box across the world's axes: its lowest point
-	local function SpanLow(Part)
-		local Frame, Size = Part.CFrame, Part.Size
-		local _, Y, _, _, _, _, R10, R11, R12 = Frame:GetComponents()
-		local Half = (math.abs(R10) * Size.X + math.abs(R11) * Size.Y + math.abs(R12) * Size.Z) / 2
-		return Y - Half
-	end
 	-- Where the character goes (measured: character_spawn.luau, character_placement.luau; two sim sessions alike, 0.747). The copy's box
 	-- across the world's axes as it was made, before any turn: its lowest point, how far its pivot is above that, its width (X) and
 	-- height (Y), every part of it (loose ones, ones that cannot collide). A spawn whose top, a stud in from each edge, holds at least
@@ -1862,36 +1855,13 @@ end
 			end
 		end
 		local Turned = CFrame.new(Pivot.Position) * Heading
-		local Parts, PivotCharge
+		-- (the box as the copy was made; native DOM walk avoids Luau CFrame/Vector3 allocations)
+		local Bottom, Upper, Left, Right, Parts, DescCount = R.PlaceBox(Model, DirectPartsOnly == true)
+		local PivotCharge
 		if DirectPartsOnly then
-			Parts = {}
-			for _, Child in Model:GetChildren() do
-				if Child:IsA("BasePart") then
-					table.insert(Parts, Child)
-				end
-			end
 			local Moved = #Parts
-			local Others = R.DescendantCount(Model) - Moved
+			local Others = DescCount - Moved
 			PivotCharge = Cost.PivotBase + Moved * Cost.PivotLoose + Others * Cost.PivotDescendant
-		else
-			Parts = {}
-			for _, Part in Model:GetDescendants() do
-				if Part:IsA("BasePart") then
-					table.insert(Parts, Part)
-				end
-			end
-		end
-		-- (the box as the copy was made)
-		local Bottom, Upper, Left, Right = math.huge, -math.huge, math.huge, -math.huge
-		for _, Part in Parts do
-			local Frame, Size = Part.CFrame, Part.Size
-			local X, Y, _, R00, R01, R02, R10, R11, R12 = Frame:GetComponents()
-			local HalfX = (math.abs(R00) * Size.X + math.abs(R01) * Size.Y + math.abs(R02) * Size.Z) / 2
-			local HalfY = (math.abs(R10) * Size.X + math.abs(R11) * Size.Y + math.abs(R12) * Size.Z) / 2
-			Bottom, Upper = math.min(Bottom, Y - HalfY), math.max(Upper, Y + HalfY)
-			Left, Right = math.min(Left, X - HalfX), math.max(Right, X + HalfX)
-		end
-		if DirectPartsOnly then
 			PivotParts(Model, Parts, Turned, Pivot)
 			Charge(PivotCharge)
 		else
@@ -1914,15 +1884,7 @@ end
 		Pivot = Model:GetPivot()
 		local Y = F32(Base.Y + 0.01) + Above
 		if Centred then
-			local Lowest = math.huge
-			for _, Part in Parts do
-				if Part.CanCollide then
-					local Low = SpanLow(Part)
-					if Low < Lowest then
-						Lowest = Low
-					end
-				end
-			end
+			local Lowest = R.PlaceLowest(Model, DirectPartsOnly == true)
 			-- (how far the turned copy's lowest part that can collide is below its pivot)
 			Lowest = Y + Lowest - Pivot.Y
 			if Lowest < Top then
@@ -1975,11 +1937,7 @@ end
 		local Parts = 0
 		if Model and not Engines then
 			if Template then
-				for _, Part in Model:GetDescendants() do
-					if Part:IsA("BasePart") then
-						Parts += 1
-					end
-				end
+				Parts = R.PartCount(Model)
 			elseif R6 then
 				Parts = 7
 			end

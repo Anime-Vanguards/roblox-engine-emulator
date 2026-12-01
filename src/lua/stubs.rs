@@ -426,18 +426,49 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
-    // The SpawnLocations under the Workspace, in its order (server.luau LoadCharacter picks among them)
+    // The SpawnLocations under the Workspace, in its preorder (server.luau LoadCharacter picks among them).
+    // Uses the DOM's class index instead of walking every instance in Workspace.
+    let spawn_class = engine.reflection.class_id("SpawnLocation");
     let e = engine.clone();
     r.set(
         "SpawnLocations",
         super::lua_fn(lua, move |lua, ()| {
-            let found: Vec<crate::InstanceId> = {
-                let state = e.state.borrow();
-                match (e.reflection.class_id("SpawnLocation"), state.collection.departures.workspace()) {
-                    (Some(class), Some(workspace)) => state.dom.descendants_where(workspace, |instance| instance.class == class),
-                    _ => Vec::new(),
+            let mut found: Vec<crate::InstanceId> = Vec::new();
+            if let Some(class) = spawn_class {
+                let mut state = e.state.borrow_mut();
+                if let Some(workspace) = state.collection.departures.workspace()
+                    && state.dom.count_of_class(class) > 0
+                    && let Some(slots) = state.dom.tracked_slots(class)
+                {
+                    for &slot in slots {
+                        if let Some(id) = state.dom.id_at_slot(slot)
+                            && state.dom.is_descendant_of_home(id, workspace)
+                        {
+                            found.push(id);
+                        }
+                    }
+                    if found.len() > 1 {
+                        let dom = &state.dom;
+                        let mut keyed: Vec<(Vec<usize>, crate::InstanceId)> = found
+                            .into_iter()
+                            .map(|id| {
+                                let mut path = Vec::new();
+                                let mut cur = id;
+                                while cur != workspace {
+                                    let Some(parent) = dom.at(cur).parent else { break };
+                                    let idx = dom.at(parent).children.slice().iter().position(|&c| c == cur).unwrap_or(0);
+                                    path.push(idx);
+                                    cur = parent;
+                                }
+                                path.reverse();
+                                (path, id)
+                            })
+                            .collect();
+                        keyed.sort_by(|a, b| a.0.cmp(&b.0));
+                        found = keyed.into_iter().map(|(_, id)| id).collect();
+                    }
                 }
-            };
+            }
             let table = lua.create_table_with_capacity(found.len(), 0)?;
             for id in found {
                 table.raw_push(instance_value(lua, &e, id)?)?;
@@ -1280,5 +1311,210 @@ fn install_rig_helpers(lua: &Lua, engine: &Rc<Engine>, stubs: &LuaTable) -> LuaR
             }
         })?,
     )?;
+    let cframe_prop = engine.reflection.name_id("CFrame");
+    let size_prop = crate::reflection::K::Size as crate::NameId;
+    let can_collide_prop = engine.reflection.name_id("CanCollide");
+    // R.PlaceBox(Model, DirectPartsOnly): world-axis X/Y bounds of a character model's BaseParts from DOM
+    // properties directly (avoiding Luau CFrame/Vector3 allocations). When DirectPartsOnly is true, also
+    // returns the direct BasePart list and total descendant count for PivotParts / PivotCharge.
+    let e = engine.clone();
+    stubs.raw_set(
+        "PlaceBox",
+        super::lua_fn(lua, move |lua, (target, direct_only): (LuaValue, bool)| {
+            let root = instance_of(&target)?;
+            let mut bottom = f64::INFINITY;
+            let mut upper = f64::NEG_INFINITY;
+            let mut left = f64::INFINITY;
+            let mut right = f64::NEG_INFINITY;
+            let mut direct_parts: Vec<InstanceId> = Vec::new();
+            let mut desc_count = 0usize;
+            {
+                let mut state = e.state.borrow_mut();
+                let reflection = &e.reflection;
+                if state.dom.at(root).has(crate::dom::flags::LAZY_PENDING) {
+                    crate::project::materialize(&mut state, reflection, root);
+                }
+                if direct_only {
+                    let children = state.dom.at(root).children.slice();
+                    let mut stack: Vec<InstanceId> = Vec::with_capacity(children.len() * 2);
+                    for &child in children {
+                        let inst = state.dom.at(child);
+                        if reflection.class(inst.class).flags & crate::reflection::class_flags::BASE_PART != 0 {
+                            direct_parts.push(child);
+                            if let Some(cf_prop) = cframe_prop {
+                                let (x, y, hx, hy) = part_xy_span(&state.dom, inst, cf_prop, size_prop);
+                                let (lo_y, hi_y, lo_x, hi_x) = (y - hy, y + hy, x - hx, x + hx);
+                                if lo_y < bottom { bottom = lo_y; }
+                                if hi_y > upper { upper = hi_y; }
+                                if lo_x < left { left = lo_x; }
+                                if hi_x > right { right = hi_x; }
+                            }
+                        }
+                        stack.push(child);
+                    }
+                    while let Some(id) = stack.pop() {
+                        desc_count += 1;
+                        let kids = state.dom.at(id).children.slice();
+                        if !kids.is_empty() {
+                            stack.extend_from_slice(kids);
+                        }
+                    }
+                } else {
+                    let mut stack: Vec<InstanceId> = state.dom.at(root).children.slice().to_vec();
+                    while let Some(id) = stack.pop() {
+                        if state.dom.at(id).has(crate::dom::flags::LAZY_PENDING) {
+                            crate::project::materialize(&mut state, reflection, id);
+                        }
+                        let inst = state.dom.at(id);
+                        if reflection.class(inst.class).flags & crate::reflection::class_flags::BASE_PART != 0
+                            && let Some(cf_prop) = cframe_prop
+                        {
+                            let (x, y, hx, hy) = part_xy_span(&state.dom, inst, cf_prop, size_prop);
+                            let (lo_y, hi_y, lo_x, hi_x) = (y - hy, y + hy, x - hx, x + hx);
+                            if lo_y < bottom { bottom = lo_y; }
+                            if hi_y > upper { upper = hi_y; }
+                            if lo_x < left { left = lo_x; }
+                            if hi_x > right { right = hi_x; }
+                        }
+                        let kids = state.dom.at(id).children.slice();
+                        if !kids.is_empty() {
+                            stack.extend_from_slice(kids);
+                        }
+                    }
+                }
+            }
+            let parts = if direct_only {
+                let table = lua.create_table_with_capacity(direct_parts.len(), 0)?;
+                for id in direct_parts {
+                    table.raw_push(instance_value(lua, &e, id)?)?;
+                }
+                LuaValue::Table(table)
+            } else {
+                LuaValue::Nil
+            };
+            Ok((bottom, upper, left, right, parts, desc_count))
+        })?,
+    )?;
+    // R.PlaceLowest(Model, DirectPartsOnly): lowest world-Y point among collidable BaseParts (server.luau Place Centred pass).
+    let e = engine.clone();
+    stubs.raw_set(
+        "PlaceLowest",
+        super::lua_fn(lua, move |_, (target, direct_only): (LuaValue, bool)| {
+            let root = instance_of(&target)?;
+            let mut lowest = f64::INFINITY;
+            if let (Some(cf_prop), Some(cc_prop)) = (cframe_prop, can_collide_prop) {
+                let state = e.state.borrow();
+                let reflection = &e.reflection;
+                let dom = &state.dom;
+                if direct_only {
+                    for &child in dom.at(root).children.slice() {
+                        let inst = dom.at(child);
+                        if reflection.class(inst.class).flags & crate::reflection::class_flags::BASE_PART != 0
+                            && matches!(dom.raw_get_of(inst, cc_prop), Some(crate::value::Value::Bool(true)))
+                        {
+                            let low = part_low_y(dom, inst, cf_prop, size_prop);
+                            if low < lowest { lowest = low; }
+                        }
+                    }
+                } else {
+                    let mut stack: Vec<InstanceId> = dom.at(root).children.slice().to_vec();
+                    while let Some(id) = stack.pop() {
+                        let inst = dom.at(id);
+                        if reflection.class(inst.class).flags & crate::reflection::class_flags::BASE_PART != 0
+                            && matches!(dom.raw_get_of(inst, cc_prop), Some(crate::value::Value::Bool(true)))
+                        {
+                            let low = part_low_y(dom, inst, cf_prop, size_prop);
+                            if low < lowest { lowest = low; }
+                        }
+                        let kids = inst.children.slice();
+                        if !kids.is_empty() {
+                            stack.extend_from_slice(kids);
+                        }
+                    }
+                }
+            }
+            Ok(lowest)
+        })?,
+    )?;
+    // R.PartCount(Model): number of descendant BaseParts without allocating a Luau descendants table.
+    let e = engine.clone();
+    stubs.raw_set(
+        "PartCount",
+        super::lua_fn(lua, move |_, target: LuaValue| {
+            let root = instance_of(&target)?;
+            let mut state = e.state.borrow_mut();
+            let reflection = &e.reflection;
+            if state.dom.at(root).has(crate::dom::flags::LAZY_PENDING) {
+                crate::project::materialize(&mut state, reflection, root);
+            }
+            let mut count = 0usize;
+            let mut stack: Vec<InstanceId> = state.dom.at(root).children.slice().to_vec();
+            while let Some(id) = stack.pop() {
+                if state.dom.at(id).has(crate::dom::flags::LAZY_PENDING) {
+                    crate::project::materialize(&mut state, reflection, id);
+                }
+                let inst = state.dom.at(id);
+                if reflection.class(inst.class).flags & crate::reflection::class_flags::BASE_PART != 0 {
+                    count += 1;
+                }
+                let kids = inst.children.slice();
+                if !kids.is_empty() {
+                    stack.extend_from_slice(kids);
+                }
+            }
+            Ok(count)
+        })?,
+    )?;
     Ok(())
+}
+
+/// World-axis X/Y centre and half-extents of a BasePart from its DOM CFrame and Size, matching server.luau `Place` bit-for-bit.
+#[inline]
+fn part_xy_span(dom: &crate::dom::Dom, instance: &crate::dom::Instance, cframe_prop: crate::NameId, size_prop: crate::NameId) -> (f64, f64, f64, f64) {
+    let (x, y, r00, r01, r02, r10, r11, r12) = match dom.raw_get_of(instance, cframe_prop) {
+        Some(crate::value::Value::Dom(v)) => match **v {
+            rbx_dom_weak::types::Variant::CFrame(cf) => (
+                cf.position.x as f64,
+                cf.position.y as f64,
+                cf.orientation.x.x as f64,
+                cf.orientation.x.y as f64,
+                cf.orientation.x.z as f64,
+                cf.orientation.y.x as f64,
+                cf.orientation.y.y as f64,
+                cf.orientation.y.z as f64,
+            ),
+            _ => (0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+        },
+        _ => (0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+    };
+    let (sx, sy, sz) = match dom.raw_get_of(instance, size_prop) {
+        Some(crate::value::Value::Vector3(s)) => (s.x as f64, s.y as f64, s.z as f64),
+        _ => (0.0, 0.0, 0.0),
+    };
+    let half_x = (r00.abs() * sx + r01.abs() * sy + r02.abs() * sz) / 2.0;
+    let half_y = (r10.abs() * sx + r11.abs() * sy + r12.abs() * sz) / 2.0;
+    (x, y, half_x, half_y)
+}
+
+/// Lowest world-Y point of a BasePart's world-axis box from its DOM CFrame and Size.
+#[inline]
+fn part_low_y(dom: &crate::dom::Dom, instance: &crate::dom::Instance, cframe_prop: crate::NameId, size_prop: crate::NameId) -> f64 {
+    let (y, r10, r11, r12) = match dom.raw_get_of(instance, cframe_prop) {
+        Some(crate::value::Value::Dom(v)) => match **v {
+            rbx_dom_weak::types::Variant::CFrame(cf) => (
+                cf.position.y as f64,
+                cf.orientation.y.x as f64,
+                cf.orientation.y.y as f64,
+                cf.orientation.y.z as f64,
+            ),
+            _ => (0.0, 0.0, 1.0, 0.0),
+        },
+        _ => (0.0, 0.0, 1.0, 0.0),
+    };
+    let (sx, sy, sz) = match dom.raw_get_of(instance, size_prop) {
+        Some(crate::value::Value::Vector3(s)) => (s.x as f64, s.y as f64, s.z as f64),
+        _ => (0.0, 0.0, 0.0),
+    };
+    let half_y = (r10.abs() * sx + r11.abs() * sy + r12.abs() * sz) / 2.0;
+    y - half_y
 }
