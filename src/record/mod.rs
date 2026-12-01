@@ -1056,9 +1056,10 @@ impl Recorder {
         crate::timing::time("write: playback.json", || write_playback(&out.join("playback.json"), &playback))?;
         let spooled = engine.state.borrow_mut().output.take_spool();
         let mut events = events(engine);
-        // (where the world heard from, once a voice was heard from a part or an attachment: before `sounds`, which stays last)
+        // (where the world heard from, once a voice was heard from a part or an attachment: before `sounds`, which stays last;
+        // write_events fills it)
         if !inner.listener.is_empty() {
-            events["listener"] = Json::Array(inner.listener.iter().map(|(time, cframe)| json!({ "time": time, "cframe": cframe })).collect());
+            events["listener"] = json!([]);
         }
         let counts = {
             let state = engine.state.borrow();
@@ -1152,15 +1153,38 @@ fn write_filled(path: &Path, top: &Json, arrays: Vec<(&str, Elements)>, compact:
     file.flush().map_err(fail)
 }
 
-/// events.json: `events` with the sound log's rows (`inner`, streamed via [`write_sound_rows_to`]) in its `sounds` array
-/// and the spooled output lines (`lines`, [`event_line`]s with `,\n` between) in its `output` array, which `events` holds
-/// empty: the bytes [`write_json`] writes of it holding them.
+/// events.json: `events` with the sound log's rows (`inner`, streamed via [`write_sound_rows_to`]) in its `sounds` array,
+/// the listener's entries in its `listener` array when it holds one (an entry a line: [`compact_line`]) and the spooled
+/// output lines (`lines`, [`event_line`]s with `,\n` between) in its `output` array, which `events` holds empty: the
+/// bytes [`write_json`] writes of it holding them, but for the rows and entries, a line each.
 fn write_events(path: &Path, events: &Json, inner: &Inner, lines: Option<std::fs::File>) -> Result<(), String> {
     let mut arrays: Vec<(&str, Elements)> = vec![("sounds", Elements::Stream(Box::new(move |file| write_sound_rows_to(inner, file))))];
+    if events.get("listener").is_some() {
+        arrays.push(("listener", Elements::Stream(Box::new(move |file| write_listener_to(inner, file)))));
+    }
     if let Some(lines) = lines {
         arrays.push(("output", Elements::File(lines)));
     }
     write_filled(path, events, arrays, false)
+}
+
+/// events.json's `listener` array ([`Inner::listener`]): `{"cframe": [12 numbers], "time": t}` an entry a line (the keys in
+/// the order a `json!` map wrote them before).
+fn write_listener_to(inner: &Inner, file: &mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()> {
+    use std::io::Write;
+    #[derive(Serialize)]
+    struct Entry<'a> {
+        cframe: &'a [f64; 12],
+        time: f64,
+    }
+    let mut buf = Vec::with_capacity(inner.listener.len() * 160 + 8);
+    buf.push(b'[');
+    for (index, (time, cframe)) in inner.listener.iter().enumerate() {
+        buf.extend_from_slice(if index > 0 { b",\n" } else { b"\n" });
+        compact_line(&Entry { cframe, time: *time }, &mut buf);
+    }
+    buf.extend_from_slice(if inner.listener.is_empty() { b"]" } else { b"\n  ]" });
+    file.write_all(&buf)
 }
 
 /// Writes pretty-printed JSON with a 4-space prefix on every line directly into `out`,
@@ -1305,6 +1329,15 @@ fn read_roll_off(state: &State, reflection: &crate::Reflection, names: &SpotName
     (mode, min, max)
 }
 
+/// What a `set` row takes of its open voice ([`Inner::push_set`]): its number, cached name (and the name's stamp) and cached
+/// `soundId`, the voice's group gain and last row moved on to the row about to be written (`next_row`).
+#[inline]
+fn voice_set(voice: &mut Voice, group_volume: f64, next_row: usize) -> (u32, u32, (u64, u32), u32) {
+    voice.group_volume = group_volume;
+    voice.last_row = next_row;
+    (voice.id, voice.sound_name, voice.sound_name_stamp, voice.sound_id)
+}
+
 #[inline]
 fn same_affine_bits(a: &Affine3A, b: &Affine3A) -> bool {
     let ac = a.matrix3.to_cols_array();
@@ -1416,54 +1449,124 @@ impl Inner {
 
     fn hear_with(&mut self, state: &State, reflection: &crate::Reflection, engine: EngineRef<'_>, id: InstanceId, change: world::sound::Change) {
         use world::sound::Change;
-        // Fast path for flat `Change::Set` (the common per-frame fade case): one `voices` lookup, zero `Weak::upgrade`,
-        // zero `full_name` walk when unchanged, zero heap allocations.
+        // Fast path for `Change::Set` (the common per-frame fade case) of a flat voice, or of a placed one heard from where its
+        // last row placed it: one `voices` lookup (three placed), zero `Weak::upgrade`, zero `full_name` walk when unchanged, zero
+        // heap allocations, no new place.
         if change == Change::Set && self.reparented.is_empty() {
             let Some(voice) = self.voices.get_mut(&id) else { return };
-            if voice.placed.is_none() {
-                let Some(heard) = world::sound::heard_ref(state, id, change) else { return };
-                let voice_id = voice.id;
-                let (cached_name, name_stamp, cached_sid) = (voice.sound_name, voice.sound_name_stamp, voice.sound_id);
-                let next_row = self.sound_log.len();
-                voice.group_volume = heard.group_volume;
-                voice.last_row = next_row;
-                let now_stamp = (state.dom.structure_version, state.dom.name_version);
-                let (sound_name, updated_name) = if name_stamp == now_stamp {
-                    (cached_name, false)
-                } else {
-                    (self.sound_strings.intern_owned(state.dom.full_name(reflection, id)), true)
-                };
-                let sound_id = self.intern_sound_id(cached_sid, heard.sound_id);
-                if (updated_name || sound_id != cached_sid)
-                    && let Some(voice) = self.voices.get_mut(&id)
-                {
-                    voice.sound_name = sound_name;
-                    voice.sound_name_stamp = now_stamp;
-                    voice.sound_id = sound_id;
+            match voice.placed {
+                None => {
+                    let Some(heard) = world::sound::heard_ref(state, id, change) else { return };
+                    let set = voice_set(voice, heard.group_volume, self.sound_log.len());
+                    self.push_set(state, reflection, id, &heard, set, NO_INDEX);
+                    return;
                 }
-                let playback_region = self.push_region(heard.playback_region);
-                let loop_region = self.push_region(heard.loop_region);
-                self.sound_log.push(SoundRow {
-                    time: round(state.sched.time_on_frames()),
-                    volume: round(heard.volume),
-                    group_volume: round(heard.group_volume),
-                    speed: round(heard.speed),
-                    position: round(heard.position),
-                    frame: 0,
-                    voice: voice_id,
-                    sound: sound_name,
-                    sound_id,
-                    playback_region,
-                    loop_region,
-                    place: NO_INDEX,
-                    event: SoundEvent::Set,
-                    local: false,
-                    looped: heard.looped,
-                });
-                return;
+                Some(Some(prev)) if prev.kind == "BasePart" => {
+                    if self.hear_unmoved(state, reflection, id, prev) {
+                        return;
+                    }
+                }
+                Some(_) => {}
             }
         }
         self.hear_general(state, reflection, engine, id, change);
+    }
+
+    /// A `set` of `id`'s voice heard from `prev` (a part), written with its last row's place when it is heard from there still
+    /// ([`Inner::unmoved_place`]); false when it may not be ([`Inner::hear_general`] looks again). Kept out of
+    /// [`Inner::hear_with`] so a flat `set` runs the code it did.
+    #[inline(never)]
+    fn hear_unmoved(&mut self, state: &State, reflection: &crate::Reflection, id: InstanceId, prev: Spot) -> bool {
+        let Some(place) = self.unmoved_place(state, reflection, id, prev) else { return false };
+        if let Some(heard) = world::sound::heard_ref(state, id, world::sound::Change::Set)
+            && let Some(voice) = self.voices.get_mut(&id)
+        {
+            let set = voice_set(voice, heard.group_volume, self.sound_log.len());
+            self.push_set(state, reflection, id, &heard, set, place);
+        }
+        true
+    }
+
+    /// The row of a `set` of `id`'s open voice whose place needs no look: flat (`place` [`NO_INDEX`]) or heard from where its
+    /// last row put it (`place` that row's: [`Inner::unmoved_place`]); `set` is what [`voice_set`] took of the voice.
+    #[inline(always)]
+    fn push_set(&mut self, state: &State, reflection: &crate::Reflection, id: InstanceId, heard: &world::sound::HeardRef<'_>, set: (u32, u32, (u64, u32), u32), place: u32) {
+        let (voice_id, cached_name, name_stamp, cached_sid) = set;
+        let now_stamp = (state.dom.structure_version, state.dom.name_version);
+        let (sound_name, updated_name) = if name_stamp == now_stamp {
+            (cached_name, false)
+        } else {
+            (self.sound_strings.intern_owned(state.dom.full_name(reflection, id)), true)
+        };
+        let sound_id = self.intern_sound_id(cached_sid, heard.sound_id);
+        if (updated_name || sound_id != cached_sid)
+            && let Some(voice) = self.voices.get_mut(&id)
+        {
+            voice.sound_name = sound_name;
+            voice.sound_name_stamp = now_stamp;
+            voice.sound_id = sound_id;
+        }
+        let playback_region = self.push_region(heard.playback_region);
+        let loop_region = self.push_region(heard.loop_region);
+        self.sound_log.push(SoundRow {
+            time: round(state.sched.time_on_frames()),
+            volume: round(heard.volume),
+            group_volume: round(heard.group_volume),
+            speed: round(heard.speed),
+            position: round(heard.position),
+            frame: 0,
+            voice: voice_id,
+            sound: sound_name,
+            sound_id,
+            playback_region,
+            loop_region,
+            place,
+            event: SoundEvent::Set,
+            local: false,
+            looped: heard.looped,
+        });
+    }
+
+    /// The place (`Inner::sound_places` index) of the last row of `id`'s voice, heard from `prev` (a part), when the voice is
+    /// heard from there still: the Sound in the same part, the part unchanged since that row (its version: a part that moved
+    /// wrote one), its name the same (`emitter.path`), the Sound's roll-off and SoundService's settings as they were. A row
+    /// with that place holds what a row placed anew would. None when one of those may have changed ([`Inner::hear_general`]
+    /// looks again). A Volume fade of a still placed voice so writes its rows as a flat one does, sharing one place.
+    #[inline]
+    fn unmoved_place(&mut self, state: &State, reflection: &crate::Reflection, id: InstanceId, prev: Spot) -> Option<u32> {
+        let service = self.service_sound_settings(state);
+        let names = self.spot_names.as_ref()?;
+        let voice = self.voices.get_mut(&id)?;
+        if !voice.parent_version_valid
+            || voice.emitter_parent != Some(prev.parent)
+            || state.dom.parent_of(id) != Some(prev.parent)
+            || voice.parent_version != state.dom.at(prev.parent).version
+            || (prev.scale, prev.doppler, prev.factor) != service
+        {
+            return None;
+        }
+        let place = self.sound_log.get(voice.last_row)?.place;
+        if place == NO_INDEX {
+            return None;
+        }
+        let sound_version = state.dom.at(id).version;
+        let roll_off = if voice.roll_off_valid && voice.roll_off_version == sound_version { voice.roll_off } else { read_roll_off(state, reflection, names, id) };
+        if roll_off != (prev.mode, prev.min, prev.max) {
+            return None;
+        }
+        let now_stamp = (state.dom.structure_version, state.dom.name_version);
+        if voice.emitter_path_stamp != now_stamp {
+            // (something was renamed or moved somewhere: the part's name now, the same as the row's or a look)
+            let path = self.sound_strings.intern_owned(state.dom.full_name(reflection, prev.parent));
+            if path != voice.emitter_path {
+                return None;
+            }
+            voice.emitter_path_stamp = now_stamp;
+        }
+        voice.roll_off = roll_off;
+        voice.roll_off_version = sound_version;
+        voice.roll_off_valid = true;
+        Some(place)
     }
 
     #[inline(never)]
@@ -4645,17 +4748,32 @@ fn write_sound_region(buf: &mut Vec<u8>, idx: u32, regions: &[[f64; 2]]) {
         buf.extend_from_slice(b"null");
     } else {
         let [min, max] = regions[idx as usize];
-        buf.extend_from_slice(b"[\n        ");
+        buf.push(b'[');
         write_json_f64(buf, min);
-        buf.extend_from_slice(b",\n        ");
+        buf.push(b',');
         write_json_f64(buf, max);
-        buf.extend_from_slice(b"\n      ]");
+        buf.push(b']');
     }
 }
 
-/// Direct pretty-JSON sound row formatter producing byte-identical output to `indented_serialize(&SoundRowSer)` while
-/// reusing pre-escaped unique strings and caching repeated per-frame `(time, frame)`, `(groupVolume, playbackSpeed)`,
-/// and `rollOff*`/`dopplerScale`/`distanceFactor` tails across adjacent rows.
+/// A row of the sound log or an entry of the listener as events.json holds it: one line, four spaces in, compact
+/// (`serde_json::to_vec`'s bytes). The file around them stays pretty; a JSON reader sees the values a pretty row held (the
+/// same keys in the same order, the same numbers), in about 60 % of the bytes.
+fn compact_line<T: Serialize>(value: &T, out: &mut Vec<u8>) {
+    let start = out.len();
+    out.extend_from_slice(b"    ");
+    if serde_json::to_writer(&mut *out, value).is_err() {
+        out.truncate(start + 4);
+    }
+}
+
+/// A by-voice head of [`SoundRowWriter`]: the key it was written for and where its bytes lie in `heads` (`from..to`).
+type Head<K> = Option<(K, (u32, u32))>;
+
+/// Direct sound row formatter producing byte-identical output to `compact_line(&SoundRowSer)` while reusing pre-escaped
+/// unique strings and caching repeated per-frame `(time, frame)`, `(groupVolume, playbackSpeed)`, and
+/// `rollOff*`/`dopplerScale`/`distanceFactor` tails across adjacent rows, and per voice what its rows repeat (`voice` to
+/// `volume`'s key; the emitter up to its position).
 struct SoundRowWriter {
     escaped: Vec<Vec<u8>>,
     time_frame_key: Option<(u64, u32)>,
@@ -4664,6 +4782,12 @@ struct SoundRowWriter {
     group_speed_buf: Vec<u8>,
     roll_off_key: Option<(&'static str, u64, u64, u64, u64, u64)>,
     roll_off_buf: Vec<u8>,
+    /// By voice: where in `heads` its `","voice":V,"local":L,"sound":S,"soundId":I,"volume":` is, for `(local, sound, soundId)`
+    voice_heads: Vec<Head<(bool, u32, u32)>>,
+    /// By voice: where in `heads` its `,"emitter":{"kind":K,"path":P,"position":[` is, for `(kind, path)`
+    emitter_heads: Vec<Head<(&'static str, u32)>>,
+    /// The by-voice heads' bytes, one after another (a copy's one row adds its own without an allocation of its own)
+    heads: Vec<u8>,
 }
 
 impl SoundRowWriter {
@@ -4677,7 +4801,20 @@ impl SoundRowWriter {
             group_speed_buf: Vec::with_capacity(96),
             roll_off_key: None,
             roll_off_buf: Vec::with_capacity(256),
+            voice_heads: Vec::new(),
+            emitter_heads: Vec::new(),
+            heads: Vec::with_capacity(4096),
         }
+    }
+
+    /// The slot of `voice` in a by-voice cache (voices are numbered from 1 up, so the table stays as long as the voices).
+    #[inline]
+    fn slot<T>(table: &mut Vec<Option<T>>, voice: u32) -> &mut Option<T> {
+        let at = voice as usize;
+        if at >= table.len() {
+            table.resize_with(at + 1, || None);
+        }
+        &mut table[at]
     }
 
     fn write_row(&mut self, buf: &mut Vec<u8>, row: &SoundRow, inner: &Inner) {
@@ -4685,70 +4822,86 @@ impl SoundRowWriter {
         if self.time_frame_key != Some(tf_key) {
             self.time_frame_key = Some(tf_key);
             self.time_frame_buf.clear();
-            self.time_frame_buf.extend_from_slice(b"    {\n      \"time\": ");
+            self.time_frame_buf.extend_from_slice(b"    {\"time\":");
             write_json_f64(&mut self.time_frame_buf, row.time);
-            self.time_frame_buf.extend_from_slice(b",\n      \"frame\": ");
+            self.time_frame_buf.extend_from_slice(b",\"frame\":");
             write_json_u32(&mut self.time_frame_buf, row.frame);
-            self.time_frame_buf.extend_from_slice(b",\n      \"event\": \"");
+            self.time_frame_buf.extend_from_slice(b",\"event\":\"");
         }
         buf.extend_from_slice(&self.time_frame_buf);
         buf.extend_from_slice(row.event.as_str().as_bytes());
-        buf.extend_from_slice(b"\",\n      \"voice\": ");
-        write_json_u32(buf, row.voice);
-        buf.extend_from_slice(if row.local {
-            b",\n      \"local\": true,\n      \"sound\": "
-        } else {
-            b",\n      \"local\": false,\n      \"sound\": "
-        });
-        buf.extend_from_slice(&self.escaped[row.sound as usize]);
-        buf.extend_from_slice(b",\n      \"soundId\": ");
-        buf.extend_from_slice(&self.escaped[row.sound_id as usize]);
-        buf.extend_from_slice(b",\n      \"volume\": ");
+        let head_key = (row.local, row.sound, row.sound_id);
+        let (from, to) = match Self::slot(&mut self.voice_heads, row.voice) {
+            Some((key, range)) if *key == head_key => *range,
+            head => {
+                let bytes = &mut self.heads;
+                let from = bytes.len() as u32;
+                bytes.extend_from_slice(b"\",\"voice\":");
+                write_json_u32(bytes, row.voice);
+                bytes.extend_from_slice(if row.local { b",\"local\":true,\"sound\":" } else { b",\"local\":false,\"sound\":" });
+                bytes.extend_from_slice(&self.escaped[row.sound as usize]);
+                bytes.extend_from_slice(b",\"soundId\":");
+                bytes.extend_from_slice(&self.escaped[row.sound_id as usize]);
+                bytes.extend_from_slice(b",\"volume\":");
+                let range = (from, bytes.len() as u32);
+                *head = Some((head_key, range));
+                range
+            }
+        };
+        buf.extend_from_slice(&self.heads[from as usize..to as usize]);
         write_json_f64(buf, row.volume);
         let gs_key = (row.group_volume.to_bits(), row.speed.to_bits());
         if self.group_speed_key != Some(gs_key) {
             self.group_speed_key = Some(gs_key);
             self.group_speed_buf.clear();
-            self.group_speed_buf.extend_from_slice(b",\n      \"groupVolume\": ");
+            self.group_speed_buf.extend_from_slice(b",\"groupVolume\":");
             write_json_f64(&mut self.group_speed_buf, row.group_volume);
-            self.group_speed_buf.extend_from_slice(b",\n      \"playbackSpeed\": ");
+            self.group_speed_buf.extend_from_slice(b",\"playbackSpeed\":");
             write_json_f64(&mut self.group_speed_buf, row.speed);
-            self.group_speed_buf.extend_from_slice(b",\n      \"timePosition\": ");
+            self.group_speed_buf.extend_from_slice(b",\"timePosition\":");
         }
         buf.extend_from_slice(&self.group_speed_buf);
         write_json_f64(buf, row.position);
         if row.playback_region == NO_INDEX && row.loop_region == NO_INDEX {
             buf.extend_from_slice(if row.looped {
-                b",\n      \"looped\": true,\n      \"playbackRegion\": null,\n      \"loopRegion\": null"
+                b",\"looped\":true,\"playbackRegion\":null,\"loopRegion\":null"
             } else {
-                b",\n      \"looped\": false,\n      \"playbackRegion\": null,\n      \"loopRegion\": null"
+                b",\"looped\":false,\"playbackRegion\":null,\"loopRegion\":null"
             });
         } else {
-            buf.extend_from_slice(if row.looped {
-                b",\n      \"looped\": true,\n      \"playbackRegion\": "
-            } else {
-                b",\n      \"looped\": false,\n      \"playbackRegion\": "
-            });
+            buf.extend_from_slice(if row.looped { b",\"looped\":true,\"playbackRegion\":" } else { b",\"looped\":false,\"playbackRegion\":" });
             write_sound_region(buf, row.playback_region, &inner.sound_regions);
-            buf.extend_from_slice(b",\n      \"loopRegion\": ");
+            buf.extend_from_slice(b",\"loopRegion\":");
             write_sound_region(buf, row.loop_region, &inner.sound_regions);
         }
         if row.place != NO_INDEX {
             let place = &inner.sound_places[row.place as usize];
             match &place.emitter {
-                None => buf.extend_from_slice(b",\n      \"emitter\": null"),
+                None => buf.extend_from_slice(b",\"emitter\":null"),
                 Some(emitter) => {
-                    buf.extend_from_slice(b",\n      \"emitter\": {\n        \"kind\": \"");
-                    buf.extend_from_slice(emitter.kind.as_bytes());
-                    buf.extend_from_slice(b"\",\n        \"path\": ");
-                    buf.extend_from_slice(&self.escaped[emitter.path as usize]);
-                    buf.extend_from_slice(b",\n        \"position\": [\n          ");
+                    let head_key = (emitter.kind, emitter.path);
+                    let (from, to) = match Self::slot(&mut self.emitter_heads, row.voice) {
+                        Some((key, range)) if *key == head_key => *range,
+                        head => {
+                            let bytes = &mut self.heads;
+                            let from = bytes.len() as u32;
+                            bytes.extend_from_slice(b",\"emitter\":{\"kind\":\"");
+                            bytes.extend_from_slice(emitter.kind.as_bytes());
+                            bytes.extend_from_slice(b"\",\"path\":");
+                            bytes.extend_from_slice(&self.escaped[emitter.path as usize]);
+                            bytes.extend_from_slice(b",\"position\":[");
+                            let range = (from, bytes.len() as u32);
+                            *head = Some((head_key, range));
+                            range
+                        }
+                    };
+                    buf.extend_from_slice(&self.heads[from as usize..to as usize]);
                     write_json_f64(buf, emitter.position[0]);
-                    buf.extend_from_slice(b",\n          ");
+                    buf.push(b',');
                     write_json_f64(buf, emitter.position[1]);
-                    buf.extend_from_slice(b",\n          ");
+                    buf.push(b',');
                     write_json_f64(buf, emitter.position[2]);
-                    buf.extend_from_slice(b"\n        ]\n      }");
+                    buf.extend_from_slice(b"]}");
                 }
             }
             if let Some((mode, min, max, scale, doppler, factor)) = place.roll_off {
@@ -4756,28 +4909,28 @@ impl SoundRowWriter {
                 if self.roll_off_key != Some(ro_key) {
                     self.roll_off_key = Some(ro_key);
                     self.roll_off_buf.clear();
-                    self.roll_off_buf.extend_from_slice(b",\n      \"rollOffMode\": \"");
+                    self.roll_off_buf.extend_from_slice(b",\"rollOffMode\":\"");
                     self.roll_off_buf.extend_from_slice(mode.as_bytes());
-                    self.roll_off_buf.extend_from_slice(b"\",\n      \"rollOffMinDistance\": ");
+                    self.roll_off_buf.extend_from_slice(b"\",\"rollOffMinDistance\":");
                     write_json_f64(&mut self.roll_off_buf, min);
-                    self.roll_off_buf.extend_from_slice(b",\n      \"rollOffMaxDistance\": ");
+                    self.roll_off_buf.extend_from_slice(b",\"rollOffMaxDistance\":");
                     write_json_f64(&mut self.roll_off_buf, max);
-                    self.roll_off_buf.extend_from_slice(b",\n      \"rollOffScale\": ");
+                    self.roll_off_buf.extend_from_slice(b",\"rollOffScale\":");
                     write_json_f64(&mut self.roll_off_buf, scale);
-                    self.roll_off_buf.extend_from_slice(b",\n      \"dopplerScale\": ");
+                    self.roll_off_buf.extend_from_slice(b",\"dopplerScale\":");
                     write_json_f64(&mut self.roll_off_buf, doppler);
-                    self.roll_off_buf.extend_from_slice(b",\n      \"distanceFactor\": ");
+                    self.roll_off_buf.extend_from_slice(b",\"distanceFactor\":");
                     write_json_f64(&mut self.roll_off_buf, factor);
                 }
                 buf.extend_from_slice(&self.roll_off_buf);
             }
         }
-        buf.extend_from_slice(b"\n    }");
+        buf.push(b'}');
     }
 }
 
-/// Streams the sound log's rows directly into `file` as the JSON `sounds` array (`[]` when empty, else pretty 4-space
-/// indented elements) using a reusable 256 KB buffer instead of materializing the whole file in memory.
+/// Streams the sound log's rows directly into `file` as the JSON `sounds` array (`[]` when empty, else one compact row a
+/// line, four spaces in: [`compact_line`]) using a reusable 256 KB buffer instead of materializing the whole file in memory.
 #[inline(never)]
 fn write_sound_rows_to(inner: &Inner, file: &mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()> {
     use std::io::Write;
@@ -4862,7 +5015,7 @@ fn summary(inner: &Inner, (errors, warns): (usize, usize), playback: &Playback, 
 mod sound_writer_tests {
     use super::*;
 
-    /// Verifies that `SoundRowWriter` produces bytes identical to `indented_serialize(&SoundRowSer)` across every
+    /// Verifies that `SoundRowWriter` produces bytes identical to `compact_line(&SoundRowSer)` across every
     /// event variant, region combination, spatial/null emitter, roll-off mode, escaped string, special float, and
     /// cache hit/miss transition.
     #[test]
@@ -4928,12 +5081,38 @@ mod sound_writer_tests {
                 playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX,
                 event: SoundEvent::End, local: false, looped: false,
             },
+            // Voice 2 again: renamed (its head misses), now in the attachment (its emitter head misses), then the same (hits).
+            SoundRow {
+                time: 0.08333, volume: 0.25, group_volume: 1.0, speed: 1.0, position: 0.5,
+                frame: 5, voice: 2, sound: s_plain, sound_id: 0,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att,
+                event: SoundEvent::Set, local: true, looped: true,
+            },
+            SoundRow {
+                time: 0.08333, volume: 0.2, group_volume: 1.0, speed: 1.0, position: 0.5,
+                frame: 5, voice: 2, sound: s_plain, sound_id: 0,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att,
+                event: SoundEvent::Set, local: true, looped: true,
+            },
+            // Voice 3 back in the part, its id gone (head misses on soundId alone), then flat (no emitter head)
+            SoundRow {
+                time: 0.1, volume: 1.0, group_volume: 1.0, speed: 1.0, position: 1.6,
+                frame: 6, voice: 3, sound: s_plain, sound_id: 0,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_part,
+                event: SoundEvent::Set, local: false, looped: true,
+            },
+            SoundRow {
+                time: 0.1, volume: 1.0, group_volume: 1.0, speed: 1.0, position: 1.6,
+                frame: 6, voice: 3, sound: s_plain, sound_id: 0,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_null,
+                event: SoundEvent::Set, local: false, looped: true,
+            },
         ];
 
         let mut writer = SoundRowWriter::new(&inner.sound_strings);
         for (i, row) in rows.iter().enumerate() {
             let mut expected = Vec::new();
-            indented_serialize(&SoundRowSer(row, &inner), &mut expected);
+            compact_line(&SoundRowSer(row, &inner), &mut expected);
             let mut got = Vec::new();
             writer.write_row(&mut got, row, &inner);
             assert_eq!(
@@ -4941,6 +5120,10 @@ mod sound_writer_tests {
                 String::from_utf8_lossy(&expected),
                 "row {i} mismatch"
             );
+            // (a reader of the row as it was written before, pretty, reads the same values)
+            let mut pretty = Vec::new();
+            indented_serialize(&SoundRowSer(row, &inner), &mut pretty);
+            assert_eq!(serde_json::from_slice::<Json>(&got).unwrap(), serde_json::from_slice::<Json>(&pretty).unwrap(), "row {i} reads otherwise");
         }
     }
 }

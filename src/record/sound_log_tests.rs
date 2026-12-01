@@ -276,6 +276,80 @@ fn a_doppler_change_places_the_voice_anew() {
     assert_eq!(seamless(&rows, &[("rbxassetid://9100000007", 2.0)]), 2);
 }
 
+/// A write to a placed Sound (a Volume fade) carries where the Sound is heard from at the write: from its last row's place while
+/// nothing of it changed, and anew after its part moved, the part was renamed, the Sound's roll-off or SoundService's RolloffScale
+/// changed in the same frame, or something else was renamed (the part's path is looked at again and kept)
+#[test]
+fn a_placed_voice_s_writes_carry_its_place_at_the_write() {
+    let (events, _) = record(
+        "placed-writes",
+        r#"
+	local P = Instance.new("Part")
+	P.Name = "Speaker"
+	P.Anchored = true
+	P.Position = Vector3.new(0, 10, -5)
+	P.Parent = workspace
+	local Other = Instance.new("Folder")
+	Other.Parent = workspace
+	local S = New(TWO, "Tone", P)
+	S.Looped = true
+	S:Play()
+	Frames(2)
+	S.Volume = 0.4
+	Frames(1)
+	P.Position = Vector3.new(3, 10, -5)
+	S.Volume = 0.3
+	Frames(1)
+	P.Name = "Box"
+	S.Volume = 0.2
+	Frames(1)
+	S.RollOffMaxDistance = 50
+	S.Volume = 0.1
+	Frames(1)
+	game:GetService("SoundService").RolloffScale = 2
+	S.Volume = 0.15
+	Frames(1)
+	Other.Name = "Elsewhere"
+	S.Volume = 0.25
+	Frames(1)
+	S.Volume = 0.5
+	S.Volume = 0.45
+	Frames(1)
+"#,
+        0.4,
+    );
+    let rows = rows(&events);
+    let got: Vec<String> = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "{} {} {} {} {} {}",
+                row["event"].as_str().unwrap(),
+                row["volume"],
+                row["emitter"]["path"].as_str().unwrap(),
+                row["emitter"]["position"],
+                row["rollOffMaxDistance"],
+                row["rollOffScale"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "play 0.5 Workspace.Speaker [0.0,10.0,-5.0] 10000.0 1.0",
+            "set 0.4 Workspace.Speaker [0.0,10.0,-5.0] 10000.0 1.0",
+            "set 0.3 Workspace.Speaker [3.0,10.0,-5.0] 10000.0 1.0",
+            "set 0.2 Workspace.Box [3.0,10.0,-5.0] 10000.0 1.0",
+            "set 0.1 Workspace.Box [3.0,10.0,-5.0] 50.0 1.0",
+            "set 0.15 Workspace.Box [3.0,10.0,-5.0] 50.0 2.0",
+            "set 0.25 Workspace.Box [3.0,10.0,-5.0] 50.0 2.0",
+            "set 0.5 Workspace.Box [3.0,10.0,-5.0] 50.0 2.0",
+            "set 0.45 Workspace.Box [3.0,10.0,-5.0] 50.0 2.0",
+        ],
+        "a row a write, each placed where the Sound was heard from then (no row of its own for a place a write already gave)"
+    );
+}
+
 /// Many voices moving in one frame: a row each a frame, each playing on without a seam; a listener that never moves is one entry
 #[test]
 fn many_voices_moving_at_once_each_play_on_without_a_seam() {
