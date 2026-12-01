@@ -127,6 +127,7 @@ pub fn park(lua: &Lua, engine: &Engine, to_serial: bool) -> Result<bool, Flow> {
             return super::raise_plain(super::NOT_YIELDABLE);
         }
         engine.modules.borrow_mut().parallel.pending.push(Work::Resume(thread));
+        engine.has_parallel_pending.set(true);
         return Ok(true);
     };
     let Some(phase) = parallel.phases.last_mut() else { return Ok(false) };
@@ -154,11 +155,13 @@ fn in_parallel_part(lua: &Lua, engine: &Engine) -> bool {
 /// A ConnectParallel handler of a fire: it runs at the next parallel point (instance.rs fire_immediate, scheduler.rs run_job).
 pub fn defer_parallel(engine: &Engine, thread: LuaThread, values: LuaMultiValue) {
     engine.modules.borrow_mut().parallel.pending.push(Work::Handler(thread, values));
+    engine.has_parallel_pending.set(true);
 }
 
 /// Whether parallel work waits for the next parallel point.
+#[inline]
 pub fn parallel_waiting(engine: &Engine) -> bool {
-    !engine.modules.borrow().parallel.pending.is_empty()
+    engine.has_parallel_pending.get()
 }
 
 /// How many rounds one parallel point runs before it leaves the rest to the next point (ree's guard against parallel work that
@@ -173,7 +176,11 @@ pub fn parallel_point(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     }
     let mut rounds = 0;
     loop {
-        let work = std::mem::take(&mut engine.modules.borrow_mut().parallel.pending);
+        let work = {
+            let work = std::mem::take(&mut engine.modules.borrow_mut().parallel.pending);
+            engine.has_parallel_pending.set(false);
+            work
+        };
         if work.is_empty() {
             break;
         }
@@ -181,6 +188,7 @@ pub fn parallel_point(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         if rounds > MAX_ROUNDS {
             engine.output("error", format!("ree: parallel work went on for {MAX_ROUNDS} rounds of one parallel phase (an Actor's message sending itself?); the rest waits for the next phase"), None);
             engine.modules.borrow_mut().parallel.pending.splice(0..0, work);
+            engine.has_parallel_pending.set(true);
             break;
         }
         let mut threads = Vec::with_capacity(work.len());
@@ -375,6 +383,7 @@ fn post(lua: &Lua, engine: &Engine, actor: InstanceId, topic: &[u8], args: Vec<V
     drop(state);
     if !parallel.is_empty() {
         engine.modules.borrow_mut().parallel.pending.extend(parallel);
+        engine.has_parallel_pending.set(true);
     }
 }
 

@@ -177,6 +177,10 @@ pub enum Phase {
     Render,
 }
 
+impl Phase {
+    const COUNT: usize = 9;
+}
+
 pub type PhaseHook = Rc<dyn Fn(&Lua, &Rc<Engine>, f64) -> LuaResult<()>>;
 
 /// float32 rounding (Studio's dts, tween times and easing results are floats).
@@ -376,7 +380,7 @@ pub struct Scheduler {
     /// when the thread returns or raises. A thread task.cancel closes leaves the list (what waited for it waits on, as on a client)
     thread_ends: FxHashMap<usize, (LuaThread, ThreadEnd)>,
     pattern_cache: Vec<(f64, Vec<Vec<f64>>)>,
-    hooks: Vec<(Phase, PhaseHook)>,
+    hooks: [Option<Rc<[PhaseHook]>>; Phase::COUNT],
 
     /// The Luau main thread (Scheduler.MainThread): resumptions made from it are top-level
     main_thread: Option<usize>,
@@ -555,7 +559,7 @@ impl Scheduler {
             thread_scripts: FxHashMap::default(),
             thread_ends: FxHashMap::default(),
             pattern_cache: Vec::new(),
-            hooks: Vec::new(),
+            hooks: [const { None }; Phase::COUNT],
             main_thread: None,
             track_build: false,
             build_clock: false,
@@ -608,11 +612,15 @@ impl Scheduler {
     }
 
     pub fn add_hook(&mut self, phase: Phase, hook: PhaseHook) {
-        self.hooks.push((phase, hook));
+        let slot = &mut self.hooks[phase as usize];
+        let mut list = slot.as_deref().map(<[PhaseHook]>::to_vec).unwrap_or_default();
+        list.push(hook);
+        *slot = Some(Rc::from(list));
     }
 
-    fn hooks_of(&self, phase: Phase) -> Vec<PhaseHook> {
-        self.hooks.iter().filter(|(p, _)| *p == phase).map(|(_, h)| h.clone()).collect()
+    #[inline]
+    fn hooks_of(&self, phase: Phase) -> Option<Rc<[PhaseHook]>> {
+        self.hooks[phase as usize].clone()
     }
 
     /// Scheduler.MainThread: resumptions made from `thread` count as the top level (the build of
@@ -2207,6 +2215,9 @@ fn flush_deferred_jobs(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize) ->
 }
 
 fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, upto: Option<usize>) -> LuaResult<()> {
+    if upto == Some(0) || engine.state.borrow().sched.deferred.is_empty() {
+        return Ok(());
+    }
     // (the jobs of one flush share the script timeout's timer: watchdog.rs point)
     let _point = resumption_point(engine);
     engine.state.borrow_mut().sched.flushing += 1;
@@ -2214,7 +2225,7 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
         if upto.is_some_and(|upto| *processed >= upto) {
             break;
         }
-        let queued = {
+        let (queued, previous) = {
             let mut state = engine.state.borrow_mut();
             if state.sched.deferred.is_empty() {
                 break;
@@ -2228,13 +2239,11 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
                 );
                 break;
             }
-            state.sched.deferred.pop_front().unwrap()
+            let queued = state.sched.deferred.pop_front().unwrap();
+            let previous = std::mem::replace(&mut state.sched.event_depth, queued.job.event_depth);
+            (queued, previous)
         };
         *processed += 1;
-        let previous = {
-            let mut state = engine.state.borrow_mut();
-            std::mem::replace(&mut state.sched.event_depth, queued.job.event_depth)
-        };
         let result = run_job(lua, engine, queued);
         engine.state.borrow_mut().sched.event_depth = previous;
         if let Err(error) = result {
@@ -2388,8 +2397,8 @@ fn run_hooks(lua: &Lua, engine: &Rc<Engine>, phase: Phase, delta: f64) -> LuaRes
         _ => "other",
     });
     let result = (|| {
-        let hooks = engine.state.borrow().sched.hooks_of(phase);
-        for hook in hooks {
+        let Some(hooks) = engine.state.borrow().sched.hooks_of(phase) else { return Ok(()) };
+        for hook in hooks.iter() {
             hook(lua, engine, delta)?;
             flush_deferred(lua, engine)?;
         }
@@ -2476,6 +2485,9 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
         // one's, measured)
         let beat = {
             let mut state = engine.state.borrow_mut();
+            if state.collection.tools.has_outgoing() {
+                crate::services::tools::send_grips(&mut state);
+            }
             let beat = state.sched.step_delta(1, delta).map(f32r);
             state.sched.beat = beat;
             beat
@@ -2518,16 +2530,37 @@ fn step_tweens(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
 fn run_phase(lua: &Lua, engine: &Rc<Engine>, phase: Phase, label: &'static str, delta: f64) -> LuaResult<()> {
     profile::enter(label);
     let hooks = engine.state.borrow().sched.hooks_of(phase);
-    let result = hooks.into_iter().try_for_each(|hook| hook(lua, engine, delta));
+    let result = match hooks {
+        Some(hooks) => hooks.iter().try_for_each(|hook| hook(lua, engine, delta)),
+        None => Ok(()),
+    };
     profile::leave();
     result
 }
 
 /// A client's tween step (with `phases` after it: the frame's layout point in edit mode), its events held back (`held`).
 fn step_tweens_held(lua: &Lua, engine: &Rc<Engine>, phases: &[Phase], delta: f64) -> LuaResult<()> {
-    engine.state.borrow_mut().sched.holding = true;
-    let result = phases.iter().try_for_each(|&phase| run_phase(lua, engine, phase, "tweens", delta));
-    engine.state.borrow_mut().sched.holding = false;
+    profile::enter("tweens");
+    let result = (|| {
+        for &phase in phases {
+            let hooks = {
+                let mut state = engine.state.borrow_mut();
+                state.sched.holding = true;
+                state.sched.hooks_of(phase)
+            };
+            if let Some(hooks) = hooks {
+                for hook in hooks.iter() {
+                    if let Err(err) = hook(lua, engine, delta) {
+                        engine.state.borrow_mut().sched.holding = false;
+                        return Err(err);
+                    }
+                }
+            }
+        }
+        engine.state.borrow_mut().sched.holding = false;
+        Ok(())
+    })();
+    profile::leave();
     result
 }
 
@@ -2598,21 +2631,28 @@ fn deliver_early_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
 
 /// [`deliver_log`]'s lines to MessageOut's handlers, none where LogService or its MessageOut was never made
 fn deliver_lines(lua: &Lua, engine: &Rc<Engine>, lines: &mut Vec<crate::LogLine>) -> LuaResult<()> {
-    let Some(log) = crate::services::find_service(engine, engine.world().game, "LogService") else { return Ok(()) };
-    let signal = {
-        let state = engine.state.borrow();
-        engine.reflection.name_id("MessageOut").and_then(|event| state.dom.at(log).cold().signals.as_ref().and_then(|signals| signals.event(event)))
+    let game = engine.world().game;
+    let (signal, message_types) = {
+        let mut state = engine.state.borrow_mut();
+        let Some(log) = crate::services::log_service_in(&state, game) else { return Ok(()) };
+        let Some(event) = state.collection.message_out else { return Ok(()) };
+        let Some(signal) = state.dom.at(log).cold().signals.as_ref().and_then(|signals| signals.event(event)) else {
+            return Ok(());
+        };
+        if !state.signals.has_handlers(signal) {
+            return Ok(());
+        }
+        state.sched.delivering_log = true;
+        (signal, state.collection.message_types)
     };
-    let Some(signal) = signal else { return Ok(()) };
-    engine.state.borrow_mut().sched.delivering_log = true;
     let mut result = Ok(());
     for line in lines.drain(..) {
-        let item = engine.reflection.enum_item("MessageType", match line.kind {
-            "warn" => "MessageWarning",
-            "error" => "MessageError",
-            "info" => "MessageInfo",
-            _ => "MessageOutput",
-        });
+        let item = message_types[match line.kind {
+            "info" => 1,
+            "warn" => 2,
+            "error" => 3,
+            _ => 0,
+        }];
         let Some(item) = item else { continue };
         let context = match line.context {
             Some(context) => context,
@@ -2672,7 +2712,7 @@ impl Drop for Muted {
 /// PreRender and one resumption point; edit mode's bindings, tween step and pass, then RenderStepped / PreRender (a server's
 /// tweens step in heartbeat_timers); then the render hooks (input, layout).
 fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
-    let delta = {
+    let (delta, cold, edit_mode) = {
         let mut state = engine.state.borrow_mut();
         state.sched.frame += 1;
         let frame = state.sched.frame;
@@ -2682,22 +2722,21 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         profile::count("renderSteps", 1);
         // (the real time since the last render step where a frame ran over: RenderStepped's, PreRender's and the bindings' dt and the
         // client's tween step, measured in a Studio 0.748 playtest's client: roblox-sim's clients render with a fixed 1/60 s)
-        state.sched.step_delta(2, delta).map_or(delta, f32r)
+        let delta = state.sched.step_delta(2, delta).map_or(delta, f32r);
+        (delta, state.sched.cold_tracking, state.sched.edit_mode)
     };
+    let server = engine.options.server();
     // A client's and edit mode's render step keeps subnormals, where the rest of the frame flushes them (lua/float_mode.rs); a
     // server has none
-    let _float_mode = (!engine.options.server()).then(|| crate::lua::float_mode::RenderStep::enter(lua));
+    let _float_mode = (!server).then(|| crate::lua::float_mode::RenderStep::enter(lua));
     // The VM's tables, closures and functions go cold with the instances (cost.rs LUAU_COLD_TABLE): a VM that interprets its
     // scripts (their Luau is charged) counts their first touch in a frame from the first frame on
-    let cold = engine.state.borrow().sched.cold_tracking;
     if cold {
         crate::cost::cold_frame(lua);
     } else {
         start_cold_tracking(lua, engine);
     }
     flush_deferred(lua, engine)?;
-    let server = engine.options.server();
-    let edit_mode = engine.state.borrow().sched.edit_mode;
     let playing = !server && !edit_mode;
     if playing {
         // (the lines logged before the render step: MessageOut gets them after the bindings, the render step's own at its end)
@@ -2732,19 +2771,23 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         step_tweens_held(lua, engine, &[Phase::TweenStep], delta)?;
         run_phase(lua, engine, Phase::Tween, "tweens", delta)?;
         // (the pass's own events, IsActive's Changed, wait for its StyledPropertiesChanged, which the state pass releases)
-        let mark = {
-            let mut state = engine.state.borrow_mut();
-            state.sched.hold(true);
-            state.sched.held.len()
-        };
-        crate::styles::pass(engine);
         let (pass_events, queued, early) = {
             let mut state = engine.state.borrow_mut();
-            let sched = &mut state.sched;
-            sched.hold(false);
-            // (a Vec only when the pass fired something: `held` keeps its buffer from frame to frame)
-            let events = if sched.held.len() > mark { sched.held.drain(mark..).collect::<Vec<_>>() } else { Vec::new() };
-            (events, sched.deferred.len(), !sched.log_early.is_empty())
+            if crate::styles::pass_pending(&mut state, false) {
+                state.sched.hold(true);
+                let mark = state.sched.held.len();
+                drop(state);
+                crate::styles::pass_ready(engine);
+                let mut state = engine.state.borrow_mut();
+                let sched = &mut state.sched;
+                sched.hold(false);
+                // (a Vec only when the pass fired something: `held` keeps its buffer from frame to frame)
+                let events = if sched.held.len() > mark { sched.held.drain(mark..).collect::<Vec<_>>() } else { Vec::new() };
+                (events, sched.deferred.len(), !sched.log_early.is_empty())
+            } else {
+                let sched = &state.sched;
+                (Vec::new(), sched.deferred.len(), !sched.log_early.is_empty())
+            }
         };
         if early {
             deliver_early_log(lua, engine)?;
@@ -2761,21 +2804,40 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         // StyledPropertiesChanged an instance says what both passes did: styles/resolve.rs state_pass. The queue then reads the
         // tween step's events, the styled signals, the pass's own events, then what was queued before: the styled signals join
         // the queue's end and it turns past what was there, which moves those few jobs rather than every signal)
-        let behind = engine.state.borrow().sched.deferred.len();
-        crate::styles::state_pass(engine);
         {
             let mut state = engine.state.borrow_mut();
-            let sched = &mut state.sched;
-            if !pass_events.is_empty() {
-                sched.deferred.extend(pass_events);
-            }
-            if sched.deferred.len() > behind && behind > 0 {
-                sched.deferred.rotate_left(behind);
-            }
-            if !sched.held.is_empty() {
-                let (held, deferred) = (&mut sched.held, &mut sched.deferred);
-                for job in held.drain(..).rev() {
-                    deferred.push_front(job);
+            if !state.styles.pass.state_roots.is_empty() || !state.styles.pass.held.is_empty() {
+                let behind = state.sched.deferred.len();
+                drop(state);
+                crate::styles::state_pass(engine);
+                let mut state = engine.state.borrow_mut();
+                let sched = &mut state.sched;
+                if !pass_events.is_empty() {
+                    sched.deferred.extend(pass_events);
+                }
+                if sched.deferred.len() > behind && behind > 0 {
+                    sched.deferred.rotate_left(behind);
+                }
+                if !sched.held.is_empty() {
+                    let (held, deferred) = (&mut sched.held, &mut sched.deferred);
+                    for job in held.drain(..).rev() {
+                        deferred.push_front(job);
+                    }
+                }
+            } else {
+                let sched = &mut state.sched;
+                if !pass_events.is_empty() {
+                    let behind = sched.deferred.len();
+                    sched.deferred.extend(pass_events);
+                    if behind > 0 {
+                        sched.deferred.rotate_left(behind);
+                    }
+                }
+                if !sched.held.is_empty() {
+                    let (held, deferred) = (&mut sched.held, &mut sched.deferred);
+                    for job in held.drain(..).rev() {
+                        deferred.push_front(job);
+                    }
                 }
             }
         }

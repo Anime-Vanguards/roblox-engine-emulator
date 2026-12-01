@@ -1601,22 +1601,65 @@ impl Cx<'_> {
 /// The pass (scheduler.rs: a playing client's after its render-step bindings and tween step, edit mode's at its frame's start, a
 /// server's after its resumptions): what changed since the last one
 pub(crate) fn pass(engine: &Rc<Engine>) {
-    run_pass(engine, false);
+    if !pass_pending(&mut engine.state.borrow_mut(), engine.options.server()) {
+        return;
+    }
+    run_pass_ready(engine, false);
+}
+
+/// Checks whether the frame's style pass has work to do and updates live/link/query liveness flags inside an
+/// existing mutable state borrow (scheduler.rs `render` folds this with `hold(true)` when calm).
+#[inline]
+pub(crate) fn pass_pending(state: &mut State, server: bool) -> bool {
+    let Some(names) = state.styles.names else { return false };
+    let link_count = state.dom.tracked_count(names.link);
+    let live = link_count > 0;
+    let queried = state.dom.tracked_count(names.query) > 0;
+    let styles = &mut state.styles;
+    // (a server runs no state pass: the states stored since its last pass restyle at this one. A client's wait for its
+    // state pass, input between frames as well: the bindings read the styled values of before, as a client's do)
+    if !styles.pass.state_roots.is_empty() && server {
+        let roots = std::mem::take(&mut styles.pass.state_roots);
+        styles.pass.roots.extend(roots);
+        styles.pass.state_was.clear();
+    }
+    if live != styles.pass.live {
+        styles.pass.live = live;
+        styles.pass.full = true;
+        styles.pass.links_dirty = true;
+    }
+    if link_count != styles.pass.last_link_count {
+        styles.pass.last_link_count = link_count;
+        styles.pass.links_dirty = true;
+    }
+    if queried != styles.queries.live {
+        styles.queries.live = queried;
+        styles.queries.full = queried;
+    }
+    !(styles.pass.calm() && styles.queries.calm())
+}
+
+/// Runs the frame's style pass after [`pass_pending`] returned `true`.
+pub(crate) fn pass_ready(engine: &Rc<Engine>) {
+    run_pass_ready(engine, false);
 }
 
 /// A playing client's state pass, after the frame's PreRender handlers: the GuiState a layer's input stored this frame restyles
 /// here, where the frame's pass left it (measured in a 0.747 client, ST4b st4_order, two sessions: the input's
-/// MouseEnter and Changed "GuiState" run before the render-step bindings, which and RenderStepped still read the styled values
+/// MouseEnter and Changed "GuiState" run before the render-step bindings, which and RenderStepped read the styled values
 /// of before, and StyledPropertiesChanged comes after RenderStepped, before Heartbeat; a script's change in a PreRender handler
 /// waits for the next frames' pass, tools/parity/probes/style_signals.luau). Only those roots: the transitions running step
 /// and the queries are checked at the frame's pass alone. One test while no layer stored a GuiState.
 pub(crate) fn state_pass(engine: &Rc<Engine>) {
-    let run = {
-        let mut state = engine.state.borrow_mut();
-        let state = &mut *state;
+    {
+        let state = engine.state.borrow();
         if state.styles.pass.state_roots.is_empty() && state.styles.pass.held.is_empty() {
             return;
         }
+    }
+    let run = {
+        let mut state = engine.state.borrow_mut();
+        let state = &mut *state;
         let was = std::mem::take(&mut state.styles.pass.state_was);
         if !state.styles.pass.live {
             state.styles.pass.state_roots.clear();
@@ -1631,7 +1674,7 @@ pub(crate) fn state_pass(engine: &Rc<Engine>) {
         !state.styles.pass.state_roots.is_empty()
     };
     if run {
-        run_pass(engine, true);
+        run_pass_ready(engine, true);
     }
     release(engine);
 }
@@ -1702,45 +1745,12 @@ fn tree_path(state: &State, id: InstanceId) -> Vec<u32> {
     path
 }
 
-fn run_pass(engine: &Rc<Engine>, state_only: bool) {
-    let names = if state_only {
+fn run_pass_ready(engine: &Rc<Engine>, state_only: bool) {
+    let (names, _muted) = {
         let state = engine.state.borrow();
         let Some(names) = state.styles.names else { return };
-        names
-    } else {
-        let mut state = engine.state.borrow_mut();
-        let state = &mut *state;
-        let Some(names) = state.styles.names else { return };
-        let link_count = state.dom.tracked_count(names.link);
-        let live = link_count > 0;
-        let queried = state.dom.tracked_count(names.query) > 0;
-        let styles = &mut state.styles;
-        // (a server runs no state pass: the states stored since its last pass restyle at this one. A client's wait for its
-        // state pass, input between frames as well: the bindings read the styled values of before, as a client's do)
-        if !styles.pass.state_roots.is_empty() && engine.options.server() {
-            let roots = std::mem::take(&mut styles.pass.state_roots);
-            styles.pass.roots.extend(roots);
-            styles.pass.state_was.clear();
-        }
-        if live != styles.pass.live {
-            styles.pass.live = live;
-            styles.pass.full = true;
-            styles.pass.links_dirty = true;
-        }
-        if link_count != styles.pass.last_link_count {
-            styles.pass.last_link_count = link_count;
-            styles.pass.links_dirty = true;
-        }
-        if queried != styles.queries.live {
-            styles.queries.live = queried;
-            styles.queries.full = queried;
-        }
-        if styles.pass.calm() && styles.queries.calm() {
-            return;
-        }
-        names
+        (names, crate::scheduler::Muted::raise(&state.sched.muted))
     };
-    let _muted = crate::scheduler::Muted::raise(&engine.state.borrow().sched.muted);
     let server = engine.options.server();
     let warnings = {
         let mut state = engine.state.borrow_mut();

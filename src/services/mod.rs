@@ -46,7 +46,10 @@ mod text_filter;
 mod text_filter_tests;
 pub mod tween;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use mlua::prelude::*;
 use rbx_dom_weak::types as dom;
@@ -225,6 +228,15 @@ pub struct CollectionState {
     pub(crate) tools: tools::Tools,
     /// CollectionService's class and its TagAdded and TagRemoved events ([`tag_event`])
     service_events: Option<(ClassId, NameId, NameId)>,
+    /// Cached RunService lookup keyed by DataModel `child_version` (avoids scanning DataModel children 8x/frame)
+    run_service_class: Option<ClassId>,
+    run_service_cache: Cell<Option<(u32, Option<InstanceId>)>>,
+    /// Cached LogService lookup and MessageOut / MessageType ids (scheduler::deliver_lines)
+    log_service_class: Option<ClassId>,
+    log_service_cache: Cell<Option<(u32, Option<InstanceId>)>>,
+    pub(crate) message_out: Option<NameId>,
+    /// `[MessageOutput, MessageInfo, MessageWarning, MessageError]`
+    pub(crate) message_types: [Option<crate::reflection::EnumItemId>; 4],
     /// CreateCollection's collections (collections.rs)
     pub(crate) handles: collections::Collections,
 }
@@ -841,6 +853,24 @@ struct RenderStep {
     binder: Option<LuaThread>,
 }
 
+struct RenderSteps {
+    list: Vec<Rc<RenderStep>>,
+    /// Reusable immutable snapshot for `Phase::RenderStep` (rebuilt only on bind/unbind: 0 allocs/frame)
+    snapshot: Rc<[Rc<RenderStep>]>,
+    /// Incremented on every bind/unbind so unchanged steps skip `Rc::ptr_eq` scans
+    version: u64,
+}
+
+impl Default for RenderSteps {
+    fn default() -> Self {
+        RenderSteps {
+            list: Vec::new(),
+            snapshot: Rc::from([]),
+            version: 0,
+        }
+    }
+}
+
 /// A RunService:BindToSimulation or BindToAnimation binding: its connection (Disconnect ends it), the steps between its calls
 /// (StepFrequency: Hz60 every simulation step, Hz30 every second, ... Hz1 every sixtieth), its priority and when it was bound.
 struct StepBinding {
@@ -871,9 +901,12 @@ struct StepBindings {
 fn run_step_bindings(lua: &Lua, engine: &Rc<Engine>, bindings: &Rc<RefCell<StepBindings>>, animation: bool) -> LuaResult<()> {
     let due: Vec<(LuaFunction, f64, Option<LuaThread>)> = {
         let mut all = bindings.borrow_mut();
-        let state = engine.state.borrow();
         let steps = all.steps;
         let list = if animation { &mut all.animation } else { &mut all.simulation };
+        if list.is_empty() {
+            return Ok(());
+        }
+        let state = engine.state.borrow();
         list.retain(|binding| state.signals.is_connected(binding.connection));
         list.iter()
             .filter(|binding| steps % u64::from(binding.every) == 0)
@@ -938,8 +971,20 @@ pub fn install(engine: &Rc<Engine>) {
     context_actions::install(engine, &mut behaviors);
 
     install_collection_service(&mut behaviors, &reflection);
-    if let (Some(collection), Some(added), Some(removed)) = (class(&reflection, "CollectionService"), name(&reflection, "TagAdded"), name(&reflection, "TagRemoved")) {
-        engine.state.borrow_mut().collection.service_events = Some((collection, added, removed));
+    {
+        let mut state = engine.state.borrow_mut();
+        if let (Some(collection), Some(added), Some(removed)) = (class(&reflection, "CollectionService"), name(&reflection, "TagAdded"), name(&reflection, "TagRemoved")) {
+            state.collection.service_events = Some((collection, added, removed));
+        }
+        state.collection.run_service_class = class(&reflection, "RunService");
+        state.collection.log_service_class = class(&reflection, "LogService");
+        state.collection.message_out = name(&reflection, "MessageOut");
+        state.collection.message_types = [
+            reflection.enum_item("MessageType", "MessageOutput"),
+            reflection.enum_item("MessageType", "MessageInfo"),
+            reflection.enum_item("MessageType", "MessageWarning"),
+            reflection.enum_item("MessageType", "MessageError"),
+        ];
     }
     install_gui_and_input(&mut behaviors, &reflection, &options);
     install_starter_debris(&mut behaviors, &reflection, &options);
@@ -1265,7 +1310,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         // tools/parity/probes/run_service_sides.luau); edit mode, where a plugin's story runs, answers)
         behaviors.add_method(run_service, K::IsEdit as NameId, constant(move |_| Ok(LuaValue::Boolean(mode_edit))));
 
-        let steps: Rc<RefCell<Vec<Rc<RenderStep>>>> = Rc::default();
+        let steps: Rc<RefCell<RenderSteps>> = Rc::default();
         let sequence = Rc::new(std::cell::Cell::new(0u64));
         let bind_steps = steps.clone();
         behaviors.add_method(run_service, K::BindToRenderStep as NameId, method(move |lua, engine, _, args| {
@@ -1288,10 +1333,12 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                 LuaValue::Nil => return raise("Argument 1 missing or nil"),
                 value => String::from_utf8_lossy(&convert::string_param(lua, engine, value, 1, true)?).into_owned(),
             };
-            let mut list = bind_steps.borrow_mut();
+            let mut held = bind_steps.borrow_mut();
             let binder = Some(lua.current_thread()).filter(crate::scripts::scripted);
-            list.push(Rc::new(RenderStep { name, priority: level, callback, sequence: sequence.get(), binder }));
-            crate::sort::by(&mut list, |a, b| a.priority.partial_cmp(&b.priority).unwrap_or(std::cmp::Ordering::Equal).then(a.sequence.cmp(&b.sequence)));
+            held.list.push(Rc::new(RenderStep { name, priority: level, callback, sequence: sequence.get(), binder }));
+            crate::sort::by(&mut held.list, |a, b| a.priority.partial_cmp(&b.priority).unwrap_or(std::cmp::Ordering::Equal).then(a.sequence.cmp(&b.sequence)));
+            held.version = held.version.wrapping_add(1);
+            held.snapshot = Rc::from(held.list.as_slice());
             Ok(none())
         }));
         // BindToSimulation / BindToAnimation(callback, frequency = Hz30, priority = 2000): a connection; the arguments cast from the
@@ -1371,10 +1418,15 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         behaviors.add_method(run_service, K::UnbindFromRenderStep as NameId, strings(FIRST, method(move |_, engine, _, args| {
             let name = args.string(1).map(|s| s.to_string_lossy());
             let removed = {
-                let mut list = unbind_steps.borrow_mut();
-                let before = list.len();
-                list.retain(|step| Some(&step.name) != name.as_ref());
-                before - list.len()
+                let mut held = unbind_steps.borrow_mut();
+                let before = held.list.len();
+                held.list.retain(|step| Some(&step.name) != name.as_ref());
+                let removed = before - held.list.len();
+                if removed > 0 {
+                    held.version = held.version.wrapping_add(1);
+                    held.snapshot = Rc::from(held.list.as_slice());
+                }
+                removed
             };
             if removed > 1 {
                 let name = name.unwrap_or_default();
@@ -1390,10 +1442,20 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             }
             // Camera:Interpolate's step: at the start of the render step, before the bindings (world/camera_moves.rs)
             crate::world::camera_moves::step(engine, delta);
-            let snapshot: Vec<Rc<RenderStep>> = hook_steps.borrow().clone();
-            for step in snapshot {
+            let (snapshot, version) = {
+                let held = hook_steps.borrow();
+                if held.snapshot.is_empty() {
+                    return Ok(());
+                }
+                (held.snapshot.clone(), held.version)
+            };
+            for step in snapshot.iter() {
                 // Unbound by an earlier callback of this render step: skipped
-                if hook_steps.borrow().iter().any(|s| Rc::ptr_eq(s, &step)) {
+                let still_bound = {
+                    let held = hook_steps.borrow();
+                    held.version == version || held.list.iter().any(|s| Rc::ptr_eq(s, step))
+                };
+                if still_bound {
                     // (a binding's call, booked to it: cost.rs RENDER_STEP_DISPATCH)
                     let thread = lua.create_thread(step.callback.clone())?;
                     crate::scripts::adopt_if(lua, &thread, step.binder.as_ref());
@@ -1444,9 +1506,17 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             super::lua::actors::parallel_point(lua, engine)?;
             drop(point);
             // (the step bindings: StepBindings)
-            run_step_bindings(lua, engine, &sim_bindings, true)?;
-            run_step_bindings(lua, engine, &sim_bindings, false)?;
-            sim_bindings.borrow_mut().steps += 1;
+            {
+                let mut all = sim_bindings.borrow_mut();
+                if all.animation.is_empty() && all.simulation.is_empty() {
+                    all.steps += 1;
+                } else {
+                    drop(all);
+                    run_step_bindings(lua, engine, &sim_bindings, true)?;
+                    run_step_bindings(lua, engine, &sim_bindings, false)?;
+                    sim_bindings.borrow_mut().steps += 1;
+                }
+            }
             // Motor6D.Transform: applied in a batch after PreSimulation (Roblox's Motor6D docs)
             crate::luau_profile::engine_step("joints", || crate::world::joints::step_transforms(engine));
             // (the legacy motors turn toward their DesiredAngle: world/joints.rs step_motors)
@@ -2374,20 +2444,54 @@ pub(crate) fn json_safe(lua: &Lua, value: &LuaValue, path: &mut Vec<*const std::
     })
 }
 
+/// Cached RunService lookup under `game`, invalidated whenever DataModel's `child_version` changes.
+#[inline]
+fn run_service_in(state: &State, game: InstanceId) -> Option<InstanceId> {
+    let version = state.dom.at(game).child_version;
+    if let Some((cached_ver, cached_id)) = state.collection.run_service_cache.get()
+        && cached_ver == version
+    {
+        return cached_id;
+    }
+    let class = state.collection.run_service_class?;
+    let found = state.dom.find_child_of_class(game, class);
+    state.collection.run_service_cache.set(Some((version, found)));
+    found
+}
+
+/// Cached LogService lookup under `game`, invalidated whenever DataModel's `child_version` changes.
+#[inline]
+pub(crate) fn log_service_in(state: &State, game: InstanceId) -> Option<InstanceId> {
+    let version = state.dom.at(game).child_version;
+    if let Some((cached_ver, cached_id)) = state.collection.log_service_cache.get()
+        && cached_ver == version
+    {
+        return cached_id;
+    }
+    let class = state.collection.log_service_class?;
+    let found = state.dom.find_child_of_class(game, class);
+    state.collection.log_service_cache.set(Some((version, found)));
+    found
+}
+
 /// FireFrameEvent: RunService's event, if a script ever created it, with immediate handlers.
 /// The frame's Heartbeat reaches the handlers RunService.Heartbeat has now (the wait step's deferred pass is next: signal.rs freeze)
 pub(crate) fn freeze_heartbeat(engine: &Rc<Engine>) {
     let game = engine.world().game;
-    let Some(run_service) = find_service(engine, game, "RunService") else { return };
     let mut state = engine.state.borrow_mut();
+    let Some(run_service) = run_service_in(&state, game) else { return };
     let signal = crate::instance::event_signal(&mut state, &engine.reflection, run_service, K::Heartbeat as NameId);
     state.signals.freeze(signal);
 }
 
 fn fire_frame_event(lua: &Lua, engine: &Rc<Engine>, event: NameId, args: &[Value]) -> LuaResult<()> {
     let game = engine.world().game;
-    let Some(run_service) = find_service(engine, game, "RunService") else { return Ok(()) };
-    let signal = engine.state.borrow().dom.at(run_service).cold().signals.as_ref().and_then(|s| s.event(event));
+    let signal = {
+        let state = engine.state.borrow();
+        run_service_in(&state, game)
+            .and_then(|run_service| state.dom.at(run_service).cold().signals.as_ref())
+            .and_then(|s| s.event(event))
+    };
     if let Some(signal) = signal {
         fire_immediate_costing(lua, engine, signal, args, crate::cost::FRAME_HANDLER)?;
     }

@@ -115,6 +115,11 @@ impl Tools {
     pub(crate) fn has_held(&self) -> bool {
         !self.held.is_empty()
     }
+
+    #[inline]
+    pub(crate) fn has_outgoing(&self) -> bool {
+        !self.outgoing.is_empty()
+    }
 }
 
 pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) {
@@ -157,21 +162,14 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
 /// A loopback run's client (loopback::connect): the grips of its own tools go to its server on `link`, the server's arrive as copies
 pub(crate) fn set_loopback_client(state: &mut State, link: Rc<crate::loopback::Bridge>) {
     state.collection.tools.link = Some(link);
-    state.sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(|_, engine, _| {
-        send_grips(engine);
-        Ok(())
-    }));
 }
 
-/// A loopback client's Simulation step: the grips it made in an earlier frame go to its server. Measured: the server has a client's
-/// grip 2 to 3 frames after its call that put the tool in, a frame later than a remote event the client fires as the tool arrives
-/// (1 frame at the bridge's latency of one), so the grip goes in the frame after the one it was made in. None waiting: one check.
-fn send_grips(engine: &Engine) {
-    let mut state = engine.state.borrow_mut();
-    let tools = &mut state.collection.tools;
-    if tools.outgoing.is_empty() {
-        return;
-    }
+/// A loopback client's Simulation step (scheduler::heartbeat_timers): the grips it made in an earlier frame go to its server.
+/// Measured: the server has a client's grip 2 to 3 frames after its call that put the tool in, a frame later than a remote event
+/// the client fires as the tool arrives (1 frame at the bridge's latency of one), so the grip goes in the frame after the one it
+/// was made in. None waiting: one check.
+#[inline(never)]
+pub(crate) fn send_grips(state: &mut State) {
     let now = state.sched.heartbeat_count;
     let tools = &mut state.collection.tools;
     let Some(link) = tools.link.clone() else { return };

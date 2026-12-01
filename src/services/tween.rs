@@ -729,6 +729,12 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
 
 /// Once per render frame (the Tween phase): every tween's elapsed time grows by the frame's dt.
 fn step_tweens(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, render_delta: f64) -> LuaResult<()> {
+    {
+        let shared = tweens.borrow();
+        if shared.displaced.is_empty() && shared.active.is_empty() {
+            return Ok(());
+        }
+    }
     let delta = f32r(render_delta);
     let displaced = std::mem::take(&mut tweens.borrow_mut().displaced);
     for tween in displaced {
