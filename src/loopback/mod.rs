@@ -267,7 +267,8 @@ fn connect(server_lua: &Lua, server: &Rc<Engine>, client_lua: &Lua, client: &Rc<
     bridge.ids.borrow_mut().pair(server_player, client_player);
     // (the client's own player leaves as any player when the server's removal of it arrives: services/players.rs)
     crate::services::players::set_loopback_client(&mut client.state.borrow_mut());
-    crate::services::tools::set_loopback_client(&mut client.state.borrow_mut());
+    crate::services::tools::set_loopback_client(&mut client.state.borrow_mut(), bridge.clone());
+    crate::services::tools::client_joined(&mut server.state.borrow_mut(), server_player);
     Ok(())
 }
 
@@ -751,6 +752,7 @@ fn apply_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, br
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
             Msg::Track(track) => replicate::track(engine, endpoint, bridge, &track),
+            Msg::Grip { tool, holder, grip } => crate::services::tools::grip_arrived(engine, bridge, tool, holder, grip),
             change => replicate::apply(lua, engine, endpoint, change)?,
         }
     }
@@ -777,6 +779,7 @@ fn apply_shared_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoi
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
             Msg::Track(track) => replicate::track(engine, endpoint, bridge, &track),
+            Msg::Grip { tool, holder, grip } => crate::services::tools::grip_arrived(engine, bridge, tool, holder, grip),
             change => replicate::apply(lua, engine, endpoint, change)?,
         }
     }
@@ -803,6 +806,7 @@ fn apply_shared_ref_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke_ref(lua, engine, endpoint, bridge, *remote, *call, args)?,
             Msg::Return { call, result } => remotes::deliver_return_ref(lua, engine, endpoint, bridge, *call, result.as_deref().map_err(String::as_str))?,
             Msg::Track(track) => replicate::track(engine, endpoint, bridge, track),
+            &Msg::Grip { tool, holder, grip } => crate::services::tools::grip_arrived(engine, bridge, tool, holder, grip),
             change => replicate::apply_ref(lua, engine, endpoint, change)?,
         }
     }

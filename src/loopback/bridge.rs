@@ -63,6 +63,9 @@ pub enum Msg {
     /// An AnimationTrack's change, which the receiver's copy of it follows (animation/mod.rs receive; the Animator's id the
     /// sender's, mapped at delivery): either way, in its place among the frame's messages (replicate.rs track_changed)
     Track(Box<crate::animation::TrackMsg>),
+    /// A client's own RightGrip of a tool it equipped in `holder` (services/tools.rs; the client's ids, mapped at delivery): the server
+    /// makes its copy ([`crate::services::tools::grip_arrived`])
+    Grip { tool: InstanceId, holder: InstanceId, grip: InstanceId },
 }
 
 const _: () = assert!(std::mem::size_of::<Msg>() <= 64);

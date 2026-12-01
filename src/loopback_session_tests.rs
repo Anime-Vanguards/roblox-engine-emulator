@@ -839,3 +839,90 @@ return {
     assert!(swing > 0.3, "B's arm moved {swing}: {arm}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A player's own tool is gripped by its client (services/tools.rs "Who makes it"): the server's copy of the client's grip is paired
+/// with it, so the owner holds one grip and takes the server's writes to it, and the session's other clients take the copy whole;
+/// the tool leaving takes every side's grip away
+#[test]
+fn a_clients_own_grip_reaches_its_server_and_the_other_clients() {
+    let summary = run_pair(
+        "grips",
+        r##"
+local Players = game:GetService("Players")
+local function Grips(Model)
+	local Found = {}
+	for _, X in Model:GetDescendants() do
+		if X.Name == "RightGrip" then
+			table.insert(Found, X.Parent.Name .. ">" .. tostring(X.Part1 and X.Part1.Parent) .. " " .. X.C1.Y)
+		end
+	end
+	return #Found .. (if #Found > 0 then " " .. table.concat(Found, "; ") else "")
+end
+local function Character(UserId)
+	local Player = Players:GetPlayerByUserId(UserId)
+	while not (Player and Player.Character and Player.Character:FindFirstChild("RightHand")) do
+		task.wait()
+		Player = Players:GetPlayerByUserId(UserId)
+	end
+	return Player.Character
+end
+return {
+	Server = function(Context)
+		local Shared = Instance.new("IntValue")
+		Shared.Name = "Step"
+		Shared.Parent = game:GetService("ReplicatedStorage")
+		local C = Character(1)
+		Character(2)
+		task.wait(0.05)
+		local Tool = Instance.new("Tool")
+		Tool.Name = "Held"
+		local Handle = Instance.new("Part")
+		Handle.Name = "Handle"
+		Handle.Parent = Tool
+		Tool.Parent = Players:GetPlayerByUserId(1):FindFirstChildOfClass("Backpack")
+		task.wait(0.05)
+		C:FindFirstChildOfClass("Humanoid"):EquipTool(Tool)
+		print("at the call", Grips(C))
+		task.wait(0.1)
+		print("held", Grips(C))
+		C.RightHand.RightGrip.C1 = CFrame.new(0, 2, 0)
+		task.wait(0.1)
+		Shared.Value = 1
+		task.wait(0.1)
+		C:FindFirstChildOfClass("Humanoid"):UnequipTools()
+		task.wait(0.1)
+		print("unequipped", Grips(C))
+		Shared.Value = 2
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer.UserId
+		local Step = game:GetService("ReplicatedStorage"):WaitForChild("Step")
+		local C = Character(1)
+		while Step.Value < 1 do
+			task.wait()
+		end
+		print("held", Me, Grips(C))
+		while Step.Value < 2 do
+			task.wait()
+		end
+		task.wait(0.05)
+		print("unequipped", Me, Grips(C))
+		if Me == 1 then
+			task.wait(0.05)
+			print("@done")
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "server print: at the call 0"), "{lines:?}");
+    assert!(has(&lines, "server print: held 1 RightHand>Held 0"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: held 1 1 RightHand>Held 2"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: held 2 1 RightHand>Held 2"), "{lines:?}");
+    assert!(has(&lines, "server print: unequipped 0"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: unequipped 1 0"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: unequipped 2 0"), "{lines:?}");
+}

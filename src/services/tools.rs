@@ -1,7 +1,7 @@
 //! Tools: when one is equipped, its grip, and Humanoid:EquipTool / UnequipTools. Measured in roblox-sim's 0.747 play sessions of a
 //! server and a client (script identity 2, Workspace.SignalBehavior Deferred), tools moved by EquipTool, UnequipTools and Parent
 //! writes between a player's Backpack, its character, the Workspace and models with a Humanoid built by the probe; kept checked by
-//! tools/parity/probes/loopback/character_tools.luau:
+//! tools/parity/probes/loopback/character_tools.luau, character_grip.luau and character_equipped.luau:
 //!
 //! - **Equipped.** A Tool is equipped when it comes into a model that holds a Humanoid (any model: a player's character or another's,
 //!   by any move), and fires Equipped with a Mouse; it is unequipped when it leaves that model, and fires Unequipped, after the
@@ -9,23 +9,39 @@
 //!   Humanoid with nothing else beside it too. One that requires a handle needs a part named Handle and the arm the grip holds it
 //!   by: for an R15 Humanoid the model's RightHand and the Humanoid's root part (HumanoidRootPart); for an R6 one its Right Arm and
 //!   its Torso holding a joint named Right Shoulder. Without them it stays in the model unequipped, and fires nothing either way.
+//!   A handler connected to Equipped while the tool is equipped (Connect or Once) is called once at the next resumption point, with
+//!   the Mouse, on either side, the tool old or new, in a character or another model, and a thread that calls Equipped:Wait() then
+//!   resumes so: one connected k frames after the equip is called the frame it connects, and the handlers connected before are not
+//!   called again; none is called so after the tool left, and Unequipped never is ([`connected`], [`waiting`]). A tool that arrives
+//!   at a client as a new instance fires Equipped as it arrives, so a handler connected in ChildAdded hears it this way.
 //! - **The grip.** An equipped tool with a handle is held by a Weld named RightGrip in the arm: Part0 the arm, Part1 the handle, C0
 //!   an R15 hand's RightGripAttachment's CFrame when it has one (as the side that makes the grip holds it: a client's copy of the
 //!   attachment crossed the network, its rotation in the network's form; measured on the default R15 rig,
 //!   tools/parity/probes/loopback/character_r15.luau), else the arm's own grip point turned a quarter about X (R6's
-//!   0,-1,0 whatever attachments its arm holds, R15's 0,-0.2,0), C1 the tool's Grip. It is made after Equipped fires and destroyed
-//!   before Unequipped. A real server makes it at once for a tool that came from the Workspace or into a model that is no
-//!   character's; a player's own tools from its Backpack its client makes, the server seeing it 2 to 3 frames later (the matrix's
-//!   last zero +0 there, -0 in a server's): ree's server makes each at once, with the zeros of the side that makes it in Roblox, and
-//!   a loopback client none (the server's copy arrives, its removal before the tool's move, not after the tool's AncestryChanged
-//!   as a client removes its own).
+//!   0,-1,0 whatever attachments its arm holds, R15's 0,-0.2,0), C1 the tool's Grip. It is made after Equipped fires.
+//! - **Who makes it.** A player's own tool that comes into its character from its Backpack (a new one made there and moved in the
+//!   same frame too) its client grips, in the client's own form (the matrix's last zero -0), and the server takes the client's grip
+//!   2 to 3 frames later, as it crossed the network (+0 there): a frame later than a remote event the client fired as the tool
+//!   arrived. ree's loopback client sends its grip to the server in the frame after it made it ([`send_grips`], [`grip_arrived`]):
+//!   two frames after the server's call at the bridge's latency of one. A server with no client for the player makes the client's
+//!   form at once, and a client run with no server grips every tool itself, its own player's in its own form, any other as the
+//!   server's copy would read. Every other tool the server grips at once (one from the Workspace, ReplicatedStorage or
+//!   ServerStorage, one made with no parent, a model that is no character), -0, and each client takes its copy (+0). The client's
+//!   grip reaches the server even when the tool left meanwhile (unequipped the frame after the equip), and stays there; a grip
+//!   holding the same handle in that arm takes its place (the client's next grip of that tool makes none), and an arm may hold
+//!   several.
+//! - **Its removal.** As the tool leaves, a server destroys the grip holding its handle in the model's arm (its own, the client's
+//!   that arrived, or one left from before) before Unequipped; a client removes its own, and its copy of the server's, after the
+//!   tool's AncestryChanged ([`moved`]). ree's loopback server sends that removal to no client: each takes its own away as the
+//!   tool's move reaches it, which a Destroy sent at the removal would come before.
 //! - **Several.** Parent writes may put two tools in one character, each equipped. EquipTool first puts every Tool in the model into
 //!   the player's Backpack (UnequipTools), then the tool into the model: equipping the equipped one moves it out and back. Anything
 //!   that is no Tool, nil included, is taken as nothing. UnequipTools puts the model's Tools into the player's Backpack in child order,
 //!   last among its children; a Humanoid that is no player's character's keeps them.
 //! - **Activate** fires Activated (Deactivate Deactivated) for an enabled, equipped tool, on the side that calls it; a server's call is
 //!   also heard by the clients whose copy of the tool is equipped there (measured: a client heard it as it does the server's events).
-//!   A client's own call reaches its server in Roblox, never in ree (nothing a client does reaches its server).
+//!   A client's own call reaches its server in Roblox, never in ree (of what a client does to its tools, only its grips reach the
+//!   server).
 //!
 //! The engine's own step: the moves EquipTool and UnequipTools make are the calling script's to pay (a reparent's prices); the grip
 //! and the events are muted.
@@ -81,8 +97,17 @@ pub(crate) struct Tools {
     held: Vec<Held>,
     /// The Mouse an Equipped event passes, made at the first
     mouse: Option<InstanceId>,
-    /// A loopback run's client: the server's grips arrive, so it makes none
-    copies_grips: bool,
+    /// A server run (else a client's)
+    server: bool,
+    /// A loopback client's link to its server: the grips of its own tools go there, and the server's arrive as copies
+    link: Option<Rc<crate::loopback::Bridge>>,
+    /// A loopback server's players that have a client: their own tools' grips are their clients' to make
+    clients: Vec<InstanceId>,
+    /// A client's grips of tools that left their model, removed as the move ends ([`moved`])
+    leaving: Vec<InstanceId>,
+    /// A loopback client's own grips for its server, by the frame each was made in: (frame, tool, holder, grip), sent the frame
+    /// after ([`send_grips`])
+    outgoing: Vec<(u64, InstanceId, InstanceId, InstanceId)>,
 }
 
 impl Tools {
@@ -106,6 +131,7 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
         return;
     };
     state.collection.tools.class = Some(tool);
+    state.collection.tools.server = server;
     state.collection.tools.names = Some(Names {
         tool,
         humanoid,
@@ -128,9 +154,39 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
     });
 }
 
-/// A loopback run's client (loopback::link): its server's grips arrive as its copies.
-pub(crate) fn set_loopback_client(state: &mut State) {
-    state.collection.tools.copies_grips = true;
+/// A loopback run's client (loopback::connect): the grips of its own tools go to its server on `link`, the server's arrive as copies
+pub(crate) fn set_loopback_client(state: &mut State, link: Rc<crate::loopback::Bridge>) {
+    state.collection.tools.link = Some(link);
+    state.sched.add_hook(crate::scheduler::Phase::Simulation, Rc::new(|_, engine, _| {
+        send_grips(engine);
+        Ok(())
+    }));
+}
+
+/// A loopback client's Simulation step: the grips it made in an earlier frame go to its server. Measured: the server has a client's
+/// grip 2 to 3 frames after its call that put the tool in, a frame later than a remote event the client fires as the tool arrives
+/// (1 frame at the bridge's latency of one), so the grip goes in the frame after the one it was made in. None waiting: one check.
+fn send_grips(engine: &Engine) {
+    let mut state = engine.state.borrow_mut();
+    let tools = &mut state.collection.tools;
+    if tools.outgoing.is_empty() {
+        return;
+    }
+    let now = state.sched.heartbeat_count;
+    let tools = &mut state.collection.tools;
+    let Some(link) = tools.link.clone() else { return };
+    tools.outgoing.retain(|&(made, tool, holder, grip)| {
+        if made >= now {
+            return true;
+        }
+        link.send(crate::loopback::Side::Client, crate::loopback::bridge::Msg::Grip { tool, holder, grip });
+        false
+    });
+}
+
+/// A loopback server's player that has a client (loopback::connect): its own tools' grips are its client's to make
+pub(crate) fn client_joined(state: &mut State, player: InstanceId) {
+    state.collection.tools.clients.push(player);
 }
 
 /// Whether `id` is a Tool (no class derives from Tool: one compare)
@@ -165,8 +221,25 @@ fn arm_of(state: &State, reflection: &Reflection, names: &Names, holder: Instanc
     }
 }
 
+/// The RightGrip in the arm of `holder` (a model holding a Humanoid) that holds `tool`'s handle, if any
+fn grip_holding(state: &State, reflection: &Reflection, names: &Names, holder: InstanceId, tool: InstanceId) -> Option<InstanceId> {
+    let handle = named_child(state, reflection, tool, b"Handle", names.base_part)?;
+    let humanoid = humanoid_of(state, reflection, names, holder)?;
+    let (arm, _) = arm_of(state, reflection, names, holder, humanoid)?;
+    grip_in(state, names, arm, handle)
+}
+
+/// The RightGrip Weld among `arm`'s children whose Part1 is `handle`
+fn grip_in(state: &State, names: &Names, arm: InstanceId, handle: InstanceId) -> Option<InstanceId> {
+    state.dom.at(arm).children.iter().copied().find(|&child| {
+        let grip = state.dom.at(child);
+        grip.class == names.weld && grip.name.as_bytes() == b"RightGrip" && matches!(state.dom.raw_get(child, names.part1), Some(Value::Instance(part)) if *part == handle)
+    })
+}
+
 /// A move of `id` out of `old` (instance.rs reparent, right after the old parent's ChildRemoved): an equipped tool leaving the model
-/// that holds it loses its grip (destroyed) and fires Unequipped. Anything else: one compare.
+/// that holds it fires Unequipped; the grip holding its handle there goes, on a server before Unequipped (sent to no client of a
+/// loopback server: the module's rules), on a client once the move ends ([`moved`]). Anything else: one compare.
 #[inline(never)]
 pub(crate) fn left(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: InstanceId) {
     let tools = &mut state.collection.tools;
@@ -177,21 +250,44 @@ pub(crate) fn left(state: &mut State, reflection: &Reflection, hooks: &Hooks, id
     let Some(names) = tools.names else { return };
     let held = tools.held.swap_remove(place);
     let muted = Muted::raise(&state.sched.muted);
-    if let Some(grip) = held.grip.filter(|&grip| state.dom.get(grip).is_some()) {
-        super::players::destroy_tree(state, reflection, hooks, grip);
+    let grip = held.grip.filter(|&grip| state.dom.get(grip).is_some_and(|grip| grip.parent.is_some())).or_else(|| grip_holding(state, reflection, &names, old, id));
+    if let Some(grip) = grip {
+        if state.collection.tools.server {
+            // (each client takes its own away after the tool's AncestryChanged, as the move reaches it: a Destroy sent now would come
+            // before the move, replicate.rs logging the move at its end)
+            let log = state.loopback_log.take();
+            super::players::destroy_tree(state, reflection, hooks, grip);
+            state.loopback_log = log;
+        } else {
+            state.collection.tools.leaving.push(grip);
+        }
     }
     core::fire_event(state, id, names.unequipped, Vec::new());
     drop(muted);
 }
 
-/// A move of `id` into `parent` (instance.rs reparent, at its end): a Tool coming into a model that holds a Humanoid is equipped when
-/// it can be (the module's rules): Equipped with the Mouse, then its grip. Anything that is no Tool: a compare or two.
+/// A Tool's move from `old` to `parent` (instance.rs reparent, at its end, after the tool's AncestryChanged): a client's grip of a
+/// tool that left its model goes now, and a tool coming into a model is equipped ([`entered`])
 #[inline(never)]
-pub(crate) fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: Option<InstanceId>, parent: InstanceId) {
-    let Some(class) = state.collection.tools.class else { return };
-    if state.dom.at(id).class != class {
-        return;
+pub(crate) fn moved(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: Option<InstanceId>, parent: Option<InstanceId>) {
+    if !state.collection.tools.leaving.is_empty() {
+        let leaving = std::mem::take(&mut state.collection.tools.leaving);
+        let muted = Muted::raise(&state.sched.muted);
+        for grip in leaving {
+            if state.dom.get(grip).is_some() {
+                super::players::destroy_tree(state, reflection, hooks, grip);
+            }
+        }
+        drop(muted);
     }
+    if let Some(parent) = parent {
+        entered(state, reflection, hooks, id, old, parent);
+    }
+}
+
+/// A Tool's move into `parent` ([`moved`]): one coming into a model that holds a Humanoid is equipped when it can be (the module's
+/// rules): Equipped with the Mouse, then its grip where this side makes it.
+fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: Option<InstanceId>, parent: InstanceId) {
     let Some(names) = state.collection.tools.names else { return };
     let tools = &mut state.collection.tools;
     tools.held.retain(|held| held.tool != id);
@@ -208,15 +304,128 @@ pub(crate) fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks,
     let mouse = mouse(state, reflection, &names);
     core::fire_event(state, id, names.equipped, vec![mouse.map_or(Value::Nil, Value::Instance)]);
     let grip = match (handle, arm) {
-        (Some(handle), Some((arm, r15))) if !state.collection.tools.copies_grips => {
-            // (a player's own tool, from its Backpack, is gripped by its client: the matrix's last zero is a plus one there)
-            let clients = old.is_some_and(|old| super::players::backpack_holder(state, old) == Some(parent));
-            Some(make_grip(state, reflection, hooks, &names, id, handle, arm, r15, clients))
+        (Some(handle), Some((arm, r15))) => {
+            // (whose player's own tool, from its Backpack into its character: that player's client grips it)
+            let owner = old.filter(|&old| super::players::backpack_holder(state, old) == Some(parent)).and_then(|old| state.dom.at(old).parent);
+            let tools = &state.collection.tools;
+            // (a client's rig came over the network: a loopback client holds its copy, a lone client run's stands in for one)
+            let copied = tools.link.is_none();
+            match (tools.server, owner) {
+                // a client's own: made here in its own form, and sent to its server
+                (false, Some(player)) if Some(player) == state.collection.departures.local() => {
+                    let grip = make_grip(state, reflection, hooks, &names, id, handle, arm, r15, Form { network: copied, plus_zero: false });
+                    if state.collection.tools.link.is_some() {
+                        let frame = state.sched.heartbeat_count;
+                        state.collection.tools.outgoing.push((frame, id, parent, grip));
+                    }
+                    Some(grip)
+                }
+                // a loopback client's copy of the server's grip arrives; a lone client's stands in for it
+                (false, _) if tools.link.is_some() => None,
+                (false, _) => Some(make_grip(state, reflection, hooks, &names, id, handle, arm, r15, Form::RECEIVED)),
+                // its client's grip arrives ([`grip_arrived`])
+                (true, Some(player)) if tools.clients.contains(&player) => None,
+                // no client: the client's grip as it would arrive
+                (true, Some(_)) => Some(make_grip(state, reflection, hooks, &names, id, handle, arm, r15, Form::RECEIVED)),
+                (true, None) => Some(make_grip(state, reflection, hooks, &names, id, handle, arm, r15, Form::OWN)),
+            }
         }
         _ => None,
     };
     state.collection.tools.held.push(Held { tool: id, holder: parent, grip });
     drop(muted);
+}
+
+/// A loopback client's own grip arriving at its server on `bridge` (bridge Msg::Grip, sent by [`entered`] on the client; its ids):
+/// the server's copy of it, the client's form as it crossed the network, paired with the client's (replicate.rs adopt). It comes
+/// when the tool has left `holder` meanwhile too, and stays; a grip in the arm holding the handle already makes none.
+pub(crate) fn grip_arrived(engine: &Engine, bridge: &crate::loopback::Bridge, tool: InstanceId, holder: InstanceId, grip: InstanceId) {
+    let (Some(tool), Some(holder)) = ({
+        let ids = bridge.ids.borrow();
+        (ids.to_server.get(tool), ids.to_server.get(holder))
+    }) else {
+        return;
+    };
+    let reflection = &engine.reflection;
+    let hooks = engine.hooks.borrow();
+    let (made, arm, muted) = {
+        let mut state = engine.state.borrow_mut();
+        let state = &mut *state;
+        let Some(names) = state.collection.tools.names else { return };
+        if state.dom.get(tool).is_none() || state.dom.get(holder).is_none() {
+            return;
+        }
+        let Some(handle) = named_child(state, reflection, tool, b"Handle", names.base_part) else { return };
+        let Some(humanoid) = humanoid_of(state, reflection, &names, holder) else { return };
+        let Some((arm, r15)) = arm_of(state, reflection, &names, holder, humanoid) else { return };
+        if grip_in(state, &names, arm, handle).is_some() {
+            return;
+        }
+        let muted = Muted::raise(&state.sched.muted);
+        (new_grip(state, reflection, &names, tool, handle, arm, r15, Form::RECEIVED), arm, muted)
+    };
+    crate::loopback::replicate::adopt(engine, bridge, made, grip);
+    let mut state = engine.state.borrow_mut();
+    let _ = core::set_parent(&mut state, reflection, &hooks, made, Some(arm));
+    if let Some(held) = state.collection.tools.held.iter_mut().find(|held| held.tool == tool && held.holder == holder && held.grip.is_none()) {
+        held.grip = Some(made);
+    }
+    drop(muted);
+}
+
+/// Whether `signal` is the Equipped of a tool equipped now (one check while none is)
+fn equipped_signal(state: &State, signal: crate::signal::SignalId) -> Option<Names> {
+    let tools = &state.collection.tools;
+    if tools.held.is_empty() {
+        return None;
+    }
+    let names = tools.names?;
+    tools
+        .held
+        .iter()
+        .any(|held| state.dom.get(held.tool).and_then(|tool| tool.cold().signals.as_deref()).and_then(|signals| signals.event(names.equipped)) == Some(signal))
+        .then_some(names)
+}
+
+/// A connection made to `signal` (lua/types.rs Connect and Once): Equipped of a tool equipped now calls it once, with the Mouse, at
+/// the next resumption point (the module's rules). Anything else: one check while no tool is equipped, a lookup a tool while some are.
+#[inline]
+pub(crate) fn connected(engine: &Engine, signal: crate::signal::SignalId, connection: crate::signal::ConnectionId) {
+    if engine.state.borrow().collection.tools.held.is_empty() {
+        return;
+    }
+    let target = crate::scheduler::JobTarget::Handler { connection, kind: crate::scheduler::DispatchKind::Signal(crate::cost::SignalKind::Unmeasured) };
+    let (_, resume) = crate::cost::signal_costs(crate::cost::SignalKind::Unmeasured);
+    let _ = replay(engine, signal, target, resume);
+}
+
+/// A thread about to wait on `signal` (lua/types.rs Wait): Equipped of a tool equipped now resumes it at the next resumption point,
+/// with the Mouse (the module's rules), and the thread is taken; any other comes back to wait as before
+#[inline]
+pub(crate) fn waiting(engine: &Engine, signal: crate::signal::SignalId, thread: LuaThread) -> Option<LuaThread> {
+    if engine.state.borrow().collection.tools.held.is_empty() {
+        return Some(thread);
+    }
+    replay(engine, signal, crate::scheduler::JobTarget::Thread(thread), crate::cost::RESUMED_SIGNAL_WAIT).err()
+}
+
+/// Equipped of a tool equipped now, for one handler or waiting thread: queued at the next resumption point with the Mouse (Ok); any
+/// other signal hands the target back (a thread to wait as before)
+#[inline(never)]
+fn replay(engine: &Engine, signal: crate::signal::SignalId, target: crate::scheduler::JobTarget, resume: f64) -> Result<(), LuaThread> {
+    let mut state = engine.state.borrow_mut();
+    let state = &mut *state;
+    let Some(names) = equipped_signal(state, signal) else {
+        return match target {
+            crate::scheduler::JobTarget::Thread(thread) => Err(thread),
+            _ => Ok(()),
+        };
+    };
+    let muted = Muted::raise(&state.sched.muted);
+    let mouse = mouse(state, &engine.reflection, &names);
+    state.sched.defer_handler(target, vec![mouse.map_or(Value::Nil, Value::Instance)], resume, signal);
+    drop(muted);
+    Ok(())
 }
 
 /// The Mouse an Equipped event passes (a Mouse on a server, a PlayerMouse on a client), made at the first, kept for the run
@@ -231,24 +440,47 @@ fn mouse(state: &mut State, reflection: &Reflection, names: &Names) -> Option<In
     Some(made)
 }
 
-/// The RightGrip Weld holding `handle` in `arm`: C0 an R15 arm's RightGripAttachment's CFrame, else the arm's grip point turned a
-/// quarter about X (R6 0,-1,0 whatever its attachments, R15 0,-0.2,0), its zeros signed as a 0.747 server's are (1 0 -0 / 0 0 1 /
-/// 0 -1 -0) or, for a client's (`clients`), 0 last
+/// How a grip's C0 reads where it is: an R15 attachment's CFrame in the network's form (`network`: the copy of a rig that crossed the
+/// network), the quarter turn's last zero +0 (`plus_zero`: a grip that crossed it)
+#[derive(Clone, Copy)]
+struct Form {
+    network: bool,
+    plus_zero: bool,
+}
+
+impl Form {
+    /// As the side that makes it from its own rig holds it
+    const OWN: Form = Form { network: false, plus_zero: false };
+    /// A client's grip as its server has it, or a server's as its client has it
+    const RECEIVED: Form = Form { network: true, plus_zero: true };
+}
+
+/// The RightGrip Weld holding `handle` in `arm` ([`new_grip`]), in place
 #[allow(clippy::too_many_arguments)]
-fn make_grip(state: &mut State, reflection: &Reflection, hooks: &Hooks, names: &Names, tool: InstanceId, handle: InstanceId, arm: InstanceId, r15: bool, clients: bool) -> InstanceId {
+fn make_grip(state: &mut State, reflection: &Reflection, hooks: &Hooks, names: &Names, tool: InstanceId, handle: InstanceId, arm: InstanceId, r15: bool, form: Form) -> InstanceId {
+    let grip = new_grip(state, reflection, names, tool, handle, arm, r15, form);
+    let _ = core::set_parent(state, reflection, hooks, grip, Some(arm));
+    grip
+}
+
+/// The RightGrip Weld holding `handle` in `arm`, not yet in it: C0 an R15 arm's RightGripAttachment's CFrame, else the arm's grip
+/// point turned a quarter about X (R6 0,-1,0 whatever its attachments, R15 0,-0.2,0), its zeros signed as the side that makes it
+/// holds them (1 0 -0 / 0 0 1 / 0 -1 -0) or, for a grip that crossed the network, 0 last ([`Form`])
+#[allow(clippy::too_many_arguments)]
+fn new_grip(state: &mut State, reflection: &Reflection, names: &Names, tool: InstanceId, handle: InstanceId, arm: InstanceId, r15: bool, form: Form) -> InstanceId {
     use rbx_dom_weak::types::{self as dom, Variant};
     // (an R15 hand's RightGripAttachment, as the side that makes the grip holds it: a client's copy of it crossed the network, its
     // rotation in the network's form, measured on the default R15 rig: tools/parity/probes/loopback/character_r15.luau)
     let at = if r15 { named_child(state, reflection, arm, b"RightGripAttachment", names.attachment).and_then(|attachment| state.dom.raw_get(attachment, names.cframe).cloned()) } else { None };
     let at = match at {
-        Some(Value::Dom(variant)) if clients => match variant.as_ref() {
+        Some(Value::Dom(variant)) if form.network => match variant.as_ref() {
             Variant::CFrame(cframe) => Some(Value::Dom(Rc::new(Variant::CFrame(crate::project::received::replicated_cframe(cframe, false))))),
             _ => Some(Value::Dom(variant)),
         },
         other => other,
     };
     let c0 = at.unwrap_or_else(|| {
-        let last = if clients { 0.0 } else { -0.0 };
+        let last = if form.plus_zero { 0.0 } else { -0.0 };
         let turned = dom::Matrix3::new(dom::Vector3::new(1.0, 0.0, -0.0), dom::Vector3::new(0.0, 0.0, 1.0), dom::Vector3::new(0.0, -1.0, last));
         let y = if r15 { -0.2 } else { -1.0 };
         Value::Dom(Rc::new(Variant::CFrame(dom::CFrame::new(dom::Vector3::new(0.0, y, 0.0), turned))))
@@ -259,7 +491,6 @@ fn make_grip(state: &mut State, reflection: &Reflection, hooks: &Hooks, names: &
     core::raw_set_silent(state, reflection, grip, names.c1, c1);
     core::raw_set_silent(state, reflection, grip, names.part0, Value::Instance(arm));
     core::raw_set_silent(state, reflection, grip, names.part1, Value::Instance(handle));
-    let _ = core::set_parent(state, reflection, hooks, grip, Some(arm));
     grip
 }
 

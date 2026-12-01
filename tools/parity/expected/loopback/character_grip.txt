@@ -1,0 +1,104 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-01
+server: backpack in: called@0, character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0, grip added@later, grip last +0 to T1@later
+server: backpack grip: Weld in Right Arm Right Arm>T1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: backpack out: called@0, character ChildRemoved T1@0, grip removing@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip none@1
+server: workspace in: called@0, character ChildAdded TW@0, TW AncestryChanged Model@0, TW Equipped Instance in Model@0, grip added@0, grip last -0 to TW@1
+server: workspace grip: Weld in Right Arm Right Arm>TW C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: workspace out: called@0, character ChildRemoved TW@0, grip removing@0, TW Unequipped in Backpack@0, TW AncestryChanged Backpack@0, grip none@1
+server: new in backpack in: called@0, N1 AncestryChanged Model@0, character ChildAdded N1@0, N1 AncestryChanged Model@0, N1 Equipped Instance in Model@0, grip added@later, grip last +0 to N1@later
+server: new in backpack grip: Weld in Right Arm Right Arm>N1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: new in backpack out: called@0, character ChildRemoved N1@0, grip removing@0, N1 Unequipped in Backpack@0, N1 AncestryChanged Backpack@0, grip none@1
+server: new, no parent in: called@0, character ChildAdded N2@0, N2 AncestryChanged Model@0, N2 Equipped Instance in Model@0, grip added@0, grip last -0 to N2@1
+server: new, no parent grip: Weld in Right Arm Right Arm>N2 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: new, no parent out: called@0, character ChildRemoved N2@0, grip removing@0, N2 Unequipped in Backpack@0, N2 AncestryChanged Backpack@0, grip none@1
+server: from ReplicatedStorage in: called@0, character ChildAdded TR@0, TR AncestryChanged Model@0, TR Equipped Instance in Model@0, grip added@0, grip last -0 to TR@1
+server: from ReplicatedStorage grip: Weld in Right Arm Right Arm>TR C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: from ReplicatedStorage out: called@0, character ChildRemoved TR@0, grip removing@0, TR Unequipped in Backpack@0, TR AncestryChanged Backpack@0, grip none@1
+server: from ServerStorage in: called@0, character ChildAdded TS@0, TS AncestryChanged Model@0, TS Equipped Instance in Model@0, grip added@0, grip last -0 to TS@1
+server: from ServerStorage grip: Weld in Right Arm Right Arm>TS C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: from ServerStorage out: called@0, character ChildRemoved TS@0, grip removing@0, TS Unequipped in Backpack@0, TS AncestryChanged Backpack@0, grip none@1
+server: new, no handle in: called@0, character ChildAdded N3@0, N3 AncestryChanged Model@0, N3 Equipped Instance in Model@0
+server: new, no handle grip: no grip
+server: new, no handle out: called@0, character ChildRemoved N3@0, N3 Unequipped in Backpack@0, N3 AncestryChanged Backpack@0
+server: new in backpack, heard at once in: called@0, N4 AncestryChanged Model@0, character ChildAdded N4@0, N4 AncestryChanged Model@0, N4 Equipped Instance in Model@0, grip added@later, grip last +0 to N4@later
+server: new in backpack, heard at once grip: Weld in Right Arm Right Arm>N4 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: new in backpack, heard at once out: called@0, character ChildRemoved N4@0, grip removing@0, N4 Unequipped in Backpack@0, N4 AncestryChanged Backpack@0, grip none@1
+server: new in backpack, heard 1 frame on in: called@0, N5 AncestryChanged Model@0, character ChildAdded N5@0, N5 AncestryChanged Model@0, N5 Equipped Instance in Model@0, grip added@later, grip last +0 to N5@later
+server: new in backpack, heard 1 frame on grip: Weld in Right Arm Right Arm>N5 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: new in backpack, heard 1 frame on out: called@0, character ChildRemoved N5@0, grip removing@0, N5 Unequipped in Backpack@0, N5 AncestryChanged Backpack@0, grip none@1
+server: new in backpack, heard 3 frames on in: called@0, N6 AncestryChanged Model@0, character ChildAdded N6@0, N6 AncestryChanged Model@0, N6 Equipped Instance in Model@0, grip added@later, grip last +0 to N6@later
+server: new in backpack, heard 3 frames on grip: Weld in Right Arm Right Arm>N6 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: new in backpack, heard 3 frames on out: called@0, character ChildRemoved N6@0, grip removing@0, N6 Unequipped in Backpack@0, N6 AncestryChanged Backpack@0, grip none@1
+server: new in backpack, heard 10 frames on in: called@0, N7 AncestryChanged Model@0, character ChildAdded N7@0, N7 AncestryChanged Model@0, N7 Equipped Instance in Model@0, grip added@later, grip last +0 to N7@later
+server: new in backpack, heard 10 frames on grip: Weld in Right Arm Right Arm>N7 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: new in backpack, heard 10 frames on out: called@0, character ChildRemoved N7@0, grip removing@0, N7 Unequipped in Backpack@0, N7 AncestryChanged Backpack@0, grip none@1
+server: new, no handle, heard 3 frames on in: called@0, character ChildAdded N8@0, N8 AncestryChanged Model@0, N8 Equipped Instance in Model@0
+server: new, no handle, heard 3 frames on grip: no grip
+server: new, no handle, heard 3 frames on out: called@0, character ChildRemoved N8@0, N8 Unequipped in Backpack@0, N8 AncestryChanged Backpack@0
+server: equipped for a frame in: character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0, called@0, character ChildRemoved T1@1, T1 Unequipped in Backpack@1, T1 AncestryChanged Backpack@1, grip added@later, grip last +0 to T1@later
+server: equipped for a frame grip: Weld in Right Arm Right Arm>T1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: equipped for a frame out: called@0
+server: backpack by Parent in: called@0, character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0
+server: backpack by Parent grip: Weld in Right Arm Right Arm>T1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: backpack by Parent out: called@0, character ChildRemoved T1@0, grip removing@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip none@1
+server: R15 backpack in: called@0, character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0, grip added@later, grip last +0 to T1@later
+server: R15 backpack grip: Weld in RightHand RightHand>T1 C0 0 -0.14995451271533966 -1.4630612099608697e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: R15 backpack out: called@0, character ChildRemoved T1@0, grip removing@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip none@1
+server: R15 workspace in: called@0, character ChildAdded TW@0, TW AncestryChanged Model@0, TW Equipped Instance in Model@0, grip added@0, grip last 6.1232342629258393e-17 to TW@1
+server: R15 workspace grip: Weld in RightHand RightHand>TW C0 0 -0.14995451271533966 -1.4630612099608697e-07 1 0 -0 0 6.1232342629258393e-17 1 0 -1 6.1232342629258393e-17 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: R15 workspace out: called@0, character ChildRemoved TW@0, grip removing@0, TW Unequipped in Backpack@0, TW AncestryChanged Backpack@0, grip none@1
+server: R15 new in backpack in: called@0, N9 AncestryChanged Model@0, character ChildAdded N9@0, N9 AncestryChanged Model@0, N9 Equipped Instance in Model@0, grip added@later, grip last +0 to N9@later
+server: R15 new in backpack grip: Weld in RightHand RightHand>N9 C0 0 -0.14995451271533966 -1.4630612099608697e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+server: R15 new in backpack out: called@0, character ChildRemoved N9@0, grip removing@0, N9 Unequipped in Backpack@0, N9 AncestryChanged Backpack@0, grip none@1
+client: backpack in: character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0, grip added@0, grip last -0 to T1@1
+client: backpack grip: Weld in Right Arm Right Arm>T1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: backpack out: character ChildRemoved T1@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: workspace in: character ChildAdded TW@0, TW AncestryChanged Model@0, TW Equipped Instance in Model@0, grip added@0, grip last +0 to TW@1
+client: workspace grip: Weld in Right Arm Right Arm>TW C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: workspace out: character ChildRemoved TW@0, TW Unequipped in Backpack@0, TW AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new in backpack in: character ChildAdded N1@0, grip added@0, N1 Equipped Instance in Model@0, grip last -0 to N1@1
+client: new in backpack grip: Weld in Right Arm Right Arm>N1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: new in backpack out: character ChildRemoved N1@0, N1 Unequipped in Backpack@0, N1 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new, no parent in: character ChildAdded N2@0, grip added@0, N2 Equipped Instance in Model@0, grip last +0 to N2@1
+client: new, no parent grip: Weld in Right Arm Right Arm>N2 C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: new, no parent out: character ChildRemoved N2@0, N2 Unequipped in Backpack@0, N2 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: from ReplicatedStorage in: character ChildAdded TR@0, TR AncestryChanged Model@0, TR Equipped Instance in Model@0, grip added@0, grip last +0 to TR@1
+client: from ReplicatedStorage grip: Weld in Right Arm Right Arm>TR C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: from ReplicatedStorage out: character ChildRemoved TR@0, TR Unequipped in Backpack@0, TR AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: from ServerStorage in: character ChildAdded TS@0, grip added@0, TS Equipped Instance in Model@0, grip last +0 to TS@1
+client: from ServerStorage grip: Weld in Right Arm Right Arm>TS C0 0 -1 0 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: from ServerStorage out: character ChildRemoved TS@0, TS Unequipped in Backpack@0, TS AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new, no handle in: character ChildAdded N3@0, N3 Equipped Instance in Model@0
+client: new, no handle grip: no grip
+client: new, no handle out: character ChildRemoved N3@0, N3 Unequipped in Backpack@0, N3 AncestryChanged Backpack@0
+client: new in backpack, heard at once in: character ChildAdded N4@0, N4 listens@0, grip added@0, N4 Equipped Instance in Model@0, grip last -0 to N4@1
+client: new in backpack, heard at once grip: Weld in Right Arm Right Arm>N4 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: new in backpack, heard at once out: character ChildRemoved N4@0, N4 Unequipped in Backpack@0, N4 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new in backpack, heard 1 frame on in: character ChildAdded N5@0, grip added@0, N5 listens@0, grip last -0 to N5@1, N5 Equipped Instance in Model@1
+client: new in backpack, heard 1 frame on grip: Weld in Right Arm Right Arm>N5 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: new in backpack, heard 1 frame on out: character ChildRemoved N5@0, N5 Unequipped in Backpack@0, N5 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new in backpack, heard 3 frames on in: character ChildAdded N6@0, grip added@0, grip last -0 to N6@1, N6 listens@later, N6 Equipped Instance in Model@later
+client: new in backpack, heard 3 frames on grip: Weld in Right Arm Right Arm>N6 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: new in backpack, heard 3 frames on out: character ChildRemoved N6@0, N6 Unequipped in Backpack@0, N6 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new in backpack, heard 10 frames on in: character ChildAdded N7@0, grip added@0, grip last -0 to N7@1, N7 listens@later, N7 Equipped Instance in Model@later
+client: new in backpack, heard 10 frames on grip: Weld in Right Arm Right Arm>N7 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: new in backpack, heard 10 frames on out: character ChildRemoved N7@0, N7 Unequipped in Backpack@0, N7 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: new, no handle, heard 3 frames on in: character ChildAdded N8@0, N8 listens@later, N8 Equipped Instance in Model@later
+client: new, no handle, heard 3 frames on grip: no grip
+client: new, no handle, heard 3 frames on out: character ChildRemoved N8@0, N8 Unequipped in Backpack@0, N8 AncestryChanged Backpack@0
+client: equipped for a frame in: character ChildAdded T1@0, T1 AncestryChanged Backpack@0, T1 Equipped Instance in Backpack@0, grip added@0, character ChildRemoved T1@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip removing@0
+client: equipped for a frame grip: no grip
+client: equipped for a frame out: 
+client: backpack by Parent in: character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0, grip added@0, grip last -0 to T1@1
+client: backpack by Parent grip: Weld in Right Arm Right Arm>T1 C0 0 -1 0 1 0 -0 0 0 1 0 -1 -0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: backpack by Parent out: character ChildRemoved T1@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: R15 backpack in: character ChildAdded T1@0, T1 AncestryChanged Model@0, T1 Equipped Instance in Model@0, grip added@0, grip last +0 to T1@1
+client: R15 backpack grip: Weld in RightHand RightHand>T1 C0 0 -0.14995451271533966 -1.4630612099608697e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: R15 backpack out: character ChildRemoved T1@0, T1 Unequipped in Backpack@0, T1 AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: R15 workspace in: character ChildAdded TW@0, TW AncestryChanged Model@0, TW Equipped Instance in Model@0, grip added@0, grip last +0 to TW@1
+client: R15 workspace grip: Weld in RightHand RightHand>TW C0 0 -0.14995451271533966 -1.4630612099608697e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: R15 workspace out: character ChildRemoved TW@0, TW Unequipped in Backpack@0, TW AncestryChanged Backpack@0, grip removing@0, grip none@1
+client: R15 new in backpack in: character ChildAdded N9@0, grip added@0, N9 Equipped Instance in Model@0, grip last +0 to N9@1
+client: R15 new in backpack grip: Weld in RightHand RightHand>N9 C0 0 -0.14995451271533966 -1.4630612099608697e-07 1 0 -0 0 0 1 0 -1 0 C1 0 0 -1.5 1 0 0 0 1 0 0 0 1
+client: R15 new in backpack out: character ChildRemoved N9@0, N9 Unequipped in Backpack@0, N9 AncestryChanged Backpack@0, grip removing@0, grip none@1

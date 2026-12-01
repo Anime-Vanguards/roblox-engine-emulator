@@ -1,0 +1,94 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-01
+server: existing, heard 3 frames on in: called@0, ChildAdded A@0, A Equipped in Model@0
+server: existing, heard 3 frames on grips: Right Arm>A +0
+server: existing, heard 3 frames on out: called@0, ChildRemoved A@0, A Unequipped in Backpack@0
+server: existing, heard 3 frames on grips after: no grip
+server: existing, gone, heard 6 frames on in: ChildAdded B@0, called@0, ChildRemoved B@1, B Unequipped in Backpack@1
+server: existing, gone, heard 6 frames on grips: Right Arm>B +0
+server: existing, gone, heard 6 frames on out: called@0
+server: existing, gone, heard 6 frames on grips after: Right Arm>B +0
+server: the server listens 3 frames on in: called@0, ChildAdded E@0, E listens@later, E Equipped in Model@later
+server: the server listens 3 frames on grips: Right Arm>B +0; Right Arm>E +0
+server: the server listens 3 frames on out: called@0, ChildRemoved E@0, E Unequipped in Backpack@0
+server: the server listens 3 frames on grips after: Right Arm>B +0
+server: new, gone, heard 6 frames on in: ChildAdded N1@0, called@0, ChildRemoved N1@1, N1 Unequipped in Backpack@1
+server: new, gone, heard 6 frames on grips: Right Arm>B +0; Right Arm>N1 +0
+server: new, gone, heard 6 frames on out: called@0
+server: new, gone, heard 6 frames on grips after: Right Arm>B +0; Right Arm>N1 +0
+server: new, two listeners in: called@0, ChildAdded N2@0, N2 listens@later, N2 Equipped in Model@later
+server: new, two listeners grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>N2 +0
+server: new, two listeners out: called@0, ChildRemoved N2@0, N2 Unequipped in Backpack@0
+server: new, two listeners grips after: Right Arm>B +0; Right Arm>N1 +0
+server: existing, a second listener in: called@0, ChildAdded C@0
+server: existing, a second listener grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>C +0
+server: existing, a second listener out: called@0, ChildRemoved C@0, C Unequipped in Backpack@0
+server: existing, a second listener grips after: Right Arm>B +0; Right Arm>N1 +0
+server: existing, Once 3 frames on in: called@0, ChildAdded F@0
+server: existing, Once 3 frames on grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>F +0
+server: existing, Once 3 frames on out: called@0, ChildRemoved F@0, F Unequipped in Backpack@0
+server: existing, Once 3 frames on grips after: Right Arm>B +0; Right Arm>N1 +0
+server: existing, Wait 3 frames on in: called@0, ChildAdded G@0
+server: existing, Wait 3 frames on grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>G +0
+server: existing, Wait 3 frames on out: called@0, ChildRemoved G@0, G Unequipped in Backpack@0
+server: existing, Wait 3 frames on grips after: Right Arm>B +0; Right Arm>N1 +0
+server: a model's new tool, heard 3 frames on in: called@0
+server: a model's new tool, heard 3 frames on grips: Right Arm>B +0; Right Arm>N1 +0
+server: a model's new tool, heard 3 frames on out: called@0
+server: a model's new tool, heard 3 frames on grips after: Right Arm>B +0; Right Arm>N1 +0
+server: stale grip in: ChildAdded S@0, called@0, ChildRemoved S@1, S Unequipped in Backpack@1
+server: stale grip grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>S +0
+server: stale grip grips after: Right Arm>B +0; Right Arm>N1 +0; Right Arm>S +0
+server: D after the stale grip in: called@0, ChildAdded D@0
+server: D after the stale grip grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>S +0; Right Arm>D +0
+server: D after the stale grip grips after: Right Arm>B +0; Right Arm>N1 +0; Right Arm>S +0; Right Arm>D +0
+server: W after the stale grip in: called@0, ChildRemoved D@0, D Unequipped in Backpack@0, ChildAdded W@0
+server: W after the stale grip grips: Right Arm>B +0; Right Arm>N1 +0; Right Arm>S +0; Right Arm>W -0
+server: W after the stale grip out: called@0, ChildRemoved W@0, W Unequipped in Backpack@0
+server: W after the stale grip grips after: Right Arm>B +0; Right Arm>N1 +0; Right Arm>S +0
+client: existing, heard 3 frames on in: ChildAdded A@0, A listens@later, A Equipped in Model@later
+client: existing, heard 3 frames on grips: Right Arm>A -0
+client: existing, heard 3 frames on out: ChildRemoved A@0, A Unequipped in Backpack@0
+client: existing, heard 3 frames on grips after: no grip
+client: existing, gone, heard 6 frames on in: ChildAdded B@0, ChildRemoved B@0, B listens@later
+client: existing, gone, heard 6 frames on grips: no grip
+client: existing, gone, heard 6 frames on out: 
+client: existing, gone, heard 6 frames on grips after: no grip
+client: the server listens 3 frames on in: ChildAdded E@0
+client: the server listens 3 frames on grips: Right Arm>E -0
+client: the server listens 3 frames on out: ChildRemoved E@0, E Unequipped in Backpack@0
+client: the server listens 3 frames on grips after: no grip
+client: new, gone, heard 6 frames on in: ChildAdded N1@0, ChildRemoved N1@0, N1 listens@later
+client: new, gone, heard 6 frames on grips: no grip
+client: new, gone, heard 6 frames on out: 
+client: new, gone, heard 6 frames on grips after: no grip
+client: new, two listeners in: ChildAdded N2@0, N2 listens (1)@0, N2 Equipped (1) in Model@1, N2 listens (2)@later, N2 Equipped (2) in Model@later
+client: new, two listeners grips: Right Arm>N2 -0
+client: new, two listeners out: ChildRemoved N2@0, N2 Unequipped in Backpack@0
+client: new, two listeners grips after: no grip
+client: existing, a second listener in: ChildAdded C@0, C Equipped (1) in Model@0, C listens (2)@later, C Equipped (2) in Model@later
+client: existing, a second listener grips: Right Arm>C -0
+client: existing, a second listener out: ChildRemoved C@0, C Unequipped in Backpack@0
+client: existing, a second listener grips after: no grip
+client: existing, Once 3 frames on in: ChildAdded F@0, F listens@later, F Equipped in Model@later
+client: existing, Once 3 frames on grips: Right Arm>F -0
+client: existing, Once 3 frames on out: ChildRemoved F@0, F Unequipped in Backpack@0
+client: existing, Once 3 frames on grips after: no grip
+client: existing, Wait 3 frames on in: ChildAdded G@0, G listens@later, G Equipped in Model@later
+client: existing, Wait 3 frames on grips: Right Arm>G -0
+client: existing, Wait 3 frames on out: ChildRemoved G@0, G Unequipped in Backpack@0
+client: existing, Wait 3 frames on grips after: no grip
+client: a model's new tool, heard 3 frames on in: Npc ChildAdded H@0, H listens@later, H Equipped in Model@later
+client: a model's new tool, heard 3 frames on grips: no grip
+client: a model's new tool, heard 3 frames on out: 
+client: a model's new tool, heard 3 frames on grips after: no grip
+client: stale grip in: ChildAdded S@0, ChildRemoved S@0
+client: stale grip grips: no grip
+client: stale grip grips after: no grip
+client: D after the stale grip in: ChildAdded D@0, D listens@0, D Equipped in Model@0
+client: D after the stale grip grips: Right Arm>D -0
+client: D after the stale grip grips after: Right Arm>D -0
+client: W after the stale grip in: ChildRemoved D@0, D Unequipped in Backpack@0, ChildAdded W@0, W listens@0, W Equipped in Model@0
+client: W after the stale grip grips: Right Arm>W +0
+client: W after the stale grip out: ChildRemoved W@0, W Unequipped in Backpack@0
+client: W after the stale grip grips after: no grip

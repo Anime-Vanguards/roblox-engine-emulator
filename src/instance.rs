@@ -1339,11 +1339,9 @@ fn reparent(
     for hook in &hooks.hierarchy_changed {
         hook(state, id, old_parent, new_parent);
     }
-    // (a Tool coming into a model with a Humanoid: Equipped, then its grip: services/tools.rs)
-    if let Some(parent) = new_parent
-        && Some(state.dom.at(id).class) == state.collection.tools.class
-    {
-        super::services::tools::entered(state, reflection, hooks, id, old_parent, parent);
+    // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now: services/tools.rs)
+    if Some(state.dom.at(id).class) == state.collection.tools.class {
+        super::services::tools::moved(state, reflection, hooks, id, old_parent, new_parent);
     }
     // Joints and parts entering a WorldRoot link up, and those leaving every world leave their parts' lists of active joints
     // (world::joints)

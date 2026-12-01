@@ -740,11 +740,13 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
     if let Some(callback) = noted {
         crate::census::connected(lua, connection, &callback);
     }
-    // (a loopback run's remote hands the events that waited for a first connection to this one)
+    // (a loopback run's remote hands the events that waited for a first connection to this one; an equipped Tool's Equipped calls it
+    // once: services/tools.rs)
     if let Some(signal) = signal
         && connection != ConnectionId::DISCONNECTED
     {
         crate::loopback::remotes::connected(engine, signal, connection);
+        crate::services::tools::connected(engine, signal, connection);
     }
     // (a profile keeps where it was connected: its handlers' dispatch and runs are reported by that site)
     if crate::profiler::attribution::on()
@@ -777,7 +779,10 @@ fn register_signals(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         super::refuse_unyieldable(&thread, super::NOT_YIELDABLE_WAIT)?;
         if let Some(signal) = signal {
             refs::admit(&e, Hold::Wait, "Wait")?;
-            e.state.borrow_mut().signals.wait(signal, thread);
+            // (an equipped Tool's Equipped resumes it at the next resumption point: services/tools.rs)
+            if let Some(thread) = crate::services::tools::waiting(&e, signal, thread) {
+                e.state.borrow_mut().signals.wait(signal, thread);
+            }
         }
         Err(Flow::Yield)
     })?;
@@ -881,7 +886,10 @@ fn register_signals(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 let thread = lua.current_thread();
                 render_stepped_on_server(&e, signal).and_then(|()| super::refuse_unyieldable(&thread, super::NOT_YIELDABLE_WAIT)).and_then(|()| match signal {
                     Some(signal) => refs::admit(&e, Hold::Wait, "Wait").and_then(|()| {
-                        e.state.borrow_mut().signals.wait(signal, thread);
+                        // (an equipped Tool's Equipped resumes it at the next resumption point: services/tools.rs)
+                        if let Some(thread) = crate::services::tools::waiting(&e, signal, thread) {
+                            e.state.borrow_mut().signals.wait(signal, thread);
+                        }
                         Err(Flow::Yield)
                     }),
                     None => Err(Flow::Yield),

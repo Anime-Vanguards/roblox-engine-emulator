@@ -519,6 +519,20 @@ pub(crate) fn track_changed(engine: &Engine, endpoint: &super::Endpoint, message
     }
 }
 
+/// A client's own instance that its server makes a copy of (services/tools.rs grip_arrived: a player's RightGrip, which its client
+/// makes), before it enters the server's tree: paired with the client's `copy` on `bridge` and flagged as sent, so that client is
+/// sent no tree of it and takes the server's later changes to it; the session's other clients lack it, and take it whole as it
+/// enters ([`route`])
+pub(crate) fn adopt(server: &Engine, bridge: &Bridge, id: InstanceId, copy: InstanceId) {
+    bridge.ids.borrow_mut().pair(id, copy);
+    let mut state = server.state.borrow_mut();
+    state.dom.at_mut(id).flags |= flags::REPLICATED | flags::SENT;
+    if let Some(endpoint) = server.loopback() {
+        let others = endpoint.links.borrow().iter().fold(0, |bits, link| bits | link.bit.get()) & !bridge.bit.get();
+        endpoint.hidden.borrow_mut().hide_tree(&state, id, others, Hidden::Lacks);
+    }
+}
+
 /// The other side's track change arriving ([`track_changed`]): the copy here of its Animator plays it (animation/mod.rs receive); on
 /// the server, as from the player of `bridge`'s client
 pub(super) fn track(engine: &Rc<Engine>, endpoint: &Rc<super::Endpoint>, bridge: &Bridge, message: &crate::animation::TrackMsg) {
@@ -1435,7 +1449,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 let mask = if moves { mask & !hidden.any_bits(track.animator) } else { mask };
                 track.except.map_or(mask, |player| mask & !views.player_mask(player))
             }
-            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } => live,
+            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Grip { .. } => live,
         };
         push(&mut shared, mask, message);
     }
@@ -2219,7 +2233,7 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             crate::world::sound::replicated_event(client, &mut state, copy, name);
             crate::instance::fire_event(&mut state, copy, name, values);
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Grip { .. } => {}
     }
     Ok(())
 }
@@ -2559,7 +2573,7 @@ pub(super) fn apply_ref(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>,
             crate::world::sound::replicated_event(client, &mut state, copy, *name);
             crate::instance::fire_event(&mut state, copy, *name, values.clone());
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Grip { .. } => {}
     }
     Ok(())
 }
