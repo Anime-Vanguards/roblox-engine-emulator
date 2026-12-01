@@ -1033,7 +1033,7 @@ pub(crate) mod write_flags {
     pub const SERVER_REPLICATED: u16 = 1 << 12;
     /// A GUI object's: the price moves with a layer collector above it too (`price[2]` and `price[3]`)
     pub const UNDER_LAYER: u16 = 1 << 13;
-    /// A Sound's or a SoundGroup's Volume: held to 0..10 before the store (world::sound::volume_as_stored; handled inline by
+    /// A Sound's or a SoundGroup's Volume: held to 0..10 before the store ([`volume_for`](super::volume_for); handled inline by
     /// `raw.rs` `Write::Volume` and the slow `script_set_property` entry so `script_set_property_planned` skips `PRE_STORE`)
     pub const VOLUME: u16 = 1 << 14;
     pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT;
@@ -1152,9 +1152,20 @@ pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, mut va
     if plan.flags & write_flags::VOLUME != 0
         && let Value::Number(number) = &mut value
     {
-        crate::world::sound::volume_as_stored(engine, id, name, number);
+        volume_for(engine, id, name, number);
     }
     script_set_property_planned(engine, id, name, value, &plan)
+}
+
+/// What a Sound's or a SoundGroup's Volume write of `number` stores ([`write_flags::VOLUME`]), on every write path (this slow
+/// entry and `raw.rs` `Write::Volume`): world::sound::volume_as_stored's hold to 0..10, NaN keeping the value, and a -0 kept as
+/// a 0.747 client and server keep it (parity probe sound_group_volume). The -0 is found by its bits, so no float folding can
+/// store +0: Rust 1.90's LLVM compiles the hold's `x < 0 ? 0 : x` on a widened float32 (the fast path) as `x <= 0 ? 0 : x`.
+#[inline]
+pub(crate) fn volume_for(engine: &Engine, id: InstanceId, name: NameId, number: &mut f64) {
+    if number.to_bits() != (-0.0f64).to_bits() {
+        crate::world::sound::volume_as_stored(engine, id, name, number);
+    }
 }
 
 /// [`script_set_property`] with a precomputed [`WritePlan`] from `raw::Member`.

@@ -38,6 +38,8 @@ pub mod vms;
 mod datatype_tests;
 #[cfg(test)]
 mod realm_tests;
+#[cfg(test)]
+mod volume_tests;
 
 use std::rc::Rc;
 

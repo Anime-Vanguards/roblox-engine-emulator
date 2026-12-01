@@ -122,7 +122,7 @@ enum Read {
 enum Write {
     /// A writable reflected property without a setter (property index)
     Plain(u32),
-    /// A Sound or SoundGroup Volume write: clamped to 0..10 (NaN kept) inline, skipping PRE_STORE
+    /// A Sound or SoundGroup Volume write: held to 0..10 (NaN kept, -0 kept) inline by `linstance::volume_for`, skipping PRE_STORE
     Volume(u32),
     Parent,
     Name,
@@ -1692,7 +1692,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
             Write::Volume(property) => {
                 let value = if kind == ffi::LUA_TNUMBER {
                     let mut number = ffi::lua_tonumberx(state, 3, std::ptr::null_mut()) as f32 as f64;
-                    crate::world::sound::volume_as_stored(engine, id, member.name, &mut number);
+                    linstance::volume_for(engine, id, member.name, &mut number);
                     Value::Number(number)
                 } else {
                     let info = engine.reflection.property(property);
@@ -1700,7 +1700,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                         return Out::Slow;
                     };
                     if let Value::Number(number) = &mut value {
-                        crate::world::sound::volume_as_stored(engine, id, member.name, number);
+                        linstance::volume_for(engine, id, member.name, number);
                     }
                     value
                 };
