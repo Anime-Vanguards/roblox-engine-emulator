@@ -61,7 +61,7 @@ lune-roblox = { path = "vendor/lune-roblox", version = "=0.3.4" }
 # mlua-sys compiles vendor/luau0-src through the [patch] below, so the versions move with the VM's C API, not on their own;
 # it is vendored too (vendor/mlua-sys, tools/vendor.mjs's MLUA_SYS), so moving it moves that pin. Both stay exact, so no build
 # resolves an mlua-sys other than the vendored one the [patch] below supplies, nor an mlua that needs another.
-mlua ={ version = "=0.12.2", features = ["luau", "serde", "async"] }
+mlua = { version = "=0.12.2", features = ["luau", "serde", "async"] }
 mlua-sys = "=0.13.0"
 # EditableImage pixels: assets decoded, snapshots of drawn images written (src/images.rs); ror's version
 png = "0.18.1"
