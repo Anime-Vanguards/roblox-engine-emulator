@@ -6444,6 +6444,9 @@ fn apply_mesh_from_a_file_part_keeps_its_size() {
         Mask.Size = Vector3.new(1, 1, 1)
         Mask:ApplyMesh(Baked)
         assert(Mask.MeshSize == Baked.MeshSize and Mask.Size == Vector3.new(1, 1, 1), "ApplyMesh: " .. tostring(Mask.MeshSize))
+        -- (a part without a mesh applies MeshSize 0, 0, 0, a file's part too: the file's size it held is gone)
+        Baked:ApplyMesh(Instance.new("MeshPart"))
+        assert(Baked.MeshSize == Vector3.zero, "ApplyMesh of no mesh: " .. tostring(Baked.MeshSize))
         print("ok")
     "#);
     assert!(output.contains(&"print: ok".to_string()), "{output:?}");

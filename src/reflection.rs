@@ -1004,8 +1004,9 @@ fn lune_script_type(datatype: &str) -> &str {
 }
 
 /// Properties the engine stores that the dump gives no class and no script reaches: a MeshPart's
-/// hidden InitialSize, which an EditableMesh's parts and ApplyMesh set (crate::meshes) and ror
-/// scales a mesh by (the recorder tracks it like a class property).
+/// hidden InitialSize, which a model file holds (project::plan stores it as any value, so a Clone and
+/// a loopback client's copy keep it), an EditableMesh's parts and ApplyMesh set (crate::meshes) and
+/// ror scales a mesh by (the recorder tracks it like a class property).
 pub const ENGINE_ONLY: &[&str] = &["InitialSize"];
 
 /// The classes of value objects that keep their Value within limits (services/mod.rs install_constrained_values)

@@ -1351,6 +1351,89 @@ return {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A MeshPart from a model file reaches the client's recording with the file's InitialSize, which ror scales its mesh by
+/// (Size / InitialSize), whichever way it came: in the client's first copy of the world (mounted, or cloned by the server
+/// before the join), as a new tree after it (cloned, or made before and moved in), and cloned by the client from its copy; from
+/// a .rbxm and from a Rojo .model.json alike. The client's copies had none (the file's value was kept beside the properties,
+/// where replication does not look), so the scene file gave them 0, 0, 0 and ror drew a game's knife prefab Size times its mesh:
+/// a long rod of a handle and a thin blade. A script still reads no InitialSize.
+#[test]
+fn a_file_meshparts_initial_size_reaches_the_clients_recording() {
+    use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{Variant, Vector3}};
+    let dir = scratch("initial-size");
+    let knife = dir.join("Knife.rbxm");
+    let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+    let root = dom.root_ref();
+    let part = dom.insert(
+        root,
+        InstanceBuilder::new("MeshPart")
+            .with_name("Knife")
+            .with_property("MeshId", rbx_dom_weak::types::ContentId::from("rbxassetid://1"))
+            .with_property("InitialSize", Vector3::new(0.355, 3.0, 0.768))
+            .with_property("Size", Vector3::new(0.71, 6.0, 1.536))
+            .with_property("Anchored", true),
+    );
+    let mut bytes = Vec::new();
+    rbx_binary::to_writer(&mut bytes, &dom, &[part]).unwrap();
+    std::fs::write(&knife, bytes).unwrap();
+    let json = dir.join("JsonKnife.model.json");
+    std::fs::write(&json, r#"{ "className": "MeshPart", "properties": { "InitialSize": [0.355, 3.0, 0.768], "Size": [0.71, 6.0, 1.536], "Anchored": true, "MeshId": "rbxassetid://1" } }"#).unwrap();
+    let harness = dir.join("Knives.luau");
+    std::fs::write(
+        &harness,
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+return {
+	Server = function(Context)
+		assert(not pcall(function() return Storage.Knife.InitialSize end), "a script reads no InitialSize")
+		for _, Name in { "Knife", "JsonKnife" } do
+			local Early = Storage[Name]:Clone()
+			Early.Name = "Early" .. Name
+			Early.Parent = workspace
+		end
+		local Held = Storage.Knife:Clone()
+		Held.Name = "Moved"
+		Held.Parent = ServerStorage
+		task.wait(0.05)
+		local Late = Storage.Knife:Clone()
+		Late.Name = "Late"
+		Late.Parent = workspace
+		Held.Parent = workspace
+	end,
+	Client = function(Context)
+		local Own = Storage:WaitForChild("Knife"):Clone()
+		Own.Name = "ClientClone"
+		Own.Parent = workspace
+		assert(not pcall(function() return Own.InitialSize end), "a script reads no InitialSize")
+	end,
+}
+"##,
+    )
+    .unwrap();
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let out = dir.join("out");
+    let mounts = [format!("ReplicatedStorage/Knife={}", knife.to_string_lossy()), format!("ReplicatedStorage/JsonKnife={}", json.to_string_lossy()), format!("Workspace/Loaded={}", knife.to_string_lossy())];
+    let mut words: Vec<String> = ["--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--seconds", "0.2", "--run-context", "loopback", "--out", &out.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+    for mount in &mounts {
+        words.extend(["--mount".to_string(), mount.clone()]);
+    }
+    let summary = run::record(&run::parse(&words, true).unwrap(), &Host::default()).unwrap();
+    assert_eq!(summary["status"], "ok", "{summary}");
+    let scene = rbx_binary::from_reader(std::fs::read(out.join("scene.rbxm")).unwrap().as_slice()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let wrong: Vec<String> = ["Loaded", "EarlyKnife", "EarlyJsonKnife", "Late", "Moved", "ClientClone"]
+        .into_iter()
+        .filter_map(|name| {
+            let part = scene.descendants().find(|instance| instance.name == name && instance.class == "MeshPart").unwrap_or_else(|| panic!("{name} recorded"));
+            let initial = part.properties.get(&rbx_dom_weak::ustr("InitialSize"));
+            (!matches!(initial, Some(Variant::Vector3(size)) if *size == Vector3::new(0.355, 3.0, 0.768))).then(|| format!("{name}: {initial:?}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 /// CollisionGroups replicate from server to client at join and on later register/rename/unregister/collidable mutations,
 /// and Players.PlayerAdded fires before Players.ChildAdded for a joining player (with Team already assigned).
 #[test]

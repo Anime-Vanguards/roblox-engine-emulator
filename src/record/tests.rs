@@ -1505,6 +1505,56 @@ fn apply_mesh_records_the_initial_size() {
     assert!(sets.len() == 1 && sets[0]["set"]["InitialSize"] == serde_json::json!([2.0, 2.0, 2.0]), "{sets:?}");
 }
 
+/// A MeshPart from a model file is recorded with the file's InitialSize (ror scales its mesh by Size / InitialSize): loaded
+/// into the world, cloned, and cloned then moved in, with no set of it in the playback.
+#[test]
+fn a_file_meshparts_initial_size_is_recorded() {
+    use rbx_dom_weak::types::Vector3;
+    let dir = std::env::temp_dir().join(format!("ree-initial-size-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut model = rbx_dom_weak::WeakDom::new(rbx_dom_weak::InstanceBuilder::new("DataModel"));
+    let knife = model.insert(
+        model.root_ref(),
+        rbx_dom_weak::InstanceBuilder::new("MeshPart")
+            .with_name("Knife")
+            .with_property("MeshId", rbx_dom_weak::types::ContentId::from("rbxassetid://1"))
+            .with_property("InitialSize", Vector3::new(0.355, 3.0, 0.768))
+            .with_property("Size", Vector3::new(0.71, 6.0, 1.536)),
+    );
+    let mut file = Vec::new();
+    rbx_binary::to_writer(&mut file, &model, &[knife]).unwrap();
+    let path = dir.join("Knife.rbxm");
+    std::fs::write(&path, file).unwrap();
+    let mounts = [format!("ReplicatedStorage/Knife={}", path.to_string_lossy()), format!("Workspace/Loaded={}", path.to_string_lossy())];
+    let (playback, _, scene, _, _) = record_prepared(
+        Options { mode: "play".into(), ..Options::default() },
+        r#"
+        local Knife = game:GetService("ReplicatedStorage").Knife
+        local Cloned = Knife:Clone()
+        Cloned.Name = "Cloned"
+        Cloned.Parent = workspace
+        local Moved = Knife:Clone()
+        Moved.Name = "Moved"
+        task.delay(0.05, function()
+            Moved.Parent = workspace
+        end)
+        "#,
+        6,
+        false,
+        |engine| {
+            for mount in &mounts {
+                crate::project::mount_at(engine, &crate::project::Mount::parse(mount, false).unwrap()).unwrap();
+            }
+        },
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    for name in ["Loaded", "Cloned", "Moved"] {
+        let initial = instance(&scene, &[name]).properties.get(&rbx_dom_weak::ustr("InitialSize"));
+        assert!(matches!(initial, Some(Variant::Vector3(size)) if *size == Vector3::new(0.355, 3.0, 0.768)), "{name}: {initial:?}");
+    }
+    assert!(find(&playback["actions"], |a| a["set"]["InitialSize"].is_array()).is_empty(), "{playback}");
+}
+
 /// A script that swaps a MeshPart's texture through TextureContent (the Content property ror reads
 /// before TextureID) is recorded as a set of TextureContent, so the swap reaches the render.
 #[test]

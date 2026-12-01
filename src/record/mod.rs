@@ -2409,7 +2409,7 @@ fn snapshot(state: &State, engine: &Engine, id: InstanceId, plan: &SnapshotPlan)
         }
     }
     let instance = state.dom.at(id);
-    // what the model it came from held that the engine does not model (a mesh's InitialSize, ...)
+    // what the model it came from held that the engine does not model (a mesh's physics data, ...)
     if let Some(unmodeled) = &instance.cold().unmodeled {
         for (name, mut value) in unmodeled.iter() {
             if !properties.iter().any(|(property, _)| property.as_str() == name) {

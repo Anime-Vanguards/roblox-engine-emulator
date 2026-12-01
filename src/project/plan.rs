@@ -492,7 +492,9 @@ impl ConvertMemo {
             }
             // (a file keeps a constrained value's Value as `value`)
             let text = if text == "value" && crate::reflection::is_constrained_value(&reflection.class(class).name) { "Value" } else { text };
-            match reflection.name_id(text).filter(|&name_id| reflection.class_property(class, name_id).is_some()) {
+            // (a name the engine stores that no script reaches, a MeshPart's InitialSize, is stored as the engine stores it, so a
+            // Clone, a loopback client's copy and the recorder carry the file's value as they carry any other)
+            match reflection.name_id(text).filter(|&name_id| reflection.class_property(class, name_id).is_some() || crate::reflection::ENGINE_ONLY.contains(&text)) {
                 Some(name_id) => PropertyPlan::Modeled(name_id),
                 None => PropertyPlan::Unmodeled,
             }
@@ -1443,8 +1445,8 @@ impl Texts {
     }
 }
 
-/// The properties a model file held that the engine does not model (a MeshPart's InitialSize and
-/// physics data, ...), kept as read so an instance made of it can be written back out.
+/// The properties a model file held that the engine does not model (a MeshPart's physics data, ...),
+/// kept as read so an instance made of it can be written back out.
 #[derive(Clone, Debug)]
 pub struct Unmodeled {
     table: Arc<UnmodeledTable>,

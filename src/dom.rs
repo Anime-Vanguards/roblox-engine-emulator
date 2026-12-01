@@ -154,8 +154,8 @@ pub struct Cold {
     pub signals: Option<Box<InstanceSignals>>,
     /// Callback members assigned by scripts (OnInvoke, OnClientInvoke, ...)
     pub callbacks: ThinVec<(NameId, mlua::Value)>,
-    /// Properties a model file held that the engine does not model (a MeshPart's InitialSize and
-    /// physics data, ...), kept as read so the instance can be written back out (engine::record)
+    /// Properties a model file held that the engine does not model (a MeshPart's physics data, ...),
+    /// kept as read so the instance can be written back out (engine::record)
     pub unmodeled: Option<crate::project::Unmodeled>,
 }
 

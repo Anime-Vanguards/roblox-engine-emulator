@@ -1519,27 +1519,21 @@ fn mesh_part(lua: &Lua, engine: &Rc<Engine>, mesh_id: InstanceId, options: &LuaV
     Ok(values([instance_value(lua, engine, part)?]))
 }
 
-/// MeshPart.MeshSize: what it was given, else the mesh's size a file stores as InitialSize (files
-/// keep no MeshSize; Roblox reads it from the mesh), else Size when it has a mesh, else 0, 0, 0
+/// MeshPart.MeshSize: what it was given, else its InitialSize (a file's: files keep no MeshSize, Roblox
+/// reads it from the mesh), else Size when it has a mesh, else 0, 0, 0
 fn mesh_size_of(state: &State, names: &Names, id: InstanceId) -> Value {
     let vector = |value: Option<&Value>| match value {
         Some(Value::Vector3(v)) if v.x > 0.0 || v.y > 0.0 || v.z > 0.0 => Some(Value::Vector3(*v)),
         _ => None,
     };
-    let from_file = || {
-        state.dom.at(id).cold().unmodeled.as_ref().and_then(|unmodeled| {
-            unmodeled.iter().find(|(name, _)| *name == "InitialSize").and_then(|(_, value)| match value {
-                Variant::Vector3(v) => Some(Value::Vector3(v)),
-                _ => None,
-            })
-        })
-    };
     // (a part with no mesh reads 0, 0, 0, whatever its Size: measured in a 0.747 client, tools/parity/probes/
     // editable_mesh_texts.luau; one with a mesh that gave no size, its Size)
     let meshed = matches!(state.dom.raw_get(id, names.mesh_id), Some(Value::String(uri)) if !uri.is_empty());
     vector(state.dom.raw_get(id, names.mesh_size))
-        .or_else(|| vector(state.dom.raw_get(id, names.initial_size)))
-        .or_else(from_file)
+        .or_else(|| match state.dom.raw_get(id, names.initial_size) {
+            Some(Value::Vector3(v)) => Some(Value::Vector3(*v)),
+            _ => None,
+        })
         .or_else(|| meshed.then(|| state.dom.raw_get(id, names.size).cloned()).flatten())
         .unwrap_or(Value::Vector3(dom::Vector3::new(0.0, 0.0, 0.0)))
 }
