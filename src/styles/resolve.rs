@@ -599,6 +599,12 @@ pub(crate) struct Pass {
     pub links_dirty: bool,
     /// StyleLink count observed at the last pass (catches cloned/freed links without hierarchy hooks)
     pub last_link_count: usize,
+    /// StyleSheet count observed at the last pass (catches cloned/freed sheets without hierarchy hooks)
+    pub last_sheet_count: usize,
+    /// Dense slot bitset of strict ancestors of live StyleLinks and StyleSheets (rebuilt on link/sheet pass)
+    pub style_ancestor_bits: Vec<u64>,
+    /// Dense slot bitset mirroring `first_links` keys (parents holding at least one StyleLink child)
+    pub link_parent_bits: Vec<u64>,
     pub store: StyleStore,
     pub rules: FxHashMap<InstanceId, RuleCache>,
     /// By linked sheet
@@ -619,6 +625,69 @@ impl Pass {
     /// Whether the pass has anything to do (the per-frame check, after [`Pass::live`] is current)
     pub fn calm(&self) -> bool {
         !self.full && !self.links_dirty && self.roots.is_empty() && self.sheets.is_empty() && self.selectors.is_empty() && !self.moved && self.running.is_empty()
+    }
+
+    #[inline]
+    pub fn has_style_ancestor_bit(&self, slot: u32) -> bool {
+        let word = (slot >> 6) as usize;
+        self.style_ancestor_bits.get(word).is_some_and(|&bits| (bits & (1u64 << (slot & 63))) != 0)
+    }
+
+    #[inline]
+    fn set_bit(bits: &mut Vec<u64>, slot: u32) {
+        let word = (slot >> 6) as usize;
+        if word >= bits.len() {
+            bits.resize(word + 1, 0);
+        }
+        bits[word] |= 1u64 << (slot & 63);
+    }
+
+    /// Marks `at` and all its ancestors in `style_ancestor_bits` (for same-frame multi-hop moves of a container holding a link/sheet).
+    pub fn mark_style_ancestors(&mut self, dom: &crate::dom::Dom, mut at: Option<InstanceId>) {
+        while let Some(here) = at {
+            Self::set_bit(&mut self.style_ancestor_bits, here.index);
+            at = dom.get(here).and_then(|instance| instance.parent);
+        }
+    }
+
+    /// Whether `at` or any of its ancestors currently holds a StyleLink child (`first_links`).
+    #[inline]
+    pub fn has_link_at_or_above(&self, dom: &crate::dom::Dom, mut at: Option<InstanceId>) -> bool {
+        if self.first_links.is_empty() {
+            return false;
+        }
+        while let Some(here) = at {
+            let word = (here.index >> 6) as usize;
+            if self.link_parent_bits.get(word).is_some_and(|&bits| (bits & (1u64 << (here.index & 63))) != 0)
+                && self.first_links.contains_key(&here)
+            {
+                return true;
+            }
+            at = dom.get(here).and_then(|instance| instance.parent);
+        }
+        false
+    }
+
+    /// Rebuilds `style_ancestor_bits` from all live StyleLinks and StyleSheets, and `link_parent_bits` from `first_links`.
+    pub fn rebuild_ancestor_bits(&mut self, dom: &crate::dom::Dom, names: &Names) {
+        self.style_ancestor_bits.fill(0);
+        for class in [names.link, names.sheet] {
+            if let Some(slots) = dom.tracked_slots(class) {
+                for &slot in slots {
+                    if let Some(id) = dom.id_at_slot(slot) {
+                        let mut at = dom.at(id).parent;
+                        while let Some(here) = at {
+                            Self::set_bit(&mut self.style_ancestor_bits, here.index);
+                            at = dom.get(here).and_then(|instance| instance.parent);
+                        }
+                    }
+                }
+            }
+        }
+        self.link_parent_bits.fill(0);
+        for &parent in self.first_links.keys() {
+            Self::set_bit(&mut self.link_parent_bits, parent.index);
+        }
     }
 
     /// Forgets an instance freed
@@ -1613,8 +1682,10 @@ pub(crate) fn pass(engine: &Rc<Engine>) {
 pub(crate) fn pass_pending(state: &mut State, server: bool) -> bool {
     let Some(names) = state.styles.names else { return false };
     let link_count = state.dom.tracked_count(names.link);
+    let sheet_count = state.dom.tracked_count(names.sheet);
     let live = link_count > 0;
-    let queried = state.dom.tracked_count(names.query) > 0;
+    let query_count = state.dom.tracked_count(names.query);
+    let queried = query_count > 0;
     let styles = &mut state.styles;
     // (a server runs no state pass: the states stored since its last pass restyle at this one. A client's wait for its
     // state pass, input between frames as well: the bindings read the styled values of before, as a client's do)
@@ -1632,9 +1703,20 @@ pub(crate) fn pass_pending(state: &mut State, server: bool) -> bool {
         styles.pass.last_link_count = link_count;
         styles.pass.links_dirty = true;
     }
+    if sheet_count != styles.pass.last_sheet_count {
+        styles.pass.last_sheet_count = sheet_count;
+        styles.pass.moved = true;
+        styles.pass.links_dirty = true;
+    }
     if queried != styles.queries.live {
         styles.queries.live = queried;
         styles.queries.full = queried;
+        if !queried {
+            styles.queries.clear_index();
+        }
+    } else if queried && query_count != styles.queries.counted.len() {
+        // A StyleQuery appeared without hierarchy_changed (Clone, ModelPlan, or parentless Instance.new).
+        styles.queries.full = true;
     }
     !(styles.pass.calm() && styles.queries.calm())
 }
@@ -2022,7 +2104,8 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
         });
     }
     // (a link whose cascade is made now restyles what it reaches)
-    if full || check_links || !sheets.is_empty() || pass.moved {
+    let rebuild_ancestors = full || check_links || !sheets.is_empty() || pass.moved;
+    if rebuild_ancestors {
         let linked: Vec<(InstanceId, InstanceId)> = pass.links.iter().filter_map(|(&link, sheet)| sheet.map(|sheet| (link, sheet))).collect();
         for (link, sheet) in linked {
             if !pass.cascades.contains_key(&sheet) {
@@ -2030,6 +2113,7 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
                 cx.affected.insert(link);
             }
         }
+        pass.rebuild_ancestor_bits(&state.dom, &names);
     }
     cx.first_links = std::mem::take(&mut pass.first_links);
     cx.any_cascade_states = pass.cascades.values().any(|cascade| cascade.states);

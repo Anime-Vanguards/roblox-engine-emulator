@@ -57,6 +57,8 @@ pub(crate) struct Names {
     pub folder: ClassId,
     pub link: ClassId,
     pub gui_object: ClassId,
+    /// DataModel class id (`reflection.k(KClass::DataModel)`)
+    pub data_model: ClassId,
     /// GuiBase2d: what may hold an active StyleQuery and have pseudo-instances
     pub gui_base: ClassId,
     /// UICorner, its CornerRadius and its four corners (CornerRadius sets them and reads TopLeftRadius)
@@ -185,7 +187,11 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     let (Some(non_interactable), Some(idle)) = (reflection.enum_item("GuiState", "NonInteractable"), reflection.enum_item("GuiState", "Idle")) else { return };
     let (Some(workspace), Some(starter_gui), Some(lighting), Some(players)) = (class("Workspace"), class("StarterGui"), class("Lighting"), class("Players")) else { return };
     let Some(base) = class("StyleBase") else { return };
-    let (Some(gui_base), Some(corner), Some(is_active)) = (class("GuiBase2d"), class("UICorner"), id("IsActive")) else { return };
+    let (Some(gui_base), Some(corner), Some(is_active), Some(data_model)) =
+        (class("GuiBase2d"), class("UICorner"), id("IsActive"), reflection.k(crate::reflection::KClass::DataModel))
+    else {
+        return;
+    };
     use crate::reflection::K;
     let corners = [K::TopLeftRadius as NameId, K::TopRightRadius as NameId, K::BottomRightRadius as NameId, K::BottomLeftRadius as NameId];
     let names = Names {
@@ -196,6 +202,7 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         folder,
         link,
         gui_object,
+        data_model,
         gui_base,
         corner,
         corner_radius: K::CornerRadius as NameId,
@@ -235,6 +242,7 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let mut hooks = engine.hooks.borrow_mut();
         hooks.hierarchy_changed.push(Box::new(hierarchy_changed));
         hooks.instance_freed.push(Box::new(|state, id| {
+            let dom = &state.dom;
             let styles = &mut state.styles;
             if !styles.entered.is_empty() || !styles.stray.is_empty() {
                 styles.entered.remove(&id);
@@ -243,8 +251,8 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             if styles.pass.live || !styles.pass.store.is_empty() || !styles.pass.rules.is_empty() {
                 styles.pass.freed(id);
             }
-            if styles.queries.live {
-                styles.queries.freed(id, &mut styles.pass.roots);
+            if styles.queries.live || !styles.queries.counted.is_empty() {
+                styles.queries.freed(dom, id, &mut styles.pass.roots);
             }
         }));
         hooks.add_property_hook_for(&[priority], Box::new(lists::priority_changed));
@@ -283,11 +291,10 @@ fn hierarchy_changed(state: &mut State, id: InstanceId, old: Option<InstanceId>,
 
 /// Whether `at` (an ancestor) is inside the DataModel
 #[inline]
-fn in_data_model_root(state: &State, mut at: Option<InstanceId>) -> bool {
-    let dm = crate::reflection::KClass::DataModel as ClassId;
+pub(super) fn in_data_model_root(dom: &crate::dom::Dom, data_model: ClassId, mut at: Option<InstanceId>) -> bool {
     while let Some(here) = at {
-        let Some(instance) = state.dom.get(here) else { return false };
-        if instance.class == dm {
+        let Some(instance) = dom.get(here) else { return false };
+        if instance.class == data_model {
             return true;
         }
         at = instance.parent;
@@ -312,35 +319,35 @@ fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option
     let instance = state.dom.at(id);
     let class = instance.class;
     let has_children = !instance.children.is_empty();
-    let crossed_dm = has_children && old != new && (in_data_model_root(state, old) != in_data_model_root(state, new));
+    let Some(names) = state.styles.names else { return };
     if state.styles.queries.live {
-        if let Some(names) = state.styles.names
-            && class == names.query
-        {
-            state.styles.queries.dirty.insert(id);
-        }
-        if crossed_dm {
-            state.styles.queries.moved = true;
-        }
+        let dom = &state.dom;
+        state.styles.queries.moved(dom, &names, id, old, new);
     }
     if !state.styles.pass.live {
         return;
     }
-    let Some(names) = state.styles.names else { return };
     let (from, to) = if class == names.rule || class == names.derive || class == names.folder {
         (top_sheet(state, &names, old), top_sheet(state, &names, new))
     } else {
         (None, None)
     };
+    let dom = &state.dom;
     let pass = &mut state.styles.pass;
-    if crossed_dm {
-        pass.moved = true;
-        pass.links_dirty = true;
+    let holds_style = has_children && pass.has_style_ancestor_bit(id.index);
+    if holds_style && old != new && (!pass.moved || !pass.links_dirty) {
+        if in_data_model_root(dom, names.data_model, old) != in_data_model_root(dom, names.data_model, new) {
+            pass.moved = true;
+            pass.links_dirty = true;
+        } else {
+            pass.mark_style_ancestors(dom, new);
+        }
     }
     if class == names.link {
         pass.links_dirty = true;
         pass.roots.extend(old);
         pass.roots.extend(new);
+        pass.mark_style_ancestors(dom, new);
     } else if class == names.sheet {
         pass.moved = true;
         pass.links_dirty = true;
@@ -353,7 +360,13 @@ fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option
         }
     } else if class == names.rule {
         pass.selectors.insert(id);
-    } else {
+    } else if pass.full
+        || pass.links_dirty
+        || !pass.roots.is_empty()
+        || holds_style
+        || pass.has_link_at_or_above(dom, Some(id))
+        || pass.has_link_at_or_above(dom, old)
+    {
         pass.roots.insert(id);
     }
 }
@@ -706,6 +719,9 @@ pub fn size_changed(state: &mut State, id: InstanceId) {
 #[inline(never)]
 fn size_changed_live(state: &mut State, id: InstanceId) {
     let Some(names) = state.styles.names.as_ref() else { return };
+    if !state.styles.queries.full && !state.styles.queries.has_descendant(id) {
+        return;
+    }
     let Some(instance) = state.dom.get(id) else { return };
     if instance.children.is_empty() {
         return;

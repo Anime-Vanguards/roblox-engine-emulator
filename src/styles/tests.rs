@@ -1158,3 +1158,199 @@ fn style_store_and_mask_track_updates_removals_and_transitions() {
     assert_eq!(super::pseudo(&state, b).len(), 1);
     assert_eq!(super::pseudo(&state, c).len(), 1);
 }
+
+/// Unrelated reparents (including subtrees crossing the DataModel boundary) leave queries calm, while
+/// moving ancestors of StyleQueries, nested StyleQueries, Clone, Destroy, and GC frees keep `counted`
+/// and `ancestors` exact and update `IsActive` identically.
+#[test]
+fn query_ancestor_index_tracks_moves_clones_and_frees() {
+    let (lua, engine) = start_play();
+    let assert_index_matches_dom = |engine: &Engine, label: &str| {
+        let mut state = engine.state.borrow_mut();
+        let query_class = state.styles.names.unwrap().query;
+        let live_queries = state.dom.instances_of_class(query_class);
+        let mut expected_ancestors: rustc_hash::FxHashMap<crate::InstanceId, u32> = rustc_hash::FxHashMap::default();
+        for &q in &live_queries {
+            let mut at = state.dom.at(q).parent;
+            while let Some(here) = at {
+                *expected_ancestors.entry(here).or_insert(0) += 1;
+                at = state.dom.get(here).and_then(|i| i.parent);
+            }
+        }
+        let queries = &state.styles.queries;
+        assert_eq!(queries.counted.len(), live_queries.len(), "{label}: counted len");
+        for q in &live_queries {
+            assert!(queries.counted.contains(q), "{label}: missing query {q:?} in counted");
+        }
+        assert_eq!(queries.ancestors, expected_ancestors, "{label}: ancestors mismatch");
+    };
+
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        Gui.Name = "Gui"
+        local Host = Instance.new("Frame")
+        Host.Name = "Host"
+        Host.Parent = Gui
+        local Q = Instance.new("StyleQuery")
+        Q.Name = "Q1"
+        Q.Parent = Host
+        -- Nested StyleQuery inside another StyleQuery
+        local Nested = Instance.new("StyleQuery")
+        Nested.Name = "Q2"
+        Nested.Parent = Q
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print("init", Q.IsActive, Nested.IsActive)
+        "##,
+        0.1,
+    );
+    assert_eq!(output, ["print: init true false"]);
+    assert!(engine.state.borrow().styles.queries.calm());
+    assert_index_matches_dom(&engine, "after init");
+
+    // Unrelated non-empty subtree crossing DM boundary must leave queries calm.
+    let unrelated = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Junk = Instance.new("Folder")
+        local Child = Instance.new("Part")
+        Child.Parent = Junk
+        Junk.Parent = workspace
+        Junk.Parent = nil
+        Junk.Parent = workspace
+        "##,
+        0.1,
+    );
+    assert_eq!(unrelated, ["print: init true false"]);
+    assert!(engine.state.borrow().styles.queries.calm(), "unrelated subtree DM crossing must not dirty queries");
+    assert_index_matches_dom(&engine, "after unrelated move");
+
+    // Ancestor holding queries leaves and re-enters DataModel; Clone adds an unindexed query; Destroy+GC removes both.
+    let output2 = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = workspace:FindFirstChild("Gui")
+        local Host = Gui:FindFirstChild("Host")
+        local Q = Host:FindFirstChild("Q1")
+        Gui.Parent = nil
+        task.wait()
+        task.wait()
+        print("out", Q.IsActive)
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        print("back", Q.IsActive)
+        local Copy = Host:Clone()
+        Copy.Name = "Copy"
+        Copy.Parent = Gui
+        task.wait()
+        task.wait()
+        local CQ = Copy:FindFirstChild("Q1")
+        print("clone", CQ.IsActive)
+        Copy:Destroy()
+        task.wait()
+        task.wait()
+        "##,
+        0.4,
+    );
+    assert_eq!(output2, ["print: init true false", "print: out false", "print: back true", "print: clone true"]);
+    lua.gc_collect().unwrap();
+    crate::lua::raw::collect(&lua, &engine).unwrap();
+    frames(&lua, &engine, 1);
+    assert!(engine.state.borrow().styles.queries.calm());
+    assert_index_matches_dom(&engine, "after clone destroy gc");
+}
+
+/// Unrelated reparents outside any StyleLink leave both pass and queries calm, while moving a
+/// container holding a StyleSheet/StyleLink across the DataModel (including multi-hop same-frame
+/// moves) and same-frame ancestor+child removals still restyle accurately.
+#[test]
+fn style_pass_skips_unrelated_moves_and_tracks_sheet_link_crossings() {
+    let (lua, engine) = start_play();
+    let output = run_in(
+        &lua,
+        &engine,
+        r##"
+        local Gui = Instance.new("ScreenGui")
+        Gui.Name = "Gui"
+        local Outer = Instance.new("Frame")
+        Outer.Name = "Outer"
+        Outer.Parent = Gui
+        local Inner = Instance.new("Frame")
+        Inner.Name = "Inner"
+        Inner.Parent = Outer
+        local SheetBox = Instance.new("Folder")
+        SheetBox.Name = "SheetBox"
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = SheetBox
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "Frame"
+        Rule:SetProperty("BackgroundTransparency", 0.5)
+        Rule.Parent = Sheet
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        SheetBox.Parent = workspace
+        Gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        task.wait()
+        task.wait()
+        print("styled", Inner:GetStyled("BackgroundTransparency"))
+        "##,
+        0.2,
+    );
+    assert_eq!(output, ["print: styled 0.5"]);
+    assert!(engine.state.borrow().styles.pass.calm());
+
+    // Moving an unrelated non-empty Model into/out of workspace must leave pass calm.
+    let _ = run_in(
+        &lua,
+        &engine,
+        r##"
+        local M = Instance.new("Model")
+        local P = Instance.new("Part")
+        P.Parent = M
+        M.Parent = workspace
+        M.Parent = nil
+        M.Parent = workspace
+        "##,
+        0.2,
+    );
+    assert!(engine.state.borrow().styles.pass.calm(), "unrelated workspace model move must not wake style pass");
+
+    // Moving SheetBox out of DM unstyles Inner; two-hop move back into DM restyles Inner;
+    // same-frame Outer.Parent = nil then Inner.Parent = nil unstyles Inner.
+    let output2 = run_in(
+        &lua,
+        &engine,
+        r##"
+        local SheetBox = workspace:FindFirstChild("SheetBox")
+        local Gui = game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Gui")
+        local Outer = Gui:FindFirstChild("Outer")
+        local Inner = Outer:FindFirstChild("Inner")
+        SheetBox.Parent = nil
+        task.wait()
+        task.wait()
+        print("sheet_out", Inner:GetStyled("BackgroundTransparency"))
+        local Carrier = Instance.new("Folder")
+        SheetBox.Parent = Carrier
+        Carrier.Parent = workspace
+        task.wait()
+        task.wait()
+        print("sheet_back", Inner:GetStyled("BackgroundTransparency"))
+        Outer.Parent = nil
+        Inner.Parent = nil
+        task.wait()
+        task.wait()
+        print("both_out", Inner:GetStyled("BackgroundTransparency"))
+        "##,
+        0.6,
+    );
+    assert_eq!(output2, ["print: styled 0.5", "print: sheet_out 0", "print: sheet_back 0.5", "print: both_out 0"]);
+    assert!(engine.state.borrow().styles.pass.calm());
+}

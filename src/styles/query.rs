@@ -17,13 +17,15 @@
 //!   server whose scripts read no size does (it lays its GUI out lazily: expected/server/style_queries.txt).
 //!
 //! Cost: nothing while no StyleQuery exists (the dom's count); a query is checked again only when one of the changes above
-//! touches it, and a reparent anywhere re-checks whether each query is still in the DataModel (an ancestor walk per query).
+//! touches it, or when an ancestor holding at least one StyleQuery crosses the DataModel boundary (tracked by a per-ancestor
+//! query descendant count).
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Names;
 use crate::{
-    InstanceId, NameId, Reflection, State,
+    ClassId, InstanceId, NameId, Reflection, State,
+    dom::Dom,
     reflection::{EnumItemId, K},
     value::{Str, Value},
 };
@@ -66,8 +68,6 @@ impl Device {
 struct Held {
     parent: Option<InstanceId>,
     name: Str,
-    /// Its parent is a GuiBase2d in the DataModel
-    inside: bool,
     active: bool,
 }
 
@@ -76,12 +76,16 @@ struct Held {
 pub(crate) struct Queries {
     /// A StyleQuery exists (the dom's count, at the last pass): the hooks note changes only then
     pub live: bool,
-    /// Check every query (the first pass with one; a copy made in place, loopback's)
+    /// Check every query (the first pass with one; a copy made in place, loopback's; new unindexed queries)
     pub full: bool,
     /// Queries to check
     pub dirty: FxHashSet<InstanceId>,
-    /// The tree changed: a query may have entered or left the DataModel through an ancestor
-    pub moved: bool,
+    /// Live StyleQuery instances currently accounted for in `ancestors`
+    pub(crate) counted: FxHashSet<InstanceId>,
+    /// Strict ancestors of indexed StyleQuery instances -> number of indexed StyleQuery descendants under them
+    pub(crate) ancestors: FxHashMap<InstanceId, u32>,
+    /// Dense slot bitset mirroring `ancestors` so unrelated reparents skip hashing in O(1)
+    ancestor_bits: Vec<u64>,
     held: FxHashMap<InstanceId, Held>,
     /// By parent: the names of its active queries, as the last pass left them (what `@Name` matches)
     pub active: FxHashMap<InstanceId, Vec<Str>>,
@@ -91,7 +95,7 @@ pub(crate) struct Queries {
 
 impl Queries {
     pub fn calm(&self) -> bool {
-        !self.full && !self.moved && self.dirty.is_empty()
+        !self.full && self.dirty.is_empty()
     }
 
     /// Whether `id` has an active query named `name` (as the last pass left them)
@@ -100,9 +104,147 @@ impl Queries {
         !self.active.is_empty() && self.active.get(&id).is_some_and(|names| names.contains(name))
     }
 
-    /// Forgets a freed query (its parent's `@Name` match goes: `restyle` gets the parent)
-    pub fn freed(&mut self, id: InstanceId, restyle: &mut FxHashSet<InstanceId>) {
+    #[inline]
+    fn has_ancestor_bit(&self, slot: u32) -> bool {
+        let word = (slot >> 6) as usize;
+        self.ancestor_bits.get(word).is_some_and(|&bits| (bits & (1u64 << (slot & 63))) != 0)
+    }
+
+    #[inline]
+    fn set_ancestor_bit(&mut self, slot: u32) {
+        let word = (slot >> 6) as usize;
+        if word >= self.ancestor_bits.len() {
+            self.ancestor_bits.resize(word + 1, 0);
+        }
+        self.ancestor_bits[word] |= 1u64 << (slot & 63);
+    }
+
+    #[inline]
+    fn clear_ancestor_bit(&mut self, slot: u32) {
+        let word = (slot >> 6) as usize;
+        if let Some(bits) = self.ancestor_bits.get_mut(word) {
+            *bits &= !(1u64 << (slot & 63));
+        }
+    }
+
+    pub(crate) fn clear_index(&mut self) {
+        self.counted.clear();
+        self.ancestors.clear();
+        self.ancestor_bits.fill(0);
+    }
+
+    /// Whether `id` currently has at least one indexed StyleQuery descendant (3-instruction bitset check).
+    #[inline]
+    pub(crate) fn has_descendant(&self, id: InstanceId) -> bool {
+        self.has_ancestor_bit(id.index) && self.ancestors.contains_key(&id)
+    }
+
+    /// Adjusts the StyleQuery descendant count along `start` and its ancestors by `delta`.
+    fn adjust_ancestors(&mut self, dom: &Dom, mut at: Option<InstanceId>, delta: i32) {
+        if delta == 0 {
+            return;
+        }
+        while let Some(here) = at {
+            if delta > 0 {
+                let entry = self.ancestors.entry(here).or_insert(0);
+                let inserted = *entry == 0;
+                *entry += delta as u32;
+                if inserted {
+                    self.set_ancestor_bit(here.index);
+                }
+            } else if let Some(count) = self.ancestors.get_mut(&here) {
+                let dec = (-delta) as u32;
+                if *count <= dec {
+                    self.ancestors.remove(&here);
+                    self.clear_ancestor_bit(here.index);
+                } else {
+                    *count -= dec;
+                }
+            }
+            at = dom.get(here).and_then(|instance| instance.parent);
+        }
+    }
+
+    /// Rebuilds the ancestor index from the full list of live StyleQuery instances.
+    pub(crate) fn rebuild_index(&mut self, dom: &Dom, ids: &[InstanceId]) {
+        self.clear_index();
+        for &id in ids {
+            if self.counted.insert(id)
+                && let Some(parent) = dom.get(id).and_then(|instance| instance.parent)
+            {
+                self.adjust_ancestors(dom, Some(parent), 1);
+            }
+        }
+    }
+
+    /// Marks every indexed StyleQuery strictly below `root` dirty, walking only branches with indexed queries.
+    fn mark_descendant_queries_dirty(&mut self, dom: &Dom, root: InstanceId) {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            let Some(instance) = dom.get(node) else { continue };
+            for &child in instance.children.slice() {
+                if self.counted.contains(&child) {
+                    self.dirty.insert(child);
+                }
+                if self.has_ancestor_bit(child.index) && self.ancestors.contains_key(&child) {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+
+    /// Updates ancestor counts and dirty queries when `id` moves from `old` to `new`.
+    /// Unrelated reparents return in O(1) without hashing or touching the DataModel chain.
+    #[inline]
+    pub(crate) fn moved(&mut self, dom: &Dom, names: &Names, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+        if self.full {
+            return;
+        }
+        let instance = dom.at(id);
+        let is_query = instance.class == names.query;
+        if !is_query && (instance.children.is_empty() || !self.has_ancestor_bit(id.index)) {
+            return;
+        }
+        self.moved_indexed(dom, names.data_model, id, is_query, old, new);
+    }
+
+    #[inline(never)]
+    fn moved_indexed(&mut self, dom: &Dom, data_model: ClassId, id: InstanceId, is_query: bool, old: Option<InstanceId>, new: Option<InstanceId>) {
+        let sub = self.ancestors.get(&id).copied().unwrap_or(0);
+        if !is_query && sub == 0 {
+            return;
+        }
+        let was_counted = is_query && !self.counted.insert(id);
+        let out_delta = sub + u32::from(was_counted);
+        let in_delta = sub + u32::from(is_query);
+        if old != new {
+            if out_delta > 0 {
+                self.adjust_ancestors(dom, old, -(out_delta as i32));
+            }
+            if in_delta > 0 {
+                self.adjust_ancestors(dom, new, in_delta as i32);
+            }
+        }
+        if is_query {
+            self.dirty.insert(id);
+        }
+        if sub > 0 && old != new && (super::in_data_model_root(dom, data_model, old) != super::in_data_model_root(dom, data_model, new)) {
+            self.mark_descendant_queries_dirty(dom, id);
+        }
+    }
+
+    /// Forgets a freed instance (if it is an indexed query, decrements its ancestors while `dom` still holds them;
+    /// if it was an active query, its parent's `@Name` match goes and `restyle` gets the parent).
+    pub fn freed(&mut self, dom: &Dom, id: InstanceId, restyle: &mut FxHashSet<InstanceId>) {
         self.dirty.remove(&id);
+        if self.counted.remove(&id)
+            && let Some(parent) = dom.get(id).and_then(|instance| instance.parent)
+        {
+            self.adjust_ancestors(dom, Some(parent), -1);
+        }
+        if self.ancestors.remove(&id).is_some() {
+            self.clear_ancestor_bit(id.index);
+        }
         if let Some(held) = self.held.remove(&id)
             && held.active
             && let Some(parent) = held.parent
@@ -200,17 +342,10 @@ pub(crate) fn check(state: &mut State, reflection: &Reflection, names: &Names, g
     let mut ids: Vec<InstanceId> = Vec::new();
     if queries.full {
         ids = state.dom.instances_of_class(names.query);
-    } else if queries.moved {
-        // (a query whose parent entered or left the DataModel through an ancestor's move)
-        for (&id, held) in queries.held.iter() {
-            if inside(state, reflection, names, held.parent, game) != held.inside {
-                ids.push(id);
-            }
-        }
+        queries.rebuild_index(&state.dom, &ids);
     }
     ids.extend(queries.dirty.drain());
     queries.full = false;
-    queries.moved = false;
     ids.sort_unstable_by_key(|id| (id.index, id.generation));
     ids.dedup();
     let mut restyle: Vec<InstanceId> = Vec::new();
@@ -219,9 +354,8 @@ pub(crate) fn check(state: &mut State, reflection: &Reflection, names: &Names, g
     for id in ids {
         let now = state.dom.get(id).filter(|instance| instance.class == names.query).map(|instance| {
             let parent = instance.parent;
-            let inside = inside(state, reflection, names, parent, game);
-            let active = inside && parent.is_some_and(|parent| holds(state, reflection, &device, id, parent, server));
-            Held { parent, name: instance.name.clone(), inside, active }
+            let active = inside(state, reflection, names, parent, game) && parent.is_some_and(|parent| holds(state, reflection, &device, id, parent, server));
+            Held { parent, name: instance.name.clone(), active }
         });
         if let Some(now) = &now
             && now.active != (state.dom.raw_get(id, names.is_active).and_then(Value::as_bool) == Some(true))
