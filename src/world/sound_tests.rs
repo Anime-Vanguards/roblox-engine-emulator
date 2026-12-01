@@ -61,6 +61,12 @@ end
 /// The printed lines of a `ree run` harness (`context`: play's client or server, or loopback with `{ Server, Client }` sides,
 /// each line then `side: text`), with the tones in its download cache.
 fn lines_of(name: &str, context: &str, source: &str) -> Vec<String> {
+    lines_with(name, context, source, &[], &[])
+}
+
+/// [`lines_of`] with `files` (name, text) written into the run's folder first and `words` added to the command line (`{dir}` in a
+/// word is that folder): a `--mount` of a model file, say.
+fn lines_with(name: &str, context: &str, source: &str, files: &[(&str, &str)], extra: &[&str]) -> Vec<String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let dir = std::env::temp_dir().join(format!("ree-sound-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
@@ -73,13 +79,23 @@ fn lines_of(name: &str, context: &str, source: &str) -> Vec<String> {
     let harness = dir.join("Sounds.luau");
     let body = if context == "loopback" { format!("{PRELUDE}\n{source}") } else { format!("{PRELUDE}\nreturn function(Context)\n{source}\nend\n") };
     std::fs::write(&harness, body).unwrap();
-    let words: Vec<String> = [
+    for (file, text) in files {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let at = dir.to_string_lossy().to_string();
+    let mut words: Vec<String> = [
         "--harness", &harness.to_string_lossy(), "--roots", &dir.join("empty").to_string_lossy(), "--repo", &dir.to_string_lossy(), "--offline",
-        "--seconds", "6", "--run-context", context,
+        "--seconds", "6",
     ]
     .iter()
     .map(|text| text.to_string())
     .collect();
+    // (an edit run is `--mode edit --run-context edit`)
+    if context == "edit" {
+        words.extend(["--mode", "edit"].map(String::from));
+    }
+    words.extend(["--run-context".to_string(), context.to_string()]);
+    words.extend(extra.iter().map(|word| word.replace("{dir}", &at)));
     let summary = run::run_only(&run::parse(&words, false).unwrap(), &Host::default()).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let lines: Vec<String> = summary["output"]
@@ -846,4 +862,255 @@ fn overridden_sound_getter_bypasses_fast_read() {
     engine.clear_member_cache();
     let overridden: f64 = lua.load("local s = ...; return s.TimePosition").call(ud).unwrap();
     assert_eq!(overridden, 42.5);
+}
+
+/// A Sound that comes into the DataModel inside a tree loads as one parented itself (an id another Sound holds at once, Changed and
+/// Loaded with it; another at the next step), and unloads at once when its ancestor leaves, a playing one holding its place and going
+/// on from it when back; a move within the DataModel changes nothing (S02 kit client.luau C1-C4, C12; two sessions)
+#[test]
+fn a_sound_in_a_tree_loads_and_unloads_with_it() {
+    let lines = lines_of("tree", "client", r#"
+local Hold = New(TWO, "hold")
+Frames(1)
+local M = Instance.new("Model")
+local A = Instance.new("Sound")
+Trace(A, "a")
+A.SoundId = TWO
+A.Parent = M
+Frames(1)
+M.Parent = workspace
+Say("in", St(A))
+local M2 = Instance.new("Model")
+local F = Instance.new("Folder")
+F.Parent = M2
+local B = Instance.new("Sound")
+B.SoundId = ODD
+B.Parent = F
+M2.Parent = workspace
+Say("fresh in", B.IsLoaded)
+Frames(1)
+Say("fresh later", B.IsLoaded)
+M.Parent = nil
+Say("out", A.IsLoaded)
+M.Parent = workspace
+Say("back", A.IsLoaded)
+A:Play()
+Frames(3)
+M.Parent = nil
+local Held = A.TimePosition
+Say("playing out", A.Playing, A.IsLoaded)
+Frames(3)
+Say("held", A.TimePosition == Held)
+M.Parent = workspace
+Frames(2)
+Say("goes on", A.TimePosition > Held)
+M.Parent = game:GetService("ReplicatedStorage")
+Say("moved", A.IsLoaded, A.IsPlaying)
+"#);
+    assert_in_order(&lines, &[
+        "in TP=0 Playing=false IsPlaying=false IsPaused=true IsLoaded=true TL=2",
+        "fresh in false",
+        "a changed IsLoaded",
+        "a changed TimeLength",
+        "a event Loaded rbxassetid://9100000007",
+        "fresh later true",
+        "out false",
+        "back true",
+        "playing out true false",
+        "held true",
+        "goes on true",
+        "moved true true",
+    ]);
+}
+
+/// An id loads at once only while another Sound in the DataModel has it loaded: the only Sound of one out a frame and back, or a new
+/// Sound of one whose Sounds are gone, loads at the next step (S02 kit reload.luau K1-K7, one session; edit.luau E7, two)
+#[test]
+fn an_id_loads_at_once_only_while_another_sound_holds_it() {
+    let lines = lines_of("held", "client", r#"
+local S = New(ODD, "s")
+Frames(2)
+Say("loaded", S.IsLoaded)
+S.Parent = nil
+Frames(1)
+S.Parent = workspace
+Say("back alone", S.IsLoaded)
+Frames(1)
+Say("later", S.IsLoaded)
+local T = New(ODD, "t")
+Say("second", T.IsLoaded)
+S:Destroy()
+T:Destroy()
+Frames(1)
+local U = New(ODD, "u")
+Say("after both gone", U.IsLoaded)
+Frames(1)
+Say("u later", U.IsLoaded)
+"#);
+    assert_in_order(&lines, &["loaded true", "back alone false", "later true", "second true", "after both gone false", "u later true"]);
+}
+
+/// A clone of a playing Sound takes its TimePosition as read at the Clone, keeps Playing and plays from there once in the DataModel,
+/// firing no Played; a clone of a paused one plays from its TimePosition (S02 kit C5-C7, C9; two sessions)
+#[test]
+fn a_clone_of_a_playing_sound_plays_from_its_read() {
+    let lines = lines_of("clone", "client", r#"
+local T = New(TWO, "t")
+Frames(1)
+T:Play()
+Frames(12)
+local C = T:Clone()
+local Read = T.TimePosition
+Trace(C, "c")
+Say("clone", math.abs(C.TimePosition - Read) < 0.002, Read > 0.15, C.Playing, C.IsLoaded)
+C.Parent = workspace
+Say("parented", C.IsLoaded)
+Frames(2)
+Say("plays", C.TimePosition > Read)
+T:Pause()
+local P = T.TimePosition
+local D = T:Clone()
+D.Parent = workspace
+D:Play()
+Say("paused clone plays from", D.TimePosition == P, P > 0.15)
+"#);
+    assert_in_order(&lines, &["clone true true true false", "parented true", "c event Loaded rbxassetid://9100000007", "plays true", "paused clone plays from true true"]);
+    assert!(!lines.iter().any(|line| line == "c event Played rbxassetid://9100000007"), "{lines:#?}");
+}
+
+/// A Sound mounted with the place is loaded before any script (IsLoaded true at the first read, no Loaded fired), one saved Playing
+/// plays from its TimePosition from the start whatever asks of it (in the Workspace, a part, ReplicatedStorage) and ends there,
+/// and Play of one saved at rest starts at its saved TimePosition (S02 kit P1-P8; two sessions)
+#[test]
+fn a_mounted_playing_sound_plays_from_the_start() {
+    let sound = |extra: &str| format!(r#"{{"className": "Sound", "properties": {{"SoundId": "rbxassetid://9100000007"{extra}}}}}"#);
+    let nested = r#"{"className": "Model", "children": [{"name": "Part", "className": "Part", "children": [{"name": "P2", "className": "Sound", "properties": {"SoundId": "rbxassetid://9100000007", "Playing": true}}]}]}"#;
+    let (playing, from_half, at_rest) = (sound(r#", "Playing": true"#), sound(r#", "Playing": true, "TimePosition": 0.5"#), sound(r#", "TimePosition": 1"#));
+    let files = [
+        ("P1.model.json", playing.as_str()),
+        ("P2.model.json", nested),
+        ("P4.model.json", playing.as_str()),
+        ("P5.model.json", from_half.as_str()),
+        ("P6.model.json", from_half.as_str()),
+        ("P8.model.json", at_rest.as_str()),
+    ];
+    let mounts = [
+        "--mount", "Workspace/P1={dir}/P1.model.json", "--mount", "Workspace/P2={dir}/P2.model.json", "--mount", "ReplicatedStorage/P4={dir}/P4.model.json",
+        "--mount", "Workspace/P5={dir}/P5.model.json", "--mount", "Workspace/P6={dir}/P6.model.json", "--mount", "Workspace/P8={dir}/P8.model.json",
+    ];
+    let lines = lines_with("mounted", "client", r#"
+local P5 = workspace.P5
+P5.Ended:Connect(function()
+	Say("p5 ended", time() > 1.4 and time() < 1.6)
+end)
+local P1, P6, P8 = workspace.P1, workspace.P6, workspace.P8
+Trace(P1, "p1")
+Say("start", P1.IsLoaded, P1.Playing, P8.IsLoaded, P8.TimeLength)
+Frames(30)
+local P2 = workspace.P2.Part.P2
+local P4 = game:GetService("ReplicatedStorage").P4
+Say("playing", P1.TimePosition > 0.4, P2.TimePosition > 0.4, P4.TimePosition > 0.4, P6.TimePosition > 0.9)
+P8:Play()
+Say("p8 from", P8.TimePosition)
+P1.Ended:Wait()
+Say("p1 ended", P1.Playing, P1.TimePosition, time() > 1.9 and time() < 2.1)
+"#, &files, &mounts);
+    assert_in_order(&lines, &["start true true true 2", "playing true true true true", "p8 from 1", "p5 ended true", "p1 ended false 0 true"]);
+    assert!(!lines.iter().any(|line| line.starts_with("p1 event Loaded") || line.starts_with("p1 changed IsLoaded")), "{lines:#?}");
+}
+
+/// A looped Sound started past its loop's end (a Play, a Resume, a TimePosition written while it plays): with a LoopRegion it goes
+/// round at the next step keeping the time past the end, read exactly until the step after (at its frame's Heartbeat too, as a
+/// client's); with none (the part played loops) it plays from the loop's start from the start, the time past the end dropped (S02
+/// kit L1-L13; two sessions)
+#[test]
+fn a_loop_started_past_its_end_goes_round_as_a_client_does() {
+    let lines = lines_of("loop-past-end", "client", r#"
+local function Looped(Tag, Setup, Start)
+	local S = Instance.new("Sound")
+	S.SoundId = TWO
+	S.Parent = workspace
+	Frames(1)
+	S.Looped = true
+	Setup(S)
+	Start(S)
+	S.DidLoop:Wait()
+	-- (the read in DidLoop's frame, at its Heartbeat, and a frame later)
+	local At = S.TimePosition
+	Frames(1)
+	local Same = S.TimePosition == At
+	Frames(1)
+	local Next = S.TimePosition
+	print(Tag, string.format("%.3f", At), At == math.round(At * 1000) / 1000, Same, Next == math.round(Next * 1000) / 1000)
+	S:Destroy()
+end
+local function Region(S)
+	S.PlaybackRegionsEnabled = true
+	S.LoopRegion = NumberRange.new(0.6, 0.8)
+	S.TimePosition = 1.5
+end
+Looped("L1", Region, function(S) S:Play() end)
+Looped("L10", Region, function(S) S:Resume() end)
+Looped("L4", function(S) S.TimePosition = 2.5 end, function(S) S:Play() end)
+Looped("L5", function(S)
+	S.PlaybackRegionsEnabled = true
+	S.PlaybackRegion = NumberRange.new(0.5, 1.5)
+	S.TimePosition = 1.8
+end, function(S) S:Play() end)
+Looped("L9", function() end, function(S)
+	S:Play()
+	Frames(6)
+	S.TimePosition = 2.5
+end)
+"#);
+    assert_in_order(&lines, &["L1 0.717 false true true", "L10 0.717 false true true", "L4 0.017 true true true", "L5 0.517 true true true", "L9 0.017 true true true"]);
+}
+
+/// In an edit run Sounds load and the methods fire their events, but no playhead moves: TimePosition holds, no Ended (Studio 0.748's
+/// edit DataModel, S02 kit edit.luau; two hidden Studio sessions, two rounds each)
+#[test]
+fn an_edit_run_loads_sounds_but_plays_none() {
+    let lines = lines_of("edit", "edit", r#"
+local S = New(TWO, "s")
+task.wait(0.1)
+Say("loaded", S.IsLoaded, S.TimeLength)
+S:Play()
+task.wait(2.5)
+Say("after", S.TimePosition, S.Playing, S.IsPlaying)
+S:Stop()
+task.wait(0.1)
+"#);
+    assert_in_order(&lines, &["s event Loaded rbxassetid://9100000007", "loaded true 2", "s event Played rbxassetid://9100000007", "after 0 true true", "s event Stopped rbxassetid://9100000007"]);
+    assert!(!lines.iter().any(|line| line.contains("event Ended")), "{lines:#?}");
+}
+
+/// A server's Sound played in ServerStorage and moved into the Workspace inside a Model reaches its client at its TimePosition as read
+/// then, and the client's copy loads and plays from it (S02 kit server.luau R4; two sessions)
+#[test]
+fn a_server_tree_with_a_playing_sound_reaches_its_client_at_the_read() {
+    let lines = lines_of("tree-replicated", "loopback", r#"
+return {
+	Server = function(Context)
+		local M = Instance.new("Model")
+		local S = Instance.new("Sound")
+		S.Name = "R4"
+		S.SoundId = TWO
+		S.Parent = M
+		M.Parent = game:GetService("ServerStorage")
+		S:Play()
+		task.wait(0.5)
+		M.Name = "R4Model"
+		M.Parent = workspace
+		task.wait(1.5)
+	end,
+	Client = function(Context)
+		local S = workspace:WaitForChild("R4Model"):WaitForChild("R4")
+		Say("arrived", S.Playing, S.TimePosition > 0.45 and S.TimePosition < 0.6)
+		task.wait(0.5)
+		Say("plays", S.IsLoaded, S.TimePosition > 0.9)
+		print("@done")
+	end,
+}
+"#);
+    assert_in_order(&lines, &["client: arrived true true", "client: plays true true"]);
 }

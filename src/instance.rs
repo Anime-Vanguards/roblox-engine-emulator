@@ -1339,6 +1339,10 @@ fn reparent(
     for hook in &hooks.hierarchy_changed {
         hook(state, id, old_parent, new_parent);
     }
+    // (the Sounds that came into the DataModel or left it with it load or unload as one that moved itself: world/sound.rs tree_moved)
+    if inside_before != inside_after && !state.dom.at(id).children.is_empty() {
+        crate::world::sound::tree_moved(state, reflection, id, inside_after);
+    }
     // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now: services/tools.rs)
     if Some(state.dom.at(id).class) == state.collection.tools.class {
         super::services::tools::moved(state, reflection, hooks, id, old_parent, new_parent);
@@ -1498,6 +1502,10 @@ fn copy_one(
     // (a copy of one of the harness's own scripts is the harness's too, whoever clones it: lua/modules.rs private_realm)
     if state.dom.harness_owned(original) {
         state.dom.set_harness_owned(copy);
+    }
+    // (a playing Sound's copy takes its TimePosition as read now: world/sound.rs copied)
+    if class == state.sounds.sound_class() {
+        crate::world::sound::copied(state, original, copy);
     }
     state.dom.refresh_name(reflection, copy);
     map.push((original, copy));

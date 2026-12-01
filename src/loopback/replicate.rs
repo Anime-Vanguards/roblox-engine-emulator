@@ -654,10 +654,12 @@ fn copy_into(server: &Engine, server_end: Option<&Endpoint>, joiner: &Joining, p
         let waiting: Vec<InstanceId> = server_state.project.model_assets.waiting().collect();
         mirror_waiting(&server_state, &mut client_state, &ids, waiting.into_iter());
     }
-    // (made in place with no hierarchy hook, tags and attributes too: the client's style pass takes the services' trees whole)
+    // (made in place with no hierarchy hook, tags and attributes too: the client's style pass takes the services' trees whole, its
+    // next sound step the Playing Sounds)
     for &(_, _, copy) in pairs {
         crate::styles::attached(&mut client_state, copy);
     }
+    crate::world::sound::joined(&mut client_state);
     bridge.stats.borrow_mut().created += created;
 }
 
@@ -810,6 +812,7 @@ fn copy_values(
             props.push((name, value));
         }
     }
+    crate::world::sound::put_read(server, class, from, &mut props);
     let (attributes, tags) = if source.has_cold() {
         let cold = source.cold();
         let attributes: crate::dom::Attributes = if cold.attributes.is_empty() {
@@ -1804,6 +1807,7 @@ fn node_of(state: &State, reflection: &Reflection, filter: &Filter, id: Instance
             props.push((name, value));
         }
     }
+    crate::world::sound::put_read(state, class, id, &mut props);
     let (attributes, tags) = if instance.has_cold() {
         let cold = instance.cold();
         let attributes = if cold.attributes.is_empty() {
