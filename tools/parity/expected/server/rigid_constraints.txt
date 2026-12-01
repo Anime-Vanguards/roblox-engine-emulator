@@ -1,0 +1,83 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+made ok false true false
+joined root R active true placed true at 0.5757 -1.4662 0.0859 0.9605 -0.1514 0.2334 0.2171 0.9324 -0.2888 -0.1739 0.3281 0.9285
+attachment0 written now false R | PreAnimation false R | PreSimulation false R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+attachment1 written now false R | PreAnimation false R | PreSimulation false R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+disabled false L active false
+enabled now true R | PreAnimation true R | PreSimulation true R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+no attachment1 false L active false
+attachment1 back now true R | PreAnimation true R | PreSimulation true R | PostSimulation true R | PreAnimation true R | PreSimulation true R | PostSimulation true R
+root position moved 1 placed true R
+part orientation moved false placed true R attachments kept true
+part position moved false placed true R attachments kept true
+part cframe root moved true placed true R
+outside L active false
+back R active true placed true R
+attachment1 moved R L placed true
+one part false R changed fired 4
+root by size L
+root by name HumanoidRootPart
+chain placed true true root HumanoidRootPart
+union first Weld Weld=BB Snap=BB Glue=BB RigidConstraint=AA WeldConstraint=AA Motor=AA Motor6D=AA AnimationConstraint=AA
+union first Snap Weld=BB Snap=BB Glue=BB RigidConstraint=AA WeldConstraint=AA Motor=AA Motor6D=AA AnimationConstraint=AA
+union first Glue Weld=BB Snap=BB Glue=BB RigidConstraint=AA WeldConstraint=AA Motor=AA Motor6D=AA AnimationConstraint=AA
+union first RigidConstraint Weld=BB Snap=BB Glue=BB RigidConstraint=BB WeldConstraint=AA Motor=AA Motor6D=AA AnimationConstraint=AA
+union first WeldConstraint Weld=BB Snap=BB Glue=BB RigidConstraint=BB WeldConstraint=BB Motor=AA Motor6D=AA AnimationConstraint=AA
+union first Motor Weld=BB Snap=BB Glue=BB RigidConstraint=BB WeldConstraint=BB Motor=BB Motor6D=AA AnimationConstraint=AA
+union first Motor6D Weld=BB Snap=BB Glue=BB RigidConstraint=BB WeldConstraint=BB Motor=BB Motor6D=BB AnimationConstraint=AA
+union first AnimationConstraint Weld=BB Snap=BB Glue=BB RigidConstraint=BB WeldConstraint=BB Motor=BB Motor6D=BB AnimationConstraint=BB
+active AnimationConstraint anchored pair false B
+active AnimationConstraint unanchored pair true A
+active AnimationConstraint parallel weld false true
+active AnimationConstraint parallel weld gone true
+active AnimationConstraint parallel motor6d false true
+active RigidConstraint anchored pair false B
+active RigidConstraint unanchored pair true A
+active RigidConstraint parallel weld false true
+active RigidConstraint parallel weld gone true
+active RigidConstraint parallel motor6d true false
+lists made joints {W1,AC2,RC3,W4} cp {P,Q1,Q2,Q3,Q4} cpt {Q4,P,Q3,Q2,Q1} root Q4 W1=true AC2=true RC3=true W4=true
+lists ac dynamic joints {W1,W4,RC3,AC2} cp {P,Q1,Q4,Q3} cpt {Q4,P,Q3,Q1} root Q4 W1=true AC2=false RC3=true W4=true
+lists ac kinematic joints {W1,W4,RC3,AC2} cp {P,Q1,Q4,Q3,Q2} cpt {Q4,P,Q2,Q3,Q1} root Q4 W1=true AC2=true RC3=true W4=true
+lists ac off joints {W1,W4,RC3} cp {P,Q1,Q4,Q3} cpt {Q4,P,Q3,Q1} root Q4 W1=true AC2=false RC3=true W4=true
+lists ac on joints {W1,W4,RC3,AC2} cp {P,Q1,Q4,Q3,Q2} cpt {Q4,P,Q2,Q3,Q1} root Q4 W1=true AC2=true RC3=true W4=true
+lists rc no attachment1 joints {W1,W4,AC2} cp {P,Q1,Q4,Q2} cpt {Q4,P,Q2,Q1} root Q4 W1=true AC2=true RC3=false W4=true
+lists rc attachment1 back joints {W1,W4,AC2,RC3} cp {P,Q1,Q4,Q2,Q3} cpt {Q4,P,Q3,Q2,Q1} root Q4 W1=true AC2=true RC3=true W4=true
+lists dynamic made joints {ACd5,W4,AC2,RC3,W1} cp {P,Q4,Q2,Q3,Q1} cpt {P,Q1,Q3,Q2,Q4} root P W1=true AC2=true RC3=true W4=true ACd5=false
+lists dynamic kinematic joints {W1,W4,AC2,RC3,ACd5} cp {P,Q1,Q4,Q2,Q3,Q5} cpt {Q5,P,Q4,Q3,Q2,Q1} root Q5 W1=true AC2=true RC3=true W4=true ACd5=true
+lists q2 {AC2} {Q2,P} q3 {RC3} {Q3,P}
+break 1 before {Weld1,AnimationConstraint2,WeldConstraint3,RigidConstraint4,ACd5,Motor6D6}
+break 1 kept Weld1=false AnimationConstraint2=false WeldConstraint3=true RigidConstraint4=true ACd5=false Motor6D6=false after {RigidConstraint4}
+break 1 fired Weld1,AnimationConstraint2,ACd5,Motor6D6
+break 1 put back AnimationConstraint2 true {RigidConstraint4,AnimationConstraint2}
+break 2 before {AnimationConstraint1,WeldConstraint2,Weld3,ACd4,RigidConstraint5}
+break 2 kept AnimationConstraint1=false WeldConstraint2=true Weld3=false ACd4=false RigidConstraint5=true after {RigidConstraint5}
+break 2 fired AnimationConstraint1,Weld3,ACd4
+break 2 put back AnimationConstraint1 true {RigidConstraint5,AnimationConstraint1}
+model break AnimationConstraint 0 of 4 root Limb4
+model break RigidConstraint 4 of 4 root Root
+model break Motor6D 0 of 4 root Limb4
+home AnimationConstraint jointsservice false B
+home AnimationConstraint folder true A
+home AnimationConstraint worldmodel true A
+home AnimationConstraint worldmodel joint outside false B
+home RigidConstraint jointsservice false B
+home RigidConstraint folder true A
+home RigidConstraint worldmodel true A
+home RigidConstraint worldmodel joint outside false B
+home Weld jointsservice true A
+home Weld folder true A
+home Weld worldmodel true A
+home Weld worldmodel joint outside false B
+mass 2.0999999 2.0999999 A
+slow M rate 0.000001 placed true turned true
+slow C rate 0.000001 placed true turned true
+slow M rate 0.00001 placed true turned true
+slow C rate 0.00001 placed true turned true
+slow M rate 0.0001 placed true turned true
+slow C rate 0.0001 placed true turned true
+slow motor placed true turned true
+idle moved true true true
+idle placed motors true constraints true with rigid true
+idle rigid elbow RigidConstraint active true root HumanoidRootPart

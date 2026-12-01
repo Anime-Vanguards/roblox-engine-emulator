@@ -355,10 +355,6 @@
 	],
 	"part_connected": [
 		{
-			"line": "con-RigidConstraint ",
-			"why": "a RigidConstraint joins its attachments' parts into one assembly on a client (root, connected parts); ree does not model RigidConstraint"
-		},
-		{
 			"line": "in-folder A ",
 			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
 		},
@@ -1161,6 +1157,36 @@
 		{
 			"line": "service Terrain.",
 			"why": "read-only property: Terrain's CurrentPhysicalProperties, ExtentsSize (2044 252 2044), IsSmooth, MaxExtents, ResizeIncrement, ResizeableFaces and SpecificGravity have values in a client; ree reads nil or 0"
+		}
+	],
+	"rigid_constraints": [
+		{
+			"line": "lists dynamic made ",
+			"why": "a part that a solver-driven constraint (here an AnimationConstraint that is not kinematic) joins to another part roots its free assembly ahead of the later made part on a client (backlog ROOT-BESIDE-SOLVER-CONSTRAINT); ree takes the later made part"
+		},
+		{
+			"line": "lists dynamic kinematic ",
+			"why": "GetConnectedParts(true)'s tree walk after joints left and came back and the root changed: a client orders a part's children its own way (backlog ASM-TREE-CHILD-ORDER); ree takes the newest listed joint's child first"
+		},
+		{
+			"line": "slow M rate 0.000001 ",
+			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
+		},
+		{
+			"line": "slow C rate 0.000001 ",
+			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
+		},
+		{
+			"line": "slow M rate 0.00001 ",
+			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
+		},
+		{
+			"line": "slow C rate 0.00001 ",
+			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
+		},
+		{
+			"line": "slow motor ",
+			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
 		}
 	],
 	"service_answers": [

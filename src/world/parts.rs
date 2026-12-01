@@ -2,17 +2,21 @@
 //! server answer them (tools/parity/probes/part_methods.luau, part_joints.luau, part_walks.luau; client and server alike unless said):
 //!
 //! - BasePart:GetRootPart is AssemblyRootPart (nil outside every WorldRoot).
-//! - A part's joints are one list a client keeps ([`joints::part_joints`]: the active rigid JointInstances and WeldConstraints, each
-//!   going to the end of its parts' lists when it becomes active and leaving by the last one taking its place). GetJoints lists them
-//!   ([`joints_of`]); GetConnectedParts() is the part and the part each of its joints joins it to, in that order, one for each joint
-//!   (two welds to one part list it twice), and the part alone outside every world.
+//! - A part's joints are one list a client keeps ([`joints::part_joints`]: the active rigid JointInstances, WeldConstraints,
+//!   AnimationConstraints and RigidConstraints, each going to the end of its parts' lists when it becomes active and leaving by the
+//!   last one taking its place; an AnimationConstraint's IsKinematic written takes it out and puts it back). GetJoints lists them
+//!   ([`joints_of`]); GetConnectedParts() is the part and the part each of its joints that links joins it to, in that order, one for
+//!   each joint (two welds to one part list it twice; an AnimationConstraint that is not kinematic links none), and the part alone
+//!   outside every world.
 //! - GetConnectedParts(true) is every part a walk over those joints reaches (anchored ones too, past them), an empty list outside
 //!   every world: in a component that holds an anchored part, the order a stack walk from the part finds them in ([`stack_walk`]); in
 //!   one that holds none, its assembly's tree from the root, each part before its children, the child its newest joint holds first
 //!   ([`assembly_tree`], [`tree_walk`]).
-//! - JointInstance.Active: whether the joint is an edge of its assembly's tree ([`assembly_tree`]): a joint between two anchored
-//!   parts, between two assemblies, or one a tree leaves out (a cycle's, a parallel joint's) is not.
-//! - BreakJoints takes a part's rigid joints in its list (the JointInstances, then the WeldConstraints) out of the tree, parts and
+//! - JointInstance.Active (WeldConstraint, AnimationConstraint and RigidConstraint.Active alike): whether the joint is an edge of its
+//!   assembly's tree ([`assembly_tree`]): a joint between two anchored parts, between two assemblies, or one a tree leaves out (a
+//!   cycle's, a parallel joint's) is not.
+//! - BreakJoints takes a part's joints in its list (the JointInstances and AnimationConstraints, then the WeldConstraints; not a
+//!   RigidConstraint) out of the tree, parts and
 //!   children kept and not destroyed (a joint put back joins again), Model:BreakJoints each descendant part's; MakeJoints makes none (surfaces no longer join parts).
 //!
 //! The work clock charges what a client spends on each call (cost.rs method, CONNECTED_PART, JOINT_LISTED).
@@ -97,7 +101,7 @@ fn connected(state: &mut State, reflection: &Reflection, part: InstanceId, recur
     }
     if !recursive {
         let mut found = vec![part];
-        found.extend(joints::part_joints(state, reflection, part).into_iter().map(|entry| entry.other));
+        found.extend(linking(state, reflection, part).into_iter().map(|entry| entry.other));
         return found;
     }
     // (the component: each part's list, as a walk from the part reaches them)
@@ -106,7 +110,7 @@ fn connected(state: &mut State, reflection: &Reflection, part: InstanceId, recur
     let mut index = 0;
     while index < order.len() {
         let at = order[index];
-        let entries = joints::part_joints(state, reflection, at);
+        let entries = linking(state, reflection, at);
         for entry in &entries {
             if !lists.contains_key(&entry.other) && !order.contains(&entry.other) {
                 order.push(entry.other);
@@ -121,6 +125,14 @@ fn connected(state: &mut State, reflection: &Reflection, part: InstanceId, recur
     let root = joints::root_part(state, reflection, part).unwrap_or(part);
     let tree = assembly_tree(state, reflection, &lists, root);
     tree_walk(&tree, root)
+}
+
+/// `part`'s joints in its list that link it ([`joints::JointEntry::links`]: an AnimationConstraint that is not kinematic is listed and
+/// links nothing).
+fn linking(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<joints::JointEntry> {
+    let mut entries = joints::part_joints(state, reflection, part);
+    entries.retain(|entry| entry.links);
+    entries
 }
 
 /// The order GetConnectedParts(true) lists a component holding an anchored part in (measured on 29 walks over chains, trees, cycles
@@ -151,8 +163,8 @@ struct Tree {
 /// The tree a client keeps for an assembly (`lists`: its parts' joint lists; `root` its root): its joints taken in turn, each joining
 /// its two parts unless they are joined already (a union over the parts), in the order (measured on 50 free assemblies of three to
 /// eight parts, cycles welded in every order, the root picked by size or RootPriority, other parts made bigger, and through
-/// JointInstance.Active): the Weld kinds before WeldConstraint, Motor and Motor6D (as several anchored parts' union takes them:
-/// joints.rs claims), then the joints touching the better ranked part first (the root's own ranking, joints.rs part_rank), then the
+/// JointInstance.Active): the Weld kinds before RigidConstraint, WeldConstraint, Motor, Motor6D and AnimationConstraint (as several
+/// anchored parts' union takes them: joints.rs claims), then the joints touching the better ranked part first (the root's own ranking, joints.rs part_rank), then the
 /// newer first. Each part then hangs from the part its tree joint holds it to.
 fn assembly_tree(state: &State, reflection: &Reflection, lists: &FxHashMap<InstanceId, Vec<joints::JointEntry>>, root: InstanceId) -> Tree {
     let parts: Vec<InstanceId> = lists.keys().copied().collect();
@@ -243,7 +255,7 @@ fn active(state: &mut State, reflection: &Reflection, joint: InstanceId) -> bool
     let inside: FxHashSet<InstanceId> = members.iter().copied().collect();
     let mut lists: FxHashMap<InstanceId, Vec<joints::JointEntry>> = FxHashMap::default();
     for &part in members.iter() {
-        let entries = joints::part_joints(state, reflection, part).into_iter().filter(|entry| inside.contains(&entry.other)).collect();
+        let entries = linking(state, reflection, part).into_iter().filter(|entry| inside.contains(&entry.other)).collect();
         lists.insert(part, entries);
     }
     assembly_tree(state, reflection, &lists, root).edges.contains(&joint)
@@ -293,10 +305,11 @@ fn loose_joints(state: &mut State, reflection: &Reflection, part: InstanceId, wo
         }
     }
     let Some(constraint) = reflection.class_id("Constraint") else { return (single, double) };
-    let no_collision = reflection.class_id("NoCollisionConstraint");
+    // (NoCollisionConstraints are not listed; AnimationConstraints and RigidConstraints are in the joints' list: joints::part_joints)
+    let unlisted: Vec<_> = ["NoCollisionConstraint", "AnimationConstraint", "RigidConstraint"].iter().filter_map(|text| reflection.class_id(text)).collect();
     let one_attachment: Vec<_> = ["VectorForce", "Torque", "LinearVelocity", "AngularVelocity"].iter().filter_map(|text| reflection.class_id(text)).collect();
     let classes: Vec<_> = (0..reflection.classes.len() as crate::ClassId)
-        .filter(|&class| reflection.class(class).is_a(constraint) && Some(class) != no_collision)
+        .filter(|&class| reflection.class(class).is_a(constraint) && !unlisted.iter().any(|&other| reflection.class(class).is_a(other)))
         .collect();
     for class in classes {
         let single_class = one_attachment.iter().any(|&one| reflection.class(class).is_a(one));
@@ -711,7 +724,7 @@ pub fn install(engine: &Rc<Engine>) {
     drop(add);
 
     if let Some(active_name) = name("Active") {
-        for owner in [Some(joint_instance), class("WeldConstraint")].into_iter().flatten() {
+        for owner in [Some(joint_instance), class("WeldConstraint"), class("AnimationConstraint"), class("RigidConstraint")].into_iter().flatten() {
             behaviors.add_getter(owner, active_name, getter(|_, engine, id| {
                 Ok(LuaValue::Boolean(active(&mut engine.state.borrow_mut(), &engine.reflection, id)))
             }));
@@ -729,11 +742,14 @@ pub(super) fn break_model_joints(engine: &Rc<Engine>, model: InstanceId) {
     break_joints(engine, &parts);
 }
 
-/// BasePart:BreakJoints of each of `parts`: its rigid joints in its list, the JointInstances first, then the WeldConstraints (the
-/// order their AncestryChanged fire in), each out of the tree as a script's Parent = nil takes it (no Destroying; it may come back).
+/// BasePart:BreakJoints of each of `parts`: its rigid joints in its list, the JointInstances and AnimationConstraints (kinematic or
+/// not) first, then the WeldConstraints (the order their AncestryChanged fire in), each out of the tree as a script's Parent = nil
+/// takes it (no Destroying; it may come back); a RigidConstraint stays (Studio 0.747, a playing client and its server:
+/// rigid_constraints.luau).
 fn break_joints(engine: &Rc<Engine>, parts: &[InstanceId]) {
     for &part in parts {
-        let entries = joints::part_joints(&mut engine.state.borrow_mut(), &engine.reflection, part);
+        let mut entries = joints::part_joints(&mut engine.state.borrow_mut(), &engine.reflection, part);
+        entries.retain(|entry| !entry.rigid_constraint);
         let order: Vec<InstanceId> = entries.iter().filter(|entry| !entry.weld_constraint).chain(entries.iter().filter(|entry| entry.weld_constraint)).map(|entry| entry.joint).collect();
         for joint in order {
             if engine.state.borrow().dom.get(joint).is_some() {

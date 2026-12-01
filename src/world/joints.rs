@@ -97,8 +97,9 @@
 //! A legacy Motor turns by its CurrentAngle toward its DesiredAngle ([`legacy_angle`], [`step_motors`]). Each part's list of all its
 //! active joints ([`Joints::listed`]) answers world/parts.rs (GetJoints, GetConnectedParts, JointInstance.Active, BreakJoints).
 //! An AnimationConstraint with IsKinematic on is a rigid joint of its own kind between its attachments' parts, posed by its
-//! Transform as a Motor6D ([`attached_parts`]: what places it when; not in the lists of active joints, as GetJoints lists it among the
-//! constraints). Not modelled: RigidConstraint and the other constraints (solver-driven, nothing is simulated).
+//! Transform as a Motor6D, and a RigidConstraint one whose Transform is the identity ([`attached_parts`]: what places them when;
+//! both in each part's list of all its joints, an AnimationConstraint that is not kinematic too, linking nothing). Not modelled:
+//! the other constraints (solver-driven, nothing is simulated).
 
 use std::{
     cell::{Cell, RefCell},
@@ -119,8 +120,8 @@ enum Kind {
     /// A rigid JointInstance: C0, C1 (and a Motor6D's Transform)
     Joint,
     WeldConstraint,
-    /// A kinematic AnimationConstraint: its parts are its attachments' parents, its C0 and C1 their CFrames, and its Transform
-    /// poses it as a Motor6D's does ([`attached_parts`])
+    /// A kinematic AnimationConstraint or a RigidConstraint: its parts are its attachments' parents, its C0 and C1 their CFrames,
+    /// and an AnimationConstraint's Transform poses it as a Motor6D's does ([`attached_parts`])
     Attached,
 }
 
@@ -163,10 +164,11 @@ struct Setup {
     workspace: Option<ClassId>,
     joints_service: Option<ClassId>,
     seats: Vec<ClassId>,
-    /// An AnimationConstraint's attachments and the switch that makes it a joint ([`Kind::Attached`])
+    /// An AnimationConstraint's attachments and the switch that makes it a joint ([`Kind::Attached`]); a RigidConstraint, always one
     attachment0: Option<NameId>,
     attachment1: Option<NameId>,
     is_kinematic: Option<NameId>,
+    rigid_constraint: Option<ClassId>,
     /// Whether each class is a BasePart, by class id (an attachment's parent is an attached joint's part: [`attached_parts`])
     parts: Vec<bool>,
     /// Kind by class id
@@ -184,8 +186,8 @@ impl Setup {
         self.parts.get(class as usize).copied().unwrap_or(false)
     }
 
-    /// Where a joint of `class` comes in [`claims`]' order: a Weld, ManualWeld, Snap, Glue or ManualGlue 0, a WeldConstraint 1, a
-    /// Motor 2, a Motor6D 3.
+    /// Where a joint of `class` comes in [`claims`]' order: a Weld, ManualWeld, Snap, Glue or ManualGlue 0, a RigidConstraint 1, a
+    /// WeldConstraint 2, a Motor 3, a Motor6D 4, an AnimationConstraint 5.
     fn union_rank(&self, class: ClassId) -> u8 {
         self.ranks.get(class as usize).copied().unwrap_or(0)
     }
@@ -1102,8 +1104,9 @@ pub fn install(engine: &Rc<Engine>) {
     // adds to its AssemblyMass; tools/parity/probes/assembly_roots.luau); Rotate, RotateP, RotateV and VelocityMotor link nothing
     let rigid: Vec<ClassId> = ["Weld", "Snap", "ManualWeld", "Motor", "Glue", "ManualGlue"].iter().filter_map(|text| class(text)).collect();
     // An AnimationConstraint with IsKinematic on links its attachments' parts as a Motor6D links Part0 and Part1 (Studio 0.747, a
-    // playing client and its server: tools/parity/probes/animation_constraints.luau; [`attached_parts`])
-    let animation_constraint = class("AnimationConstraint");
+    // playing client and its server: tools/parity/probes/animation_constraints.luau; [`attached_parts`]), and a RigidConstraint as one
+    // whose Transform is the identity (tools/parity/probes/rigid_constraints.luau)
+    let (animation_constraint, rigid_constraint) = (class("AnimationConstraint"), class("RigidConstraint"));
     let kinds = reflection
         .classes
         .iter()
@@ -1112,7 +1115,7 @@ pub fn install(engine: &Rc<Engine>) {
                 Kind::WeldConstraint
             } else if rigid.iter().any(|&joint| info.is_a(joint)) {
                 Kind::Joint
-            } else if animation_constraint.is_some_and(|attached| info.is_a(attached)) {
+            } else if [animation_constraint, rigid_constraint].iter().flatten().any(|&attached| info.is_a(attached)) {
                 Kind::Attached
             } else {
                 Kind::Other
@@ -1120,16 +1123,23 @@ pub fn install(engine: &Rc<Engine>) {
         })
         .collect();
     let (motor, motor6d) = (class("Motor"), class("Motor6D"));
+    // (measured with a part between two anchored parts, each linked by a kind, in both orders: Studio 0.747, a playing client and its
+    // server, rigid_constraints.luau)
+    let is = |info: &crate::reflection::ClassInfo, class: Option<ClassId>| class.is_some_and(|class| info.is_a(class));
     let ranks = reflection
         .classes
         .iter()
         .map(|info| {
             if info.is_a(weld_constraint) {
-                1
-            } else if motor6d.is_some_and(|motor6d| info.is_a(motor6d)) {
-                3
-            } else if motor.is_some_and(|motor| info.is_a(motor)) {
                 2
+            } else if is(info, motor6d) {
+                4
+            } else if is(info, motor) {
+                3
+            } else if is(info, animation_constraint) {
+                5
+            } else if is(info, rigid_constraint) {
+                1
             } else {
                 0
             }
@@ -1162,6 +1172,7 @@ pub fn install(engine: &Rc<Engine>) {
         attachment0: name("Attachment0"),
         attachment1: name("Attachment1"),
         is_kinematic: name("IsKinematic"),
+        rigid_constraint,
         parts: reflection.classes.iter().map(|info| info.is_a(base_part)).collect(),
         kinds,
         ranks,
@@ -1195,13 +1206,6 @@ pub fn install(engine: &Rc<Engine>) {
     state.joints.watch = watched;
     drop(state);
     engine.hooks.borrow_mut().instance_freed.push(Box::new(forget));
-    // AnimationConstraint.Active: whether it links its two parts now (measured with attached_parts: false until it is in the world
-    // between two parts, false while disabled, not IsKinematic or with both attachments under one part)
-    if let (Some(attached), Some(active)) = (animation_constraint, name("Active")) {
-        engine.behaviors.borrow_mut().add_getter(attached, active, crate::services::getter(|_, engine, id| {
-            Ok(mlua::Value::Boolean(attached_active(&mut engine.state.borrow_mut(), &engine.reflection, id)))
-        }));
-    }
     if let Some(root_name) = name("AssemblyRootPart") {
         engine.behaviors.borrow_mut().add_getter(base_part, root_name, crate::services::getter(|lua, engine, id| {
             let root = root_part(&mut engine.state.borrow_mut(), &engine.reflection, id);
@@ -1960,6 +1964,10 @@ fn attachments(state: &State, setup: &Setup, joint: InstanceId) -> [Option<Insta
 ///   ([`step_transforms`]); a Transform write fires no Changed;
 /// - a Position / Orientation write to one of its parts rewrites no attachment: the part moves, and the assembly settles from its
 ///   root at once, so a part below the root stays where the joint holds it and the root carries the rest ([`move_alone`]).
+///
+/// A RigidConstraint is such a joint whose Transform is the identity, always kinematic, by the same rules (Studio 0.747, a playing
+/// client and its server, two sessions each: placed to 1e-6, the root, Active, each change's placing at once or after
+/// PreSimulation, Position / Orientation writes, homes: tools/parity/probes/rigid_constraints.luau). An Animator does not pose it.
 fn attached_parts(state: &State, setup: &Setup, joint: InstanceId) -> [Option<InstanceId>; 2] {
     attachments(state, setup, joint).map(|attachment| {
         let parent = state.dom.parent_of(attachment?)?;
@@ -1967,9 +1975,10 @@ fn attached_parts(state: &State, setup: &Setup, joint: InstanceId) -> [Option<In
     })
 }
 
-/// Whether an attached joint is kinematic: one that is not links nothing (the solver drives it: not modelled).
+/// Whether an attached joint is kinematic: an AnimationConstraint with IsKinematic on, a RigidConstraint always; one that is not
+/// links nothing (the solver drives it: not modelled).
 fn kinematic(state: &State, setup: &Setup, joint: InstanceId) -> bool {
-    setup.is_kinematic.is_some_and(|name| state.dom.boolean(joint, name) == Some(true))
+    setup.rigid_constraint.is_some_and(|class| state.dom.at(joint).class == class) || setup.is_kinematic.is_some_and(|name| state.dom.boolean(joint, name) == Some(true))
 }
 
 /// [`across`] for an attached joint: its attachments' CFrames its C0 and C1, its Transform (the identity while it places its parts
@@ -2655,12 +2664,13 @@ fn active_parts(state: &State, reflection: &Reflection, setup: &Setup, joint: In
 }
 
 /// The parts of `joint` while it is active, as [`active_parts`] reads it, for a joint of any kind the index keeps (a WeldConstraint
-/// too, which is never active in JointsService: [`homed_in`]): the joints a part's GetJoints lists ([`Joints::listed`]).
+/// too, which is never active in JointsService: [`homed_in`]): the joints a part's GetJoints lists ([`Joints::listed`]). An
+/// AnimationConstraint is listed whether it is kinematic or not, as a client keeps it in the one list with the joints (Studio 0.747,
+/// a playing client and its server: rigid_constraints.luau; one that is not kinematic links nothing: [`JointEntry::links`]).
 fn listed_now(state: &State, reflection: &Reflection, setup: &Setup, joint: InstanceId, moving: Option<&Moving>) -> Option<[InstanceId; 2]> {
     let instance = state.dom.get(joint)?;
     let kind = setup.kind(instance.class);
-    // (an AnimationConstraint is a constraint to GetJoints, which lists it among them: world/parts.rs loose_joints)
-    if kind == Kind::Other || kind == Kind::Attached || state.dom.boolean(joint, setup.enabled) == Some(false) {
+    if kind == Kind::Other || state.dom.boolean(joint, setup.enabled) == Some(false) {
         return None;
     }
     let [Some(part0), Some(part1)] = parts_of_kind(state, setup, joint, kind) else { return None };
@@ -2936,16 +2946,6 @@ pub fn root_part(state: &mut State, reflection: &Reflection, part: InstanceId) -
     tree.of(part).map(|(assembly, ..)| assembly.nodes[0].part)
 }
 
-/// Whether an attached joint links its two parts now ([`attached_parts`]).
-pub fn attached_active(state: &mut State, reflection: &Reflection, joint: InstanceId) -> bool {
-    let Some(setup) = setup_of(state) else { return false };
-    if setup.kind(state.dom.at(joint).class) != Kind::Attached {
-        return false;
-    }
-    ensure_scanned(state, reflection, &setup);
-    linked_pair(&state.joints, joint).is_some()
-}
-
 /// One of a part's joints as world/parts.rs reads them ([`part_joints`]).
 pub(super) struct JointEntry {
     pub joint: InstanceId,
@@ -2953,14 +2953,19 @@ pub(super) struct JointEntry {
     pub other: InstanceId,
     /// When it was listed: a newer joint was listed later ([`Joints::listed_stamps`])
     pub stamp: u64,
-    /// Its kind's place in the order a tree takes links in ([`Setup::union_rank`]: the Weld kinds 0, WeldConstraint 1, Motor 2,
-    /// Motor6D 3)
+    /// Its kind's place in the order a tree takes links in ([`Setup::union_rank`]: the Weld kinds 0, RigidConstraint 1,
+    /// WeldConstraint 2, Motor 3, Motor6D 4, AnimationConstraint 5)
     pub rank: u8,
     pub weld_constraint: bool,
+    /// A RigidConstraint (BreakJoints leaves it)
+    pub rigid_constraint: bool,
+    /// Whether it links its parts: all but an AnimationConstraint that is not kinematic, which GetJoints lists and the walks pass by
+    pub links: bool,
 }
 
-/// `part`'s active joints of the kinds the index keeps (the rigid JointInstances and WeldConstraints), in the one list a client keeps
-/// them in ([`Joints::listed`]), the index and the lists readied first; none outside every world.
+/// `part`'s active joints of the kinds the index keeps (the rigid JointInstances, WeldConstraints, AnimationConstraints and
+/// RigidConstraints), in the one list a client keeps them in ([`Joints::listed`]), the index and the lists readied first; none
+/// outside every world.
 pub(super) fn part_joints(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<JointEntry> {
     let Some(setup) = setup_of(state) else { return Vec::new() };
     ensure_scanned(state, reflection, &setup);
@@ -2969,12 +2974,15 @@ pub(super) fn part_joints(state: &mut State, reflection: &Reflection, part: Inst
         .filter_map(|&joint| {
             let [Some(part0), Some(part1)] = parts_of(state, &setup, joint) else { return None };
             let class = state.dom.at(joint).class;
+            let kind = setup.kind(class);
             Some(JointEntry {
                 joint,
                 other: if part0 == part { part1 } else { part0 },
                 stamp: state.joints.listed_stamps.get(&joint).copied().unwrap_or(0),
                 rank: setup.union_rank(class),
-                weld_constraint: setup.kind(class) == Kind::WeldConstraint,
+                weld_constraint: kind == Kind::WeldConstraint,
+                rigid_constraint: Some(class) == setup.rigid_constraint,
+                links: kind != Kind::Attached || kinematic(state, &setup, joint),
             })
         })
         .collect()
@@ -3219,9 +3227,9 @@ fn assemblies_of(state: &mut State, reflection: &Reflection, setup: &Setup, foun
 }
 
 /// Which anchored part each part of a component with several hangs from, as a playing client joins them (Studio 0.747, client and
-/// server alike, tools/parity/probes/assembly_roots.luau): its links are taken one at a time, a Weld, ManualWeld, Snap, Glue or
-/// ManualGlue before any WeldConstraint, a WeldConstraint before any Motor, a Motor before any Motor6D, and of one kind the later
-/// made joint first (the order they were made in, not linked in: a weld made first and parented last counts as made first; a clone's
+/// server alike, tools/parity/probes/assembly_roots.luau, rigid_constraints.luau): its links are taken one at a time, a Weld,
+/// ManualWeld, Snap, Glue or ManualGlue before any RigidConstraint, a RigidConstraint before any WeldConstraint, a WeldConstraint
+/// before any Motor, a Motor before any Motor6D, a Motor6D before any AnimationConstraint, and of one kind the later made joint first (the order they were made in, not linked in: a weld made first and parented last counts as made first; a clone's
 /// in the order the clone made them); each joins the parts on its two sides unless both sides already hang from an anchored part.
 /// So a part welded to several anchored parts hangs from the one its last made weld goes to (whichever was anchored first), a free
 /// piece between two anchored parts hangs whole from one end, and two free parts bridging the same two anchored parts can hang one
@@ -4220,6 +4228,10 @@ fn kinematic_changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, 
             state.joints.regroup(part);
         }
     }
+    // (its parts' lists of joints take it out, the last one taking its place, and put it back at the end, as a client's do: Studio
+    // 0.747, a playing client and its server, rigid_constraints.luau)
+    state.joints.detach_listed(joint);
+    refresh_attached(state, reflection, setup, joint, None);
     index_joint(state, reflection, setup, joint);
     let flips = relink(state, reflection, setup, joint);
     drop_flipped(&mut state.joints, &flips);
