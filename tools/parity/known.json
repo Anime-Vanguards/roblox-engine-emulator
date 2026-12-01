@@ -615,14 +615,6 @@
 			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
-			"line": "grounded C ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
-		},
-		{
-			"line": "grounded D ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
-		},
-		{
 			"line": "grounded E ",
 			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
@@ -632,14 +624,6 @@
 		},
 		{
 			"line": "grounded-later B ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
-		},
-		{
-			"line": "grounded-later C ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
-		},
-		{
-			"line": "grounded-later D ",
 			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{

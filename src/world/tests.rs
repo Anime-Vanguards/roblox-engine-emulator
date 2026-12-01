@@ -2969,8 +2969,8 @@ fn a_part_leaving_every_world_pays_for_the_joints_it_takes_out_of_their_lists() 
 /// A part that leaves every world looks only at its active joints (joints.rs left_every_world: a joint that is not active cannot
 /// become active by leaving), and one that enters a world only at its joints in a world: 100 parts, each named by 1,000 Welds out
 /// of the DataModel, moved out of the Workspace and back 50 times while a Weld is active elsewhere, take about the host time 100
-/// parts named by none take, and the work clock charges the two the same. Each part used to re-check every joint that named it
-/// as it left: 100,000 checks a trip.
+/// parts named by none take (each set's fastest of 9 rounds, taken in turn), and the work clock charges the two the same. Each
+/// part used to re-check every joint that named it as it left: 100,000 checks a trip.
 #[test]
 fn parts_named_by_joints_out_of_the_data_model_leave_on_little_host_time() {
     let (lua, engine) = start_play();
@@ -3026,16 +3026,28 @@ fn parts_named_by_joints_out_of_the_data_model_leave_on_little_host_time() {
             Trips(Set)
             shared.Work[Name] = os.clock() - Start
         end
+        function shared.Trips(Name)
+            Trips(shared.Sets[Name])
+        end
         shared.Active = Active
         "#,
     );
-    let mut host = Vec::new();
-    for name in ["Lone", "Named"] {
-        let start = std::time::Instant::now();
-        run(&lua, &engine, &format!("shared.Move(\"{name}\")"));
-        host.push(start.elapsed().as_secs_f64());
-    }
+    run(&lua, &engine, r#"shared.Move("Lone") shared.Move("Named")"#);
     run(&lua, &engine, r#"assert(math.abs(shared.Work.Named - shared.Work.Lone) < 1e-9, `the named parts' trips cost {shared.Work.Named} s of work where the lone ones' {shared.Work.Lone}`)"#);
+    let trips = compile(&lua, &engine, "local Name = ...; shared.Trips(Name)");
+    let time = |name: &str| {
+        let start = std::time::Instant::now();
+        call(&lua, &engine, &trips, name);
+        start.elapsed().as_secs_f64()
+    };
+    // (the two sets' rounds in turn, each set's fastest kept: a busy machine stretches rounds of either set, and can stretch the
+    // named set's rounds for a while, 100 to 200 ms each where one takes 9 ms; a joint looked at in each move costs every round,
+    // the fastest too)
+    let (mut lone, mut named) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..9 {
+        lone = lone.min(time("Lone"));
+        named = named.min(time("Named"));
+    }
     run(
         &lua,
         &engine,
@@ -3045,8 +3057,7 @@ fn parts_named_by_joints_out_of_the_data_model_leave_on_little_host_time() {
         assert(shared.Active.Parent == nil, "the active Weld stayed")
         "#,
     );
-    let (lone, named) = (host[0], host[1]);
-    assert!(named < 2.0 * lone + 0.05, "10,000 moves took {named:.3} s of host time for parts each named by 1,000 Welds out of the DataModel, {lone:.3} s for parts named by none");
+    assert!(named < 2.0 * lone + 0.005, "10,000 moves took {:.1} ms of host time (the fastest of 9 rounds) for parts each named by 1,000 Welds out of the DataModel, {:.1} ms for parts named by none", named * 1000.0, lone * 1000.0);
 }
 
 /// A part moved between two worlds, or out of every world and back, takes its active joints out of their parts' lists and puts them

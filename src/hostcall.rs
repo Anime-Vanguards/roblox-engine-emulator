@@ -526,16 +526,31 @@ mod tests {
         fn start(serve: impl Fn(TcpStream) + Send + Sync + 'static) -> TestHost {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
+            // (the accepting thread looks for connections every millisecond rather than blocking in accept: a stop needs no
+            // connection of its own to wake it, which a machine out of ephemeral ports cannot make)
+            listener.set_nonblocking(true).unwrap();
             let (stop, serving, connections) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicUsize::new(0)));
             let serve = Arc::new(serve);
             let (stopped, threads, counted) = (stop.clone(), serving.clone(), connections.clone());
             let accepting = std::thread::spawn(move || {
-                for stream in listener.incoming() {
-                    if stopped.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    let Ok(stream) = stream else { return };
+                loop {
+                    // (read before the look: a stop seen here comes after every connection made before it, so the look finds them)
+                    let stopping = stopped.load(Ordering::SeqCst);
+                    let stream = match listener.accept() {
+                        Ok((stream, _)) => stream,
+                        Err(error) if error.kind() == ErrorKind::WouldBlock && !stopping => {
+                            std::thread::sleep(Duration::from_millis(1));
+                            continue;
+                        }
+                        Err(_) => return,
+                    };
                     counted.fetch_add(1, Ordering::SeqCst);
+                    // (one the thread takes only after the stop is counted, not served: a busy machine can hold the thread back
+                    // past a whole call)
+                    if stopping {
+                        continue;
+                    }
+                    stream.set_nonblocking(false).unwrap();
                     stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
                     stream.set_write_timeout(Some(Duration::from_secs(30))).unwrap();
                     let serve = serve.clone();
@@ -545,21 +560,26 @@ mod tests {
             TestHost { address, stop, accepting: Some(accepting), serving, connections }
         }
 
-        fn connections(&self) -> usize {
+        /// How many connections were made to it, counted once it has stopped: each one made before this call, however late the
+        /// accepting thread took it
+        fn connections(mut self) -> usize {
+            self.stop();
             self.connections.load(Ordering::SeqCst)
+        }
+
+        fn stop(&mut self) {
+            let Some(accepting) = self.accepting.take() else { return };
+            self.stop.store(true, Ordering::SeqCst);
+            let _ = accepting.join();
+            for thread in std::mem::take(&mut *self.serving.lock().unwrap()) {
+                let _ = thread.join();
+            }
         }
     }
 
     impl Drop for TestHost {
         fn drop(&mut self) {
-            self.stop.store(true, Ordering::SeqCst);
-            let _ = TcpStream::connect(self.address);
-            if let Some(accepting) = self.accepting.take() {
-                let _ = accepting.join();
-            }
-            for thread in std::mem::take(&mut *self.serving.lock().unwrap()) {
-                let _ = thread.join();
-            }
+            self.stop();
         }
     }
 
@@ -802,24 +822,51 @@ mod tests {
     }
 
     /// A host that takes the request and never answers: the call waits until the run's deadline, then raises as the cap's and
-    /// ends the session
+    /// ends the session. The call returns no earlier than the deadline on the run's own clock. A try in which the host never read
+    /// the request (a busy machine held ree's thread or the host's past the deadline: ree sends nothing once it has come) cut no
+    /// exchange, and another is made with a deadline four times as far, up to three
     #[test]
     fn a_silent_host_holds_the_call_until_the_runs_deadline() {
-        let host = TestHost::start(answering(b""));
-        let link = link(&host);
-        let started = Instant::now();
-        let failure = link.call(b"req", Some(started + Duration::from_millis(300))).result.unwrap_err();
-        assert!(failure.capped, "{}", failure.message);
-        assert!(started.elapsed() >= Duration::from_millis(250) && started.elapsed() < Duration::from_secs(10));
-        assert!(link.lock().lost.is_some(), "the exchange was cut: the session ends");
-        // (a deadline gone already: no dial)
-        let fresh = self::link(&host);
-        assert!(fresh.call(b"req", Some(Instant::now() - Duration::from_millis(1))).result.unwrap_err().capped);
-        let session = fresh.lock();
-        assert!(session.connection.is_none() && session.lost.is_none(), "nothing happened to the session");
-        drop(session);
-        drop((link, fresh));
-        assert_eq!(host.connections(), 1);
+        let (mut cut, mut wait) = (false, Duration::from_millis(300));
+        for _ in 0..3 {
+            // (a host that takes the token and the request, notes that it read the request, and holds the connection until ree
+            // closes it)
+            let had = Arc::new(AtomicBool::new(false));
+            let host = TestHost::start({
+                let had = had.clone();
+                move |mut stream| {
+                    let _ = read_frame(&mut stream, 64);
+                    if read_frame(&mut stream, 64).is_some() {
+                        had.store(true, Ordering::SeqCst);
+                    }
+                    let _ = stream.read(&mut [0u8; 1]);
+                }
+            });
+            let link = link(&host);
+            let started = Instant::now();
+            let deadline = started + wait;
+            let failure = link.call(b"req", Some(deadline)).result.unwrap_err();
+            let ended = Instant::now();
+            assert!(failure.capped, "{}", failure.message);
+            assert!(ended >= deadline && ended < deadline + Duration::from_secs(10), "{:?} for a deadline of {wait:?}", ended - started);
+            let lost = link.lock().lost.is_some();
+            // (a deadline gone already: no dial)
+            let fresh = self::link(&host);
+            assert!(fresh.call(b"req", Some(Instant::now() - Duration::from_millis(1))).result.unwrap_err().capped);
+            let session = fresh.lock();
+            assert!(session.connection.is_none() && session.lost.is_none(), "nothing happened to the session");
+            drop(session);
+            drop((link, fresh));
+            assert_eq!(host.connections(), 1);
+            // (the host read the request: ree sent it before the deadline, which cut the exchange)
+            if had.load(Ordering::SeqCst) {
+                assert!(lost, "the exchange was cut: the session ends");
+                cut = true;
+                break;
+            }
+            wait *= 4;
+        }
+        assert!(cut, "in none of 3 tries, the last with a deadline of {:?}, did the host read the request", wait / 4);
     }
 
     /// A host that trickles its reply, a byte every 50 ms, makes progress all the time: the call still ends at its deadline (each
