@@ -483,19 +483,24 @@ coroutine.resume(shared.Requester)",
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A handler the harness itself resumes with coroutine.resume (not the scheduler) answers its request when it ends: four yielding
-/// handlers, two of which return (nothing, and a failure) and two raise; each requester goes on with its answer, and each raised
-/// error is in the Output once. (At identity 2, where the handler runs on the requesting thread.)
+/// A handler the harness itself resumes with coroutine.resume (not the scheduler) answers its request when it ends, once, at
+/// identity 2 (the handler on the requesting thread) as at 4 (on a Studio VM thread of its own, server.luau R.AnswerIn): yielding
+/// handlers, two of which return (nothing, and a failure) and two raise; at identity 4 one more waits in task.wait, which the resume
+/// ends early (its timer, due later, finds the run over). (At identity 2 that one is the requesting thread's own task.wait, which a
+/// resume does not end for the task library: the request's next wait refuses the thread.) Each requester goes on with its answer
+/// once, and each raised error is in the Output once. Before, at identity 4 the end reached the request only through the
+/// scheduler's own resumption, so none of these requests was answered (backlog ONREQUEST-STUDIO-NATIVE-RESUME).
 #[test]
 fn a_handler_ended_by_coroutine_resume_answers_its_request() {
-    let root = scratch("resumed-handler");
-    place(
-        &root,
-        "return function(Context)
+    for identity in ["2", "4"] {
+        let root = scratch(&format!("resumed-handler-{identity}"));
+        place(
+            &root,
+            "return function(Context)
 	local Handlers = {}
 	Context.OnRequest(function(Request)
 		table.insert(Handlers, coroutine.running())
-		coroutine.yield()
+		if Request.Key == 'early' then task.wait(0.3) else coroutine.yield() end
 		if Request.Key == 'fails' then return 'denied' end
 		if string.sub(Request.Key, 1, 6) == 'raises' then error('raised for ' .. Request.Key, 0) end
 		return nil
@@ -506,30 +511,37 @@ fn a_handler_ended_by_coroutine_resume_answers_its_request() {
 	for _, Handler in Handlers do
 		coroutine.resume(Handler)
 	end
-	task.wait(0.2)
+	task.wait(0.4)
 end",
-    );
-    write(
-        &root,
-        "server/Asker.server.luau",
-        "local Store = game:GetService('DataStoreService'):GetDataStore('Store')
-for _, Key in { 'fine', 'fails', 'raises one', 'raises two' } do
+        );
+        let keys = if identity == "4" { "'fine', 'fails', 'raises one', 'raises two', 'early'" } else { "'fine', 'fails', 'raises one', 'raises two'" };
+        write(
+            &root,
+            "server/Asker.server.luau",
+            &format!(
+                "local Store = game:GetService('DataStoreService'):GetDataStore('Store')
+for _, Key in {{ {keys} }} do
 	task.spawn(function()
 		local Ok, Answer = pcall(Store.GetAsync, Store, Key)
 		print('answered', Key, Ok, Answer)
 	end)
-end",
-    );
-    let summary = summary_with(&root, "2", "0.5", &[]);
-    let lines = messages_of(&summary);
-    for line in ["handlers waiting 4", "answered fine true nil", "answered fails false denied", "answered raises one true nil", "answered raises two true nil"] {
-        assert!(lines.contains(&line.to_string()), "{line}: {lines:?}");
+end"
+            ),
+        );
+        let summary = summary_with(&root, identity, "0.7", &[]);
+        let lines = messages_of(&summary);
+        let waiting = if identity == "4" { "handlers waiting 5" } else { "handlers waiting 4" };
+        assert!(lines.contains(&waiting.to_string()), "identity {identity}: {lines:?}");
+        let answers = ["answered fine true nil", "answered fails false denied", "answered raises one true nil", "answered raises two true nil", "answered early true nil"];
+        for line in &answers[..if identity == "4" { 5 } else { 4 }] {
+            assert_eq!(lines.iter().filter(|seen| seen == line).count(), 1, "identity {identity}, {line}: {lines:?}");
+        }
+        for key in ["raises one", "raises two"] {
+            assert_eq!(lines.iter().filter(|line| line.contains(&format!("raised for {key}"))).count(), 1, "identity {identity}, {key}: {lines:?}");
+        }
+        assert_eq!(summary["errors"], 2, "identity {identity}: {summary}");
+        let _ = std::fs::remove_dir_all(&root);
     }
-    for key in ["raises one", "raises two"] {
-        assert_eq!(lines.iter().filter(|line| line.contains(&format!("raised for {key}"))).count(), 1, "{key}: {lines:?}");
-    }
-    assert_eq!(summary["errors"], 2, "{summary}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The harness's export answers the runner's lookups through a metatable (`__index`), which schedules a require of the harness's
@@ -699,12 +711,12 @@ end",
 
 /// A rejection is the handler's string as it is, its bytes whatever they are: a SetAsync the handler rejects with `string.char(0xE9)`
 /// or with the bytes FF 00 61 fails with exactly those bytes and writes nothing (the key stays unset), whether the handler answers at
-/// once or after a timer, at identities 2 and 4, and at identity 2 after the harness's coroutine.resume too. (At identity 4 the
-/// handler runs on a thread of the Studio VM, server.luau R.AnswerIn, whose end completes the request only when the scheduler resumes
-/// it: a coroutine.resume of it leaves the request waiting, backlog ONREQUEST-STUDIO-NATIVE-RESUME.)
+/// once, after a timer or after the harness's coroutine.resume, at identities 2 and 4 (where the handler runs on a thread of the
+/// Studio VM, server.luau R.AnswerIn).
 #[test]
 fn a_rejection_is_its_strings_own_bytes() {
-    for (identity, ways) in [("2", ["immediate", "timer", "resumed"].as_slice()), ("4", ["immediate", "timer"].as_slice())] {
+    for identity in ["2", "4"] {
+        let ways = ["immediate", "timer", "resumed"].as_slice();
         let asked = ways.iter().map(|way| format!("'{way}'")).collect::<Vec<_>>().join(", ");
         let lines = run_place(
             "rejection-bytes",

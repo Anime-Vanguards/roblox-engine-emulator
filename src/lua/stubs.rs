@@ -730,7 +730,8 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     r.set("StudioThread", unsafe { lua.create_c_function(studio_thread_c) }?)?;
     // R.RunAs(From, Body, Handler, Request): Body(Handler, Request) run on a thread of its own in the context of the thread From
     // (its VM, identity and globals: scripts.rs adopt), returning `(true, results...)` when it finishes without yielding (reusing
-    // the finished thread for subsequent calls of the same registrar) or `(false, thread)` when it yields (server.luau R.AnswerIn).
+    // the finished thread for subsequent calls of the same registrar) or `(false, thread)` when it yields (server.luau R.AnswerIn: Body
+    // answers the request as it ends, whoever resumes it).
     // Fast path runs directly on the Luau C stack (zero mlua registry refs, zero `exec_raw` pcalls); cold path (first call,
     // re-entrancy while yielded, or active memory categories) delegates to the mlua fallback in upvalue 2.
     let e = engine.clone();
@@ -885,14 +886,6 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         None => run_as_slow,
     };
     r.set("RunAs", run_as)?;
-    let e = engine.clone();
-    r.set(
-        "AwaitAs",
-        super::lua_fn(lua, move |_, (thread, finished): (LuaThread, LuaFunction)| {
-            e.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke { finished, crossed: false });
-            Ok(())
-        })?,
-    )?;
     // A BindableFunction's callback run on a thread of its own, its outcome handed to Finished (lua/bindable.rs run_own), priced
     // as a client's Invoke: cost.rs BINDABLE_INVOKE
     let e = engine.clone();

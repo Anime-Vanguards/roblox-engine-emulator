@@ -1717,17 +1717,28 @@ end
 -- Context.OnRequest's handler, set by the harness in the Studio VM (`--identity 4`, lua/vms.rs), for a request of the game's code:
 -- it runs in its own VM at its identity (the context of the thread that set it), on a thread of its own, and the request waits
 -- for it to end (resumed at the next deferred point, as a BindableFunction's caller is); what it returns or raises is answered as
--- a handler on the requesting thread's is. (A cancel of the requesting thread leaves it running.)
-local RunRequest
+-- a handler on the requesting thread's is. (A cancel of the requesting thread leaves it running.) The handler's run answers its
+-- request as it ends, whoever resumed it last: the scheduler, or the harness's own coroutine.resume, as a handler on the requesting
+-- thread does at identity 2 (`Waiting`: a run that yielded, by its thread, to what answers its request; weak, so a run nothing
+-- resumes again goes with its thread).
+local RunRequest, Waiting = nil, setmetatable({}, { __mode = "k" })
 R.AnswerIn = function(Registrar, Handler, Request)
 	local Done, Ok, Failure = R.RunAs(Registrar, RunRequest, Handler, Request)
 	if Done then return Ok, Failure end
-	local Caller, Outcome = coroutine.running(), nil
-	R.AwaitAs(Ok, function(Ended) Outcome = Ended; R.Defer(Caller) end)
-	coroutine.yield()
-	return table.unpack(Outcome, 2, Outcome.n)
+	local Caller, Answered, Answer = coroutine.running(), false, nil
+	Waiting[Ok] = function(Ended, Failed) Answered, Answer, Failure = true, Ended, Failed; R.Defer(Caller) end
+	repeat coroutine.yield() until Answered
+	return Answer, Failure
 end
-RunRequest = ({ function(Handler, Request) return xpcall(Handler, debug.traceback, Request) end })[1]
+RunRequest = ({ function(Handler, Request)
+	local Ok, Failure = xpcall(Handler, debug.traceback, Request)
+	local Answer = Waiting[coroutine.running()]
+	if Answer then
+		Waiting[coroutine.running()] = nil
+		return Answer(Ok, Failure)
+	end
+	return Ok, Failure
+end })[1]
 
 -- Characters: Player:LoadCharacter and its family, and the loads the engine makes itself (Players.CharacterAutoLoads: a joining
 -- player's at its third frame, a dead one's after RespawnTime: services/players.rs). Measured in roblox-sim 0.747 sessions of a
