@@ -505,20 +505,171 @@ struct ClassPrices {
 
 impl ClassPrices {
     fn build(reflection: &Reflection) -> ClassPrices {
-        let classes = 0..reflection.class_count() as ClassId;
-        const HANGS: [&str; 8] = ["Attachment", "ParticleEmitter", "Beam", "Trail", "Light", "Decal", "Texture", "DataModelMesh"];
+        use crate::reflection::class_flags as cf;
+        let count = reflection.class_count();
+        let gui_base_2d = reflection.class_id("GuiBase2d");
+        let sound = reflection.class_id("Sound");
+        let particle_emitter = reflection.class_id("ParticleEmitter");
+        let beam = reflection.class_id("Beam");
+        let trail = reflection.class_id("Trail");
+        let light = reflection.class_id("Light");
+        let decal = reflection.class_id("Decal");
+        let texture = reflection.class_id("Texture");
+        let data_model_mesh = reflection.class_id("DataModelMesh");
+        let constraint = reflection.class_id("Constraint");
+        let is = |info: &crate::reflection::ClassInfo, target: Option<ClassId>| target.is_some_and(|cid| info.is_a(cid));
+
+        let mut kinds = Vec::with_capacity(count);
+        let mut prices = Vec::with_capacity(count);
+        let mut class_prices = Vec::with_capacity(count);
+        let mut hangs = Vec::with_capacity(count);
+        let mut emitters = Vec::with_capacity(count);
+        let mut reparented_tbl = Vec::with_capacity(count);
+        let mut moved_tbl = Vec::with_capacity(count);
+        let mut cloned_tbl = Vec::with_capacity(count);
+
+        for class in 0..count as ClassId {
+            let info = reflection.class(class);
+            let flags = info.flags;
+            let name = &*info.name;
+            let is_part = flags & cf::BASE_PART != 0;
+            let is_gui_obj = flags & cf::GUI_OBJECT != 0;
+            let is_ui_comp = flags & cf::UI_COMPONENT != 0;
+            let is_layer = flags & cf::LAYER_COLLECTOR != 0;
+            let is_att = flags & cf::ATTACHMENT != 0;
+            let is_value = flags & cf::VALUE_BASE != 0;
+            let is_light = is(info, light);
+            let is_mesh = is(info, data_model_mesh);
+            let is_emitter = is(info, particle_emitter);
+
+            let kind = if is_part {
+                ColdKind::Part
+            } else if is_ui_comp || is(info, gui_base_2d) {
+                ColdKind::Gui
+            } else {
+                ColdKind::Other
+            };
+            kinds.push(kind);
+            prices.push(if kind == ColdKind::Gui { COLD_TOUCH_GUI } else { COLD_TOUCH });
+
+            let fc = 1e-6
+                * match name {
+                    "MeshPart" => 55.0,
+                    "Model" => 32.0,
+                    "Attachment" => 12.0,
+                    "ParticleEmitter" => 35.0,
+                    "Beam" => 11.0,
+                    "Trail" => 10.0,
+                    "Decal" | "Texture" => 27.0,
+                    "Folder" => 7.0,
+                    _ if is_part => 30.0,
+                    _ if is_light => 12.0,
+                    _ if is_mesh => 17.0,
+                    _ if is_value => 7.0,
+                    _ => 10.0,
+                };
+            let fd = 1e-6
+                * match name {
+                    "MeshPart" => 40.0,
+                    "Model" => 15.0,
+                    "Attachment" => 11.0,
+                    "ParticleEmitter" => 11.0,
+                    "Beam" => 1.0,
+                    "Trail" => 4.0,
+                    "Decal" | "Texture" => 6.5,
+                    "Folder" => 5.5,
+                    _ if is_part => 36.0,
+                    _ if is_light => 14.0,
+                    _ if is_mesh => 6.5,
+                    _ if is_value => 5.5,
+                    _ => 6.0,
+                };
+            let cc = 1e-6
+                * match name {
+                    "MeshPart" => 4.0,
+                    "ParticleEmitter" => 1.8,
+                    "Beam" => 1.5,
+                    "Trail" => 1.7,
+                    "Decal" | "Texture" => 1.9,
+                    "Attachment" => 0.1,
+                    _ if is_part => 1.8,
+                    _ if is_mesh => 0.9,
+                    _ if is_light => 0.5,
+                    _ => 0.4,
+                };
+            let dl = 1e-6
+                * match name {
+                    "MeshPart" => 4.5,
+                    "Model" => 1.3,
+                    "Attachment" => 1.4,
+                    "ParticleEmitter" => 2.1,
+                    "Beam" => 0.7,
+                    "Trail" => 1.0,
+                    "Decal" | "Texture" => 1.6,
+                    _ if is_part => 4.4,
+                    _ if is_light => 2.1,
+                    _ if is_mesh => 0.8,
+                    _ => 0.5,
+                };
+            class_prices.push([fc, fd, cc, dl]);
+
+            hangs.push(is_att || is_emitter || is(info, beam) || is(info, trail) || is_light || is(info, decal) || is(info, texture) || is_mesh);
+            emitters.push(is_emitter);
+
+            reparented_tbl.push(if is_gui_obj {
+                REPARENTED_GUI_OBJECT
+            } else if is_layer {
+                REPARENTED_LAYER_COLLECTOR
+            } else if is(info, sound) {
+                REPARENTED_SOUND
+            } else {
+                REPARENTED_INSTANCE
+            });
+
+            moved_tbl.push(
+                1e-6 * if is_part {
+                    1.20
+                } else if is_gui_obj {
+                    0.78
+                } else if is_att {
+                    0.12
+                } else {
+                    0.055
+                },
+            );
+
+            cloned_tbl.push(
+                1e-6 * match name {
+                    "Humanoid" => 9.5,
+                    "TextLabel" | "TextButton" | "TextBox" => 4.69,
+                    "MeshPart" => 5.83,
+                    "ScrollingFrame" => 5.6,
+                    "ImageLabel" | "ImageButton" => 3.0,
+                    "ParticleEmitter" => 3.04,
+                    "UIGradient" => 2.47,
+                    "Model" | "Folder" => 0.48,
+                    "Motor6D" => 2.3,
+                    "Attachment" | "Beam" => 1.27,
+                    "UIListLayout" | "ScreenGui" | "CanvasGroup" | "BillboardGui" | "SurfaceGui" => 3.3,
+                    "Sound" => 2.5,
+                    _ if is_part => 3.44,
+                    _ if is_gui_obj => 2.9,
+                    _ if is_ui_comp => 1.5,
+                    _ if is_value || is_light || is(info, constraint) => 1.25,
+                    _ => 1.8,
+                },
+            );
+        }
+
         ClassPrices {
-            kinds: classes.clone().map(|class| ColdKind::of(reflection, class)).collect(),
-            prices: classes.clone().map(|class| cold_touch(reflection, class)).collect(),
-            class_prices: classes
-                .clone()
-                .map(|class| [first_cloned(reflection, class), first_destroyed(reflection, class), clone_cold(reflection, class), destroy_live(reflection, class)])
-                .collect(),
-            hangs: classes.clone().map(|class| HANGS.iter().any(|kind| reflection.is_a(class, kind))).collect(),
-            emitters: classes.clone().map(|class| reflection.is_a(class, "ParticleEmitter")).collect(),
-            reparented: classes.clone().map(|class| reparented(reflection, class)).collect(),
-            moved: classes.clone().map(|class| moved(reflection, class)).collect(),
-            cloned: classes.map(|class| cloned(reflection, class)).collect(),
+            kinds,
+            prices,
+            class_prices,
+            hangs,
+            emitters,
+            reparented: reparented_tbl,
+            moved: moved_tbl,
+            cloned: cloned_tbl,
             world_root: reflection.class_id("WorldRoot"),
             pivot_to: reflection.name_id("PivotTo"),
         }
@@ -4377,3 +4528,29 @@ pub const USER_DOMAIN_TYPE: f64 = 19.0e-9;
 pub const DAMAGE_TAKEN: [f64; 2] = [0.06e-6, 0.31e-6];
 pub const WALK_ASKED: [f64; 2] = [0.08e-6, 0.34e-6];
 pub const WALK_ASKED_PART: [f64; 2] = [0.1e-6, 0.2e-6];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn class_prices_table_matches_scalar_functions_bit_for_bit() {
+        let reflection = Reflection::shared().unwrap();
+        let table = ClassPrices::build(&reflection);
+        const HANGS: [&str; 8] = ["Attachment", "ParticleEmitter", "Beam", "Trail", "Light", "Decal", "Texture", "DataModelMesh"];
+        for class in 0..reflection.class_count() as ClassId {
+            let i = class as usize;
+            assert_eq!(table.kinds[i], ColdKind::of(&reflection, class), "kind mismatch for class {class}");
+            assert_eq!(table.prices[i].to_bits(), cold_touch(&reflection, class).to_bits(), "cold_touch mismatch for class {class}");
+            assert_eq!(table.class_prices[i][0].to_bits(), first_cloned(&reflection, class).to_bits());
+            assert_eq!(table.class_prices[i][1].to_bits(), first_destroyed(&reflection, class).to_bits());
+            assert_eq!(table.class_prices[i][2].to_bits(), clone_cold(&reflection, class).to_bits());
+            assert_eq!(table.class_prices[i][3].to_bits(), destroy_live(&reflection, class).to_bits());
+            assert_eq!(table.hangs[i], HANGS.iter().any(|k| reflection.is_a(class, k)));
+            assert_eq!(table.emitters[i], reflection.is_a(class, "ParticleEmitter"));
+            assert_eq!(table.reparented[i].to_bits(), reparented(&reflection, class).to_bits());
+            assert_eq!(table.moved[i].to_bits(), moved(&reflection, class).to_bits());
+            assert_eq!(table.cloned[i].to_bits(), cloned(&reflection, class).to_bits());
+        }
+    }
+}
