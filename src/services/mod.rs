@@ -1121,7 +1121,7 @@ fn install_data_model(behaviors: &mut Behaviors, reflection: &Reflection, option
                 None => LuaValue::Nil,
             }]))
         }));
-        behaviors.add_method(data_model, K::IsLoaded as NameId, constant(|_| Ok(LuaValue::Boolean(true))));
+        behaviors.add_method(data_model, K::IsLoaded as NameId, method(|_, engine, _, _| Ok(values([LuaValue::Boolean(starting::loaded(&engine.state.borrow()))]))));
         behaviors.add_getter(data_model, K::Workspace as NameId, getter(|lua, engine, id| {
             let service = get_service(engine, id, "Workspace")?;
             Ok(instance_value(lua, engine, service)?)

@@ -1,0 +1,7 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+start true
+deferred true 0
+resumed true 0
+ten frames true 0
+values 1 RBXScriptSignal true

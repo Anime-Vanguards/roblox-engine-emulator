@@ -699,6 +699,20 @@ pub fn run_start(lua: &Lua, engine: &Rc<Engine>, key: u32) -> LuaResult<()> {
     Ok(())
 }
 
+/// A start the engine queues (a loopback client's boot at its load: the place's scripts outside ReplicatedFirst), in the deferred
+/// queue as a write queues one, the Source read at its turn; no write pays for it. A script that no longer runs where it is (one
+/// a ReplicatedFirst script moved or disabled as it started) is left.
+pub fn queue_start(state: &mut State, script: InstanceId) {
+    let Some(names) = state.scripts.names else { return };
+    if state.scripts.runs.contains_key(&script) || state.dom.get(script).is_none() || !enabled(state, &names, script) || !located(state, script, None) {
+        return;
+    }
+    let key = state.scripts.tag();
+    state.scripts.pending.insert(key, Pending { script, source: None });
+    state.scripts.runs.insert(script, Run::Pending(key));
+    state.sched.defer(crate::scheduler::JobTarget::Start(key), Vec::new());
+}
+
 /// A script the engine starts at once, outside the queue (a loopback side's boot): the same run as [`run_start`]'s
 pub fn start_now(lua: &Lua, engine: &Rc<Engine>, script: InstanceId) -> LuaResult<()> {
     let key = {

@@ -398,18 +398,34 @@ pub fn recorded(engine: &Rc<Engine>) -> Rc<Engine> {
 /// ReplicatedFirst, Lighting and the Starter containers too). The client copies StarterPlayerScripts' children into its
 /// PlayerScripts, then runs every enabled LocalScript under ReplicatedFirst, its PlayerScripts, PlayerGui and Backpack, and
 /// every enabled Script whose RunContext is Client anywhere, the Starter containers too (so StarterPlayerScripts' Client
-/// Script runs there and as its PlayerScripts copy): ReplicatedFirst's first, before the game is loaded, in their tree order,
-/// then the rest (the session's order of those is not modelled: here, GetDescendants'). Each starts once.
+/// Script runs there and as its PlayerScripts copy): ReplicatedFirst's first, in their tree order, before the game is loaded
+/// (IsLoaded false); then the game is loaded: the rest's starts are queued in [`load_order`] and the DataModel's Loaded fires
+/// after them (services/starting.rs "Loaded"). The server starts its scripts in the tree's order, one a session gives (a
+/// session's order differs between sessions of one file: E12 in docs/engine.md). Each starts once.
 pub fn boot(lua: &Lua, engine: &Rc<Engine>, side: Side) -> Result<(), String> {
-    if side == Side::Client {
-        copy_player_scripts(engine);
+    if side == Side::Server {
+        let (scripts, _) = eligible(engine, side);
+        for script in scripts {
+            crate::scripts::start_now(lua, engine, script).map_err(|error| error.to_string())?;
+        }
+        // (from here on scripts that come to run start, and those that leave stop: scripts.rs)
+        crate::scripts::open(&mut engine.state.borrow_mut());
+        return Ok(());
     }
-    for script in eligible(engine, side) {
-        crate::scripts::start_now(lua, engine, script).map_err(|error| error.to_string())?;
-    }
-    // (from here on scripts that come to run start, and those that leave stop: scripts.rs)
+    copy_player_scripts(engine);
+    let (scripts, first) = eligible(engine, side);
+    crate::services::starting::begin_load(&mut engine.state.borrow_mut());
+    let started = scripts[..first].iter().try_for_each(|&script| crate::scripts::start_now(lua, engine, script));
     crate::scripts::open(&mut engine.state.borrow_mut());
-    Ok(())
+    let rest = load_order(engine, &scripts[first..]);
+    {
+        let mut state = engine.state.borrow_mut();
+        for script in rest {
+            crate::scripts::queue_start(&mut state, script);
+        }
+    }
+    crate::services::starting::finish_load(engine);
+    started.map_err(|error| error.to_string())
 }
 
 /// StarterPlayer.StarterPlayerScripts' children, copied into the local player's PlayerScripts as a joining client does
@@ -429,12 +445,12 @@ fn copy_player_scripts(engine: &Rc<Engine>) {
     }
 }
 
-/// The scripts `side` starts, in GetDescendants' order
-fn eligible(engine: &Rc<Engine>, side: Side) -> Vec<InstanceId> {
+/// The scripts `side` starts, in GetDescendants' order but a client's ReplicatedFirst's first, and how many of them are those
+fn eligible(engine: &Rc<Engine>, side: Side) -> (Vec<InstanceId>, usize) {
     let reflection = &engine.reflection;
     let world = engine.world();
     let class = |name: &str| reflection.class_id(name);
-    let (Some(script), Some(local)) = (class("Script"), class("LocalScript")) else { return Vec::new() };
+    let (Some(script), Some(local)) = (class("Script"), class("LocalScript")) else { return (Vec::new(), 0) };
     let run_context = reflection.name_id("RunContext");
     let item = |name: &str| reflection.enum_item("RunContext", name);
     let (legacy, server_context, client_context) = (item("Legacy"), item("Server"), item("Client"));
@@ -479,8 +495,112 @@ fn eligible(engine: &Rc<Engine>, side: Side) -> Vec<InstanceId> {
             if side == Side::Client && under(id, first) { early.push(id) } else { out.push(id) }
         }
     }
+    let first = early.len();
     early.extend(out);
-    early
+    (early, first)
+}
+
+/// The services whose scripts a 0.747 client starts at its load in this order (the services a measurement held; any other
+/// follows them in the DataModel's order)
+const LOAD_ORDER: &[&str] = &[
+    "TextChatService", "ReplicatedStorage", "LocalizationService", "Chat", "Teams", "Workspace", "StarterPlayer", "StarterGui",
+    "StarterPack", "SoundService", "MaterialService", "Lighting",
+];
+
+/// `starts` (scripts a client starts at its load) in the order a 0.747 client starts them (measured: roblox-sim, places `rojo
+/// build` made with Client Scripts and LocalScripts in and under 12 services, folders two and three deep, two folders and two
+/// ScreenGuis in one parent, a Script holding a Script and one holding a Folder; the same order in two sessions of each and
+/// whatever the file's order or SignalBehavior: E12 in docs/engine.md). First what the services' containers hold, service by
+/// service in [`LOAD_ORDER`]: in a container, what its containers hold (and the containers its scripts hold), its last child
+/// first, then its own scripts, its last first, each after the scripts it holds; StarterPlayerScripts', then its PlayerScripts
+/// copies in their order. Then the services' own scripts, service by service, the last first. A script the walk does not reach (a
+/// LocalScript a boot finds in the player's PlayerGui or Backpack) comes last, in the tree's order.
+fn load_order(engine: &Rc<Engine>, starts: &[InstanceId]) -> Vec<InstanceId> {
+    if starts.len() < 2 {
+        return starts.to_vec();
+    }
+    let reflection = &engine.reflection;
+    let world = engine.world();
+    let service = |name: &str| crate::services::find_service(engine, world.game, name);
+    let mut services: Vec<InstanceId> = LOAD_ORDER.iter().filter_map(|name| service(name)).collect();
+    let skipped = [service("ReplicatedFirst"), service("Players")];
+    let starter = service("StarterPlayer");
+    let state = engine.state.borrow();
+    for &child in state.dom.at(world.game).children.iter() {
+        if !services.contains(&child) && !skipped.contains(&Some(child)) {
+            services.push(child);
+        }
+    }
+    let (script, local) = (reflection.class_id("Script"), reflection.class_id("LocalScript"));
+    let is_script = |id: InstanceId| {
+        let class = Some(state.dom.at(id).class);
+        class == script || class == local
+    };
+    let child_of = |parent: Option<InstanceId>, class: &str| parent.zip(reflection.class_id(class)).and_then(|(parent, class)| state.dom.find_child_of_class(parent, class));
+    let player_starts = child_of(starter, "StarterPlayerScripts");
+    let copies = child_of(world.local_player, "PlayerScripts");
+    let wanted: rustc_hash::FxHashSet<InstanceId> = starts.iter().copied().collect();
+    let mut done = rustc_hash::FxHashSet::default();
+    let mut order = Vec::with_capacity(starts.len());
+    enum Step {
+        /// A container: what its containers hold, then its own scripts
+        Visit(InstanceId),
+        /// What `id`'s containers, and those of its scripts, hold: its last child first
+        Containers(InstanceId),
+        /// `id`'s own scripts, its last first
+        Own(InstanceId),
+        /// A script, after the scripts it holds
+        Script(InstanceId),
+        Start(InstanceId),
+        /// The PlayerScripts copies of StarterPlayerScripts' children
+        Copies,
+    }
+    // (a stack: what runs first is pushed last)
+    let mut stack: Vec<Step> = services.iter().rev().map(|&service| Step::Own(service)).collect();
+    stack.extend(services.iter().rev().map(|&service| Step::Containers(service)));
+    while let Some(step) = stack.pop() {
+        match step {
+            Step::Visit(id) => {
+                if Some(id) == player_starts {
+                    stack.push(Step::Copies);
+                }
+                stack.push(Step::Own(id));
+                stack.push(Step::Containers(id));
+            }
+            Step::Containers(id) => {
+                for &child in state.dom.at(id).children.iter() {
+                    if !is_script(child) {
+                        stack.push(Step::Visit(child));
+                        continue;
+                    }
+                    for &held in state.dom.at(child).children.iter() {
+                        if !is_script(held) {
+                            stack.push(Step::Visit(held));
+                        }
+                    }
+                }
+            }
+            Step::Own(id) => stack.extend(state.dom.at(id).children.iter().filter(|&&child| is_script(child)).map(|&child| Step::Script(child))),
+            Step::Script(id) => {
+                stack.push(Step::Start(id));
+                stack.extend(state.dom.at(id).children.iter().filter(|&&child| is_script(child)).map(|&child| Step::Script(child)));
+            }
+            Step::Start(id) => {
+                if wanted.contains(&id) && done.insert(id) {
+                    order.push(id);
+                }
+            }
+            Step::Copies => {
+                for id in copies.map(|copies| state.dom.descendants(copies)).unwrap_or_default() {
+                    if wanted.contains(&id) && done.insert(id) {
+                        order.push(id);
+                    }
+                }
+            }
+        }
+    }
+    order.extend(starts.iter().filter(|&&id| done.insert(id)));
+    order
 }
 
 /// Whether `id` is a loopback run's client's copy of an instance of its server's (world/humanoid.rs: the server's to move).

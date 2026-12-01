@@ -19,6 +19,14 @@
 //!   capability Plugin), a connection's under Network: a client's one, a server's one a player. Left out: the 278 items
 //!   under Memory.CoreMemory (names the engine's own allocations), those of a connection's Stats (its transport's), and what
 //!   only a rendering client (FrameRateManager, Render) or Studio (ChangeHistory) has.
+//! - **Loaded.** A server's game is never loaded: `game:IsLoaded()` is false at its first script, at its first resumptions and
+//!   frames, after a player's join and spawn and 600 frames on, and its `Loaded` never fires. A client's is loaded from before
+//!   any script but ReplicatedFirst's runs: those start before (IsLoaded false), and the load comes right after their starts,
+//!   before their first resumption; at it the other scripts' starts are queued, then `Loaded` fires ([`begin_load`],
+//!   [`finish_load`]; a harness's code runs after it). Edit mode's is loaded. (Measured: roblox-sim 0.747, a place `rojo build`
+//!   made whose scripts log IsLoaded, Loaded, their starts, first resumptions and each RunService signal's first frame, a client
+//!   in a process of its own; Deferred, Immediate and Default, two sessions each, alike but for one Deferred session whose load
+//!   came a frame later. The services listed at the first script of each side are the ones above.)
 //!
 //! Each is made the first time something looks for the children of what holds it (lua/instance.rs `materialize`), silently (no event
 //! fires for what was there from the start), and takes no serial of the run's ([`crate::dom::Dom::create_starting`]), so a run that
@@ -118,6 +126,8 @@ pub struct Starting {
     left: Vec<InstanceId>,
     /// Every ServerReplicator's player, from when it came into Players (GetPlayer answers it after the leave too)
     players: Vec<(InstanceId, InstanceId)>,
+    /// A client's boot before its load: its ReplicatedFirst scripts' starts ([`begin_load`])
+    loading: bool,
 }
 
 impl Starting {
@@ -155,6 +165,33 @@ impl Starting {
             }
             None => false,
         }
+    }
+}
+
+/// DataModel:IsLoaded: false on a playing server, and on a client during its boot's ReplicatedFirst starts
+#[inline]
+pub fn loaded(state: &State) -> bool {
+    let starting = &state.starting;
+    !(starting.loading || (starting.play && starting.server))
+}
+
+/// A playing client's boot (loopback/mod.rs `boot`): its game is not loaded until [`finish_load`]
+pub fn begin_load(state: &mut State) {
+    if state.starting.play && !state.starting.server {
+        state.starting.loading = true;
+    }
+}
+
+/// A playing client's boot: its game is loaded now. The DataModel's Loaded fires, its handlers queued after what is queued already
+/// (the boot's queued starts).
+pub fn finish_load(engine: &Engine) {
+    let game = engine.world().game;
+    let mut state = engine.state.borrow_mut();
+    if !std::mem::take(&mut state.starting.loading) {
+        return;
+    }
+    if let Some(name) = engine.reflection.name_id("Loaded") {
+        core::fire_event(&mut state, game, name, Vec::new());
     }
 }
 
