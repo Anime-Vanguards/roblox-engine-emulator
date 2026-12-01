@@ -42,12 +42,20 @@ impl Run {
 
     /// Runs `source` as a script, to its end within `seconds`. `E(...)` logs a line.
     fn script(&self, source: &str, seconds: f64) {
+        self.script_with(source, seconds, None);
+    }
+
+    /// [`Run::script`] with a host function as the global `name`
+    fn script_with(&self, source: &str, seconds: f64, global: Option<(&str, LuaFunction)>) {
         let script = {
             let mut state = self.engine.state.borrow_mut();
             let class = self.engine.reflection.class_id("ModuleScript").unwrap();
             crate::instance::create_named(&mut state, &self.engine.reflection, class, "Test")
         };
         let env = engine_lua::modules::environment(&self.lua, &self.engine, script).expect("environment");
+        if let Some((name, function)) = global {
+            env.raw_set(name, function).expect("global");
+        }
         let source = format!("local CAS = game:GetService('ContextActionService') local Sink, Pass = Enum.ContextActionResult.Sink, Enum.ContextActionResult.Pass local function H(Tag, Result) return function(_, State) print(Tag .. ':' .. State.Name) return Result end end {source}");
         let function = self.lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
         let call = engine_lua::globals::call(&self.lua, &self.engine, function, LuaMultiValue::new()).expect("call");
@@ -334,6 +342,74 @@ fn binds_and_unbinds_cancel_and_order_as_a_client() {
     );
     let missing: Vec<String> = run.engine.state.borrow().output.unemulated().into_iter().map(|used| used.member).collect();
     assert!(missing.is_empty(), "{missing:?}");
+}
+
+/// A selection's start (a host's `selection_started`) cancels the top binding of each navigation key, in a client's order, as a bind
+/// of the keys would: a binding of several gets a Cancel for each, so does one of their UserInputType or PlayerActions item, and what
+/// a handler binds or unbinds meanwhile counts; inside a script's call they come before it returns (measured in roblox-sim 0.747
+/// clients, two sessions alike: U-CAS-NAV-CANCEL's nav4 and nav5, U01's stack3)
+#[test]
+fn a_selections_start_cancels_the_navigation_keys_top_bindings() {
+    let run = Run::new(client());
+    let started = || {
+        run.take();
+        context_actions::selection_started(&run.lua, &run.engine).unwrap();
+        run.take().iter().map(|line| line.trim_start_matches("print: ").to_string()).collect::<Vec<_>>().join(" ")
+    };
+    let bound = |source: &str| {
+        run.script(&format!("CAS:UnbindAllActions() {source}"), 0.1);
+        run.take();
+    };
+    assert_eq!(started(), "");
+    // every KeyCode bound alone (nav5's I): the navigation's keys, in its order
+    bound("for _, Code in Enum.KeyCode:GetEnumItems() do CAS:BindAction(Code.Name, H(Code.Name), false, Code) end");
+    let all = "ButtonA:Cancel Thumbstick1:Cancel Left:Cancel ButtonLeft:Cancel DPadUp:Cancel DPadDown:Cancel DPadLeft:Cancel Right:Cancel D:Cancel DPadRight:Cancel Up:Cancel A:Cancel W:Cancel S:Cancel ButtonUp:Cancel ButtonDown:Cancel ButtonRight:Cancel ButtonCenter:Cancel";
+    assert_eq!(started(), all);
+    assert_eq!(started(), all, "each start cancels");
+    // the top binding of each key only (nav4's C)
+    bound(
+        "CAS:BindActionAtPriority('lowLeft', H('lowLeft'), false, 1000, Enum.KeyCode.Left) CAS:BindActionAtPriority('highLeft', H('highLeft'), false, 3000, Enum.KeyCode.Left) \
+         CAS:BindActionAtPriority('highRight', H('highRight'), false, 3000, Enum.KeyCode.Right) CAS:BindActionAtPriority('lowRight', H('lowRight'), false, 1000, Enum.KeyCode.Right) \
+         CAS:BindAction('up1', H('up1'), false, Enum.KeyCode.Up) CAS:BindAction('up2', H('up2'), false, Enum.KeyCode.Up)",
+    );
+    assert_eq!(started(), "highLeft:Cancel highRight:Cancel up2:Cancel");
+    // a binding of several keys, of a UserInputType, of a PlayerActions item; strings cover nothing (nav4's D, nav5's J)
+    let cancels = |input: &str| {
+        bound(&format!("CAS:BindAction('T', H('T'), false, {input})"));
+        started().matches("T:Cancel").count()
+    };
+    for (input, count) in [
+        ("Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D", 4),
+        ("Enum.KeyCode.Down", 0),
+        ("Enum.KeyCode.ButtonBack", 0),
+        ("Enum.UserInputType.Keyboard", 7),
+        ("Enum.UserInputType.Gamepad1", 11),
+        ("Enum.UserInputType.Gamepad8", 11),
+        ("Enum.UserInputType.MouseButton1", 0),
+        ("Enum.UserInputType.Touch", 0),
+        ("Enum.PlayerActions.CharacterForward", 2),
+        ("Enum.PlayerActions.CharacterBackward", 1),
+        ("Enum.PlayerActions.CharacterRight", 1),
+        ("Enum.PlayerActions.CharacterJump", 0),
+        ("'w', 'a', ' '", 0),
+    ] {
+        assert_eq!(cancels(input), count, "{input}");
+    }
+    // a Cancel's handler unbinds a later key's binding and binds another over a later one (nav4's E)
+    bound(
+        "for _, Name in { 'ButtonA', 'Thumbstick1', 'Left', 'DPadUp', 'DPadDown', 'DPadLeft', 'Right', 'D', 'DPadRight', 'Up', 'A', 'W', 'S' } do CAS:BindAction(Name, H(Name), false, Enum.KeyCode[Name]) end \
+         CAS:BindAction('Left', function(_, State) print('Left:' .. State.Name) CAS:UnbindAction('Right') CAS:BindAction('newUp', H('newUp'), false, Enum.KeyCode.Up) print('done') end, false, Enum.KeyCode.Left)",
+    );
+    assert_eq!(
+        started(),
+        "ButtonA:Cancel Thumbstick1:Cancel Left:Cancel Right:Cancel Up:Cancel done DPadUp:Cancel DPadDown:Cancel DPadLeft:Cancel D:Cancel DPadRight:Cancel newUp:Cancel A:Cancel W:Cancel S:Cancel"
+    );
+    // inside a script's call (a write of SelectedObject), before it returns
+    bound("CAS:BindAction('Left', H('Left'), false, Enum.KeyCode.Left)");
+    let engine = run.engine.clone();
+    let start = run.lua.create_function(move |lua, ()| context_actions::selection_started(lua, &engine)).unwrap();
+    run.script_with("print('before') Started() print('after')", 0.1, Some(("Started", start)));
+    assert_eq!(run.take(), ["print: before", "print: Left:Cancel", "print: after"]);
 }
 
 /// A server refuses the binding methods, after their casts

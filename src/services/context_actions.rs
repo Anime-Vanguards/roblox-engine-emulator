@@ -21,6 +21,8 @@
 //!   gone; a bind of a bound name does both. UnbindAllActions calls none. Each Cancel comes inside the call, on a thread of its own,
 //!   with an InputObject of its own (parentless, UserInputType and KeyCode None, UserInputState Cancel, Position and Delta 0). What a
 //!   handler binds or unbinds meanwhile counts: the bind goes on with the bindings as they are then.
+//! - **A selection's start** ([`selection_started`], the host's): GuiService.SelectedObject going from nil to an object while
+//!   GuiNavigationEnabled is true cancels the top binding of each of [`NAVIGATION_KEYS`], in that order, as a bind of them would.
 //! - **A handler** runs on a new thread each time, whose bottom it is, with the binding script's identity and globals, and may yield. Its
 //!   first value passes the input on only when it is Enum.ContextActionResult.Pass: anything else, nothing, a yield and an error sink
 //!   it. An error is logged as an uncaught one (ScriptContext.Error fires) and then "ContextActionService: Unexpected error while
@@ -70,6 +72,11 @@ const TOUCH_BUTTON: &str = "BindAction with createTouchButton on a touch device 
 const GAMEPAD_KEYS: [&str; 24] = [
     "ButtonX", "ButtonY", "ButtonA", "ButtonB", "ButtonR1", "ButtonL1", "ButtonR2", "ButtonL2", "ButtonR3", "ButtonL3", "ButtonStart", "ButtonSelect",
     "DPadLeft", "DPadRight", "DPadUp", "DPadDown", "Thumbstick1", "Thumbstick2", "ButtonCenter", "ButtonBack", "ButtonUp", "ButtonDown", "ButtonLeft", "ButtonRight",
+];
+/// The keys whose top bindings a client's GUI navigation cancels as it starts, in that order ([`selection_started`]; measured with
+/// every KeyCode bound alone: not Down, ButtonBack or the other keys)
+const NAVIGATION_KEYS: [&str; 18] = [
+    "ButtonA", "Thumbstick1", "Left", "ButtonLeft", "DPadUp", "DPadDown", "DPadLeft", "Right", "D", "DPadRight", "Up", "A", "W", "S", "ButtonUp", "ButtonDown", "ButtonRight", "ButtonCenter",
 ];
 /// The keys of each PlayerActions item (measured with every KeyCode, and by pressing them)
 const PLAYER_ACTIONS: [(&str, &[&str]); 5] =
@@ -231,8 +238,8 @@ fn run(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler, state: Enu
     })
 }
 
-/// The Cancel a bind or an unbind hands a handler (the module's comment)
-fn cancel(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler) -> LuaResult<()> {
+/// The Cancel a bind or an unbind hands a handler (the module's comment), inside a script's call (`nested`) or not
+fn cancel(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler, nested: bool) -> LuaResult<()> {
     if handler.function.is_none() {
         return Ok(());
     }
@@ -257,26 +264,29 @@ fn cancel(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler) -> LuaR
         }
         object
     };
-    run(lua, engine, name, handler, state, instance_value(lua, engine, object)?, true)?;
+    run(lua, engine, name, handler, state, instance_value(lua, engine, object)?, nested)?;
     Ok(())
+}
+
+/// The binding on top of those `input` covers, and how many bound inputs were compared to find it
+fn covered(engine: &Engine, input: &Input) -> (Option<(Str, Rc<Handler>)>, usize) {
+    let mut looked = 0;
+    let state = engine.state.borrow();
+    let found = state.context_actions.bound.iter().rev().find(|binding| {
+        binding.inputs.iter().any(|bound| {
+            looked += 1;
+            covers(&engine.reflection, input, bound)
+        })
+    });
+    (found.map(|binding| (binding.name.clone(), binding.handler.clone())), looked)
 }
 
 /// The binding on top of those `input` covers gets a Cancel
 fn cover(lua: &Lua, engine: &Rc<Engine>, input: &Input) -> LuaResult<()> {
-    let mut looked = 0;
-    let covered = {
-        let state = engine.state.borrow();
-        let found = state.context_actions.bound.iter().rev().find(|binding| {
-            binding.inputs.iter().any(|bound| {
-                looked += 1;
-                covers(&engine.reflection, input, bound)
-            })
-        });
-        found.map(|binding| (binding.name.clone(), binding.handler.clone()))
-    };
+    let (covered, looked) = covered(engine, input);
     charge(engine, cost::ACTION_INPUT + looked as f64 * cost::ACTION_INPUT_COMPARED);
     match covered {
-        Some((name, handler)) => cancel(lua, engine, &name, &handler),
+        Some((name, handler)) => cancel(lua, engine, &name, &handler, true),
         None => Ok(()),
     }
 }
@@ -290,7 +300,7 @@ fn unbind(lua: &Lua, engine: &Rc<Engine>, name: &Str) -> LuaResult<bool> {
         (actions.bound.remove(at), actions.touch.clone())
     };
     charge(engine, cost::ACTION_UNBOUND);
-    cancel(lua, engine, name, &binding.handler)?;
+    cancel(lua, engine, name, &binding.handler, true)?;
     if let Some(buttons) = buttons {
         buttons.unbound(lua, engine, &lua.create_string(name.as_bytes())?)?;
     }
@@ -511,6 +521,28 @@ pub fn call(lua: &Lua, engine: &Rc<Engine>, name: &LuaString, state: &str, input
     let (Some(handler), Some(state)) = (handler, engine.reflection.enum_item("UserInputState", state)) else { return Ok(false) };
     run(lua, engine, &name, &handler, state, input, true)?;
     Ok(true)
+}
+
+/// A host's GUI selection started: GuiService.SelectedObject went from nil to an object while GuiNavigationEnabled was true (a
+/// script's write, GuiService:Select, ButtonSelect's pick). As in a client, the top binding of each of [`NAVIGATION_KEYS`], in that
+/// order, gets a Cancel, as a bind of the key would send it: a binding of several of them, or of their UserInputType or PlayerActions
+/// item, gets one for each, and what a handler binds or unbinds meanwhile counts. Nothing else cancels them: a selection moved to
+/// another object, a clear, GuiNavigationEnabled switched on during a selection. A host calls it with no engine borrow held, after
+/// its write of SelectedObject (the handlers read the new selection) and before the write's events, inside the script's call or the
+/// input that selected.
+pub fn selection_started(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+    if engine.state.borrow().context_actions.bound.is_empty() {
+        return Ok(());
+    }
+    let mut nested = false;
+    engine.state.borrow().sched.visit_resuming(&mut |_| nested = true);
+    for key in NAVIGATION_KEYS {
+        let Some(item) = engine.reflection.enum_item("KeyCode", key) else { continue };
+        if let (Some((name, handler)), _) = covered(engine, &Input::Item(item)) {
+            cancel(lua, engine, &name, &handler, nested)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether `id` is a Tool (a Flag is one too)
