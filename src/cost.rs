@@ -33,6 +33,11 @@ pub fn enable_tally() {
 }
 
 #[inline]
+pub(crate) fn tally_enabled() -> bool {
+    TALLY_ON.load(Ordering::Relaxed)
+}
+
+#[inline]
 pub fn tally_charge(seconds: f64) {
     if TALLY_ON.load(Ordering::Relaxed) {
         tally(format!("charge {:9.1} ns", seconds * 1e9), seconds);

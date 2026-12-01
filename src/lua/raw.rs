@@ -122,6 +122,8 @@ enum Read {
 enum Write {
     /// A writable reflected property without a setter (property index)
     Plain(u32),
+    /// A Sound or SoundGroup Volume write: clamped to 0..10 (NaN kept) inline, skipping PRE_STORE
+    Volume(u32),
     Parent,
     Name,
     Slow,
@@ -274,6 +276,11 @@ fn compute_member(engine: &Engine, class: ClassId, key: NameId) -> Member {
             };
             if matches!(member.write, Write::Plain(_) | Write::Name) {
                 member.write_plan = linstance::write_plan(engine, class, name);
+                if let Write::Plain(index) = member.write
+                    && member.write_plan.flags & linstance::write_flags::VOLUME != 0
+                {
+                    member.write = Write::Volume(index);
+                }
             }
         }
         Resolved::Method { implemented } => {
@@ -1423,7 +1430,9 @@ unsafe fn index_fast(state: *mut ffi::lua_State) -> Out {
             linstance::reveal_bundle(engine, id);
             class = engine.state.borrow().dom.at(id).class;
         }
-        crate::cost::tally_member("read", &engine.reflection.class(class).name, || std::ffi::CStr::from_ptr(key).to_string_lossy().into_owned());
+        if crate::cost::tally_enabled() {
+            crate::cost::tally_member("read", &engine.reflection.class(class).name, || std::ffi::CStr::from_ptr(key).to_string_lossy().into_owned());
+        }
         let mut name = name;
         let mut read = match name {
             Some(name) => api.member(class, name),
@@ -1676,6 +1685,24 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                         Some(value) => value,
                         None => return Out::Slow,
                     },
+                };
+                linstance::script_set_property_planned(engine, id, member.name, value, &member.write_plan);
+                Out::Ret(0)
+            }
+            Write::Volume(property) => {
+                let value = if kind == ffi::LUA_TNUMBER {
+                    let mut number = ffi::lua_tonumberx(state, 3, std::ptr::null_mut()) as f32 as f64;
+                    crate::world::sound::volume_as_stored(engine, id, member.name, &mut number);
+                    Value::Number(number)
+                } else {
+                    let info = engine.reflection.property(property);
+                    let Some(mut value) = bridged_coerce(state, api, engine, info, 3) else {
+                        return Out::Slow;
+                    };
+                    if let Value::Number(number) = &mut value {
+                        crate::world::sound::volume_as_stored(engine, id, member.name, number);
+                    }
+                    value
                 };
                 linstance::script_set_property_planned(engine, id, member.name, value, &member.write_plan);
                 Out::Ret(0)
@@ -1971,7 +1998,9 @@ unsafe fn namecall_fast(state: *mut ffi::lua_State) -> Out {
 /// price (cost.rs method, `extra` beside it), the instance's first touch in the frame, with `first_call` the method's first call in the
 /// frame (its code cold: cost.rs FIRST_CALL), and PivotTo's cold parts.
 fn charge_method(api: &Api, engine: &Engine, id: InstanceId, class: ClassId, name: NameId, member: &Member, extra: f64, first_call: bool) {
-    crate::cost::tally_member("call", &engine.reflection.class(class).name, || engine.reflection.name(name).to_string());
+    if crate::cost::tally_enabled() {
+        crate::cost::tally_member("call", &engine.reflection.class(class).name, || engine.reflection.name(name).to_string());
+    }
     let serial = engine.state.borrow().dom.at(id).serial;
     let cost = {
         let mut touched = api.touched.borrow_mut();

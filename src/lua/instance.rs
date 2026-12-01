@@ -1033,9 +1033,10 @@ pub(crate) mod write_flags {
     pub const SERVER_REPLICATED: u16 = 1 << 12;
     /// A GUI object's: the price moves with a layer collector above it too (`price[2]` and `price[3]`)
     pub const UNDER_LAYER: u16 = 1 << 13;
-    /// A Sound's or a SoundGroup's Volume: held to 0..10 before the store (world::sound::volume_as_stored)
+    /// A Sound's or a SoundGroup's Volume: held to 0..10 before the store (world::sound::volume_as_stored; handled inline by
+    /// `raw.rs` `Write::Volume` and the slow `script_set_property` entry so `script_set_property_planned` skips `PRE_STORE`)
     pub const VOLUME: u16 = 1 << 14;
-    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT | VOLUME;
+    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1091,11 +1092,14 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
     if property == "Volume" && (Some(class) == reflection.k(KClass::Sound) || Some(class) == reflection.class_id("SoundGroup")) {
         flags |= wf::VOLUME;
     }
+    let mut fixed_sound_price = None;
     if Some(class) == reflection.k(KClass::Sound) {
         if matches!(property, "TimePosition" | "PlaybackSpeed") {
             flags |= wf::SOUND_SCRIPT;
-        } else if matches!(property, "Volume" | "Looped" | "PlaybackRegion" | "LoopRegion" | "RollOffMaxDistance" | "RollOffMinDistance" | "PlaybackRegionsEnabled") {
+        } else if matches!(property, "Volume" | "Looped" | "PlaybackRegion" | "LoopRegion") {
             flags |= wf::SOUND_PRICED;
+        } else if matches!(property, "RollOffMaxDistance" | "RollOffMinDistance" | "PlaybackRegionsEnabled") {
+            fixed_sound_price = crate::cost::sound_write(property, false, engine.options.server());
         }
     }
     if (is_part || is_camera) && matches!(property, "CFrame" | "Position" | "Orientation" | "Rotation" | "Size") {
@@ -1105,7 +1109,13 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
         flags |= wf::TOGGLE;
     }
     let server = engine.options.server();
-    let by_name = if name == K::Name as NameId { crate::cost::name_by_place(reflection, class, server) } else { None };
+    let by_name = if let Some(p) = fixed_sound_price {
+        Some((crate::cost::Place::Anywhere, [p; 4]))
+    } else if name == K::Name as NameId {
+        crate::cost::name_by_place(reflection, class, server)
+    } else {
+        None
+    };
     let (place, price) = by_name.unwrap_or_else(|| {
         let unplaced = crate::cost::write(reflection, class, property, true, false, server)
             * crate::cost::place_write_scale(&engine.options.place_prices, place_id, property, false);
@@ -1136,48 +1146,60 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
 
 /// A script's property write: [`set_property`], charged to the work clock by what Studio spends on it
 /// (crate::cost::write: the property, whether it changed, whether the instance is in the workspace).
-pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, value: Value) -> bool {
+pub fn script_set_property(engine: &Engine, id: InstanceId, name: NameId, mut value: Value) -> bool {
     let class = engine.state.borrow().dom.at(id).class;
     let plan = write_plan(engine, class, name);
+    if plan.flags & write_flags::VOLUME != 0
+        && let Value::Number(number) = &mut value
+    {
+        crate::world::sound::volume_as_stored(engine, id, name, number);
+    }
     script_set_property_planned(engine, id, name, value, &plan)
 }
 
 /// [`script_set_property`] with a precomputed [`WritePlan`] from `raw::Member`.
-pub(crate) fn script_set_property_planned(engine: &Engine, id: InstanceId, name: NameId, mut value: Value, plan: &WritePlan) -> bool {
+pub(crate) fn script_set_property_planned(engine: &Engine, id: InstanceId, name: NameId, value: Value, plan: &WritePlan) -> bool {
+    if plan.flags & write_flags::PRE_STORE != 0 {
+        return script_set_property_pre_store(engine, id, name, value, plan);
+    }
+    let hooks = engine.hooks.borrow();
+    let mut state = engine.state.borrow_mut();
+    let changed = core::raw_set(&mut state, &engine.reflection, &hooks, id, name, value);
+    drop(hooks);
+    finish_script_write(engine, &state, id, name, changed, None, None, plan);
+    changed
+}
+
+/// Slow path of [`script_set_property_planned`] for properties with `write_flags::PRE_STORE`.
+#[inline(never)]
+fn script_set_property_pre_store(engine: &Engine, id: InstanceId, name: NameId, mut value: Value, plan: &WritePlan) -> bool {
     use write_flags as wf;
     let flags = plan.flags;
     let mut looked_up = None;
     let mut character = false;
     let mut sound = None;
-    if flags & wf::PRE_STORE != 0 {
-        if flags & wf::CFRAME != 0 {
-            value = cframe_as_stored(engine, id, name, value);
+    if flags & wf::CFRAME != 0 {
+        value = cframe_as_stored(engine, id, name, value);
+    }
+    if flags & wf::SIZE_PART != 0 {
+        value = size_as_stored(engine, id, name, value);
+    }
+    if flags & wf::HUMANOID_HEALTH != 0 {
+        value = crate::world::humanoid::as_stored(engine, id, name, value);
+    }
+    if flags & wf::TEXT_LOCALIZED != 0
+        && let Value::String(text) = &value
+    {
+        let text = String::from_utf8_lossy(text.as_bytes());
+        looked_up = text.chars().any(char::is_alphabetic).then(|| text.chars().count());
+    }
+    if flags & (wf::PLAYER_CHARACTER | wf::SOUND_SCRIPT) != 0 {
+        let state = engine.state.borrow();
+        if flags & wf::PLAYER_CHARACTER != 0 {
+            character = crate::services::players::is_character(&state, id, name);
         }
-        if flags & wf::SIZE_PART != 0 {
-            value = size_as_stored(engine, id, name, value);
-        }
-        if flags & wf::HUMANOID_HEALTH != 0 {
-            value = crate::world::humanoid::as_stored(engine, id, name, value);
-        }
-        if flags & wf::VOLUME != 0
-            && let Value::Number(number) = &mut value
-        {
-            crate::world::sound::volume_as_stored(engine, id, name, number);
-        }
-        if flags & wf::TEXT_LOCALIZED != 0
-            && let Value::String(text) = &value
-        {
-            let text = String::from_utf8_lossy(text.as_bytes());
-            looked_up = text.chars().any(char::is_alphabetic).then(|| text.chars().count());
-        }
-        if flags & (wf::PLAYER_CHARACTER | wf::SOUND_SCRIPT) != 0 {
-            let state = engine.state.borrow();
-            if flags & wf::PLAYER_CHARACTER != 0 {
-                character = crate::services::players::is_character(&state, id, name);
-            }
-            if flags & wf::SOUND_SCRIPT != 0 {
-                sound = crate::world::sound::written(&state, id, name, &value);
-            }
+        if flags & wf::SOUND_SCRIPT != 0 {
+            sound = crate::world::sound::written(&state, id, name, &value);
         }
     }
     if character || sound.is_some() {
@@ -1295,7 +1317,9 @@ fn finish_script_write(
     drop(touched);
     state.sched.charge(paid);
     cross_set(engine, state, id, name, paid, changed);
-    crate::cost::tally_write(&engine.reflection.class(class).name, engine.reflection.name(name), changed, placed, price);
+    if crate::cost::tally_enabled() {
+        crate::cost::tally_write(&engine.reflection.class(class).name, engine.reflection.name(name), changed, placed, price);
+    }
     if let (true, Some(characters)) = (changed, looked_up) {
         let client = !engine.options.edit_mode() && !engine.options.server();
         let auto_localize = engine.reflection.name_id("AutoLocalize").and_then(|auto| state.dom.boolean(id, auto)).unwrap_or(true);
