@@ -924,42 +924,71 @@ struct StepBinding {
 /// a step: 0.0167, 0.0333, 0.0667 printed) and nothing more. Which steps a Hz30 binding takes is a client's own (it varied by
 /// session); ree takes the steps whose count since the run began is a multiple of the frequency's. Not measured: where the event's
 /// parallel point falls against them (ree: before).
-#[derive(Default)]
 struct StepBindings {
-    animation: Vec<StepBinding>,
-    simulation: Vec<StepBinding>,
+    animation: Vec<Rc<StepBinding>>,
+    animation_snapshot: Rc<[Rc<StepBinding>]>,
+    simulation: Vec<Rc<StepBinding>>,
+    simulation_snapshot: Rc<[Rc<StepBinding>]>,
     sequence: u64,
     steps: u64,
     /// The bindings' idle thread, shared with the render steps ([`binding_thread`])
     idle: IdleThread,
 }
 
+impl Default for StepBindings {
+    fn default() -> Self {
+        StepBindings {
+            animation: Vec::new(),
+            animation_snapshot: Rc::from([]),
+            simulation: Vec::new(),
+            simulation_snapshot: Rc::from([]),
+            sequence: 0,
+            steps: 0,
+            idle: IdleThread::default(),
+        }
+    }
+}
+
 fn run_step_bindings(lua: &Lua, engine: &Rc<Engine>, bindings: &Rc<RefCell<StepBindings>>, animation: bool) -> LuaResult<()> {
-    let due: Vec<(LuaFunction, f64, Option<LuaThread>)> = {
-        let mut all = bindings.borrow_mut();
+    let (snapshot, steps, idle) = {
+        let mut guard = bindings.borrow_mut();
+        let all = &mut *guard;
         let steps = all.steps;
-        let list = if animation { &mut all.animation } else { &mut all.simulation };
+        let (list, snap) = if animation {
+            (&mut all.animation, &mut all.animation_snapshot)
+        } else {
+            (&mut all.simulation, &mut all.simulation_snapshot)
+        };
         if list.is_empty() {
             return Ok(());
         }
         let state = engine.state.borrow();
+        let before = list.len();
         list.retain(|binding| state.signals.is_connected(binding.connection));
-        list.iter()
-            .filter(|binding| steps % u64::from(binding.every) == 0)
-            .map(|binding| (binding.callback.clone(), f64::from(binding.every) / 60.0, binding.binder.clone()))
-            .collect()
+        if list.len() != before {
+            *snap = Rc::from(list.as_slice());
+        }
+        if snap.is_empty() {
+            return Ok(());
+        }
+        (snap.clone(), steps, all.idle.clone())
     };
-    if due.is_empty() {
-        return Ok(());
-    }
-    let idle = bindings.borrow().idle.clone();
-    for (callback, delta, binder) in due {
-        let thread = binding_thread(lua, &idle, &callback, binder.as_ref())?;
+    let mut ran_any = false;
+    for binding in snapshot.iter() {
+        if steps % u64::from(binding.every) != 0 {
+            continue;
+        }
+        ran_any = true;
+        let delta = f64::from(binding.every) / 60.0;
+        let thread = binding_thread(lua, &idle, &binding.callback, binding.binder.as_ref())?;
         super::scheduler::charge_dispatch_to(lua, engine, &thread, crate::cost::RENDER_STEP_DISPATCH, 0);
         super::scheduler::resume(lua, engine, &thread, LuaMultiValue::from_iter([LuaValue::Number(delta)]));
         binding_ran(&idle, thread);
     }
-    super::scheduler::flush_deferred(lua, engine)
+    if ran_any {
+        super::scheduler::flush_deferred(lua, engine)?;
+    }
+    Ok(())
 }
 
 /// Installs the service behaviours (Services.Install) and the RunService frame hooks.
@@ -1417,13 +1446,20 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                 };
                 let signal = crate::lua::types::new_signal(engine, member);
                 let connection = engine.state.borrow_mut().signals.connect_with(signal, callback.clone(), false, false);
-                let mut all = bindings.borrow_mut();
-                all.sequence += 1;
-                let binding = StepBinding { connection, callback, every, priority, sequence: all.sequence, binder: Some(lua.current_thread()) };
-                let list = if animation { &mut all.animation } else { &mut all.simulation };
-                list.push(binding);
-                crate::sort::by(list, |a, b| a.priority.partial_cmp(&b.priority).unwrap_or(std::cmp::Ordering::Equal).then(a.sequence.cmp(&b.sequence)));
-                drop(all);
+                {
+                    let mut guard = bindings.borrow_mut();
+                    let all = &mut *guard;
+                    all.sequence += 1;
+                    let binding = Rc::new(StepBinding { connection, callback, every, priority, sequence: all.sequence, binder: Some(lua.current_thread()) });
+                    let (list, snap) = if animation {
+                        (&mut all.animation, &mut all.animation_snapshot)
+                    } else {
+                        (&mut all.simulation, &mut all.simulation_snapshot)
+                    };
+                    list.push(binding);
+                    crate::sort::by(list, |a, b| a.priority.partial_cmp(&b.priority).unwrap_or(std::cmp::Ordering::Equal).then(a.sequence.cmp(&b.sequence)));
+                    *snap = Rc::from(list.as_slice());
+                }
                 let userdata = lua.create_any_userdata(crate::lua::types::LConnection(connection))?;
                 Ok(values([LuaValue::UserData(userdata)]))
             }));

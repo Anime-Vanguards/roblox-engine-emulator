@@ -140,6 +140,24 @@ pub(crate) fn handler_ran(engine: &Engine, connection: crate::signal::Connection
     }
 }
 
+/// Whether any script in this process has set a thread memory category via `debug.setmemorycategory`.
+#[inline]
+pub(crate) fn memory_categories_active() -> bool {
+    MEMORY_CATEGORIES_SET.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Per-VM bridge table registered by `raw::install` so [`reuse_thread`] pushes a function directly
+/// onto a finished thread's empty stack without `lua.exec_raw` (zero pcall / C-closure allocation).
+struct ReuseBridge {
+    table: LuaTable,
+    registry_ref: std::ffi::c_int,
+}
+
+/// Registers `raw::install`'s registry-rooted bridge table on `lua` for [`reuse_thread`].
+pub(crate) fn install_reuse_bridge(lua: &Lua, table: LuaTable, registry_ref: std::ffi::c_int) {
+    lua.set_app_data(ReuseBridge { table, registry_ref });
+}
+
 /// Puts `function` at the bottom of `thread`, a thread that returned (dead, its stack empty), so a resumption calls it as a new
 /// thread's: false when the thread is not in that state
 pub(crate) fn reuse_thread(lua: &Lua, thread: &LuaThread, function: &LuaFunction) -> bool {
@@ -147,6 +165,25 @@ pub(crate) fn reuse_thread(lua: &Lua, thread: &LuaThread, function: &LuaFunction
         return false;
     }
     let thread_state = thread.state();
+    if let Some(bridge) = lua.app_data_ref::<ReuseBridge>() {
+        // SAFETY: `thread_state` is a live Finished thread of `lua`'s VM (`ReuseBridge` lives in `lua`'s
+        // app_data and shares `raw::install`'s registry-rooted bridge table for the lifetime of the VM).
+        // `lua_gettop(thread_state) == 0` verifies the stack is empty and `lua_checkstack(thread_state, 3) != 0`
+        // reserves 3 slots for `[bridge, function, nil]`, clearing `bridge[1]` before removing `bridge`.
+        unsafe {
+            if mlua::ffi::lua_gettop(thread_state) == 0
+                && mlua::ffi::lua_checkstack(thread_state, 3) != 0
+                && bridge.table.raw_set(1, function).is_ok()
+            {
+                mlua::ffi::lua_rawgeti_(thread_state, mlua::ffi::LUA_REGISTRYINDEX, bridge.registry_ref);
+                mlua::ffi::lua_rawgeti_(thread_state, -1, 1);
+                mlua::ffi::lua_pushnil(thread_state);
+                mlua::ffi::lua_rawseti_(thread_state, -3, 1);
+                mlua::ffi::lua_remove(thread_state, -2);
+                return thread.status() == LuaThreadStatus::Resumable;
+            }
+        }
+    }
     // SAFETY: the dead thread's stack is empty; the function is copied onto it from the running thread's
     unsafe {
         lua.exec_raw::<()>(function, |state| {
@@ -160,24 +197,8 @@ pub(crate) fn reuse_thread(lua: &Lua, thread: &LuaThread, function: &LuaFunction
 }
 
 /// [`reuse_thread`] through the raw bridge table (zero `exec_raw` pcall or C closure allocation).
-pub(crate) fn reuse_thread_in(lua: &Lua, engine: &Engine, thread: &LuaThread, function: &LuaFunction) -> bool {
-    if thread.status() != LuaThreadStatus::Finished {
-        return false;
-    }
-    let thread_state = thread.state();
-    let state = lua.state();
-    // SAFETY: both threads belong to `engine`'s VM; pushing via the bridge and moving onto `thread_state`'s empty stack
-    // avoids `exec_raw`'s pcall and C closure allocation.
-    unsafe {
-        if mlua::ffi::lua_gettop(thread_state) == 0
-            && mlua::ffi::lua_checkstack(thread_state, 1) != 0
-            && mlua::ffi::lua_checkstack(state, 2) != 0
-            && super::raw::push_bridged(state, engine, function)
-        {
-            mlua::ffi::lua_xmove(state, thread_state, 1);
-            return thread.status() == LuaThreadStatus::Resumable;
-        }
-    }
+#[inline]
+pub(crate) fn reuse_thread_in(lua: &Lua, _engine: &Engine, thread: &LuaThread, function: &LuaFunction) -> bool {
     reuse_thread(lua, thread, function)
 }
 
@@ -260,19 +281,19 @@ fn memory_categories(lua: &Lua, engine: &Rc<Engine>, r: &LuaTable) -> LuaResult<
 /// task.delay queued that has not resumed yet, or one waiting in task.wait, `Cannot call task.spawn on a thread that is already
 /// 'deferred' in the task library` ('delayed', 'waiting'; measured through pcall only: raised without a position; checked before
 /// any other: a waiting thread given arguments raises this, a client and a server alike, Studio 0.747: task_states.luau).
-fn to_thread(lua: &Lua, engine: &Engine, value: &LuaValue, index: usize, call: &str) -> Result<LuaThread, Flow> {
+fn to_thread(lua: &Lua, engine: &Engine, value: &LuaValue, index: usize, call: &str) -> Result<(LuaThread, bool), Flow> {
     match value {
         LuaValue::Thread(thread) => {
             if let Some(state) = engine.state.borrow().sched.task_state(thread) {
                 charge_refused(engine);
                 return raise_plain(format!("Cannot call task.{call} on a thread that is already '{state}' in the task library"));
             }
-            Ok(thread.clone())
+            Ok((thread.clone(), true))
         }
         LuaValue::Function(function) => {
             let thread = lua.create_thread(function.clone())?;
             inherit_memory_category(lua, &thread);
-            Ok(thread)
+            Ok((thread, false))
         }
         _ => super::raise_at_caller(format!("invalid argument #{index} to '{call}' (function or thread expected)")),
     }
@@ -280,11 +301,12 @@ fn to_thread(lua: &Lua, engine: &Engine, value: &LuaValue, index: usize, call: &
 
 /// task.defer and task.delay of a thread that is not suspended (running, resuming another, dead, a cancelled one closed) refuse
 /// arguments for it, `cannot defer non-suspended coroutine with arguments` (`delay`), as task.spawn does (measured, a 0.747 playing
-/// client and a server: tools/parity/probes/callback_threads.luau); `at` is the thread's argument (from 0)
-fn refuse_arguments(lua: &Lua, engine: &Engine, args: &Args, at: usize, thread: &LuaThread, call: &str) -> Result<(), Flow> {
+/// client and a server: tools/parity/probes/callback_threads.luau).
+#[inline]
+fn refuse_arguments(lua: &Lua, engine: &Engine, is_thread: bool, has_extra: bool, thread: &LuaThread, call: &str) -> Result<(), Flow> {
     // SAFETY: the running thread and `thread` are live threads of the VM; lua_costatus only reads them
-    if args.0.len() > at + 1
-        && matches!(args.get(at), LuaValue::Thread(_))
+    if is_thread
+        && has_extra
         && unsafe { mlua::ffi::lua_costatus(lua.state(), thread.state()) } != mlua::ffi::LUA_COSUS
     {
         charge_refused(engine);
@@ -352,22 +374,20 @@ fn charge_refused(engine: &Engine) {
     }
 }
 
-/// A function handed to task.spawn / defer / delay gets a thread of its own (cost::THREAD); a thread is used as it is.
-fn charge_thread(lua: &Lua, engine: &Engine, value: &LuaValue, call: &str) {
-    // (a thread handed over costs a client what a function's new thread does: cost.rs THREAD)
-    if matches!(value, LuaValue::Function(_) | LuaValue::Thread(_)) {
-        charge_thread_at(lua, engine, call, crate::cost::THREAD);
-    }
-}
-
-/// [`charge_thread`] at the price `seconds`
-fn charge_thread_at(lua: &Lua, engine: &Engine, call: &str, seconds: f64) {
-    let state = engine.state.borrow();
+/// Charges `seconds` for a task thread call using an already-borrowed [`crate::State`].
+#[inline]
+fn charge_thread_in(lua: &Lua, state: &crate::State, call: &str, seconds: f64) {
     state.sched.charge(seconds);
     if crate::boundary::active() && !state.sched.is_muted() {
         crate::boundary::enter(lua.state());
         crate::boundary::record_named(crate::boundary::Kind::Method, "task", call, seconds);
     }
+}
+
+/// [`charge_thread_in`] borrowing `engine.state`.
+fn charge_thread_at(lua: &Lua, engine: &Engine, call: &str, seconds: f64) {
+    let state = engine.state.borrow();
+    charge_thread_in(lua, &state, call, seconds);
 }
 
 fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
@@ -490,13 +510,13 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         primitive(lua, engine, |lua, engine, args| {
             super::encode(lua, (|| {
                 let args = Args::new(args);
-                let thread = to_thread(lua, engine, args.get(0), 1, "spawn")?;
+                let (thread, is_thread) = to_thread(lua, engine, args.get(0), 1, "spawn")?;
                 refs::admit(engine, Hold::Work, "task.spawn")?;
                 // A thread it cannot resume (dead, running, resuming another, cancelled): given arguments the call raises; else a
                 // thread that returned or was cancelled is left as it is and any other logs the client's error (scheduler.rs
                 // refused_resume), at a price of its own (cost.rs THREAD_NOT_RESUMED). Measured in a 0.747 playing client and a
                 // server: tools/parity/probes/task_spawn_dead.luau
-                if matches!(args.get(0), LuaValue::Thread(_)) && !scheduler::can_resume(engine, &thread) {
+                if is_thread && !scheduler::can_resume(engine, &thread) {
                     if args.0.len() > 1 {
                         charge_refused(engine);
                         return raise_plain(scheduler::NOT_SUSPENDED_ARGUMENTS);
@@ -505,9 +525,13 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                     scheduler::refused_resume(lua, engine, &thread);
                     return Ok(values([LuaValue::Thread(thread)]));
                 }
-                charge_thread(lua, engine, args.get(0), "spawn");
-                if let Some(script) = unsafe { super::script_of_thread(lua.state()) } {
-                    engine.state.borrow_mut().sched.set_thread_script(&thread, script);
+                let caller_script = unsafe { super::script_of_thread(lua.state()) };
+                {
+                    let mut state = engine.state.borrow_mut();
+                    charge_thread_in(lua, &state, "spawn", crate::cost::THREAD);
+                    if let Some(script) = caller_script {
+                        state.sched.set_thread_script(&thread, script);
+                    }
                 }
                 scheduler::resume_spawned(lua, engine, &thread, args.rest(1));
                 Ok(values([LuaValue::Thread(thread)]))
@@ -519,20 +543,27 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         primitive(lua, engine, |lua, engine, args| {
             super::encode(lua, (|| {
                 let args = Args::new(args);
-                let thread = to_thread(lua, engine, args.get(0), 1, "defer")?;
+                let (thread, is_thread) = to_thread(lua, engine, args.get(0), 1, "defer")?;
                 refs::admit(engine, Hold::Work, "task.defer")?;
-                refuse_arguments(lua, engine, &args, 0, &thread, "defer")?;
-                charge_thread(lua, engine, args.get(0), "defer");
+                let has_extra = args.0.len() > 1;
+                refuse_arguments(lua, engine, is_thread, has_extra, &thread, "defer")?;
                 let caller_script = unsafe { super::script_of_thread(lua.state()) };
-                let rest: Vec<Value> = args.0.iter().skip(1).map(super::convert::from_lua).collect();
-                if engine.state.borrow().sched.can_defer_event() {
+                let rest: Vec<Value> = if has_extra { args.0.iter().skip(1).map(super::convert::from_lua).collect() } else { Vec::new() };
+                let overflow = {
                     let mut state = engine.state.borrow_mut();
-                    if let Some(script) = caller_script {
-                        state.sched.set_thread_script(&thread, script);
+                    charge_thread_in(lua, &state, "defer", crate::cost::THREAD);
+                    if state.sched.can_defer_event() {
+                        if let Some(script) = caller_script {
+                            state.sched.set_thread_script(&thread, script);
+                        }
+                        state.sched.defer_task(scheduler::JobTarget::Thread(thread.clone()), rest);
+                        state.sched.set_task_state(&thread, "deferred");
+                        false
+                    } else {
+                        true
                     }
-                    state.sched.defer_task(scheduler::JobTarget::Thread(thread.clone()), rest);
-                    state.sched.set_task_state(&thread, "deferred");
-                } else {
+                };
+                if overflow {
                     // Past the cut of a chain the thread is not queued; the call returns and Roblox logs an error
                     // (measured in a playing client, Studio 0.744: pcall(task.defer, f) is ok, the chain stops)
                     let message = format!("Maximum re-entrancy depth ({}) exceeded calling task.defer", scheduler::MAX_REENTRANCY);
@@ -548,16 +579,17 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             super::encode(lua, (|| {
                 let args = Args::new(args);
                 let delay = task_seconds(lua, engine, args.get(0), "delay")?.unwrap_or(0.0);
-                let thread = to_thread(lua, engine, args.get(1), 2, "delay")?;
+                let (thread, is_thread) = to_thread(lua, engine, args.get(1), 2, "delay")?;
                 refs::admit(engine, Hold::Work, "task.delay")?;
-                refuse_arguments(lua, engine, &args, 1, &thread, "delay")?;
-                charge_thread(lua, engine, args.get(1), "delay");
-                // (its timer, a thread or a function's: cost.rs DELAYED)
-                engine.state.borrow().sched.charge(crate::cost::DELAYED);
-                crate::boundary::add_cost(crate::cost::DELAYED);
+                let has_extra = args.0.len() > 2;
+                refuse_arguments(lua, engine, is_thread, has_extra, &thread, "delay")?;
                 let caller_script = unsafe { super::script_of_thread(lua.state()) };
-                let rest: Vec<Value> = args.0.iter().skip(2).map(super::convert::from_lua).collect();
+                let rest: Vec<Value> = if has_extra { args.0.iter().skip(2).map(super::convert::from_lua).collect() } else { Vec::new() };
                 let mut state = engine.state.borrow_mut();
+                charge_thread_in(lua, &state, "delay", crate::cost::THREAD);
+                // (its timer, a thread or a function's: cost.rs DELAYED; separate charge preserves exact float order)
+                state.sched.charge(crate::cost::DELAYED);
+                crate::boundary::add_cost(crate::cost::DELAYED);
                 if let Some(script) = caller_script {
                     state.sched.set_thread_script(&thread, script);
                 }

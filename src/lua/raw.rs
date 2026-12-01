@@ -450,17 +450,21 @@ impl Api {
     /// Pushes an mlua value onto `state` through the bridge table (zero Luau heap allocations, zero pcall).
     ///
     /// # Safety
-    /// `state` must be a live thread of this API's VM with at least 2 free stack slots.
+    /// `state` must be a live thread of this API's VM. Stack capacity for 3 slots is checked in-code.
     pub(crate) unsafe fn push_bridged<V: mlua::IntoLua>(&self, state: *mut ffi::lua_State, value: V) -> bool {
+        if unsafe { ffi::lua_checkstack(state, 3) } == 0 {
+            return false;
+        }
         if self.bridge.raw_set(1, value).is_err() {
             return false;
         }
         unsafe {
             ffi::lua_rawgeti_(state, REGISTRY, self.refs.bridge);
             ffi::lua_rawgeti_(state, -1, 1);
+            ffi::lua_pushnil(state);
+            ffi::lua_rawseti_(state, -3, 1);
             ffi::lua_remove(state, -2);
         }
-        let _ = self.bridge.raw_set(1, LuaValue::Nil);
         true
     }
 
@@ -721,6 +725,7 @@ pub fn install(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let (signals, signals_ref) = registry_table(lua, &mut keys, None)?;
     let (functions, functions_ref) = registry_table(lua, &mut keys, None)?;
     let (bridge, bridge_ref) = registry_table(lua, &mut keys, None)?;
+    super::globals::install_reuse_bridge(lua, bridge.clone(), bridge_ref);
 
     // Fallbacks (mlua functions called from C): (value, message, level) / (message, level)
     let e = engine.clone();
