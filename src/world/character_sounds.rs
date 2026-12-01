@@ -43,7 +43,7 @@
 //! Cost: nothing on a server or for a client without a player's character; a bound character a state change's few writes and,
 //! each frame while Running or FreeFalling plays by the rules, two reads and a compare.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use mlua::prelude::*;
 
@@ -86,6 +86,8 @@ const JUMPING_SOUND: usize = 4;
 const LANDING: usize = 5;
 const FREE_FALLING: usize = 7;
 const RUNNING_SOUND: usize = 8;
+/// Looped-sound bits that [`step`] checks each frame.
+const FRAME_RULED: u16 = (1 << RUNNING_SOUND) | (1 << FREE_FALLING);
 /// The order a client destroys them in (measured, every take alike)
 const DESTROY_ORDER: [usize; 9] = [0, 1, 2, 8, 6, 5, 3, 7, 4];
 
@@ -119,6 +121,12 @@ struct Bound {
     looped: u16,
     /// FreeFalling's regions set
     regions: bool,
+    /// True when the last [`step`] pass needed no write for this character, was independent of `delta`,
+    /// and saw every read instance parented (`parent.is_some()`), so unchanged DOM versions imply no work.
+    step_settled: Cell<bool>,
+    step_structure: Cell<u64>,
+    /// `(root.version, humanoid.version, sound.version)` at the time `step_settled` was set.
+    step_versions: Cell<(u32, u32, u32)>,
 }
 
 /// A client's characters with Sounds (State.sounds.characters; none on a server)
@@ -141,6 +149,14 @@ pub(crate) struct Characters {
     held: Vec<(InstanceId, NameId)>,
     /// What the rules read, interned at the first look
     names: Option<Rc<Names>>,
+    /// Number of `bound` entries with `bound.looped & FRAME_RULED != 0`.
+    frame_ruled: u32,
+    /// True when every `FRAME_RULED` entry in `bound` settled at `settled_write_version` / `settled_structure_version`.
+    all_settled: Cell<bool>,
+    settled_write_version: Cell<u64>,
+    settled_structure_version: Cell<u64>,
+    /// Last `dom.structure_version` where [`network_step`] verified every bound character still holds its parts and `waiting` was empty.
+    checked_structure: Cell<Option<u64>>,
 }
 
 /// What the rules read, interned once
@@ -234,6 +250,10 @@ pub(crate) fn network_step(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         if characters.queued || characters.off == Some(true) || engine.options.edit_mode() {
             return Ok(());
         }
+        let sv = state.dom.structure_version;
+        if !characters.dirty && characters.waiting.is_empty() && characters.checked_structure.get() == Some(sv) {
+            return Ok(());
+        }
         let lost = |bound: &Bound| {
             let child = |id: InstanceId| state.dom.get(id).is_some_and(|instance| instance.parent == Some(bound.character));
             !child(bound.humanoid) || !child(bound.root)
@@ -242,6 +262,9 @@ pub(crate) fn network_step(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             state.dom.get(character).is_some() && state.dom.find_child(character, b"Humanoid").is_some() && state.dom.find_child(character, b"HumanoidRootPart").is_some()
         };
         if !characters.dirty && !characters.waiting.iter().any(ready) && !characters.bound.iter().any(lost) {
+            if characters.waiting.is_empty() {
+                characters.checked_structure.set(Some(sv));
+            }
             return Ok(());
         }
     }
@@ -317,6 +340,9 @@ fn look(lua: &Lua, engine: &Rc<Engine>) {
             }
             kept
         });
+        characters.frame_ruled = characters.bound.iter().filter(|bound| bound.looped & FRAME_RULED != 0).count() as u32;
+        characters.all_settled.set(false);
+        characters.checked_structure.set(None);
         characters.waiting.clear();
         ended
     };
@@ -392,7 +418,20 @@ fn bind(engine: &Rc<Engine>, names: &Names, player: InstanceId, character: Insta
     {
         let mut state = engine.state.borrow_mut();
         let Some(characters) = state.sounds.characters.as_deref_mut() else { return };
-        characters.bound.push(Bound { player, character, humanoid, root, sounds, taken: u8::MAX, looped: 0, regions: false });
+        characters.bound.push(Bound {
+            player,
+            character,
+            humanoid,
+            root,
+            sounds,
+            taken: u8::MAX,
+            looped: 0,
+            regions: false,
+            step_settled: Cell::new(false),
+            step_structure: Cell::new(0),
+            step_versions: Cell::new((0, 0, 0)),
+        });
+        characters.checked_structure.set(None);
     }
     take(engine, names, humanoid, state_now);
 }
@@ -487,23 +526,49 @@ fn bound_mut(state: &mut State, humanoid: InstanceId) -> Option<&mut Bound> {
 
 /// Marks looped Sound `index` of `humanoid`'s character playing by the rules, or not.
 fn mark(engine: &Engine, humanoid: InstanceId, index: usize, on: bool) {
-    if let Some(bound) = bound_mut(&mut engine.state.borrow_mut(), humanoid) {
-        if on {
-            bound.looped |= 1 << index;
+    let mut state = engine.state.borrow_mut();
+    let Some(characters) = state.sounds.characters.as_deref_mut() else { return };
+    let Some(bound) = characters.bound.iter_mut().find(|bound| bound.humanoid == humanoid) else { return };
+    let was = bound.looped & FRAME_RULED != 0;
+    if on {
+        bound.looped |= 1 << index;
+    } else {
+        bound.looped &= !(1 << index);
+    }
+    let now = bound.looped & FRAME_RULED != 0;
+    if was != now {
+        if now {
+            characters.frame_ruled += 1;
         } else {
-            bound.looped &= !(1 << index);
+            characters.frame_ruled -= 1;
         }
     }
+    bound.step_settled.set(false);
+    characters.all_settled.set(false);
 }
 
 /// Stops the looped Sounds playing by the rules, but `except`.
 fn stop_looped(engine: &Rc<Engine>, names: &Names, humanoid: InstanceId, except: Option<usize>) {
     let (sounds, looped) = {
         let mut state = engine.state.borrow_mut();
-        let Some(bound) = bound_mut(&mut state, humanoid) else { return };
+        let Some(characters) = state.sounds.characters.as_deref_mut() else { return };
+        let Some(bound) = characters.bound.iter_mut().find(|bound| bound.humanoid == humanoid) else { return };
+        let was = bound.looped & FRAME_RULED != 0;
         let keep = except.map_or(0, |index| bound.looped & (1 << index));
         let looped = bound.looped & !keep;
         bound.looped = keep;
+        let now = bound.looped & FRAME_RULED != 0;
+        if was != now {
+            if now {
+                characters.frame_ruled += 1;
+            } else {
+                characters.frame_ruled -= 1;
+            }
+        }
+        if looped != 0 {
+            bound.step_settled.set(false);
+            characters.all_settled.set(false);
+        }
         (bound.sounds, looped)
     };
     for (index, &sound) in sounds.iter().enumerate() {
@@ -548,64 +613,194 @@ fn vector(state: &State, id: InstanceId, name: NameId) -> glam::Vec3 {
     }
 }
 
+/// Evaluates all `FRAME_RULED` bound characters under a single shared [`State`] borrow, skipping any character
+/// whose read instances are settled at unchanged DOM versions and updating the settled caches.
+#[inline(never)]
+fn scan_frame_ruled(
+    state: &State,
+    characters: &Characters,
+    delta: f64,
+    pending_first: &mut Option<(InstanceId, NameId, Value)>,
+    pending_more: &mut Vec<(InstanceId, NameId, Value)>,
+) {
+    let Some(names) = characters.names.as_deref() else { return };
+    let dom_wv = state.dom.write_version;
+    let dom_sv = state.dom.structure_version;
+    let mut all_settled = true;
+    for bound in &characters.bound {
+        let ruled = bound.looped & FRAME_RULED;
+        if ruled == 0 {
+            continue;
+        }
+        let single_running = ruled == (1 << RUNNING_SOUND);
+        let single_falling = ruled == (1 << FREE_FALLING);
+        if bound.step_settled.get() && bound.step_structure.get() == dom_sv {
+            let (rv, hv, sv) = bound.step_versions.get();
+            if single_running {
+                if state.dom.get(bound.root).is_some_and(|i| i.version == rv)
+                    && state.dom.get(bound.humanoid).is_some_and(|i| i.version == hv)
+                    && state.dom.get(bound.sounds[RUNNING_SOUND]).is_some_and(|i| i.version == sv)
+                {
+                    continue;
+                }
+            } else if single_falling
+                && state.dom.get(bound.root).is_some_and(|i| i.version == rv)
+                && state.dom.get(bound.sounds[FREE_FALLING]).is_some_and(|i| i.version == sv)
+            {
+                continue;
+            }
+        }
+        let root_inst = state.dom.get(bound.root);
+        let vel = match root_inst.and_then(|instance| instance.stored(names.velocity)) {
+            Some(Value::Vector3(v)) => glam::Vec3::new(v.x, v.y, v.z),
+            _ => glam::Vec3::ZERO,
+        };
+        // Fast-path exact zero (matches (+0.0f32).sqrt() bit-for-bit, including -0.0); non-zero keeps
+        // exact Vec3::length() so 1-ULP boundary values like f32::from_bits(0x3e7f_ffff).sqrt() == 0.5f32 match.
+        let speed = if vel.x == 0.0 && vel.y == 0.0 && vel.z == 0.0 { 0.0 } else { vel.length() };
+        let mut wanted = None;
+        let mut can_settle = (single_running || single_falling) && root_inst.is_some_and(|i| i.parent.is_some());
+        let mut hum_ver = 0u32;
+        let mut sound_ver = 0u32;
+        if ruled & (1 << RUNNING_SOUND) != 0 {
+            let running = bound.sounds[RUNNING_SOUND];
+            let hum_inst = state.dom.get(bound.humanoid);
+            let moving = speed >= 0.5
+                && match hum_inst.and_then(|instance| instance.stored(names.move_direction)) {
+                    Some(Value::Vector3(v)) => v.x != 0.0 || v.y != 0.0 || v.z != 0.0,
+                    _ => false,
+                };
+            let snd_inst = state.dom.get(running);
+            let playing = snd_inst.is_some_and(|sound| matches!(sound.stored(names.playing), Some(Value::Bool(true))));
+            if moving != playing {
+                wanted = Some((running, names.playing, Value::Bool(moving)));
+                can_settle = false;
+            } else if can_settle && single_running {
+                if let (Some(h), Some(s)) = (hum_inst, snd_inst)
+                    && h.parent.is_some()
+                    && s.parent.is_some()
+                {
+                    hum_ver = h.version;
+                    sound_ver = s.version;
+                } else {
+                    can_settle = false;
+                }
+            }
+        }
+        if ruled & (1 << FREE_FALLING) != 0 {
+            let falling = bound.sounds[FREE_FALLING];
+            let snd_inst = state.dom.get(falling);
+            if let Some(Value::Number(volume)) = snd_inst.and_then(|sound| sound.stored(names.volume)) {
+                let to = if speed > 75.0 { (volume + 0.9 * delta).clamp(0.0, 1.0) } else { 0.0 };
+                let to = f64::from(to as f32);
+                if to != *volume {
+                    wanted = Some((falling, names.volume, Value::Number(to)));
+                    can_settle = false;
+                } else if can_settle && single_falling {
+                    if (speed <= 75.0 || speed.is_nan())
+                        && let Some(s) = snd_inst
+                        && s.parent.is_some()
+                    {
+                        sound_ver = s.version;
+                    } else {
+                        can_settle = false;
+                    }
+                }
+            } else if can_settle && single_falling {
+                if let Some(s) = snd_inst
+                    && s.parent.is_some()
+                {
+                    sound_ver = s.version;
+                } else {
+                    can_settle = false;
+                }
+            }
+        }
+        if let Some(item) = wanted {
+            bound.step_settled.set(false);
+            all_settled = false;
+            if pending_first.is_none() {
+                *pending_first = Some(item);
+            } else {
+                pending_more.push(item);
+            }
+        } else if can_settle {
+            bound.step_versions.set((root_inst.unwrap().version, hum_ver, sound_ver));
+            bound.step_structure.set(dom_sv);
+            bound.step_settled.set(true);
+        } else {
+            bound.step_settled.set(false);
+            all_settled = false;
+        }
+    }
+    if all_settled {
+        characters.settled_write_version.set(dom_wv);
+        characters.settled_structure_version.set(dom_sv);
+        characters.all_settled.set(true);
+    } else {
+        characters.all_settled.set(false);
+    }
+}
+
 /// Each frame, before Stepped's handlers (services/mod.rs): Running and FreeFalling by the root's speed (module documentation,
 /// "Each frame"), `delta` the frame's dt. Nothing bound: one compare.
 pub(crate) fn step(engine: &Rc<Engine>, delta: f64) {
-    const FRAME_RULED: u16 = (1 << RUNNING_SOUND) | (1 << FREE_FALLING);
-    let (count, names) = {
-        let mut state = engine.state.borrow_mut();
-        let state = &mut *state;
-        let Some(characters) = state.sounds.characters.as_deref_mut() else { return };
-        // (the Changed events of the states' writes, for the flush after Stepped's and PreSimulation's handlers)
-        if !characters.held.is_empty() {
-            let held = std::mem::take(&mut characters.held);
-            for (sound, name) in held {
-                if state.dom.get(sound).is_some() {
-                    core::fire_computed_changed(state, &engine.reflection, sound, name);
-                }
-            }
-        }
+    let mut pending_first: Option<(InstanceId, NameId, Value)> = None;
+    let mut pending_more: Vec<(InstanceId, NameId, Value)> = Vec::new();
+    let has_held = {
+        let state = engine.state.borrow();
         let Some(characters) = state.sounds.characters.as_deref() else { return };
-        match &characters.names {
-            Some(names) if characters.bound.iter().any(|bound| bound.looped & FRAME_RULED != 0) => (characters.bound.len(), names.clone()),
-            _ => return,
+        if !characters.held.is_empty() {
+            true
+        } else {
+            if characters.frame_ruled == 0 {
+                return;
+            }
+            if characters.all_settled.get()
+                && characters.settled_write_version.get() == state.dom.write_version
+                && characters.settled_structure_version.get() == state.dom.structure_version
+            {
+                return;
+            }
+            scan_frame_ruled(&state, characters, delta, &mut pending_first, &mut pending_more);
+            false
         }
     };
-    for index in 0..count {
-        // (what the rule reads, and what it would write: nothing when it changes nothing)
-        let (sound, name, value) = {
-            let state = engine.state.borrow();
-            let Some(bound) = state.sounds.characters.as_deref().and_then(|characters| characters.bound.get(index)) else { break };
-            if bound.looped & FRAME_RULED == 0 {
-                continue;
-            }
-            let speed = vector(&state, bound.root, names.velocity).length();
-            let mut wanted = None;
-            if bound.looped & (1 << RUNNING_SOUND) != 0 {
-                let running = bound.sounds[RUNNING_SOUND];
-                let moving = speed >= 0.5 && vector(&state, bound.humanoid, names.move_direction) != glam::Vec3::ZERO;
-                let playing = state.dom.get(running).is_some_and(|sound| matches!(sound.stored(names.playing), Some(Value::Bool(true))));
-                if moving != playing {
-                    wanted = Some((running, names.playing, Value::Bool(moving)));
-                }
-            }
-            if bound.looped & (1 << FREE_FALLING) != 0 {
-                let falling = bound.sounds[FREE_FALLING];
-                if let Some(Value::Number(volume)) = state.dom.get(falling).and_then(|sound| sound.stored(names.volume)) {
-                    let to = if speed > 75.0 { (volume + 0.9 * delta).clamp(0.0, 1.0) } else { 0.0 };
-                    let to = f64::from(to as f32);
-                    if to != *volume {
-                        wanted = Some((falling, names.volume, Value::Number(to)));
+    if has_held {
+        // (the Changed events of the states' writes, for the flush after Stepped's and PreSimulation's handlers)
+        {
+            let mut state = engine.state.borrow_mut();
+            let state = &mut *state;
+            if let Some(characters) = state.sounds.characters.as_deref_mut()
+                && !characters.held.is_empty()
+            {
+                let mut held = std::mem::take(&mut characters.held);
+                for &(sound, name) in &held {
+                    if state.dom.get(sound).is_some() {
+                        core::fire_computed_changed(state, &engine.reflection, sound, name);
                     }
                 }
+                held.clear();
+                if let Some(characters) = state.sounds.characters.as_deref_mut()
+                    && characters.held.is_empty()
+                {
+                    characters.held = held;
+                }
             }
-            match wanted {
-                Some(wanted) => wanted,
-                None => continue,
-            }
-        };
+        }
+        let state = engine.state.borrow();
+        if let Some(characters) = state.sounds.characters.as_deref()
+            && characters.frame_ruled > 0
+        {
+            scan_frame_ruled(&state, characters, delta, &mut pending_first, &mut pending_more);
+        }
+    }
+    if let Some((sound, name, value)) = pending_first {
         let muted = Muted::raise(&engine.state.borrow().sched.muted);
         write(engine, sound, name, value);
+        for (sound, name, value) in pending_more {
+            write(engine, sound, name, value);
+        }
         drop(muted);
     }
 }
