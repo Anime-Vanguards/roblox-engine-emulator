@@ -51,10 +51,10 @@ use rbx_dom_weak::types as dom;
 
 use super::{Behaviors, FIRST, MethodFn, QUIET_FIRST, StringParam, cast_strings, method, values};
 use crate::{
-    Engine, InstanceId, State, cost,
+    ClassId, Engine, InstanceId, NameId, State, cost,
     instance as core,
     lua::{Args, Flow, Ret, enum_item_value, instance_value, none, raise, types::LEnumItem},
-    reflection::{EnumItemId, Reflection},
+    reflection::{EnumId, EnumItemId, Reflection},
     scheduler::{self, Ran, Report},
     value::{Str, Value},
     world::camera::cast_name,
@@ -109,6 +109,121 @@ struct Binding {
     description: Option<Str>,
 }
 
+/// Interned reflection ids for ContextActionService hot paths (`install`, `selection_started`, `bind`, `deliver`, `cancel`, `tool_moved`).
+struct Names {
+    key_code: Option<EnumId>,
+    user_input_type: Option<EnumId>,
+    player_actions: Option<EnumId>,
+    result_pass: Option<EnumItemId>,
+    state_cancel: Option<EnumItemId>,
+    input_none: Option<EnumItemId>,
+    input_keyboard: Option<EnumItemId>,
+    key_none: Option<EnumItemId>,
+    medium_priority: i32,
+    gamepad_inputs: Vec<EnumItemId>,
+    gamepad_keys: Vec<EnumItemId>,
+    nav_keys: Vec<EnumItemId>,
+    player_action_keys: Vec<(EnumItemId, [Option<EnumItemId>; 2])>,
+    input_object: Option<ClassId>,
+    service_class: ClassId,
+    tool_class: Option<ClassId>,
+    prop_user_input_type: Option<NameId>,
+    prop_user_input_state: Option<NameId>,
+    prop_key_code: Option<NameId>,
+    prop_position: Option<NameId>,
+    prop_delta: Option<NameId>,
+    ev_tool_equipped: Option<NameId>,
+    ev_tool_unequipped: Option<NameId>,
+    prop_character: Option<NameId>,
+    prop_texture_id: Option<NameId>,
+}
+
+impl Names {
+    fn new(reflection: &Reflection, service_class: ClassId) -> Self {
+        let user_input_type = reflection.enum_id("UserInputType");
+        let gamepad_inputs = user_input_type
+            .map(|id| {
+                reflection.enums[id as usize]
+                    .items
+                    .iter()
+                    .copied()
+                    .filter(|&item| reflection.enum_item_info(item).name.starts_with("Gamepad"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut gamepad_keys: Vec<EnumItemId> = GAMEPAD_KEYS.iter().filter_map(|name| reflection.enum_item("KeyCode", name)).collect();
+        gamepad_keys.sort_unstable();
+        let nav_keys: Vec<EnumItemId> = NAVIGATION_KEYS.iter().filter_map(|name| reflection.enum_item("KeyCode", name)).collect();
+        let player_action_keys: Vec<(EnumItemId, [Option<EnumItemId>; 2])> = PLAYER_ACTIONS
+            .iter()
+            .filter_map(|&(action, keys)| {
+                let action = reflection.enum_item("PlayerActions", action)?;
+                let k0 = keys.first().and_then(|k| reflection.enum_item("KeyCode", k));
+                let k1 = keys.get(1).and_then(|k| reflection.enum_item("KeyCode", k));
+                Some((action, [k0, k1]))
+            })
+            .collect();
+        let medium_priority = reflection.enum_item("ContextActionPriority", "Medium").map_or(2000, |item| reflection.enum_item_info(item).value as i32);
+        Self {
+            key_code: reflection.enum_id("KeyCode"),
+            user_input_type,
+            player_actions: reflection.enum_id("PlayerActions"),
+            result_pass: reflection.enum_item("ContextActionResult", "Pass"),
+            state_cancel: reflection.enum_item("UserInputState", "Cancel"),
+            input_none: reflection.enum_item("UserInputType", "None"),
+            input_keyboard: reflection.enum_item("UserInputType", "Keyboard"),
+            key_none: reflection.enum_item("KeyCode", "None"),
+            medium_priority,
+            gamepad_inputs,
+            gamepad_keys,
+            nav_keys,
+            player_action_keys,
+            input_object: reflection.class_id("InputObject"),
+            service_class,
+            tool_class: reflection.class_id("Tool"),
+            prop_user_input_type: reflection.name_id("UserInputType"),
+            prop_user_input_state: reflection.name_id("UserInputState"),
+            prop_key_code: reflection.name_id("KeyCode"),
+            prop_position: reflection.name_id("Position"),
+            prop_delta: reflection.name_id("Delta"),
+            ev_tool_equipped: reflection.name_id("LocalToolEquipped"),
+            ev_tool_unequipped: reflection.name_id("LocalToolUnequipped"),
+            prop_character: reflection.name_id("Character"),
+            prop_texture_id: reflection.name_id("TextureId"),
+        }
+    }
+
+    #[inline]
+    fn is_gamepad_key(&self, key: EnumItemId) -> bool {
+        self.gamepad_keys.binary_search(&key).is_ok()
+    }
+
+    #[inline]
+    fn is_gamepad_input(&self, kind: EnumItemId) -> bool {
+        self.gamepad_inputs.contains(&kind)
+    }
+
+    #[inline]
+    fn type_has_key(&self, kind: EnumItemId, key: EnumItemId) -> bool {
+        let gamepad_key = self.is_gamepad_key(key);
+        if Some(kind) == self.input_keyboard {
+            !gamepad_key
+        } else {
+            gamepad_key && self.is_gamepad_input(kind)
+        }
+    }
+
+    #[inline]
+    fn action_has_key(&self, action: EnumItemId, key: EnumItemId) -> bool {
+        self.player_action_keys.iter().any(|&(a, keys)| a == action && (keys[0] == Some(key) || keys[1] == Some(key)))
+    }
+
+    #[inline]
+    fn is_tool(&self, reflection: &Reflection, class: ClassId) -> bool {
+        self.tool_class.is_some_and(|tool| reflection.class(class).is_a(tool))
+    }
+}
+
 /// The bound actions ([`State::context_actions`])
 #[derive(Default)]
 pub struct Actions {
@@ -117,6 +232,8 @@ pub struct Actions {
     touch: Option<Rc<dyn TouchButtons>>,
     /// The local player's last character ([`tool_moved`])
     watched: Option<InstanceId>,
+    /// Interned reflection ids installed by [`install`]
+    names: Option<Rc<Names>>,
 }
 
 /// A host's touch buttons: what a touch client's ContextActionTouch core script shows for the actions bound with createTouchButton.
@@ -139,69 +256,56 @@ pub fn set_touch_buttons(engine: &Engine, buttons: Rc<dyn TouchButtons>) {
     engine.state.borrow_mut().context_actions.touch = Some(buttons);
 }
 
-fn is_item(reflection: &Reflection, item: EnumItemId, enum_name: &str, name: &str) -> bool {
-    reflection.enum_item(enum_name, name) == Some(item)
-}
-
-fn enum_of(reflection: &Reflection, item: EnumItemId) -> &str {
-    reflection.enum_item_type_name(item)
-}
-
-fn item_name(reflection: &Reflection, item: EnumItemId) -> &str {
-    &reflection.enum_item_info(item).name
-}
-
-/// Whether a binding to the UserInputType `kind` and one to the KeyCode `key` are one another's
-fn type_has_key(reflection: &Reflection, kind: EnumItemId, key: EnumItemId) -> bool {
-    let gamepad_key = GAMEPAD_KEYS.contains(&item_name(reflection, key));
-    match item_name(reflection, kind) {
-        "Keyboard" => !gamepad_key,
-        name => gamepad_key && name.starts_with("Gamepad"),
-    }
-}
-
-/// Whether `key` is one of the PlayerActions item `action`'s keys
-fn action_has_key(reflection: &Reflection, action: EnumItemId, key: EnumItemId) -> bool {
-    let (action, key) = (item_name(reflection, action), item_name(reflection, key));
-    PLAYER_ACTIONS.iter().any(|(name, keys)| *name == action && keys.contains(&key))
-}
-
 /// Whether a new binding to `new` covers one to `bound` (its handler gets a Cancel): the same item or the same string, or a KeyCode
 /// with its UserInputType (Keyboard, each gamepad) or its PlayerActions item, either way round. A mouse button's KeyCode and its
 /// UserInputType, a string and its key, and two gamepads do not cover one another.
-fn covers(reflection: &Reflection, new: &Input, bound: &Input) -> bool {
+#[inline]
+fn covers(reflection: &Reflection, names: &Names, new: &Input, bound: &Input) -> bool {
     if new == bound {
         return true;
     }
     let (&Input::Item(new), &Input::Item(bound)) = (new, bound) else { return false };
-    match (enum_of(reflection, new), enum_of(reflection, bound)) {
-        ("UserInputType", "KeyCode") => type_has_key(reflection, new, bound),
-        ("KeyCode", "UserInputType") => type_has_key(reflection, bound, new),
-        ("PlayerActions", "KeyCode") => action_has_key(reflection, new, bound),
-        ("KeyCode", "PlayerActions") => action_has_key(reflection, bound, new),
-        _ => false,
+    let new_type = Some(reflection.enum_item_info(new).enum_type);
+    let bound_type = Some(reflection.enum_item_info(bound).enum_type);
+    if new_type == names.user_input_type && bound_type == names.key_code {
+        names.type_has_key(new, bound)
+    } else if new_type == names.key_code && bound_type == names.user_input_type {
+        names.type_has_key(bound, new)
+    } else if new_type == names.player_actions && bound_type == names.key_code {
+        names.action_has_key(new, bound)
+    } else if new_type == names.key_code && bound_type == names.player_actions {
+        names.action_has_key(bound, new)
+    } else {
+        false
     }
 }
 
 /// Whether a binding to `bound` takes an input of the UserInputType `kind` and the KeyCode `key`: its type, its key (a keyboard's or a
 /// gamepad's: a mouse button's KeyCode takes nothing, nor does None), a key of its PlayerActions item, or a string of one byte that
 /// is the key's value ("k" is K, whatever the modifiers; "K" is no key, "\r" is Return)
-fn takes(reflection: &Reflection, bound: &Input, kind: EnumItemId, key: EnumItemId) -> bool {
-    let keyed = || matches!(item_name(reflection, kind), name if name == "Keyboard" || name.starts_with("Gamepad")) && item_name(reflection, key) != "None";
+#[inline]
+fn takes(reflection: &Reflection, names: &Names, bound: &Input, kind: EnumItemId, key: EnumItemId) -> bool {
+    let keyed = || (Some(kind) == names.input_keyboard || names.is_gamepad_input(kind)) && Some(key) != names.key_none;
     match bound {
-        Input::Item(item) => match enum_of(reflection, *item) {
-            "UserInputType" => *item == kind,
-            "KeyCode" => *item == key && keyed(),
-            _ => action_has_key(reflection, *item, key) && keyed(),
-        },
+        Input::Item(item) => {
+            let item_type = Some(reflection.enum_item_info(*item).enum_type);
+            if item_type == names.user_input_type {
+                *item == kind
+            } else if item_type == names.key_code {
+                *item == key && keyed()
+            } else {
+                names.action_has_key(*item, key) && keyed()
+            }
+        }
         Input::Text(text) => text.len() == 1 && i64::from(text.as_bytes()[0]) == (reflection.enum_item_info(key).value as i64) && keyed(),
     }
 }
 
 /// Whether `value` is Enum.ContextActionResult.Pass
-fn passes(engine: &Engine, value: Option<&LuaValue>) -> bool {
+#[inline]
+fn passes(names: &Names, value: Option<&LuaValue>) -> bool {
     match value {
-        Some(LuaValue::UserData(item)) => item.borrow::<LEnumItem>().is_ok_and(|item| is_item(&engine.reflection, item.0, "ContextActionResult", "Pass")),
+        Some(LuaValue::UserData(item)) => item.borrow::<LEnumItem>().is_ok_and(|item| Some(item.0) == names.result_pass),
         _ => false,
     }
 }
@@ -214,7 +318,7 @@ fn charge(engine: &Engine, seconds: f64) {
 
 /// Runs `handler` for the action `name`, on a thread of its own: whether it passed the input on. `nested`: inside a script's call (a
 /// Cancel), else as a resumption of the scheduler's own.
-fn run(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler, state: EnumItemId, object: LuaValue, nested: bool) -> LuaResult<bool> {
+fn run(lua: &Lua, engine: &Rc<Engine>, names: &Names, (name, handler): (&Str, &Handler), state: EnumItemId, object: LuaValue, nested: bool) -> LuaResult<bool> {
     let Some(function) = &handler.function else { return Ok(false) };
     let thread = lua.create_thread(function.clone())?;
     crate::scripts::adopt_if(lua, &thread, handler.binder.as_ref());
@@ -225,7 +329,7 @@ fn run(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler, state: Enu
     let args = (lua.create_string(name.as_bytes())?, enum_item_value(lua, engine, state)?, object).into_lua_multi(lua)?;
     let ran = if nested { scheduler::resume_own(lua, engine, &thread, args, Report::Callback) } else { scheduler::resume_apart(lua, engine, &thread, args, Report::Callback) };
     Ok(match ran {
-        Ran::Returned(values) => passes(engine, values.front()),
+        Ran::Returned(values) => passes(names, values.front()),
         Ran::Yielded => false,
         Ran::Raised(problem) => {
             let message = match &problem {
@@ -239,60 +343,62 @@ fn run(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler, state: Enu
 }
 
 /// The Cancel a bind or an unbind hands a handler (the module's comment), inside a script's call (`nested`) or not
-fn cancel(lua: &Lua, engine: &Rc<Engine>, name: &Str, handler: &Handler, nested: bool) -> LuaResult<()> {
+fn cancel(lua: &Lua, engine: &Rc<Engine>, names: &Names, name: &Str, handler: &Handler, nested: bool) -> LuaResult<()> {
     if handler.function.is_none() {
         return Ok(());
     }
+    let (Some(class), Some(state_item)) = (names.input_object, names.state_cancel) else { return Ok(()) };
     let reflection = &engine.reflection;
-    let (Some(class), Some(state)) = (reflection.class_id("InputObject"), reflection.enum_item("UserInputState", "Cancel")) else { return Ok(()) };
-    charge(engine, cost::ACTION_CANCELLED);
     let object = {
         let mut dom = engine.state.borrow_mut();
+        dom.sched.charge(cost::ACTION_CANCELLED);
+        crate::boundary::add_cost(cost::ACTION_CANCELLED);
         let object = core::create_named(&mut dom, reflection, class, "InputObject");
-        let zero = || Value::Vector3(dom::Vector3::new(0.0, 0.0, 0.0));
-        let item = |of: &str, name: &str| reflection.enum_item(of, name).map_or(Value::Nil, Value::EnumItem);
+        let zero = Value::Vector3(dom::Vector3::new(0.0, 0.0, 0.0));
+        let input_none = names.input_none.map_or(Value::Nil, Value::EnumItem);
+        let key_none = names.key_none.map_or(Value::Nil, Value::EnumItem);
         for (property, value) in [
-            ("UserInputType", item("UserInputType", "None")),
-            ("UserInputState", Value::EnumItem(state)),
-            ("KeyCode", item("KeyCode", "None")),
-            ("Position", zero()),
-            ("Delta", zero()),
+            (names.prop_user_input_type, input_none),
+            (names.prop_user_input_state, Value::EnumItem(state_item)),
+            (names.prop_key_code, key_none),
+            (names.prop_position, zero.clone()),
+            (names.prop_delta, zero),
         ] {
-            if let Some(property) = reflection.name_id(property) {
+            if let Some(property) = property {
                 core::raw_set_silent(&mut dom, reflection, object, property, value);
             }
         }
         object
     };
-    run(lua, engine, name, handler, state, instance_value(lua, engine, object)?, nested)?;
+    run(lua, engine, names, (name, handler), state_item, instance_value(lua, engine, object)?, nested)?;
     Ok(())
 }
 
 /// The binding on top of those `input` covers, and how many bound inputs were compared to find it
-fn covered(engine: &Engine, input: &Input) -> (Option<(Str, Rc<Handler>)>, usize) {
+fn covered(engine: &Engine, names: &Names, input: &Input) -> (Option<(Str, Rc<Handler>)>, usize) {
     let mut looked = 0;
     let state = engine.state.borrow();
     let found = state.context_actions.bound.iter().rev().find(|binding| {
         binding.inputs.iter().any(|bound| {
             looked += 1;
-            covers(&engine.reflection, input, bound)
+            covers(&engine.reflection, names, input, bound)
         })
     });
     (found.map(|binding| (binding.name.clone(), binding.handler.clone())), looked)
 }
 
 /// The binding on top of those `input` covers gets a Cancel
-fn cover(lua: &Lua, engine: &Rc<Engine>, input: &Input) -> LuaResult<()> {
-    let (covered, looked) = covered(engine, input);
+fn cover(lua: &Lua, engine: &Rc<Engine>, names: &Names, input: &Input) -> LuaResult<()> {
+    let (covered, looked) = covered(engine, names, input);
     charge(engine, cost::ACTION_INPUT + looked as f64 * cost::ACTION_INPUT_COMPARED);
     match covered {
-        Some((name, handler)) => cancel(lua, engine, &name, &handler, true),
+        Some((name, handler)) => cancel(lua, engine, names, &name, &handler, true),
         None => Ok(()),
     }
 }
 
 /// `name`'s binding goes, and its handler gets a Cancel; whether it was bound
-fn unbind(lua: &Lua, engine: &Rc<Engine>, name: &Str) -> LuaResult<bool> {
+fn unbind(lua: &Lua, engine: &Rc<Engine>, names: &Names, name: &Str) -> LuaResult<bool> {
     let (binding, buttons) = {
         let mut state = engine.state.borrow_mut();
         let actions = &mut state.context_actions;
@@ -300,7 +406,7 @@ fn unbind(lua: &Lua, engine: &Rc<Engine>, name: &Str) -> LuaResult<bool> {
         (actions.bound.remove(at), actions.touch.clone())
     };
     charge(engine, cost::ACTION_UNBOUND);
-    cancel(lua, engine, name, &binding.handler, true)?;
+    cancel(lua, engine, names, name, &binding.handler, true)?;
     if let Some(buttons) = buttons {
         buttons.unbound(lua, engine, &lua.create_string(name.as_bytes())?)?;
     }
@@ -366,20 +472,22 @@ fn function_argument(engine: &Engine, value: &LuaValue, at: usize) -> Result<Opt
 }
 
 /// An input as BindAction takes it
-fn hotkey(engine: &Engine, value: &LuaValue) -> Option<Input> {
+#[inline]
+fn hotkey(engine: &Engine, names: &Names, value: &LuaValue) -> Option<Input> {
     match value {
         LuaValue::String(text) => Some(Input::Text(Str::new(&text.as_bytes()))),
         LuaValue::UserData(item) => {
             let item = item.borrow::<LEnumItem>().ok()?.0;
-            matches!(enum_of(&engine.reflection, item), "KeyCode" | "UserInputType" | "PlayerActions").then_some(Input::Item(item))
+            let enum_type = Some(engine.reflection.enum_item_info(item).enum_type);
+            (enum_type == names.key_code || enum_type == names.user_input_type || enum_type == names.player_actions).then_some(Input::Item(item))
         }
         _ => None,
     }
 }
 
 /// BindAction (`at_priority` false) and BindActionAtPriority
-fn bind(lua: &Lua, engine: &Rc<Engine>, args: &Args, at_priority: bool) -> Ret {
-    let priority = if at_priority { int_argument(lua, engine, args.get(4), 4)? } else { engine.reflection.enum_item("ContextActionPriority", "Medium").map_or(2000, |item| engine.reflection.enum_item_info(item).value as i32) };
+fn bind(lua: &Lua, engine: &Rc<Engine>, names: &Names, args: &Args, at_priority: bool) -> Ret {
+    let priority = if at_priority { int_argument(lua, engine, args.get(4), 4)? } else { names.medium_priority };
     let touch = bool_argument(engine, args.get(3), 3)?;
     let function = function_argument(engine, args.get(2), 2)?;
     let name = name_argument(lua, engine, args)?;
@@ -392,18 +500,19 @@ fn bind(lua: &Lua, engine: &Rc<Engine>, args: &Args, at_priority: bool) -> Ret {
     }
     let mut inputs = Vec::new();
     for value in args.0.iter().skip(if at_priority { 5 } else { 4 }) {
-        let Some(input) = hotkey(engine, value) else {
+        let Some(input) = hotkey(engine, names, value) else {
             charge(engine, cost::ACTION_HOTKEY_REFUSED);
             return raise(INVALID_HOTKEY);
         };
-        cover(lua, engine, &input)?;
+        cover(lua, engine, names, &input)?;
         inputs.push(input);
     }
-    unbind(lua, engine, &name)?;
-    charge(engine, cost::ACTION_BOUND);
-    let binder = Some(lua.current_thread()).filter(crate::scripts::scripted);
+    unbind(lua, engine, names, &name)?;
+    let binder = crate::scripts::current_scripted(lua).then(|| lua.current_thread());
     let buttons = {
         let mut state = engine.state.borrow_mut();
+        state.sched.charge(cost::ACTION_BOUND);
+        crate::boundary::add_cost(cost::ACTION_BOUND);
         let actions = &mut state.context_actions;
         let at = actions.bound.iter().position(|binding| binding.priority > priority).unwrap_or(actions.bound.len());
         let handler = Rc::new(Handler { function, binder });
@@ -491,23 +600,24 @@ fn info(lua: &Lua, engine: &Rc<Engine>, at: usize) -> LuaResult<LuaTable> {
 /// Mouse and UserInputService events. When a binding takes the input, the deferred work queued so far (LastInputTypeChanged, the
 /// GUI objects' events of the input) runs first, as a client runs it before its handlers.
 pub fn deliver(lua: &Lua, engine: &Rc<Engine>, input: InstanceId) -> LuaResult<bool> {
-    if engine.state.borrow().context_actions.bound.is_empty() {
-        return Ok(false);
-    }
-    let reflection = engine.reflection.clone();
-    let (Some(kind_name), Some(key_name), Some(state_name)) = (reflection.name_id("UserInputType"), reflection.name_id("KeyCode"), reflection.name_id("UserInputState")) else { return Ok(false) };
-    let (handlers, state_item) = {
+    let (names, handlers, state_item) = {
         let state = engine.state.borrow();
+        if state.context_actions.bound.is_empty() {
+            return Ok(false);
+        }
+        let Some(names) = state.context_actions.names.clone() else { return Ok(false) };
+        let (Some(kind_name), Some(key_name), Some(state_name)) = (names.prop_user_input_type, names.prop_key_code, names.prop_user_input_state) else { return Ok(false) };
         let item = |name| state.dom.raw_get(input, name).and_then(Value::as_enum);
         let (Some(kind), Some(key), Some(state_item)) = (item(kind_name), item(key_name), item(state_name)) else { return Ok(false) };
-        let taking = state.context_actions.bound.iter().rev().filter(|binding| binding.inputs.iter().any(|bound| takes(&reflection, bound, kind, key)));
-        (taking.map(|binding| (binding.name.clone(), binding.handler.clone())).collect::<Vec<_>>(), state_item)
+        let taking = state.context_actions.bound.iter().rev().filter(|binding| binding.inputs.iter().any(|bound| takes(&engine.reflection, &names, bound, kind, key)));
+        let handlers: Vec<_> = taking.map(|binding| (binding.name.clone(), binding.handler.clone())).collect();
+        (names, handlers, state_item)
     };
     if !handlers.is_empty() {
         scheduler::flush_deferred(lua, engine)?;
     }
     for (name, handler) in handlers {
-        if !run(lua, engine, &name, &handler, state_item, instance_value(lua, engine, input)?, false)? {
+        if !run(lua, engine, &names, (&name, &handler), state_item, instance_value(lua, engine, input)?, false)? {
             return Ok(true);
         }
     }
@@ -517,9 +627,13 @@ pub fn deliver(lua: &Lua, engine: &Rc<Engine>, input: InstanceId) -> LuaResult<b
 /// Calls the action `name`'s handler with `state` (a UserInputState's name) and `input`, as a touch button does: whether it is bound
 pub fn call(lua: &Lua, engine: &Rc<Engine>, name: &LuaString, state: &str, input: LuaValue) -> LuaResult<bool> {
     let name = Str::new(&name.as_bytes());
-    let handler = engine.state.borrow().context_actions.bound.iter().find(|binding| binding.name.as_bytes() == name.as_bytes()).map(|binding| binding.handler.clone());
-    let (Some(handler), Some(state)) = (handler, engine.reflection.enum_item("UserInputState", state)) else { return Ok(false) };
-    run(lua, engine, &name, &handler, state, input, true)?;
+    let (names, handler) = {
+        let s = engine.state.borrow();
+        let handler = s.context_actions.bound.iter().find(|binding| binding.name.as_bytes() == name.as_bytes()).map(|binding| binding.handler.clone());
+        (s.context_actions.names.clone(), handler)
+    };
+    let (Some(names), Some(handler), Some(state)) = (names, handler, engine.reflection.enum_item("UserInputState", state)) else { return Ok(false) };
+    run(lua, engine, &names, (&name, &handler), state, input, true)?;
     Ok(true)
 }
 
@@ -531,30 +645,48 @@ pub fn call(lua: &Lua, engine: &Rc<Engine>, name: &LuaString, state: &str, input
 /// its write of SelectedObject (the handlers read the new selection) and before the write's events, inside the script's call or the
 /// input that selected.
 pub fn selection_started(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
-    if engine.state.borrow().context_actions.bound.is_empty() {
-        return Ok(());
-    }
+    let mut names: Option<Rc<Names>> = None;
     let mut nested = false;
-    engine.state.borrow().sched.visit_resuming(&mut |_| nested = true);
-    for key in NAVIGATION_KEYS {
-        let Some(item) = engine.reflection.enum_item("KeyCode", key) else { continue };
-        if let (Some((name, handler)), _) = covered(engine, &Input::Item(item)) {
-            cancel(lua, engine, &name, &handler, nested)?;
+    let mut idx = 0usize;
+    loop {
+        let hit = {
+            let state = engine.state.borrow();
+            let bound = &state.context_actions.bound;
+            if bound.is_empty() {
+                return Ok(());
+            }
+            let names_ref = match &names {
+                Some(held) => held,
+                None => {
+                    let Some(held) = state.context_actions.names.clone() else { return Ok(()) };
+                    state.sched.visit_resuming(&mut |_| nested = true);
+                    names.insert(held)
+                }
+            };
+            let nav = &names_ref.nav_keys;
+            let mut found = None;
+            while idx < nav.len() {
+                let input = Input::Item(nav[idx]);
+                idx += 1;
+                if let Some(binding) = bound.iter().rev().find(|b| b.inputs.iter().any(|held| covers(&engine.reflection, names_ref, &input, held))) {
+                    found = Some((binding.name.clone(), binding.handler.clone()));
+                    break;
+                }
+            }
+            found
+        };
+        match hit {
+            Some((name, handler)) => cancel(lua, engine, names.as_ref().unwrap(), &name, &handler, nested)?,
+            None => return Ok(()),
         }
     }
-    Ok(())
-}
-
-/// Whether `id` is a Tool (a Flag is one too)
-fn is_tool(reflection: &Reflection, state: &State, id: InstanceId) -> bool {
-    reflection.is_a(state.dom.at(id).class, "Tool")
 }
 
 /// The local player's character
-fn character(reflection: &Reflection, state: &State) -> Option<InstanceId> {
+fn character(names: &Names, state: &State) -> Option<InstanceId> {
     let player = state.collection.departures.local()?;
     state.dom.get(player)?;
-    match state.dom.raw_get(player, reflection.name_id("Character")?) {
+    match state.dom.raw_get(player, names.prop_character?) {
         Some(Value::Instance(character)) => Some(*character),
         _ => None,
     }
@@ -571,12 +703,22 @@ pub(crate) fn character_set(state: &mut State, player: InstanceId, character: In
 /// `id` joins `parent`'s children (`equipped`) or leaves them, before ChildAdded and ChildRemoved: a Tool of the local player's character
 /// fires LocalToolEquipped or LocalToolUnequipped. (A character that gets or loses its tools with it, a write of Character, fires
 /// neither; a character anywhere, with or without a Humanoid, does, and the last one still does while Character is nil.)
+#[inline]
 pub(crate) fn tool_moved(state: &mut State, reflection: &Reflection, id: InstanceId, parent: InstanceId, equipped: bool) {
-    if state.context_actions.watched != Some(parent) || !is_tool(reflection, state, id) {
+    if state.context_actions.watched != Some(parent) {
         return;
     }
-    let (Some(class), Some(event)) = (reflection.class_id("ContextActionService"), reflection.name_id(if equipped { "LocalToolEquipped" } else { "LocalToolUnequipped" })) else { return };
-    let Some(service) = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, class)) else { return };
+    tool_moved_watched(state, reflection, id, equipped);
+}
+
+#[inline(never)]
+fn tool_moved_watched(state: &mut State, reflection: &Reflection, id: InstanceId, equipped: bool) {
+    let Some(names) = state.context_actions.names.clone() else { return };
+    if !names.is_tool(reflection, state.dom.at(id).class) {
+        return;
+    }
+    let Some(event) = (if equipped { names.ev_tool_equipped } else { names.ev_tool_unequipped }) else { return };
+    let Some(service) = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, names.service_class)) else { return };
     core::fire_event(state, service, event, vec![Value::Instance(id)]);
 }
 
@@ -589,11 +731,11 @@ fn type_argument(lua: &Lua, engine: &Engine, args: &Args) -> Result<EnumItemId, 
 }
 
 /// The checks after BindActivate's and UnbindActivate's casts
-fn activate_refused(engine: &Engine, member: &str, kind: EnumItemId) -> Result<(), Flow> {
+fn activate_refused(engine: &Engine, names: &Names, member: &str, kind: EnumItemId) -> Result<(), Flow> {
     if engine.options.server() {
         return raise(format!("ContextActionService:{member} can only be called from a local script"));
     }
-    if is_item(&engine.reflection, kind, "UserInputType", "None") {
+    if Some(kind) == names.input_none {
         return raise(format!("ContextActionService:{member} called with Enum.UserInputType.None, must be some other input type."));
     }
     Ok(())
@@ -602,15 +744,20 @@ fn activate_refused(engine: &Engine, member: &str, kind: EnumItemId) -> Result<(
 pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     let reflection = engine.reflection.clone();
     let Some(class) = reflection.class_id("ContextActionService") else { return };
+    let names = Rc::new(Names::new(&reflection, class));
+    engine.state.borrow_mut().context_actions.names = Some(names.clone());
     let mut add = |member: &str, function: MethodFn| {
         if let Some(member) = reflection.name_id(member) {
             behaviors.add_method(class, member, function);
         }
     };
-    add("BindAction", method(|lua, engine, _, args| bind(lua, engine, args, false)));
-    add("BindActionAtPriority", method(|lua, engine, _, args| bind(lua, engine, args, true)));
+    let n = names.clone();
+    add("BindAction", method(move |lua, engine, _, args| bind(lua, engine, &n, args, false)));
+    let n = names.clone();
+    add("BindActionAtPriority", method(move |lua, engine, _, args| bind(lua, engine, &n, args, true)));
     // (the deprecated name of BindAction: a host's BindAction, where it has one of its own)
     let bind_action = reflection.name_id("BindAction");
+    let n = names.clone();
     add("BindActionToInputTypes", method(move |lua, engine, id, args| {
         let own = bind_action.and_then(|name| match engine.behaviors.borrow().find_method(&engine.reflection, class, name) {
             Some((_, super::Method::Rust(function))) => Some(function.clone()),
@@ -618,12 +765,13 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         });
         match own {
             Some(function) => function(lua, engine, id, args),
-            None => bind(lua, engine, args, false),
+            None => bind(lua, engine, &n, args, false),
         }
     }));
-    add("UnbindAction", method(|lua, engine, _, args| {
+    let n = names.clone();
+    add("UnbindAction", method(move |lua, engine, _, args| {
         let name = name_argument(lua, engine, args)?;
-        unbind(lua, engine, &name)?;
+        unbind(lua, engine, &n, &name)?;
         Ok(none())
     }));
     add("UnbindAllActions", method(|lua, engine, _, _| {
@@ -686,10 +834,13 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         }
         Ok(values([LuaValue::Table(all)]))
     }));
-    add("BindActivate", method(|lua, engine, _, args| {
+    let n = names.clone();
+    add("BindActivate", method(move |lua, engine, _, args| {
         let kind = type_argument(lua, engine, args)?;
-        activate_refused(engine, "BindActivate", kind)?;
-        let key_code = |value: &LuaValue| matches!(hotkey(engine, value), Some(Input::Item(item)) if enum_of(&engine.reflection, item) == "KeyCode");
+        activate_refused(engine, &n, "BindActivate", kind)?;
+        let key_code = |value: &LuaValue| {
+            matches!(hotkey(engine, &n, value), Some(Input::Item(item)) if Some(engine.reflection.enum_item_info(item).enum_type) == n.key_code)
+        };
         charge(engine, args.len().saturating_sub(2) as f64 * cost::ACTION_ACTIVATE_KEY);
         if !args.0.iter().skip(2).all(key_code) {
             charge(engine, cost::ACTION_KEY_CODE_REFUSED);
@@ -698,21 +849,22 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         engine.missing(Some(lua), "ContextActionService", "BindActivate");
         Ok(none())
     }));
-    add("UnbindActivate", method(|lua, engine, _, args| {
+    let n = names.clone();
+    add("UnbindActivate", method(move |lua, engine, _, args| {
         if !args.get(2).is_nil() {
             super::enum_param(lua, engine, args.get(2), 2, "KeyCode").or_else(|_| raise(format!("Unable to cast {} to KeyCode", cast_name(engine, args.get(2)))))?;
         }
         let kind = type_argument(lua, engine, args)?;
-        activate_refused(engine, "UnbindActivate", kind)?;
+        activate_refused(engine, &n, "UnbindActivate", kind)?;
         Ok(none())
     }));
-    add("GetCurrentLocalToolIcon", method(|lua, engine, _, _| {
+    add("GetCurrentLocalToolIcon", method(move |lua, engine, _, _| {
         let icon = {
             let state = engine.state.borrow();
-            let tool = character(&engine.reflection, &state).filter(|&character| state.dom.get(character).is_some()).and_then(|character| {
-                state.dom.children_of(character).iter().copied().find(|&child| is_tool(&engine.reflection, &state, child))
+            let tool = character(&names, &state).filter(|&character| state.dom.get(character).is_some()).and_then(|character| {
+                state.dom.children_of(character).iter().copied().find(|&child| names.is_tool(&engine.reflection, state.dom.at(child).class))
             });
-            let text = tool.zip(engine.reflection.name_id("TextureId")).and_then(|(tool, name)| state.dom.raw_get(tool, name).map(text_of));
+            let text = tool.zip(names.prop_texture_id).and_then(|(tool, name)| state.dom.raw_get(tool, name).map(text_of));
             text.unwrap_or_default()
         };
         Ok(values([LuaValue::String(lua.create_string(icon)?)]))
