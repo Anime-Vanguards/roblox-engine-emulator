@@ -395,6 +395,12 @@ impl Sounds {
     pub(crate) fn sound_class(&self) -> ClassId {
         self.sound_class
     }
+
+    /// Whether Sound `id` is heard (its playhead advancing) now.
+    #[inline]
+    pub(crate) fn is_heard(&self, id: InstanceId) -> bool {
+        self.advancing_count > 0 && self.kept.get(&id).is_some_and(|kept| kept.advancing)
+    }
 }
 
 /// What a Sound's playback did that a mixer hears, reported where it happens ([`Sounds::observe`]): the playhead started or stopped
@@ -777,8 +783,9 @@ pub(crate) fn script_write(engine: &Engine, id: InstanceId, name: NameId, time: 
 }
 
 /// Whether Sound `id` is heard (its playhead moving) now
+#[inline]
 fn heard_now(state: &State, id: InstanceId) -> bool {
-    state.sounds.advancing_count > 0 && state.sounds.kept.get(&id).is_some_and(|kept| kept.advancing)
+    state.sounds.is_heard(id)
 }
 
 /// A TimePosition write's first step ([`script_write`]; world/character_sounds.rs's writes alike): a heard Sound's TimePosition is
@@ -791,18 +798,6 @@ pub(crate) fn store_read(state: &mut State, reflection: &Reflection, id: Instanc
         core::raw_set_silent(state, reflection, id, name, Value::Number(before));
     }
     held.is_some()
-}
-
-/// What a script's write that changed another of a Sound's members costs (lua/instance.rs script_set_property, after the store):
-/// Volume, Looped and the regions more when the Sound is heard, playing and loaded (cost.rs sound_write); None for any other
-/// class (one compare of the class), a write that changed nothing, or a member not measured (cost.rs write prices it).
-#[inline]
-pub(crate) fn write_price(engine: &Engine, state: &State, class: ClassId, id: InstanceId, name: NameId, changed: bool) -> Option<f64> {
-    if class != state.sounds.sound_class || !changed {
-        return None;
-    }
-    let heard = state.sounds.advancing_count > 0 && state.sounds.kept.get(&id).is_some_and(|kept| kept.advancing);
-    crate::cost::sound_write(engine.reflection.name(name), heard, engine.options.server())
 }
 
 fn names(state: &State) -> Option<Rc<Names>> {
@@ -934,9 +929,13 @@ fn release(sounds: &mut Sounds, id: InstanceId) {
 /// ([`resolve`]) is ready. A loaded one stays loaded unless it takes a new id; a Playing one starts once its length is known. One
 /// first asked of while in the DataModel loads quietly ([`Look::Asked`]): at once when its length is known, else at the next step.
 fn refresh_load(state: &mut State, reflection: &Reflection, names: &Names, game: InstanceId, id: InstanceId, look: Look) {
+    let inside = in_data_model(state, game, id);
+    refresh_load_known(state, reflection, names, id, look, inside);
+}
+
+fn refresh_load_known(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId, look: Look, inside: bool) {
     let reload = look == Look::NewId;
     let has_id = has_sound_id(state, names, id);
-    let inside = in_data_model(state, game, id);
     let first = match state.sounds.kept.get(&id) {
         Some(existing) if !reload && has_id && inside && matches!(existing.load, Load::Loaded(_) | Load::Ready(_) | Load::Failed) => return,
         Some(_) => false,
@@ -1004,11 +1003,37 @@ pub(crate) fn tree_moved(state: &mut State, reflection: &Reflection, id: Instanc
 /// [`tree_moved`]'s walk, out of line.
 #[inline(never)]
 fn tree_walk(state: &mut State, reflection: &Reflection, id: InstanceId, inside: bool, class: ClassId) {
-    let (Some(names), Some(game)) = (state.sounds.names.clone(), state.collection.game) else { return };
+    let Some(names) = state.sounds.names.clone() else { return };
+    if state.collection.game.is_none() {
+        return;
+    }
     let sounds = state.dom.descendants_where(id, |instance| instance.class == class);
     for sound in sounds {
         if inside || state.sounds.kept.contains_key(&sound) {
-            refresh_load(state, reflection, &names, game, sound, Look::Moved);
+            refresh_load_known(state, reflection, &names, sound, Look::Moved, inside);
+        }
+    }
+}
+
+/// [`tree_moved`] when the caller already collected the moved subtree's descendant Sounds in preorder during its own crossing walk
+/// (instance.rs `walk_crossing`), avoiding a second traversal and per-Sound ancestor walks.
+#[inline]
+pub(crate) fn tree_moved_list(state: &mut State, reflection: &Reflection, sounds: &[InstanceId], inside: bool) {
+    if !sounds.is_empty() && (inside || !state.sounds.kept.is_empty()) {
+        tree_refresh_list(state, reflection, sounds, inside);
+    }
+}
+
+/// [`tree_moved_list`]'s refresh loop, out of line.
+#[inline(never)]
+fn tree_refresh_list(state: &mut State, reflection: &Reflection, sounds: &[InstanceId], inside: bool) {
+    let Some(names) = state.sounds.names.clone() else { return };
+    if state.collection.game.is_none() {
+        return;
+    }
+    for &sound in sounds {
+        if inside || state.sounds.kept.contains_key(&sound) {
+            refresh_load_known(state, reflection, &names, sound, Look::Moved, inside);
         }
     }
 }
@@ -1928,16 +1953,29 @@ pub(super) fn install(engine: &Rc<Engine>) {
         if inst.class != sound || state.sounds.writing {
             return;
         }
+        if name == n.volume {
+            // Volume cannot change playback/loop regions or Looped: carry the cached window across the
+            // single version bump this write made so per-frame fades stay on step_one's fast path.
+            if state.sounds.advancing_count > 0 {
+                let version = inst.version;
+                if let Some(kept) = state.sounds.kept.get_mut(&id)
+                    && kept.window_valid
+                    && kept.window_version.wrapping_add(1) == version
+                {
+                    kept.window_version = version;
+                }
+            }
+            if state.sounds.observer.is_some() {
+                report(state, id, Change::Set);
+            }
+            return;
+        }
         if name == n.sound_id || name == n.playing || name == n.time_position || name == n.playback_speed {
             if let Some(engine) = weak.upgrade() {
                 property_changed(&engine, state, &n, id, name);
             }
         } else {
-            // Volume and SoundGroup cannot change playback/loop regions or Looped: carry the cached window across the
-            // single version bump this write made so per-frame fades stay on step_one's fast path.
-            if (name == n.volume || name == n.sound_group)
-                && state.sounds.advancing_count > 0
-            {
+            if name == n.sound_group && state.sounds.advancing_count > 0 {
                 let version = inst.version;
                 if let Some(kept) = state.sounds.kept.get_mut(&id)
                     && kept.window_valid
@@ -1951,7 +1989,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
                 if region && let Some(kept) = state.sounds.kept.get_mut(&id).filter(|kept| kept.advancing) {
                     // (a playing Sound takes a region at the next step, as a client's audio does a frame after the write: heard there)
                     (kept.regions_due, kept.window_valid) = (true, false);
-                } else if region || name == n.volume || name == n.looped || name == n.sound_group {
+                } else if region || name == n.looped || name == n.sound_group {
                     report(state, id, Change::Set);
                 }
             }

@@ -1092,14 +1092,20 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
     if property == "Volume" && (Some(class) == reflection.k(KClass::Sound) || Some(class) == reflection.class_id("SoundGroup")) {
         flags |= wf::VOLUME;
     }
-    let mut fixed_sound_price = None;
+    let server = engine.options.server();
+    let mut fixed_sound_price: Option<[f64; 4]> = None;
     if Some(class) == reflection.k(KClass::Sound) {
         if matches!(property, "TimePosition" | "PlaybackSpeed") {
             flags |= wf::SOUND_SCRIPT;
         } else if matches!(property, "Volume" | "Looped" | "PlaybackRegion" | "LoopRegion") {
-            flags |= wf::SOUND_PRICED;
+            if let (Some(unheard), Some(heard)) = (crate::cost::sound_write(property, false, server), crate::cost::sound_write(property, true, server)) {
+                flags |= wf::SOUND_PRICED;
+                fixed_sound_price = Some([unheard, heard, unheard, heard]);
+            }
         } else if matches!(property, "RollOffMaxDistance" | "RollOffMinDistance" | "PlaybackRegionsEnabled") {
-            fixed_sound_price = crate::cost::sound_write(property, false, engine.options.server());
+            if let Some(p) = crate::cost::sound_write(property, false, server) {
+                fixed_sound_price = Some([p; 4]);
+            }
         }
     }
     if (is_part || is_camera) && matches!(property, "CFrame" | "Position" | "Orientation" | "Rotation" | "Size") {
@@ -1108,9 +1114,8 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
     if name == K::Enabled as NameId && cflags & cf::TOGGLE_EFFECT != 0 {
         flags |= wf::TOGGLE;
     }
-    let server = engine.options.server();
-    let by_name = if let Some(p) = fixed_sound_price {
-        Some((crate::cost::Place::Anywhere, [p; 4]))
+    let by_name = if let Some(prices) = fixed_sound_price {
+        Some((crate::cost::Place::Anywhere, prices))
     } else if name == K::Name as NameId {
         crate::cost::name_by_place(reflection, class, server)
     } else {
@@ -1263,7 +1268,7 @@ fn finish_script_write(
     } else if !changed {
         (crate::cost::WRITE_QUIET, 0)
     } else if flags & wf::SOUND_PRICED != 0 {
-        (crate::world::sound::write_price(engine, state, class, id, name, true).unwrap_or(plan.price[0]), 0)
+        (plan.price[usize::from(state.sounds.is_heard(id))], 0)
     } else if placed {
         (plan.price[2], 2)
     } else if flags & wf::IN_DATA_MODEL == 0 {

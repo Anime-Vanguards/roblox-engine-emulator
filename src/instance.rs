@@ -827,17 +827,50 @@ fn with_scratch<T, R>(cell: &'static std::thread::LocalKey<std::cell::RefCell<Ve
     })
 }
 
+thread_local! {
+    /// Reusable stack for descendant `Sound` ids collected during [`walk_crossing`] (sliced by `sound_start` for re-entrancy).
+    static MOVE_SOUNDS: std::cell::RefCell<Vec<InstanceId>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[inline(never)]
+fn finish_crossing_sounds(state: &mut State, reflection: &Reflection, start: usize, inside: bool) {
+    MOVE_SOUNDS.with(|cell| {
+        let mut buf = cell.borrow_mut();
+        if start < buf.len() {
+            crate::world::sound::tree_moved_list(state, reflection, &buf[start..], inside);
+        }
+        buf.truncate(start);
+        if buf.is_empty() && buf.capacity() > SCRATCH_CAP {
+            buf.shrink_to(SCRATCH_CAP);
+        }
+    });
+}
+
+#[cold]
+#[inline(never)]
+fn discard_crossing_sounds(start: usize) {
+    MOVE_SOUNDS.with(|cell| {
+        if let Ok(mut buf) = cell.try_borrow_mut() {
+            buf.truncate(start);
+            if buf.is_empty() && buf.capacity() > SCRATCH_CAP {
+                buf.shrink_to(SCRATCH_CAP);
+            }
+        }
+    });
+}
+
 /// One preorder walk of a non-leaf subtree crossing the DataModel edge (`inside_before != inside_after`):
 /// sums per-instance `cost::moved` in exact preorder, counts nested depths (`nested`) and instances (`count`),
-/// checks for any `BasePart` (`has_part`) and any descendant `Sound` (`has_sound`), and updates `touched.entered`
-/// when entering or leaving the Workspace (`placed_now`).
+/// checks for any `BasePart` (`has_part`), collects descendant `Sound` ids in exact preorder into `sounds`,
+/// and updates `touched.entered` when entering or leaving the Workspace (`placed_now`).
 fn walk_crossing(
     state: &State,
     reflection: &Reflection,
     touched: &mut crate::cost::Touched,
     id: InstanceId,
     placed_now: Option<bool>,
-) -> (f64, [usize; 2], usize, bool, bool) {
+    sounds: &mut Vec<InstanceId>,
+) -> (f64, [usize; 2], usize, bool) {
     let sound_class = state.sounds.sound_class();
     let root = state.dom.at(id);
     let root_part = touched.kind(root.class) == crate::cost::ColdKind::Part;
@@ -845,7 +878,6 @@ fn walk_crossing(
     let mut nested = [0usize; 2];
     let mut count = 1usize;
     let mut has_part = root_part;
-    let mut has_sound = false;
     if let Some(now_placed) = placed_now {
         touched.set_entered(id.index, now_placed);
     }
@@ -860,7 +892,7 @@ fn walk_crossing(
             count += 1;
             has_part |= part;
             if class == sound_class {
-                has_sound = true;
+                sounds.push(node);
             }
             if let Some(now_placed) = placed_now {
                 touched.set_entered(node.index, now_placed);
@@ -871,7 +903,7 @@ fn walk_crossing(
             }
         }
     });
-    (moved_sum, nested, count, has_part, has_sound)
+    (moved_sum, nested, count, has_part)
 }
 
 /// What a move inside the DataModel from `old_parent` to `new_parent`, keeping `kept` ancestors, costs for the instances it carries,
@@ -1372,7 +1404,7 @@ fn reparent(
     // the work clock (crate::cost): the chains' walks, and Studio's cost of a subtree entering or leaving the DataModel, or of what a
     // move inside it or outside it carries — computed with `touched.entered` and descendant Sound presence in a single subtree walk.
     let chains = crate::cost::reparent_chains(old_chain.len(), new_chain.len(), kept);
-    let (work, first, has_sound) = {
+    let (work, first, sound_start) = {
         let mut touched = state.sched.touched.borrow_mut();
         let (was_placed, now_placed) = match touched.workspace {
             Some(ws) => (old_chain.contains(&ws), new_chain.contains(&ws)),
@@ -1380,7 +1412,7 @@ fn reparent(
         };
         let placed_changed = was_placed != now_placed;
         let placed_now = placed_changed.then_some(now_placed);
-        let (branch, nested_parts, count, has_part, has_sound) = if inside_before != inside_after {
+        let (branch, nested_parts, count, has_part, sound_start) = if inside_before != inside_after {
             let root = state.dom.at(id);
             if root.children.is_empty() {
                 let root_part = touched.kind(root.class) == crate::cost::ColdKind::Part;
@@ -1388,21 +1420,27 @@ fn reparent(
                     touched.set_entered(id.index, now_placed);
                 }
                 let branch = crate::cost::MOVE_BASE + touched.moved(reflection, root.class);
-                (branch, 0, 1, root_part, false)
+                (branch, 0, 1, root_part, None)
             } else {
-                let (moved_sum, nested, count, has_part, has_sound) = walk_crossing(state, reflection, &mut touched, id, placed_now);
+                let (moved_sum, nested, count, has_part, sound_start) = MOVE_SOUNDS.with(|cell| {
+                    let mut buf = cell.borrow_mut();
+                    let start = buf.len();
+                    let (moved_sum, nested, count, has_part) = walk_crossing(state, reflection, &mut touched, id, placed_now, &mut buf);
+                    let sound_start = (buf.len() > start).then_some(start);
+                    (moved_sum, nested, count, has_part, sound_start)
+                });
                 let branch = crate::cost::MOVE_BASE + moved_sum + crate::cost::nested(crate::cost::MOVED_NESTED, nested);
-                (branch, nested[1], count, has_part, has_sound)
+                (branch, nested[1], count, has_part, sound_start)
             }
         } else if inside_after {
             let (carried_work, nested_parts, count, has_part) = carried(state, reflection, &mut touched, id, old_parent, new_parent, kept, placed_now);
-            (crate::cost::REPARENTED + carried_work, nested_parts, count, has_part, false)
+            (crate::cost::REPARENTED + carried_work, nested_parts, count, has_part, None)
         } else {
             let (count, nested, has_part) = walk_loose(state, &mut touched, id, placed_now);
             let branch = crate::cost::REPARENTED_LOOSE
                 + count as f64 * crate::cost::REPARENTED_LOOSE_INSTANCE
                 + crate::cost::nested(crate::cost::REPARENTED_LOOSE_NESTED, nested);
-            (branch, nested[1], count, has_part, false)
+            (branch, nested[1], count, has_part, None)
         };
         // (parts taken into or out of the Workspace, for how deep they sit below the moved instance: cost.rs PLACED_NESTED_PART)
         let work = branch + chains + if placed_changed { nested_parts as f64 * crate::cost::PLACED_NESTED_PART[usize::from(was_placed)] } else { 0.0 };
@@ -1414,7 +1452,7 @@ fn reparent(
                 first += touched.first_path(crate::cost::Path::EnterPart);
             }
         }
-        (work, first, has_sound)
+        (work, first, sound_start)
     };
     state.sched.charge(work);
     crate::boundary::add_cost(work);
@@ -1512,13 +1550,22 @@ fn reparent(
     for hook in &hooks.hierarchy_changed {
         hook(state, id, old_parent, new_parent);
     }
-    // (the Sounds that came into the DataModel or left it with it load or unload as one that moved itself: world/sound.rs tree_moved;
-    // skipped when the subtree walk above saw no descendant Sound and no hook changed the DOM hierarchy in between)
-    if inside_before != inside_after
-        && (has_sound || !unchanged_before || state.dom.structure_version != sv_after_reparent)
-        && !state.dom.at(id).children.is_empty()
-    {
-        crate::world::sound::tree_moved(state, reflection, id, inside_after);
+    // (the Sounds that came into the DataModel or left it with it load or unload as one that moved itself: world/sound.rs;
+    // when no hook changed the DOM hierarchy since walk_crossing, hand the collected preorder Sound list straight to
+    // tree_moved_list without walking the subtree a second time)
+    if inside_before != inside_after && !state.dom.at(id).children.is_empty() {
+        if unchanged_before && state.dom.structure_version == sv_after_reparent {
+            if let Some(start) = sound_start {
+                finish_crossing_sounds(state, reflection, start, inside_after);
+            }
+        } else {
+            if let Some(start) = sound_start {
+                discard_crossing_sounds(start);
+            }
+            crate::world::sound::tree_moved(state, reflection, id, inside_after);
+        }
+    } else if let Some(start) = sound_start {
+        discard_crossing_sounds(start);
     }
     // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now; a model coming
     // into the DataModel equips its tools in the Workspace: services/tools.rs)
