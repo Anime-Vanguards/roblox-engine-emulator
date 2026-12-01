@@ -1192,12 +1192,16 @@ impl History {
             }
         }
         let mut files = modules::required_files(engine);
+        // (and the sources the run read without requiring them, a harness's Context.ReadSource or a Source read: the next
+        // run reads them ahead too, instead of opening each on the script's thread)
+        files.extend(sources_read(engine));
         // (a loopback run's server requires most of what both sides do)
         if let Some((_, server)) = engine.peer_server() {
             files.extend(modules::required_files(&server));
-            crate::sort::ord(&mut files);
-            files.dedup();
+            files.extend(sources_read(&server));
         }
+        crate::sort::ord(&mut files);
+        files.dedup();
         if self.modules.as_ref() == Some(&files) || files.is_empty() {
             return;
         }
@@ -1206,6 +1210,11 @@ impl History {
         }
         let _ = crate::files::write_atomic(&self.path, files.join("\n").as_bytes());
     }
+}
+
+/// The Luau sources `engine` read ([`modules::read_files`]: required, or read as text), which a run's prefetch can read ahead
+fn sources_read(engine: &Engine) -> impl Iterator<Item = String> {
+    modules::read_files(engine).into_iter().filter(|path| path.ends_with(".luau") || path.ends_with(".lua"))
 }
 
 /// How a harness run went.
