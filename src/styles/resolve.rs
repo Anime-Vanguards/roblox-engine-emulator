@@ -18,9 +18,10 @@
 //!   loop stays the first text, a token found nowhere stays its text.
 //! - **Signals.** The pass fires StyledPropertiesChanged on each instance it restyled (in reach before or after), then
 //!   GetStyledPropertyChangedSignal's signals in the order they were made: each whose styled value changed, every one when the
-//!   instance entered or left a link's reach. Deferred: on a client the pass runs at the start of a frame, before the render
-//!   step, and its signals come after the PreRender handlers; on a server it runs after the task.wait / task.delay resumptions,
-//!   before the deferred threads they leave, and its signals come after the Heartbeat handlers (scheduler.rs).
+//!   instance entered or left a link's reach. Deferred: on a playing client the pass runs after the render-step bindings and the
+//!   tween step, before RenderStepped, and its signals come after the PreRender handlers, after the tween step's events and before
+//!   what those handlers deferred (edit mode's pass at the frame's start); on a server it runs after the task.wait / task.delay
+//!   resumptions, before the deferred threads they leave, and its signals come after the Heartbeat handlers (scheduler.rs).
 //! - SelectorError is set at the pass.
 //! - **ST3:** a group ending `::Class` styles the pseudo-instance of that class its element has ([`super::pseudo`]); a value with
 //!   a transition moves to its new value over passes ([`super::transition`]); `@Name` matches an active StyleQuery child as the
@@ -576,7 +577,7 @@ pub(crate) struct Pass {
     /// Instances whose subtree restyles (moved, renamed, tagged, a state or a link's sheet changed)
     pub roots: FxHashSet<InstanceId>,
     /// Instances whose GuiState a layer's input stored: restyled by the frame's state pass, after its PreRender handlers
-    /// ([`state_pass`]), not by the pass that starts the frame
+    /// ([`state_pass`]), not by the frame's pass
     pub state_roots: FxHashSet<InstanceId>,
     /// GuiObjects whose styled Interactable is false (as the last pass left them): a change of it flips their GuiState
     pub ni_off: FxHashSet<InstanceId>,
@@ -1597,13 +1598,14 @@ impl Cx<'_> {
     }
 }
 
-/// The pass (scheduler.rs: a client's at its frame's start, a server's after its resumptions): what changed since the last one
+/// The pass (scheduler.rs: a playing client's after its render-step bindings and tween step, edit mode's at its frame's start, a
+/// server's after its resumptions): what changed since the last one
 pub(crate) fn pass(engine: &Rc<Engine>) {
     run_pass(engine, false);
 }
 
 /// A playing client's state pass, after the frame's PreRender handlers: the GuiState a layer's input stored this frame restyles
-/// here, where the pass that starts the frame left it (measured in a 0.747 client, ST4b st4_order, two sessions: the input's
+/// here, where the frame's pass left it (measured in a 0.747 client, ST4b st4_order, two sessions: the input's
 /// MouseEnter and Changed "GuiState" run before the render-step bindings, which and RenderStepped still read the styled values
 /// of before, and StyledPropertiesChanged comes after RenderStepped, before Heartbeat; a script's change in a PreRender handler
 /// waits for the next frames' pass, tools/parity/probes/style_signals.luau). Only those roots: the transitions running step
@@ -1638,7 +1640,9 @@ pub(crate) fn state_pass(engine: &Rc<Engine>) {
 /// passes restyled, then GetStyledPropertyChangedSignal for each name either changed (all on one that entered or left a link's
 /// reach), the instances in tree order (measured in a 0.747 client, ST0 st_states and ree's ST4b st4_interact, two sessions
 /// each: one StyledPropertiesChanged reading the frame's last values where the frame's pass and the input's state both
-/// restyled a button; the objects an input moved, in tree order). Deferred, so the handlers run after the PreRender handlers.
+/// restyled a button; the objects an input moved, in tree order). Deferred, so the handlers run after the PreRender handlers (on a
+/// playing client held there, after the tween step's events and before what the PreRender handlers deferred: scheduler.rs
+/// `render`, tools/parity/probes/render_step_order.luau).
 fn release(engine: &Rc<Engine>) {
     let mut state = engine.state.borrow_mut();
     let state = &mut *state;

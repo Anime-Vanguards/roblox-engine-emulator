@@ -8,10 +8,11 @@
 //! then the render step: BindToRenderStep callbacks, the TweenService step, RenderStepped,
 //! PreRender, layout. The Heartbeat dts replay a fixed two-frame pattern of float32 beats whose
 //! sum exceeds 1/60 by the smallest step. Running games (Mode ~= "edit") get one Heartbeat per
-//! frame, as a playing client runs it (measured, Studio 0.744, tools/parity): wait / delay / spawn
-//! resumptions (then a full flush), PreAnimation, Stepped / PreSimulation, PostSimulation, the due
-//! task.wait / task.delay threads (then one pass over the deferred queue), Heartbeat, then the
-//! render step (bindings, one pass, RenderStepped / PreRender, a full flush).
+//! frame, as a playing client runs it (measured, Studio 0.744 and 0.747, tools/parity): wait / delay /
+//! spawn resumptions (then a full flush), PreAnimation, Stepped / PreSimulation, PostSimulation, the
+//! due task.wait / task.delay threads (then one pass over the deferred queue), Heartbeat, then the
+//! render step (bindings, the tween step, the style pass, LogService.MessageOut, one pass,
+//! RenderStepped / PreRender, a full flush).
 //!
 //! A render is a pure function of its inputs and the hour: the wall clock starts at the current
 //! whole hour and math.random at a fixed seed. A recorded Studio clock (RUR_CLOCK, written by
@@ -156,19 +157,21 @@ impl Ord for Timer {
 pub enum Phase {
     Simulation,
     Heartbeat,
-    /// A host's input on a client: the frame's pointer movement and what it hovers and presses, after the style pass that
-    /// starts the frame and before the render-step bindings. Measured in a 0.747 client (roblox-sim native input, two sessions;
-    /// ST4b st4_order): a move's MouseEnter, InputBegan, Changed "GuiState" and UserInputService.InputChanged run before the
-    /// bindings, which and RenderStepped still read the styled values of before; the GuiState stored here restyles at the
-    /// frame's state pass, after the PreRender handlers (styles::state_pass)
+    /// A host's input on a client: the frame's pointer movement and what it hovers and presses, at the render step's start,
+    /// before the bindings. Measured in a 0.747 client (roblox-sim native input, two sessions; ST4b st4_order): a move's
+    /// MouseEnter, InputBegan, Changed "GuiState" and UserInputService.InputChanged run before the bindings, which and
+    /// RenderStepped still read the styled values of before; the GuiState stored here restyles at the frame's state pass, after
+    /// the PreRender handlers (styles::state_pass)
     Input,
     /// The render-step bindings
     RenderStep,
-    /// The frame's layout point: after the render-step bindings, before RenderStepped (a host's lazy layout marks it here)
+    /// The frame's layout point: after the render-step bindings and the tween step, before a playing client's style pass and
+    /// RenderStepped (a host's lazy layout marks it here)
     Tween,
     /// RenderStepped and PreRender
     RenderEvents,
-    /// TweenService's step: after the PreRender handlers on a playing client, before the Heartbeat handlers on a server
+    /// TweenService's step: after the render-step bindings on a playing client and in edit mode, before the Heartbeat handlers
+    /// on a server
     TweenStep,
     PreRender,
     Render,
@@ -260,9 +263,11 @@ pub struct Scheduler {
     /// before the first step, where it reads time() (services/mod.rs install_workspace_and_camera)
     pub game_time: Option<f64>,
     pub frame: u64,
-    /// The output lines waiting for LogService.MessageOut (a playing client's, a server's, an edit run's): it gets them after
-    /// the frame's Heartbeat handlers and the deferred work they leave ([`deliver_log`])
+    /// The output lines waiting for LogService.MessageOut: a server and an edit run deliver them after the frame's Heartbeat
+    /// handlers and the deferred work they leave, a playing client at the start of its next step ([`deliver_log`], `render`)
     pub log_queue: Vec<crate::LogLine>,
+    /// A playing client's lines from before its render step, while that step runs (`render`); empty between, its buffer kept
+    log_early: Vec<crate::LogLine>,
     /// While MessageOut's handlers run: a line they log reaches no handler (measured)
     pub delivering_log: bool,
     pub heartbeat_count: u64,
@@ -490,6 +495,7 @@ impl Scheduler {
             game_time: None,
             frame: 0,
             log_queue: Vec::new(),
+            log_early: Vec::new(),
             delivering_log: false,
             heartbeat_count: 0,
             frame_duration: 1.0 / 60.0,
@@ -2177,13 +2183,18 @@ pub fn flush_deferred(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
 }
 
 /// One pass over the deferred queue: the jobs queued before it began run; what they queue waits for the next
-/// resumption point. A playing client resumes this way after its task.wait / task.delay step and after the
-/// render-step bindings (measured, Studio 0.744: a task.defer chain started there runs its first step there and
-/// the rest after the Heartbeat or PreRender handlers; tools/parity/probes/deferred_points.luau).
+/// resumption point. A playing client resumes this way after its task.wait / task.delay step (measured, Studio 0.744: a
+/// task.defer chain started there runs its first step there and the rest after the Heartbeat handlers;
+/// tools/parity/probes/deferred_points.luau) and after its render-step bindings (`render`).
 pub fn flush_deferred_once(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+    let queued = engine.state.borrow().sched.deferred.len();
+    flush_deferred_first(lua, engine, queued)
+}
+
+/// One pass over the first `queued` jobs of the deferred queue (what was queued before a point the pass began from)
+fn flush_deferred_first(lua: &Lua, engine: &Rc<Engine>, queued: usize) -> LuaResult<()> {
     profile::enter("deferred");
     profile::count("deferredFlushes", 1);
-    let queued = engine.state.borrow().sched.deferred.len();
     let mut processed = 0usize;
     let result = flush_deferred_upto(lua, engine, &mut processed, Some(queued));
     profile::count("deferredJobs", processed as u64);
@@ -2529,17 +2540,25 @@ fn heartbeat_handlers(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<(
     super::lua::actors::parallel_point(lua, engine)?;
     let point = engine.state.borrow_mut().sched.heartbeat_point.take();
     drop(point);
-    deliver_log(lua, engine)
+    // (a playing client's lines wait for its render step: `render`)
+    if engine.options.server() || engine.state.borrow().sched.edit_mode {
+        deliver_log(lua, engine)?;
+    }
+    Ok(())
 }
 
-/// LogService.MessageOut on a playing client, on a server and in an edit run: the lines logged since the last delivery, each with its
-/// MessageType and a context table, after the frame's Heartbeat handlers and the deferred work they leave, handlers called
-/// later-connected first. Measured in a playing client (Studio 0.744, tools/parity/probes/logservice.luau): a warning logged
-/// at a resumption point, in a deferred thread or in a Heartbeat handler arrives after that frame's Heartbeat handlers, after
-/// the deferred events queued beside it; a line a MessageOut handler logs reaches no handler. A server's game script measured
-/// the same order and the same dropped line, and so did Studio's edit session (0.748, a plugin's code:
-/// tools/parity/probes/logservice_edit.luau). The third argument is always a table (measured, client, server and edit session:
-/// select("#") is 3 for print and warn too): a LogService method's converted context, else a new empty one.
+/// LogService.MessageOut: the lines logged since the last delivery, each with its MessageType and a context table, handlers
+/// called later-connected first; a line a MessageOut handler logs reaches no handler. The third argument is always a table
+/// (measured, client, server and edit session: select("#") is 3 for print and warn too): a LogService method's converted
+/// context, else a new empty one.
+///
+/// Where: a server and an edit run deliver after the frame's Heartbeat handlers and the deferred work they leave (a server's
+/// game script, Studio 0.744: tools/parity/probes/logservice.luau with --server; Studio's edit session, 0.748, a plugin's code:
+/// tools/parity/probes/logservice_edit.luau). A playing client delivers at the start of each step, its handlers before the
+/// work that step's first resumption point runs (rendered 0.747 and 0.748 clients, two sessions each:
+/// tools/parity/probes/render_step_order.luau): the lines from before the render step (the simulation step's, Heartbeat's
+/// included) after the render-step bindings, the tween step and the style pass, before the bindings' deferred work, and the
+/// render step's own (the style pass's warnings too) after its last flush, before PreAnimation (`render`).
 pub fn deliver_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     if engine.state.borrow().sched.log_queue.is_empty() {
         return Ok(());
@@ -2552,6 +2571,27 @@ pub fn deliver_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let mut state = engine.state.borrow_mut();
     if state.sched.log_queue.is_empty() && lines.capacity() <= 4096 {
         state.sched.log_queue = lines;
+    }
+    result
+}
+
+/// A playing client's lines from before its render step ([`deliver_log`]), taken aside at the step's start: the queue then
+/// holds the step's own. The two buffers trade places, so neither grows again.
+fn take_early_log(engine: &Engine) {
+    let mut state = engine.state.borrow_mut();
+    let sched = &mut state.sched;
+    if !sched.log_queue.is_empty() {
+        std::mem::swap(&mut sched.log_queue, &mut sched.log_early);
+    }
+}
+
+/// The lines [`take_early_log`] took aside, to MessageOut's handlers
+fn deliver_early_log(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+    let mut lines = std::mem::take(&mut engine.state.borrow_mut().sched.log_early);
+    let result = deliver_lines(lua, engine, &mut lines);
+    lines.clear();
+    if lines.capacity() <= 4096 {
+        engine.state.borrow_mut().sched.log_early = lines;
     }
     result
 }
@@ -2628,9 +2668,9 @@ impl Drop for Muted {
     }
 }
 
-/// The render step: a playing client's bindings, RenderStepped / PreRender, the tween step and one resumption point; edit mode's
-/// bindings, tween step and flush, then RenderStepped / PreRender (a server's tweens step in heartbeat_timers); then the render
-/// hooks (input, layout).
+/// The render step: a playing client's bindings, tween step, style pass, MessageOut lines and one pass, then RenderStepped /
+/// PreRender and one resumption point; edit mode's bindings, tween step and pass, then RenderStepped / PreRender (a server's
+/// tweens step in heartbeat_timers); then the render hooks (input, layout).
 fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
     let delta = {
         let mut state = engine.state.borrow_mut();
@@ -2656,13 +2696,15 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         start_cold_tracking(lua, engine);
     }
     flush_deferred(lua, engine)?;
-    // A client's style pass: at the frame's start, before the render step (a change made anywhere in the last frame but its
-    // PreRender handlers is seen by this frame's), its signals after the PreRender handlers with what they defer (measured,
-    // roblox-sim 0.747, a headless client: tools/parity/probes/style_signals.luau; styles/resolve.rs). Edit mode's likewise, not
-    // measured.
-    if !engine.options.server() {
-        // (the pass's warnings reach LogService.MessageOut at once, before the frame's resumptions read them: measured,
-        // tools/parity/probes/style_values.luau, a warning read right after the frame's task.wait resumption)
+    let server = engine.options.server();
+    let edit_mode = engine.state.borrow().sched.edit_mode;
+    let playing = !server && !edit_mode;
+    if playing {
+        // (the lines logged before the render step: MessageOut gets them after the bindings, the render step's own at its end)
+        take_early_log(engine);
+    } else if !server {
+        // Edit mode's style pass: at the frame's start, before the render step, its signals after the PreRender handlers (not
+        // measured: as a playing client ran it before 2026-12-01), its warnings to LogService.MessageOut at once
         let logged = engine.state.borrow().sched.log_queue.len();
         crate::styles::pass(engine);
         let mut lines = {
@@ -2677,27 +2719,64 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
     // (a host's input step: its events' handlers run before the bindings, each event's before the next one's)
     run_hooks(lua, engine, Phase::Input, delta)?;
     run_phase(lua, engine, Phase::RenderStep, "renderBindings", delta)?;
-    let server = engine.options.server();
-    let edit_mode = engine.state.borrow().sched.edit_mode;
-    if !server && !edit_mode {
-        // A playing client (measured, roblox-sim's rendered and headless clients of Studio 0.744's engine: notes/macro
-        // orderprobe.luau, bindprobe.luau): the bindings (at any priority, First to Last), RenderStepped and PreRender run with
-        // no resumption point between them, then the
-        // tween step (a RenderStepped or PreRender handler reads a tween's value from before it, and a tween played there or in
-        // a binding takes its first step that frame), then one resumption point: the tween step's events (a tweened
-        // property's Changed handlers) first, then what the bindings and the RenderStepped and PreRender handlers deferred, in
-        // the order they deferred it, all seeing the stepped values. The frame's layout point stays after the bindings.
+    if playing {
+        // A playing client (measured in rendered 0.747 and 0.748 clients, roblox-sim, two sessions each, every case alike:
+        // tools/parity/probes/render_step_order.luau; notes/macro bindprobe.luau and tweenprobe.luau retaken, which 0.744 had read
+        // otherwise): the bindings (at any priority, First to Last), then the tween step (a tween played in a binding takes its
+        // first step there, one played later in the frame at the next render step, so RenderStepped and PreRender read the
+        // stepped values), the frame's layout point, the style pass (it takes every change made before it, a binding's too, and
+        // RenderStepped reads what it styled), LogService.MessageOut's lines from before the render step, then one pass over the
+        // deferred queue: the bindings' deferred work (what that work and the MessageOut handlers defer waits); RenderStepped and
+        // PreRender with no resumption point between them; then the tween step's events (Changed, Completed), the style pass's
+        // signals (StyledPropertiesChanged in tree order, then IsActive's Changed), and what is left in the queue, a full flush.
+        step_tweens_held(lua, engine, &[Phase::TweenStep], delta)?;
         run_phase(lua, engine, Phase::Tween, "tweens", delta)?;
+        // (the pass's own events, IsActive's Changed, wait for its StyledPropertiesChanged, which the state pass releases)
+        let mark = {
+            let mut state = engine.state.borrow_mut();
+            state.sched.hold(true);
+            state.sched.held.len()
+        };
+        crate::styles::pass(engine);
+        let (pass_events, queued, early) = {
+            let mut state = engine.state.borrow_mut();
+            let sched = &mut state.sched;
+            sched.hold(false);
+            // (a Vec only when the pass fired something: `held` keeps its buffer from frame to frame)
+            let events = if sched.held.len() > mark { sched.held.drain(mark..).collect::<Vec<_>>() } else { Vec::new() };
+            (events, sched.deferred.len(), !sched.log_early.is_empty())
+        };
+        if early {
+            deliver_early_log(lua, engine)?;
+        }
+        // (a pass over nothing runs nothing: skipped)
+        if queued > 0 {
+            flush_deferred_first(lua, engine, queued)?;
+        }
         // (RenderStepped's and PreRender's handlers and the flush after them share the script timeout's timer, each binding has its
         // own: measured, a 0.747 headless client, tools/parity/probes/timeout_points.luau)
         let point = resumption_point(engine);
         run_phase(lua, engine, Phase::RenderEvents, "renderEvents", delta)?;
-        step_tweens_held(lua, engine, &[Phase::TweenStep], delta)?;
+        // (the input state a layer stored before the bindings restyles here, after the PreRender handlers, and one
+        // StyledPropertiesChanged an instance says what both passes did: styles/resolve.rs state_pass. The queue then reads the
+        // tween step's events, the styled signals, the pass's own events, then what was queued before: the styled signals join
+        // the queue's end and it turns past what was there, which moves those few jobs rather than every signal)
+        let behind = engine.state.borrow().sched.deferred.len();
+        crate::styles::state_pass(engine);
         {
             let mut state = engine.state.borrow_mut();
-            let held = std::mem::take(&mut state.sched.held);
-            for job in held.into_iter().rev() {
-                state.sched.deferred.push_front(job);
+            let sched = &mut state.sched;
+            if !pass_events.is_empty() {
+                sched.deferred.extend(pass_events);
+            }
+            if sched.deferred.len() > behind && behind > 0 {
+                sched.deferred.rotate_left(behind);
+            }
+            if !sched.held.is_empty() {
+                let (held, deferred) = (&mut sched.held, &mut sched.deferred);
+                for job in held.drain(..).rev() {
+                    deferred.push_front(job);
+                }
             }
         }
         flush_deferred(lua, engine)?;
@@ -2722,13 +2801,18 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         super::lua::actors::parallel_point(lua, engine)?;
     }
     run_hooks(lua, engine, Phase::PreRender, delta)?;
-    // (the input state a layer stored this frame restyles now, before the frame is laid out and drawn: its
-    // StyledPropertiesChanged comes in the flush below, before Heartbeat; styles/resolve.rs state_pass)
-    if !engine.options.server() {
+    // (the input state a layer stored this frame restyles now, before the frame is laid out and drawn: edit mode's, and on a
+    // playing client what a PreRender hook stored (a touch screen's, rur); its StyledPropertiesChanged comes in the flush below,
+    // before Heartbeat; styles/resolve.rs state_pass)
+    if !server {
         crate::styles::state_pass(engine);
     }
     run_hooks(lua, engine, Phase::Render, delta)?;
     flush_deferred(lua, engine)?;
+    // (a playing client's render-step lines, the style pass's warnings among them: deliver_log)
+    if playing {
+        deliver_log(lua, engine)?;
+    }
     // Frees unreachable parentless instances now and then (lua/raw.rs)
     super::lua::raw::collect_if_due(lua, engine)
 }

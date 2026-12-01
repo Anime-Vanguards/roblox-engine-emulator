@@ -1,0 +1,100 @@
+# engine: Roblox Studio 0.747.0.7471481, a rendered playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+log B1 B1 v0.000 f0.1 q- g0.0,act,BL,dB1,dBL,RS,PR,h,dRS,dPR,M.B1
+log dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,dRS,dPR,M.dB1
+log BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1,dBL,RS,PR,h,dRS,dPR,M.BL
+log RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,dRS,dPR,M.RS
+log PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,dPR,M.PR
+log dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act,M.dPR
+log h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR,M.h
+log PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,SS,PS,W,HB,dHB | B1,BL,M.PA,dB1,dBL,RS,PR,h,dRS,dPR
+log SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,PS,W,HB,dHB | B1,BL,M.SS,dB1,dBL,RS,PR,h,dRS,dPR
+log PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,W,HB,dHB | B1,BL,M.PS,dB1,dBL,RS,PR,h,dRS,dPR
+log W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,HB,dHB | B1,BL,M.W,dB1,dBL,RS,PR,h,dRS,dPR
+log HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,dHB | B1,BL,M.HB,dB1,dBL,RS,PR,h,dRS,dPR
+log dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act | B1,BL,M.dHB,dB1,dBL,RS,PR,h,dRS,dPR
+log M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,dRS,dPR
+tween B1 B1 v0.000 f0.1 q- g0.0,act,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,dRS,dPR | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,dPR | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,SS,PS,W,HB,dHB | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,PS,W,HB,dHB | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,W,HB,dHB | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,HB,dHB | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,dHB | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,done,h,dRS,dPR
+tween M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 v0.333,dBL,RS,PR,C,h,dRS,dPR | B1,BL,dB1 v0.667,dBL,RS,PR,C,h,dRS,dPR
+rule B1 B1 v0.000 f0.1 q- g0.0,act,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,SS,PS,W,HB,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,PS,W,HB,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,W,HB,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,HB,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+rule M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,h,S,SG,dRS,dPR
+query B1 B1 v0.000 f0.1 q- g0.0,act,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,SS,PS,W,HB,dHB | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,PS,W,HB,dHB | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,W,HB,dHB | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,HB,dHB | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,dHB | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+query M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,h,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,h,SG,dRS,dPR
+all B1 B1 v0.000 f0.1 q- g0.0,act,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,dRS,dPR | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,dPR | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,SS,PS,W,HB,dHB | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,PS,W,HB,dHB | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,W,HB,dHB | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,HB,dHB | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,dHB | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR | B1,BL,dB1 v1.000,dBL,RS,PR,C,h,dRS,dPR
+all M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1 v0.333 f0.6 q+,dBL,RS,PR,C,h,S,SG,Q,dRS,dPR | B1,BL,dB1 v0.667 g0.5,dBL,RS,PR,C,h,SG,dRS,dPR
+chain B1 B1 v0.000 f0.1 q- g0.0,act,BL,x1,dB1,dBL,RS,PR,h,x2,dRS,dPR
+chain dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,x1,dRS,dPR,x2
+chain BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1,x1,dBL,RS,PR,h,x2,dRS,dPR
+chain RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,x1,dRS,dPR,x2
+chain PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,x1,dPR,x2
+chain dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act,x1,x2
+chain h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR,x1,x2
+chain PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,x1,x2,SS,PS,W,HB,dHB
+chain SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,x1,x2,PS,W,HB,dHB
+chain PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,x1,x2,W,HB,dHB
+chain W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,x1,HB,x2,dHB
+chain HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,x1,dHB,x2
+chain dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act,x1,x2
+chain M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,x1,dRS,dPR,x2
+warn B1 B1 v0.000 f0.1 q- g0.0,act,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn dB1 B1 v0.000 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn BL B1 v0.000 f0.1 q- g0.0,BL,act,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn RS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,h,dRS,dPR | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn PR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,h,dRS,dPR | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn dPR B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR,act | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn h B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,act,dRS,dPR | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn PA B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,act,SS,PS,W,HB,dHB | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn SS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,act,PS,W,HB,dHB | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn PS B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,act,W,HB,dHB | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn W B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,act,HB,dHB | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn HB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,act,dHB | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn dHB B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | PA,SS,PS,W,HB,dHB,act | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw
+warn M B1 v0.000 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,M,act,dB1,dBL,RS,PR,h,dRS,dPR | B1,BL,dB1,dBL,RS,PR,h,S,SG,dRS,dPR,Mw

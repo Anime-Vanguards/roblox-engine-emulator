@@ -115,8 +115,8 @@ fn a_playing_clients_resumption_points_run_as_measured() {
     // Measured in a playing client (Studio 0.744, tools/parity/probes/deferred_points.luau, deferred_flush.luau): every
     // due task.wait / task.delay thread resumes first, then one pass over the deferred queue, then the Heartbeat
     // handlers; wait / spawn threads resume after PreRender, before PreAnimation, followed by a full flush. What the
-    // render-step bindings defer runs after the PreRender handlers (roblox-sim's rendered and headless clients of the
-    // same engine, notes/macro/orderprobe.luau).
+    // render-step bindings defer gets one pass before RenderStepped, the rest runs after the PreRender handlers (rendered
+    // 0.747 and 0.748 clients: tools/parity/probes/render_step_order.luau "chain").
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
@@ -156,7 +156,7 @@ fn a_playing_clients_resumption_points_run_as_measured() {
     };
     let log = log.join(" ");
     assert!(log.contains("d0 w0 d1 w1 |Heartbeat d2 w2"), "{log}");
-    assert!(log.contains("b0 |PreRender b1 b2 s0 s1 s2 |PreAnimation"), "{log}");
+    assert!(log.contains("b0 b1 |PreRender b2 s0 s1 s2 |PreAnimation"), "{log}");
 }
 
 #[test]
@@ -207,11 +207,12 @@ fn an_edit_sessions_resumption_points_run_as_a_playing_clients() {
 }
 
 #[test]
-fn a_playing_clients_tween_step_follows_the_prerender_handlers() {
-    // Measured in roblox-sim's rendered and headless clients (Studio 0.744's engine, notes/macro/orderprobe.luau and
-    // bindprobe.luau): the RenderStepped and PreRender handlers read a tween's value from before the frame's tween step, a tween
-    // played in one of them or in a binding takes its first step that frame, and the tween step's Changed handlers, then what
-    // the bindings (any priority) and the PreRender handlers deferred, run after it with the stepped value.
+fn a_playing_clients_tween_step_follows_the_bindings() {
+    // Measured in rendered 0.747 and 0.748 clients (roblox-sim, two sessions each: tools/parity/probes/render_step_order.luau,
+    // notes/macro bindprobe.luau and orderprobe.luau retaken): the tween step comes right after the render-step bindings, so a
+    // tween played in a binding moves that frame and what the binding deferred, RenderStepped and PreRender read the stepped
+    // value; a tween played in RenderStepped moves at the next render step; the tween step's Changed handlers run after the
+    // PreRender handlers, before what those deferred.
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
@@ -224,18 +225,21 @@ fn a_playing_clients_tween_step_follows_the_prerender_handlers() {
         local TweenService = game:GetService("TweenService")
         _G.Log = {}
         local Value = Instance.new("NumberValue")
-        local function Note(Tag) table.insert(_G.Log, string.format("%s%.4f", Tag, Value.Value)) end
+        local Later = Instance.new("NumberValue")
+        local function Note(Tag) table.insert(_G.Log, string.format("%s%.4f/%.4f", Tag, Value.Value, Later.Value)) end
         local First = true
         Value.Changed:Connect(function() Note("c") end)
         RunService:BindToRenderStep("probe", 100, function()
             if First then
+                Note("|bind ")
+                TweenService:Create(Value, TweenInfo.new(1, Enum.EasingStyle.Linear), { Value = 1 }):Play()
                 task.defer(function() Note("b") end)
             end
         end)
         RunService.RenderStepped:Connect(function()
             Note("|RenderStepped ")
             if First then
-                TweenService:Create(Value, TweenInfo.new(1, Enum.EasingStyle.Linear), { Value = 1 }):Play()
+                TweenService:Create(Later, TweenInfo.new(1, Enum.EasingStyle.Linear), { Value = 1 }):Play()
             end
         end)
         RunService.PreRender:Connect(function()
@@ -248,11 +252,94 @@ fn a_playing_clients_tween_step_follows_the_prerender_handlers() {
         "#,
     );
     scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
     let log: Vec<String> = match global(&engine, "Log") {
         LuaValue::Table(table) => table.sequence_values::<String>().map(Result::unwrap).collect(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(log.join(" "), "|RenderStepped 0.0000 |PreRender 0.0000 c0.0167 b0.0167 p0.0167");
+    assert_eq!(
+        log.join(" "),
+        "|bind 0.0000/0.0000 b0.0167/0.0000 |RenderStepped 0.0167/0.0000 |PreRender 0.0167/0.0000 c0.0167/0.0000 p0.0167/0.0000 \
+         |RenderStepped 0.0333/0.0167 |PreRender 0.0333/0.0167 c0.0333/0.0167"
+    );
+}
+
+#[test]
+fn a_playing_clients_style_pass_follows_the_bindings_and_its_signals_the_prerender_handlers() {
+    // Measured in rendered 0.747 and 0.748 clients (roblox-sim, two sessions each: tools/parity/probes/render_step_order.luau):
+    // the style pass runs after the render-step bindings and the tween step, so a rule changed in a binding is styled for what
+    // the binding deferred and RenderStepped, one changed in RenderStepped at the next render step; after the PreRender
+    // handlers come the tween step's events, then StyledPropertiesChanged, then IsActive's Changed, then what PreRender deferred.
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    engine.state.borrow_mut().sched.set_main_thread(&lua.current_thread());
+    run(
+        &lua,
+        &engine,
+        r##"
+        local RunService = game:GetService("RunService")
+        local TweenService = game:GetService("TweenService")
+        _G.Log = {}
+        local Gui = Instance.new("ScreenGui")
+        local Sheet = Instance.new("StyleSheet")
+        Sheet.Parent = Gui
+        local Link = Instance.new("StyleLink")
+        Link.StyleSheet = Sheet
+        Link.Parent = Gui
+        local Rule = Instance.new("StyleRule")
+        Rule.Selector = "#F"
+        Rule:SetProperty("BackgroundTransparency", 0.1)
+        Rule.Parent = Sheet
+        local F = Instance.new("Frame")
+        F.Name = "F"
+        F.Parent = Gui
+        local Q = Instance.new("StyleQuery")
+        Q:SetCondition("MinSize", Vector2.new(150, 0))
+        Q.Parent = F
+        local Value = Instance.new("NumberValue")
+        Gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        local Frame = 0
+        local function Note(Tag)
+            if Frame >= 3 then
+                table.insert(_G.Log, string.format("%s%.1f", Tag, F:GetStyled("BackgroundTransparency")))
+            end
+        end
+        F.StyledPropertiesChanged:Connect(function() Note("S") end)
+        Q:GetPropertyChangedSignal("IsActive"):Connect(function() Note("Q") end)
+        Value.Changed:Connect(function() Note("C") end)
+        RunService:BindToRenderStep("probe", 100, function()
+            Frame += 1
+            Note("|bind ")
+            if Frame == 3 then
+                Rule:SetProperty("BackgroundTransparency", 0.6)
+                Q:SetCondition("MinSize", Vector2.zero)
+                TweenService:Create(Value, TweenInfo.new(1, Enum.EasingStyle.Linear), { Value = 1 }):Play()
+                task.defer(function() Note("b") end)
+            end
+        end)
+        RunService.RenderStepped:Connect(function()
+            Note("|RenderStepped ")
+            if Frame == 3 then
+                Rule:SetProperty("BackgroundTransparency", 0.3)
+            end
+        end)
+        RunService.PreRender:Connect(function()
+            if Frame == 3 then
+                task.defer(function() Note("p") end)
+            end
+        end)
+        "##,
+    );
+    for _ in 0..5 {
+        scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    }
+    let log: Vec<String> = match global(&engine, "Log") {
+        LuaValue::Table(table) => table.sequence_values::<String>().map(Result::unwrap).collect(),
+        other => panic!("{other:?}"),
+    };
+    let log = log.join(" ");
+    assert!(log.starts_with("|bind 0.1 b0.6 |RenderStepped 0.6 C0.6 S0.6 Q0.6 p0.6 |bind 0.6 |RenderStepped 0.3 C0.3 S0.3 |bind 0.3"), "{log}");
 }
 
 #[test]

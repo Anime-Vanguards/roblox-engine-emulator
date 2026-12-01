@@ -12278,11 +12278,13 @@ fn json_encodes_and_decodes_as_a_playing_client_does() {
     assert!(!output.iter().any(|line| line.starts_with("error")), "{output:?}");
 }
 
-/// A playing client's LogService.MessageOut gets each line after the frame's Heartbeat handlers and the deferred work
-/// they leave, with its MessageType, a script error with its stack lines; a line a MessageOut handler logs reaches no
-/// handler (measured in a playing client, Studio 0.744: tools/parity/probes/logservice.luau, logservice_text.luau).
+/// A playing client's LogService.MessageOut gets the lines logged before a render step after that step's bindings, and the
+/// render step's own lines at its end, before the next Heartbeat, each with its MessageType, a script error with its stack lines;
+/// a line a MessageOut handler logs reaches no handler (measured in a playing client, Studio 0.744:
+/// tools/parity/probes/logservice.luau, logservice_text.luau; the points in rendered 0.747 and 0.748 clients:
+/// tools/parity/probes/render_step_order.luau).
 #[test]
-fn a_playing_clients_message_out_arrives_after_the_frames_heartbeat() {
+fn a_playing_clients_message_out_arrives_at_its_next_steps_start() {
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
@@ -12293,8 +12295,20 @@ fn a_playing_clients_message_out_arrives_after_the_frames_heartbeat() {
         r##"
         local Log = {}
         _G.Log = Log
-        game:GetService("RunService").Heartbeat:Connect(function()
+        local RunService = game:GetService("RunService")
+        RunService.Heartbeat:Connect(function()
             table.insert(Log, "|hb")
+        end)
+        RunService:BindToRenderStep("probe", Enum.RenderPriority.Last.Value, function()
+            table.insert(Log, "|bind")
+        end)
+        local First = true
+        RunService.RenderStepped:Connect(function()
+            table.insert(Log, "|rs")
+            if First then
+                First = false
+                print("from-rs")
+            end
         end)
         game:GetService("LogService").MessageOut:Connect(function(Message, Kind)
             table.insert(Log, Kind.Name .. "[" .. table.concat(string.split(Message, "\n"), "/") .. "]")
@@ -12312,7 +12326,7 @@ fn a_playing_clients_message_out_arrives_after_the_frames_heartbeat() {
         crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
     }
     let output = run(&lua, &engine, r#"print(table.concat(_G.Log, ","))"#);
-    let want = "print: after-call,deferred,|hb,MessageWarning[outer],MessageError[spawned/    Stack Begin/    Stack End],|hb";
+    let want = "print: after-call,deferred,|hb,|bind,MessageWarning[outer],MessageError[spawned/    Stack Begin/    Stack End],|rs,MessageOutput[from-rs],|hb,|bind,|rs";
     assert!(output.contains(&want.to_string()), "{output:?}");
 }
 
