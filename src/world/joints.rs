@@ -2790,6 +2790,9 @@ fn edges(state: &State, reflection: &Reflection, setup: &Setup, part: InstanceId
     let Some(candidates) = state.joints.by_part.get(&part) else {
         return Vec::new();
     };
+    if candidates.linking == 0 {
+        return Vec::new();
+    }
     // (a part outside every WorldRoot links to nothing)
     let Some(world) = world_of(state, reflection, setup, part) else {
         return Vec::new();
@@ -3006,11 +3009,22 @@ pub(super) fn world_root(state: &State, reflection: &Reflection, id: InstanceId)
 /// The parts linked to `start` now and their links, as a walk from it finds them, what it looked at counted in `walk`; None when
 /// `start` links to no other part.
 fn walk_component(state: &State, reflection: &Reflection, setup: &Setup, start: InstanceId) -> Option<Component> {
-    let mut parts = vec![start];
+    let first = edges(state, reflection, setup, start);
+    if first.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(first.len() + 1);
+    parts.push(start);
     let mut seen: FxHashSet<InstanceId> = FxHashSet::default();
     seen.insert(start);
+    for &(_, other) in &first {
+        if seen.insert(other) {
+            parts.push(other);
+        }
+    }
     let mut links: FxHashMap<InstanceId, Vec<(InstanceId, InstanceId)>> = FxHashMap::default();
-    let mut index = 0;
+    links.insert(start, first);
+    let mut index = 1;
     while index < parts.len() {
         let part = parts[index];
         let found = edges(state, reflection, setup, part);
@@ -3022,9 +3036,6 @@ fn walk_component(state: &State, reflection: &Reflection, setup: &Setup, start: 
         links.insert(part, found);
         index += 1;
     }
-    if parts.len() == 1 {
-        return None;
-    }
     let anchored_parts = parts.iter().copied().filter(|&part| anchored(state, setup, part)).collect();
     Some(Component::new(links, anchored_parts))
 }
@@ -3032,8 +3043,13 @@ fn walk_component(state: &State, reflection: &Reflection, setup: &Setup, start: 
 /// The component of `part`, the index readied ([`ensure_scanned`]): the one kept for it, else found by a walk from it and kept
 /// for each of its parts. None when it links to no other part.
 fn component(state: &mut State, reflection: &Reflection, setup: &Setup, part: InstanceId) -> Option<Rc<Component>> {
-    if let Some(found) = state.joints.components.get(&part) {
+    if !state.joints.components.is_empty()
+        && let Some(found) = state.joints.components.get(&part)
+    {
         return Some(found.clone());
+    }
+    if state.joints.by_part.get(&part).is_none_or(|list| list.linking == 0) {
+        return None;
     }
     let found = Rc::new(walk_component(state, reflection, setup, part)?);
     keep(state, &found);
@@ -3298,7 +3314,7 @@ pub fn linked_parts(state: &mut State, reflection: &Reflection, part: InstanceId
     order
 }
 
-/// Result of [`linked_parts_and_anchored`]: avoids allocating an `Rc` for parts with no rigid links, and surfaces whether
+/// Result of [`linked_parts_and_anchored_ready`]: avoids allocating an `Rc` for parts with no rigid links, and surfaces whether
 /// the component contains any anchored part without scanning every member.
 pub(crate) enum Linked {
     Alone(InstanceId),
@@ -3323,12 +3339,19 @@ impl Linked {
     }
 }
 
-/// [`linked_parts`] paired with whether the component holds any anchored part (`gravity::step`).
-pub(crate) fn linked_parts_and_anchored(state: &mut State, reflection: &Reflection, part: InstanceId) -> Linked {
+/// [`linked_parts`] paired with whether the component holds any anchored part (`gravity::step`), assuming [`ready`] was already
+/// called since the last hierarchy/joint mutation.
+pub(crate) fn linked_parts_and_anchored_ready(state: &mut State, reflection: &Reflection, part: InstanceId) -> Linked {
+    if state.joints.created == 0 {
+        return Linked::Alone(part);
+    }
+    if state.joints.by_part.get(&part).is_none_or(|list| list.linking == 0) {
+        debug_assert!(!state.joints.components.contains_key(&part), "unlinked part kept in joints.components");
+        return Linked::Alone(part);
+    }
     let Some(setup) = setup_of(state) else {
         return Linked::Alone(part);
     };
-    ensure_scanned(state, reflection, &setup);
     let Some(found) = component(state, reflection, &setup, part) else {
         return Linked::Alone(part);
     };

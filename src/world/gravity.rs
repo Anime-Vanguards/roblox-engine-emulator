@@ -152,6 +152,8 @@ pub struct Gravity {
     step_epoch: u32,
     step_humanoid: FxHashMap<InstanceId, bool>,
     step_gone: Vec<InstanceId>,
+    step_foci: Vec<Focus>,
+    step_spheres: Vec<(Vec3, f32)>,
 }
 
 /// A part a simulation step moved: its place and motion are worked out again at its next placed read ([`Gravity::stale`])
@@ -389,7 +391,8 @@ struct Focus {
 /// focus's 32 less (measured in a playtest client of a streaming place: target 400 holds
 /// bounding spheres to 384 about the character and a ReplicationFocus part, 352 about one
 /// AddReplicationFocus adds; target 1,024 to 1,024). A server simulates everywhere (module documentation).
-fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine) -> Option<(Vec<Focus>, f32)> {
+fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine, foci: &mut Vec<Focus>) -> Option<f32> {
+    foci.clear();
     let world = engine.world();
     let streams = setup.streaming.is_some_and(|name| state.dom.boolean(world.workspace, name) == Some(true));
     if !streams || engine.options.server() {
@@ -402,7 +405,6 @@ fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine)
         alive.then(|| Vec3::from(frame::affine_of(state.dom.raw_get(id, setup.cframe)).translation))
     };
     let reference = |id: InstanceId, name: Option<NameId>| name.and_then(|name| state.dom.raw_get(id, name)).and_then(|value| value.as_instance());
-    let mut foci: Vec<Focus> = Vec::new();
     if let Some(player) = world.local_player {
         if let Some(character) = reference(player, setup.character).filter(|&id| state.dom.get(id).is_some()) {
             let root = reference(character, setup.primary_part).or_else(|| state.dom.find_child(character, b"HumanoidRootPart"));
@@ -411,24 +413,22 @@ fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine)
         foci.extend(reference(player, setup.focus).and_then(position).map(|at| Focus { at, reach: whole, added: false }));
     }
     foci.extend(state.gravity.added.iter().filter_map(|&id| position(id)).map(|at| Focus { at, reach: whole - 32.0, added: true }));
-    (!foci.is_empty()).then_some((foci, radius))
+    (!foci.is_empty()).then_some(radius)
 }
 
 /// An assembly's bounding sphere: each part's is its centre and half its Size's diagonal, whatever its
 /// rotation (a turned sphere cage starts as its unturned size does); several are wrapped about
 /// their centres' middle.
-fn bounds(state: &State, setup: &Setup, component: &[InstanceId]) -> (Vec3, f32) {
-    let spheres: Vec<(Vec3, f32)> = component
-        .iter()
-        .map(|&part| {
-            let centre = Vec3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).translation);
-            let radius = match setup.size.and_then(|name| state.dom.raw_get(part, name)) {
-                Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z).length() * 0.5,
-                _ => 0.0,
-            };
-            (centre, radius)
-        })
-        .collect();
+fn bounds(state: &State, setup: &Setup, component: &[InstanceId], spheres: &mut Vec<(Vec3, f32)>) -> (Vec3, f32) {
+    spheres.clear();
+    for &part in component {
+        let centre = Vec3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).translation);
+        let radius = match setup.size.and_then(|name| state.dom.raw_get(part, name)) {
+            Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z).length() * 0.5,
+            _ => 0.0,
+        };
+        spheres.push((centre, radius));
+    }
     let (low, high) = spheres.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(low, high), (centre, _)| (low.min(*centre), high.max(*centre)));
     let middle = (low + high) * 0.5;
     (middle, spheres.iter().map(|(centre, radius)| centre.distance(middle) + radius).fold(0.0, f32::max))
@@ -456,7 +456,8 @@ pub fn step(engine: &Engine, delta: f64) {
         return;
     }
     let g = Vec3::new(0.0, -(state.dom.number(workspace, setup.gravity).unwrap_or(196.2) as f32), 0.0);
-    let reach = reach(&state, reflection, &setup, engine);
+    let mut foci = std::mem::take(&mut state.gravity.step_foci);
+    let reach_radius = reach(&state, reflection, &setup, engine, &mut foci);
     let dt = delta as f32;
     let mut candidates = std::mem::take(&mut state.gravity.step_candidates);
     candidates.clear();
@@ -475,30 +476,44 @@ pub fn step(engine: &Engine, delta: f64) {
     }
     let mut gone = std::mem::take(&mut state.gravity.step_gone);
     gone.clear();
+    let mut spheres = std::mem::take(&mut state.gravity.step_spheres);
+    // (ready the joints index once for the whole step: gravity::step mutates no hierarchy or joints)
+    if state.joints.created > 0 {
+        joints::ready(&mut state, reflection);
+    }
     for &part in &candidates {
         if visited.get(part.index as usize).copied() == Some((epoch, part.generation)) {
             continue;
         }
-        if state.dom.get(part).is_none() || state.dom.boolean(part, setup.anchored) != Some(false) || !in_workspace(&state, reflection, &setup, part) {
+        if state.dom.get(part).is_none()
+            || state.dom.boolean(part, setup.anchored) != Some(false)
+            || (state.dom.home(part) != Some(workspace) && !in_workspace(&state, reflection, &setup, part))
+        {
             gone.push(part);
             continue;
         }
-        let linked = joints::linked_parts_and_anchored(&mut state, reflection, part);
+        let linked = joints::linked_parts_and_anchored_ready(&mut state, reflection, part);
         let component = linked.as_slice();
-        for &other in component {
-            let slot = other.index as usize;
-            if visited.len() <= slot {
-                visited.resize(slot + 1, (0, 0));
+        if matches!(linked, joints::Linked::Alone(_)) {
+            if held(&state, reflection, &setup, part, &mut beside_humanoid) {
+                continue;
             }
-            visited[slot] = (epoch, other.generation);
+        } else {
+            for &other in component {
+                let slot = other.index as usize;
+                if visited.len() <= slot {
+                    visited.resize(slot + 1, (0, 0));
+                }
+                visited[slot] = (epoch, other.generation);
+            }
+            if linked.has_anchored() {
+                continue;
+            }
+            if component.iter().any(|&other| state.dom.boolean(other, setup.anchored) != Some(false) || held(&state, reflection, &setup, other, &mut beside_humanoid)) {
+                continue;
+            }
         }
-        if linked.has_anchored() {
-            continue;
-        }
-        if component.iter().any(|&other| state.dom.boolean(other, setup.anchored) != Some(false) || held(&state, reflection, &setup, other, &mut beside_humanoid)) {
-            continue;
-        }
-        if let Some((foci, radius)) = &reach {
+        if let Some(radius) = reach_radius {
             if component.iter().any(|&other| unsimulated_in_stream(&state, &setup, other)) {
                 continue;
             }
@@ -506,12 +521,12 @@ pub fn step(engine: &Engine, delta: f64) {
             // every focus falls on wherever it goes (measured: cubes about the character froze with
             // their velocity as centre distance + half diagonal passed 384, 4-stud ones and a 200-stud
             // one 200 off fell on past 530)
-            let (centre, radius_of) = bounds(&state, &setup, component);
+            let (centre, radius_of) = bounds(&state, &setup, component, &mut spheres);
             let within = |focus: &Focus| focus.at.distance(centre) + radius_of <= focus.reach;
             let simulates = if state.gravity.velocity.contains_key(&part) {
                 !state.gravity.bounded.contains(&part) || foci.iter().any(within)
             } else {
-                let starts = foci.iter().any(|focus| within(focus) || focus.added && focus.at.distance(centre) >= radius_of && focus.at.distance(centre) <= *radius);
+                let starts = foci.iter().any(|focus| within(focus) || focus.added && focus.at.distance(centre) >= radius_of && focus.at.distance(centre) <= radius);
                 if starts && foci.iter().any(|focus| focus.at.distance(centre) < radius_of) {
                     state.gravity.bounded.extend(component.iter().copied());
                 }
@@ -543,6 +558,14 @@ pub fn step(engine: &Engine, delta: f64) {
     gone.clear();
     if gone.capacity() <= 4096 {
         state.gravity.step_gone = gone;
+    }
+    foci.clear();
+    if foci.capacity() <= 256 {
+        state.gravity.step_foci = foci;
+    }
+    spheres.clear();
+    if spheres.capacity() <= 4096 {
+        state.gravity.step_spheres = spheres;
     }
 }
 

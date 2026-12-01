@@ -125,6 +125,43 @@ mod loopback_alloc {
         assert!(session <= server + 3 * client, "the 3-client session allocated {session} where its engines alone allocate {server} + 3 * {client}");
     }
 
+    #[test]
+    fn idle_unanchored_parts_allocate_nothing_per_frame() {
+        let baseline = plain(RunContext::Client);
+        let with_parts = plain(RunContext::Client);
+        with_parts
+            .run(
+                "Parts",
+                r#"
+                workspace.StreamingEnabled = true
+                local Anchor = Instance.new("Part")
+                Anchor.Anchored = true
+                Anchor.Parent = workspace
+                game:GetService("Players").LocalPlayer:AddReplicationFocus(Anchor)
+                for I = 1, 20 do
+                    local P = Instance.new("Part")
+                    P.Anchored = false
+                    P.CanCollide = true
+                    P.Parent = workspace
+                end
+                local Model = Instance.new("Model")
+                local Hum = Instance.new("Humanoid")
+                Hum.Parent = Model
+                for I = 1, 10 do
+                    local P = Instance.new("Part")
+                    P.Anchored = false
+                    P.CanCollide = false
+                    P.Parent = Model
+                end
+                Model.Parent = workspace
+                "#,
+            )
+            .unwrap();
+        let (base, parts) = (idle_allocations(&baseline, 100), idle_allocations(&with_parts, 100));
+        eprintln!("allocations over 100 idle frames: plain client {base}, with 30 unanchored idle parts (streaming) {parts}");
+        assert!(parts <= base, "30 idle unanchored parts allocated {} extra over 100 frames (base {base}, parts {parts})", parts.saturating_sub(base));
+    }
+
     /// The memory rows of the loopback bench: the second engine's heap, what the join's copy holds per instance
     #[test]
     #[ignore]
