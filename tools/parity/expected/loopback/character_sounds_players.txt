@@ -1,0 +1,11 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-01
+server: player 1 0 
+server: player 2 0 
+server: npc 0 
+client1: player 1 9 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+client1: player 2 9 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+client1: npc 0 
+client2: player 1 9 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+client2: player 2 9 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+client2: npc 0 

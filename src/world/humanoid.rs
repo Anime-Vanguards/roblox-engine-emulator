@@ -406,6 +406,14 @@ fn state_events(state: &mut State, names: &Names, id: InstanceId, from: u8, to: 
     state_event(state, names, id, from, false);
     state_event(state, names, id, to, true);
     fire(state, id, names.state_changed, vec![names.item(from), names.item(to)]);
+    // (a client's character sounds follow it: world/character_sounds.rs)
+    super::character_sounds::moved(state, id, to);
+}
+
+/// The state GetState reads of Humanoid `id` (world/character_sounds.rs: a character's Sounds start from it)
+pub(crate) fn state_now(state: &State, reflection: &Reflection, id: InstanceId) -> Option<u8> {
+    let names = state.humanoids.names.as_deref()?;
+    Some(read_state(state, reflection, names, id).0)
 }
 
 /// What one Humanoid's step has to do, as its properties stand.

@@ -352,6 +352,8 @@ pub struct Sounds {
     getters: Option<DefaultGetters>,
     /// Cached `<state dir>/sounds` path so [`length_of`] avoids env lookups and path joins on every load
     sounds_dir: Option<PathBuf>,
+    /// A client's characters with their Sounds (world/character_sounds.rs; none until a Character changes on a client)
+    pub(crate) characters: Option<Box<super::character_sounds::Characters>>,
 }
 
 impl Default for Sounds {
@@ -377,6 +379,7 @@ impl Default for Sounds {
             sound_class: ClassId::MAX,
             getters: None,
             sounds_dir: None,
+            characters: None,
         }
     }
 }
@@ -757,16 +760,7 @@ pub(crate) fn script_write(engine: &Engine, id: InstanceId, name: NameId, time: 
     if to.is_nan() {
         return (false, crate::cost::WRITE_QUIET);
     }
-    let heard = {
-        let mut state = engine.state.borrow_mut();
-        let state = &mut *state;
-        let sounds = &state.sounds;
-        let held = if sounds.advancing_count > 0 { sounds.kept.get(&id).filter(|kept| kept.advancing).map(|kept| read_of(kept, state.sched.time())) } else { None };
-        if let (true, Some(before)) = (time, held) {
-            core::raw_set_silent(state, &engine.reflection, id, name, Value::Number(before));
-        }
-        held.is_some()
-    };
+    let heard = if time { store_read(&mut engine.state.borrow_mut(), &engine.reflection, id) } else { heard_now(&engine.state.borrow(), id) };
     let stored = if time { to } else { f64::from(to.clamp(0.0, 20.0) as f32) };
     let changed = crate::lua::instance::set_property(engine, id, name, Value::Number(stored));
     use crate::cost::*;
@@ -780,6 +774,23 @@ pub(crate) fn script_write(engine: &Engine, id: InstanceId, name: NameId, time: 
         (false, true, true) => SOUND_SPEED_HEARD[side],
     };
     (changed, price)
+}
+
+/// Whether Sound `id` is heard (its playhead moving) now
+fn heard_now(state: &State, id: InstanceId) -> bool {
+    state.sounds.advancing_count > 0 && state.sounds.kept.get(&id).is_some_and(|kept| kept.advancing)
+}
+
+/// A TimePosition write's first step ([`script_write`]; world/character_sounds.rs's writes alike): a heard Sound's TimePosition is
+/// stored as its read, so a write of the value it last held still moves the playhead. Returns whether it is heard.
+pub(crate) fn store_read(state: &mut State, reflection: &Reflection, id: InstanceId) -> bool {
+    let sounds = &state.sounds;
+    let held = if sounds.advancing_count > 0 { sounds.kept.get(&id).filter(|kept| kept.advancing).map(|kept| read_of(kept, state.sched.time())) } else { None };
+    if let Some(before) = held {
+        let name = state.sounds.time_position_name;
+        core::raw_set_silent(state, reflection, id, name, Value::Number(before));
+    }
+    held.is_some()
 }
 
 /// What a script's write that changed another of a Sound's members costs (lua/instance.rs script_set_property, after the store):
@@ -1314,7 +1325,8 @@ fn length_of(engine: &Engine, uri: &Str) -> Result<f64, String> {
     let found = (|| {
         let trimmed = text.trim_start();
         if trimmed.len() >= 11 && trimmed.as_bytes()[..11].eq_ignore_ascii_case(b"rbxasset://") {
-            return Err("ree has none of Studio's own content files".to_string());
+            // (a client's character sounds' content, whose lengths a client reads: world/character_sounds.rs)
+            return super::character_sounds::length(trimmed).ok_or_else(|| "ree has none of Studio's own content files".to_string());
         }
         let asset = crate::content_id::asset(&text).ok_or_else(|| "not an asset id".to_string())?;
         let cached = cache.join(asset.file_stem());
@@ -1380,6 +1392,8 @@ fn sweep(engine: &Rc<Engine>) {
 /// ([`sweep`]).
 pub(crate) fn joined(state: &mut State) {
     state.sounds.swept = false;
+    // (the players' characters among them get their Sounds: world/character_sounds.rs)
+    super::character_sounds::changed(state);
 }
 
 /// The TimePosition a copy of the Sound `original` takes (instance.rs's Clone, a loopback server's tree or join copy for its client):

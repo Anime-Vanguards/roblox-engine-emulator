@@ -494,6 +494,10 @@ pub(crate) fn set_character(state: &mut State, reflection: &Reflection, hooks: &
         reset_player_gui(state, reflection, hooks, player);
     }
     core::notify_changed(state, reflection, hooks, player, names.character, previous);
+    // (a client's character sounds come and go with the Character: world/character_sounds.rs)
+    if !state.collection.departures.server {
+        crate::world::character_sounds::changed(state);
+    }
     if takes_out
         && let Some(old) = old
         && !destroy_disabled(state, names)
@@ -730,7 +734,8 @@ pub(crate) fn network_step(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     due_loads(lua, engine)?;
     // (the connections of the players that left: their ServerReplicators go after the leave's own events)
     super::starting::end_connections(&mut engine.state.borrow_mut(), &engine.reflection, &engine.hooks.borrow());
-    Ok(())
+    // (a client's character sounds, after what came in: world/character_sounds.rs)
+    crate::world::character_sounds::network_step(lua, engine)
 }
 
 fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {

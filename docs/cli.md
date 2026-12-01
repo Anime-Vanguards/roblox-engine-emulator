@@ -438,7 +438,7 @@ A `Sound` loads its `SoundId` while it is in the DataModel and plays on ree's cl
 - **Asset lookup:** `<state dir>/sounds` cache →
   external asset worker (`asset` command), as animations.
   Roblox delivers sounds as Ogg Vorbis, and some older uploads as MP3: ree reads a length from both, the frames a client plays.
-- **A sound that does not load** (not cached under `--offline`, refused, neither Ogg Vorbis nor MP3, an `rbxasset://` file of Studio's) writes `Failed to load sound <id>: <why>` once an id and stays unloaded: `IsLoaded` false, `TimeLength` 0, and a `Play()` sets `Playing` and `IsPlaying` with the playhead at 0 and no `Ended`, as a client's does. A harness that waits on `Loaded` or `Ended` of such a sound waits until the run ends.
+- **A sound that does not load** (not cached under `--offline`, refused, neither Ogg Vorbis nor MP3, an `rbxasset://` file of Studio's but the eight a client's character sounds play) writes `Failed to load sound <id>: <why>` once an id and stays unloaded: `IsLoaded` false, `TimeLength` 0, and a `Play()` sets `Playing` and `IsPlaying` with the playhead at 0 and no `Ended`, as a client's does. A harness that waits on `Loaded` or `Ended` of such a sound waits until the run ends.
 
 ## Animation
 

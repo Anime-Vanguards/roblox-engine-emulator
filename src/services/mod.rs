@@ -1528,11 +1528,15 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             crate::luau_profile::engine_step("animation", || crate::animation::step(engine, delta));
             // (the Humanoids' state machines, their events in the same flush: crate::world::humanoid)
             crate::luau_profile::engine_step("humanoids", || crate::world::humanoid::step(engine, delta));
+            // (a client's character sounds take the states it changed, before their handlers run: world/character_sounds.rs)
+            crate::world::character_sounds::take_moves(engine);
             super::scheduler::flush_deferred(lua, engine)?;
             // (each frame event's parallel point follows the flush of its handlers' deferred work: lua/actors.rs)
             super::lua::actors::parallel_point(lua, engine)?;
             drop(point);
             let point = super::scheduler::resumption_point(engine);
+            // (a client's character sounds' frame, before Stepped's handlers: world/character_sounds.rs)
+            crate::world::character_sounds::step(engine, delta);
             fire_frame_event(lua, engine, K::Stepped as NameId, &[Value::Number(now), Value::Number(delta)])?;
             fire_frame_event(lua, engine, K::PreSimulation as NameId, &[Value::Number(delta)])?;
             // The deferred handlers of what Stepped and PreSimulation handlers did (a Changed or ChildAdded handler of a write)
