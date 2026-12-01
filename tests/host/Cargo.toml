@@ -10,4 +10,4 @@ path = "defaults.rs"
 
 [dev-dependencies]
 roblox-engine-emulator = { path = "../.." }
-mimalloc = { version = "=0.1.52", default-features = false, features = ["v2"] }
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }

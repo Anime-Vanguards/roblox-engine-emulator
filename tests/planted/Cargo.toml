@@ -11,4 +11,4 @@ path = "planted.rs"
 [dev-dependencies]
 ree-profile-view = { path = "../../profile-view" }
 roblox-engine-emulator = { path = "../.." }
-serde_json = { version = "=1.0.145", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.145", features = ["float_roundtrip"] }

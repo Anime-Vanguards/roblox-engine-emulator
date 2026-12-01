@@ -19,18 +19,18 @@ name = "ree-profile-view"
 path = "src/main.rs"
 test = false
 
-# Exact versions, as the engine's: a host (rur) resolves the same ones
+# Compatible versions, as the engine's (its Cargo.toml says why): a host (rur) can take newer releases
 [dependencies]
 # The terminal UI: its cell buffer, layout and styles, its widgets (panels, tabs, tables, charts, gauges,
 # sparklines) and its terminal through crossterm (Windows consoles, Unix terminals). The buffer the widgets draw is
 # what the terminal shows and what `render` rasterizes. Without its default features: no calendar, macros or layout
 # cache (MIT)
-ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29"] }
 # Glyphs rasterized for PNG screenshots from the bundled JetBrains Mono (fonts/, SIL OFL 1.1); pure Rust, no system
 # fonts, so a screenshot is the same on every machine (MIT OR Apache-2.0 OR Zlib)
-fontdue = "=0.9.4"
+fontdue = "0.9.4"
 # The rest are versions the engine already builds
-png = "=0.18.1"
-rustc-hash = "=2.1.3"
-serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = { version = "=1.0.145", features = ["float_roundtrip"] }
+png = "0.18.1"
+rustc-hash = "2.1.3"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.145", features = ["float_roundtrip"] }

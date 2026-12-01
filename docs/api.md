@@ -89,6 +89,8 @@ luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator",
 mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "<the same commit>" }
 ```
 
-Pin exact versions of shared crates (`mlua`, `rbx-dom`, `serde_json`) to match `Cargo.toml` here.
+Take `mlua` and `mlua-sys` at the exact versions `Cargo.toml` here names (`=x.y.z`), with the `[patch.crates-io]` lines above: they bind the vendored VM's C API.
+Every other crate you share with the engine (`rbx-dom`, `serde`, `serde_json`, ...) can be at any version Cargo calls compatible with the one `Cargo.toml` names.
+Releases and `Cargo.lock` carry the versions they were tested with, and a weekly CI job builds and tests the newest compatible ones.
 When developing against a local checkout of both repos, add a path patch in an untracked `.cargo/config.toml`:
 `[patch."https://github.com/Anime-Vanguards/roblox-engine-emulator"] roblox-engine-emulator = { path = "..." }`.

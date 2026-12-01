@@ -45,36 +45,39 @@ cli = ["dep:mimalloc", "dep:sha2"]
 # instead of mimalloc: `cargo build --release --features dhat-heap`
 dhat-heap = ["dep:dhat"]
 
-# Exact versions: a host (roblox-ui-renderer) resolves the same ones, so the engine behaves the same in
-# every build (serde_json's float parsing, rbx-dom's defaults)
+# Compatible versions (Cargo's ordinary requirements), so a host (roblox-ui-renderer, or a program of its own) can take
+# newer releases of the crates it shares with the engine. Our builds and releases take the tested versions from
+# Cargo.lock (CI builds `--locked`), and a weekly CI job builds and tests the newest compatible ones. Only mlua
+# and mlua-sys are exact (below: they bind the vendored VM's C API).
 [dependencies]
-chrono = "=0.4.45"
+chrono = "0.4.45"
 # The 3D world's CFrame arithmetic and spatial queries (src/world); the version Lune's datatypes use
-glam = "=0.30.10"
+glam = "0.30.10"
 # Lune's Roblox datatypes as Luau values, patched (vendor/, tools/vendor.mjs)
 lune-roblox = { path = "vendor/lune-roblox", version = "=0.3.4" }
 # mlua 0.12.2 / mlua-sys 0.13.0 bind Luau 0.740's C API, the newest any mlua release binds; the vendored VM is a later
 # release (patches/luau/upstream.json; docs/building.md "Updating Luau"), whose C API mlua uses the same way but for the
 # type tags and integer functions 0.747 removed, which patches/mlua-sys.patch moves in the vendored mlua-sys.
 # mlua-sys compiles vendor/luau0-src through the [patch] below, so the versions move with the VM's C API, not on their own;
-# it is vendored too (vendor/mlua-sys, tools/vendor.mjs's MLUA_SYS), so moving it moves that pin.
-mlua = { version = "=0.12.2", features = ["luau", "serde", "async"] }
+# it is vendored too (vendor/mlua-sys, tools/vendor.mjs's MLUA_SYS), so moving it moves that pin. Both stay exact, so no build
+# resolves an mlua-sys other than the vendored one the [patch] below supplies, nor an mlua that needs another.
+mlua ={ version = "=0.12.2", features = ["luau", "serde", "async"] }
 mlua-sys = "=0.13.0"
 # EditableImage pixels: assets decoded, snapshots of drawn images written (src/images.rs); ror's version
-png = "=0.18.1"
-rayon = "=1.11.0"
-rbx_binary = "=2.0.1"
-rbx_dom_weak = "=4.2.0"
-rbx_reflection = "=6.1.0"
-rbx_reflection_database = "=2.0.2"
-rbx_xml = "=2.0.1"
-rustc-hash = "=2.1.3"
-serde = { version = "=1.0.228", features = ["derive"] }
+png = "0.18.1"
+rayon = "1.11.0"
+rbx_binary = "2.0.1"
+rbx_dom_weak = "4.2.0"
+rbx_reflection = "6.1.0"
+rbx_reflection_database = "2.0.2"
+rbx_xml = "2.0.1"
+rustc-hash = "2.1.3"
+serde = { version = "1.0.228", features = ["derive"] }
 # (raw_value: ReflectionService keeps each class of its data as text until a query reads its members, services/reflection_data.rs)
-serde_json = { version = "=1.0.145", features = ["float_roundtrip", "raw_value"] }
-sha2 = { version = "=0.10.9", optional = true }
-mimalloc = { version = "=0.1.52", default-features = false, features = ["v2"], optional = true }
-dhat = { version = "=0.3.3", optional = true }
+serde_json = { version = "1.0.145", features = ["float_roundtrip", "raw_value"] }
+sha2 = { version = "0.10.9", optional = true }
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"], optional = true }
+dhat = { version = "0.3.3", optional = true }
 ror-mesh = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "3aa41b03e54e9300ae48c4bc1e195cd41d4d425f", optional = true }
 # Roblox archives (.rbx) read as the .rbxl / .rbxm they hold, with the values they keep outside the scene put back
 # (project::decode_model): ror's reader, from the same commit as ror-mesh. Not optional: rbx_binary reads an archive's
@@ -84,24 +87,24 @@ ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer
 # place it built (src/project/data_files.rs): JSON as lenient JSONC (modules, models, meta and project files), TOML and
 # YAML modules. (yaml-rust2 0.10.3 does not build without its default `encoding` feature, which adds encoding_rs for a byte
 # decoder neither Rojo nor ree calls.)
-jsonc-parser = { version = "=0.27.0", features = ["serde"] }
-toml = "=0.5.11"
-yaml-rust2 = "=0.10.3"
+jsonc-parser = { version = "0.27.0", features = ["serde"] }
+toml = "0.5.11"
+yaml-rust2 = "0.10.3"
 # A Sound's TimeLength (src/sound_length.rs): the Ogg reader alone, which walks a stream's pages and packets without decoding
 # them; Roblox delivers sounds as Ogg Vorbis (docs/engine.md "Sounds")
-symphonia = { version = "=0.6.1", default-features = false, features = ["ogg"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["ogg"] }
 # EncodingService (src/services/encoding.rs): the versions rbx_binary and its dependencies build already
-zstd = "=0.13.3"
-base64 = "=0.13.1"
+zstd = "0.13.3"
+base64 = "0.13.1"
 
 [build-dependencies]
-cc = "=1.5.1"
-rbx_dom_weak = "=4.2.0"
-rbx_reflection = "=6.1.0"
-rbx_reflection_database = "=2.0.2"
-rustc-hash = "=2.1.3"
-serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = { version = "=1.0.145", features = ["float_roundtrip", "raw_value"] }
+cc = "1.5.1"
+rbx_dom_weak = "4.2.0"
+rbx_reflection = "6.1.0"
+rbx_reflection_database = "2.0.2"
+rustc-hash = "2.1.3"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.145", features = ["float_roundtrip", "raw_value"] }
 
 [workspace]
 resolver = "3"
