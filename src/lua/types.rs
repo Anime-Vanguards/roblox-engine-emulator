@@ -27,7 +27,7 @@ pub struct LEnumItem(pub EnumItemId);
 pub struct LEnum(pub EnumId);
 pub struct LEnums;
 /// A script's RBXScriptSignal: the signal's slot and the slot's generation when the value was made
-/// (a freed instance's signal slots are reused: `signal_of`)
+/// (a freed instance's signal slots are reused: `raw_signal_of`)
 pub struct LSignal(pub SignalId, pub u32);
 pub struct LConnection(pub ConnectionId);
 pub struct LFont(pub RefCell<FontValue>);
@@ -619,13 +619,13 @@ fn register_enums(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
 
 // Signals
 
-/// The signal of a script's RBXScriptSignal value (None: not one); `Some(None)` when the signal's
-/// instance was freed since (nothing fires it any more).
-fn signal_of(engine: &Engine, value: &LuaValue) -> Option<Option<SignalId>> {
+/// The raw `(SignalId, generation)` of a script's RBXScriptSignal value (None: not one).
+#[inline]
+fn raw_signal_of(value: &LuaValue) -> Option<(SignalId, u32)> {
     match value {
         LuaValue::UserData(ud) => {
             let signal = ud.borrow::<LSignal>().ok()?;
-            Some(engine.state.borrow().signals.is_current(signal.0, signal.1).then_some(signal.0))
+            Some((signal.0, signal.1))
         }
         _ => None,
     }
@@ -641,16 +641,38 @@ fn wait_misuse<T>(engine: &Engine, value: &LuaValue) -> Result<T, Flow> {
     super::raise_at_caller(format!("invalid argument #1 to 'Wait' (RBXScriptSignal expected, got {})", typeof_value(engine, value)))
 }
 
-/// RunService.RenderStepped:Wait on a server: "RenderStepped event can only be used from local scripts", as Connect raises
-/// there (measured, a 0.747 server's Script: tools/parity/probes/arg_checks.luau)
-fn render_stepped_on_server(engine: &Engine, signal: Option<SignalId>) -> Result<(), Flow> {
-    if let Some(id) = signal
-        && engine.options.server()
-        && engine.state.borrow().signals.get(id).label.as_bytes() == b"RunService.RenderStepped"
-    {
-        return raise("RenderStepped event can only be used from local scripts");
+fn wait_signal(lua: &Lua, engine: &Engine, args: LuaMultiValue) -> Ret {
+    let args = Args::new(args);
+    let Some((raw_id, generation)) = raw_signal_of(args.get(0)) else {
+        return wait_misuse(engine, args.get(0));
+    };
+    let mut state = engine.state.borrow_mut();
+    let (signal, flags) = if state.signals.is_current(raw_id, generation) {
+        let flags = state.signals.flags(raw_id);
+        // RunService.RenderStepped:Wait on a server: "RenderStepped event can only be used from local scripts",
+        // as Connect raises there (measured, a 0.747 server's Script: tools/parity/probes/arg_checks.luau)
+        if (flags & crate::signal::FLAG_RENDER_STEPPED) != 0 && engine.options.server() {
+            return raise("RenderStepped event can only be used from local scripts");
+        }
+        (Some(raw_id), flags)
+    } else {
+        (None, 0)
+    };
+    // (where the thread cannot yield: raised before the thread waits on the signal, lua/mod.rs NOT_YIELDABLE)
+    let thread = lua.current_thread();
+    super::refuse_unyieldable(&thread, super::NOT_YIELDABLE_WAIT)?;
+    if let Some(id) = signal {
+        refs::admit(engine, Hold::Wait, "Wait")?;
+        // (an equipped Tool's Equipped resumes it at the next resumption point: services/tools.rs)
+        if (flags & crate::signal::FLAG_EQUIPPED) != 0 && state.collection.tools.has_held() {
+            if let Some(thread) = crate::services::tools::waiting_in_state(&mut state, &engine.reflection, id, thread) {
+                state.signals.wait(id, thread);
+            }
+        } else {
+            state.signals.wait(id, thread);
+        }
     }
-    Ok(())
+    Err(Flow::Yield)
 }
 
 fn connect(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool) -> Ret {
@@ -660,7 +682,7 @@ fn connect(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool) -> R
 /// Connect, Once and ConnectParallel (`parallel`: a handler of the signal's parallel phase, which only an Actor's script may add).
 fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, parallel: bool) -> Ret {
     let args = Args::new(args);
-    let Some(signal) = signal_of(engine, args.get(0)) else {
+    let Some((raw_id, generation)) = raw_signal_of(args.get(0)) else {
         // `Signal.Connect(f)`: "invalid argument #1 to 'Connect' (RBXScriptSignal expected, got function)" at the caller
         // (measured, tools/parity/probes/errors.luau)
         let verb = if parallel { "ConnectParallel" } else if once { "Once" } else { "Connect" };
@@ -681,16 +703,23 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
             "Function Event.ConnectParallel can only be used inside scripts"
         });
     }
+    let mut state = engine.state.borrow_mut();
+    let (signal, flags) = if state.signals.is_current(raw_id, generation) {
+        (Some(raw_id), state.signals.flags(raw_id))
+    } else {
+        (None, 0)
+    };
     // A server's scripts may read RunService.RenderStepped but not connect to it (Connect and Once measured, a Studio 0.744
     // server's game script: tools/parity/probes/run_service_sides.luau; Wait raises the same, a 0.747 server's Script:
     // arg_checks.luau). PreRender and BindToRenderStep are taken there and never run, as here.
-    if let Some(id) = signal {
-        if engine.options.server() && engine.state.borrow().signals.get(id).label.as_bytes() == b"RunService.RenderStepped" {
+    if let Some(id) = signal
+        && flags != 0
+    {
+        if (flags & crate::signal::FLAG_RENDER_STEPPED) != 0 && engine.options.server() {
             return raise("RenderStepped event can only be used from local scripts");
         }
         // (the events only Roblox's own scripts connect to: reflection.rs CAPABILITY_EVENTS)
-        {
-            let state = engine.state.borrow();
+        if (flags & crate::signal::FLAG_CAPABILITY_RESTRICTED) != 0 {
             let label = state.signals.get(id).label.as_bytes();
             if let Some(&(_, event, capability)) = crate::reflection::CAPABILITY_EVENTS
                 .iter()
@@ -700,9 +729,14 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
             }
         }
         // (a loopback run refuses the other side's remote event)
-        crate::loopback::remotes::connecting(engine, id)?;
+        if (flags & crate::signal::FLAG_REMOTE_EVENT) != 0 {
+            drop(state);
+            crate::loopback::remotes::connecting(engine, id)?;
+            state = engine.state.borrow_mut();
+        }
     }
-    let LuaValue::Function(callback) = args.get(1).clone() else {
+    let LuaValue::Function(callback) = args.get(1) else {
+        drop(state);
         // Roblox raises nothing: it logs the message and returns a connection that is not connected, which firing the
         // signal skips (measured in a playing client, Studio 0.744: tools/parity/probes/signals.luau). Studio's edit session
         // logs the calling script's stack after it (0.748: tools/parity/probes/logservice_edit.luau); a client's line was
@@ -713,47 +747,59 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
         let userdata = lua.create_any_userdata(LConnection(ConnectionId::DISCONNECTED))?;
         return Ok(values([LuaValue::UserData(userdata)]));
     };
+    let callback = callback.clone();
     let noted = crate::census::active(engine).then(|| callback.clone());
-    engine.state.borrow().sched.charge(crate::cost::CONNECT);
-    if crate::boundary::active() && !engine.state.borrow().sched.is_muted() {
+    state.sched.charge(crate::cost::CONNECT);
+    if crate::boundary::active() && !state.sched.is_muted() {
         crate::boundary::enter(lua.state());
-        let name = signal.map_or_else(|| "signal".to_string(), |signal| engine.state.borrow().signals.get(signal).name.to_str_lossy().into_owned());
+        let name = signal.map_or_else(|| "signal".to_string(), |signal| state.signals.get(signal).name.to_str_lossy().into_owned());
         let verb = if parallel { "ConnectParallel" } else if once { "Once" } else { "Connect" };
         crate::boundary::record_named(crate::boundary::Kind::Event, "RBXScriptSignal", &format!("{verb}({name})"), crate::cost::CONNECT);
     }
     let connection = match signal {
-        Some(signal) => engine.state.borrow_mut().signals.connect_with(signal, callback, once, parallel),
+        Some(signal) => state.signals.connect_with(signal, callback, once, parallel),
         None => ConnectionId::DISCONNECTED,
     };
     // (a new thread of the connection's takes the connecting thread's memory category, and a script's thread's owner tag and
     // globals: lua/globals.rs handler_thread; the connection keeps the tag: scripts.rs)
     if connection != ConnectionId::DISCONNECTED {
-        let thread = lua.current_thread();
-        let scripted = crate::scripts::scripted(&thread);
+        let scripted = crate::scripts::current_scripted(lua);
         if super::globals::memory_categories_set() || scripted {
-            engine.state.borrow_mut().signals.set_connector(connection, thread);
+            state.signals.set_connector(connection, lua.current_thread());
         }
         if scripted {
-            crate::scripts::connected(lua, &mut engine.state.borrow_mut(), connection);
+            crate::scripts::connected(lua, &mut state, connection);
         }
     }
+    // (an equipped Tool's Equipped calls a newly-connected handler once: services/tools.rs)
+    if let Some(id) = signal
+        && connection != ConnectionId::DISCONNECTED
+        && (flags & crate::signal::FLAG_EQUIPPED) != 0
+        && state.collection.tools.has_held()
+    {
+        crate::services::tools::connected_in_state(&mut state, &engine.reflection, id, connection);
+    }
+    // (a profile keeps where it was connected: its handlers' dispatch and runs are reported by that site)
+    let attr_label = if crate::profiler::attribution::on()
+        && connection != ConnectionId::DISCONNECTED
+        && let Some(id) = signal
+    {
+        Some(state.signals.get(id).label.to_str_lossy().into_owned())
+    } else {
+        None
+    };
+    drop(state);
     if let Some(callback) = noted {
         crate::census::connected(lua, connection, &callback);
     }
-    // (a loopback run's remote hands the events that waited for a first connection to this one; an equipped Tool's Equipped calls it
-    // once: services/tools.rs)
-    if let Some(signal) = signal
+    // (a loopback run's remote hands the events that waited for a first connection to this one)
+    if let Some(id) = signal
         && connection != ConnectionId::DISCONNECTED
+        && (flags & crate::signal::FLAG_REMOTE_EVENT) != 0
     {
-        crate::loopback::remotes::connected(engine, signal, connection);
-        crate::services::tools::connected(engine, signal, connection);
+        crate::loopback::remotes::connected(engine, id, connection);
     }
-    // (a profile keeps where it was connected: its handlers' dispatch and runs are reported by that site)
-    if crate::profiler::attribution::on()
-        && connection != ConnectionId::DISCONNECTED
-        && let Some(signal) = signal
-    {
-        let label = engine.state.borrow().signals.get(signal).label.to_str_lossy().into_owned();
+    if let Some(label) = attr_label {
         crate::profiler::attribution::connected(connection.slot(), &label);
     }
     let userdata = lua.create_any_userdata(LConnection(connection))?;
@@ -768,24 +814,7 @@ fn register_signals(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let e = engine.clone();
     let once_fn = wrapped(lua, engine, "Once", move |lua, args| connect(lua, &e, args, true))?;
     let e = engine.clone();
-    let wait_fn = wrapped(lua, engine, "Wait", move |lua, args| {
-        let args = Args::new(args);
-        let Some(signal) = signal_of(&e, args.get(0)) else {
-            return wait_misuse(&e, args.get(0));
-        };
-        render_stepped_on_server(&e, signal)?;
-        // (where the thread cannot yield: raised before the thread waits on the signal, lua/mod.rs NOT_YIELDABLE)
-        let thread = lua.current_thread();
-        super::refuse_unyieldable(&thread, super::NOT_YIELDABLE_WAIT)?;
-        if let Some(signal) = signal {
-            refs::admit(&e, Hold::Wait, "Wait")?;
-            // (an equipped Tool's Equipped resumes it at the next resumption point: services/tools.rs)
-            if let Some(thread) = crate::services::tools::waiting(&e, signal, thread) {
-                e.state.borrow_mut().signals.wait(signal, thread);
-            }
-        }
-        Err(Flow::Yield)
-    })?;
+    let wait_fn = wrapped(lua, engine, "Wait", move |lua, args| wait_signal(lua, &e, args))?;
     members.set("Connect", connect_fn.clone())?;
     let e = engine.clone();
     let connect_parallel_fn = wrapped(lua, engine, "ConnectParallel", move |lua, args| connect_as(lua, &e, args, false, true))?;
@@ -879,26 +908,7 @@ fn register_signals(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let e = engine.clone();
     let raw_once = super::create_boxed_fn(lua, Box::new(move |lua, args| super::encode(lua, connect(lua, &e, args, true))))?;
     let e = engine.clone();
-    let raw_wait = super::create_boxed_fn(lua, Box::new(move |lua, args: LuaMultiValue| {
-        let args = Args::new(args);
-        let outcome = match signal_of(&e, args.get(0)) {
-            Some(signal) => {
-                let thread = lua.current_thread();
-                render_stepped_on_server(&e, signal).and_then(|()| super::refuse_unyieldable(&thread, super::NOT_YIELDABLE_WAIT)).and_then(|()| match signal {
-                    Some(signal) => refs::admit(&e, Hold::Wait, "Wait").and_then(|()| {
-                        // (an equipped Tool's Equipped resumes it at the next resumption point: services/tools.rs)
-                        if let Some(thread) = crate::services::tools::waiting(&e, signal, thread) {
-                            e.state.borrow_mut().signals.wait(signal, thread);
-                        }
-                        Err(Flow::Yield)
-                    }),
-                    None => Err(Flow::Yield),
-                })
-            }
-            None => wait_misuse(&e, args.get(0)),
-        };
-        super::encode(lua, outcome)
-    }))?;
+    let raw_wait = super::create_boxed_fn(lua, Box::new(move |lua, args: LuaMultiValue| super::encode(lua, wait_signal(lua, &e, args))))?;
     let e = engine.clone();
     let raw_connect_parallel = super::create_boxed_fn(lua, Box::new(move |lua, args| super::encode(lua, connect_as(lua, &e, args, false, true))))?;
     for (name, function) in [

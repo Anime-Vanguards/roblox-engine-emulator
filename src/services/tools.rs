@@ -67,6 +67,9 @@ struct Names {
     attachment: ClassId,
     weld: ClassId,
     mouse: Option<ClassId>,
+    player: Option<ClassId>,
+    players: Option<ClassId>,
+    backpack: Option<ClassId>,
     requires_handle: NameId,
     grip: NameId,
     rig_type: NameId,
@@ -78,6 +81,10 @@ struct Names {
     cframe: NameId,
     equipped: NameId,
     unequipped: NameId,
+    enabled: Option<NameId>,
+    activated: Option<NameId>,
+    deactivated: Option<NameId>,
+    character: Option<NameId>,
 }
 
 /// A tool equipped in a model, and the grip that holds it there
@@ -145,6 +152,9 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
         attachment,
         weld,
         mouse: class(if server { "Mouse" } else { "PlayerMouse" }),
+        player: class("Player"),
+        players: class("Players"),
+        backpack: class("Backpack"),
         requires_handle,
         grip,
         rig_type,
@@ -156,6 +166,10 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
         cframe,
         equipped,
         unequipped,
+        enabled: name("Enabled"),
+        activated: name("Activated"),
+        deactivated: name("Deactivated"),
+        character: name("Character"),
     });
 }
 
@@ -237,13 +251,18 @@ fn grip_in(state: &State, names: &Names, arm: InstanceId, handle: InstanceId) ->
 
 /// A move of `id` out of `old` (instance.rs reparent, right after the old parent's ChildRemoved): an equipped tool leaving the model
 /// that holds it fires Unequipped; the grip holding its handle there goes, on a server before Unequipped (sent to no client of a
-/// loopback server: the module's rules), on a client once the move ends ([`moved`]). Anything else: one compare.
-#[inline(never)]
+/// loopback server: the module's rules), on a client once the move ends ([`moved`]). Anything else: one class check.
+#[inline]
 pub(crate) fn left(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: InstanceId) {
-    let tools = &mut state.collection.tools;
-    if tools.held.is_empty() {
+    if Some(state.dom.at(id).class) != state.collection.tools.class {
         return;
     }
+    left_tool(state, reflection, hooks, id, old);
+}
+
+#[inline(never)]
+fn left_tool(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: InstanceId) {
+    let tools = &mut state.collection.tools;
     let Some(place) = tools.held.iter().position(|held| held.tool == id && held.holder == old) else { return };
     let Some(names) = tools.names else { return };
     let held = tools.held.swap_remove(place);
@@ -385,34 +404,26 @@ fn equipped_signal(state: &State, signal: crate::signal::SignalId) -> Option<Nam
         .then_some(names)
 }
 
-/// A connection made to `signal` (lua/types.rs Connect and Once): Equipped of a tool equipped now calls it once, with the Mouse, at
-/// the next resumption point (the module's rules). Anything else: one check while no tool is equipped, a lookup a tool while some are.
-#[inline]
-pub(crate) fn connected(engine: &Engine, signal: crate::signal::SignalId, connection: crate::signal::ConnectionId) {
-    if engine.state.borrow().collection.tools.held.is_empty() {
-        return;
-    }
+/// A connection made to a `Tool.Equipped` signal while at least one tool is equipped (lua/types.rs Connect and Once):
+/// Equipped of a tool equipped now calls it once, with the Mouse, at the next resumption point.
+#[inline(never)]
+pub(crate) fn connected_in_state(state: &mut State, reflection: &Reflection, signal: crate::signal::SignalId, connection: crate::signal::ConnectionId) {
     let target = crate::scheduler::JobTarget::Handler { connection, kind: crate::scheduler::DispatchKind::Signal(crate::cost::SignalKind::Unmeasured) };
     let (_, resume) = crate::cost::signal_costs(crate::cost::SignalKind::Unmeasured);
-    let _ = replay(engine, signal, target, resume);
+    let _ = replay_in_state(state, reflection, signal, target, resume);
 }
 
-/// A thread about to wait on `signal` (lua/types.rs Wait): Equipped of a tool equipped now resumes it at the next resumption point,
-/// with the Mouse (the module's rules), and the thread is taken; any other comes back to wait as before
-#[inline]
-pub(crate) fn waiting(engine: &Engine, signal: crate::signal::SignalId, thread: LuaThread) -> Option<LuaThread> {
-    if engine.state.borrow().collection.tools.held.is_empty() {
-        return Some(thread);
-    }
-    replay(engine, signal, crate::scheduler::JobTarget::Thread(thread), crate::cost::RESUMED_SIGNAL_WAIT).err()
+/// A thread about to wait on a `Tool.Equipped` signal while at least one tool is equipped (lua/types.rs Wait):
+/// Equipped of a tool equipped now resumes it at the next resumption point, with the Mouse, and the thread is taken;
+/// any other comes back to wait as before.
+#[inline(never)]
+pub(crate) fn waiting_in_state(state: &mut State, reflection: &Reflection, signal: crate::signal::SignalId, thread: LuaThread) -> Option<LuaThread> {
+    replay_in_state(state, reflection, signal, crate::scheduler::JobTarget::Thread(thread), crate::cost::RESUMED_SIGNAL_WAIT).err()
 }
 
 /// Equipped of a tool equipped now, for one handler or waiting thread: queued at the next resumption point with the Mouse (Ok); any
 /// other signal hands the target back (a thread to wait as before)
-#[inline(never)]
-fn replay(engine: &Engine, signal: crate::signal::SignalId, target: crate::scheduler::JobTarget, resume: f64) -> Result<(), LuaThread> {
-    let mut state = engine.state.borrow_mut();
-    let state = &mut *state;
+fn replay_in_state(state: &mut State, reflection: &Reflection, signal: crate::signal::SignalId, target: crate::scheduler::JobTarget, resume: f64) -> Result<(), LuaThread> {
     let Some(names) = equipped_signal(state, signal) else {
         return match target {
             crate::scheduler::JobTarget::Thread(thread) => Err(thread),
@@ -420,7 +431,7 @@ fn replay(engine: &Engine, signal: crate::signal::SignalId, target: crate::sched
         };
     };
     let muted = Muted::raise(&state.sched.muted);
-    let mouse = mouse(state, &engine.reflection, &names);
+    let mouse = mouse(state, reflection, &names);
     state.sched.defer_handler(target, vec![mouse.map_or(Value::Nil, Value::Instance)], resume, signal);
     drop(muted);
     Ok(())
@@ -500,9 +511,15 @@ pub(crate) fn equipped(state: &State, tool: InstanceId) -> bool {
 /// Tool:Activate / Deactivate (services.luau): `event` on the tool when it is equipped and enabled, and on a loopback server on the
 /// client's copy too. Returns whether it fired.
 pub(crate) fn activate(engine: &Engine, tool: InstanceId, event: &str) -> bool {
-    let Some(event) = engine.reflection.name_id(event) else { return false };
     let mut state = engine.state.borrow_mut();
-    let enabled = engine.reflection.name_id("Enabled").is_none_or(|enabled| state.dom.boolean(tool, enabled) != Some(false));
+    let names = state.collection.tools.names;
+    let event = match (event, names) {
+        ("Activated", Some(n)) => n.activated,
+        ("Deactivated", Some(n)) => n.deactivated,
+        _ => engine.reflection.name_id(event),
+    };
+    let Some(event) = event else { return false };
+    let enabled = names.and_then(|n| n.enabled).is_none_or(|enabled| state.dom.boolean(tool, enabled) != Some(false));
     if !enabled || !equipped(&state, tool) {
         return false;
     }
@@ -514,9 +531,9 @@ pub(crate) fn activate(engine: &Engine, tool: InstanceId, event: &str) -> bool {
 /// The player whose character `holder` is, and its Backpack
 fn backpack_of(engine: &Engine, holder: InstanceId) -> Option<InstanceId> {
     let state = engine.state.borrow();
-    let reflection = &engine.reflection;
-    let (Some(player_class), Some(backpack), Some(character)) = (reflection.class_id("Player"), reflection.class_id("Backpack"), reflection.name_id("Character")) else { return None };
-    let players = state.collection.game.and_then(|game| reflection.class_id("Players").and_then(|class| state.dom.find_child_of_class(game, class)))?;
+    let names = state.collection.tools.names?;
+    let (player_class, players_class, backpack, character) = (names.player?, names.players?, names.backpack?, names.character?);
+    let players = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, players_class))?;
     let player = state.dom.at(players).children.iter().copied().find(|&child| {
         state.dom.at(child).class == player_class && matches!(state.dom.at(child).stored(character), Some(Value::Instance(held)) if *held == holder)
     })?;

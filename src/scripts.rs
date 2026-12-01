@@ -538,6 +538,16 @@ pub fn scripted(thread: &LuaThread) -> bool {
     tagged() && unsafe { lua_getthreadowner(thread.state()) != 0 || !lua_threadglobalspointer(thread.state()).is_null() }
 }
 
+/// Whether the running thread of `lua` is a script's, without allocating an mlua thread handle.
+#[inline]
+pub(crate) fn current_scripted(lua: &Lua) -> bool {
+    // SAFETY: `lua.state()` is the running thread of the VM
+    tagged() && unsafe {
+        let state = lua.state();
+        lua_getthreadowner(state) != 0 || !lua_threadglobalspointer(state).is_null()
+    }
+}
+
 /// The thread that made `connection`, when its handler threads are to take its tag and globals
 pub fn maker(engine: &Engine, connection: ConnectionId) -> Option<LuaThread> {
     if !tagged() {

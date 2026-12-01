@@ -17,6 +17,32 @@ use super::value::Str;
 /// construction; a script's RBXScriptSignal value also keeps the slot's generation.
 pub type SignalId = u32;
 
+/// Signal flags computed once at creation (lua/types.rs Connect/Once/Wait fast path)
+pub(crate) const FLAG_RENDER_STEPPED: u8 = 1 << 0;
+pub(crate) const FLAG_CAPABILITY_RESTRICTED: u8 = 1 << 1;
+pub(crate) const FLAG_EQUIPPED: u8 = 1 << 2;
+pub(crate) const FLAG_REMOTE_EVENT: u8 = 1 << 3;
+
+fn signal_flags(label: &[u8]) -> u8 {
+    match label {
+        b"RunService.RenderStepped" => FLAG_RENDER_STEPPED,
+        b"Tool.Equipped" => FLAG_EQUIPPED,
+        _ => {
+            if label.ends_with(b".OnServerEvent") || label.ends_with(b".OnClientEvent") {
+                FLAG_REMOTE_EVENT
+            } else if crate::reflection::CAPABILITY_EVENTS.iter().any(|&(class, event, _)| {
+                label.len() == class.len() + 1 + event.len()
+                    && label.starts_with(class.as_bytes())
+                    && label.ends_with(event.as_bytes())
+            }) {
+                FLAG_CAPABILITY_RESTRICTED
+            } else {
+                0
+            }
+        }
+    }
+}
+
 /// A connection: its slot and the slot's generation when it was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ConnectionId {
@@ -51,11 +77,14 @@ pub struct SignalData {
     pub label: Str,
     pub handlers: Vec<Handler>,
     /// The signal whose handlers this one's join ([`Signals::share`]): a value object's `changed` is Changed under another name
-    shared: Option<SignalId>,
+    /// (`SignalId::MAX` = none)
+    shared: SignalId,
     generation: u32,
     /// How many of `handlers` are connections disconnected since: a long list keeps them where they are until a fire
     /// or a sweep takes them out ([`Signals::disconnect`])
     dead: u32,
+    /// Bitmask of `FLAG_*` computed once from `label` at creation
+    flags: u8,
 }
 
 /// The longest handler list a disconnect looks its connection up in and closes the gap of. A longer one leaves the
@@ -180,24 +209,32 @@ impl Signals {
 
     /// [`Self::create`] with the name Roblox's diagnostics give the signal
     pub fn create_labelled(&mut self, name: Str, label: Str) -> SignalId {
+        let flags = signal_flags(label.as_bytes());
         if let Some(id) = self.free_signals.pop() {
-            self.signals[id as usize].name = name;
-            self.signals[id as usize].label = label;
+            let slot = &mut self.signals[id as usize];
+            slot.name = name;
+            slot.label = label;
+            slot.flags = flags;
             return id;
         }
-        self.signals.push(SignalData { name, label, handlers: Vec::new(), shared: None, generation: 0, dead: 0 });
+        self.signals.push(SignalData { name, label, handlers: Vec::new(), shared: SignalId::MAX, generation: 0, dead: 0, flags });
         (self.signals.len() - 1) as SignalId
     }
 
     /// What connects to `signal` or waits on it joins `other`'s handlers from now on, in one list with them: a signal of its own to
     /// scripts (`Value.changed ~= Value.Changed`) that fires as the other does.
     pub fn share(&mut self, signal: SignalId, other: SignalId) {
-        self.signals[signal as usize].shared = Some(other);
+        self.signals[signal as usize].shared = other;
     }
 
     #[inline]
     pub fn get(&self, id: SignalId) -> &SignalData {
         &self.signals[id as usize]
+    }
+
+    #[inline]
+    pub(crate) fn flags(&self, id: SignalId) -> u8 {
+        self.signals[id as usize].flags
     }
 
     /// The generation of a signal's slot: what a script's RBXScriptSignal value remembers, to
@@ -219,7 +256,8 @@ impl Signals {
         let signal = &mut self.signals[id as usize];
         signal.name = Str::default();
         signal.handlers = Vec::new();
-        signal.shared = None;
+        signal.shared = SignalId::MAX;
+        signal.flags = 0;
         if self.frozen.is_some_and(|(frozen, _)| frozen == id) {
             self.frozen = None;
         }
@@ -263,7 +301,8 @@ impl Signals {
     }
 
     pub fn connect_with(&mut self, signal: SignalId, callback: mlua::Function, once: bool, parallel: bool) -> ConnectionId {
-        let signal = self.signals[signal as usize].shared.unwrap_or(signal);
+        let shared = self.signals[signal as usize].shared;
+        let signal = if shared != SignalId::MAX { shared } else { signal };
         let index = match self.free_connections.pop() {
             Some(index) => index,
             None => {
@@ -309,7 +348,8 @@ impl Signals {
 
     /// Registers a thread blocked in :Wait() (resumed once by the next fire).
     pub fn wait(&mut self, signal: SignalId, thread: mlua::Thread) {
-        let signal = self.signals[signal as usize].shared.unwrap_or(signal);
+        let shared = self.signals[signal as usize].shared;
+        let signal = if shared != SignalId::MAX { shared } else { signal };
         self.signals[signal as usize].handlers.push(Handler::Thread(thread));
         self.joined(signal);
     }
