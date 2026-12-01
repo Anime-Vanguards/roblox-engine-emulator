@@ -2,7 +2,7 @@
 //! Instance behaviours (Methods, Getters, Setters of class Instance) and the operations that run
 //! scripts (Destroy, WaitForChild).
 
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 use mlua::prelude::*;
 
@@ -15,7 +15,7 @@ use crate::{
     dom::flags,
     instance::{self as core, Member, WriteGate},
     project,
-    scheduler::{self, JobTarget, TimerKind},
+    scheduler::{self, JobTarget},
     services::{Behaviors, GetterFn, MethodFn, SetterFn, StringParam, strings},
     signal::{Handler, SignalId},
     value::{Str, Value},
@@ -1983,15 +1983,22 @@ fn attribute_to_lua(lua: &Lua, engine: &Engine, value: &Value) -> LuaResult<LuaV
     }
 }
 
-/// WaitForChild: the existing child, or yields until a child with the name is added (a
-/// ChildAdded connection resumes the thread), the timeout passes, or forever (with the
-/// "Infinite yield possible" warning after 5 s). A nil name raises "Argument 1 missing or nil"; a thread that cannot yield
+/// WaitForChild: the existing child, or yields until a child takes the name, the timeout passes, or forever (with the
+/// "Infinite yield possible" warning after 5 s), resuming at the next wait / delay / spawn resumptions (scheduler.rs
+/// wait_for_child). A timeout of 0 or less raises "illegal argument #2 (timeOut must be greater than 0)" (measured, roblox-sim
+/// 0.747: tools/parity/probes/waiter_expiry.luau). A nil name raises "Argument 1 missing or nil"; a thread that cannot yield
 /// gets an existing child and raises `thread is not yieldable` for a missing one, whatever its timeout (in this order, and
 /// without a position: measured in a 0.747 playing client and server, tools/parity/probes/yield_refused.luau).
 fn wait_for_child(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> Ret {
     let name = args.get(1).clone();
     if name.is_nil() {
         return raise("Argument 1 missing or nil");
+    }
+    // (a timeout of 0 or less, or NaN, raises before the lookup, for an existing child too; one that is no number is none: "0.05"
+    // waits for the child. Measured, tools/parity/probes/waiter_expiry.luau)
+    let timeout = args.number(2);
+    if timeout.is_some_and(|timeout| timeout <= 0.0 || timeout.is_nan()) {
+        return raise("illegal argument #2 (timeOut must be greater than 0)");
     }
     let name_string = name_arg(&name);
     let name_bytes = name_string.as_ref().map(|s| s.as_bytes());
@@ -2016,72 +2023,10 @@ fn wait_for_child(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -
         return raise(super::NOT_YIELDABLE);
     }
     super::refs::admit(engine, super::refs::Hold::Wait, "WaitForChild")?;
-    let done = Rc::new(Cell::new(false));
-    let connection_slot = Rc::new(Cell::new(None));
-    let callback = {
-        let engine = engine.clone();
-        let done = done.clone();
-        let connection_slot = connection_slot.clone();
-        let thread = thread.clone();
-        let name = name.clone();
-        super::create_boxed_void_val(lua, Box::new(move |lua, child: LuaValue| {
-            let Some(child_id) = instance_id(&child) else {
-                return Ok(());
-            };
-            let wanted = name_arg(&name);
-            let wanted = wanted.as_ref().map(|s| s.as_bytes());
-            if done.get() || !name_equals(&engine.state.borrow(), child_id, wanted.as_deref()) {
-                return Ok(());
-            }
-            done.set(true);
-            if let Some(connection) = connection_slot.get() {
-                engine.state.borrow_mut().signals.disconnect(connection);
-            }
-            scheduler::resume(lua, &engine, &thread, LuaMultiValue::from_iter([child]));
-            Ok(())
-        }))?
-    };
-    let signal = core::event_signal(&mut engine.state.borrow_mut(), &engine.reflection, id, K::ChildAdded as NameId);
-    let noted = crate::census::active(engine).then(|| callback.clone());
-    let connection = engine.state.borrow_mut().signals.connect(signal, callback, false);
-    if let Some(callback) = noted {
-        crate::census::connected(lua, connection, &callback);
-    }
-    connection_slot.set(Some(connection));
-    match args.number(2) {
-        Some(timeout) => {
-            let engine_ref = engine.clone();
-            let done = done.clone();
-            let thread = thread.clone();
-            let body = super::create_boxed_void(lua, Box::new(move |lua| {
-                if done.get() {
-                    return Ok(());
-                }
-                done.set(true);
-                engine_ref.state.borrow_mut().signals.disconnect(connection);
-                scheduler::resume(lua, &engine_ref, &thread, LuaMultiValue::from_iter([LuaValue::Nil]));
-                Ok(())
-            }))?;
-            let timer = lua.create_thread(body)?;
-            engine.state.borrow_mut().sched.schedule_task(TimerKind::Delay, timeout, timer, Vec::new());
-        }
-        None => {
-            let label = format!(
-                "Infinite yield possible on '{}:WaitForChild(\"{}\")'",
-                full_name(engine, id),
-                key_text(&name)
-            );
-            let engine_ref = engine.clone();
-            let body = super::create_boxed_void(lua, Box::new(move |_| {
-                if !done.get() {
-                    engine_ref.warn(label.clone());
-                }
-                Ok(())
-            }))?;
-            let timer = lua.create_thread(body)?;
-            engine.state.borrow_mut().sched.schedule_task(TimerKind::Delay, 5.0, timer, Vec::new());
-        }
-    }
+    // (the wait itself, its timeout, warning and resumption: scheduler.rs wait_for_child)
+    let warning = timeout.is_none().then(|| format!("Infinite yield possible on '{}:WaitForChild(\"{}\")'", full_name(engine, id), key_text(&name)));
+    let name = name_arg(&name).map(|name| Box::<[u8]>::from(&*name.as_bytes()));
+    scheduler::wait_for_child(engine, id, name, thread, timeout, warning);
     Err(Flow::Yield)
 }
 

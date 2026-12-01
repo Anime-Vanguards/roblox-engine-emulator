@@ -27,7 +27,7 @@ use rustc_hash::FxHashMap;
 use serde_json::Value as Json;
 
 use super::{
-    Engine, InstanceId, Options, profile,
+    Engine, InstanceId, K, NameId, Options, profile,
     signal::{ConnectionId, SignalId},
     value::Value,
 };
@@ -153,6 +153,55 @@ impl Ord for Timer {
             .unwrap_or(Ordering::Equal)
             .then(other.sequence.cmp(&self.sequence))
     }
+}
+
+/// What one of the engine's own timers does when the engine's timer step reaches it ([`engine_timers`]).
+#[derive(Clone, Copy)]
+enum EngineJob {
+    /// Debris:AddItem's item is destroyed
+    Debris(InstanceId),
+    /// A WaitForChild's timeout: the waiter `key` on `parent`, if it still waits, ends with nil
+    ChildTimeout { parent: InstanceId, key: u64 },
+    /// A WaitForChild without a timeout warns that it may wait for ever, if it still waits
+    ChildWarning { parent: InstanceId, key: u64 },
+}
+
+/// One of the engine's own timers: Debris lifetimes and WaitForChild's timeouts and warnings ([`engine_timers`]).
+struct EngineTimer {
+    due: f64,
+    sequence: u64,
+    started: f64,
+    /// [`Timer::created_work`]
+    created_work: Option<u64>,
+    job: EngineJob,
+}
+
+impl PartialEq for EngineTimer {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+impl Eq for EngineTimer {}
+impl PartialOrd for EngineTimer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for EngineTimer {
+    // (as Timer's: the earliest (due, sequence) compares greatest)
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.due.partial_cmp(&self.due).unwrap_or(Ordering::Equal).then(other.sequence.cmp(&self.sequence))
+    }
+}
+
+/// A thread in WaitForChild ([`wait_for_child`]).
+struct ChildWaiter {
+    key: u64,
+    /// The name it waits for (a name that is no string matches no child)
+    name: Option<Box<[u8]>>,
+    thread: LuaThread,
+    /// The "Infinite yield possible" line of a wait without a timeout
+    warning: Option<Box<str>>,
 }
 
 /// Frame phases hooked by services and the layout (Scheduler.AddHook).
@@ -366,6 +415,15 @@ pub struct Scheduler {
     flushing: u32,
     timers: BinaryHeap<Timer>,
     legacy_timers: BinaryHeap<Timer>,
+    /// The engine's own timers, stepped after the task.wait / task.delay resumptions ([`engine_timers`])
+    engine_timers: BinaryHeap<EngineTimer>,
+    /// Threads in WaitForChild by the instance whose child they wait for, each list in the order they called ([`wait_for_child`])
+    child_waiters: FxHashMap<InstanceId, Vec<ChildWaiter>>,
+    /// Waits for a child that ended (the child came, or the timeout passed), with the child or nil: they resume at the next wait /
+    /// delay / spawn resumptions, first ([`run_timers_in`])
+    child_answers: Vec<(LuaThread, Value)>,
+    /// Whether this engine's hooks watch arriving and renamed children for [`Self::child_waiters`] (from the first wait)
+    child_hooks: bool,
     timer_sequence: u64,
     /// Threads waiting for a path, in the order they asked (services/pathfinding.rs)
     pub(crate) pathfinding: Vec<crate::services::pathfinding::Request>,
@@ -558,6 +616,10 @@ impl Scheduler {
             flushing: 0,
             timers: BinaryHeap::new(),
             legacy_timers: BinaryHeap::new(),
+            engine_timers: BinaryHeap::new(),
+            child_waiters: FxHashMap::default(),
+            child_answers: Vec::new(),
+            child_hooks: false,
             pathfinding: Vec::new(),
             stand_ins: Vec::new(),
             timer_sequence: 0,
@@ -1016,22 +1078,30 @@ impl Scheduler {
             return;
         }
         let studio_build = self.studio_build;
+        let placed = |created: u64| {
+            let fraction = if finish > start { ((created as f64 - start as f64) / (finish as f64 - start as f64)).clamp(0.0, 1.0) } else { 0.5 };
+            -(1.0 - fraction) * studio_build
+        };
         for heap in [&mut self.timers, &mut self.legacy_timers] {
             let mut entries = std::mem::take(heap).into_vec();
             for entry in &mut entries {
                 if let Some(created) = entry.created_work.take() {
-                    let fraction = if finish > start {
-                        ((created as f64 - start as f64) / (finish as f64 - start as f64)).clamp(0.0, 1.0)
-                    } else {
-                        0.5
-                    };
-                    let call = -(1.0 - fraction) * studio_build;
+                    let call = placed(created);
                     entry.due = call + (entry.due - entry.started);
                     entry.started = call;
                 }
             }
             *heap = BinaryHeap::from(entries);
         }
+        let mut entries = std::mem::take(&mut self.engine_timers).into_vec();
+        for entry in &mut entries {
+            if let Some(created) = entry.created_work.take() {
+                let call = placed(created);
+                entry.due = call + (entry.due - entry.started);
+                entry.started = call;
+            }
+        }
+        self.engine_timers = BinaryHeap::from(entries);
     }
 
     // Deferred queue
@@ -1134,7 +1204,7 @@ impl Scheduler {
 
     /// The threads the scheduler will resume, with what holds each ("timer" for task.wait, "delay", "legacy"
     /// for wait / spawn / delay, "deferred", "path" for a pathfinding call, "answer" for an
-    /// unemulated method's) and when it is due (diagnostics: census.rs).
+    /// unemulated method's, "child" for WaitForChild) and when it is due (diagnostics: census.rs).
     pub fn visit_waiting(&self, visit: &mut dyn FnMut(&LuaThread, &'static str, f64)) {
         for (heap, legacy) in [(&self.timers, false), (&self.legacy_timers, true)] {
             for timer in heap.iter().filter(|timer| !self.is_cancelled(&timer.thread)) {
@@ -1156,6 +1226,10 @@ impl Scheduler {
         }
         for waiting in self.stand_ins.iter().filter(|waiting| !self.is_cancelled(&waiting.thread)) {
             visit(&waiting.thread, "answer", self.now);
+        }
+        let waiters = self.child_waiters.values().flatten().map(|waiter| &waiter.thread);
+        for thread in waiters.chain(self.child_answers.iter().map(|(thread, _)| thread)).filter(|thread| !self.is_cancelled(thread)) {
+            visit(thread, "child", self.now);
         }
     }
 
@@ -1181,11 +1255,48 @@ impl Scheduler {
         }
     }
 
-    /// The engine's own timer of the task queue (Debris, WaitForChild's timeout and warning, ...): it counts from the moment of the call
-    /// too (Studio 0.747 and 0.748: Debris lifetimes run on a coarser clock than the waits, 18 of 560 ending up to 11 ms before theirs
-    /// against os.clock, but the 56 begun after 60 to 160 ms of work in their frame count from the call, one of them 3 ms early)
+    /// A thread an engine call parks on the task queue for `delay` (EditableMesh's load), counted from the moment of the call
     pub fn schedule_task(&mut self, kind: TimerKind, delay: f64, thread: LuaThread, args: Vec<Value>) {
         self.schedule_call(kind, delay, thread, args);
+    }
+
+    /// One of the engine's own timers, `delay` from the moment of the call (none, NaN or less: the next step).
+    ///
+    /// Debris lifetimes and WaitForChild's timeouts count from the call, as the waits do (Studio 0.747 and 0.748: the 56 of 560 begun
+    /// after 60 to 160 ms of work in their frame count from the call), and come due at the engine's timer step ([`engine_timers`]) on
+    /// what elapsedTime() reads: the host's coarse tick (about 1 ms on the PC measured, so up to 4 ms behind os.clock; 15.6 ms
+    /// where no process asked for a finer one), which ends a few of them a frame before or after a task.delay of the same length
+    /// (roblox-sim 0.747, a client and a server, 1,200 lifetimes: the frames elapsedTime() gives match 98 %, os.clock's 95 %; one
+    /// server run of 2026-11-29 ended 14 up to 10.9 ms early). ree's clock has no tick: they end where os.clock says.
+    fn schedule_engine(&mut self, delay: f64, job: EngineJob) {
+        let started = self.call_time();
+        self.timer_sequence += 1;
+        let wait = if delay.is_nan() { 0.0 } else { delay.max(0.0) };
+        self.engine_timers.push(EngineTimer {
+            due: started + wait,
+            sequence: self.timer_sequence,
+            started,
+            created_work: (self.track_build && self.heartbeat_count == 0).then_some(self.build_work),
+            job,
+        });
+    }
+
+    /// Debris:AddItem: the engine's timer step destroys `item` once `lifetime` has passed ([`Self::schedule_engine`]); a lifetime of
+    /// 0 or less at the next step, never in the call (measured, roblox-sim 0.747, a client and a server:
+    /// tools/parity/probes/waiter_expiry.luau)
+    pub fn add_debris(&mut self, item: InstanceId, lifetime: f64) {
+        self.schedule_engine(lifetime, EngineJob::Debris(item));
+    }
+
+    /// The waiter `key` on `parent`, taken off the list
+    fn take_child_waiter(&mut self, parent: InstanceId, key: u64) -> Option<ChildWaiter> {
+        let list = self.child_waiters.get_mut(&parent)?;
+        let index = list.iter().position(|waiter| waiter.key == key)?;
+        let waiter = list.remove(index);
+        if list.is_empty() {
+            self.child_waiters.remove(&parent);
+        }
+        Some(waiter)
     }
 
     /// A script's task.delay / task.wait: it counts from the moment of the call and resumes at the first resumption
@@ -2334,6 +2445,9 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
         }
         (state.sched.timer_sequence, until, phase)
     };
+    if legacy {
+        child_answers(lua, engine)?;
+    }
     loop {
         let timer = {
             let mut state = engine.state.borrow_mut();
@@ -2401,6 +2515,9 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             refused_resume(lua, engine, &timer.thread);
         }
     }
+    if !legacy {
+        engine_timers(lua, engine, limit)?;
+    }
     match flush {
         TimerFlush::OncePass => {
             // A server's spatial index takes in what entered the Workspace (since its physics step) right after the task.wait /
@@ -2439,6 +2556,148 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
         }
         TimerFlush::AfterAll => flush_deferred(lua, engine),
     }
+}
+
+/// The engine's timer step: Debris destroys its items and WaitForChild's timeouts end and warn, every one due by then (on the clock
+/// the step reads, after the task.wait / task.delay resumptions' work), earliest first, with no script in between. It comes right
+/// after those resumptions and before their deferred pass, every frame of a playing client and a server alike (measured, roblox-sim
+/// 0.747, two sessions each, headless and rendered clients: a lifetime and a timeout due with a task.delay of the same length end
+/// after it, whether scheduled before or after it, and before the work it defers; a child that thread adds is found, one its
+/// deferred work adds is not; Debris items go by their due time; tools/parity/probes/waiter_expiry.luau). Edit mode's Heartbeats
+/// take it at the same place (not measured: the sim has no edit DataModel).
+fn engine_timers(lua: &Lua, engine: &Rc<Engine>, limit: Option<f64>) -> LuaResult<()> {
+    let (until, cutoff) = {
+        let mut state = engine.state.borrow_mut();
+        if state.sched.engine_timers.is_empty() {
+            return Ok(());
+        }
+        let mut until = state.sched.call_time() + 1e-9;
+        if let Some(limit) = limit {
+            until = until.min(limit + 1e-9);
+        }
+        (until, state.sched.timer_sequence)
+    };
+    loop {
+        let job = {
+            let mut state = engine.state.borrow_mut();
+            match state.sched.engine_timers.peek() {
+                Some(top) if top.due <= until && top.sequence <= cutoff => state.sched.engine_timers.pop().unwrap().job,
+                _ => break,
+            }
+        };
+        profile::count("timerEntries", 1);
+        match job {
+            EngineJob::Debris(item) => {
+                // (a client's Debris destroys the item in the engine's own step, outside any script: no script pays for it)
+                let muted = Muted::raise(&engine.state.borrow().sched.muted);
+                let _ = super::lua::instance::destroy(lua, engine, item);
+                drop(muted);
+            }
+            EngineJob::ChildTimeout { parent, key } => {
+                let mut state = engine.state.borrow_mut();
+                if let Some(waiter) = state.sched.take_child_waiter(parent, key) {
+                    state.sched.child_answers.push((waiter.thread, Value::Nil));
+                }
+            }
+            EngineJob::ChildWarning { parent, key } => {
+                let warning = {
+                    let state = engine.state.borrow();
+                    let waiting = state.sched.child_waiters.get(&parent).and_then(|list| list.iter().find(|waiter| waiter.key == key));
+                    waiting.and_then(|waiter| waiter.warning.clone())
+                };
+                if let Some(warning) = warning {
+                    engine.warn(String::from(warning));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// WaitForChild of a child `parent` does not have (lua/instance.rs wait_for_child, which yields `thread` after this): the wait ends
+/// when a child of `parent` takes the name, by coming in with it or by a rename while it is a child (the child it had then is what the
+/// call returns, wherever it went and whatever it is called after), or at the engine's timer step once `timeout` has passed since the
+/// call (nil); without one, that step warns `warning` 5 s on if it still waits. Either way the thread resumes at the next wait /
+/// delay / spawn resumptions that start after it ended, before the timers due there ([`child_answers`]), several in the order they
+/// called. Measured in roblox-sim 0.747, a client (headless and rendered) and a server, two sessions each:
+/// tools/parity/probes/waiter_expiry.luau. The warning's place is the timeout's by analogy: a client's or a server's log shows it
+/// a frame either way of a task.delay of 5 s in 8 of 16 calls (its line is no earlier than the frame's task.delay lines in 14).
+pub(crate) fn wait_for_child(engine: &Rc<Engine>, parent: InstanceId, name: Option<Box<[u8]>>, thread: LuaThread, timeout: Option<f64>, warning: Option<String>) {
+    install_child_hooks(engine);
+    let mut state = engine.state.borrow_mut();
+    let sched = &mut state.sched;
+    sched.timer_sequence += 1;
+    let key = sched.timer_sequence;
+    match timeout {
+        Some(timeout) => sched.schedule_engine(timeout, EngineJob::ChildTimeout { parent, key }),
+        None => sched.schedule_engine(5.0, EngineJob::ChildWarning { parent, key }),
+    }
+    let warning = warning.map(String::into_boxed_str);
+    sched.child_waiters.entry(parent).or_default().push(ChildWaiter { key, name, thread, warning });
+}
+
+/// The hooks that end waits for a child ([`child_named`]): an engine installs them at its first WaitForChild that waits, so a run
+/// without one pays nothing for them.
+fn install_child_hooks(engine: &Rc<Engine>) {
+    if engine.state.borrow().sched.child_hooks {
+        return;
+    }
+    // (no hook runs a script, so this is never inside one; were it, the next wait installs them)
+    let Ok(mut hooks) = engine.hooks.try_borrow_mut() else { return };
+    hooks.before_child_added.push(Box::new(|state, _, child, _, parent| child_named(state, parent, child)));
+    hooks.add_property_hook_for(&[K::Name as NameId], Box::new(|state, child, _| {
+        if let Some(parent) = state.dom.at(child).parent {
+            child_named(state, parent, child);
+        }
+    }));
+    drop(hooks);
+    engine.state.borrow_mut().sched.child_hooks = true;
+}
+
+/// `child` of `parent` came in or took a new name: the waits on `parent` for its name end with it.
+fn child_named(state: &mut crate::State, parent: InstanceId, child: InstanceId) {
+    if state.sched.child_waiters.is_empty() {
+        return;
+    }
+    let Some(list) = state.sched.child_waiters.get_mut(&parent) else { return };
+    let name = state.dom.at(child).name.as_bytes();
+    let mut index = 0;
+    while index < list.len() {
+        if list[index].name.as_deref() == Some(name) {
+            let waiter = list.remove(index);
+            state.sched.child_answers.push((waiter.thread, Value::Instance(child)));
+        } else {
+            index += 1;
+        }
+    }
+    if list.is_empty() {
+        state.sched.child_waiters.remove(&parent);
+    }
+}
+
+/// The waits for a child that ended since the last wait / delay / spawn resumptions resume, with the child or nil, before the timers
+/// due there; one that ends meanwhile waits for the next ([`wait_for_child`]). A client resumes a parked thread at a price of its own:
+/// a WaitForChild's is not measured, so it is task.wait's (cost.rs RESUMED_WAIT).
+fn child_answers(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
+    let answers = {
+        let mut state = engine.state.borrow_mut();
+        if state.sched.child_answers.is_empty() {
+            return Ok(());
+        }
+        std::mem::take(&mut state.sched.child_answers)
+    };
+    for (thread, value) in answers {
+        if !can_resume(engine, &thread) {
+            continue;
+        }
+        charge_dispatch_to(lua, engine, &thread, crate::cost::RESUMED_WAIT, 0);
+        if crate::profiler::attribution::on() {
+            crate::profiler::attribution::resumed(crate::cost::RESUMED_WAIT);
+        }
+        let args = job_args(lua, engine, std::slice::from_ref(&value), None, &|| super::lua::vms::thread_vm_for(engine, lua, &thread))?;
+        resume_ready(lua, engine, &thread, args);
+    }
+    Ok(())
 }
 
 fn run_hooks(lua: &Lua, engine: &Rc<Engine>, phase: Phase, delta: f64) -> LuaResult<()> {
@@ -3331,6 +3590,18 @@ impl Scheduler {
             for value in &timer.args {
                 value.visit_instances(visit);
             }
+        }
+        // (Debris's items until it destroys them, the instances WaitForChild waits on and the children it hands over)
+        for timer in self.engine_timers.iter() {
+            if let EngineJob::Debris(item) = timer.job {
+                visit(item);
+            }
+        }
+        for &parent in self.child_waiters.keys() {
+            visit(parent);
+        }
+        for (_, value) in &self.child_answers {
+            value.visit_instances(visit);
         }
     }
 }

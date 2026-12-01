@@ -63,7 +63,7 @@ use super::{
         Args, Flow, Ret, convert, enum_item_value, instance::fire_immediate_costing, instance::set_property,
         instance_value, none, raise, signal_value, values,
     },
-    scheduler::{Phase, TimerKind},
+    scheduler::Phase,
     signal::SignalId,
     value::{Str, Value},
 };
@@ -2219,8 +2219,7 @@ fn install_starter_debris(behaviors: &mut Behaviors, reflection: &Reflection, op
         behaviors.add_method(debris, n, method(|lua, engine, _, args| {
             // Measured in a playing client (Studio 0.744, tools/parity/probes/lifetime.luau): an item that is no Instance
             // raises "Unable to cast value to Object" (nil is ignored), a lifetime that is no number "Unable to cast string to
-            // double", and a lifetime of 0 or less removes the item before the next Heartbeat (here at once; whether the
-            // client does it in the call is not measured)
+            // double". The engine's timer step destroys the item, one of 0 or less at the next (scheduler.rs add_debris)
             let item_value = args.get(1);
             if !item_value.is_nil() && args.instance(1).is_none() {
                 return raise("Unable to cast value to Object");
@@ -2232,28 +2231,10 @@ fn install_starter_debris(behaviors: &mut Behaviors, reflection: &Reflection, op
                 },
                 _ => args.number(2).unwrap_or(10.0),
             };
-            if let (Some(item), true) = (args.instance(1), lifetime <= 0.0) {
-                super::lua::instance::destroy(lua, engine, item)?;
-                return Ok(none());
-            }
             if let Some(item) = args.instance(1) {
                 super::lua::refs::admit(engine, super::lua::refs::Hold::Work, "AddItem")?;
-                // The item rides along as the timer's argument: queued work keeps it alive
-                // (lua/raw.rs collection) until Debris destroys it
-                let e = engine.clone();
-                let body = super::lua::create_boxed_void_val(lua, Box::new(move |lua, item: LuaValue| {
-                    if let Some(item) = super::lua::instance_id(&item) {
-                        // (a client's Debris destroys the item in the engine's own step, outside any script: no script pays for it)
-                        let muted = crate::scheduler::Muted::raise(&e.state.borrow().sched.muted);
-                        let _ = super::lua::instance::destroy(lua, &e, item);
-                        drop(muted);
-                    }
-                    Ok(())
-                }))?;
-                let thread = lua.create_thread(body)?;
-                // (the engine's own timer: it belongs to no script's run, scripts.rs)
-                crate::scripts::adopt_if(lua, &thread, None);
-                engine.state.borrow_mut().sched.schedule_task(TimerKind::Delay, lifetime, thread, vec![Value::Instance(item)]);
+                // (the scheduler keeps the item alive, lua/raw.rs collection, until Debris destroys it)
+                engine.state.borrow_mut().sched.add_debris(item, lifetime);
             }
             Ok(none())
         }));

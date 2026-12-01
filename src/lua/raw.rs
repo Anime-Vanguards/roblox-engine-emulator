@@ -2404,6 +2404,13 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
             }
             Base::WaitForChild => {
                 let Some(name) = arg_bytes(state, 2) else { return Out::General };
+                // (a timeout of 0 or less raises before the lookup: instance.rs wait_for_child)
+                if ffi::lua_type(state, 3) == ffi::LUA_TNUMBER {
+                    let timeout = ffi::lua_tonumberx(state, 3, std::ptr::null_mut());
+                    if timeout <= 0.0 || timeout.is_nan() {
+                        return Out::General;
+                    }
+                }
                 match find_first_child(engine, id, Some(name), false) {
                     Some(child) => push_optional_instance(state, api, engine, Some(child)),
                     None => Out::General,

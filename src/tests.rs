@@ -997,6 +997,7 @@ fn parents_enums_and_casts_answer_as_a_playing_client_does() {
         print(Try(function() game:GetService("RunService"):BindToRenderStep("x", "high", function() end) end))
         local Debris = game:GetService("Debris")
         print(Try(function() Debris:AddItem({}, 1) end), Try(function() Debris:AddItem(nil, 1) end), Try(function() Debris:AddItem(Part, "x") end))
+        -- (a lifetime of 0 ends at the engine's next timer step, not in the call: scheduler.rs add_debris)
         local Gone = Instance.new("Part")
         Gone.Parent = workspace
         Debris:AddItem(Gone, 0)
@@ -1016,7 +1017,7 @@ fn parents_enums_and_casts_answer_as_a_playing_client_does() {
             "print: Test:13: missing argument #1 string",
             "print: Unable to cast string to int",
             "print: Unable to cast value to Object ok Unable to cast string to double",
-            "print: nil",
+            "print: Workspace",
         ]
     );
 }
@@ -17231,8 +17232,10 @@ fn a_long_frame_moves_every_clock_and_every_wait_on() {
         assert(workspace.DistributedGameTime - Game == time() - Time, "DistributedGameTime is not time()")
         for _, Name in { "task.wait", "task.delay", "wait", "delay", "Debris", "WaitForChild" } do
             local First, Second = Notes["before " .. Name], Notes["after " .. Name]
-            Near("before: " .. Name, First[1], 0.14)
-            assert(Second[1] >= 0.05 and Second[1] < 0.05 + 1 / 60 + 0.002, string.format("after: %s %.5f", Name, Second[1]))
+            -- (a WaitForChild's thread resumes at the wait / delay / spawn resumptions after its timeout's step: a frame on)
+            local Resumed = if Name == "WaitForChild" then 1 / 60 else 0
+            Near("before: " .. Name, First[1], 0.14 + Resumed)
+            assert(Second[1] >= 0.05 and Second[1] < 0.05 + 1 / 60 + Resumed + 0.002, string.format("after: %s %.5f", Name, Second[1]))
             if Second[2] then
                 Near("returned: " .. Name, Second[2], Second[1], 0.0002)
                 Near("returned before: " .. Name, First[2], First[1], 0.0002)

@@ -1,0 +1,40 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+together | legacy1 PA delay1 delay2 A-gone B-gone delay1-deferred HB timeout1=nil timeout2=nil legacy-next timeout1-deferred PA HB PA
+beside a timeout, added at delay-before: Child
+beside a timeout, added at delay-after: Child
+beside a timeout, added at delay-deferred: nil
+beside a timeout, added at PostSimulation: Child
+beside a timeout, added at Heartbeat: nil
+beside a timeout, added at Heartbeat-deferred: nil
+beside a timeout, added at legacy: Child
+beside a timeout, added at PreAnimation-next: nil
+added at PreAnimation | add@PreAnimation HB wait=Child PA HB PA
+added at PostSimulation | add@PostSimulation HB wait=Child PA HB PA
+added at delay | add@delay HB wait=Child PA HB PA
+added at delay-deferred | add@delay-deferred HB wait=Child PA HB PA
+added at Heartbeat | add@Heartbeat wait=Child PA HB PA
+added at Heartbeat-deferred | add@Heartbeat-deferred wait=Child PA HB PA
+added at legacy | add@legacy PA HB wait=Child PA
+added at RenderStepped | add@RenderStepped wait=Child PA HB PA
+rename | act before after wait=Child wait-deferred PA
+rename-and-move | act before after wait=Child wait-deferred PA
+add-then-remove | act before after wait=Child(moved) wait-deferred PA
+add-then-rename | act before after wait=Other wait-deferred PA
+add-as-other-then-rename | act before after wait=Child wait-deferred PA
+two-waits | act before after wait=Child wait2=Child wait-deferred PA
+handlers | act before handler2:Child handler1:Child after wait=Child wait-deferred PA
+timeout 0: error illegal argument #2 (timeOut must be greater than 0)
+timeout -1: error illegal argument #2 (timeOut must be greater than 0)
+timeout nan: error illegal argument #2 (timeOut must be greater than 0)
+timeout tiny: nil | called HB PA HB ended PA HB PA
+timeout huge: waiting
+timeout string: waiting
+an existing child, timeout 0: error illegal argument #2 (timeOut must be greater than 0)
+an existing child, timeout -1: error illegal argument #2 (timeOut must be greater than 0)
+lifetime 0 from call | add@call HB PA Item-gone HB PA
+lifetime 0 from PostSimulation | add@PostSimulation Item-gone HB PA HB PA
+lifetime 0 from delay | add@delay Item-gone HB PA HB PA
+lifetime 0 from delay-deferred | add@delay-deferred HB PA Item-gone HB PA
+lifetime 0 from Heartbeat | add@Heartbeat PA Item-gone HB PA
+debris order | delay Second-destroying First-destroying Third-destroying HB PA

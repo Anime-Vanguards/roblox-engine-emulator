@@ -178,7 +178,7 @@ pub fn active(engine: &Engine) -> bool {
     ACTIVE.with(Cell::get) && LOG.with(|log| log.borrow().as_ref().is_some_and(|log| std::ptr::eq(log.engine, engine)))
 }
 
-/// A script's Connect / Once / WaitForChild made `connection` with `callback`, while [`active`] (types.rs, instance.rs).
+/// A script's Connect / Once made `connection` with `callback`, while [`active`] (types.rs).
 pub fn connected(lua: &Lua, connection: ConnectionId, callback: &LuaFunction) {
     if connection == ConnectionId::DISCONNECTED {
         return;
