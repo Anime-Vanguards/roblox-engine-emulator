@@ -27,10 +27,10 @@
 //! - **Failures raise, at the harness's call** (`Context.HostCall: ...`, which a `pcall` catches), and nothing that fails hangs
 //!   the run or ends ree. What the call refused before it sent a byte (a request that is not a string or is over the limit, a
 //!   deadline that came while it waited for its turn) leaves the connection as it was. A failure of the connection itself (a
-//!   refused dial, a host that closes it, a broken connection, a reply over the limit, a cap that came in the middle of an
-//!   exchange) ends the session: every later call raises that it is gone, and ree never dials again, since nothing proves that a
-//!   later listener on the port is the host (it would get the token and the requests). Whether the host acted on a request whose
-//!   reply was lost is unknown; the launcher starts a new run, with a new token, to go on.
+//!   refused dial or one that reached ree itself, a host that closes it, a broken connection, a reply over the limit, a cap that
+//!   came in the middle of an exchange) ends the session: every later call raises that it is gone, and ree never dials again,
+//!   since nothing proves that a later listener on the port is the host (it would get the token and the requests). Whether the
+//!   host acted on a request whose reply was lost is unknown; the launcher starts a new run, with a new token, to go on.
 //! - **A host that never answers.** The call waits: a slow host is no error, however slow, because a timeout of its own would
 //!   make a run's result depend on the host's speed. What bounds it is the run's own wall-clock cap, from the call's start to its
 //!   end (its turn, the dial, each read and write: [`Link::call`]): the process's cap (watchdog.rs `cap_run`: `--max-wall-seconds`,
@@ -77,6 +77,12 @@ const ONE_WRITE: usize = 4 << 10;
 /// How long a dial waits for the host to take the connection (a loopback port answers at once; Windows retries a refused one for
 /// about 2 s before it reports it)
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How far before its timeout a socket's wait may end on the run's clock. Windows ends one up to about half a millisecond early
+/// (about one read in a hundred on a fresh connection, measured on Windows 11); the slack allows a whole tick of its timer at
+/// the default resolution (15.625 ms). A read or write armed with the time left that timed out this near the deadline timed
+/// out at it
+const TIMER_SLACK: Duration = Duration::from_millis(16);
 
 /// The host the process talks to, once [`take_environment`] read it (`None`: no host, or a command that has none)
 static HOST: OnceLock<Option<Link>> = OnceLock::new();
@@ -250,6 +256,11 @@ fn left(deadline: Instant) -> Option<Duration> {
     deadline.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
 }
 
+/// A socket's wait ended at its timeout (Windows says so with `TimedOut`, other systems with `WouldBlock`)
+fn timed_out(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
+}
+
 /// Why a dial gave no connection: it was not tried (the deadline came first), or it was and failed
 enum Dialled {
     NotTried(Failure),
@@ -363,6 +374,18 @@ impl Link {
             }
             Dialled::Failed(Failure::new(format!("cannot connect to the host at {} ({ADDRESS_VAR}): {error}", self.address)))
         })?;
+        self.connected(stream)
+    }
+
+    /// The dial's connection, unless it reached ree itself: when nothing listens on the port, the system can give the dial that
+    /// same port as its own, and TCP joins the two ends (a simultaneous open). ree would send itself the token and read it back
+    /// as the reply; it is refused as a refused dial is, before anything is sent
+    fn connected(&self, stream: TcpStream) -> Result<Connection, Dialled> {
+        if let (Ok(local), Ok(peer)) = (stream.local_addr(), stream.peer_addr())
+            && local == peer
+        {
+            return Err(Dialled::Failed(Failure::new(format!("cannot connect to the host at {} ({ADDRESS_VAR}): nothing listens there (the dial reached ree itself)", self.address))));
+        }
         // (a request and its reply are one exchange each: nothing to gain from waiting to fill a segment)
         let _ = stream.set_nodelay(true);
         Ok(Connection { stream, greeted: false, timed: false })
@@ -370,7 +393,8 @@ impl Link {
 }
 
 /// One exchange's reads and writes on a connection: each no later than the deadline (the time left set as its timeout just
-/// before it), the time blocked in them counted, the bytes sent counted
+/// before it; one that timed out within [`TIMER_SLACK`] of the deadline ends at it, with the cap), the time blocked in them
+/// counted, the bytes sent counted
 struct Io<'a> {
     connection: &'a mut Connection,
     deadline: Option<Instant>,
@@ -464,6 +488,9 @@ impl Io<'_> {
                     bytes = &bytes[count..];
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                // (a write is never made again after a timeout, which leaves what it sent unknown: one that timed out further
+                // from the deadline than the timer's slack is a broken connection)
+                Err(error) if timed_out(&error) && self.near_deadline() => return Err(self.at_the_cap()),
                 Err(error) => return Err(self.failure(error, "sent the request")),
             }
         }
@@ -482,6 +509,14 @@ impl Io<'_> {
                 Err(error) if matches!(error.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) && !self.past_deadline() => {
                     return Err(Failure::new(format!("the host closed the connection ({error})")));
                 }
+                // (the time left was the read's timeout, and the platform's timer can end that wait before the run's clock
+                // reaches the deadline: within its slack the deadline has come; a wait that ended earlier waits again for the
+                // time still left)
+                Err(error) if timed_out(&error) && self.deadline.is_some() => {
+                    if self.near_deadline() {
+                        return Err(self.at_the_cap());
+                    }
+                }
                 Err(error) => return Err(self.failure(error, "read the reply")),
             }
         }
@@ -491,7 +526,26 @@ impl Io<'_> {
         self.deadline.is_some_and(|deadline| left(deadline).is_none())
     }
 
-    /// A socket error, as the deadline says it is: the cap's once it has come (a timeout before it is a broken connection)
+    /// The deadline has come, or is no further than [`TIMER_SLACK`] away
+    fn near_deadline(&self) -> bool {
+        self.deadline.is_some_and(|deadline| left(deadline).is_none_or(|left| left <= TIMER_SLACK))
+    }
+
+    /// The cap's failure, once the run's clock has reached the deadline: what is left of it is slept out (time blocked, as the
+    /// socket's wait was), so the call ends no earlier than the deadline and the run stops at its cap
+    fn at_the_cap(&mut self) -> Failure {
+        if let Some(deadline) = self.deadline {
+            let began = Instant::now();
+            while let Some(left) = left(deadline) {
+                std::thread::sleep(left);
+            }
+            *self.blocked += began.elapsed();
+        }
+        capped()
+    }
+
+    /// A socket error, as the deadline says it is: the cap's once it has come (a write's timeout further before it than
+    /// [`TIMER_SLACK`] is a broken connection)
     fn failure(&self, error: std::io::Error, while_it: &str) -> Failure {
         if self.past_deadline() {
             return capped();
@@ -760,6 +814,48 @@ mod tests {
         assert_eq!(listener.accept().map(|_| ()).unwrap_err().kind(), ErrorKind::WouldBlock, "no second dial");
     }
 
+    /// A dial that reached ree itself is no host: when nothing listens on the port, the system can give the dial that same port as
+    /// its own and TCP joins the two ends, so ree would read its own token back as the reply. It is refused as a refused dial is,
+    /// before anything is sent. Made here on purpose, with a socket bound to the port it then dials (std has no call for that)
+    #[cfg(windows)]
+    #[test]
+    fn a_dial_that_reached_ree_itself_is_refused() {
+        use std::os::windows::io::FromRawSocket;
+        /// Winsock's `sockaddr_in`
+        #[allow(dead_code)]
+        #[repr(C)]
+        struct SockaddrIn {
+            family: u16,
+            port: u16,
+            address: [u8; 4],
+            zero: [u8; 8],
+        }
+        #[link(name = "ws2_32")]
+        unsafe extern "system" {
+            fn WSASocketW(family: i32, kind: i32, protocol: i32, info: *const std::ffi::c_void, group: u32, flags: u32) -> usize;
+            fn bind(socket: usize, address: *const SockaddrIn, length: i32) -> i32;
+            fn connect(socket: usize, address: *const SockaddrIn, length: i32) -> i32;
+        }
+        // (std starts Winsock with its first socket: the host's)
+        let host = TestHost::start(echo(b"tok"));
+        let at = |port: u16| SockaddrIn { family: 2, port: port.to_be(), address: [127, 0, 0, 1], zero: [0; 8] };
+        let length = size_of::<SockaddrIn>() as i32;
+        // (AF_INET, SOCK_STREAM, IPPROTO_TCP; WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT, as std makes its sockets)
+        // SAFETY: plain Winsock calls on a socket this test owns, with a sockaddr_in that outlives each call
+        let raw = unsafe { WSASocketW(2, 1, 6, std::ptr::null(), 0, 0x01 | 0x80) };
+        assert_ne!(raw, usize::MAX, "a socket");
+        // SAFETY: the socket was just made, and nothing else owns it (closed when this drops)
+        let itself = unsafe { TcpStream::from_raw_socket(raw as u64) };
+        assert_eq!(unsafe { bind(raw, &at(0), length) }, 0, "bound to a port the system picks");
+        let port = itself.local_addr().unwrap().port();
+        assert_eq!(unsafe { connect(raw, &at(port), length) }, 0, "dialled its own port");
+        assert_eq!(itself.peer_addr().unwrap(), itself.local_addr().unwrap(), "joined to itself");
+        let link = Link::new(itself.peer_addr().unwrap(), b"tok".to_vec());
+        let Err(Dialled::Failed(failure)) = link.connected(itself) else { panic!("a connection to ree itself was taken for the host") };
+        assert_eq!(failure, Failure::new(format!("cannot connect to the host at 127.0.0.1:{port} (REE_HOST_CALL): nothing listens there (the dial reached ree itself)")));
+        assert!(self::link(&host).connected(TcpStream::connect(host.address).unwrap()).is_ok(), "a connection to the host is taken");
+    }
+
     /// A host that closes the connection before its reply, in the middle of its length or of its bytes: each raises, named, and
     /// ends the session (a later call is refused without a dial)
     #[test]
@@ -867,6 +963,78 @@ mod tests {
             wait *= 4;
         }
         assert!(cut, "in none of 3 tries, the last with a deadline of {:?}, did the host read the request", wait / 4);
+    }
+
+    /// A wait that ended before the deadline, however it ended (a socket the system answers at once stands in for a timer that
+    /// ends the wait early): a read further from the deadline than the timer's slack waits again for the time left, and one
+    /// within it ends at the deadline with the cap, never before it and never as a broken connection. A write is never made
+    /// again: within the slack it ends at the deadline with the cap, and further from it the connection is broken
+    #[test]
+    fn a_wait_that_ended_before_the_deadline_ends_at_it() {
+        fn ended(connection: &mut Connection, wait: Duration, write: bool) -> (Failure, bool) {
+            let (mut blocked, deadline) = (Duration::ZERO, Instant::now() + wait);
+            let mut io = Io { connection, deadline: Some(deadline), blocked: &mut blocked, sent: 0 };
+            let failure = if write {
+                // (until the connection takes no more: the host reads nothing)
+                let chunk = vec![0u8; 64 << 10];
+                (0..4096).find_map(|_| io.write_all(&chunk).err()).expect("a write that waits")
+            } else {
+                io.read(&mut [0u8; 4]).unwrap_err()
+            };
+            (failure, Instant::now() >= deadline)
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_host, _) = listener.accept().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut connection = Connection { stream, greeted: true, timed: false };
+        for wait in [Duration::from_millis(30), Duration::from_millis(5)] {
+            let (failure, at_deadline) = ended(&mut connection, wait, false);
+            assert!(failure.capped && at_deadline, "a read {wait:?} from the deadline: {} (at it: {at_deadline})", failure.message);
+        }
+        let (failure, at_deadline) = ended(&mut connection, Duration::from_millis(5), true);
+        assert!(failure.capped && at_deadline, "a write 5 ms from the deadline: {} (at it: {at_deadline})", failure.message);
+        let (failure, at_deadline) = ended(&mut connection, Duration::from_secs(5), true);
+        assert!(!failure.capped && !at_deadline && failure.message.starts_with("the connection to the host broke while ree sent the request: "), "{}", failure.message);
+    }
+
+    /// A host that never answers and a short deadline, many times over, each read on a fresh connection that has just sent its
+    /// request (where Windows ends a wait armed with the time left a few reads in a hundred before the deadline, by up to half a
+    /// millisecond): every read ends with the cap, no earlier than the deadline, and never as a broken connection. Sixteen
+    /// threads at once, ten reads each, at deadlines a whole number of milliseconds away (no fraction for the timeout to round
+    /// up). The host's end closes with the request unread, so the connection is reset and neither end is held in TIME_WAIT (many
+    /// copies of the test at once would run the machine out of ports)
+    #[test]
+    fn a_silent_host_on_fresh_connections_ends_each_read_at_the_cap() {
+        let threads: Vec<_> = (0..16u64)
+            .map(|thread| {
+                std::thread::spawn(move || {
+                    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                    let mut wrong = Vec::new();
+                    for read in 0..10 {
+                        // (many copies of the tests at once can leave the system without the buffers for a dial for a moment,
+                        // os error 10055: it is made again)
+                        let dial = || TcpStream::connect(listener.local_addr().unwrap()).inspect_err(|_| std::thread::sleep(Duration::from_millis(20)));
+                        let mut stream = (0..50).find_map(|_| dial().ok()).expect("a dial in 50 tries");
+                        let (host, _) = listener.accept().unwrap();
+                        stream.write_all(&[3, 0, 0, 0, b'r', b'e', b'q']).unwrap();
+                        let mut connection = Connection { stream, greeted: true, timed: false };
+                        let wait = Duration::from_millis(20 + (thread * 10 + read) % 11);
+                        let (mut blocked, deadline) = (Duration::ZERO, Instant::now() + wait);
+                        let mut io = Io { connection: &mut connection, deadline: Some(deadline), blocked: &mut blocked, sent: 0 };
+                        let failure = io.read(&mut [0u8; 4]).unwrap_err();
+                        let ended = Instant::now();
+                        if !failure.capped || ended < deadline {
+                            wrong.push(format!("{:?} before a deadline {wait:?} away: {}", deadline.saturating_duration_since(ended), failure.message));
+                        }
+                        drop((host, connection));
+                    }
+                    wrong
+                })
+            })
+            .collect();
+        let wrong: Vec<String> = threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect();
+        assert!(wrong.is_empty(), "{} of 160 reads ended otherwise: {wrong:#?}", wrong.len());
     }
 
     /// A host that trickles its reply, a byte every 50 ms, makes progress all the time: the call still ends at its deadline (each
