@@ -88,3 +88,9 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | `sleep-speeds`, `sleep-writes`, `awake-count` | Residual motion, responses to writes and contact, awake counts for assemblies |
 | `thin-wall` | Crossing a wall across speeds, thicknesses, shapes and approach phases |
 | `moving-base` | Velocity-driven conveyors and supports moved by CFrame |
+
+## Humanoid controller measurements
+
+| Scenario | What it measures |
+| --- | --- |
+| [Standing height](measure-humanoid/standing-height.luau) | R6 and R15 clearance over a flat floor as HipHeight, root height, leg length and AutomaticScalingEnabled change. |
