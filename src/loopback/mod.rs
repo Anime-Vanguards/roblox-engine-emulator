@@ -184,11 +184,21 @@ pub fn start(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, options
     let server = start_server(new_engine, options, spec, &|engine| setup(engine, Side::Server))?;
     let client = start_client(new_engine, options, None, setup)?;
     link(server, &client.lua, &client.engine, loopback)?;
-    for (index, profile) in options.roster.iter().enumerate() {
-        let other = start_client(new_engine, options, Some((index + 1, profile)), setup)?;
-        link_other(&client.engine, other, loopback.latency)?;
-    }
+    start_others(new_engine, options, &client.engine, loopback.latency, setup)?;
     Ok(client)
+}
+
+/// A session's other clients (`options.roster`, the clients after the first), each started as [`start`] starts its own (an
+/// engine made by `new_engine`, `setup` run on it) and linked to the server `first` holds ([`link_other`]), in roster order:
+/// what [`start`] does after [`link`], for a host that makes its first client itself (rur's stories). A client that cannot start
+/// fails it, named by its place in the roster and its user id. None in a run of one client.
+pub fn start_others(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, options: &Options, first: &Rc<Engine>, latency: u32, setup: &dyn Fn(&Rc<Engine>, Side)) -> Result<(), String> {
+    for (index, profile) in options.roster.iter().enumerate() {
+        let named = |error: String| format!("roster entry {} (user {}): {error}", index + 2, profile.identity.user_id());
+        let other = start_client(new_engine, options, Some((index + 1, profile)), setup).map_err(named)?;
+        link_other(first, other, latency).map_err(named)?;
+    }
+    Ok(())
 }
 
 /// A client of [`start`]: the run's own (None), or a roster's other client (its place in the roster and its profile), its
@@ -296,6 +306,7 @@ pub fn link_other(first: &Rc<Engine>, other: Emulator, latency: u32) -> Result<(
         let user_id = engine.options.profile.identity.user_id();
         engine.state.borrow_mut().output.user_id = Some(user_id as i64);
     }
+    server.state.borrow_mut().output.several = true;
     let mut peer = first.peer.borrow_mut();
     let link = peer.as_mut().ok_or("not a loopback client")?;
     link.others.push(other);

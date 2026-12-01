@@ -926,3 +926,96 @@ return {
     assert!(has(&lines, "client[1] print: unequipped 1 0"), "{lines:?}");
     assert!(has(&lines, "client[2] print: unequipped 2 0"), "{lines:?}");
 }
+
+/// A host that makes its own first client (rur's stories): the server started alone, the host's client linked, then the roster's
+/// other clients started and linked after it (`start_others`: a client that cannot start is named by its place in the roster and
+/// its user id); `begin_session` starts the server's part of the harness and joins the players, then each client's part, the
+/// others' before the first's; the entries' calls stay with the host to its last frame, so an entry that fails after a yield (a
+/// late assertion on another client) still fails the run, its error line on that client's side
+#[test]
+fn a_host_starts_its_own_session_and_keeps_its_entries_to_the_end() {
+    use crate::{Emulator, Engine, Options, loopback, mount::ProjectSpec, scheduler};
+    let dir = scratch("host-session");
+    let harness = dir.join("Session.luau");
+    std::fs::write(
+        &harness,
+        r##"
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		print("server", #Players:GetPlayers())
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer.UserId
+		print("client", Me, #Players:GetPlayers())
+		task.wait(0.1)
+		if Me == 93 then
+			error("late on 93")
+		end
+		print("still fine", Me)
+	end,
+}
+"##,
+    )
+    .unwrap();
+    let words: Vec<String> = ["--harness", "x.luau", "--mode", "play", "--run-context", "loopback", "--client-profile", r#"[{"identity":{"userId":41}},{"identity":{"userId":93}},{"identity":{"userId":7}}]"#]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let args = run::parse(&words, false).unwrap();
+    let options: Options = crate::launch::prepare(&args.engine, Path::new(".")).unwrap().options;
+    assert_eq!(options.roster.len(), 2, "the clients after the first");
+    let first = |options: &Options| {
+        let server = loopback::start_server(&Engine::new, options, &ProjectSpec::default(), &|_| {}).unwrap();
+        let engine = Engine::new(loopback::side_options(options, loopback::Side::Client)).unwrap();
+        loopback::ready_client(&engine);
+        let client = Emulator::start(engine, &ProjectSpec::default()).unwrap();
+        loopback::link(server, &client.lua, &client.engine, loopback::Spec::default()).unwrap();
+        client
+    };
+    // (a client that cannot start: its place in the roster and its user id)
+    let client = first(&options);
+    let failing = |options: Options| if options.profile.identity.user_id() == 7.0 { Err("no engine for this one".to_string()) } else { Engine::new(options) };
+    let error = loopback::start_others(&failing, &options, &client.engine, 1, &|_, _| {}).unwrap_err();
+    assert_eq!(error, "roster entry 3 (user 7): no engine for this one");
+    drop(client);
+    let client = first(&options);
+    loopback::start_others(&Engine::new, &options, &client.engine, 1, &|_, _| {}).unwrap();
+    let others: Vec<f64> = client.engine.other_clients().iter().map(|(_, engine)| engine.options.profile.identity.user_id()).collect();
+    assert_eq!(others, [93.0, 7.0], "the others in roster order");
+    let calls = run::begin_session(&client.lua, &client.engine, Some(&harness), 1.0 / 60.0, 600).unwrap();
+    assert!(client.engine.loopback().unwrap().bridge.joined.get(), "the players joined");
+    for _ in 0..12 {
+        scheduler::step(&client.lua, &client.engine, None).unwrap();
+    }
+    let failure = calls.finish().unwrap();
+    assert_eq!(failure.as_deref().map(|message| message.contains("late on 93")), Some(true), "{failure:?}");
+    let printed: Vec<String> = client
+        .engine
+        .state
+        .borrow()
+        .output
+        .entries
+        .iter()
+        .map(|entry| format!("{}{} {}: {}", entry.side.unwrap_or("-"), entry.user_id.map_or(String::new(), |id| format!("[{id}]")), entry.kind, entry.message))
+        .collect();
+    let at = |wanted: &str| printed.iter().position(|line| line.starts_with(wanted)).unwrap_or_else(|| panic!("no {wanted}: {printed:?}"));
+    // (the server's part first, before the join, then the others' in roster order, then the first's)
+    assert!(at("server print: server 0") < at("client[93] print: client 93 3"), "{printed:?}");
+    assert!(at("client[93] print: client 93 3") < at("client[7] print: client 7 3"), "{printed:?}");
+    assert!(at("client[7] print: client 7 3") < at("client[41] print: client 41 3"), "{printed:?}");
+    // (the late failure's line on its own client's side, written once the host checks its entries)
+    assert!(at("client[41] print: still fine 41") < at("client[93] error: "), "{printed:?}");
+    assert!(printed[at("client[93] error: ")].contains("late on 93"), "{printed:?}");
+    assert!(!printed.iter().any(|line| line.starts_with("client[93] print: still fine")), "{printed:?}");
+    drop(client);
+    // (a join the server's harness never lets in fails the session)
+    let holding = dir.join("Holding.luau");
+    std::fs::write(&holding, "return { Server = function(Context) Context.HoldJoin() end }").unwrap();
+    let client = first(&options);
+    loopback::start_others(&Engine::new, &options, &client.engine, 1, &|_, _| {}).unwrap();
+    let error = run::begin_session(&client.lua, &client.engine, Some(&holding), 1.0 / 60.0, 5).map(|_| ()).unwrap_err();
+    assert!(error.contains("held the join") && error.contains("5 frames"), "{error}");
+    drop(client);
+    let _ = std::fs::remove_dir_all(&dir);
+}

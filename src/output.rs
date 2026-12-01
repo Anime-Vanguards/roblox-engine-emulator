@@ -91,6 +91,8 @@ pub struct Output {
     pub side: Option<&'static str>,
     /// A loopback session's client of several: its lines carry its player's user id ([`Entry::user_id`])
     pub user_id: Option<i64>,
+    /// A loopback session's server of several clients: its verbose lines say `[server]`, as each client's say `[client <userId>]`
+    pub several: bool,
     /// A loopback run's server: its lines go to the client's list, which holds both sides' in the order written
     pub forward: Option<Forward>,
     /// Optional per-run byte cap on collected output (used by `--batch` jobs so a runaway printing probe cannot
@@ -121,7 +123,13 @@ impl Output {
         }
         if self.verbose {
             let prefix = if kind == "print" { String::new() } else { format!("[{kind}] ") };
-            diagnostic(&format!("{prefix}{message}"));
+            // (a session of several clients: whose line it is)
+            let who = match (self.user_id, self.several) {
+                (Some(id), _) => format!("[client {id}] "),
+                (None, true) => "[server] ".into(),
+                (None, false) => String::new(),
+            };
+            diagnostic(&format!("{who}{prefix}{message}"));
             if let (Some(trace), "error") = (&trace, kind) {
                 diagnostic(trace);
             }
@@ -371,5 +379,24 @@ fn temporary_file() -> std::io::Result<std::fs::File> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && count < 1 << 20 => continue,
             Err(error) => return Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A loopback session of several clients: each verbose line says whose it is (a client's by its user id, the server's);
+    /// a run of one client's lines stay as they were
+    #[test]
+    fn a_session_of_several_clients_says_whose_each_verbose_line_is() {
+        capture();
+        let mut client = Output { verbose: true, side: Some("client"), user_id: Some(93), ..Default::default() };
+        client.add("print", "hello".into(), None, 0.0);
+        let mut server = Output { verbose: true, side: Some("server"), several: true, ..Default::default() };
+        server.add("warn", "careful".into(), None, 0.0);
+        let mut alone = Output { verbose: true, side: Some("server"), ..Default::default() };
+        alone.add("print", "one client".into(), None, 0.0);
+        assert_eq!(take_captured(), "[client 93] hello\n[server] [warn] careful\none client\n");
     }
 }
