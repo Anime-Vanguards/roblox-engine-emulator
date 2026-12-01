@@ -1770,8 +1770,10 @@ do
 	local function Make(Class, Name, Parent, Values)
 		local X = Create(Class)
 		X.Name = Name
-		for Key, Value in Values or {} do
-			X[Key] = Value
+		if Values then
+			for Key, Value in Values do
+				X[Key] = Value
+			end
 		end
 		if Parent then
 			R.SetParent(X, Parent)
@@ -1824,7 +1826,16 @@ end
 	-- and 4 x 40); else on its centre, the base its centre's height, lifted until no part that can collide is in the spawn, as
 	-- Model:MoveTo lifts a model. With no spawn the point is (0, 100, 0). `DefaultR15`: the default R15 rig's rule. Not followed: a
 	-- rig of loose parts 5 studs tall took the centre of a 16 x 4 spawn, unexplained.
-	local function Place(Model, Spawn, DefaultR15)
+	local function PivotParts(Model, Parts, Target, From)
+		R.PivotBegin(Model, From)
+		R.BeginMoves()
+		for _, Part in Parts do
+			Part.CFrame = R.PivotPlace(Model, Part, Target, From, RawGet(Part, "CFrame"))
+		end
+		R.EndMoves()
+		R.PivotDone(Model, Target)
+	end
+	local function Place(Model, Spawn, DefaultR15, DirectPartsOnly)
 		local Base, Heading, Centred, Top = Vector3.new(0, 100, 0), CFrame.identity, false, 0
 		local Pivot = Model:GetPivot()
 		local Root = Model.PrimaryPart
@@ -1834,16 +1845,41 @@ end
 				Heading = CFrame.lookAt(Vector3.zero, Vector3.new(Look.X, 0, Look.Z))
 			end
 		end
-		Model:PivotTo(CFrame.new(Pivot.Position) * Heading)
+		local Turned = CFrame.new(Pivot.Position) * Heading
 		local Bottom, Lowest = math.huge, math.huge
-		for _, Part in Model:GetDescendants() do
-			if Part:IsA("BasePart") then
+		local DirectParts, PivotCharge
+		if DirectPartsOnly then
+			DirectParts = {}
+			for _, Child in Model:GetChildren() do
+				if Child:IsA("BasePart") then
+					table.insert(DirectParts, Child)
+				end
+			end
+			local Moved = #DirectParts
+			local Others = R.DescendantCount(Model) - Moved
+			PivotCharge = Cost.PivotBase + Moved * Cost.PivotLoose + Others * Cost.PivotDescendant
+			PivotParts(Model, DirectParts, Turned, Pivot)
+			Charge(PivotCharge)
+			for _, Part in DirectParts do
 				local Low = SpanLow(Part)
 				if Low < Bottom then
 					Bottom = Low
 				end
 				if Part.CanCollide and Low < Lowest then
 					Lowest = Low
+				end
+			end
+		else
+			Model:PivotTo(Turned)
+			for _, Part in Model:GetDescendants() do
+				if Part:IsA("BasePart") then
+					local Low = SpanLow(Part)
+					if Low < Bottom then
+						Bottom = Low
+					end
+					if Part.CanCollide and Low < Lowest then
+						Lowest = Low
+					end
 				end
 			end
 		end
@@ -1866,7 +1902,13 @@ end
 		if Centred and Lowest + Rise < Top then
 			Rise += Top - (Lowest + Rise)
 		end
-		Model:PivotTo(Pivot + Vector3.new(Base.X - Pivot.X, Rise, Base.Z - Pivot.Z))
+		local Final = Pivot + Vector3.new(Base.X - Pivot.X, Rise, Base.Z - Pivot.Z)
+		if DirectParts then
+			PivotParts(Model, DirectParts, Final, Pivot)
+			Charge(PivotCharge)
+		else
+			Model:PivotTo(Final)
+		end
 	end
 
 	-- Whole frames: each wait resumes in the next one
@@ -1887,10 +1929,10 @@ end
 		if Template and not Template:IsA("Model") then
 			Template = nil
 		end
-		local R6 = RawGet(StarterPlayer, "GameSettingsAvatar") == Enum.GameAvatarType.R6
+		local R6, LoadAppearance = R.StarterAvatarSettings()
 		-- (the engine's own load gives way to a character a script sets meanwhile)
 		local Held = Player.Character
-		local Appearance = Template == nil and (Description ~= nil or (Player.CanLoadCharacterAppearance and RawGet(StarterPlayer, "LoadCharacterAppearance") ~= false))
+		local Appearance = Template == nil and (Description ~= nil or (Player.CanLoadCharacterAppearance and LoadAppearance))
 		local Model, Humanoid
 		Mute(true)
 		if Template then
@@ -1935,9 +1977,11 @@ end
 		Model.Name = Player.Name
 		Model.Archivable = false
 		local Avatar = if Appearance then Description or Create("HumanoidDescription") else nil
+		local UsedStarterHumanoid = false
 		if Humanoid then
 			local Starter = Template == nil and StarterPlayer:FindFirstChild("StarterHumanoid")
 			if Starter and Starter:IsA("Humanoid") then
+				UsedStarterHumanoid = true
 				-- (its own values, an Animator and then the rig's Status in it)
 				local Kept = Humanoid
 				Humanoid = Starter:Clone()
@@ -1955,17 +1999,19 @@ end
 				Kept:Destroy()
 			end
 			Humanoid.DisplayName = Player.DisplayName
-			if Humanoid:FindFirstChildOfClass("Animator") == nil then
+			if (Template ~= nil or UsedStarterHumanoid) and Humanoid:FindFirstChildOfClass("Animator") == nil then
 				Make("Animator", "Animator", Humanoid)
 			end
 		end
 		local Scripts = StarterPlayer:FindFirstChildOfClass("StarterCharacterScripts")
 		local Own = {}
+		local OwnCount = 0
 		if Scripts then
 			for _, Child in Scripts:GetChildren() do
 				local Copy = Child:Clone()
 				if Copy then
 					Own[Copy.Name] = Copy
+					OwnCount += 1
 					R.SetParent(Copy, Model)
 				end
 			end
@@ -1990,7 +2036,7 @@ end
 			Rigs.Dress(Model, Humanoid, Avatar, false)
 		end
 		local Spawn = SpawnOf(Player)
-		Place(Model, Spawn, Template == nil and not R6)
+		Place(Model, Spawn, Template == nil and not R6, Template == nil and not UsedStarterHumanoid and OwnCount == 0 and Description == nil)
 		if Spawn and Spawn.Duration > 0 then
 			local Field = Make("ForceField", "ForceField", Model)
 			local Duration = Spawn.Duration

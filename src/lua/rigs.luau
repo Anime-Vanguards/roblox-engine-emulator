@@ -7,15 +7,17 @@
 -- a run, out of the DataModel, and cloned.
 
 local R = ...
-local Create, RawSet, RawGet, Missing, Mute = R.Create, R.RawSet, R.RawGet, R.Missing, R.Mute
-local StarterPlayer = game:GetService("StarterPlayer")
+local Create, RawSet, RawGet, Missing, Mute, Charge, Cost = R.Create, R.RawSet, R.RawGet, R.Missing, R.Mute, R.Charge, R.Cost
+local _StarterPlayer = game:GetService("StarterPlayer")
 local Rigs = {}
 
 local function Make(Class, Name, Parent, Values)
 	local X = Create(Class)
 	X.Name = Name
-	for Key, Value in Values or {} do
-		X[Key] = Value
+	if Values then
+		for Key, Value in Values do
+			X[Key] = Value
+		end
 	end
 	if Parent then
 		R.SetParent(X, Parent)
@@ -515,15 +517,12 @@ local function BuildR15(Upgraded)
 	return Model
 end
 -- Whether the place upgrades its characters' joints (StarterPlayer.AvatarJointUpgrade: Default, which a 0.747 server runs as on,
--- and Enabled; Disabled is off). A place file and Rojo keep it as AvatarJointUpgrade_SerializedRollout, the name ree stores it under.
-function Rigs.Upgraded()
-	return RawGet(StarterPlayer, "AvatarJointUpgrade_SerializedRollout") ~= Enum.RolloutState.Disabled
-end
+-- and Enabled; Disabled is off). Cached in Rust by StarterPlayer's instance version so any runtime write takes effect at once.
+Rigs.Upgraded = R.JointUpgraded
 -- (built once a run for each joint setting, out of the DataModel, then cloned: a load copies 262 instances natively instead of
 -- making them in Luau)
 local R15Templates = {}
-function Rigs.R15()
-	local Upgraded = Rigs.Upgraded()
+local function R15Body(Upgraded)
 	local Template = R15Templates[Upgraded]
 	if not Template then
 		Template = BuildR15(Upgraded)
@@ -531,6 +530,9 @@ function Rigs.R15()
 	end
 	local Model = Template:Clone()
 	return Model, Model:FindFirstChildOfClass("Humanoid")
+end
+function Rigs.R15()
+	return R15Body(Rigs.Upgraded())
 end
 
 -- The avatar's appearance put on a default rig: the description's copy (R15's scale values before it, in the order a server
@@ -541,22 +543,44 @@ function Rigs.Dress(Model, Humanoid, Description, R6)
 	if Humanoid then
 		if not R6 then
 			for _, Scale in SCALES do
-				Make("NumberValue", Scale[1], Humanoid, { Value = Description[Scale[2]] })
+				local Value = Create("NumberValue")
+				Value.Name = Scale[1]
+				Value.Value = Description[Scale[2]]
+				R.SetParent(Value, Humanoid)
 			end
 		end
 		local Copy = Description:Clone()
 		Copy.Name = "HumanoidDescription"
 		R.SetParent(Copy, Humanoid)
 	end
-	local Colors = { HeadColor3 = Description.HeadColor, TorsoColor3 = Description.TorsoColor, LeftArmColor3 = Description.LeftArmColor, RightArmColor3 = Description.RightArmColor, LeftLegColor3 = Description.LeftLegColor, RightLegColor3 = Description.RightLegColor }
-	Make("BodyColors", "Body Colors", Model, Colors)
+	local HeadColor = Description.HeadColor
+	local TorsoColor = Description.TorsoColor
+	local LeftArmColor = Description.LeftArmColor
+	local RightArmColor = Description.RightArmColor
+	local LeftLegColor = Description.LeftLegColor
+	local RightLegColor = Description.RightLegColor
+	local Colours = Create("BodyColors")
+	Colours.Name = "Body Colors"
+	Colours.HeadColor3 = HeadColor
+	Colours.TorsoColor3 = TorsoColor
+	Colours.LeftArmColor3 = LeftArmColor
+	Colours.RightArmColor3 = RightArmColor
+	Colours.LeftLegColor3 = LeftLegColor
+	Colours.RightLegColor3 = RightLegColor
+	R.SetParent(Colours, Model)
 	if R6 then
-		for Name, Key in { Head = "HeadColor3", Torso = "TorsoColor3", ["Left Arm"] = "LeftArmColor3", ["Right Arm"] = "RightArmColor3", ["Left Leg"] = "LeftLegColor3", ["Right Leg"] = "RightLegColor3" } do
-			local Part = Model:FindFirstChild(Name)
-			if Part then
-				Part.Color = Colors[Key]
-			end
-		end
+		local Part = Model:FindFirstChild("Head")
+		if Part then Part.Color = HeadColor end
+		Part = Model:FindFirstChild("Torso")
+		if Part then Part.Color = TorsoColor end
+		Part = Model:FindFirstChild("Left Arm")
+		if Part then Part.Color = LeftArmColor end
+		Part = Model:FindFirstChild("Right Arm")
+		if Part then Part.Color = RightArmColor end
+		Part = Model:FindFirstChild("Left Leg")
+		if Part then Part.Color = LeftLegColor end
+		Part = Model:FindFirstChild("Right Leg")
+		if Part then Part.Color = RightLegColor end
 	end
 end
 
@@ -616,12 +640,26 @@ local COLOURS = {
 	LeftLowerLeg = "LeftLegColor", LeftFoot = "LeftLegColor", ["Left Leg"] = "LeftLegColor", RightUpperLeg = "RightLegColor",
 	RightLowerLeg = "RightLegColor", RightFoot = "RightLegColor", ["Right Leg"] = "RightLegColor",
 }
--- What a description names that is an asset (its body parts, clothes, accessories and animations): offline none is loaded
-local ASSETS = {
-	"Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg", "Face", "Shirt", "Pants", "GraphicTShirt", "ClimbAnimation",
-	"FallAnimation", "IdleAnimation", "JumpAnimation", "MoodAnimation", "RunAnimation", "SwimAnimation", "WalkAnimation",
-	"HatAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "ShouldersAccessory", "FrontAccessory", "BackAccessory",
-	"WaistAccessory", "AccessoryBlob",
+Mute(true)
+local BLACK = Color3.new(0, 0, 0)
+local DEFAULT_PART_COLOR = Color3.fromRGB(163, 162, 165)
+Mute(false)
+local DEFAULT_BODY_TYPE = 0.30000001192092896
+local R15_COLOR_PARTS = {
+	Head = { "Head" },
+	Torso = { "UpperTorso", "LowerTorso" },
+	LeftArm = { "LeftUpperArm", "LeftLowerArm", "LeftHand" },
+	RightArm = { "RightUpperArm", "RightLowerArm", "RightHand" },
+	LeftLeg = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
+	RightLeg = { "RightUpperLeg", "RightLowerLeg", "RightFoot" },
+}
+local R6_COLOR_PARTS = {
+	Head = { "Head" },
+	Torso = { "Torso" },
+	LeftArm = { "Left Arm" },
+	RightArm = { "Right Arm" },
+	LeftLeg = { "Left Leg" },
+	RightLeg = { "Right Leg" },
 }
 local R6_DESCRIPTION_PIVOT = CFrame.new(0, 19.5, 22.5, -1, 0, 0, 0, 1, 0, 0, 0, -1)
 
@@ -642,10 +680,9 @@ end
 local function Volume(Size)
 	return Size.X * Size.Y * Size.Z
 end
-local function Scale(Model, Humanoid, Description)
-	local Type, Proportion = math.clamp(Description.BodyTypeScale, 0, 1), math.clamp(Description.ProportionScale, 0, 1)
-	local Width, Height, Depth, HeadScale = Description.WidthScale, Description.HeightScale, Description.DepthScale, Description.HeadScale
-	local Default = Description.BodyTypeScale == 0.30000001192092896 and Description.ProportionScale == 1 and Width == 1 and Height == 1
+local function Scale(Model, Humanoid, BodyType, Proportion, Width, Height, Depth, HeadScale)
+	local Type, ProportionClamped = math.clamp(BodyType, 0, 1), math.clamp(Proportion, 0, 1)
+	local Default = BodyType == DEFAULT_BODY_TYPE and Proportion == 1 and Width == 1 and Height == 1
 		and Depth == 1 and HeadScale == 1
 	local Body = V(Width, Height, Depth)
 	local Root = Model:FindFirstChild("HumanoidRootPart")
@@ -657,7 +694,7 @@ local function Scale(Model, Humanoid, Description)
 		local Factor, Axes = Vector3.one, Body
 		if Kind then
 			local Normal, Slender = SCALING[Kind][1], SCALING[Kind][2]
-			Factor = Vector3.one + Type * ((Normal + Proportion * (Slender - Normal)) - Vector3.one)
+			Factor = Vector3.one + Type * ((Normal + ProportionClamped * (Slender - Normal)) - Vector3.one)
 			if Kind == "Head" then
 				Axes = V(HeadScale, HeadScale, HeadScale)
 			end
@@ -713,56 +750,115 @@ local function Scale(Model, Humanoid, Description)
 	end
 end
 
--- (the scaled R15 body of each joint setting and set of scales, built once and cloned: a run's descriptions are mostly alike, offline
--- every avatar's blank; a few kept)
-local ScaledBodies, ScaledCount = {}, 0
-local function ScaledR15(Description)
-	local Key = `{Rigs.Upgraded()} {Description.BodyTypeScale} {Description.ProportionScale} {Description.WidthScale} {Description.HeightScale} {Description.DepthScale} {Description.HeadScale}`
-	local Body = ScaledBodies[Key]
-	if not Body then
-		if ScaledCount >= 8 then
-			ScaledBodies, ScaledCount = {}, 0
+-- Marks a cached description body template with static properties that create no instances ("Player" name and black body parts
+-- via RawSet, keeping cloned InstanceIds identical to an un-dressed template while letting blank descriptions skip part writes).
+local function PrepareDescriptionTemplate(Body)
+	Body.Name = "Player"
+	for _, Part in Body:GetChildren() do
+		if COLOURS[Part.Name] and Part:IsA("BasePart") then
+			RawSet(Part, "Color", BLACK, true)
 		end
-		Body = Rigs.R15()
-		Body:PivotTo(CFrame.identity)
-		Scale(Body, Body:FindFirstChildOfClass("Humanoid"), Description)
-		ScaledBodies[Key], ScaledCount = Body, ScaledCount + 1
 	end
-	local Model = Body:Clone()
+	return Body
+end
+
+local R6DescriptionTemplate, R6PivotCharge
+local function DescriptionR6()
+	if not R6DescriptionTemplate then
+		local Body = BuildR6()
+		local Others = R.DescendantCount(Body) - 7
+		R6PivotCharge = Cost.PivotBase + 7 * Cost.PivotLoose + Others * Cost.PivotDescendant + 7 * R.ModelLevel
+		Body:PivotTo(R6_DESCRIPTION_PIVOT)
+		R6DescriptionTemplate = PrepareDescriptionTemplate(Body)
+	else
+		Charge(R6PivotCharge)
+	end
+	local Model = R6DescriptionTemplate:Clone()
 	return Model, Model:FindFirstChildOfClass("Humanoid")
 end
 
-function Rigs.FromDescription(Description, R6)
-	local Named = {}
-	for _, Name in ASSETS do
-		local Value = RawGet(Description, Name)
-		if Value ~= nil and Value ~= 0 and Value ~= "" and Value ~= "[]" then
-			table.insert(Named, Name)
+-- (the scaled R15 body of each joint setting and set of scales, built once and cloned: default scales keyed by boolean with no
+-- string formatting, custom scales capped at 8; returns the read scales and joint flag so FromDescription avoids re-reading them)
+local DefaultScaledBodies = {}
+local ScaledBodies, ScaledCount = {}, 0
+local function DescriptionR15(Description)
+	local Upgraded = Rigs.Upgraded()
+	local BodyType, Proportion = Description.BodyTypeScale, Description.ProportionScale
+	local Width, Height, Depth, HeadScale = Description.WidthScale, Description.HeightScale, Description.DepthScale, Description.HeadScale
+	local Body
+	if BodyType == DEFAULT_BODY_TYPE and Proportion == 1 and Width == 1 and Height == 1 and Depth == 1 and HeadScale == 1 then
+		Body = DefaultScaledBodies[Upgraded]
+		if not Body then
+			local Humanoid
+			Body, Humanoid = R15Body(Upgraded)
+			Body:PivotTo(CFrame.identity)
+			Scale(Body, Humanoid, BodyType, Proportion, Width, Height, Depth, HeadScale)
+			PrepareDescriptionTemplate(Body)
+			DefaultScaledBodies[Upgraded] = Body
+		end
+	else
+		local Key = `{Upgraded} {BodyType} {Proportion} {Width} {Height} {Depth} {HeadScale}`
+		Body = ScaledBodies[Key]
+		if not Body then
+			if ScaledCount >= 8 then
+				ScaledBodies, ScaledCount = {}, 0
+			end
+			local Humanoid
+			Body, Humanoid = R15Body(Upgraded)
+			Body:PivotTo(CFrame.identity)
+			Scale(Body, Humanoid, BodyType, Proportion, Width, Height, Depth, HeadScale)
+			PrepareDescriptionTemplate(Body)
+			ScaledBodies[Key], ScaledCount = Body, ScaledCount + 1
 		end
 	end
-	if #Named > 0 then
-		Missing("Players", `CreateHumanoidModelFromDescription (the description's assets: {table.concat(Named, ", ")})`)
+	local Model = Body:Clone()
+	return Model, Model:FindFirstChildOfClass("Humanoid"), Upgraded, BodyType, Proportion, Width, Height, Depth, HeadScale
+end
+
+local function ApplyColorParts(Model, Color, Parts)
+	local DefaultColor = Color == DEFAULT_PART_COLOR
+	for _, Name in Parts do
+		local Part = Model:FindFirstChild(Name)
+		if Part then
+			if DefaultColor then
+				RawSet(Part, "Color", Color, true)
+			else
+				Part.Color = Color
+			end
+		end
+	end
+end
+
+local function AddScale(Humanoid, Name, Number)
+	local Value = Create("NumberValue")
+	Value.Name = Name
+	Value.Value = Number
+	R.SetParent(Value, Humanoid)
+end
+
+function Rigs.FromDescription(Description, R6)
+	local Named = R.DescriptionAssets(Description)
+	if Named then
+		Missing("Players", `CreateHumanoidModelFromDescription (the description's assets: {Named})`)
 	end
 	Mute(true)
-	local Model, Humanoid
+	local Model, Humanoid, Upgraded, BodyType, Proportion, Width, Height, Depth, HeadScale
 	if R6 then
-		Model, Humanoid = Rigs.R6()
-		Model:PivotTo(R6_DESCRIPTION_PIVOT)
+		Model, Humanoid = DescriptionR6()
 	else
-		Model, Humanoid = ScaledR15(Description)
+		Model, Humanoid, Upgraded, BodyType, Proportion, Width, Height, Depth, HeadScale = DescriptionR15(Description)
 	end
-	Model.Name = "Player"
 	R.SetParent(Rigs.Animate(R6), Model)
 	if not R6 then
-		for _, Scale in SCALES do
-			local Value = Create("NumberValue")
-			Value.Name = Scale[1]
-			Value.Value = Description[Scale[2]]
-			R.SetParent(Value, Humanoid)
-		end
+		AddScale(Humanoid, "BodyTypeScale", BodyType)
+		AddScale(Humanoid, "BodyProportionScale", Proportion)
+		AddScale(Humanoid, "BodyWidthScale", Width)
+		AddScale(Humanoid, "BodyHeightScale", Height)
+		AddScale(Humanoid, "BodyDepthScale", Depth)
+		AddScale(Humanoid, "HeadScale", HeadScale)
 		-- (a Motor6D rig's Status after them: description_rigs_motors.luau)
 		local Status = Humanoid:FindFirstChildOfClass("Status")
-		if Status and not Rigs.Upgraded() then
+		if Status and not Upgraded then
 			R.SetParent(Status, nil)
 			R.SetParent(Status, Humanoid)
 		end
@@ -770,17 +866,34 @@ function Rigs.FromDescription(Description, R6)
 	local Copy = Description:Clone()
 	Copy.Name = "HumanoidDescription"
 	R.SetParent(Copy, Humanoid)
+	local HeadColor = Description.HeadColor
+	local TorsoColor = Description.TorsoColor
+	local LeftArmColor = Description.LeftArmColor
+	local RightArmColor = Description.RightArmColor
+	local LeftLegColor = Description.LeftLegColor
+	local RightLegColor = Description.RightLegColor
 	local Colours = Create("BodyColors")
 	Colours.Name = "Body Colors"
-	for _, Key in { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" } do
-		Colours[Key .. "3"] = Description[Key]
-	end
+	Colours.HeadColor3 = HeadColor
+	Colours.TorsoColor3 = TorsoColor
+	Colours.LeftArmColor3 = LeftArmColor
+	Colours.RightArmColor3 = RightArmColor
+	Colours.LeftLegColor3 = LeftLegColor
+	Colours.RightLegColor3 = RightLegColor
 	R.SetParent(Colours, Model)
-	for _, Part in Model:GetChildren() do
-		local Key = COLOURS[Part.Name]
-		if Key and Part:IsA("BasePart") then
-			Part.Color = Description[Key]
-		end
+	local ColoredParts = 0
+	if HeadColor ~= BLACK or TorsoColor ~= BLACK or LeftArmColor ~= BLACK or RightArmColor ~= BLACK or LeftLegColor ~= BLACK or RightLegColor ~= BLACK then
+		local PartMap = if R6 then R6_COLOR_PARTS else R15_COLOR_PARTS
+		if HeadColor ~= BLACK then ApplyColorParts(Model, HeadColor, PartMap.Head); ColoredParts += #PartMap.Head end
+		if TorsoColor ~= BLACK then ApplyColorParts(Model, TorsoColor, PartMap.Torso); ColoredParts += #PartMap.Torso end
+		if LeftArmColor ~= BLACK then ApplyColorParts(Model, LeftArmColor, PartMap.LeftArm); ColoredParts += #PartMap.LeftArm end
+		if RightArmColor ~= BLACK then ApplyColorParts(Model, RightArmColor, PartMap.RightArm); ColoredParts += #PartMap.RightArm end
+		if LeftLegColor ~= BLACK then ApplyColorParts(Model, LeftLegColor, PartMap.LeftLeg); ColoredParts += #PartMap.LeftLeg end
+		if RightLegColor ~= BLACK then ApplyColorParts(Model, RightLegColor, PartMap.RightLeg); ColoredParts += #PartMap.RightLeg end
+	end
+	local SkippedParts = (if R6 then 6 else 15) - ColoredParts
+	if SkippedParts > 0 then
+		Charge(SkippedParts * R.ModelLevel)
 	end
 	Mute(false)
 	return Model

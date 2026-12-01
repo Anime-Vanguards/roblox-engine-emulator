@@ -1765,3 +1765,65 @@ fn http_requests_answer_as_a_server_with_no_network() {
         assert_eq!(printed, vec![&format!("print: {expected}"); 3], "HttpEnabled {enabled}");
     }
 }
+
+/// Changing StarterPlayer.AvatarJointUpgrade_SerializedRollout at runtime immediately flips the joints built
+/// by both CreateHumanoidModelFromDescription and LoadCharacter on the very next call (no yield), and
+/// CreateHumanoidModelFromDescription reports asset fields only while non-empty.
+#[test]
+fn changing_avatar_joint_upgrade_at_runtime_switches_rigs_immediately() {
+    let (lua, engine) = start(RunContext::Server);
+    let starter = super::services::get_service(&engine, engine.world().game, "StarterPlayer").expect("StarterPlayer");
+    let prop = engine.reflection.name_id("AvatarJointUpgrade_SerializedRollout").unwrap();
+    let e = engine.clone();
+    let set_rollout = engine_lua::lua_fn(&lua, move |_, state_name: String| {
+        let item = e.reflection.enum_item("RolloutState", &state_name).expect("RolloutState item");
+        super::instance::raw_set_silent(&mut e.state.borrow_mut(), &e.reflection, starter, prop, super::value::Value::EnumItem(item));
+        Ok(())
+    })
+    .unwrap();
+    let lines = run_with(
+        &lua,
+        &engine,
+        r#"
+        local Players = game:GetService("Players")
+        Players.CharacterAutoLoads = false
+        local Player = Context.Join()
+        Player.CanLoadCharacterAppearance = false
+        local function Counts(Model)
+            local Anim, Motor = 0, 0
+            for _, X in Model:GetDescendants() do
+                if X:IsA("AnimationConstraint") then Anim += 1
+                elseif X:IsA("Motor6D") then Motor += 1 end
+            end
+            return Anim, Motor
+        end
+        local function Check(Tag)
+            local D = Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+            local da, dm = Counts(D)
+            Player:LoadCharacter()
+            local la, lm = Counts(Player.Character)
+            print(Tag, da, dm, la, lm)
+        end
+        Check("default")
+        SetRollout("Disabled")
+        Check("disabled")
+        SetRollout("Enabled")
+        Check("enabled")
+        local Desc = Instance.new("HumanoidDescription")
+        Desc.Head = 12345
+        Desc.HatAccessory = "99"
+        Players:CreateHumanoidModelFromDescriptionAsync(Desc, Enum.HumanoidRigType.R15)
+        Desc.Head = 0
+        Desc.HatAccessory = ""
+        Players:CreateHumanoidModelFromDescriptionAsync(Desc, Enum.HumanoidRigType.R15)
+        "#,
+        0.1,
+        &[("SetRollout", LuaValue::Function(set_rollout))],
+    );
+    assert!(has(&lines, "print: default 15 0 15 0"), "{lines:?}");
+    assert!(has(&lines, "print: disabled 0 15 0 15"), "{lines:?}");
+    assert!(has(&lines, "print: enabled 15 0 15 0"), "{lines:?}");
+    let missing_assets: Vec<&String> = lines.iter().filter(|line| line.contains("the description's assets:")).collect();
+    assert_eq!(missing_assets.len(), 1, "asset warning only when non-empty: {lines:?}");
+    assert!(missing_assets[0].contains("Head, HatAccessory"), "{missing_assets:?}");
+}

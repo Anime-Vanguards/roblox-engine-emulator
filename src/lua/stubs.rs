@@ -1105,9 +1105,10 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             if let LuaValue::Table(rigs) = lua.named_registry_value::<LuaValue>(RIGS)? {
                 return Ok(rigs);
             }
+            let stubs: LuaTable = lua.named_registry_value(STUBS)?;
+            install_rig_helpers(lua, &e, &stubs)?;
             let shared = e.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
             let chunk = modules::load_engine_luau_in(lua, &e, RIGS_SOURCE, "=rur.rigs", Some(shared))?;
-            let stubs: LuaTable = lua.named_registry_value(STUBS)?;
             let rigs: LuaTable = crate::cost::engine_luau(lua, chunk)?.call(stubs)?;
             lua.set_named_registry_value(RIGS, rigs.clone())?;
             Ok(rigs)
@@ -1130,5 +1131,154 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         load_profile(lua, engine, &r)?;
     }
     engine.clear_member_cache();
+    Ok(())
+}
+
+/// Asset-bearing HumanoidDescription properties checked by `Rigs.FromDescription`: offline none is loaded.
+const DESCRIPTION_ASSETS: &[&str] = &[
+    "Head",
+    "Torso",
+    "LeftArm",
+    "RightArm",
+    "LeftLeg",
+    "RightLeg",
+    "Face",
+    "Shirt",
+    "Pants",
+    "GraphicTShirt",
+    "ClimbAnimation",
+    "FallAnimation",
+    "IdleAnimation",
+    "JumpAnimation",
+    "MoodAnimation",
+    "RunAnimation",
+    "SwimAnimation",
+    "WalkAnimation",
+    "HatAccessory",
+    "HairAccessory",
+    "FaceAccessory",
+    "NeckAccessory",
+    "ShouldersAccessory",
+    "FrontAccessory",
+    "BackAccessory",
+    "WaistAccessory",
+    "AccessoryBlob",
+];
+
+/// Registers native helpers for `rigs.luau` and `server.luau` character loads when `R.Rigs()` first runs:
+/// - `R.JointUpgraded()` and `R.StarterAvatarSettings()`: read StarterPlayer's rig settings cached by
+///   `StarterPlayer.version`, invalidated synchronously on any property write to StarterPlayer.
+/// - `R.DescriptionAssets(Description)`: scans pre-interned asset property `NameId`s directly from stored
+///   instance properties instead of 27 Luau `RawGet` calls per `CreateHumanoidModelFromDescription`.
+fn install_rig_helpers(lua: &Lua, engine: &Rc<Engine>, stubs: &LuaTable) -> LuaResult<()> {
+    let starter_player = crate::services::get_service(engine, engine.world().game, "StarterPlayer")
+        .map_err(|_| LuaError::runtime("no StarterPlayer"))?;
+    let joint_prop = engine.reflection.name_id("AvatarJointUpgrade_SerializedRollout");
+    let rollout_disabled = engine.reflection.enum_item("RolloutState", "Disabled");
+    let avatar_prop = engine.reflection.name_id("GameSettingsAvatar");
+    let avatar_r6 = engine.reflection.enum_item("GameAvatarType", "R6");
+    let appear_prop = engine.reflection.name_id("LoadCharacterAppearance");
+    #[derive(Clone, Copy)]
+    struct StarterSettings {
+        version: u32,
+        upgraded: bool,
+        r6: bool,
+        load_appearance: bool,
+    }
+    let cache = Rc::new(std::cell::Cell::new(None::<StarterSettings>));
+    let read_settings = Rc::new(move |engine: &Engine| -> StarterSettings {
+        let state = engine.state.borrow();
+        let version = state.dom.at(starter_player).version;
+        if let Some(cached) = cache.get()
+            && cached.version == version
+        {
+            return cached;
+        }
+        let upgraded = match (joint_prop, rollout_disabled) {
+            (Some(prop), Some(disabled)) => !matches!(state.dom.raw_get(starter_player, prop), Some(crate::value::Value::EnumItem(item)) if *item == disabled),
+            _ => true,
+        };
+        let r6 = match (avatar_prop, avatar_r6) {
+            (Some(prop), Some(r6_item)) => matches!(state.dom.raw_get(starter_player, prop), Some(crate::value::Value::EnumItem(item)) if *item == r6_item),
+            _ => false,
+        };
+        let load_appearance = match appear_prop {
+            Some(prop) => !matches!(state.dom.raw_get(starter_player, prop), Some(crate::value::Value::Bool(false))),
+            None => true,
+        };
+        let current = StarterSettings { version, upgraded, r6, load_appearance };
+        cache.set(Some(current));
+        current
+    });
+    {
+        let (e, read) = (engine.clone(), read_settings.clone());
+        stubs.raw_set(
+            "JointUpgraded",
+            super::lua_fn(lua, move |_, ()| Ok(read(&e).upgraded))?,
+        )?;
+    }
+    {
+        let (e, read) = (engine.clone(), read_settings);
+        stubs.raw_set(
+            "StarterAvatarSettings",
+            super::lua_fn(lua, move |_, ()| {
+                let s = read(&e);
+                Ok((s.r6, s.load_appearance))
+            })?,
+        )?;
+    }
+    let assets: Vec<(crate::NameId, &'static str)> = DESCRIPTION_ASSETS
+        .iter()
+        .filter_map(|&name| engine.reflection.name_id(name).map(|id| (id, name)))
+        .collect();
+    stubs.raw_set("ModelLevel", crate::cost::MODEL_LEVEL)?;
+    let e = engine.clone();
+    stubs.raw_set(
+        "DescendantCount",
+        super::lua_fn(lua, move |_, target: LuaValue| {
+            let root = instance_of(&target)?;
+            let state = e.state.borrow();
+            let mut count = 0usize;
+            let mut stack: Vec<InstanceId> = state.dom.at(root).children.slice().to_vec();
+            while let Some(id) = stack.pop() {
+                count += 1;
+                let children = state.dom.at(id).children.slice();
+                if !children.is_empty() {
+                    stack.extend_from_slice(children);
+                }
+            }
+            Ok(count)
+        })?,
+    )?;
+    let e = engine.clone();
+    stubs.raw_set(
+        "DescriptionAssets",
+        super::lua_fn(lua, move |lua, target: LuaValue| {
+            let id = instance_of(&target)?;
+            let state = e.state.borrow();
+            let instance = state.dom.at(id);
+            if instance.props.is_empty() {
+                return Ok(LuaValue::Nil);
+            }
+            let mut named: Vec<&'static str> = Vec::new();
+            for &(prop, name) in &assets {
+                let Some(value) = instance.stored(prop) else { continue };
+                let empty = match value {
+                    crate::value::Value::Nil => true,
+                    crate::value::Value::Number(n) => *n == 0.0,
+                    crate::value::Value::String(s) => s.is_empty() || s.as_bytes() == b"[]",
+                    _ => false,
+                };
+                if !empty {
+                    named.push(name);
+                }
+            }
+            if named.is_empty() {
+                Ok(LuaValue::Nil)
+            } else {
+                Ok(LuaValue::String(lua.create_string(named.join(", "))?))
+            }
+        })?,
+    )?;
     Ok(())
 }
