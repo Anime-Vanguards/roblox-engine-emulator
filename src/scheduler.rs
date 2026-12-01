@@ -3019,6 +3019,50 @@ impl Drop for Muted {
     }
 }
 
+/// After a client's RenderStepped and PreRender handlers (a playing client's and edit mode's): the input state a layer stored
+/// before the bindings restyles here, and one StyledPropertiesChanged an instance says what both passes did (styles/resolve.rs
+/// state_pass). The queue then reads the tween step's events (`held`), the styled signals, the pass's own events (`pass_events`:
+/// IsActive's Changed), then what was queued before: the styled signals join the queue's end and it turns past what was there,
+/// which moves those few jobs rather than every signal.
+#[inline]
+fn release_render_signals(engine: &Rc<Engine>, pass_events: Vec<QueuedJob>) {
+    let mut state = engine.state.borrow_mut();
+    if !state.styles.pass.state_roots.is_empty() || !state.styles.pass.held.is_empty() {
+        let behind = state.sched.deferred.len();
+        drop(state);
+        crate::styles::state_pass(engine);
+        let mut state = engine.state.borrow_mut();
+        let sched = &mut state.sched;
+        if !pass_events.is_empty() {
+            sched.deferred.extend(pass_events);
+        }
+        if sched.deferred.len() > behind && behind > 0 {
+            sched.deferred.rotate_left(behind);
+        }
+        if !sched.held.is_empty() {
+            let (held, deferred) = (&mut sched.held, &mut sched.deferred);
+            for job in held.drain(..).rev() {
+                deferred.push_front(job);
+            }
+        }
+    } else {
+        let sched = &mut state.sched;
+        if !pass_events.is_empty() {
+            let behind = sched.deferred.len();
+            sched.deferred.extend(pass_events);
+            if behind > 0 {
+                sched.deferred.rotate_left(behind);
+            }
+        }
+        if !sched.held.is_empty() {
+            let (held, deferred) = (&mut sched.held, &mut sched.deferred);
+            for job in held.drain(..).rev() {
+                deferred.push_front(job);
+            }
+        }
+    }
+}
+
 /// The render step: a playing client's bindings, tween step, style pass, MessageOut lines and one pass, then RenderStepped /
 /// PreRender and one resumption point; edit mode's bindings, tween step and pass, then RenderStepped / PreRender (a server's
 /// tweens step in heartbeat_timers); then the render hooks (input, layout).
@@ -3052,20 +3096,9 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
     if playing {
         // (the lines logged before the render step: MessageOut gets them after the bindings, the render step's own at its end)
         take_early_log(engine);
-    } else if !server {
-        // Edit mode's style pass: at the frame's start, before the render step, its signals after the PreRender handlers (not
-        // measured: as a playing client ran it before 2026-12-01), its warnings to LogService.MessageOut at once
-        let logged = engine.state.borrow().sched.log_queue.len();
-        crate::styles::pass(engine);
-        let mut lines = {
-            let mut state = engine.state.borrow_mut();
-            let queue = &mut state.sched.log_queue;
-            if queue.len() > logged { queue.drain(logged..).collect::<Vec<_>>() } else { Vec::new() }
-        };
-        if !lines.is_empty() {
-            deliver_lines(lua, engine, &mut lines)?;
-        }
     }
+    // (edit mode's style pass warnings, for MessageOut at the render step's end)
+    let mut pass_lines: Vec<crate::LogLine> = Vec::new();
     // (a host's input step: its events' handlers run before the bindings, each event's before the next one's)
     run_hooks(lua, engine, Phase::Input, delta)?;
     run_phase(lua, engine, Phase::RenderStep, "renderBindings", delta)?;
@@ -3111,59 +3144,47 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         // own: measured, a 0.747 headless client, tools/parity/probes/timeout_points.luau)
         let point = resumption_point(engine);
         run_phase(lua, engine, Phase::RenderEvents, "renderEvents", delta)?;
-        // (the input state a layer stored before the bindings restyles here, after the PreRender handlers, and one
-        // StyledPropertiesChanged an instance says what both passes did: styles/resolve.rs state_pass. The queue then reads the
-        // tween step's events, the styled signals, the pass's own events, then what was queued before: the styled signals join
-        // the queue's end and it turns past what was there, which moves those few jobs rather than every signal)
-        {
-            let mut state = engine.state.borrow_mut();
-            if !state.styles.pass.state_roots.is_empty() || !state.styles.pass.held.is_empty() {
-                let behind = state.sched.deferred.len();
-                drop(state);
-                crate::styles::state_pass(engine);
-                let mut state = engine.state.borrow_mut();
-                let sched = &mut state.sched;
-                if !pass_events.is_empty() {
-                    sched.deferred.extend(pass_events);
-                }
-                if sched.deferred.len() > behind && behind > 0 {
-                    sched.deferred.rotate_left(behind);
-                }
-                if !sched.held.is_empty() {
-                    let (held, deferred) = (&mut sched.held, &mut sched.deferred);
-                    for job in held.drain(..).rev() {
-                        deferred.push_front(job);
-                    }
-                }
-            } else {
-                let sched = &mut state.sched;
-                if !pass_events.is_empty() {
-                    let behind = sched.deferred.len();
-                    sched.deferred.extend(pass_events);
-                    if behind > 0 {
-                        sched.deferred.rotate_left(behind);
-                    }
-                }
-                if !sched.held.is_empty() {
-                    let (held, deferred) = (&mut sched.held, &mut sched.deferred);
-                    for job in held.drain(..).rev() {
-                        deferred.push_front(job);
-                    }
-                }
-            }
-        }
+        release_render_signals(engine, pass_events);
         flush_deferred(lua, engine)?;
         // (PreRender's parallel point: lua/actors.rs)
         super::lua::actors::parallel_point(lua, engine)?;
         drop(point);
+    } else if !server {
+        // Edit mode: the bindings, the tween step and the frame's layout point, then the style pass (it takes the bindings'
+        // changes, which their deferred work reads), one pass for the bindings' deferred work, RenderStepped and PreRender, then the
+        // tween step's events, the style pass's signals (StyledPropertiesChanged, then IsActive's Changed) and what RenderStepped
+        // and PreRender deferred; the pass's warnings reach LogService.MessageOut at the render step's end. A playing client's
+        // render step but for its log. Measured: Studio 0.747's edit session, a plugin's bindings writing a rule and a StyleQuery's
+        // condition, two rounds (tools/parity/probes/style_edit_points.luau); the tween step, Studio 0.748, a plugin's binding that
+        // begins a task.defer chain and a tween's value read in a binding, RenderStepped, PreRender and its Changed
+        // (tools/parity/probes/edit_points.luau)
+        step_tweens_held(lua, engine, &[Phase::TweenStep, Phase::Tween], delta)?;
+        let pass_events = {
+            let mut state = engine.state.borrow_mut();
+            if crate::styles::pass_pending(&mut state, false) {
+                let logged = state.sched.log_queue.len();
+                state.sched.hold(true);
+                let mark = state.sched.held.len();
+                drop(state);
+                crate::styles::pass_ready(engine);
+                let mut state = engine.state.borrow_mut();
+                let sched = &mut state.sched;
+                sched.hold(false);
+                if sched.log_queue.len() > logged {
+                    pass_lines = sched.log_queue.drain(logged..).collect();
+                }
+                if sched.held.len() > mark { sched.held.drain(mark..).collect::<Vec<_>>() } else { Vec::new() }
+            } else {
+                Vec::new()
+            }
+        };
+        flush_deferred_once(lua, engine)?;
+        run_phase(lua, engine, Phase::RenderEvents, "renderEvents", delta)?;
+        release_render_signals(engine, pass_events);
+        flush_deferred(lua, engine)?;
+        super::lua::actors::parallel_point(lua, engine)?;
     } else {
-        // A server (its tweens step before its Heartbeat handlers: heartbeat_timers) and edit mode: the tween step after the
-        // bindings, its events after the RenderStepped and PreRender handlers, one pass for the bindings' deferred work before
-        // RenderStepped, the rest after PreRender (edit mode measured: Studio 0.748, a plugin's binding that begins a task.defer
-        // chain, and a tween's value read in a binding, RenderStepped, PreRender and its Changed: tools/parity/probes/edit_points.luau)
-        if !server {
-            step_tweens_held(lua, engine, &[Phase::TweenStep, Phase::Tween], delta)?;
-        }
+        // A server (its tweens step before its Heartbeat handlers: heartbeat_timers)
         flush_deferred_once(lua, engine)?;
         {
             let mut state = engine.state.borrow_mut();
@@ -3174,17 +3195,18 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         super::lua::actors::parallel_point(lua, engine)?;
     }
     run_hooks(lua, engine, Phase::PreRender, delta)?;
-    // (the input state a layer stored this frame restyles now, before the frame is laid out and drawn: edit mode's, and on a
-    // playing client what a PreRender hook stored (a touch screen's, rur); its StyledPropertiesChanged comes in the flush below,
-    // before Heartbeat; styles/resolve.rs state_pass)
+    // (the input state a PreRender hook stored this frame (a touch screen's, rur) restyles now, before the frame is laid out and
+    // drawn; its StyledPropertiesChanged comes in the flush below, before Heartbeat; styles/resolve.rs state_pass)
     if !server {
         crate::styles::state_pass(engine);
     }
     run_hooks(lua, engine, Phase::Render, delta)?;
     flush_deferred(lua, engine)?;
-    // (a playing client's render-step lines, the style pass's warnings among them: deliver_log)
+    // (a playing client's render-step lines, the style pass's warnings among them: deliver_log; edit mode's pass warnings)
     if playing {
         deliver_log(lua, engine)?;
+    } else if !pass_lines.is_empty() {
+        deliver_lines(lua, engine, &mut pass_lines)?;
     }
     // Frees unreachable parentless instances now and then (lua/raw.rs)
     super::lua::raw::collect_if_due(lua, engine)

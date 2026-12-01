@@ -20,7 +20,7 @@
 //!   GetStyledPropertyChangedSignal's signals in the order they were made: each whose styled value changed, every one when the
 //!   instance entered or left a link's reach. Deferred: on a playing client the pass runs after the render-step bindings and the
 //!   tween step, before RenderStepped, and its signals come after the PreRender handlers, after the tween step's events and before
-//!   what those handlers deferred (edit mode's pass at the frame's start); on a server it runs after the task.wait / task.delay
+//!   what those handlers deferred (Studio's edit session alike: style_edit_points); on a server it runs after the task.wait / task.delay
 //!   resumptions, before the deferred threads they leave, and its signals come after the Heartbeat handlers (scheduler.rs).
 //! - SelectorError is set at the pass.
 //! - **ST3:** a group ending `::Class` styles the pseudo-instance of that class its element has ([`super::pseudo`]); a value with
@@ -1686,7 +1686,7 @@ impl Cx<'_> {
     }
 }
 
-/// The pass (scheduler.rs: a playing client's after its render-step bindings and tween step, edit mode's at its frame's start, a
+/// The pass (scheduler.rs: a playing client's and edit mode's after the render-step bindings and tween step, a
 /// server's after its resumptions): what changed since the last one
 pub(crate) fn pass(engine: &Rc<Engine>) {
     if !pass_pending(&mut engine.state.borrow_mut(), engine.options.server()) {

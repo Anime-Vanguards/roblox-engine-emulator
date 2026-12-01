@@ -1,0 +1,40 @@
+# engine: Roblox Studio 0.747.0.7471481, an edit session's plugin code (script identity 5; Workspace.SignalBehavior Deferred); 0.749.0.7491426 alike
+# captured: 2026-12-01
+styled at the start f0.1 q- g0.0
+rule B1 B1 f0.1 q- g0.0,act,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule dB1 B1 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule BL B1 f0.1 q- g0.0,BL,act,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule RS B1 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule PR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,dRS,dPR | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule dPR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR,act | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule W B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,act,HB,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule HB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,act,dHB | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+rule dHB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,dHB,act | B1,BL,dB1 f0.6,dBL,RS,PR,S,SG,dRS,dPR
+query B1 B1 f0.1 q- g0.0,act,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query dB1 B1 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query BL B1 f0.1 q- g0.0,BL,act,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query RS B1 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query PR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,dRS,dPR | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query dPR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR,act | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query W B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,act,HB,dHB | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query HB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,act,dHB | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+query dHB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,dHB,act | B1,BL,dB1 q+,dBL,RS,PR,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both B1 B1 f0.1 q- g0.0,act,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both dB1 B1 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,dRS,dPR | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both BL B1 f0.1 q- g0.0,BL,act,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both RS B1 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,dRS,dPR | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both PR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,dRS,dPR | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both dPR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR,act | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both W B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,act,HB,dHB | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both HB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,act,dHB | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+both dHB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,dHB,act | B1,BL,dB1 f0.6 q+,dBL,RS,PR,S,SG,Q,dRS,dPR | B1,BL,dB1 g0.5,dBL,RS,PR,SG,dRS,dPR
+warn B1 B1 f0.1 q- g0.0,act,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn dB1 B1 f0.1 q- g0.0,BL,dB1,act,dBL,RS,PR,dRS,dPR | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn BL B1 f0.1 q- g0.0,BL,act,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn RS B1 f0.1 q- g0.0,BL,dB1,dBL,RS,act,PR,dRS,dPR | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn PR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,act,dRS,dPR | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn dPR B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR,act | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn W B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,act,HB,dHB | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn HB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,act,dHB | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+warn dHB B1 f0.1 q- g0.0,BL,dB1,dBL,RS,PR,dRS,dPR | W,HB,dHB,act | B1,BL,dB1,dBL,RS,PR,S,SG,dRS,dPR,Mw
+transition: values between start and end several | at 0.5 s 100.000
