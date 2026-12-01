@@ -75,7 +75,7 @@ unsafe extern "C-unwind" {
     datatype operation served natively costs it what the Luau that served it did.
 */
 pub fn charge_host_calls(lua: &Lua, calls: i32) {
-    unsafe { lua_workhostcalls(lua.current_thread().state(), calls) }
+    unsafe { lua_workhostcalls(lua.exec_raw_lua(|raw| raw.state()), calls) }
 }
 
 unsafe extern "C-unwind" {
@@ -90,7 +90,7 @@ unsafe extern "C-unwind" {
 */
 pub fn charge_host_nanos(lua: &Lua, nanos: i32) {
     if nanos != 0 {
-        unsafe { lua_workhostnanos(lua.current_thread().state(), nanos) }
+        unsafe { lua_workhostnanos(lua.exec_raw_lua(|raw| raw.state()), nanos) }
     }
 }
 
