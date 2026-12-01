@@ -1020,7 +1020,9 @@ pub(crate) mod write_flags {
     pub const SERVER_REPLICATED: u16 = 1 << 12;
     /// A GUI object's: the price moves with a layer collector above it too (`price[2]` and `price[3]`)
     pub const UNDER_LAYER: u16 = 1 << 13;
-    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT;
+    /// A Sound's or a SoundGroup's Volume: held to 0..10 before the store (world::sound::volume_as_stored)
+    pub const VOLUME: u16 = 1 << 14;
+    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT | VOLUME;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1072,6 +1074,9 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
     }
     if Some(class) == reflection.k(KClass::Player) && property == "Character" {
         flags |= wf::PLAYER_CHARACTER;
+    }
+    if property == "Volume" && (Some(class) == reflection.k(KClass::Sound) || Some(class) == reflection.class_id("SoundGroup")) {
+        flags |= wf::VOLUME;
     }
     if Some(class) == reflection.k(KClass::Sound) {
         if matches!(property, "TimePosition" | "PlaybackSpeed") {
@@ -1140,6 +1145,11 @@ pub(crate) fn script_set_property_planned(engine: &Engine, id: InstanceId, name:
         }
         if flags & wf::HUMANOID_HEALTH != 0 {
             value = crate::world::humanoid::as_stored(engine, id, name, value);
+        }
+        if flags & wf::VOLUME != 0
+            && let Value::Number(number) = &mut value
+        {
+            crate::world::sound::volume_as_stored(engine, id, name, number);
         }
         if flags & wf::TEXT_LOCALIZED != 0
             && let Value::String(text) = &value

@@ -51,7 +51,9 @@
 //!   raises "SoundService:PlayLocalSound only works on a client." (lua/sides.rs). The copy plays from the Sound's TimePosition
 //!   as a read gives it at the call (a playing Sound's playhead, a paused one's place, one written at rest), held to the
 //!   playback region, once: it never loops, and later changes to the Sound (Volume, TimePosition, PlaybackSpeed, Stop,
-//!   Destroy) do not reach it. It plays for a Sound outside the DataModel and for one whose asset is still loading.
+//!   Destroy) do not reach it. It plays for a Sound outside the DataModel and for one whose asset is still loading. It plays in
+//!   the SoundGroup the Sound had at the call and follows that group's gain (its Volume, the groups it is moved into) until the
+//!   group leaves the DataModel, from when it plays without one ([`copy_group`]); so does PlayOnRemove's copy.
 //! - **PlayOnRemove**: a Sound with it set that leaves the DataModel (Destroy, Parent nil, an ancestor's either, ClearAllChildren)
 //!   plays such a copy too, from the removal (each removal one), heard from where its parent part or attachment was. None for a
 //!   Sound never in the DataModel or already out of it.
@@ -60,7 +62,7 @@
 //!   the rest.
 //!
 //! Not modelled: where in the frame a client's mixer moves the playhead (a 1024-sample block of its 48 kHz output, 21.33 ms of real
-//! time, whenever it falls), local and PlayOnRemove copies beyond a recording's row (nothing a script reads), roll-off and panning (nothing a script reads: a
+//! time, whenever it falls), local and PlayOnRemove copies beyond a recording's rows (nothing a script reads), roll-off and panning (nothing a script reads: a
 //! recording says where each voice is heard from, [`Listener`], and a renderer's mixer applies them), SoundGroups beyond the gain
 //! a recording hears ([`group_volume`]), PlaybackLoudness (a playing Sound's read reports itself, Output `missing`), and a
 //! mounted Sound whose Playing is set before any script touches it (it starts when something asks of it).
@@ -116,12 +118,15 @@ pub struct Names {
     pub volume: NameId,
     pub sound_group: NameId,
     pub group: Option<ClassId>,
+    /// The DataModel's class: a SoundGroup whose top ancestor is no DataModel gives no gain ([`group_gain`])
+    pub data_model: Option<ClassId>,
 }
 
 impl Names {
     fn new(reflection: &Reflection) -> Option<Names> {
         let name = |text: &str| reflection.name_id(text);
         Some(Names {
+            data_model: reflection.class_id("DataModel"),
             volume: name("Volume")?,
             sound_group: name("SoundGroup")?,
             group: reflection.class_id("SoundGroup"),
@@ -520,10 +525,10 @@ pub fn group_volume(state: &State, id: InstanceId) -> f64 {
 }
 
 /// A Sound's SoundGroup gain: the group its SoundGroup property names (being parented under a group is no membership), its Volume
-/// times that of each SoundGroup it is parented to in turn (1 without a group). Roblox's documentation ("Sound groups": a Sound
-/// at 0.5 in a group at 0.5 plays at 0.25) and its announcement of nested groups (a group sends its signal to its parent group:
-/// three at 0.5 give 0.125); a headless client cannot show it (PlaybackLoudness reads the source before any gain, the Sound's own
-/// Volume included: a 0.747 client read 88.9 at Volume 0.5 and 0.25 alike).
+/// times that of each SoundGroup it is parented to in turn, ending at the first parent that is not one (a Folder, a Model, a
+/// Sound); 1 without a group, or with one outside the DataModel (no parent, in a group or a Folder with none, destroyed). Measured
+/// on a 0.747 client's mix (a silent tap of its audio output, parity S03, two sessions; the docs' 0.5 x 0.5 = 0.25, nested groups'
+/// 0.125): every product to 10 x 10 heard unclamped, a group put back into the DataModel heard again at once.
 fn group_gain(state: &State, names: &Names, id: InstanceId) -> f64 {
     let Some(inst) = state.dom.get(id) else { return 1.0 };
     group_gain_of(state, names, inst)
@@ -532,18 +537,68 @@ fn group_gain(state: &State, names: &Names, id: InstanceId) -> f64 {
 #[inline]
 fn group_gain_of(state: &State, names: &Names, inst: &crate::dom::Instance) -> f64 {
     let Some(&Value::Instance(first)) = inst.stored(names.sound_group) else { return 1.0 };
-    let Some(class) = names.group else { return 1.0 };
+    chain(state, names, first).unwrap_or(1.0)
+}
+
+/// The gain of `first` and the SoundGroups it is parented to in turn ([`group_gain`]); None when it is no SoundGroup, or not in
+/// the DataModel.
+fn chain(state: &State, names: &Names, first: InstanceId) -> Option<f64> {
+    let class = names.group?;
     let mut gain = 1.0;
-    let mut group = Some(first);
-    while let Some(at) = group.filter(|&at| state.dom.get(at).is_some_and(|instance| instance.class == class)) {
-        let inst = state.dom.at(at);
+    let mut at = first;
+    loop {
+        let inst = state.dom.get(at).filter(|instance| instance.class == class)?;
         gain *= match inst.stored(names.volume) {
             Some(Value::Number(number)) => *number,
             _ => 0.5,
         };
-        group = inst.parent;
+        match inst.parent {
+            Some(parent) if state.dom.get(parent).is_some_and(|instance| instance.class == class) => at = parent,
+            Some(parent) => {
+                // (in the DataModel: its top ancestor is the game)
+                let mut top = parent;
+                while let Some(up) = state.dom.parent_of(top) {
+                    top = up;
+                }
+                return (names.data_model.is_some() && state.dom.get(top).map(|instance| instance.class) == names.data_model).then_some(gain);
+            }
+            None => return None,
+        }
     }
-    gain
+}
+
+/// The SoundGroup a Sound's copy plays in (a local play's, PlayOnRemove's): the one its SoundGroup property names at the copy's
+/// start, when that one is in the DataModel. A 0.747 client's copy stays in it whatever the Sound does after (its SoundGroup or
+/// Volume changed, the Sound destroyed) and follows its gain ([`copy_gain`]) while it plays (parity S03, two sessions).
+pub(crate) fn copy_group(state: &State, id: InstanceId) -> Option<InstanceId> {
+    let names = state.sounds.names.as_deref()?;
+    let Some(&Value::Instance(first)) = state.dom.get(id)?.stored(names.sound_group) else { return None };
+    chain(state, names, first).map(|_| first)
+}
+
+/// The gain of a copy's group now ([`copy_group`]); None once it left the DataModel, from when the copy plays without a group for
+/// good (put back, it gives the copy nothing again).
+pub(crate) fn copy_gain(state: &State, group: InstanceId) -> Option<f64> {
+    chain(state, state.sounds.names.as_deref()?, group)
+}
+
+/// What a script's write of a Sound's or a SoundGroup's Volume stores (lua/instance.rs, before the store; float32 after): held to
+/// 0..10, an infinity to its end, NaN keeping the value it has (a 0.747 client and server alike, parity probe sound_group_volume).
+/// Held in place; only NaN looks at the state ([`volume_held`]).
+#[inline]
+pub(crate) fn volume_as_stored(engine: &Engine, id: InstanceId, name: NameId, number: &mut f64) {
+    if number.is_nan() {
+        *number = volume_held(engine, id, name);
+    } else {
+        *number = number.clamp(0.0, 10.0);
+    }
+}
+
+/// The Volume a NaN write keeps ([`volume_as_stored`]).
+#[cold]
+#[inline(never)]
+fn volume_held(engine: &Engine, id: InstanceId, name: NameId) -> f64 {
+    engine.state.borrow().dom.number(id, name).unwrap_or(0.5)
 }
 
 /// A client's TimePosition read of a playing Sound: whole milliseconds.

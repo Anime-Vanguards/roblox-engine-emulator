@@ -1,0 +1,20 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+defaults 0.5 0.5
+wrote -1 group true 0 sound true 0 | group 0,sound 0
+wrote 0 group true 0 sound true 0 | 
+wrote 0.29999999999999999 group true 0.30000001192092896 sound true 0.30000001192092896 | group 0.30000001192092896,sound 0.30000001192092896
+wrote 1 group true 1 sound true 1 | group 1,sound 1
+wrote 2.5 group true 2.5 sound true 2.5 | group 2.5,sound 2.5
+wrote 10 group true 10 sound true 10 | group 10,sound 10
+wrote 10.5 group true 10 sound true 10 | 
+wrote 20 group true 10 sound true 10 | 
+wrote 1000000000 group true 10 sound true 10 | 
+wrote -0.001 group true 0 sound true 0 | group 0,sound 0
+wrote 0.1234567 group true 0.12345670163631439 sound true 0.12345670163631439 | group 0.12345670163631439,sound 0.12345670163631439
+wrote -0 group true -0 sound true -0 | group -0,sound -0
+wrote nan group true 0.5 sound true 0.5 | 
+wrote inf group true 10 sound true 10 | group 10,sound 10
+wrote -inf group true 0 sound true 0 | group 0,sound 0
+SoundGroup = Workspace false Expected SoundGroup got Workspace for Sound.SoundGroup.
+after the group's Destroy SoundGroup nil

@@ -588,6 +588,98 @@ A.SoundGroup = nil
     assert_eq!(gains, [0.4, 1.0, 0.2, 0.8, 1.0]);
 }
 
+/// A group outside the DataModel gives no gain, whether it left itself, with a Folder holding it or destroyed (a 0.747 client's
+/// mix, parity S03); back in, its gain is heard again. A move that keeps it in writes nothing.
+#[test]
+fn a_group_outside_the_data_model_gives_no_gain() {
+    let (events, _) = record(
+        "group-outside",
+        r#"
+local Service = game:GetService("SoundService")
+local Outer = Instance.new("SoundGroup")
+Outer.Volume = 0.5
+Outer.Parent = Service
+local Inner = Instance.new("SoundGroup")
+Inner.Volume = 0.8
+Inner.Parent = Outer
+local A = New(TWO, "Grouped")
+A.SoundGroup = Inner
+A:Play()
+Frames(2)
+Outer.Parent = nil
+Frames(1)
+Outer.Parent = Service
+Frames(1)
+local Holder = Instance.new("Folder")
+Holder.Parent = Service
+Outer.Parent = Holder
+Frames(1)
+Holder.Parent = nil
+Frames(1)
+Holder.Parent = Service
+Frames(1)
+Inner:Destroy()
+"#,
+        0.3,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Grouped", "set 1 Grouped", "set 1 Grouped", "set 1 Grouped", "set 1 Grouped", "set 1 Grouped"]);
+    let gains: Vec<f64> = rows.iter().map(|row| number(row, "groupVolume")).collect();
+    assert_eq!(gains, [0.4, 1.0, 0.4, 1.0, 0.4, 1.0]);
+}
+
+/// A copy plays in the group its Sound had at the call and follows that group's gain while it plays, with a `set` from where its
+/// playhead is (a 0.747 client's, parity S03): not the Sound's later group, nothing once the group left the DataModel (it plays
+/// without one from then on, the group put back or not), nothing after its end.
+#[test]
+fn a_copy_follows_its_group() {
+    let (events, _) = record(
+        "copy-group",
+        r#"
+local Service = game:GetService("SoundService")
+local K = Instance.new("SoundGroup")
+K.Volume = 0.5
+K.Parent = Service
+local J = Instance.new("SoundGroup")
+J.Volume = 0.25
+J.Parent = Service
+local A = New(TWO, "Tone")
+A.SoundGroup = K
+local B = New(HALF, "Ping")
+B.SoundGroup = K
+B.PlayOnRemove = true
+Frames(2)
+Service:PlayLocalSound(A)
+Frames(6)
+K.Volume = 0.8
+Frames(3)
+A.SoundGroup = J
+A.Volume = 1
+Frames(3)
+K.Parent = nil
+Frames(3)
+K.Parent = Service
+K.Volume = 0.3
+B:Destroy()
+Frames(3)
+K.Volume = 0.6
+Frames(40)
+K.Volume = 0.9
+"#,
+        1.5,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Tone local", "set 1 Tone local", "set 1 Tone local", "play 2 Ping", "set 2 Ping"]);
+    let gains: Vec<f64> = rows.iter().map(|row| number(row, "groupVolume")).collect();
+    assert_eq!(gains, [0.5, 0.8, 1.0, 0.3, 0.6]);
+    for (set, play) in [(1, 0), (2, 0), (4, 3)] {
+        let on = number(&rows[set], "time") - number(&rows[play], "time");
+        near(number(&rows[set], "timePosition"), number(&rows[play], "timePosition") + on, "the copy's playhead at its set");
+        assert_eq!(rows[set]["local"], rows[play]["local"]);
+        assert_eq!(rows[set]["volume"], rows[play]["volume"]);
+    }
+}
+
 /// Leaving the DataModel holds a voice and coming back resumes it where it held (after the asset loads again); a new SoundId
 /// while it plays holds it until the new asset loads
 #[test]
