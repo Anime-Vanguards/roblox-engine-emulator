@@ -232,13 +232,21 @@ pub struct Filter {
     pairs: Vec<(ClassId, NameId)>,
     /// Animator, whose copy arriving brings its playing tracks ([`enter_new`])
     animator: Option<ClassId>,
+    /// Player and PlayerGui, cached once for [`Views`] and [`flush_log`]
+    player: Option<ClassId>,
+    gui: Option<ClassId>,
     /// The server's Players, set at the join: a lone client's frame is routed by view while it holds another player ([`flush`])
     players: Option<InstanceId>,
 }
 
 impl Filter {
     pub fn new(reflection: &Reflection) -> Filter {
-        let mut filter = Filter { animator: reflection.class_id("Animator"), ..Filter::default() };
+        let mut filter = Filter {
+            animator: reflection.class_id("Animator"),
+            player: reflection.class_id("Player"),
+            gui: reflection.class_id("PlayerGui"),
+            ..Filter::default()
+        };
         for (class, name) in NOT_REPLICATED {
             let Some(name) = reflection.name_id(name) else { continue };
             match class {
@@ -1029,11 +1037,13 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     let mut groups = crate::services::physics::flushed(server);
     // (a session of several clients: the frame's messages are made once, then each goes to the clients whose view it is in,
     // [`route`]; a lone client takes them all)
-    let endpoint = server.loopback.borrow().clone();
-    let links = endpoint.as_ref().map(|endpoint| endpoint.links.borrow());
+    let endpoint_ref = server.loopback.borrow();
+    let endpoint = endpoint_ref.as_deref();
+    let links = endpoint.map(|endpoint| endpoint.links.borrow());
     let several = links.as_ref().is_some_and(|links| links.len() > 1);
     // (a client cut off hears nothing more: the frame's changes go nowhere, loopback/mod.rs)
-    let Some(filter) = bridge.filter.borrow().clone().filter(|_| several || !bridge.cut.get()) else {
+    let filter_ref = bridge.filter.borrow();
+    let Some(filter) = filter_ref.as_deref().filter(|_| several || !bridge.cut.get()) else {
         crate::services::physics::flush_done(server);
         log.clear();
         return (false, None);
@@ -1041,10 +1051,6 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     // (a lone client while the game holds another player, one a harness let in with no client of its own: its frame is routed by
     // view as a session's is, so that player's PlayerGui stays out of its view; one look at Players a frame otherwise)
     let routed = several || filter.players.and_then(|players| state.dom.get(players)).is_some_and(|players| players.children.len() > 1);
-    let session = links.as_ref().filter(|_| routed);
-    let mut tos: Vec<(usize, To)> = Vec::new();
-    let reflection = &server.reflection;
-    let mut out: Vec<Msg> = Vec::with_capacity(log.len());
     // (how many of each instance's moves this batch still holds: its last one, when it was destroyed, is its destroy)
     let mut moves_left: FxHashMap<InstanceId, u32> = FxHashMap::default();
     for change in log.iter() {
@@ -1052,6 +1058,33 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
             *moves_left.entry(*id).or_default() += 1;
         }
     }
+    // (a lone client with another player in Players, in a frame with no hierarchy moves: filter by the persistent view cache inline
+    // and send straight on the lone bridge, skipping route, Shared, Rc and seal_shared; frames with moves or multi-client sessions
+    // go through route for hidden-table transitions and shared batches)
+    let lone_routed = !several && routed && moves_left.is_empty();
+    let mut views_guard = if lone_routed {
+        let live = if bridge.joined.get() && !bridge.left.get() && !bridge.cut.get() { bridge.bit.get() } else { 0 };
+        if live == 0 {
+            crate::services::physics::flush_done(server);
+            log.clear();
+            return (false, None);
+        }
+        endpoint.map(|endpoint| {
+            let mut guard = endpoint.views.borrow_mut();
+            let cache = guard.get_or_insert_with(|| Box::new(Views::default()));
+            if let Some(links) = links.as_deref() {
+                cache.prepare(state, filter, links, live);
+            }
+            guard
+        })
+    } else {
+        None
+    };
+    let use_route = routed && !lone_routed;
+    let session = links.as_ref().filter(|_| use_route);
+    let mut tos: Vec<(usize, To)> = Vec::new();
+    let reflection = &server.reflection;
+    let mut out: Vec<Msg> = if lone_routed { Vec::new() } else { Vec::with_capacity(log.len()) };
     let mut written: FxHashSet<(InstanceId, NameId)> = FxHashSet::default();
     let mut attributed: FxHashSet<(InstanceId, Str)> = FxHashSet::default();
     let mut tagged: FxHashSet<(InstanceId, Str)> = FxHashSet::default();
@@ -1064,16 +1097,28 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     // so the client finds the copy it names, as a 0.747 client finds a character the server sets before the model's parent)
     let mut late: Vec<(InstanceId, InstanceId, NameId, bool)> = Vec::new();
     {
+        let mut lone_views = views_guard.as_mut().and_then(|guard| guard.as_deref_mut());
         let mut iter = log.drain(..);
         while let Some(change) = iter.next() {
             match change {
                 Change::Message(message, to) => {
+                    if let Some(views) = lone_views.as_deref_mut() {
+                        match to {
+                            To::Player(player) if views.player_mask(player) == 0 => continue,
+                            To::View => match &message {
+                                Msg::Fire { id, .. } if views.mask(state, *id) == 0 => continue,
+                                _ => {}
+                            },
+                            _ => {}
+                        }
+                    }
                     // (a track's change goes to the clients that have its Animator, but for one sent whole in this batch, which brought
                     // its playing tracks along (enter_new), and the client it came from: route)
                     if let Msg::Track(track) = &message
                         && (whole.contains(&track.animator)
                             || !sent_and_replicated(state, track.animator)
-                            || session.is_none() && track.except.is_some() && track.except == bridge.player.get().map(|(player, _)| player))
+                            || (session.is_none() && track.except.is_some() && track.except == bridge.player.get().map(|(player, _)| player))
+                            || lone_views.as_deref_mut().is_some_and(|views| views.mask(state, track.animator) == 0))
                     {
                         continue;
                     }
@@ -1091,6 +1136,7 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                 // sent whole in this flush took them with its tree)
                 Change::WorldGroups(id) => {
                     if sent_and_replicated(state, id)
+                        && lone_views.as_deref_mut().is_none_or(|views| views.mask(state, id) != 0)
                         && let Some(snapshot) = crate::services::physics::flushed_model(server, id)
                     {
                         out.push(Msg::WorldGroups { id, snapshot: Box::new(snapshot) });
@@ -1102,7 +1148,7 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                         *count
                     });
                     let before = out.len();
-                    created += flush_move(server, state, reflection, &filter, Step { id, parent, inside, was, last: left == 0 }, &moves_left, &mut out, &mut whole);
+                    created += flush_move(server, state, reflection, filter, Step { id, parent, inside, was, last: left == 0 }, &moves_left, &mut out, &mut whole);
                     if !has_moves {
                         has_moves = out[before..].iter().any(|message| matches!(message, Msg::Parent { .. } | Msg::Detach { .. }));
                     }
@@ -1121,13 +1167,24 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                     if whole.contains(&id) {
                         continue;
                     }
+                    let Some(instance) = state.dom.get(id) else { continue };
+                    let replicated = instance.flags & (flags::SENT | flags::REPLICATED) == flags::SENT | flags::REPLICATED
+                        || (instance.flags & (flags::SENT | flags::REPLICATED) == flags::SENT && Some(instance.class) == filter.player);
+                    if !replicated {
+                        continue;
+                    }
+                    if let Some(views) = lone_views.as_deref_mut()
+                        && views.mask_of_instance(state, id, instance) == 0
+                    {
+                        continue;
+                    }
                     if written.is_empty() && iter.len() > 4 {
                         written.reserve(iter.len() + 1);
                     }
-                    if !written.insert((id, name)) || !(sent_and_replicated(state, id) || leaving_player(state, reflection, id)) {
+                    if !written.insert((id, name)) {
                         continue;
                     }
-                    let class = state.dom.at(id).class;
+                    let class = instance.class;
                     if !filter.replicates(reflection, class, name) {
                         continue;
                     }
@@ -1140,17 +1197,36 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                         late.push((target, id, name, quiet));
                         continue;
                     }
+                    if lone_routed && out.is_empty() {
+                        out.reserve(iter.len() + 1);
+                    }
                     out.push(Msg::Prop { id, name, value, quiet });
                 }
                 Change::Attr(id, name) => {
-                    if whole.contains(&id) || !sent_and_replicated(state, id) || !attributed.insert((id, name.clone())) {
+                    if whole.contains(&id) || !sent_and_replicated(state, id) {
+                        continue;
+                    }
+                    if let Some(views) = lone_views.as_deref_mut()
+                        && views.mask(state, id) == 0
+                    {
+                        continue;
+                    }
+                    if !attributed.insert((id, name.clone())) {
                         continue;
                     }
                     let value = state.dom.at(id).attribute(name.as_bytes()).and_then(super::wire::portable_attribute).unwrap_or(Value::Nil);
                     out.push(Msg::Attr { id, name, value });
                 }
                 Change::Tag(id, tag) => {
-                    if whole.contains(&id) || !sent_and_replicated(state, id) || !tagged.insert((id, tag.clone())) {
+                    if whole.contains(&id) || !sent_and_replicated(state, id) {
+                        continue;
+                    }
+                    if let Some(views) = lone_views.as_deref_mut()
+                        && views.mask(state, id) == 0
+                    {
+                        continue;
+                    }
+                    if !tagged.insert((id, tag.clone())) {
                         continue;
                     }
                     let added = state.dom.at(id).cold().tags.contains(&tag);
@@ -1165,27 +1241,30 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     }
     // (the WorldModels whose groups changed but which the client has no copy of: they log a marker again at their next change)
     crate::services::physics::flush_done(server);
-    if let (Some(endpoint), Some(links)) = (endpoint.as_ref(), session) {
+    if let (Some(endpoint), Some(links)) = (endpoint, session) {
         let _ = (writes, created);
-        route(server, endpoint, state, links.as_slice(), &filter, out, tos, has_moves);
+        route(server, endpoint, state, links.as_slice(), filter, out, tos, has_moves);
         return (true, None);
     }
-    {
+    if writes != 0 || created != 0 {
         let mut stats = bridge.stats.borrow_mut();
         stats.writes += writes;
         stats.created += created;
     }
-    (false, Some(out))
+    (false, (!out.is_empty()).then_some(out))
 }
 
 const NONE_ID: InstanceId = InstanceId { index: u32::MAX, generation: u32::MAX };
 const VIEWS_CACHE_SIZE: usize = 64;
 const VIEWS_CACHE_MASK: usize = VIEWS_CACHE_SIZE - 1;
 
-/// Whose view a server instance is in, in a session of several clients ([`route`]): every client's, or (inside a player's
-/// PlayerGui, the PlayerGui itself too) that player's client's alone (measured: clients_private.luau).
-/// Caches parent -> mask during a single [`route`] (the DOM is immutable while routing), so sibling writes hit in one compare.
-struct Views {
+/// Whose view a server instance is in, in a session of several clients ([`route`]) or a lone client with a Context.Join player:
+/// every client's, or (inside a player's PlayerGui, the PlayerGui itself too) that player's client's alone (measured:
+/// clients_private.luau). Persists on [`Endpoint`] across frames, invalidating its parent -> mask cache only when the DOM
+/// `structure_version` or live client mask changes, so steady-state frames avoid per-frame setup and ancestor walks.
+pub(super) struct Views {
+    ready: bool,
+    structure_version: u64,
     players: Option<InstanceId>,
     player: Option<ClassId>,
     gui: Option<ClassId>,
@@ -1195,33 +1274,60 @@ struct Views {
     last_parent: InstanceId,
     last_mask: u64,
     cache: [(InstanceId, u64); VIEWS_CACHE_SIZE],
+    /// Scratch per-client `(count, created, writes)` for [`route`] when a frame has partial-mask messages
+    per: [(usize, u64, u64); 64],
+}
+
+impl Default for Views {
+    fn default() -> Self {
+        Views {
+            ready: false,
+            structure_version: 0,
+            players: None,
+            player: None,
+            gui: None,
+            live: 0,
+            player_bits: [(NONE_ID, 0); 64],
+            player_count: 0,
+            last_parent: NONE_ID,
+            last_mask: 0,
+            cache: [(NONE_ID, 0); VIEWS_CACHE_SIZE],
+            per: [(0, 0, 0); 64],
+        }
+    }
 }
 
 impl Views {
-    fn new(server: &Engine, players: Option<InstanceId>, links: &[Rc<Bridge>], live: u64) -> Views {
-        let reflection = &server.reflection;
-        let mut player_bits = [(NONE_ID, 0u64); 64];
-        let mut player_count = 0usize;
+    #[inline]
+    fn prepare(&mut self, state: &State, filter: &Filter, links: &[Rc<Bridge>], live: u64) {
+        let version = state.dom.structure_version;
+        if self.ready && self.live == live && self.players == filter.players {
+            if self.structure_version != version {
+                self.structure_version = version;
+                self.last_parent = NONE_ID;
+                self.cache.fill((NONE_ID, 0));
+            }
+            return;
+        }
+        self.ready = true;
+        self.structure_version = version;
+        self.players = filter.players;
+        self.player = filter.player;
+        self.gui = filter.gui;
+        self.live = live;
+        self.player_count = 0;
         for link in links {
             let bit = link.bit.get() & live;
             if bit != 0
                 && let Some((player, _)) = link.player.get()
             {
-                player_bits[player_count] = (player, bit);
-                player_count += 1;
+                self.player_bits[self.player_count] = (player, bit);
+                self.player_count += 1;
             }
         }
-        Views {
-            players,
-            player: reflection.class_id("Player"),
-            gui: reflection.class_id("PlayerGui"),
-            live,
-            player_bits,
-            player_count,
-            last_parent: NONE_ID,
-            last_mask: live,
-            cache: [(NONE_ID, 0); VIEWS_CACHE_SIZE],
-        }
+        self.last_parent = NONE_ID;
+        self.last_mask = live;
+        self.cache.fill((NONE_ID, 0));
     }
 
     #[inline]
@@ -1273,10 +1379,9 @@ impl Views {
         Some((from, to))
     }
 
-    /// The clients (bits of `links`, among `live`) whose view `id` is in
+    /// The clients (bits of `links`, among `live`) whose view `id` (already fetched as `instance`) is in
     #[inline]
-    fn mask(&mut self, state: &State, id: InstanceId) -> u64 {
-        let Some(instance) = state.dom.get(id) else { return self.live };
+    fn mask_of_instance(&mut self, state: &State, id: InstanceId, instance: &crate::dom::Instance) -> u64 {
         if Some(instance.class) != self.gui {
             let Some(parent) = instance.parent else { return self.live };
             if parent == self.last_parent {
@@ -1288,6 +1393,13 @@ impl Views {
             return mask;
         }
         self.node_mask(state, id)
+    }
+
+    /// The clients (bits of `links`, among `live`) whose view `id` is in
+    #[inline]
+    fn mask(&mut self, state: &State, id: InstanceId) -> u64 {
+        let Some(instance) = state.dom.get(id) else { return self.live };
+        self.mask_of_instance(state, id, instance)
     }
 }
 
@@ -1303,16 +1415,17 @@ impl Views {
 fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge>], filter: &Filter, out: Vec<Msg>, tos: Vec<(usize, To)>, moves: bool) {
     let reflection = &server.reflection;
     let live = links.iter().filter(|link| link.joined.get() && !link.left.get() && !link.cut.get()).fold(0u64, |mask, link| mask | link.bit.get());
-    let mut views = Views::new(server, filter.players, links, live);
+    let mut views_guard = endpoint.views.borrow_mut();
+    let views = views_guard.get_or_insert_with(|| Box::new(Views::default()));
+    views.prepare(state, filter, links, live);
     let mut hidden = endpoint.hidden.borrow_mut();
     let mut shared: super::bridge::Shared = Vec::with_capacity(out.len());
     let mut all_count = 0usize;
     let mut all_created = 0u64;
     let mut all_writes = 0u64;
-    let mut counts = [0usize; 64];
-    let mut created_per = [0u64; 64];
-    let mut writes_per = [0u64; 64];
-    let mut push = |shared: &mut super::bridge::Shared, mask: u64, message: Msg| {
+    let mut has_partial = false;
+    let link_count = links.len();
+    let mut push = |shared: &mut super::bridge::Shared, per: &mut [(usize, u64, u64); 64], mask: u64, message: Msg| {
         if mask == 0 {
             return;
         }
@@ -1326,13 +1439,18 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
             all_created += created;
             all_writes += writes;
         } else {
+            if !has_partial {
+                per[..link_count].fill((0, 0, 0));
+                has_partial = true;
+            }
             let mut bits = mask;
             while bits != 0 {
                 let slot = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                counts[slot] += 1;
-                created_per[slot] += created;
-                writes_per[slot] += writes;
+                let entry = &mut per[slot];
+                entry.0 += 1;
+                entry.1 += created;
+                entry.2 += writes;
             }
         }
         shared.push((mask, message));
@@ -1351,7 +1469,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 To::Player(player) => views.player_mask(player),
                 _ => live,
             };
-            push(&mut shared, mask, message);
+            push(&mut shared, &mut views.per, mask, message);
             continue;
         }
         // (a player coming into Players brings its PlayerGui, which its own client alone sees: the others take the tree without it
@@ -1372,9 +1490,9 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 hidden.set_lacks(node.id, others);
             }
             let without = (others != 0).then(|| without_subtree(*parent, nodes, groups, from, to));
-            push(&mut shared, owner, message);
+            push(&mut shared, &mut views.per, owner, message);
             if let Some(without) = without {
-                push(&mut shared, others, without);
+                push(&mut shared, &mut views.per, others, without);
             }
             continue;
         }
@@ -1407,10 +1525,10 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 let stayed = live & !hid & after;
                 let leaving = live & !hid & !after;
                 let entering = live & hid & after;
-                push(&mut shared, stayed, message);
+                push(&mut shared, &mut views.per, stayed, message);
                 if leaving != 0 {
                     // (out of its view: its copy leaves its DataModel, as for a move out of the containers)
-                    push(&mut shared, leaving, Msg::Parent { id, parent: None });
+                    push(&mut shared, &mut views.per, leaving, Msg::Parent { id, parent: None });
                     hidden.hide_tree(state, id, leaving, Hidden::Stale);
                 }
                 if entering != 0
@@ -1425,7 +1543,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                         messages.clear();
                         reveal(server, state, reflection, filter, &mut hidden, bit, id, parent, &mut messages);
                         for revealed in messages.drain(..) {
-                            push(&mut shared, bit, revealed);
+                            push(&mut shared, &mut views.per, bit, revealed);
                         }
                     }
                 }
@@ -1451,7 +1569,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
             }
             Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Grip { .. } => live,
         };
-        push(&mut shared, mask, message);
+        push(&mut shared, &mut views.per, mask, message);
     }
     drop(hidden);
     // each client's counts: its messages, the instances it was sent, the writes
@@ -1460,9 +1578,10 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
         let bit = link.bit.get();
         let slot = bit.trailing_zeros() as usize;
         let is_live = live & bit != 0;
-        let count = counts[slot] + if is_live { all_count } else { 0 };
-        let created = created_per[slot] + if is_live { all_created } else { 0 };
-        let writes = writes_per[slot] + if is_live { all_writes } else { 0 };
+        let (p_count, p_created, p_writes) = if has_partial { views.per[slot] } else { (0, 0, 0) };
+        let count = p_count + if is_live { all_count } else { 0 };
+        let created = p_created + if is_live { all_created } else { 0 };
+        let writes = p_writes + if is_live { all_writes } else { 0 };
         if created != 0 || writes != 0 {
             let mut stats = link.stats.borrow_mut();
             stats.writes += writes;
@@ -1560,14 +1679,6 @@ fn late_value(state: &State, reflection: &Reflection, id: InstanceId, name: Name
 #[inline]
 fn sent_and_replicated(state: &State, id: InstanceId) -> bool {
     state.dom.get(id).is_some_and(|instance| instance.flags & (flags::SENT | flags::REPLICATED) == flags::SENT | flags::REPLICATED)
-}
-
-/// A Player the client has a copy of that left the containers in this frame: what changed on it while it was in them (its
-/// Character's change in its leave, services/players.rs) still goes out, in its place before the leave (measured: a client sees
-/// its own and other players' CharacterRemoving and Character's change before the player's removal). A change made once it was
-/// out is never logged.
-fn leaving_player(state: &State, reflection: &Reflection, id: InstanceId) -> bool {
-    state.dom.get(id).is_some_and(|instance| instance.flags & (flags::SENT | flags::REPLICATED) == flags::SENT && reflection.class_id("Player") == Some(instance.class))
 }
 
 /// One logged move ([`Change::Moved`]); `last`: the batch holds no later move of the instance

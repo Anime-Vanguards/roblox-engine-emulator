@@ -74,6 +74,8 @@ pub struct Endpoint {
     pub links: RefCell<Vec<Rc<Bridge>>>,
     /// A server of several clients: per-instance visibility masks across all clients (replicate.rs [`HiddenTable`])
     hidden: RefCell<replicate::HiddenTable>,
+    /// Persistent parent-to-mask view cache across server frames (replicate.rs [`Views`]), allocated on first routed flush
+    views: RefCell<Option<Box<replicate::Views>>>,
 }
 
 impl Endpoint {
@@ -85,6 +87,7 @@ impl Endpoint {
             lazy: Default::default(),
             links: RefCell::new(vec![bridge.clone()]),
             hidden: Default::default(),
+            views: RefCell::new(None),
         }
     }
 }
@@ -553,8 +556,9 @@ pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaRe
             crate::scheduler::share_frame(&link.server.engine, client, duration);
         }
         crate::scheduler::step_one(&link.server.lua, &link.server.engine, duration)?;
-        replicate::flush(&link.server.engine, bridge);
-        bridge.seal(Side::Server);
+        if !replicate::flush_and_seal(&link.server.engine, bridge) {
+            bridge.seal(Side::Server);
+        }
         // (the server took the player out in this frame: the client gets the frame, its own leave in it, then nothing more)
         if stepping(bridge) && !bridge.cut.get() && player_gone(&link.server.engine, bridge) {
             cut(&link.server.lua, &link.server.engine, bridge)?;
