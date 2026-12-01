@@ -401,6 +401,8 @@ pub(crate) mod class_flags {
     pub const TRUSS_PART: u32 = 1 << 15;
     /// A LayerCollector (ScreenGui, SurfaceGui, BillboardGui): a GUI object below one is drawn and laid out (cost.rs GUI_PLAIN)
     pub const LAYER_COLLECTOR: u32 = 1 << 16;
+    /// A Tool or subclass (Flag): guards ContextActionService and tool hooks on `reparent`
+    pub const TOOL: u32 = 1 << 17;
 }
 
 /// Precomputed per-class parent-rule tags (`ClassInfo::parent_rule`) checked by `instance::parent_rule`.
@@ -1749,6 +1751,7 @@ impl Reflection {
         let model = cid("Model");
         let world_model = cid("WorldModel");
         let truss_part = cid("TrussPart");
+        let tool = cid("Tool");
         let effects: [Option<ClassId>; 8] = [
             cid("ParticleEmitter"), cid("Beam"), cid("Trail"), cid("Light"),
             cid("Highlight"), cid("Fire"), cid("Smoke"), cid("Sparkles"),
@@ -1778,6 +1781,7 @@ impl Reflection {
             if is(model) && !is(world_model) { flags |= class_flags::MODEL_NOT_WORLD; }
             if is(truss_part) { flags |= class_flags::TRUSS_PART; }
             if is(layer_collector) { flags |= class_flags::LAYER_COLLECTOR; }
+            if is(tool) { flags |= class_flags::TOOL; }
 
             let mut rule = match &*class.name {
                 "AdPortal" => parent_rules::AD_PORTAL,

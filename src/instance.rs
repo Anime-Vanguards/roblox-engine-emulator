@@ -654,8 +654,14 @@ pub fn notify_changed(
 
 /// NotifyChanged's events (Changed and the property signals, with the derived views').
 fn notify_changed_events(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, name: NameId, old: Option<&Value>) {
+    // Nothing fires on an instance with no signals created (derived::changed_views only computes views that someone listens to)
+    let instance = state.dom.at(id);
+    if !instance.has_cold() || instance.cold().signals.is_none() {
+        return;
+    }
+    let class = instance.class;
     // An Attachment's CFrame: its own list of Changed events, the views' events left out (derived::AttachmentEvents)
-    if let Some(events) = hooks.derived.attachment_events(reflection, state.dom.at(id).class, name) {
+    if let Some(events) = hooks.derived.attachment_events(reflection, class, name) {
         let cframe_of = |value: Option<&Value>| match value {
             Some(Value::Dom(variant)) => match &**variant {
                 rbx_dom_weak::types::Variant::CFrame(cframe) => Some(*cframe),
@@ -1193,7 +1199,7 @@ fn reparent(
         if parent == id {
             return Err(ScriptError::plain(format!("Attempt to set {} as its own parent", named(state, reflection, id))));
         }
-        if state.dom.is_descendant_of(parent, id) {
+        if !state.dom.at(id).children.is_empty() && state.dom.is_descendant_of(parent, id) {
             return Err(ScriptError::plain(format!(
                 "Attempt to set parent of {} to {} would result in circular reference",
                 named(state, reflection, id),
@@ -1296,10 +1302,16 @@ fn reparent(
         state.sched.charge(work);
         crate::boundary::add_cost(work);
     }
+    let id_class = state.dom.at(id).class;
+    let is_any_tool = reflection.class(id_class).flags & crate::reflection::class_flags::TOOL != 0;
     notify_changed_hooks(state, reflection, hooks, id, K::Parent as NameId, None);
     if let Some(old) = old_parent {
-        super::services::context_actions::tool_moved(state, reflection, id, old, false);
-        fire_event_measured(state, old, K::ChildRemoved as NameId, vec![Value::Instance(id)], SignalKind::ChildRemoved);
+        if is_any_tool {
+            super::services::context_actions::tool_moved(state, reflection, id, old, false);
+        }
+        if let Some(signal) = existing_event(state, old, K::ChildRemoved as NameId) {
+            fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildRemoved);
+        }
     }
     if let Some(parent) = new_parent {
         // (Studio: every DescendantAdded of the subtree, then any before-child-added setup such as Players.PlayerAdded, then ChildAdded)
@@ -1312,7 +1324,9 @@ fn reparent(
         for hook in &hooks.before_child_added {
             hook(state, hooks, id, old_parent, parent);
         }
-        super::services::context_actions::tool_moved(state, reflection, id, parent, true);
+        if is_any_tool {
+            super::services::context_actions::tool_moved(state, reflection, id, parent, true);
+        }
         if let Some(signal) = existing_event(state, parent, K::ChildAdded as NameId) {
             fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildAdded);
         }
@@ -1326,10 +1340,14 @@ fn reparent(
     }
     // (an equipped tool leaving its model: its grip and Unequipped, after the new parent's ChildAdded and before its AncestryChanged:
     // services/tools.rs)
-    if let Some(old) = old_parent
-        && state.collection.tools.has_held()
-    {
-        super::services::tools::left(state, reflection, hooks, id, old, new_parent, inside_before && !inside_after);
+    if is_any_tool {
+        if let Some(old) = old_parent
+            && state.collection.tools.has_held()
+        {
+            super::services::tools::left(state, reflection, hooks, id, old, new_parent, inside_before && !inside_after);
+        }
+    } else if inside_before && !inside_after && state.collection.tools.has_held() {
+        super::services::tools::left_data_model(state, reflection, hooks, id);
     }
     fire_ancestry_changed(state, id, new_parent, &old_chain);
     // (the moved instance's own Changed("Parent") and Parent property signal come last: measured with the others)
@@ -1348,7 +1366,7 @@ fn reparent(
     }
     // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now; a model coming
     // into the DataModel equips its tools in the Workspace: services/tools.rs)
-    if Some(state.dom.at(id).class) == state.collection.tools.class {
+    if is_any_tool && Some(id_class) == state.collection.tools.class {
         super::services::tools::moved(state, reflection, hooks, id, old_parent, new_parent);
     } else if inside_after && !inside_before && state.collection.tools.takes_entries() {
         super::services::tools::entered_data_model(state, reflection, hooks, id);
@@ -1356,7 +1374,9 @@ fn reparent(
     // Joints and parts entering a WorldRoot link up, and those leaving every world leave their parts' lists of active joints
     // (world::joints)
     super::world::joints::reparented(state, reflection, hooks, id, old_parent, new_parent);
-    super::world::broadphase::settle(state, reflection);
+    if !state.joints.grid_links.is_empty() || state.spatial.has_pending() {
+        super::world::broadphase::settle(state, reflection);
+    }
     Ok(())
 }
 

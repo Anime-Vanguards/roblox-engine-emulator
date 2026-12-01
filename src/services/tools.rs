@@ -193,6 +193,8 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
     else {
         return;
     };
+    // Track Tool count in Dom so entered_data_model skips scanning children of containers when no Tool exists
+    state.dom.count_of_class(tool);
     state.collection.tools.class = Some(tool);
     state.collection.tools.server = server;
     state.collection.tools.names = Some(Names {
@@ -340,7 +342,7 @@ pub(crate) fn left(state: &mut State, reflection: &Reflection, hooks: &Hooks, id
 /// (measured: Unequipped fires, the server removes the grip, a client keeps its own); a server's and a lone client's are equipped
 /// again when the model comes back in the Workspace ([`entered_data_model`]). A move within the DataModel changes nothing.
 #[inline(never)]
-fn left_data_model(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId) {
+pub(crate) fn left_data_model(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId) {
     let tools = &state.collection.tools;
     let Some(names) = tools.names else { return };
     if !tools.held.iter().any(|held| held.holder == id || state.dom.is_descendant_of(held.holder, id)) {
@@ -375,8 +377,11 @@ fn left_data_model(state: &mut State, reflection: &Reflection, hooks: &Hooks, id
 /// DataModel with its tools: a Clone's). A server's and a lone client's; a loopback client's copies' tools come in one by one.
 #[inline]
 pub(crate) fn entered_data_model(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId) {
-    // (nothing waits and nothing in it can be a model's tool: the common entry, a leaf)
-    if state.collection.tools.waiting.is_empty() && state.dom.at(id).children.is_empty() {
+    // (nothing waits and either no children or no Tool exists in the DOM at all)
+    if state.collection.tools.waiting.is_empty()
+        && (state.dom.at(id).children.is_empty()
+            || state.collection.tools.class.is_some_and(|tool| state.dom.tracked_count(tool) == 0))
+    {
         return;
     }
     entered_data_model_with(state, reflection, hooks, id);
@@ -392,7 +397,11 @@ fn entered_data_model_with(state: &mut State, reflection: &Reflection, hooks: &H
         state.collection.tools.waiting = out;
         found = inside;
     }
-    if humanoid_of(state, reflection, &names, id).is_some() {
+    // Check for a direct Tool child first (one u32 class compare per child, no reflection lookup) before scanning for a Humanoid
+    if state.dom.tracked_count(names.tool) > 0
+        && state.dom.at(id).children.iter().any(|&child| is_tool(state, &names, child))
+        && humanoid_of(state, reflection, &names, id).is_some()
+    {
         for &child in state.dom.at(id).children.iter() {
             if is_tool(state, &names, child) && !found.iter().any(|&(tool, _)| tool == child) {
                 found.push((child, id));
