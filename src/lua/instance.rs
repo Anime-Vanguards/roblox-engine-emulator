@@ -1414,11 +1414,11 @@ pub fn set_parent(engine: &Engine, id: InstanceId, parent: Option<InstanceId>) -
     }
     let hooks = engine.hooks.borrow();
     let mut state = engine.state.borrow_mut();
-    let moved = state.dom.get(id).is_some_and(|instance| instance.parent != parent);
+    let (moved, is_part) = state.dom.get(id).map_or((false, false), |instance| {
+        (instance.parent != parent, engine.reflection.class(instance.class).flags & crate::reflection::class_flags::BASE_PART != 0)
+    });
     core::set_parent(&mut state, &engine.reflection, &hooks, id, parent).map_err(Flow::Error)?;
-    if moved && let Some(class) = state.dom.get(id).map(|instance| instance.class)
-        && engine.reflection.class(class).flags & crate::reflection::class_flags::BASE_PART != 0
-    {
+    if moved && is_part && state.dom.get(id).is_some() {
         let (_, levels) = crate::world::placement(&state.dom, &engine.reflection, engine.world().workspace, id);
         let seconds = if levels > 0 { changed_levels(&state, id, "Parent", false, levels, None) } else { 0.0 };
         if seconds > 0.0 {
@@ -1638,41 +1638,47 @@ pub fn pivot_cold(engine: &Engine, id: InstanceId) -> f64 {
 
 /// InstanceModule.Clone (materializing the subtree first).
 pub fn clone(engine: &Engine, id: InstanceId) -> Option<InstanceId> {
-    if matches!(engine.state.borrow().dom.raw_get(id, K::Archivable as NameId), Some(Value::Bool(false))) {
-        return None;
-    }
-    // (a playing client and a server copy no Player, its Archivable true or not: Clone answers nil, at identity 2 and 4 alike;
-    // measured, roblox-sim 0.747, tools/parity/probes/player_new.luau. The edit run context, not measured, copies one.)
-    if !engine.options.edit_mode() && &*engine.reflection.class(engine.state.borrow().dom.at(id).class).name == "Player" {
-        return None;
-    }
-    // (the template's root was touched by the call itself: whether that touch found it cold)
-    let root_cold = engine.state.borrow().sched.touched.borrow_mut().take_last_cold();
+    let root_cold = {
+        let state = engine.state.borrow();
+        if matches!(state.dom.raw_get(id, K::Archivable as NameId), Some(Value::Bool(false))) {
+            return None;
+        }
+        // (a playing client and a server copy no Player, its Archivable true or not: Clone answers nil, at identity 2 and 4 alike;
+        // measured, roblox-sim 0.747, tools/parity/probes/player_new.luau. The edit run context, not measured, copies one.)
+        if !engine.options.edit_mode() && &*engine.reflection.class(state.dom.at(id).class).name == "Player" {
+            return None;
+        }
+        // (the template's root was touched by the call itself: whether that touch found it cold)
+        state.sched.touched.borrow_mut().take_last_cold()
+    };
     project::materialize_deep(engine, id);
     let mut state = engine.state.borrow_mut();
     let (copy, pairs) = core::clone_instance_mapped(&mut state, &engine.reflection, id).unzip();
-    if let Some(copy) = copy {
+    if let (Some(_), Some(pairs)) = (copy, pairs.as_ref()) {
+        // `pairs` is already in exact preorder (root first, depth-first), matching `once(copy).chain(dom.descendants(copy))`
         let mut work: f64 = 0.0;
-        for node in std::iter::once(copy).chain(state.dom.descendants(copy)) {
-            let class = state.dom.at(node).class;
-            let price = crate::cost::cloned(&engine.reflection, class);
-            work += price;
-            // (where each instance's price came from: cost.rs cloned_kinds)
-            state.sched.touched.borrow().book_kinds_with(price, || crate::cost::cloned_kinds(&engine.reflection, class));
-        }
-        // (the frame's first clone, and of each class it holds, runs the engine's code for it cold; a template no code touched this
-        // frame is read cold: cost.rs Path::Clone, first_cloned, clone_cold. The copy is made now, so it is hot.)
         {
             let mut touched = state.sched.touched.borrow_mut();
+            for &(_, node) in pairs {
+                let class = state.dom.at(node).class;
+                let price = touched.cloned(&engine.reflection, class);
+                work += price;
+                // (where each instance's price came from: cost.rs cloned_kinds)
+                touched.book_kinds_with(price, || crate::cost::cloned_kinds(&engine.reflection, class));
+            }
+            // (the frame's first clone, and of each class it holds, runs the engine's code for it cold; a template no code touched this
+            // frame is read cold: cost.rs Path::Clone, first_cloned, clone_cold. The copy is made now, so it is hot.)
             work += touched.first_path(crate::cost::Path::Clone);
             work += touched.cloned_source(id.index, state.dom.at(id).class, Some(root_cold));
-            for node in state.dom.descendants(id) {
-                work += touched.cloned_source(node.index, state.dom.at(node).class, None);
+            if !state.dom.at(id).children.is_empty() {
+                for node in state.dom.descendants(id) {
+                    work += touched.cloned_source(node.index, state.dom.at(node).class, None);
+                }
             }
-            for node in std::iter::once(copy).chain(state.dom.descendants(copy)) {
+            for &(_, node) in pairs {
                 touched.mark(node.index);
-                touched.count(|ops| ops.cloned += 1);
             }
+            touched.count(|ops| ops.cloned += pairs.len() as u64);
         }
         state.sched.charge(work);
         crate::boundary::add_cost(work);

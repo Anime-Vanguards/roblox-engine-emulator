@@ -451,7 +451,11 @@ pub fn attribute_signal(state: &mut State, id: InstanceId, name: &Str) -> Signal
 
 #[inline]
 fn existing_event(state: &State, id: InstanceId, name: NameId) -> Option<SignalId> {
-    state.dom.at(id).cold().signals.as_ref().and_then(|s| s.event(name))
+    let instance = state.dom.at(id);
+    if !instance.has_cold() {
+        return None;
+    }
+    instance.cold().signals.as_ref().and_then(|s| s.event(name))
 }
 
 /// Whether `id`'s event `name` has any connected handler or waiter (lets callers skip building event arguments).
@@ -788,29 +792,114 @@ fn fire_changed(state: &mut State, reflection: &Reflection, id: InstanceId, name
 
 // Hierarchy
 
+/// Cap on retained capacity for thread-local walk stacks.
+const SCRATCH_CAP: usize = 4096;
+
+enum CopyStep {
+    /// Copy the instance, then its subtree under the copy of the second (none for the root)
+    Copy(InstanceId, Option<InstanceId>),
+    /// Attach the copy to its parent's copy, its subtree made
+    Attach(InstanceId, InstanceId),
+}
+
+thread_local! {
+    static MOVE_WALK: std::cell::RefCell<Vec<(InstanceId, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static CARRY_WALK: std::cell::RefCell<Vec<(InstanceId, usize, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static COPY_WALK: std::cell::RefCell<Vec<CopyStep>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[inline]
+fn with_scratch<T, R>(cell: &'static std::thread::LocalKey<std::cell::RefCell<Vec<T>>>, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
+    cell.with(|slot| match slot.try_borrow_mut() {
+        Ok(mut vec) => {
+            vec.clear();
+            let result = f(&mut vec);
+            vec.clear();
+            if vec.capacity() > SCRATCH_CAP {
+                vec.shrink_to(SCRATCH_CAP);
+            }
+            result
+        }
+        Err(_) => {
+            let mut vec = Vec::new();
+            f(&mut vec)
+        }
+    })
+}
+
+/// One preorder walk of a non-leaf subtree crossing the DataModel edge (`inside_before != inside_after`):
+/// sums per-instance `cost::moved` in exact preorder, counts nested depths (`nested`) and instances (`count`),
+/// checks for any `BasePart` (`has_part`) and any descendant `Sound` (`has_sound`), and updates `touched.entered`
+/// when entering or leaving the Workspace (`placed_now`).
+fn walk_crossing(
+    state: &State,
+    reflection: &Reflection,
+    touched: &mut crate::cost::Touched,
+    id: InstanceId,
+    placed_now: Option<bool>,
+) -> (f64, [usize; 2], usize, bool, bool) {
+    let sound_class = state.sounds.sound_class();
+    let root = state.dom.at(id);
+    let root_part = touched.kind(root.class) == crate::cost::ColdKind::Part;
+    let mut moved_sum = touched.moved(reflection, root.class);
+    let mut nested = [0usize; 2];
+    let mut count = 1usize;
+    let mut has_part = root_part;
+    let mut has_sound = false;
+    if let Some(now_placed) = placed_now {
+        touched.set_entered(id.index, now_placed);
+    }
+    with_scratch(&MOVE_WALK, |stack| {
+        stack.extend(root.children.iter().rev().map(|&child| (child, 1usize)));
+        while let Some((node, depth)) = stack.pop() {
+            let instance = state.dom.at(node);
+            let class = instance.class;
+            let part = touched.kind(class) == crate::cost::ColdKind::Part;
+            moved_sum += touched.moved(reflection, class);
+            nested[usize::from(part)] += depth - 1;
+            count += 1;
+            has_part |= part;
+            if class == sound_class {
+                has_sound = true;
+            }
+            if let Some(now_placed) = placed_now {
+                touched.set_entered(node.index, now_placed);
+            }
+            if !instance.children.is_empty() {
+                let child_depth = depth + 1;
+                stack.extend(instance.children.iter().rev().map(|&child| (child, child_depth)));
+            }
+        }
+    });
+    (moved_sum, nested, count, has_part, has_sound)
+}
+
 /// What a move inside the DataModel from `old_parent` to `new_parent`, keeping `kept` ancestors, costs for the instances it carries,
 /// `id`'s subtree, in one walk of it (cost.rs): each instance by its class and depth ([`crate::cost::reparented`]); each part whose
 /// world changes, by the worlds it leaves and joins ([`crate::cost::WORLD_WORKSPACE_PART`], [`crate::cost::WORLD_MODEL_PART`]: a
 /// part below a WorldRoot of the subtree keeps its world); and each instance again when the move takes the subtree into or out of
-/// the Workspace's (`placed`).
+/// the Workspace (`placed_now`). Also returns `(nested_parts, count, has_part)` and updates `touched.entered` when `placed_now` is set.
+#[allow(clippy::too_many_arguments)]
 fn carried(
     state: &State,
     reflection: &Reflection,
+    touched: &mut crate::cost::Touched,
     id: InstanceId,
     old_parent: Option<InstanceId>,
     new_parent: Option<InstanceId>,
     kept: usize,
-    placed: bool,
-) -> f64 {
-    let touched = state.sched.touched.borrow();
+    placed_now: Option<bool>,
+) -> (f64, usize, usize, bool) {
+    let world_root = touched.world_root;
+    let workspace = touched.workspace;
     // (a part's world: the parent, or its nearest WorldRoot ancestor, read from the homes the dom keeps)
     let world = |parent: Option<InstanceId>| {
-        let (parent, world_root) = (parent?, touched.world_root?);
+        let (parent, world_root) = (parent?, world_root?);
         std::iter::successors(Some(parent), |&node| state.dom.home_step(node)).find(|&node| reflection.class(state.dom.at(node).class).is_a(world_root))
     };
     let price = |world: Option<InstanceId>| match world {
         None => 0.0,
-        Some(world) if Some(world) == touched.workspace => crate::cost::WORLD_WORKSPACE_PART,
+        Some(world) if Some(world) == workspace => crate::cost::WORLD_WORKSPACE_PART,
         Some(_) => crate::cost::WORLD_MODEL_PART,
     };
     // (each instance, past the 2 kept ancestors its class's price was measured at, pays for the others: the same for every one)
@@ -825,58 +914,95 @@ fn carried(
                 work += price(before) + price(after);
             }
         }
-        if placed {
+        if let Some(now_placed) = placed_now {
             work += if part { crate::cost::PLACED_PART } else { crate::cost::PLACED_OTHER };
+            touched.set_entered(id.index, now_placed);
         }
-        return work;
+        return (work, 0, 1, part);
     }
     let (before, after) = (world(old_parent), world(new_parent));
     let crossed = if before == after { 0.0 } else { price(before) + price(after) };
-    let (mut work, mut nested) = (0.0, [0, 0]);
+    let (mut work, mut nested, mut count, mut has_part) = (0.0, [0usize; 2], 0usize, false);
     // (each instance with its depth below the moved one, and whether a WorldRoot of the subtree holds it: the moved one never)
-    let mut walk = vec![(id, 0usize, false)];
-    while let Some((node, depth, held)) = walk.pop() {
-        let instance = state.dom.at(node);
-        let part = touched.kind(instance.class) == crate::cost::ColdKind::Part;
-        work += touched.reparented(instance.class) + each;
-        nested[usize::from(part)] += depth.saturating_sub(1);
-        if part && !held {
-            work += crossed;
-        }
-        if placed {
-            work += if part { crate::cost::PLACED_PART } else { crate::cost::PLACED_OTHER };
-        }
-        let below = held || state.dom.is_home(node);
-        walk.extend(instance.children.iter().map(|&child| (child, depth + 1, below)));
-    }
-    work + crate::cost::nested(crate::cost::REPARENTED_NESTED, nested)
-}
-
-/// How many instances `id`'s subtree holds, itself included, and the levels they sit below it past the first, summed for its other
-/// instances and its parts (cost.rs nested, REPARENTED_LOOSE_NESTED, MOVED_NESTED: a flat subtree has none).
-fn subtree_depths(state: &State, id: InstanceId) -> (usize, [usize; 2]) {
-    if state.dom.at(id).children.is_empty() {
-        return (1, [0, 0]);
-    }
-    let touched = state.sched.touched.borrow();
-    let (mut count, mut nested) = (0, [0, 0]);
-    let mut walk = vec![(id, 0usize)];
-    while let Some((node, depth)) = walk.pop() {
-        let instance = state.dom.at(node);
-        count += 1;
-        nested[usize::from(touched.kind(instance.class) == crate::cost::ColdKind::Part)] += depth.saturating_sub(1);
-        let child_depth = depth + 1;
-        for &child in instance.children.iter() {
-            let child_inst = state.dom.at(child);
-            if child_inst.children.is_empty() {
-                count += 1;
-                nested[usize::from(touched.kind(child_inst.class) == crate::cost::ColdKind::Part)] += depth;
-            } else {
-                walk.push((child, child_depth));
+    with_scratch(&CARRY_WALK, |walk| {
+        walk.push((id, 0usize, false));
+        while let Some((node, depth, held)) = walk.pop() {
+            let instance = state.dom.at(node);
+            let part = touched.kind(instance.class) == crate::cost::ColdKind::Part;
+            work += touched.reparented(instance.class) + each;
+            nested[usize::from(part)] += depth.saturating_sub(1);
+            count += 1;
+            has_part |= part;
+            if part && !held {
+                work += crossed;
+            }
+            if let Some(now_placed) = placed_now {
+                work += if part { crate::cost::PLACED_PART } else { crate::cost::PLACED_OTHER };
+                touched.set_entered(node.index, now_placed);
+            }
+            if !instance.children.is_empty() {
+                let below = held || state.dom.is_home(node);
+                walk.extend(instance.children.iter().map(|&child| (child, depth + 1, below)));
             }
         }
+    });
+    (work + crate::cost::nested(crate::cost::REPARENTED_NESTED, nested), nested[1], count, has_part)
+}
+
+/// How many instances a subtree outside the DataModel holds, itself included, and the levels they sit below it past the first,
+/// summed for its other instances and its parts (cost.rs nested, REPARENTED_LOOSE_NESTED: a flat subtree has none).
+fn walk_loose(
+    state: &State,
+    touched: &mut crate::cost::Touched,
+    id: InstanceId,
+    placed_now: Option<bool>,
+) -> (usize, [usize; 2], bool) {
+    let root = state.dom.at(id);
+    let root_part = touched.kind(root.class) == crate::cost::ColdKind::Part;
+    if let Some(now_placed) = placed_now {
+        touched.set_entered(id.index, now_placed);
     }
-    (count, nested)
+    if root.children.is_empty() {
+        return (1, [0, 0], root_part);
+    }
+    let (mut count, mut nested, mut has_part) = (1usize, [0usize; 2], root_part);
+    with_scratch(&MOVE_WALK, |walk| {
+        for &child in root.children.iter() {
+            let child_inst = state.dom.at(child);
+            let part = touched.kind(child_inst.class) == crate::cost::ColdKind::Part;
+            has_part |= part;
+            if let Some(now_placed) = placed_now {
+                touched.set_entered(child.index, now_placed);
+            }
+            if child_inst.children.is_empty() {
+                count += 1;
+            } else {
+                walk.push((child, 1usize));
+            }
+        }
+        while let Some((node, depth)) = walk.pop() {
+            let instance = state.dom.at(node);
+            let part = touched.kind(instance.class) == crate::cost::ColdKind::Part;
+            count += 1;
+            nested[usize::from(part)] += depth - 1;
+            let child_depth = depth + 1;
+            for &child in instance.children.iter() {
+                let child_inst = state.dom.at(child);
+                let cpart = touched.kind(child_inst.class) == crate::cost::ColdKind::Part;
+                has_part |= cpart;
+                if let Some(now_placed) = placed_now {
+                    touched.set_entered(child.index, now_placed);
+                }
+                if child_inst.children.is_empty() {
+                    count += 1;
+                    nested[usize::from(cpart)] += depth;
+                } else {
+                    walk.push((child, child_depth));
+                }
+            }
+        }
+    });
+    (count, nested, has_part)
 }
 
 /// Stack-backed ancestor chain (avoids two heap allocations per reparent for trees up to 16 deep).
@@ -933,12 +1059,17 @@ fn ancestry(state: &State, from: Option<InstanceId>) -> AncestryChain {
 /// GetDescendants' order (the root first, depth first), every ancestor in `ancestors` (nearest first) that has the event.
 /// An ancestor the subtree stays under (a move inside one folder) fires nothing: the caller leaves it out.
 fn fire_descendant_events(state: &mut State, ancestors: &[InstanceId], root: InstanceId, event: NameId) {
-    let listeners: Vec<SignalId> = ancestors.iter().filter_map(|&node| existing_event(state, node, event)).collect();
+    let mut listeners: Vec<SignalId> = Vec::new();
+    for &node in ancestors {
+        if let Some(signal) = existing_event(state, node, event)
+            && state.signals.has_handlers(signal)
+        {
+            listeners.push(signal);
+        }
+    }
     if listeners.is_empty() {
         return;
     }
-    let mut nodes = vec![root];
-    nodes.extend(state.dom.descendants(root));
     let kind = if event == K::DescendantAdded as NameId {
         SignalKind::DescendantAdded
     } else if event == K::DescendantRemoving as NameId {
@@ -946,6 +1077,14 @@ fn fire_descendant_events(state: &mut State, ancestors: &[InstanceId], root: Ins
     } else {
         SignalKind::Unmeasured
     };
+    if state.dom.at(root).children.is_empty() {
+        for &signal in &listeners {
+            fire_measured(state, signal, vec![Value::Instance(root)], kind);
+        }
+        return;
+    }
+    let mut nodes = vec![root];
+    nodes.extend(state.dom.descendants(root));
     for node in nodes {
         for &signal in &listeners {
             fire_measured(state, signal, vec![Value::Instance(node)], kind);
@@ -1230,49 +1369,60 @@ fn reparent(
     let (was_inside, now_inside) = if state.collection.tagged { (inside_before, inside_after) } else { (false, false) };
     // (entering the Workspace: the frame's first entry runs the engine's code for it cold, the first part's more (cost.rs Path::Enter,
     // EnterPart); each instance's entry is noted, so a destroy knows the engine took it into its frame work: destroy_live)
-    let workspace = state.sched.touched.borrow().workspace;
-    let placed = |state: &State, parent: Option<InstanceId>| {
-        workspace.is_some_and(|workspace| parent.is_some_and(|parent| parent == workspace || state.dom.is_descendant_of_home(parent, workspace)))
-    };
-    let (was_placed, now_placed) = (placed(state, old_parent), placed(state, new_parent));
     // the work clock (crate::cost): the chains' walks, and Studio's cost of a subtree entering or leaving the DataModel, or of what a
-    // move inside it or outside it carries
+    // move inside it or outside it carries — computed with `touched.entered` and descendant Sound presence in a single subtree walk.
     let chains = crate::cost::reparent_chains(old_chain.len(), new_chain.len(), kept);
-    let work = if inside_before != inside_after {
-        crate::cost::MOVE_BASE
-            + std::iter::once(id).chain(state.dom.descendants(id)).map(|node| crate::cost::moved(reflection, state.dom.at(node).class)).sum::<f64>()
-            + crate::cost::nested(crate::cost::MOVED_NESTED, subtree_depths(state, id).1)
-    } else if inside_after {
-        crate::cost::REPARENTED + carried(state, reflection, id, old_parent, new_parent, kept, was_placed != now_placed)
-    } else {
-        let (count, nested) = subtree_depths(state, id);
-        crate::cost::REPARENTED_LOOSE + count as f64 * crate::cost::REPARENTED_LOOSE_INSTANCE + crate::cost::nested(crate::cost::REPARENTED_LOOSE_NESTED, nested)
-    } + chains
-        // (parts taken into or out of the Workspace, for how deep they sit below the moved instance: cost.rs PLACED_NESTED_PART)
-        + if was_placed != now_placed { subtree_depths(state, id).1[1] as f64 * crate::cost::PLACED_NESTED_PART[usize::from(was_placed)] } else { 0.0 };
-    state.sched.charge(work);
-    crate::boundary::add_cost(work);
-    if was_placed != now_placed {
+    let (work, first, has_sound) = {
         let mut touched = state.sched.touched.borrow_mut();
+        let (was_placed, now_placed) = match touched.workspace {
+            Some(ws) => (old_chain.contains(&ws), new_chain.contains(&ws)),
+            None => (false, false),
+        };
+        let placed_changed = was_placed != now_placed;
+        let placed_now = placed_changed.then_some(now_placed);
+        let (branch, nested_parts, count, has_part, has_sound) = if inside_before != inside_after {
+            let root = state.dom.at(id);
+            if root.children.is_empty() {
+                let root_part = touched.kind(root.class) == crate::cost::ColdKind::Part;
+                if let Some(now_placed) = placed_now {
+                    touched.set_entered(id.index, now_placed);
+                }
+                let branch = crate::cost::MOVE_BASE + touched.moved(reflection, root.class);
+                (branch, 0, 1, root_part, false)
+            } else {
+                let (moved_sum, nested, count, has_part, has_sound) = walk_crossing(state, reflection, &mut touched, id, placed_now);
+                let branch = crate::cost::MOVE_BASE + moved_sum + crate::cost::nested(crate::cost::MOVED_NESTED, nested);
+                (branch, nested[1], count, has_part, has_sound)
+            }
+        } else if inside_after {
+            let (carried_work, nested_parts, count, has_part) = carried(state, reflection, &mut touched, id, old_parent, new_parent, kept, placed_now);
+            (crate::cost::REPARENTED + carried_work, nested_parts, count, has_part, false)
+        } else {
+            let (count, nested, has_part) = walk_loose(state, &mut touched, id, placed_now);
+            let branch = crate::cost::REPARENTED_LOOSE
+                + count as f64 * crate::cost::REPARENTED_LOOSE_INSTANCE
+                + crate::cost::nested(crate::cost::REPARENTED_LOOSE_NESTED, nested);
+            (branch, nested[1], count, has_part, false)
+        };
+        // (parts taken into or out of the Workspace, for how deep they sit below the moved instance: cost.rs PLACED_NESTED_PART)
+        let work = branch + chains + if placed_changed { nested_parts as f64 * crate::cost::PLACED_NESTED_PART[usize::from(was_placed)] } else { 0.0 };
         let mut first = 0.0;
-        let mut part = false;
-        for node in std::iter::once(id).chain(state.dom.descendants(id)) {
-            touched.set_entered(node.index, now_placed);
-            touched.count(|ops| ops.entered += u64::from(now_placed));
-            part = part || touched.kind(state.dom.at(node).class) == crate::cost::ColdKind::Part;
-        }
-        if now_placed {
+        if placed_changed && now_placed {
+            touched.count(|ops| ops.entered += count as u64);
             first += touched.first_path(crate::cost::Path::Enter);
-            if part {
+            if has_part {
                 first += touched.first_path(crate::cost::Path::EnterPart);
             }
         }
-        drop(touched);
-        if first > 0.0 {
-            state.sched.charge(first);
-            crate::boundary::add_cost(first);
-        }
+        (work, first, has_sound)
+    };
+    state.sched.charge(work);
+    crate::boundary::add_cost(work);
+    if first > 0.0 {
+        state.sched.charge(first);
+        crate::boundary::add_cost(first);
     }
+    let sv_at_walk = state.dom.structure_version;
     if let Some(old) = old_parent {
         // (a player leaving Players: its character's step and PlayerRemoving come in among its removal events, where a server
         // and a client put them: services/players.rs)
@@ -1296,7 +1446,9 @@ fn reparent(
     let released = released_primaries(state, reflection, &old_chain[..old_chain.len() - kept], id);
     // (out of the old parent and under the new one, its home in the tree worked out once: dom.rs reparent; a client looks for the
     // child from the start of its old parent's list, in the order it keeps them in: cost.rs CHILD_SEARCHED)
+    let unchanged_before = state.dom.structure_version == sv_at_walk;
     let searched = state.dom.reparent(id, new_parent);
+    let sv_after_reparent = state.dom.structure_version;
     if searched > 0 {
         let work = searched as f64 * crate::cost::CHILD_SEARCHED;
         state.sched.charge(work);
@@ -1309,7 +1461,7 @@ fn reparent(
         if is_any_tool {
             super::services::context_actions::tool_moved(state, reflection, id, old, false);
         }
-        if let Some(signal) = existing_event(state, old, K::ChildRemoved as NameId) {
+        if let Some(signal) = existing_event(state, old, K::ChildRemoved as NameId).filter(|&s| state.signals.has_handlers(s)) {
             fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildRemoved);
         }
     }
@@ -1327,13 +1479,13 @@ fn reparent(
         if is_any_tool {
             super::services::context_actions::tool_moved(state, reflection, id, parent, true);
         }
-        if let Some(signal) = existing_event(state, parent, K::ChildAdded as NameId) {
+        if let Some(signal) = existing_event(state, parent, K::ChildAdded as NameId).filter(|&s| state.signals.has_handlers(s)) {
             fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildAdded);
         }
         // (the dump's deprecated childAdded is a signal of its own that fires with ChildAdded: measured,
         // tools/parity/probes/aliases.luau)
         if let Some(alias) = reflection.child_added_alias
-            && let Some(signal) = existing_event(state, parent, alias)
+            && let Some(signal) = existing_event(state, parent, alias).filter(|&s| state.signals.has_handlers(s))
         {
             fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildAdded);
         }
@@ -1360,8 +1512,12 @@ fn reparent(
     for hook in &hooks.hierarchy_changed {
         hook(state, id, old_parent, new_parent);
     }
-    // (the Sounds that came into the DataModel or left it with it load or unload as one that moved itself: world/sound.rs tree_moved)
-    if inside_before != inside_after && !state.dom.at(id).children.is_empty() {
+    // (the Sounds that came into the DataModel or left it with it load or unload as one that moved itself: world/sound.rs tree_moved;
+    // skipped when the subtree walk above saw no descendant Sound and no hook changed the DOM hierarchy in between)
+    if inside_before != inside_after
+        && (has_sound || !unchanged_before || state.dom.structure_version != sv_after_reparent)
+        && !state.dom.at(id).children.is_empty()
+    {
         crate::world::sound::tree_moved(state, reflection, id, inside_after);
     }
     // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now; a model coming
@@ -1399,50 +1555,72 @@ pub fn clone_instance_mapped(state: &mut State, reflection: &Reflection, root: I
         return None;
     }
     let mut map: Vec<(InstanceId, InstanceId)> = Vec::new();
-    let result = copy_tree(state, reflection, root, &mut map)?;
-    let copies: rustc_hash::FxHashMap<InstanceId, InstanceId> = map.iter().copied().collect();
-    for &(_, copy) in &map {
-        if !state.dom.at(copy).has(flags::HOLDS_REFS) {
-            continue;
+    let mut flags_seen = CopySeen::default();
+    let result = copy_tree(state, reflection, root, &mut map, &mut flags_seen)?;
+    if flags_seen.refs || flags_seen.own_attrs {
+        let copies: rustc_hash::FxHashMap<InstanceId, InstanceId> = map.iter().copied().collect();
+        if flags_seen.refs {
+            for &(_, copy) in &map {
+                if !state.dom.at(copy).has(flags::HOLDS_REFS) {
+                    continue;
+                }
+                let remapped: Vec<(usize, InstanceId)> = state
+                    .dom
+                    .at(copy)
+                    .props
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, (_, value))| copies.get(&value.as_instance()?).map(|c| (index, *c)))
+                    .collect();
+                if remapped.is_empty() {
+                    continue;
+                }
+                let props = state.dom.at_mut(copy).props.own_mut();
+                for (index, target) in remapped {
+                    props[index].1 = Value::Instance(target);
+                }
+            }
         }
-        let remapped: Vec<(usize, InstanceId)> = state
-            .dom
-            .at(copy)
-            .props
-            .iter()
-            .enumerate()
-            .filter_map(|(index, (_, value))| copies.get(&value.as_instance()?).map(|c| (index, *c)))
-            .collect();
-        if remapped.is_empty() {
-            continue;
-        }
-        let props = state.dom.at_mut(copy).props.own_mut();
-        for (index, target) in remapped {
-            props[index].1 = Value::Instance(target);
+        // an attribute holding an instance of the copied tree holds its copy, one outside it keeps its target (measured, Studio 0.747,
+        // a client and a server: tools/parity/probes/datatype_edges.luau `clone-attribute`); a lazily imported plan node's attributes
+        // come from a file and hold no instance
+        if flags_seen.own_attrs {
+            for &(_, copy) in &map {
+                if !state.dom.at(copy).has_cold() {
+                    continue;
+                }
+                let crate::dom::Attributes::Own(attributes) = &state.dom.at(copy).cold().attributes else { continue };
+                let remapped: Vec<(usize, InstanceId)> =
+                    attributes.iter().enumerate().filter_map(|(index, (_, value))| copies.get(&value.as_instance()?).map(|c| (index, *c))).collect();
+                if remapped.is_empty() {
+                    continue;
+                }
+                let attributes = state.dom.at_mut(copy).cold_mut().attributes.own_mut();
+                for (index, target) in remapped {
+                    attributes[index].1 = Value::Instance(target);
+                }
+            }
         }
     }
-    // an attribute holding an instance of the copied tree holds its copy, one outside it keeps its target (measured, Studio 0.747,
-    // a client and a server: tools/parity/probes/datatype_edges.luau `clone-attribute`); a lazily imported plan node's attributes
-    // come from a file and hold no instance
-    for &(_, copy) in &map {
-        let crate::dom::Attributes::Own(attributes) = &state.dom.at(copy).cold().attributes else { continue };
-        let remapped: Vec<(usize, InstanceId)> =
-            attributes.iter().enumerate().filter_map(|(index, (_, value))| copies.get(&value.as_instance()?).map(|c| (index, *c))).collect();
-        if remapped.is_empty() {
-            continue;
-        }
-        let attributes = state.dom.at_mut(copy).cold_mut().attributes.own_mut();
-        for (index, target) in remapped {
-            attributes[index].1 = Value::Instance(target);
-        }
-    }
-    for &(_, copy) in &map {
-        let tags = state.dom.at(copy).cold().tags.clone();
-        for tag in tags {
-            super::services::tag_added(state, copy, &tag);
+    if flags_seen.tags {
+        for &(_, copy) in &map {
+            if !state.dom.at(copy).has_cold() || state.dom.at(copy).cold().tags.is_empty() {
+                continue;
+            }
+            let tags = state.dom.at(copy).cold().tags.clone();
+            for tag in tags {
+                super::services::tag_added(state, copy, &tag);
+            }
         }
     }
     Some((result, map))
+}
+
+#[derive(Default)]
+struct CopySeen {
+    refs: bool,
+    own_attrs: bool,
+    tags: bool,
 }
 
 /// Classes whose instances are copied by nothing, as if not Archivable: Clone of one is nil, a clone of what holds one leaves it out,
@@ -1459,39 +1637,39 @@ fn copy_tree(
     reflection: &Reflection,
     original: InstanceId,
     map: &mut Vec<(InstanceId, InstanceId)>,
+    seen: &mut CopySeen,
 ) -> Option<InstanceId> {
-    enum Step {
-        /// Copy the instance, then its subtree under the copy of the second (none for the root)
-        Copy(InstanceId, Option<InstanceId>),
-        /// Attach the copy to its parent's copy, its subtree made
-        Attach(InstanceId, InstanceId),
-    }
     let mut root = None;
-    let mut steps = vec![Step::Copy(original, None)];
-    while let Some(step) = steps.pop() {
-        match step {
-            Step::Attach(copy, parent) => state.dom.attach(copy, parent),
-            Step::Copy(original, parent) => {
-                let Some((copy, children)) = copy_one(state, reflection, original, map) else { continue };
-                match parent {
-                    Some(parent) => steps.push(Step::Attach(copy, parent)),
-                    None => root = Some(copy),
+    with_scratch(&COPY_WALK, |steps| {
+        steps.push(CopyStep::Copy(original, None));
+        while let Some(step) = steps.pop() {
+            match step {
+                CopyStep::Attach(copy, parent) => state.dom.attach(copy, parent),
+                CopyStep::Copy(original, parent) => {
+                    let Some(copy) = copy_one(state, reflection, original, map, seen) else { continue };
+                    match parent {
+                        Some(parent) => steps.push(CopyStep::Attach(copy, parent)),
+                        None => root = Some(copy),
+                    }
+                    let children = &state.dom.at(original).children;
+                    if !children.is_empty() {
+                        steps.extend(children.iter().rev().map(|&child| CopyStep::Copy(child, Some(copy))));
+                    }
                 }
-                steps.extend(children.into_iter().rev().map(|child| Step::Copy(child, Some(copy))));
             }
         }
-    }
+    });
     root
 }
 
-/// [`copy_tree`]'s copy of one instance, unparented, with the children of `original` to copy below it; None when it is not
-/// Archivable or its class is [`UNCOPIED`].
+/// [`copy_tree`]'s copy of one instance, unparented; None when it is not Archivable or its class is [`UNCOPIED`].
 fn copy_one(
     state: &mut State,
     reflection: &Reflection,
     original: InstanceId,
     map: &mut Vec<(InstanceId, InstanceId)>,
-) -> Option<(InstanceId, Vec<InstanceId>)> {
+    seen: &mut CopySeen,
+) -> Option<InstanceId> {
     let source = state.dom.at(original);
     let class = source.class;
     if !archivable(state, original) || reflection.class(class).uncopied {
@@ -1503,27 +1681,38 @@ fn copy_one(
     if unsaved.iter().any(|&name| props.get(name).is_some()) {
         props.own_mut().retain(|(name, _)| !unsaved.contains(name));
     }
-    let attributes = source.cold().attributes.copied();
-    let tags = source.cold().tags.clone();
-    let script = source.cold().script.clone();
     let copied_flags = source.flags
         & (flags::SCRIPT_CREATED | flags::STUDIO_ONLY | flags::MATERIALIZED | flags::JSON_MODULE | flags::HOLDS_REFS);
+    seen.refs |= copied_flags & flags::HOLDS_REFS != 0;
     let studio_node = source.studio_node();
-    let callbacks = source.cold().callbacks.clone();
-    let unmodeled = source.cold().unmodeled.clone();
-    let children = source.children.to_vec();
+    let cold_data = if source.has_cold() {
+        let cold = source.cold();
+        let attributes = cold.attributes.copied();
+        if matches!(&attributes, crate::dom::Attributes::Own(attrs) if !attrs.is_empty()) {
+            seen.own_attrs = true;
+        }
+        let tags = cold.tags.clone();
+        if !tags.is_empty() {
+            seen.tags = true;
+        }
+        Some((attributes, tags, cold.script.clone(), cold.callbacks.clone(), cold.unmodeled.clone()))
+    } else {
+        None
+    };
 
     let copy = create(state, reflection, class);
     {
         let target = state.dom.at_mut(copy);
         target.props = props;
-        target.set_attributes(attributes);
-        target.set_tags(tags);
-        target.set_script(script);
         target.flags |= copied_flags;
         target.set_studio_node(studio_node);
-        target.set_callbacks(callbacks);
-        target.set_unmodeled(unmodeled);
+        if let Some((attributes, tags, script, callbacks, unmodeled)) = cold_data {
+            target.set_attributes(attributes);
+            target.set_tags(tags);
+            target.set_script(script);
+            target.set_callbacks(callbacks);
+            target.set_unmodeled(unmodeled);
+        }
     }
     // (a copy of one of the harness's own scripts is the harness's too, whoever clones it: lua/modules.rs private_realm)
     if state.dom.harness_owned(original) {
@@ -1535,7 +1724,7 @@ fn copy_one(
     }
     state.dom.refresh_name(reflection, copy);
     map.push((original, copy));
-    Some((copy, children))
+    Some(copy)
 }
 
 /// An instance tree kept as data: what [`clone_instance`] would copy of it now, without making an instance (a clip

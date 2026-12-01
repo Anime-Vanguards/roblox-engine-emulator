@@ -495,6 +495,10 @@ struct ClassPrices {
     emitters: Vec<bool>,
     /// By ClassId, what a move inside the DataModel costs an instance of it ([`reparented`])
     reparented: Vec<f64>,
+    /// By ClassId, what entering or leaving the DataModel costs an instance of it ([`moved`])
+    moved: Vec<f64>,
+    /// By ClassId, what cloning an instance of it costs ([`cloned`])
+    cloned: Vec<f64>,
     world_root: Option<ClassId>,
     pivot_to: Option<crate::reflection::NameId>,
 }
@@ -512,7 +516,9 @@ impl ClassPrices {
                 .collect(),
             hangs: classes.clone().map(|class| HANGS.iter().any(|kind| reflection.is_a(class, kind))).collect(),
             emitters: classes.clone().map(|class| reflection.is_a(class, "ParticleEmitter")).collect(),
-            reparented: classes.map(|class| reparented(reflection, class)).collect(),
+            reparented: classes.clone().map(|class| reparented(reflection, class)).collect(),
+            moved: classes.clone().map(|class| moved(reflection, class)).collect(),
+            cloned: classes.map(|class| cloned(reflection, class)).collect(),
             world_root: reflection.class_id("WorldRoot"),
             pivot_to: reflection.name_id("PivotTo"),
         }
@@ -822,8 +828,27 @@ impl Touched {
     }
 
     /// What a move inside the DataModel costs an instance of `class` ([`reparented`])
+    #[inline]
     pub fn reparented(&self, class: ClassId) -> f64 {
         self.table.reparented.get(class as usize).copied().unwrap_or(REPARENTED_INSTANCE)
+    }
+
+    /// What entering or leaving the DataModel costs an instance of `class` ([`moved`])
+    #[inline]
+    pub fn moved(&self, reflection: &Reflection, class: ClassId) -> f64 {
+        match self.table.moved.get(class as usize) {
+            Some(&price) => price,
+            None => moved(reflection, class),
+        }
+    }
+
+    /// What cloning an instance of `class` costs ([`cloned`])
+    #[inline]
+    pub fn cloned(&self, reflection: &Reflection, class: ClassId) -> f64 {
+        match self.table.cloned.get(class as usize) {
+            Some(&price) => price,
+            None => cloned(reflection, class),
+        }
     }
 
     /// Whether the most recent touch found its instance cold (a SetAttribute's namecall touches before its body runs); asking clears it,
