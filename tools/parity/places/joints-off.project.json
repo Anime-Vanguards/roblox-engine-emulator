@@ -1,0 +1,9 @@
+{
+	"name": "joints-off",
+	"tree": {
+		"$className": "DataModel",
+		"StarterPlayer": {
+			"$properties": { "AvatarJointUpgrade_SerializedRollout": "Disabled" }
+		}
+	}
+}

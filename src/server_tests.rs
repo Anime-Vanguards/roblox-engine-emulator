@@ -814,11 +814,12 @@ fn a_servers_message_out_is_queued_with_a_context_argument() {
     assert!(has(&lines, "info: i 1") && has(&lines, "error: e 2") && has(&lines, "info: inner"), "{lines:?}");
 }
 
-/// Offline a server makes the default R6 rig for Players:CreateHumanoidModelFromDescription(Async) with an R6 rig type (a
-/// root part, a torso, a head and four limbs joined by the standard Motor6Ds, PrimaryPart the root), R15 a bare Model with
-/// a Humanoid; InsertService:LoadAsset raises after a frame as a failed load does; Player:LoadCharacterAsync is a no-op.
+/// Players:CreateHumanoidModelFromDescription(Async) makes the measured rigs (rigs.luau; tools/parity/probes/loopback/
+/// description_rigs.luau): R6 the default R6 rig (its Head the PrimaryPart, the standard Motor6Ds, Animate and Body Colors), R15
+/// the default R15 body with its AnimationConstraint joints, both named Player; InsertService:LoadAsset raises after a frame as a
+/// failed load does; Player:LoadCharacterAsync returns nothing.
 #[test]
-fn a_server_makes_r6_rigs_raises_on_load_asset_and_loads_no_character() {
+fn a_server_makes_description_rigs_and_raises_on_load_asset() {
     let lines = run(
         RunContext::Server,
         r#"
@@ -832,8 +833,12 @@ fn a_server_makes_r6_rigs_raises_on_load_asset_and_loads_no_character() {
         print("rig", table.concat(Names, ","), Rig.PrimaryPart and Rig.PrimaryPart.Name, Rig.Humanoid.RigType.Name)
         local Neck = Rig.Torso.Neck
         print("neck", Neck.Part0.Name, Neck.Part1.Name, Rig.HumanoidRootPart.RootJoint.Part1.Name, #Rig.Torso:GetChildren())
-        local Bare = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
-        print("r15", #Bare:GetChildren(), Bare:FindFirstChildOfClass("Humanoid") ~= nil)
+        local R15 = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        local Joints = 0
+        for _, X in R15:GetDescendants() do
+            Joints += if X:IsA("AnimationConstraint") then 1 else 0
+        end
+        print("r15", R15.Name, #R15:GetChildren(), Joints, R15.PrimaryPart.Name, R15.Humanoid.HipHeight, R15.LeftHand.Size.Y)
         print("cast", pcall(Players.CreateHumanoidModelFromDescription, Players, 5, Enum.HumanoidRigType.R6))
         local Before = time()
         local Ok, Message = pcall(game:GetService("InsertService").LoadAsset, game:GetService("InsertService"), 123)
@@ -850,9 +855,10 @@ fn a_server_makes_r6_rigs_raises_on_load_asset_and_loads_no_character() {
         "#,
         0.2,
     );
-    assert!(has(&lines, "print: rig Head,Humanoid,HumanoidRootPart,Left Arm,Left Leg,Right Arm,Right Leg,Torso HumanoidRootPart R6"), "{lines:?}");
-    assert!(has(&lines, "print: neck Torso Head Torso 5"), "{lines:?}");
-    assert!(has(&lines, "print: r15 1 true"), "{lines:?}");
+    assert!(has(&lines, "print: rig Animate,Body Colors,Head,Humanoid,HumanoidRootPart,Left Arm,Left Leg,Right Arm,Right Leg,Torso Head R6"), "{lines:?}");
+    assert!(has(&lines, "print: neck Torso Head Torso 14"), "{lines:?}");
+    // (the blank description's body, scaled by its BodyTypeScale 0.3: a hand 0.31576556 tall, HipHeight 2.19242311)
+    assert!(has(&lines, "print: r15 Player 19 15 HumanoidRootPart 2.192423105239868 0.3157655596733093"), "{lines:?}");
     // (a playing server, roblox-sim 0.747: tools/parity/probes/argument_checks_members.luau)
     assert!(has(&lines, "print: cast false Unable to cast value to Object"), "{lines:?}");
     assert!(has(&lines, "print: load false InsertService:LoadAsset: asset 123 cannot be loaded offline true"), "{lines:?}");

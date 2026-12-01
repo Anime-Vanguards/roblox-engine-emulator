@@ -328,5 +328,11 @@
 			"line": "client: sounds 9",
 			"why": "a client's own character sounds script (RbxCharacterSounds, which a client puts in its PlayerScripts) makes the Sounds in its character's root part; ree's client runs no such script, and the server makes none"
 		}
+	],
+	"character_r15_motors": [
+		{
+			"line": "client: sounds 9",
+			"why": "a client's own character sounds script (RbxCharacterSounds, which a client puts in its PlayerScripts) makes the Sounds in its character's root part; ree's client runs no such script, and the server makes none"
+		}
 	]
 }

@@ -39,6 +39,9 @@ const KNOWN_LOOPBACK = path.join(HERE, "known-loopback.json");
 // assets, so a run with no asset access (a CI runner) prints what the real engine printed (README.md "Animation assets").
 // tests/parity.rs passes the same folder.
 const ANIMATIONS = path.join(HERE, "animations");
+// A paired probe's place with StarterPlayer.AvatarJointUpgrade Disabled ("-- parity: loopback joints=off"; capture_sim.py makes the
+// real session's place so)
+const JOINTS_OFF = path.join(HERE, "places", "joints-off.project.json");
 
 // The asset ids tools/parity/animations stands in for (its `<id>.rbxmx` files)
 export function standInIds() {
@@ -94,6 +97,13 @@ export function loopbackClients(name) {
 	const probe = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8");
 	const match = probe.match(/--\s*parity:[^\r\n]*\bclients=(\d+)/);
 	return match ? Number(match[1]) : 1;
+}
+
+// Whether a paired probe's place has its characters' joints not upgraded: "-- parity: loopback joints=off" (the project
+// places/joints-off.project.json sets StarterPlayer.AvatarJointUpgrade Disabled, as capture_sim.py sets the real session's place)
+export function loopbackJointsOff(name) {
+	const probe = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8");
+	return /--\s*parity:[^\r\n]*\bjoints=off\b/.test(probe);
 }
 
 // A roster of `clients` real clients as the real session has them: users 1 to n, each named Player
@@ -210,7 +220,8 @@ export function reeRunLoopback(name, scratch) {
 	const done = clients > 1 ? `if P.client == 1 then __LoopbackRealPrint("@done") end` : `__LoopbackRealPrint("@done")`;
 	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n${done}\nend,\n}\n`;
 	const roster = clients > 1 ? ["--client-profile", loopbackRoster(clients)] : [];
-	return { harness, text, seconds: 120, args: ["--roots", emptyRoot(scratch), "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", ANIMATIONS] };
+	const place = loopbackJointsOff(name) ? ["--rojo", JOINTS_OFF] : ["--roots", emptyRoot(scratch)];
+	return { harness, text, seconds: 120, args: [...place, "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", ANIMATIONS] };
 }
 
 // The probes' project: a folder with nothing in it

@@ -1347,11 +1347,13 @@ pub(crate) fn warm_engine_luau(repo: &std::path::Path, server: bool, loopback: b
     if rayon::current_num_threads() <= 1 || rayon::current_thread_index().is_some() {
         return;
     }
-    let mut chunks: [&'static str; 5] = [super::stubs::SERVICES, super::globals::PRELUDE, super::globals::VECTOR3, "", ""];
+    let mut chunks: [&'static str; 6] = [super::stubs::SERVICES, super::globals::PRELUDE, super::globals::VECTOR3, "", "", ""];
     let mut len = 3;
     if server {
+        // (and the avatar rigs, which a server's character loads take: R.Rigs loads them from what this makes ready)
         chunks[len] = super::stubs::SERVER;
-        len += 1;
+        chunks[len + 1] = super::stubs::RIGS_SOURCE;
+        len += 2;
     }
     if loopback {
         chunks[len] = crate::loopback::remotes::LOOPBACK;

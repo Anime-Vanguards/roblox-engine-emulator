@@ -132,7 +132,7 @@ Method("Players", "GetHumanoidDescriptionFromOutfitIdAsync", HumanoidDescription
 Method("Players", "GetFriendsAsync", function()
 	return EmptyPages()
 end)
--- A bare R15-less rig: a Model holding a Humanoid (no meshes offline), a stand-in that reports itself.
+-- A user id's rig: a bare Model holding a Humanoid, a stand-in that reports itself; a description's, as a client and a server build it (rigs.luau)
 local function HumanoidModel(Name)
 	Missing("Players", Name) local Model = Create("Model")
 	local Humanoid = Create("Humanoid")
@@ -140,7 +140,7 @@ local function HumanoidModel(Name)
 	return Model
 end
 for _, Name in { "CreateHumanoidModelFromDescription", "CreateHumanoidModelFromDescriptionAsync", "CreateHumanoidModelFromUserId", "CreateHumanoidModelFromUserIdAsync" } do
-	Method("Players", Name, function() return HumanoidModel(Name) end)
+	Method("Players", Name, if string.find(Name, "UserId", 1, true) then function() return HumanoidModel(Name) end else function(_, Description, RigType) return R.Rigs().FromDescription(Description, RigType == Enum.HumanoidRigType.R6 or RigType == "R6" or RigType == 0) end) -- (its arguments checked as a client's: lua/arguments.rs CHECKED_STAND_INS)
 end
 
 -- UserService / TextChatService (offline: other users exist and may chat)

@@ -882,5 +882,39 @@
 			"line": "sweep nil 182 ",
 			"why": "Studio's own code (identity 4) gets six Studio services ree has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in ree"
 		}
+	],
+	"description_scales": [
+		{
+			"line": "type1-prop0 hip ",
+			"why": "the HipHeight of an R15 rig a description scales: ree takes the right leg's length from the root part's bottom to the foot's, a float step from a client's own computation (CHAR-DESCRIPTION-FRICTION); the default description's is as measured"
+		},
+		{
+			"line": "large hip ",
+			"why": "the HipHeight of an R15 rig a description scales: ree takes the right leg's length from the root part's bottom to the foot's, a float step from a client's own computation (CHAR-DESCRIPTION-FRICTION); the default description's is as measured"
+		},
+		{
+			"line": "type1-prop0 friction ",
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+		},
+		{
+			"line": "type1 friction ",
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+		},
+		{
+			"line": "type0.5-prop0.5 friction ",
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+		},
+		{
+			"line": "type0-sized friction ",
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+		},
+		{
+			"line": "sized friction ",
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+		},
+		{
+			"line": "large friction ",
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+		}
 	]
 }
