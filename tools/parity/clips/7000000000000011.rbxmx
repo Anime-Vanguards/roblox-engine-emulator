@@ -1,0 +1,25 @@
+<roblox version="4">
+	<Item class="CurveAnimation" referent="RBX0">
+		<Properties>
+			<string name="Name">RotCurve</string>
+			<bool name="Loop">false</bool>
+			<token name="Priority">2</token>
+		</Properties>
+		<Item class="Folder" referent="RBX1">
+			<Properties>
+				<string name="Name">Root</string>
+			</Properties>
+			<Item class="Folder" referent="RBX2">
+				<Properties>
+					<string name="Name">Arm</string>
+				</Properties>
+				<Item class="RotationCurve" referent="RBX3">
+					<Properties>
+						<string name="Name">Rotation</string>
+						<BinaryString name="ValuesAndTimes"><![CDATA[AQAAAAMAAAABbU6XPgAAAAAAAAAA75B0PwAAAAAAAAAAAbNIfT8AAAAAAAAAAGDEFD4AAAAAAAAAAAFEd/U+AAAAAAAAAABAqWA/AAAAAAAAAAABAAAAAwAAAAAAAABgCQAAwBIAAA==]]></BinaryString>
+					</Properties>
+				</Item>
+			</Item>
+		</Item>
+	</Item>
+</roblox>

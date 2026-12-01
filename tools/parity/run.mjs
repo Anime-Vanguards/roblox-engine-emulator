@@ -39,6 +39,9 @@ const KNOWN_LOOPBACK = path.join(HERE, "known-loopback.json");
 // assets, so a run with no asset access (a CI runner) prints what the real engine printed (README.md "Animation assets").
 // tests/parity.rs passes the same folder.
 const ANIMATIONS = path.join(HERE, "animations");
+// Clips made for the tests, no asset's stand-ins: a probe whose line says "-- parity: clips" plays them by their ids, which the
+// capture serves offline (capture_sim.py), and ree from this folder in every run (README.md "Animation assets").
+const CLIPS = path.join(HERE, "clips");
 // A paired probe's place with StarterPlayer.AvatarJointUpgrade Disabled ("-- parity: loopback joints=off"; capture_sim.py makes the
 // real session's place so)
 const JOINTS_OFF = path.join(HERE, "places", "joints-off.project.json");
@@ -202,7 +205,7 @@ export function reeRun(name, scratch, server = false, realAssets = false) {
 	// ("studio=false": a probe of what a running game refuses that Studio allows, as the capture's client and server are one:
 	// `--studio false`, ree's live game)
 	if (options.studio === "false") context.push("--studio", "false");
-	if (!realAssets) context.push("--animations", ANIMATIONS);
+	context.push("--animations", realAssets ? CLIPS : `${ANIMATIONS};${CLIPS}`);
 	// ("timeout=<seconds>": the script timeout the capture set with ScriptContext:SetTimeout, which a game script may not call;
 	// the run goes on past timeouts, as a client does)
 	if (options.timeout) context.push("--script-timeout", String(options.timeout), "--max-script-timeouts", "0");
@@ -221,7 +224,7 @@ export function reeRunLoopback(name, scratch) {
 	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n${done}\nend,\n}\n`;
 	const roster = clients > 1 ? ["--client-profile", loopbackRoster(clients)] : [];
 	const place = loopbackJointsOff(name) ? ["--rojo", JOINTS_OFF] : ["--roots", emptyRoot(scratch)];
-	return { harness, text, seconds: 120, args: [...place, "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", ANIMATIONS] };
+	return { harness, text, seconds: 120, args: [...place, "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", `${ANIMATIONS};${CLIPS}`] };
 }
 
 // The probes' project: a folder with nothing in it

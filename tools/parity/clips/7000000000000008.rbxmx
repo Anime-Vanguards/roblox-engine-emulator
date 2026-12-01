@@ -1,0 +1,42 @@
+<roblox version="4">
+	<Item class="CurveAnimation" referent="RBX0">
+		<Properties>
+			<string name="Name">Curves</string>
+			<bool name="Loop">false</bool>
+			<token name="Priority">2</token>
+		</Properties>
+		<Item class="Folder" referent="RBX1">
+			<Properties>
+				<string name="Name">Root</string>
+			</Properties>
+			<Item class="Folder" referent="RBX2">
+				<Properties>
+					<string name="Name">Arm</string>
+				</Properties>
+				<Item class="Vector3Curve" referent="RBX3">
+					<Properties>
+						<string name="Name">Position</string>
+					</Properties>
+					<Item class="FloatCurve" referent="RBX4">
+						<Properties>
+							<string name="Name">X</string>
+							<BinaryString name="ValuesAndTimes"><![CDATA[AgAAAAIAAAABAAAAAAAAAAAAAAAAAAEAAAAgQQAAAAAAAAAAAQAAAAIAAAAAAAAAYAkAAA==]]></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="FloatCurve" referent="RBX5">
+						<Properties>
+							<string name="Name">Y</string>
+							<BinaryString name="ValuesAndTimes"><![CDATA[AgAAAAIAAAABAAAAAAAAAAAAAAAAAAEAAACgQQAAAAAAAAAAAQAAAAIAAAAAAAAAYAkAAA==]]></BinaryString>
+						</Properties>
+					</Item>
+					<Item class="FloatCurve" referent="RBX6">
+						<Properties>
+							<string name="Name">Z</string>
+							<BinaryString name="ValuesAndTimes"><![CDATA[AgAAAAIAAAABAAAAAAAAAAAAAAAAAAEAAADwQQAAAAAAAAAAAQAAAAIAAAAAAAAAYAkAAA==]]></BinaryString>
+						</Properties>
+					</Item>
+				</Item>
+			</Item>
+		</Item>
+	</Item>
+</roblox>

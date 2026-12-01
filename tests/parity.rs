@@ -67,6 +67,13 @@ fn animations_dir() -> PathBuf {
     parity_dir().join("animations")
 }
 
+/// The `--animations` of a parity run: the stand-ins (none when `real_assets`) and the clips made for the tests
+/// (tools/parity/clips, which no asset stands for: README.md "Animation assets"), as run.mjs passes them.
+fn animations_arg(real_assets: bool) -> String {
+    let clips = parity_dir().join("clips").to_string_lossy().into_owned();
+    if real_assets { clips } else { format!("{};{clips}", animations_dir().to_string_lossy()) }
+}
+
 /// The asset ids tools/parity/animations stands in for (its `<id>.rbxmx` files)
 fn stand_in_ids() -> Vec<String> {
     let mut ids: Vec<String> = std::fs::read_dir(animations_dir())
@@ -135,9 +142,7 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
         "--max-wall-seconds".into(),
         "60".into(),
     ];
-    if stand_ins {
-        args.extend(["--animations".into(), animations_dir().to_string_lossy().into_owned()]);
-    }
+    args.extend(["--animations".into(), animations_arg(!stand_ins)]);
     if server {
         args.extend(["--run-context", "server", "--load-string"].map(str::to_owned));
     } else if directive("context=edit") {
@@ -241,7 +246,7 @@ fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, server: &str, cl
         "--seconds".into(), "120".into(),
         "--max-wall-seconds".into(), "60".into(),
         "--run-context".into(), "loopback".into(),
-        "--animations".into(), animations_dir().to_string_lossy().into_owned(),
+        "--animations".into(), animations_arg(false),
     ];
     if clients > 1 {
         args.extend(["--client-profile".to_string(), loopback_roster(clients)]);
