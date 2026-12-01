@@ -257,19 +257,14 @@ pub(crate) fn client_joined(state: &mut State, player: InstanceId) {
 
 /// Whether `model` is in the Workspace, where alone a tool is equipped (measured: a model in ReplicatedStorage, ServerStorage or out
 /// of the DataModel equips none); a run with no Workspace takes any
+#[inline]
 fn in_workspace(state: &State, model: InstanceId) -> bool {
     let Some(workspace) = state.collection.departures.workspace() else { return true };
-    let mut at = Some(model);
-    while let Some(node) = at {
-        if node == workspace {
-            return true;
-        }
-        at = state.dom.at(node).parent;
-    }
-    false
+    model == workspace || state.dom.is_descendant_of_home(model, workspace)
 }
 
 /// Whether `at` is in the DataModel
+#[inline]
 fn in_data_model(state: &State, at: InstanceId) -> bool {
     state.collection.game.is_some_and(|game| at == game || state.dom.is_descendant_of(at, game))
 }
@@ -282,27 +277,65 @@ fn is_tool(state: &State, names: &Names, id: InstanceId) -> bool {
 
 /// The Humanoid a model holds, when it is a model: the first child that is one
 fn humanoid_of(state: &State, reflection: &Reflection, names: &Names, holder: InstanceId) -> Option<InstanceId> {
-    state.dom.at(holder).children.iter().copied().find(|&child| reflection.class(state.dom.at(child).class).is_a(names.humanoid))
+    state.dom.at(holder).children.iter().copied().find(|&child| {
+        let class = state.dom.at(child).class;
+        class == names.humanoid || reflection.class(class).is_a(names.humanoid)
+    })
 }
 
 /// The child of `parent` named `name` that is a `class`
 fn named_child(state: &State, reflection: &Reflection, parent: InstanceId, name: &[u8], class: ClassId) -> Option<InstanceId> {
-    state.dom.at(parent).children.iter().copied().find(|&child| state.dom.at(child).name.as_bytes() == name && reflection.class(state.dom.at(child).class).is_a(class))
+    state.dom.at(parent).children.iter().copied().find(|&child| {
+        let inst = state.dom.at(child);
+        inst.name.as_bytes() == name && (inst.class == class || reflection.class(inst.class).is_a(class))
+    })
 }
 
 /// The arm a handle is gripped by and whether the rig is R15 (whose arm's RightGripAttachment places the grip); none when the rig
 /// cannot grip one
 fn arm_of(state: &State, reflection: &Reflection, names: &Names, holder: InstanceId, humanoid: InstanceId) -> Option<(InstanceId, bool)> {
     let r15 = names.r15.is_some_and(|r15| matches!(state.dom.raw_get(humanoid, names.rig_type), Some(Value::EnumItem(item)) if *item == r15));
+    let is_part = |class| reflection.class(class).flags & crate::reflection::class_flags::BASE_PART != 0;
     if r15 {
-        named_child(state, reflection, holder, b"HumanoidRootPart", names.base_part)?;
-        let hand = named_child(state, reflection, holder, b"RightHand", names.base_part)?;
-        Some((hand, true))
+        let mut has_root = false;
+        let mut hand = None;
+        for &child in state.dom.at(holder).children.iter() {
+            let inst = state.dom.at(child);
+            let bytes = inst.name.as_bytes();
+            if !has_root && bytes == b"HumanoidRootPart" && is_part(inst.class) {
+                has_root = true;
+                if hand.is_some() {
+                    break;
+                }
+            } else if hand.is_none() && bytes == b"RightHand" && is_part(inst.class) {
+                hand = Some(child);
+                if has_root {
+                    break;
+                }
+            }
+        }
+        has_root.then_some((hand?, true))
     } else {
-        let torso = named_child(state, reflection, holder, b"Torso", names.base_part)?;
+        let mut torso = None;
+        let mut arm = None;
+        for &child in state.dom.at(holder).children.iter() {
+            let inst = state.dom.at(child);
+            let bytes = inst.name.as_bytes();
+            if torso.is_none() && bytes == b"Torso" && is_part(inst.class) {
+                torso = Some(child);
+                if arm.is_some() {
+                    break;
+                }
+            } else if arm.is_none() && bytes == b"Right Arm" && is_part(inst.class) {
+                arm = Some(child);
+                if torso.is_some() {
+                    break;
+                }
+            }
+        }
+        let torso = torso?;
         named_child(state, reflection, torso, b"Right Shoulder", names.joint)?;
-        let arm = named_child(state, reflection, holder, b"Right Arm", names.base_part)?;
-        Some((arm, false))
+        Some((arm?, false))
     }
 }
 
@@ -410,7 +443,7 @@ fn entered_data_model_with(state: &mut State, reflection: &Reflection, hooks: &H
     }
     for (tool, holder) in found {
         if in_workspace(state, holder) && !state.collection.tools.held.iter().any(|held| held.tool == tool) {
-            entered(state, reflection, hooks, tool, Some(holder), holder, false);
+            entered(state, reflection, hooks, tool, Some(holder), holder, false, None);
         }
     }
 }
@@ -457,14 +490,20 @@ fn left_tool(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Inst
     drop(muted);
 }
 
+/// The local player's character (avoids scanning the player's children for Backpack): none on a server
+#[inline]
+fn own_character(state: &State, names: &Names) -> Option<InstanceId> {
+    let player = state.collection.departures.local()?;
+    let player = state.dom.get(player)?;
+    names.character.and_then(|name| player.stored(name)).and_then(Value::as_instance)
+}
+
 /// The local player's Backpack and character (a client's own tools' places): none on a server
 fn own_places(state: &State, names: &Names) -> (Option<InstanceId>, Option<InstanceId>) {
-    let Some(player) = state.collection.departures.local().filter(|&player| state.dom.get(player).is_some()) else { return (None, None) };
-    let backpack = names.backpack.and_then(|class| state.dom.find_child_of_class(player, class));
-    let character = names.character.and_then(|name| state.dom.at(player).stored(name)).and_then(|value| match value {
-        Value::Instance(character) => Some(*character),
-        _ => None,
-    });
+    let Some(player_id) = state.collection.departures.local() else { return (None, None) };
+    let Some(player) = state.dom.get(player_id) else { return (None, None) };
+    let character = names.character.and_then(|name| player.stored(name)).and_then(Value::as_instance);
+    let backpack = names.backpack.and_then(|class| state.dom.find_child_of_class(player_id, class));
     (backpack, character)
 }
 
@@ -495,41 +534,56 @@ pub(crate) fn moved(state: &mut State, reflection: &Reflection, hooks: &Hooks, i
         }
         drop(muted);
     }
-    let sent = state.collection.tools.link.is_some() && client_move(state, id, old, parent);
+    let (sent, known_character) = if state.collection.tools.link.is_some() {
+        client_move(state, id, old, parent)
+    } else {
+        (false, None)
+    };
     if let Some(parent) = parent {
-        entered(state, reflection, hooks, id, old, parent, sent);
+        entered(state, reflection, hooks, id, old, parent, sent, known_character);
     }
 }
 
 /// A loopback client's own move of its player's tool, which reaches its server (the module's "A client's own tools"): out of its
 /// Backpack or character into its character or Backpack, or out of its character into the Workspace, of a tool its server has.
-/// A move made at its receive point is its server's. Returns whether it went.
-fn client_move(state: &State, id: InstanceId, old: Option<InstanceId>, parent: Option<InstanceId>) -> bool {
+/// A move made at its receive point is its server's. Returns whether it went, plus the local character when already read.
+fn client_move(state: &State, id: InstanceId, old: Option<InstanceId>, parent: Option<InstanceId>) -> (bool, Option<Option<InstanceId>>) {
     let tools = &state.collection.tools;
-    let (Some(link), Some(names), Some(old), Some(parent)) = (tools.link.as_ref(), tools.names, old, parent) else { return false };
+    let (Some(link), Some(names), Some(old), Some(parent)) = (tools.link.as_ref(), tools.names, old, parent) else {
+        return (false, None);
+    };
     if link.receiving.get() {
-        return false;
+        return (false, None);
     }
     let (backpack, character) = own_places(state, &names);
     let ours = |at: InstanceId| Some(at) == backpack || Some(at) == character;
     if !(ours(old) && (ours(parent) || (Some(old) == character && Some(parent) == state.collection.departures.workspace()))) {
-        return false;
+        return (false, Some(character));
     }
     {
         let ids = link.ids.borrow();
         if ids.to_server.get(id).is_none() || ids.to_server.get(old).is_none() || ids.to_server.get(parent).is_none() {
-            return false;
+            return (false, Some(character));
         }
     }
     link.send(crate::loopback::Side::Client, Msg::Tool { tool: id, act: ToolAct::Move { from: old, to: parent } });
-    true
+    (true, Some(character))
 }
 
 /// A Tool's move into `parent` ([`moved`]): one coming into a model in the Workspace that holds a Humanoid is equipped when it can be
 /// (the module's rules): Equipped with the Mouse, then its grip where this side makes it. `sent`: a loopback client's own move that
 /// went to its server, its grip going right after it.
 #[allow(clippy::too_many_arguments)]
-fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, old: Option<InstanceId>, parent: InstanceId, sent: bool) {
+fn entered(
+    state: &mut State,
+    reflection: &Reflection,
+    hooks: &Hooks,
+    id: InstanceId,
+    old: Option<InstanceId>,
+    parent: InstanceId,
+    sent: bool,
+    known_character: Option<Option<InstanceId>>,
+) {
     let Some(names) = state.collection.tools.names else { return };
     let tools = &mut state.collection.tools;
     tools.held.retain(|held| held.tool != id);
@@ -550,11 +604,11 @@ fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
     let requires = state.dom.boolean(id, names.requires_handle) != Some(false);
     // (a loopback client equips in its own character; in another model only a tool with a handle that arrives there new from its
     // server, measured: one its server moves there, one without a handle, and its own moves equip none)
-    if let Some(link) = state.collection.tools.link.as_ref()
-        && Some(parent) != own_places(state, &names).1
-        && !(link.receiving.get() && old.is_none() && requires)
-    {
-        return;
+    if let Some(link) = state.collection.tools.link.as_ref() {
+        let character = known_character.unwrap_or_else(|| own_character(state, &names));
+        if Some(parent) != character && !(link.receiving.get() && old.is_none() && requires) {
+            return;
+        }
     }
     let (handle, arm) = if requires {
         let (Some(handle), Some(arm)) = (named_child(state, reflection, id, b"Handle", names.base_part), arm_of(state, reflection, &names, parent, humanoid)) else {
@@ -567,7 +621,9 @@ fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
     };
     let muted = Muted::raise(&state.sched.muted);
     let mouse = mouse(state, reflection, &names);
-    core::fire_event(state, id, names.equipped, vec![mouse.map_or(Value::Nil, Value::Instance)]);
+    if core::has_event_handlers(state, id, names.equipped) {
+        core::fire_event(state, id, names.equipped, vec![mouse.map_or(Value::Nil, Value::Instance)]);
+    }
     let grip = match (handle, arm) {
         (Some(handle), Some((arm, r15))) => {
             // (whose player's own tool, from its Backpack into its character: that player's client grips it)
@@ -609,7 +665,7 @@ fn entered(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
 /// A loopback client's tool that came into its own character at its receive point and cannot be held there yet ([`Tools::arrived`])
 fn arrived_early(state: &mut State, names: &Names, id: InstanceId, parent: InstanceId) {
     let tools = &state.collection.tools;
-    if tools.link.as_ref().is_some_and(|link| link.receiving.get()) && Some(parent) == own_places(state, names).1 {
+    if tools.link.as_ref().is_some_and(|link| link.receiving.get()) && Some(parent) == own_character(state, names) {
         state.collection.tools.arrived.push((id, parent));
     }
 }
@@ -627,7 +683,7 @@ pub(crate) fn received(engine: &Engine) {
     let state = &mut *state;
     for (tool, holder) in std::mem::take(&mut state.collection.tools.arrived) {
         if state.dom.get(tool).is_some_and(|instance| instance.parent == Some(holder)) && !state.collection.tools.held.iter().any(|held| held.tool == tool) {
-            entered(state, reflection, &hooks, tool, None, holder, false);
+            entered(state, reflection, &hooks, tool, None, holder, false, None);
         }
     }
 }
@@ -679,8 +735,12 @@ fn server_ids(bridge: &crate::loopback::Bridge, a: InstanceId, b: InstanceId) ->
 /// tool in `from`, both its player's Backpack or character, or `to` the Workspace from the character; that client is sent no move
 /// back (replicate.rs, [`Tools::moved_by`]).
 fn client_moved(engine: &Engine, bridge: &crate::loopback::Bridge, tool: InstanceId, from: InstanceId, to: InstanceId) {
-    let (Some(tool), Some(from)) = server_ids(bridge, tool, from) else { return };
-    let Some(to) = bridge.ids.borrow().to_server.get(to) else { return };
+    let (Some(tool), Some(from), Some(to)) = ({
+        let ids = bridge.ids.borrow();
+        (ids.to_server.get(tool), ids.to_server.get(from), ids.to_server.get(to))
+    }) else {
+        return;
+    };
     let Some((player, _)) = bridge.player.get() else { return };
     {
         let mut state = engine.state.borrow_mut();
@@ -688,13 +748,22 @@ fn client_moved(engine: &Engine, bridge: &crate::loopback::Bridge, tool: Instanc
         if state.dom.get(tool).and_then(|instance| instance.parent) != Some(from) {
             return;
         }
-        let backpack = names.backpack.and_then(|class| state.dom.get(player).and_then(|_| state.dom.find_child_of_class(player, class)));
-        let character = names.character.and_then(|name| state.dom.get(player).and_then(|player| player.stored(name))).and_then(Value::as_instance);
-        let theirs = |at: InstanceId| Some(at) == backpack || Some(at) == character;
+        let Some(player_inst) = state.dom.get(player) else { return };
+        let character = names.character.and_then(|name| player_inst.stored(name)).and_then(Value::as_instance);
         // (a drop: a tool whose CanBeDropped is on, out of the character into the Workspace)
-        let drop = Some(from) == character && Some(to) == state.collection.departures.workspace() && names.can_be_dropped.is_none_or(|name| state.dom.boolean(tool, name) != Some(false));
-        if !(theirs(from) && (theirs(to) || drop)) {
-            return;
+        let drop = Some(from) == character
+            && Some(to) == state.collection.departures.workspace()
+            && names.can_be_dropped.is_none_or(|name| state.dom.boolean(tool, name) != Some(false));
+        if !drop {
+            let backpack = if Some(from) == character && Some(to) == character {
+                None
+            } else {
+                names.backpack.and_then(|class| state.dom.find_child_of_class(player, class))
+            };
+            let theirs = |at: InstanceId| Some(at) == backpack || Some(at) == character;
+            if !(theirs(from) && theirs(to)) {
+                return;
+            }
         }
         state.collection.tools.from_client = Some((tool, player));
     }
@@ -882,51 +951,91 @@ pub(crate) fn activate(engine: &Engine, tool: InstanceId, event: &str) -> bool {
 }
 
 /// The Backpack of the player whose character `holder` is, while `holder` is in the DataModel
-fn backpack_of(engine: &Engine, holder: InstanceId) -> Option<InstanceId> {
-    let state = engine.state.borrow();
-    let names = state.collection.tools.names?;
-    if !in_data_model(&state, holder) {
+fn backpack_of_in(state: &State, names: &Names, holder: InstanceId) -> Option<InstanceId> {
+    if !in_data_model(state, holder) {
         return None;
     }
     let (player_class, players_class, backpack, character) = (names.player?, names.players?, names.backpack?, names.character?);
+    if let Some(local) = state.collection.departures.local()
+        && let Some(player) = state.dom.get(local)
+        && player.class == player_class
+        && matches!(player.stored(character), Some(Value::Instance(held)) if *held == holder)
+        && player.parent.is_some_and(|p| state.dom.at(p).class == players_class && state.dom.at(p).parent == state.collection.game)
+    {
+        return state.dom.find_child_of_class(local, backpack);
+    }
     let players = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, players_class))?;
     let player = state.dom.at(players).children.iter().copied().find(|&child| {
-        state.dom.at(child).class == player_class && matches!(state.dom.at(child).stored(character), Some(Value::Instance(held)) if *held == holder)
+        let inst = state.dom.at(child);
+        inst.class == player_class && matches!(inst.stored(character), Some(Value::Instance(held)) if *held == holder)
     })?;
     state.dom.find_child_of_class(player, backpack)
+}
+
+/// Collects the Tools under `holder` (inline for up to 4) and its player's Backpack only when at least one Tool is found.
+fn collect_held_tools(state: &State, names: &Names, holder: InstanceId) -> ([InstanceId; 4], usize, Option<Vec<InstanceId>>, Option<InstanceId>) {
+    let mut inline = [InstanceId { index: 0, generation: 0 }; 4];
+    let mut count = 0usize;
+    let mut extra: Option<Vec<InstanceId>> = None;
+    for &child in state.dom.at(holder).children.iter() {
+        if is_tool(state, names, child) {
+            if let Some(vec) = extra.as_mut() {
+                vec.push(child);
+            } else if count < inline.len() {
+                inline[count] = child;
+                count += 1;
+            } else {
+                let mut vec = Vec::with_capacity(8);
+                vec.extend_from_slice(&inline);
+                vec.push(child);
+                extra = Some(vec);
+            }
+        }
+    }
+    let backpack = if count > 0 { backpack_of_in(state, names, holder) } else { None };
+    (inline, count, extra, backpack)
+}
+
+fn move_unequipped(engine: &Engine, inline: &[InstanceId; 4], count: usize, extra: Option<Vec<InstanceId>>, backpack: Option<InstanceId>) {
+    if count == 0 {
+        return;
+    }
+    let tools: &[InstanceId] = match extra.as_deref() {
+        Some(vec) => vec,
+        None => &inline[..count],
+    };
+    for &tool in tools {
+        let _ = crate::lua::instance::set_parent(engine, tool, backpack);
+    }
 }
 
 /// Humanoid:UnequipTools: the Tools of the Humanoid's model, in child order, into the Backpack of the player whose character it is
 /// while the model is in the DataModel; any other model's go to nil (measured: an NPC's in the Workspace or out of the DataModel, a
 /// character out of it; one in ReplicatedStorage or ServerStorage finds its player)
 pub(crate) fn unequip_tools(engine: &Engine, humanoid: InstanceId) {
-    let Some(holder) = engine.state.borrow().dom.get(humanoid).and_then(|instance| instance.parent) else { return };
-    let backpack = backpack_of(engine, holder);
-    let Some(names) = engine.state.borrow().collection.tools.names else { return };
-    let tools: Vec<InstanceId> = {
+    let (inline, count, extra, backpack) = {
         let state = engine.state.borrow();
-        state.dom.at(holder).children.iter().copied().filter(|&child| is_tool(&state, &names, child)).collect()
+        let Some(names) = state.collection.tools.names else { return };
+        let Some(holder) = state.dom.get(humanoid).and_then(|instance| instance.parent) else { return };
+        collect_held_tools(&state, &names, holder)
     };
-    for tool in tools {
-        let _ = crate::lua::instance::set_parent(engine, tool, backpack);
-    }
+    move_unequipped(engine, &inline, count, extra, backpack);
 }
 
 /// Humanoid:EquipTool: anything but a Tool is nothing; a Tool goes into the Humanoid's model after UnequipTools ([`unequip_tools`])
 pub(crate) fn equip_tool(engine: &Engine, humanoid: InstanceId, tool: Option<InstanceId>) {
     let Some(tool) = tool else { return };
-    let Some(names) = engine.state.borrow().collection.tools.names else { return };
-    let (holder, takes) = {
+    let (holder, inline, count, extra, backpack) = {
         let state = engine.state.borrow();
-        (state.dom.get(humanoid).and_then(|instance| instance.parent), state.dom.get(tool).is_some() && is_tool(&state, &names, tool))
-    };
-    let (Some(holder), true) = (holder, takes) else { return };
-    // (a loopback client's EquipTool of a tool in the Workspace for its own character: its server equips it (a dropped one), the
-    // client moves nothing itself; measured)
-    {
-        let state = engine.state.borrow();
+        let Some(names) = state.collection.tools.names else { return };
+        let Some(holder) = state.dom.get(humanoid).and_then(|instance| instance.parent) else { return };
+        if state.dom.get(tool).is_none() || !is_tool(&state, &names, tool) {
+            return;
+        }
+        // (a loopback client's EquipTool of a tool in the Workspace for its own character: its server equips it (a dropped one), the
+        // client moves nothing itself; measured)
         if let Some(link) = state.collection.tools.link.as_ref()
-            && Some(holder) == own_places(&state, &names).1
+            && Some(holder) == own_character(&state, &names)
             && state.dom.at(tool).parent.is_some_and(|at| at != holder && in_workspace(&state, at) && state.collection.departures.workspace().is_some())
         {
             let ids = link.ids.borrow();
@@ -937,8 +1046,10 @@ pub(crate) fn equip_tool(engine: &Engine, humanoid: InstanceId, tool: Option<Ins
             }
             return;
         }
-    }
-    unequip_tools(engine, humanoid);
+        let (inline, count, extra, backpack) = collect_held_tools(&state, &names, holder);
+        (holder, inline, count, extra, backpack)
+    };
+    move_unequipped(engine, &inline, count, extra, backpack);
     let _ = crate::lua::instance::set_parent(engine, tool, Some(holder));
 }
 
