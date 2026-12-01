@@ -25,7 +25,8 @@
 //!   enters so in turn, a new one arriving in its place (replication_reentry_tree.luau; [`re_enter`]).
 //! - Order: each side keeps its lists as a client does (dom.rs Children: out of a list of more than 20 the last child takes a
 //!   taken one's place), so the server's changes leave the client's lists in the server's order; but the join's copy lists
-//!   each list in the order its children came into the containers ([`Ranks`]: tools/parity/probes/loopback/child_order.luau).
+//!   each list in the order its children came into the containers ([`Ranks`]: tools/parity/probes/loopback/child_order.luau), a
+//!   later client's Players the players before its own the last first ([`push_players`]).
 //!
 //! The client applies them at its receive point through the engine's setters, so its events fire, deferred, as for a
 //! script's change; a physics move arrives without Changed. Nothing the client does reaches the server.
@@ -161,6 +162,26 @@ pub fn install_ranks(server: &Rc<Engine>, bridge: &Rc<Bridge>) {
 /// lists them in: by rank ([`Ranks`]), a child with none right after the child before it in the server's list. `keyed` is
 /// scratch.
 fn push_joined(state: &State, ranks: &Ranks, node: InstanceId, copy: InstanceId, keyed: &mut Vec<(u64, InstanceId)>, stack: &mut Vec<(InstanceId, InstanceId)>) {
+    rank_children(state, ranks, node, keyed);
+    stack.extend(keyed.iter().rev().map(|&(_, child)| (child, copy)));
+}
+
+/// The Players of the join's copy into the client whose player is `own` ([`push_joined`]'s order but one): the players that came in
+/// before its own are listed with the last of them first, then the others in the order they came (measured, Studio 0.747, sessions
+/// of four real clients joined one after another, two takes alike: clients 2 to 4 listed 2,1 / 3,2,1 / 4,3,1,2, their own first and
+/// a later player after them; tools/parity/probes/loopback/clients_order.luau, clients_join_lists.luau. Measured up to three players
+/// before a client; the other lists a later client is sent come in an order of the session's join stream that follows no rule of
+/// the list, which a roster joining at one boundary does not have: clients_join_lists.luau, known-loopback.json)
+fn push_players(state: &State, ranks: &Ranks, players: InstanceId, copy: InstanceId, own: InstanceId, keyed: &mut Vec<(u64, InstanceId)>, stack: &mut Vec<(InstanceId, InstanceId)>) {
+    rank_children(state, ranks, players, keyed);
+    if let Some(at) = keyed.iter().position(|&(_, child)| child == own).filter(|&at| at > 1) {
+        keyed[..at].rotate_right(1);
+    }
+    stack.extend(keyed.iter().rev().map(|&(_, child)| (child, copy)));
+}
+
+/// `node`'s children in `keyed` (cleared first) as the join's copy lists them ([`push_joined`])
+fn rank_children(state: &State, ranks: &Ranks, node: InstanceId, keyed: &mut Vec<(u64, InstanceId)>) {
     keyed.clear();
     let (mut key, mut sorted) = (0, true);
     for &child in &state.dom.at(node).children {
@@ -174,7 +195,6 @@ fn push_joined(state: &State, ranks: &Ranks, node: InstanceId, copy: InstanceId,
     if !sorted {
         crate::sort::by_key(keyed, |&(key, _)| key);
     }
-    stack.extend(keyed.iter().rev().map(|&(_, child)| (child, copy)));
 }
 
 /// What the server did this frame that the client may have to hear of, in the order first done (sealed at the frame's
@@ -212,6 +232,8 @@ pub struct Filter {
     pairs: Vec<(ClassId, NameId)>,
     /// Animator, whose copy arriving brings its playing tracks ([`enter_new`])
     animator: Option<ClassId>,
+    /// The server's Players, set at the join: a lone client's frame is routed by view while it holds another player ([`flush`])
+    players: Option<InstanceId>,
 }
 
 impl Filter {
@@ -367,9 +389,12 @@ pub struct Joining<'a> {
 /// makes for it (Backpack, PlayerGui, StarterGear) with the client's of their class, made where the client has none. Another
 /// player's PlayerGui is not copied: a client never has one (measured, a 0.747 session of two clients,
 /// tools/parity/probes/loopback/clients_private.luau: each client saw the other's Player with its Backpack and StarterGear and
-/// what was in them, and no PlayerGui). No event fires for the copy: no client script runs yet.
+/// what was in them, and no PlayerGui), a lone client's of the players a harness let in with no client of their own neither.
+/// No event fires for the copy: no client script runs yet.
 pub fn join(server: &Rc<Engine>, joining: &[Joining]) -> Result<(), String> {
-    let filter = Rc::new(Filter::new(&server.reflection));
+    let mut filter = Filter::new(&server.reflection);
+    filter.players = crate::services::find_service(server, server.world().game, "Players");
+    let filter = Rc::new(filter);
     let excluded = excluded(server);
     for joiner in joining {
         // (what both sides hold from the start and the server sends, as it has it now: services/starting.rs)
@@ -395,8 +420,8 @@ pub fn join(server: &Rc<Engine>, joining: &[Joining]) -> Result<(), String> {
     let copying = crate::timing::start("loopback: join: copy");
     // (each list in the order its children came into the containers: Ranks, which stop here)
     let ranks = std::mem::take(&mut *joining[0].bridge.ranks.borrow_mut());
-    // (the players' PlayerGuis: each client is sent its own alone, in a session of several clients)
-    let guis = if joining.len() > 1 { player_guis(server) } else { Vec::new() };
+    // (the players' PlayerGuis: each client is sent its own alone)
+    let guis = player_guis(server);
     let server_end = server.loopback();
     for (joiner, pairs) in joining.iter().zip(&pairs_of) {
         let private: Vec<InstanceId> = guis.iter().filter(|&&(player, _)| player != joiner.server_player).map(|&(_, gui)| gui).collect();
@@ -543,7 +568,11 @@ fn copy_into(server: &Engine, server_end: Option<&Endpoint>, joiner: &Joining, p
         ids.pair(service, copy);
         copy_values(&server_state, &mut client_state, reflection, filter, service, copy, false, (&mut refs, &mut attribute_refs), crate::services::tag_added);
         server_state.dom.at_mut(service).flags |= flags::SENT;
-        push_joined(&server_state, ranks, service, copy, &mut keyed, &mut stack);
+        if name == "Players" {
+            push_players(&server_state, ranks, service, copy, server_player, &mut keyed, &mut stack);
+        } else {
+            push_joined(&server_state, ranks, service, copy, &mut keyed, &mut stack);
+        }
         while let Some((node, parent)) = stack.pop() {
             if excluded.contains(&node) {
                 continue;
@@ -588,7 +617,6 @@ fn copy_into(server: &Engine, server_end: Option<&Endpoint>, joiner: &Joining, p
             server_state.dom.at_mut(node).flags |= flags::SENT;
             push_joined(&server_state, ranks, node, made, &mut keyed, &mut stack);
         }
-        let _ = name;
     }
     // instance values, once every copy is made: the client's copy, or nil for one it lacks
     for (copy, name, target) in refs {
@@ -898,7 +926,12 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
     match bridges {
         [bridge] => {
             let log = bridge.clone();
+            // (a lone client's hidden table holds what is in the PlayerGuis of the players with no client: route)
+            let server_end = server.loopback();
             hooks.instance_freed.push(Box::new(move |_, id| {
+                if let Some(end) = &server_end {
+                    end.hidden.borrow_mut().remove(id);
+                }
                 log.ids.borrow_mut().to_client.remove(id);
             }));
         }
@@ -984,13 +1017,17 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     // [`route`]; a lone client takes them all)
     let endpoint = server.loopback.borrow().clone();
     let links = endpoint.as_ref().map(|endpoint| endpoint.links.borrow());
-    let session = links.as_ref().filter(|links| links.len() > 1);
+    let several = links.as_ref().is_some_and(|links| links.len() > 1);
     // (a client cut off hears nothing more: the frame's changes go nowhere, loopback/mod.rs)
-    let Some(filter) = bridge.filter.borrow().clone().filter(|_| session.is_some() || !bridge.cut.get()) else {
+    let Some(filter) = bridge.filter.borrow().clone().filter(|_| several || !bridge.cut.get()) else {
         crate::services::physics::flush_done(server);
         log.clear();
         return (false, None);
     };
+    // (a lone client while the game holds another player, one a harness let in with no client of its own: its frame is routed by
+    // view as a session's is, so that player's PlayerGui stays out of its view; one look at Players a frame otherwise)
+    let routed = several || filter.players.and_then(|players| state.dom.get(players)).is_some_and(|players| players.children.len() > 1);
+    let session = links.as_ref().filter(|_| routed);
     let mut tos: Vec<(usize, To)> = Vec::new();
     let reflection = &server.reflection;
     let mut out: Vec<Msg> = Vec::with_capacity(log.len());
@@ -1147,9 +1184,8 @@ struct Views {
 }
 
 impl Views {
-    fn new(server: &Engine, state: &State, links: &[Rc<Bridge>], live: u64) -> Views {
+    fn new(server: &Engine, players: Option<InstanceId>, links: &[Rc<Bridge>], live: u64) -> Views {
         let reflection = &server.reflection;
-        let players = reflection.class_id("Players").and_then(|class| state.dom.at(server.world().game).children.iter().copied().find(|&child| state.dom.at(child).class == class));
         let mut player_bits = [(NONE_ID, 0u64); 64];
         let mut player_count = 0usize;
         for link in links {
@@ -1211,6 +1247,18 @@ impl Views {
         mask
     }
 
+    /// The node range of the PlayerGui a [`Msg::Tree`] of a Player coming into Players holds (its root's child, with what is below
+    /// it): (its index, the index after its subtree)
+    fn gui_in_player_tree(&self, parent: InstanceId, nodes: &[Node]) -> Option<(usize, usize)> {
+        if Some(parent) != self.players || nodes.first().is_none_or(|root| Some(root.class) != self.player) {
+            return None;
+        }
+        let from = nodes.iter().position(|node| node.parent == Some(0) && Some(node.class) == self.gui)?;
+        // (GetDescendants' order: its subtree runs up to the first node whose parent comes before it)
+        let to = nodes[from + 1..].iter().position(|node| node.parent.is_none_or(|at| (at as usize) < from)).map_or(nodes.len(), |at| from + 1 + at);
+        Some((from, to))
+    }
+
     /// The clients (bits of `links`, among `live`) whose view `id` is in
     #[inline]
     fn mask(&mut self, state: &State, id: InstanceId) -> u64 {
@@ -1241,7 +1289,7 @@ impl Views {
 fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge>], filter: &Filter, out: Vec<Msg>, tos: Vec<(usize, To)>, moves: bool) {
     let reflection = &server.reflection;
     let live = links.iter().filter(|link| link.joined.get() && !link.left.get() && !link.cut.get()).fold(0u64, |mask, link| mask | link.bit.get());
-    let mut views = Views::new(server, state, links, live);
+    let mut views = Views::new(server, filter.players, links, live);
     let mut hidden = endpoint.hidden.borrow_mut();
     let mut shared: super::bridge::Shared = Vec::with_capacity(out.len());
     let mut all_count = 0usize;
@@ -1290,6 +1338,30 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 _ => live,
             };
             push(&mut shared, mask, message);
+            continue;
+        }
+        // (a player coming into Players brings its PlayerGui, which its own client alone sees: the others take the tree without it
+        // and lack what is in it, a player with no client of its own (a harness's Context.Join) its own to none)
+        if let Msg::Tree { parent, nodes, groups } = &message
+            && let Some((from, to)) = views.gui_in_player_tree(*parent, nodes)
+        {
+            let mut mask = views.mask(state, *parent);
+            if moves {
+                mask &= !hidden.any_bits(*parent);
+            }
+            let owner = mask & views.player_mask(nodes[0].id);
+            let others = mask & !owner;
+            for node in nodes {
+                hidden.set_lacks(node.id, live & !mask);
+            }
+            for node in &nodes[from..to] {
+                hidden.set_lacks(node.id, others);
+            }
+            let without = (others != 0).then(|| without_subtree(*parent, nodes, groups, from, to));
+            push(&mut shared, owner, message);
+            if let Some(without) = without {
+                push(&mut shared, others, without);
+            }
             continue;
         }
         let mask = match &message {
@@ -1384,6 +1456,16 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
         }
         link.seal_shared(&shared, count);
     }
+}
+
+/// A [`Msg::Tree`] under `parent` of `nodes` without those in `from..to` (a subtree: [`Views::gui_in_player_tree`]), the indices
+/// after it moved up
+fn without_subtree(parent: InstanceId, nodes: &[Node], groups: &[(u32, crate::services::physics::Snapshot)], from: usize, to: usize) -> Msg {
+    let gap = (to - from) as u32;
+    let shift = |at: u32| if at as usize >= to { at - gap } else { at };
+    let nodes = nodes[..from].iter().chain(&nodes[to..]).map(|node| Node { parent: node.parent.map(shift), ..node.clone() }).collect();
+    let groups = groups.iter().filter(|(at, _)| !(from..to).contains(&(*at as usize))).map(|(at, snapshot)| (shift(*at), snapshot.clone())).collect();
+    Msg::Tree { parent, nodes, groups }
 }
 
 /// What one client gets of the server's `id`, coming into its view under `parent` (out of another player's PlayerGui), as it

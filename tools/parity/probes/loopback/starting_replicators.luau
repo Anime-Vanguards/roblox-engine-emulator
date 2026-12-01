@@ -1,6 +1,7 @@
 -- parity: loopback players=2
 -- A server's connections: NetworkServer is empty before a player joins, then holds a ServerReplicator a player, each in before its
--- player's PlayerAdded, and Stats.Network an item a player; a client holds its ClientReplicator.
+-- player's PlayerAdded (what its ChildAdded handler sees of its player: GetPlayer and Players), and Stats.Network an item a
+-- player; a client holds its ClientReplicator.
 local Players = game:GetService("Players")
 local function List(Parent)
 	local Names = {}
@@ -15,7 +16,8 @@ local Network = game:GetService("Stats"):FindFirstChild("Network")
 print("start {" .. List(NetworkServer) .. "} {" .. List(Network) .. "}")
 local Log = {}
 NetworkServer.ChildAdded:Connect(function(Child)
-	table.insert(Log, "added " .. Child.ClassName .. " " .. Child.Name)
+	local Got = (Child :: any):GetPlayer()
+	table.insert(Log, "added " .. Child.ClassName .. " " .. Child.Name .. " player " .. (if Got then Got.ClassName else "nil") .. " players " .. #Players:GetPlayers())
 end)
 Players.PlayerAdded:Connect(function(Player)
 	local Own = 0

@@ -289,6 +289,101 @@ return {
     assert!(has(&lines, "client[1] print: made true") && has(&lines, "client[2] print: made true"), "{lines:?}");
 }
 
+/// The PlayerGui of a player a harness lets in with no client of its own (Context.Join(profile)), before the join or after it, is
+/// out of every client's view as another client's player's is: a lone client's as a roster's (backlog LB-ONE-CLIENT-GUIS: a lone
+/// client was sent it whole, at the join and after)
+#[test]
+fn a_player_with_no_client_keeps_its_gui_from_every_client() {
+    let harness = r##"
+local Storage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local function Mark(Name, Parent)
+	local Folder = Instance.new("Folder")
+	Folder.Name = Name
+	Folder.Parent = Parent
+	return Folder
+end
+return {
+	Server = function(Context)
+		local Early = Context.Join({ identity = { userId = 7 } })
+		Mark("EarlyMarker", Early.PlayerGui)
+		local Roamer = Instance.new("StringValue")
+		Roamer.Name = "Roamer"
+		Roamer.Value = "start"
+		Roamer.Parent = Storage
+		task.wait()
+		local Late = Context.Join({ identity = { userId = 8 } })
+		Mark("LateMarker", Late.PlayerGui)
+		task.wait(0.3)
+		Roamer.Parent = Late.PlayerGui
+		task.wait(0.1)
+		Roamer.Value = "written"
+		Mark("Inside", Late.PlayerGui)
+		task.wait(0.1)
+		Roamer.Parent = Storage
+		task.wait(0.1)
+		local Made = Mark("Made", Late.PlayerGui)
+		Mark("Below", Made)
+		task.wait(0.1)
+		Made.Parent = Storage
+	end,
+	Client = function(Context)
+		local Held = Storage:WaitForChild("Roamer")
+		while not Players:GetPlayerByUserId(8) do
+			task.wait()
+		end
+		for _, Id in { 7, 8 } do
+			local Names = {}
+			for _, Child in Players:GetPlayerByUserId(Id):GetChildren() do
+				table.insert(Names, Child.Name)
+			end
+			table.sort(Names)
+			print("player" .. Id .. " has", table.concat(Names, ","))
+		end
+		local Log = {}
+		Held.Changed:Connect(function(Value)
+			table.insert(Log, "value " .. tostring(Value))
+		end)
+		Held.AncestryChanged:Connect(function(_, Parent)
+			table.insert(Log, "ancestry " .. tostring(Parent and Parent.Name))
+		end)
+		task.wait(0.35)
+		print("in gui", tostring(Held.Parent and Held.Parent.Name))
+		task.wait(0.2)
+		print("back", Storage:FindFirstChild("Roamer") == Held, Held.Value, table.concat(Log, ","))
+		task.wait(0.3)
+		local Made = Storage:FindFirstChild("Made")
+		print("made", Made ~= nil, Made ~= nil and Made:FindFirstChild("Below") ~= nil, game:FindFirstChild("Inside", true) == nil)
+		if Players.LocalPlayer.UserId == Context.Last then
+			print("@done")
+		end
+	end,
+}
+"##;
+    for (roster, users) in [(None, &[1][..]), (Some(r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#), &[1, 2][..])] {
+        let last = users[users.len() - 1].to_string();
+        let mut extra = vec!["--context", &*format!(r#"{{"Last":{last}}}"#)].into_iter().map(str::to_string).collect::<Vec<_>>();
+        if let Some(roster) = roster {
+            extra.extend(["--client-profile".to_string(), roster.to_string()]);
+        }
+        let extra: Vec<&str> = extra.iter().map(String::as_str).collect();
+        let summary = run_pair("no-client-gui", harness, None, &extra);
+        let lines = lines(&summary);
+        for &user in users {
+            let side = if roster.is_some() { format!("client[{user}]") } else { "client".to_string() };
+            for wanted in [
+                "player7 has Backpack,StarterGear",
+                "player8 has Backpack,StarterGear",
+                "in gui nil",
+                "back true written ancestry nil,value written,ancestry ReplicatedStorage",
+                "made true true true",
+            ] {
+                assert!(has(&lines, &format!("{side} print: {wanted}")), "{side} {wanted}: {lines:?}");
+            }
+        }
+    }
+}
+
 /// A client its harness lets go (Context.Leave(player)) steps no more and the server's calls waiting on it raise; the others go
 /// on, their calls answered and the server's events reaching them
 #[test]

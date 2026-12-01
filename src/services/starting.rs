@@ -11,9 +11,10 @@
 //!   the place's own, which Studio makes in every place it opens (a Studio edit session of a place file without any has them, and so
 //!   do its playtest's server and client; a sim session of that file has none). A server lists them in this order in every session; a
 //!   client in an order of the session's.
-//! - A server's **NetworkServer** holds a ServerReplicator for each player in the game, added before the player's PlayerAdded
-//!   and taken out after its leave's events (the same network step for a closed connection, the next one's for a script's removal);
-//!   its GetPlayer is the player, after the leave too.
+//! - A server's **NetworkServer** holds a ServerReplicator for each player in the game, added before the player's PlayerAdded (a
+//!   loopback client's a resumption before its player comes into Players: [`open`]) and taken out after its leave's events (the same
+//!   network step for a closed connection, the next one's for a script's removal); its GetPlayer is the player from when it came into
+//!   Players, after the leave too.
 //! - **Stats** holds the StatsItems of stats_items.txt (a game script lists, renames, moves and destroys them; their values lack the
 //!   capability Plugin), a connection's under Network: a client's one, a server's one a player. Left out: the 278 items
 //!   under Memory.CoreMemory (names the engine's own allocations), those of a connection's Stats (its transport's), and what
@@ -93,12 +94,14 @@ const SHARED: &[&str] = &["Workspace", "StarterPlayer", "TextChatService"];
 /// client's or a server's has.
 const STATS_ITEMS: &str = include_str!("stats_items.txt");
 
-/// A player's connection to a server: the player, its ServerReplicator and its items under the Stats' Network, once each was made.
+/// A player's connection to a server: the player, its ServerReplicator and its items under the Stats' Network, once each was made,
+/// and whether the player came into Players yet (a loopback client's connection opens a resumption before: [`open`]).
 #[derive(Debug)]
 struct Connection {
     player: InstanceId,
     replicator: Option<InstanceId>,
     stats: Option<InstanceId>,
+    joined: bool,
 }
 
 /// An engine's starting instances that are not made yet, and a server's connections.
@@ -113,7 +116,7 @@ pub struct Starting {
     connections: Vec<Connection>,
     /// The players that left since the last network step: their connections end at it ([`end_connections`])
     left: Vec<InstanceId>,
-    /// Every ServerReplicator's player (GetPlayer answers it after the leave too)
+    /// Every ServerReplicator's player, from when it came into Players (GetPlayer answers it after the leave too)
     players: Vec<(InstanceId, InstanceId)>,
 }
 
@@ -282,25 +285,59 @@ pub fn share(server: &Engine, client: &Engine) {
     }
 }
 
-/// A player coming into a server's Players, before its own events: its connection, with its ServerReplicator and its Stats items
-/// where what holds them was looked into (else they are made with the rest of it).
+/// A player coming into a server's Players, before its own events: its connection, opened now unless it was ([`open`]), and from
+/// now on its ServerReplicator's GetPlayer answers it.
 pub(super) fn connect(state: &mut State, reflection: &Reflection, hooks: &Hooks, game: InstanceId, player: InstanceId) {
-    if !state.starting.play || state.starting.connections.iter().any(|connection| connection.player == player) {
+    if !state.starting.play {
         return;
     }
+    let at = match state.starting.connections.iter().position(|connection| connection.player == player) {
+        Some(at) if state.starting.connections[at].joined => return,
+        Some(at) => at,
+        None => {
+            open_connection(state, reflection, hooks, game, player);
+            state.starting.connections.len() - 1
+        }
+    };
+    let connection = &mut state.starting.connections[at];
+    connection.joined = true;
+    if let Some(replicator) = connection.replicator {
+        state.starting.players.push((replicator, player));
+    }
+}
+
+/// A loopback client's connection to the server opening, before its player comes into Players (loopback/mod.rs join): its
+/// ServerReplicator and its Stats items, where what holds them was looked into (else they are made with the rest of it). Returns
+/// whether a ServerReplicator went into the NetworkServer, whose ChildAdded then fires a resumption before the player's
+/// PlayerAdded, when its GetPlayer is nil and Players does not hold the player yet (measured, a 0.747 server, two sessions of two
+/// clients: tools/parity/probes/loopback/starting_replicators.luau).
+pub fn open(engine: &Engine, player: InstanceId) -> bool {
+    let hooks = engine.hooks.borrow();
+    let mut state = engine.state.borrow_mut();
+    let state = &mut *state;
+    if !state.starting.play || state.starting.connections.iter().any(|connection| connection.player == player) {
+        return false;
+    }
+    open_connection(state, &engine.reflection, &hooks, engine.world().game, player)
+}
+
+/// [`open`]'s connection (and [`connect`]'s, for a player that comes in without one: a harness's Context.Join)
+fn open_connection(state: &mut State, reflection: &Reflection, hooks: &Hooks, game: InstanceId, player: InstanceId) -> bool {
     state.starting.left.retain(|&left| left != player);
-    state.starting.connections.push(Connection { player, replicator: None, stats: None });
+    state.starting.connections.push(Connection { player, replicator: None, stats: None, joined: false });
     let at = state.starting.connections.len() - 1;
+    let mut parented = false;
     if let Some(server) = child_of_class(state, reflection, game, "NetworkServer").filter(|&server| !state.starting.waits(server))
         && let Some(replicator) = make_replicator(state, reflection, at)
     {
         let muted = Muted::raise(&state.sched.muted);
-        let _ = core::set_parent_unlocked(state, reflection, hooks, replicator, Some(server));
+        parented = core::set_parent_unlocked(state, reflection, hooks, replicator, Some(server)).is_ok();
         drop(muted);
     }
     if let Some(stats) = child_of_class(state, reflection, game, "Stats").filter(|&stats| !state.starting.waits(stats)) {
         state.starting.connections[at].stats = connection_items(state, reflection, stats);
     }
+    parented
 }
 
 /// A player left a server's Players: its connection ends at the next network step ([`end_connections`]).
@@ -334,8 +371,10 @@ fn make_replicator(state: &mut State, reflection: &Reflection, at: usize) -> Opt
     state.dom.at_mut(replicator).set_flag(flags::PARENT_LOCKED, true);
     let connection = &mut state.starting.connections[at];
     connection.replicator = Some(replicator);
-    let player = connection.player;
-    state.starting.players.push((replicator, player));
+    if connection.joined {
+        let player = connection.player;
+        state.starting.players.push((replicator, player));
+    }
     Some(replicator)
 }
 

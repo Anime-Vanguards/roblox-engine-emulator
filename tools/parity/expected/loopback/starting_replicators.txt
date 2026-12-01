@@ -1,8 +1,8 @@
 # engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (the probe's the first to join, the others running no job) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-29
-# repeated: 3 captures, the same lines
+# captured: 2026-12-01
+# repeated: 2 captures, the same lines
 server: start {} {StatsItem:Packets Thread}
-server: added ServerReplicator ServerReplicator player added 1
+server: added ServerReplicator ServerReplicator player nil players 0 player added 1
 server: now true 1
 server: replicator true NetworkServer.ServerReplicator
 client: start {ClientReplicator:ClientReplicator} true StatsItem:Packets Thread StatsItem:ServerStatsItem

@@ -1,0 +1,33 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+# repeated: 2 captures, the same lines
+client1: hidden A: parent PlayerGui value start attr start log ancestry A>PlayerGui
+client1: hidden B: parent ReplicatedStorage value start attr start log 
+client1: hidden C: parent PlayerGui value start attr start log ancestry C>PlayerGui
+client1: hidden D: parent ReplicatedStorage value start attr start log 
+client1: hidden E: parent PlayerGui value start attr start log arrived PlayerGui value start attr start
+client1: same A: parent ReplicatedStorage value a attr a log value a,attr a,ancestry A>ReplicatedStorage
+client1: same B: parent PlayerGui value b attr b log value b,attr b,ancestry B>PlayerGui
+client1: same C: parent ReplicatedStorage value c attr c log ancestry C>ReplicatedStorage,value c,attr c
+client1: same D: parent PlayerGui value d attr d log ancestry D>PlayerGui,value d,attr d
+client1: same E: parent ReplicatedStorage value e attr e log value e,attr e,ancestry E>ReplicatedStorage
+client1: back A: parent ReplicatedStorage value a attr a log 
+client1: back B: parent ReplicatedStorage value b attr b log ancestry B>ReplicatedStorage
+client1: back C: parent ReplicatedStorage value c attr c log 
+client1: back D: parent ReplicatedStorage value d attr d log ancestry D>ReplicatedStorage
+client1: back E: parent ReplicatedStorage value e attr e log 
+client2: hidden A: parent nil value start attr start log ancestry A>nil
+client2: hidden B: parent ReplicatedStorage value start attr start log 
+client2: hidden C: parent nil value start attr start log ancestry C>nil
+client2: hidden D: parent ReplicatedStorage value start attr start log 
+client2: hidden E: none
+client2: same A: parent ReplicatedStorage value a attr a log ancestry A>ReplicatedStorage,value a
+client2: same B: parent nil value start attr start log ancestry B>nil
+client2: same C: parent ReplicatedStorage value c attr c log ancestry C>ReplicatedStorage,value c
+client2: same D: parent nil value start attr start log ancestry D>nil
+client2: same E: parent ReplicatedStorage value e attr e log arrived ReplicatedStorage value e attr e
+client2: back A: parent ReplicatedStorage value a attr a log 
+client2: back B: parent ReplicatedStorage value b attr b log ancestry B>ReplicatedStorage,value b
+client2: back C: parent ReplicatedStorage value c attr c log 
+client2: back D: parent ReplicatedStorage value d attr d log ancestry D>ReplicatedStorage,value d
+client2: back E: parent ReplicatedStorage value e attr e log 

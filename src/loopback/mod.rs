@@ -306,19 +306,30 @@ fn session_clients(client_lua: &Lua, client: &Rc<Engine>) -> Vec<(Lua, Rc<Engine
     clients
 }
 
-/// The players join (before the clients' harnesses start, before frame 1 unless the server's harness held it): each server
+/// The players join (before the clients' harnesses start, before frame 1 unless the server's harness held it): each client's
+/// connection opens (a ServerReplicator in a NetworkServer a script looked into, whose ChildAdded runs at the server's
+/// resumption then, before the players come in), then each server
 /// Player enters Players in roster order (its containers made and PlayerAdded fired there, as for any joining player of a
 /// server), then each client gets a copy of the server's replicated containers (replicate.rs), its local player takes
 /// StarterPlayer's settings from that copy, and the server's changes replicate from now on. A session's clients join
 /// together, at one frame boundary (a real session's join one after another).
 pub fn join(client_lua: &Lua, client: &Rc<Engine>) -> Result<(), String> {
-    let Some((_, server)) = client.peer_server() else { return Err("not a loopback client".into()) };
+    let Some((server_lua, server)) = client.peer_server() else { return Err("not a loopback client".into()) };
     let endpoint = client.loopback().ok_or("not a loopback client")?;
     if endpoint.bridge.joined.get() {
         return Ok(());
     }
     let clients = session_clients(client_lua, client);
     let bridges: Vec<Rc<Bridge>> = clients.iter().map(|(_, engine)| engine.loopback().map(|endpoint| endpoint.bridge.clone()).ok_or("not a loopback client")).collect::<Result<_, _>>()?;
+    // (each client's connection opens first: a ServerReplicator a resumption before its player, services/starting.rs open)
+    let mut opened = false;
+    for bridge in &bridges {
+        let (server_player, _) = bridge.player.get().ok_or("no loopback player")?;
+        opened |= crate::services::starting::open(&server, server_player);
+    }
+    if opened {
+        crate::scheduler::flush_deferred(&server_lua, &server).map_err(|error| error.to_string())?;
+    }
     let players = crate::services::get_service(&server, server.world().game, "Players").map_err(|_| "no Players")?;
     let mut joining = Vec::with_capacity(clients.len());
     for ((_, engine), bridge) in clients.iter().zip(&bridges) {

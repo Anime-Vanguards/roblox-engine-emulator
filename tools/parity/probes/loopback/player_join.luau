@@ -1,7 +1,9 @@
 -- parity: loopback
 -- T6: the player's join on each side: PlayerAdded on the server (connected before the join), the player's children there
 -- and on the client, what StarterGui, StarterPack and StarterPlayerScripts put into them on each side, and whether a
--- client's PlayerAdded connected after its own player joined replays that join (it must not).
+-- client's PlayerAdded connected after its own player joined replays that join (it must not). No character spawns before the
+-- server's LoadCharacter (CharacterAutoLoads off: a spawn fills PlayerGui and Backpack, which would race the join's lines),
+-- then what the spawn put into them on each side.
 local Players = game:GetService("Players")
 local function Children(Instance_)
 	local Names = {}
@@ -20,6 +22,7 @@ local function Describe(Player)
 	return table.concat(Parts, " ")
 end
 --- server
+Players.CharacterAutoLoads = false
 local Gui = Instance.new("ScreenGui")
 Gui.Name = "JoinGui"
 Gui.ResetOnSpawn = false
@@ -49,6 +52,11 @@ print("children {" .. Children(Player) .. "}")
 print(Describe(Player))
 print("players " .. #Players:GetPlayers())
 P.meet("seen")
+Player:LoadCharacter()
+Player.PlayerGui:WaitForChild("JoinGui", 5)
+Player.Backpack:WaitForChild("JoinTool", 5)
+print("spawned " .. Describe(Player))
+P.meet("spawned")
 --- client
 local Count = 0
 Players.PlayerAdded:Connect(function()
@@ -63,3 +71,7 @@ print("children {" .. Children(Player) .. "}")
 print(Describe(Player))
 print("players " .. #Players:GetPlayers() .. " late PlayerAdded fired " .. Count)
 P.meet("seen")
+P.meet("spawned")
+Player.PlayerGui:WaitForChild("JoinGui", 5)
+Player:WaitForChild("Backpack"):WaitForChild("JoinTool", 5)
+print("spawned " .. Describe(Player))
