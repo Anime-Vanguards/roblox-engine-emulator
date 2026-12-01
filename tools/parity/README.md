@@ -38,6 +38,7 @@ A probe that plays an animation names a real asset, which the real engine fetche
 
 - **On the real asset:** `cargo test --test parity` also runs these probes without the stand-ins where the machine fetches the asset (the download worker writes it into the run's cache), and says on stderr which it could not compare; `node tools/parity/run.mjs --real-assets [--server]` does the same by hand.
 - **A new asset:** a probe on an asset that has no stand-in yet gets one in the same commit, with the Length, Looped and posed joints its lines depend on.
+- **Clips made for the tests:** `clips/<id>.rbxmx` (ids 7000000000000001 up, written by `clips/make.py`) are no asset's stand-ins: a probe whose line says `-- parity: clips` plays them by those ids, ree from that folder in every run (`--animations`), the capture from an asset pack that answers the ids offline (a running game refuses RegisterKeyframeSequence). `animation_clips.luau` measures packing, poses, easing, joints and the providers' copies on them.
 
 ## Authoring a probe
 
@@ -53,6 +54,7 @@ A probe that plays an animation names a real asset, which the real engine fetche
   - `flag=<name>` — enable an engine flag (e.g., `flag=FFlagEnableLoadModule` passes `--load-module` to `ree`). Server runs automatically pass `--load-string` to match server captures.
   - `topbar` — a probe of Roblox's top bar, captured at identity 2 on a rendered 1280 x 720 playing client running its core scripts (StarterScript), whose bar has a 58 px inset: `ree` runs it with the client profile `{"device":{"topbarInset":58,"viewport":[1280,720]}}`, and not on a server. `topbar=gamepad` is the same on a client whose only input is a gamepad (`{"device":{"kind":"gamepad",...}}`; the session's `--device-input gamepad`). The capture command runs no core scripts, so `--capture` leaves such a probe out; its expected file is captured by hand.
   - `rur-time=<s>` — how many seconds of game time `--rur` renders the probe for (5 by default): a probe that runs longer says so (style_motion: 30).
+  - `clips` — a probe that plays `clips/`: its session replays an asset pack of the place and the clips (CharacterAutoLoads off: an offline server has no avatar's assets).
   - `place=studio` — capture on a place that holds what Studio puts into every place it opens (StarterPlayer's script folders, TextChatService's configurations), which a place file other tools wrote lacks; `ree` has them in every run.
   - `joints=off` — a paired probe whose place has `StarterPlayer.AvatarJointUpgrade` Disabled (characters rigged with Motor6Ds): the capture sets it in its place copy, and `ree` runs the project `places/joints-off.project.json` (`AvatarJointUpgrade_SerializedRollout`, the name a place file keeps it under) in place of the empty roots.
   - `-- parity: device=desktop rendered` — capture on a rendered 1920x1080 desktop client (58 px top-bar inset). Plain `ree` lacks GUI layout, so these lines sit in `known.json` and must match 100% when run with `--rur <checkout>` (`RUR_NATIVE_ENGINE` overrides the `rur-native` binary).

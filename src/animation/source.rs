@@ -20,7 +20,8 @@
 //! KeyframeSequenceProvider:GetKeyframeSequenceAsync resolves the same way ([`sequence`]): a copy
 //! of the registered sequence as it was registered, else the file's KeyframeSequence made as new
 //! instances (its plan kept per process like the clips); of a CurveAnimation, the KeyframeSequence made
-//! of it. AnimationClipProvider:GetAnimationClipAsync ([`animation_clip`]) gives the clip as it is.
+//! of it. AnimationClipProvider:GetAnimationClipAsync ([`animation_clip`]) gives the clip as it is. Each of
+//! the two keeps the copy it gave of an id and gives it again ([`earlier_copy`]).
 
 use std::{
     cell::RefCell,
@@ -461,22 +462,51 @@ fn copy_of_registered(engine: &Engine, uri: &str, registered: InstanceId, bare: 
     Some(copy)
 }
 
-/// The copy one of the two Get...Async members gave of registered id `uri` before, if it did (measured: each gives
-/// the same instance every time, also after a script changed or destroyed it; the two members' copies are two).
+/// The copy one of the two Get...Async members gave of id `uri` before, if it did (measured, Studio 0.747 for a registered id
+/// and a 0.747 playing client and server for an asset's: each gives the same instance every time, also after a script
+/// renamed, emptied or destroyed it, the two members' copies are two, and an asset's id in any of its forms is one;
+/// animation_clips.luau). The Luau stubs ask first ([`kept_copy`]): a copy given before comes back without a yield.
 fn earlier_copy(engine: &Engine, uri: &str, sequences: bool) -> Option<InstanceId> {
+    let key = copy_key(engine, uri)?;
     let slot = loader(engine).borrow();
-    let found = if sequences { &slot.sequence_copies } else { &slot.clip_copies }.get(uri.trim()).copied()?;
+    let found = if sequences { &slot.sequence_copies } else { &slot.clip_copies }.get(&key).copied()?;
     engine.state.borrow().dom.get(found).map(|_| found)
+}
+
+/// The copy [`earlier_copy`] keeps for `uri`, for the providers' stubs (lua/stubs.rs): the members yield only for an id they
+/// have not given yet.
+pub fn kept_copy(engine: &Engine, uri: &str, sequences: bool) -> Option<InstanceId> {
+    earlier_copy(engine, uri, sequences)
+}
+
+/// What the copies are kept by: an asset's id (its forms are one asset), or an id this engine gave out as written; none for
+/// text that names neither (no copy is kept of it).
+fn copy_key(engine: &Engine, uri: &str) -> Option<String> {
+    match content_id::animation(uri) {
+        Ok(Some(id)) => Some(format!("rbxassetid://{id}")),
+        _ => is_registered(engine, uri).then(|| uri.trim().to_string()),
+    }
 }
 
 /// Keeps `copy` as the one [`earlier_copy`] returns for `uri` from now on (kept alive without script references).
 fn keep_copy(engine: &Engine, uri: &str, sequences: bool, copy: InstanceId) -> InstanceId {
+    let Some(key) = copy_key(engine, uri) else { return copy };
     let mut slot = loader(engine).borrow_mut();
-    if !slot.registered.contains_key(uri.trim()) {
-        return copy;
-    }
-    if sequences { &mut slot.sequence_copies } else { &mut slot.clip_copies }.insert(uri.trim().to_string(), copy);
+    if sequences { &mut slot.sequence_copies } else { &mut slot.clip_copies }.insert(key, copy);
     engine.state.borrow_mut().dom.pin(copy);
+    copy
+}
+
+/// KeyframeSequenceProvider's copy of an asset's sequence, as of a registered one ([`copy_of_registered`]'s `bare`): its root
+/// named "KeyframeSequence", without attributes or tags (measured, a 0.747 playing client and server: a Keyframe keeps its own;
+/// animation_clips.luau).
+fn bare_root(engine: &Engine, copy: InstanceId) -> InstanceId {
+    let mut state = engine.state.borrow_mut();
+    let target = state.dom.at_mut(copy);
+    target.props = target.props.copied_without(crate::K::Name as crate::NameId);
+    target.set_attributes(Default::default());
+    target.set_tags(Default::default());
+    state.dom.refresh_name(&engine.reflection, copy);
     copy
 }
 
@@ -537,7 +567,8 @@ fn sequence_made(engine: &Engine, uri: &str) -> Result<InstanceId, String> {
         }
         Found::File(file) => {
             let plan = sequence_from_file(engine, &file)?;
-            plan.instantiate(engine, None).first().copied().ok_or_else(|| format!("{}: the asset holds no KeyframeSequence", file.display()))
+            let made = plan.instantiate(engine, None).first().copied();
+            made.map(|copy| bare_root(engine, copy)).ok_or_else(|| format!("{}: the asset holds no KeyframeSequence", file.display()))
         }
     }
 }

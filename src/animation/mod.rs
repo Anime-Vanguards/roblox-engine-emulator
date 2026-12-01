@@ -1354,14 +1354,17 @@ fn passed(clip: &Clip, stretches: &[Stretch], back: bool, out: &mut Vec<Fire>) {
 /// once, a CurveAnimation's nothing).
 ///
 /// A clip of Length 0 has no end: its time runs on, below 0 too; a CurveAnimation's markers fire as it passes
-/// their times, a KeyframeSequence's never.
+/// their times, a KeyframeSequence's only when it is packed and has more than one keyframe: every keyframe of such a one is
+/// at 0 s and it keeps the first one's markers and name, which its first step fires (measured, a 0.747 playing client and
+/// server, keyframes all at or before 0 s: clip::pack, animation_clips.luau). One not packed fires nothing (keys before
+/// 0 s), nor does one keyframe alone (Studio 0.747, sequence_steps.luau).
 fn advance(track: &mut Track, clip: &Clip, delta: f64, looped: bool, out: &mut Vec<Fire>) {
     let length = clip.length;
     let from = track.time as f32;
     let raw = from + (delta * track.speed) as f32;
     let back = track.speed < 0.0;
     if length <= 0.0 {
-        if clip.curve {
+        if clip.curve || (clip.even && clip.names.len() > 1) {
             passed(clip, &[if back { (raw, from, false, true) } else { (from, raw, true, false) }], back, out);
         }
         track.time = raw as f64;
@@ -1417,7 +1420,8 @@ fn advance(track: &mut Track, clip: &Clip, delta: f64, looped: bool, out: &mut V
 
 /// A track that stopped and is fading out still moves (measured: one set to 0.25 s after its end is at 0.375 s
 /// after a step of 0.125 s, backwards at 0.125 s), firing nothing. It is held inside the clip, or goes round a
-/// looped one (not measured).
+/// looped one (measured, a 0.747 playing client and server: a looped 1 s clip stopped at 0.9 s with a fade of 0.5 s reads
+/// past 0.9, then its time into the clip from the next round on, firing nothing; animation_clips.luau).
 fn drift(track: &mut Track, clip: &Clip, delta: f64, looped: bool) {
     let length = clip.length;
     let raw = track.time as f32 + (delta * track.speed) as f32;
@@ -1758,12 +1762,15 @@ fn step_of(engine: &Rc<Engine>, delta: f64, only: Option<InstanceId>) {
         std::mem::take(&mut animations.last_poses)
     };
     let should_cache = engine.loopback.borrow().is_some() || scratch.animators.len() > 1;
+    // (Animator:StepAnimations, Studio's edit session, takes sampled rotations through an axis and an angle; a running game's
+    // frame step does not: clip::through_angle. A server drives no FaceControls: a 0.747 server's stay where a script put them)
+    let posing = Posing { turn: only.is_some(), faces: !engine.options.server() };
     {
         let hooks = engine.hooks.borrow();
         let mut state = engine.state.borrow_mut();
         for &(animator, ref tracks) in &scratch.animators {
             let Some(rig) = scratch.rigs.get(&animator).and_then(|r| r.as_ref()) else { continue };
-            pose_rig(&mut state, reflection, &hooks, &names, animator, rig, tracks, should_cache, &mut last_poses, &mut scratch.pose);
+            pose_rig(&mut state, reflection, &hooks, &names, animator, rig, tracks, should_cache, posing, &mut last_poses, &mut scratch.pose);
         }
     }
     let mut animations = shared.borrow_mut();
@@ -1773,6 +1780,15 @@ fn step_of(engine: &Rc<Engine>, delta: f64, only: Option<InstanceId>) {
 
 /// A playing track as `pose` blends it: its clip, time, weight and priority rank.
 type PosingTrack = (Arc<Clip>, f32, f32, u32);
+
+/// How a step poses: whether sampled rotations go through [`clip::through_angle`] (Animator:StepAnimations, as Studio's edit
+/// session gives them; a running 0.747 client's and server's frame step writes them as they are, animation_clips.luau) and
+/// whether it drives the rig's FaceControls (not on a server: a 0.747 server's values stay where a script put them).
+#[derive(Clone, Copy)]
+struct Posing {
+    turn: bool,
+    faces: bool,
+}
 
 static NEXT_RIG_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -1793,11 +1809,16 @@ struct ClipBinding {
 /// A rig's joints by the names an animation's Poses give them.
 struct Rig {
     id: u64,
-    /// The Motor6Ds and AnimationConstraints by their parts' names (slot index in `all`), the first in the model's order of each pair
-    motors: FxHashMap<(Str, Str), u32>,
-    bones: FxHashMap<(Str, Str), u32>,
-    /// The joints by the one name a CurveAnimation gives them (slot index in `all`): a Motor6D or AnimationConstraint by its Part1's name, else a Bone by its own
-    named: FxHashMap<Str, u32>,
+    /// The Motor6Ds and AnimationConstraints by their parts' names, and the Bones by their parent's name and their own (slot indexes in
+    /// `all`, in the model's order): a Pose moves every one of either kind its names fit (measured, a 0.747 playing client and server:
+    /// two Motor6Ds joining a Root to two parts named Arm and two Bones named Arm under the Root all take Arm's pose;
+    /// animation_clips.luau)
+    motors: FxHashMap<(Str, Str), Vec<u32>>,
+    bones: FxHashMap<(Str, Str), Vec<u32>>,
+    /// The joints by the one name a CurveAnimation gives them (slot indexes in `all`, in the model's order): every Motor6D or
+    /// AnimationConstraint by its Part1's name and every Bone by its own, wherever it is (measured, a 0.747 playing client and
+    /// server: a Bone named Arm under the Arm part or under another Bone takes Arm's pose too; animation_clips.luau)
+    named: FxHashMap<Str, Vec<u32>>,
     /// Every Motor6D, AnimationConstraint and Bone of the rig, in the model's order
     all: Vec<InstanceId>,
     /// Parallel to `all`: whether each joint is an AnimationConstraint ([`pose_rig`])
@@ -1820,14 +1841,16 @@ impl Rig {
         let mut matched_mask = vec![false; self.all.len()];
         let mut matched_slots = 0usize;
         let mut unique_slots = true;
+        let mut slots: Vec<u32> = Vec::new();
         for (ci, joint) in clip.joints.iter().enumerate() {
-            let target = if clip.curve {
-                self.named.get(&Str::from(joint.name.as_str())).copied()
+            slots.clear();
+            if clip.curve {
+                slots.extend(self.named.get(&Str::from(joint.name.as_str())).into_iter().flatten().copied());
             } else {
                 let key = (Str::from(joint.parent.as_str()), Str::from(joint.name.as_str()));
-                self.motors.get(&key).or_else(|| self.bones.get(&key)).copied()
-            };
-            if let Some(slot) = target {
+                slots.extend(self.motors.get(&key).into_iter().chain(self.bones.get(&key)).flatten().copied());
+            }
+            for &slot in &slots {
                 if matched_mask[slot as usize] {
                     unique_slots = false;
                 } else {
@@ -1962,19 +1985,19 @@ fn rig_of(state: &State, reflection: &Reflection, names: &Names, animator: Insta
             };
             let name = |end: Option<InstanceId>| end.and_then(|part| state.dom.get(part)).map(|part| part.name.clone());
             if let (Some(part0), Some(part1)) = (name(ends[0]), name(ends[1])) {
-                rig.named.entry(part1.clone()).or_insert(slot);
-                rig.motors.entry((part0, part1)).or_insert(slot);
+                rig.named.entry(part1.clone()).or_default().push(slot);
+                rig.motors.entry((part0, part1)).or_default().push(slot);
             }
         } else if class.is_a(names.bone) {
             named_bones.push((inst.name.clone(), slot));
             if let Some(parent) = state.dom.parent_of(id).and_then(|parent| state.dom.get(parent)) {
-                rig.bones.entry((parent.name.clone(), inst.name.clone())).or_insert(slot);
+                rig.bones.entry((parent.name.clone(), inst.name.clone())).or_default().push(slot);
             }
         }
     }
     rig.all_constraints = rig.has_constraints && rig.is_constraint.iter().all(|&c| c);
     for (name, slot) in named_bones {
-        rig.named.entry(name).or_insert(slot);
+        rig.named.entry(name).or_default().push(slot);
     }
     Some(rig)
 }
@@ -1990,12 +2013,14 @@ struct SinglePoseKey {
     weight_bits: u32,
     scale_bits: u32,
     constraint: bool,
+    turn: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SampleKey {
     clip_id: u64,
     time_bits: u32,
+    turn: bool,
 }
 
 struct PoseCache {
@@ -2021,13 +2046,14 @@ impl PoseCache {
             ^ (u64::from(key.time_bits).wrapping_mul(0xbf58_476d_1ce4_e5b9))
             ^ (u64::from(key.weight_bits) << 17)
             ^ (u64::from(key.scale_bits) << 3)
-            ^ u64::from(key.constraint);
+            ^ u64::from(key.constraint)
+            ^ (u64::from(key.turn) << 1);
         ((h ^ (h >> 32)) as usize) & (CACHE_SETS - 1)
     }
 
     #[inline]
     fn sample_set(key: &SampleKey) -> usize {
-        let h = key.clip_id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(key.time_bits).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let h = key.clip_id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(key.time_bits).wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ u64::from(key.turn);
         ((h ^ (h >> 32)) as usize) & (CACHE_SETS - 1)
     }
 
@@ -2082,13 +2108,14 @@ fn clear_pose_cache() {
     });
 }
 
-fn cached_single_pose(clip: &Clip, time: f32, weight: f32, scale: f32, constraint: bool) -> (Rc<[Value]>, bool) {
+fn cached_single_pose(clip: &Clip, time: f32, weight: f32, scale: f32, constraint: bool, turn: bool) -> (Rc<[Value]>, bool) {
     let key = SinglePoseKey {
         clip_id: clip.id,
         time_bits: time.to_bits(),
         weight_bits: weight.to_bits(),
         scale_bits: scale.to_bits(),
         constraint,
+        turn,
     };
     if let Some(hit) = POSE_CACHE.with(|cache| cache.borrow_mut().as_mut().and_then(|c| c.get_single(key))) {
         return hit;
@@ -2097,7 +2124,7 @@ fn cached_single_pose(clip: &Clip, time: f32, weight: f32, scale: f32, constrain
     let mut all_finite = true;
     let mut values = Vec::with_capacity(clip.joints.len());
     for joint in &clip.joints {
-        let (q, t) = clip::sample_bracketed(&joint.keys, time, clip.even, bracket);
+        let (q, t) = clip::sample_bracketed(&joint.keys, time, clip.even, bracket, turn);
         let (mut rot, trans) = blend_single(weight, q, t);
         if !joint.rotation {
             rot = Quat::IDENTITY;
@@ -2117,15 +2144,15 @@ fn cached_single_pose(clip: &Clip, time: f32, weight: f32, scale: f32, constrain
     entry
 }
 
-fn cached_clip_samples(clip: &Clip, time: f32) -> Rc<[(Quat, Vec3A)]> {
-    let key = SampleKey { clip_id: clip.id, time_bits: time.to_bits() };
+fn cached_clip_samples(clip: &Clip, time: f32, turn: bool) -> Rc<[(Quat, Vec3A)]> {
+    let key = SampleKey { clip_id: clip.id, time_bits: time.to_bits(), turn };
     if let Some(hit) = POSE_CACHE.with(|cache| cache.borrow_mut().as_mut().and_then(|c| c.get_samples(key))) {
         return hit;
     }
     let bracket = clip.bracket(time);
     let mut out = Vec::with_capacity(clip.joints.len());
     for joint in &clip.joints {
-        out.push(clip::sample_bracketed(&joint.keys, time, clip.even, bracket));
+        out.push(clip::sample_bracketed(&joint.keys, time, clip.even, bracket, turn));
     }
     let entry: Rc<[(Quat, Vec3A)]> = Rc::from(out);
     POSE_CACHE.with(|cache| {
@@ -2212,6 +2239,7 @@ fn pose_rig(
     rig: &Rig,
     tracks: &[PosingTrack],
     should_cache: bool,
+    posing: Posing,
     last_poses: &mut FxHashMap<InstanceId, LastPose>,
     scratch: &mut PoseScratch,
 ) {
@@ -2242,7 +2270,7 @@ fn pose_rig(
         if binding.unique_slots {
             let uniform_constraint = !rig.has_constraints || rig.all_constraints;
             if should_cache && all_finite && uniform_constraint && binding.joints.len() * 2 >= clip.joints.len() {
-                let (values, pose_finite) = cached_single_pose(clip, time, weight, scale, rig.all_constraints);
+                let (values, pose_finite) = cached_single_pose(clip, time, weight, scale, rig.all_constraints, posing.turn);
                 all_finite &= pose_finite;
                 for &(ci, slot, _) in &binding.joints {
                     write_transform_value(state, reflection, hooks, names, rig.all[slot as usize], values[ci as usize].clone());
@@ -2250,7 +2278,7 @@ fn pose_rig(
             } else {
                 let bracket = clip.bracket(time);
                 for &(ci, slot, rotates) in &binding.joints {
-                    let (q, t) = clip::sample_bracketed(&clip.joints[ci as usize].keys, time, clip.even, bracket);
+                    let (q, t) = clip::sample_bracketed(&clip.joints[ci as usize].keys, time, clip.even, bracket, posing.turn);
                     let (mut rot, trans) = blend_single(weight, q, t);
                     if !rotates {
                         rot = Quat::IDENTITY;
@@ -2271,17 +2299,17 @@ fn pose_rig(
                 }
             }
         } else {
-            all_finite &= pose_multi(state, reflection, hooks, names, rig, tracks, should_cache, scratch);
+            all_finite &= pose_multi(state, reflection, hooks, names, rig, tracks, should_cache, posing.turn, scratch);
         }
     } else {
-        all_finite &= pose_multi(state, reflection, hooks, names, rig, tracks, should_cache, scratch);
+        all_finite &= pose_multi(state, reflection, hooks, names, rig, tracks, should_cache, posing.turn, scratch);
     }
 
     // The rig's FaceControls: each property a posing track has a channel for takes the tracks' blend, held in 0 to 1.
     // A property no posing track has is not written, so unlike a joint it keeps what it last had (measured: 0.9
     // fading out over 0.3 s reads 0.6, 0.3 and then stays 0.3).
     let mut face_version = None;
-    if let Some((face, cached_class)) = rig.face
+    if let Some((face, cached_class)) = rig.face.filter(|_| posing.faces)
         && tracks.iter().any(|(clip, ..)| !clip.face.is_empty())
         && let Some(face_inst) = state.dom.get(face)
     {
@@ -2346,6 +2374,7 @@ fn pose_multi(
     rig: &Rig,
     tracks: &[PosingTrack],
     should_cache: bool,
+    turn: bool,
     scratch: &mut PoseScratch,
 ) -> bool {
     let epoch = scratch.begin(rig.all.len());
@@ -2355,7 +2384,7 @@ fn pose_multi(
             continue;
         }
         let samples = if should_cache && time.is_finite() && binding.joints.len() * 2 >= clip.joints.len() {
-            Some(cached_clip_samples(clip, time))
+            Some(cached_clip_samples(clip, time, turn))
         } else {
             None
         };
@@ -2363,7 +2392,7 @@ fn pose_multi(
         for &(ci, slot, rotates) in &binding.joints {
             let (q, t) = match &samples {
                 Some(sampled) => sampled[ci as usize],
-                None => clip::sample_bracketed(&clip.joints[ci as usize].keys, time, clip.even, bracket),
+                None => clip::sample_bracketed(&clip.joints[ci as usize].keys, time, clip.even, bracket, turn),
             };
             let s = slot as usize;
             if scratch.slot_epoch[s] != epoch {

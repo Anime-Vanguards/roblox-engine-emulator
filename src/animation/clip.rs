@@ -7,10 +7,10 @@
 //! Part1 have those names, else a Bone of the Pose's name whose parent has the parent Pose's name
 //! (a bone under a renamed part is not posed). A Pose of weight 0 only holds the
 //! hierarchy together (the Animation Editor writes them for parents without a key of their own).
-//! Between two keys of a joint the value moves by the earlier key's easing; before the first key
-//! and after the last it holds. The easing (legacy Cubic, Elastic and Bounce run In and Out the
-//! other way round from TweenService's; CubicV2 fixed it for Cubic) is ported from an earlier
-//! renderer of ours that poses idle animations as Roblox plays them.
+//! Between two keys of a joint the value moves by the earlier key's easing; after the last key it
+//! holds, and before the first a sequence that is not packed leaves the joint at rest ([`sample`]).
+//! The easing (legacy Cubic, Elastic and Bounce run In and Out the other way round from
+//! TweenService's; CubicV2 fixed it for Cubic) is [`ease`], fitted to a 0.747 client's values.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -83,7 +83,8 @@ pub struct ValueTrack {
 #[derive(Clone, Copy, Debug)]
 pub struct ValueKey {
     pub time: f32,
-    pub value: f32,
+    /// A NumberPose's Value as it is (a double), a FloatCurve's sample
+    pub value: f64,
     pub style: u32,
     pub direction: u32,
 }
@@ -210,39 +211,50 @@ impl Clip {
             ..Clip::default()
         };
         let mut joints: Vec<JointTrack> = Vec::new();
+        // The keyframe (by its place in the sequence) each named keyframe and marker is of: packing moves them with it
+        let (mut named_of, mut marker_of) = (Vec::new(), Vec::new());
+        // Whether every NumberPose eases Linear, whatever its Weight: one that does not keeps the sequence from being packed
+        let mut numbers_linear = true;
         for keyframe in tree.children(sequence) {
             if tree.class(keyframe) != "Keyframe" {
                 continue;
             }
+            let ordinal = clip.names.len();
             let time = tree.number(keyframe, "Time").unwrap_or(0.0) as f32;
             clip.length = clip.length.max(time);
             let name = tree.name(keyframe);
             if name != "Keyframe" {
                 clip.keyframes.push((time, name.clone()));
+                named_of.push(ordinal);
             }
             clip.names.push((time, name));
             let mut stack: Vec<(T::Node, String)> = Vec::new();
             for child in tree.children(keyframe) {
                 match tree.class(child) {
                     "Pose" => stack.push((child, String::new())),
-                    "KeyframeMarker" => clip.markers.push(Marker {
-                        time,
-                        name: tree.name(child),
-                        value: tree.text(child, "Value").unwrap_or_default(),
-                        curve: 0,
-                    }),
+                    "KeyframeMarker" => {
+                        clip.markers.push(Marker { time, name: tree.name(child), value: tree.text(child, "Value").unwrap_or_default(), curve: 0 });
+                        marker_of.push(ordinal);
+                    }
                     _ => {}
                 }
             }
-            let number_poses = |clip: &mut Clip, folder: T::Node| {
+            // (measured, a 0.747 playing client: a NumberPose of Weight 0 drives nothing, as a Pose of Weight 0 moves nothing;
+            // face_linear_weight0 and face_middle_weight0 in tools/parity/probes/animation_clips.luau)
+            let number_poses = |clip: &mut Clip, numbers_linear: &mut bool, folder: T::Node| {
                 for number in tree.children(folder) {
                     if tree.class(number) != "NumberPose" {
                         continue;
                     }
+                    let style = tree.enumeration(number, "EasingStyle").unwrap_or(LINEAR);
+                    *numbers_linear &= style == LINEAR;
+                    if tree.number(number, "Weight").unwrap_or(1.0) <= 0.0 {
+                        continue;
+                    }
                     let key = ValueKey {
                         time,
-                        value: tree.number(number, "Value").unwrap_or(0.0) as f32,
-                        style: tree.enumeration(number, "EasingStyle").unwrap_or(LINEAR),
+                        value: tree.number(number, "Value").unwrap_or(0.0),
+                        style,
                         direction: tree.enumeration(number, "EasingDirection").unwrap_or(IN),
                     };
                     let name = tree.name(number);
@@ -254,7 +266,7 @@ impl Clip {
             };
             for child in tree.children(keyframe) {
                 if tree.class(child) == "Folder" && tree.name(child) == "FaceControls" {
-                    number_poses(&mut clip, child);
+                    number_poses(&mut clip, &mut numbers_linear, child);
                 }
             }
             while let Some((pose, parent)) = stack.pop() {
@@ -262,7 +274,7 @@ impl Clip {
                 for child in tree.children(pose) {
                     match tree.class(child) {
                         "Pose" => stack.push((child, name.clone())),
-                        "Folder" if tree.name(child) == "FaceControls" => number_poses(&mut clip, child),
+                        "Folder" if tree.name(child) == "FaceControls" => number_poses(&mut clip, &mut numbers_linear, child),
                         _ => {}
                     }
                 }
@@ -283,19 +295,20 @@ impl Clip {
                 }
             }
         }
-        for joint in &mut joints {
+        clip.even = evenly_keyed(&clip.names, &joints, &clip.face, numbers_linear);
+        clip.joints = joints;
+        // (packed before the sort: a packed joint has a key in every keyframe, in the sequence's order)
+        if clip.even {
+            pack(&mut clip, &named_of, &marker_of);
+        }
+        for joint in &mut clip.joints {
             crate::sort::by(&mut joint.keys, |a, b| a.time.total_cmp(&b.time));
         }
-        clip.even = evenly_keyed(&clip.names, &joints);
-        clip.joints = joints;
         for track in &mut clip.face {
             crate::sort::by(&mut track.keys, |a, b| a.time.total_cmp(&b.time));
         }
         crate::sort::by(&mut clip.keyframes, |a, b| a.0.total_cmp(&b.0));
         crate::sort::by(&mut clip.markers, |a, b| a.time.total_cmp(&b.time));
-        if clip.even {
-            pack(&mut clip);
-        }
         clip.uniform_times = clip.even
             && clip.joints.first().is_some_and(|first| {
                 !first.keys.is_empty()
@@ -355,9 +368,9 @@ impl Clip {
         ClipBracket::EvenMix { a: next - 1, b: next, alpha }
     }
 
-    /// The earliest keyframe named `name`.
+    /// The earliest keyframe named `name` (one whose time is no number is never found: [`pack`]).
     pub fn time_of(&self, name: &str) -> Option<f32> {
-        self.names.iter().filter(|(_, n)| n == name).map(|(t, _)| *t).reduce(f32::min)
+        self.names.iter().filter(|(t, n)| n == name && !t.is_nan()).map(|(t, _)| *t).reduce(f32::min)
     }
 }
 
@@ -366,13 +379,19 @@ impl Clip {
 /// keyframes is within a tenth of the first gap (in float32: gaps of 1 and 1.1 s are, of 1 and 1.105 s are not, of
 /// 1.1, 1 and 1 s are, seven of 1 s and then 8.1 - 7 are not), every posed joint has a Pose with a Weight in every
 /// keyframe, and each of those Poses eases Linear (the EasingDirection is nothing to it, nor a Pose of Weight 0). One
-/// keyframe is packed too; two at one time are not.
-fn evenly_keyed(keyframes: &[(f32, String)], joints: &[JointTrack]) -> bool {
+/// keyframe is packed too, and so are keyframes all at one time (two at 0 s, two at 1 s), but not two at 1 s and one
+/// at 2 s (gaps of 0 and 1). An asset's sequence is packed as a registered one is. NumberPoses count as Poses do (a
+/// FaceControls value with a weighted NumberPose in some keyframes and not all: not packed), but each NumberPose must
+/// ease Linear whatever its Weight (`numbers_linear`: one Cubic or Constant NumberPose of Weight 0 keeps it unpacked).
+/// Measured on a 0.747 playing client and server with clips made for it (tools/parity/clips, animation_clips.luau).
+fn evenly_keyed(keyframes: &[(f32, String)], joints: &[JointTrack], face: &[ValueTrack], numbers_linear: bool) -> bool {
     let mut times: Vec<f32> = keyframes.iter().map(|(time, _)| *time).collect();
     crate::sort::by(&mut times, f32::total_cmp);
     let first = times.get(1).map_or(0.0, |second| second - times[0]);
-    times.windows(2).all(|pair| (pair[1] - pair[0] - first).abs() <= first * 0.1 && pair[1] > pair[0])
+    times.windows(2).all(|pair| (pair[1] - pair[0] - first).abs() <= first * 0.1)
         && joints.iter().all(|joint| joint.keys.len() == times.len() && joint.keys.iter().all(|key| key.style == LINEAR))
+        && numbers_linear
+        && face.iter().all(|track| track.keys.len() == times.len())
 }
 
 /// How many steps a packed translation has each side of 0, and a packed quaternion component.
@@ -390,21 +409,37 @@ const PACKED_ROTATION: f32 = 16383.0;
 /// - a rotation keeps its three smaller quaternion components, each cut towards 0 to steps of `sqrt(2) / 32766`, and
 ///   takes the largest from them: 0.7 rad about X plays as 0.699953356 rad.
 /// Between two keys such a clip mixes the quaternions and normalizes ([`sample`]).
-fn pack(clip: &mut Clip) {
-    let mut times: Vec<f32> = clip.names.iter().map(|(time, _)| *time).collect();
-    crate::sort::by(&mut times, f32::total_cmp);
-    if times.len() > 1 {
-        let step = clip.length / (times.len() - 1) as f32;
-        let moved = |time: f32| times.partition_point(|&earlier| earlier < time) as f32 * step;
+///
+/// Measured on a 0.747 playing client and server (animation_clips.luau): keyframes at one time take their places in the
+/// sequence's order (two at 1 s play at 0 and 1 s). Keys before 0 s move too (-1, 0 and 1 s play at 0, 0.5 and 1 s, the
+/// Length being the last key's time), so a sequence whose keys all lie at or before 0 s has Length 0 and every keyframe
+/// at 0 s: it plays the first keyframe's pose, and its first step fires that keyframe's markers and name once, nothing
+/// of the others ([`super::advance`]). The one keyframe of a sequence of one is at `0 * Length / 0` s, no number:
+/// GetTimeOfKeyframe finds no keyframe of its name, while its pose holds everywhere and its name and markers fire where
+/// they did. `named_of` and `marker_of` say which keyframe, by its place in the sequence, each of `clip.keyframes` and
+/// `clip.markers` is of; every joint and FaceControls value has one key in each keyframe, in that order.
+fn pack(clip: &mut Clip, named_of: &[usize], marker_of: &[usize]) {
+    let count = clip.names.len();
+    let mut order: Vec<usize> = (0..count).collect();
+    crate::sort::by(&mut order, |&a, &b| clip.names[a].0.total_cmp(&clip.names[b].0));
+    let mut place = vec![0f32; count];
+    for (index, &ordinal) in order.iter().enumerate() {
+        place[ordinal] = index as f32;
+    }
+    if count > 1 {
+        let step = clip.length / (count - 1) as f32;
+        let at = |ordinal: usize| place[ordinal] * step;
         for joint in &mut clip.joints {
-            joint.keys.iter_mut().for_each(|key| key.time = moved(key.time));
+            joint.keys.iter_mut().enumerate().for_each(|(ordinal, key)| key.time = at(ordinal));
         }
         for track in &mut clip.face {
-            track.keys.iter_mut().for_each(|key| key.time = moved(key.time));
+            track.keys.iter_mut().enumerate().for_each(|(ordinal, key)| key.time = at(ordinal));
         }
-        clip.keyframes.iter_mut().for_each(|(time, _)| *time = moved(*time));
-        clip.names.iter_mut().for_each(|(time, _)| *time = moved(*time));
-        clip.markers.iter_mut().for_each(|marker| marker.time = moved(marker.time));
+        clip.names.iter_mut().enumerate().for_each(|(ordinal, entry)| entry.0 = at(ordinal));
+        clip.keyframes.iter_mut().zip(named_of).for_each(|(entry, &ordinal)| entry.0 = at(ordinal));
+        clip.markers.iter_mut().zip(marker_of).for_each(|(marker, &ordinal)| marker.time = at(ordinal));
+    } else if let Some(only) = clip.names.first_mut() {
+        only.0 = f32::NAN;
     }
     for joint in &mut clip.joints {
         let most = joint.keys.iter().fold(0f32, |most, key| most.max(key.translation.abs().max_element()));
@@ -427,19 +462,37 @@ fn pack(clip: &mut Clip) {
             key.rotation = Quat::from_array(q);
         }
     }
+    if count > 1 && clip.length <= 0.0 {
+        // (every keyframe at 0 s: the first one's alone)
+        let first = order[0];
+        for joint in &mut clip.joints {
+            let kept = joint.keys[first];
+            joint.keys = vec![kept];
+        }
+        for track in &mut clip.face {
+            let kept = track.keys[first];
+            track.keys = vec![kept];
+        }
+        let mut named = named_of.iter();
+        clip.keyframes.retain(|_| named.next() == Some(&first));
+        let mut marked = marker_of.iter();
+        clip.markers.retain(|_| marked.next() == Some(&first));
+    }
 }
 
 /// The first coefficients of Abramowitz and Stegun's 4.4.45, `acos(x) = sqrt(1 - x) * (a0 + a1 x + a2 x^2 + a3 x^3)`,
 /// good to 7e-5 rad.
 const ARC_COSINE: [f32; 4] = [1.570_728_8, -0.212_114_4, 0.074_261_0, -0.018_729_3];
 
-/// A sampled rotation as a CurveAnimation's track gives it to the joint (measured, Studio 0.747): turned into an axis
-/// and an angle and back, the angle by [`ARC_COSINE`] and the axis by dividing through `sqrt(1 - w^2)`. So a
+/// A sampled rotation as Animator:StepAnimations gives it to the joint (measured, Studio 0.747's edit session): turned into an
+/// axis and an angle and back, the angle by [`ARC_COSINE`] and the axis by dividing through `sqrt(1 - w^2)`. So a
 /// constant 0.6 rad about X plays as 0.60000138 rad and 2.85 rad as 2.850123 rad, for an EulerRotationCurve and a
 /// RotationCurve alike, and a Pose of 1 rad in a KeyframeSequence as 1.0000431 rad; the curves' own members do not
 /// show it. 120 measured
 /// rotations about several axes agree with this within 4e-7 per matrix entry (the last one or two digits follow
-/// Studio's own float32 sine and cosine, which this does not copy).
+/// Studio's own float32 sine and cosine, which this does not copy). A running game's frame step does not (a 0.747 playing
+/// client and server: 0.6 rad of a curve reads 0.599999964, a Pose of 1 rad 1, packed or not; animation_clips.luau), but for
+/// an AnimationConstraint's, which goes through it once ([`super::pose_rig`]).
 pub fn through_angle(rotation: Quat) -> Quat {
     let q = if rotation.w < 0.0 { -rotation } else { rotation };
     let w = q.w.min(1.0);
@@ -458,13 +511,15 @@ pub fn through_angle(rotation: Quat) -> Quat {
 /// float32(k * float32(1/30)) s, held at the clip's Length; the place between two is float32(time * 30), whose
 /// whole part is the earlier sample and whose fraction `s`, taken as 0 below 1e-5, mixes the two as
 /// `a * (1 - s) + b * s`. So a line from 0 to 10 over 1 s reads 7.00000048 at 0.7 s, and a constant 1000 reads
-/// 999.999939 at 0.03 s. Rotations mix the same way as quaternions, normalized, then go through [`through_angle`].
-fn sampled(keys: &[Key], time: f32) -> (Quat, Vec3A) {
+/// 999.999939 at 0.03 s. Rotations mix the same way as quaternions, normalized, then go through [`through_angle`] when
+/// `turn` (Animator:StepAnimations).
+fn sampled(keys: &[Key], time: f32, turn: bool) -> (Quat, Vec3A) {
     let place = time * super::curve_clip::SAMPLE_RATE;
     let whole = place.floor();
     let last = keys.len() - 1;
+    let turned = |rotation: Quat| if turn { through_angle(rotation) } else { rotation };
     if !(whole >= 0.0) {
-        return (through_angle(keys[0].rotation), keys[0].translation);
+        return (turned(keys[0].rotation), keys[0].translation);
     }
     let mut mix = place - whole;
     if mix < 1e-5 {
@@ -475,39 +530,46 @@ fn sampled(keys: &[Key], time: f32) -> (Quat, Vec3A) {
     let translation = a.translation * (1.0 - mix) + b.translation * mix;
     let towards = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
     let rotation = if mix == 0.0 { a.rotation } else { (a.rotation * (1.0 - mix) + towards * mix).normalize() };
-    (through_angle(rotation), translation)
+    (turned(rotation), translation)
 }
 
-/// A [`ValueTrack`]'s value at `time` seconds, found as a joint's translation is ([`sample`], [`sampled`]).
+/// A [`ValueTrack`]'s value at `time` seconds, found as a joint's translation is ([`sample`], [`sampled`]). A sequence that is
+/// not packed mixes its NumberPoses' values in double and rounds the result (measured, a 0.747 playing client: 0.2 to 0.8 at a
+/// quarter reads 0.349999994, where float32 gives 0.350000024; a Constant one's later 0.2 reads 0.200000003, not 0.199999988);
+/// a packed one and a curve's samples mix in float32.
 pub fn sample_value(keys: &[ValueKey], time: f32, even: bool) -> f32 {
     let last = keys.len() - 1;
     if keys[0].style == SAMPLED {
         let place = time * super::curve_clip::SAMPLE_RATE;
         let whole = place.floor();
         if !(whole >= 0.0) {
-            return keys[0].value;
+            return keys[0].value as f32;
         }
         let mut mix = place - whole;
         if mix < 1e-5 {
             mix = 0.0;
         }
         let index = (whole as usize).min(last);
-        return keys[index].value * (1.0 - mix) + keys[(index + 1).min(last)].value * mix;
+        return keys[index].value as f32 * (1.0 - mix) + keys[(index + 1).min(last)].value as f32 * mix;
     }
     let next = keys.partition_point(|key| key.time <= time);
     if next == 0 {
-        return keys[0].value;
+        return keys[0].value as f32;
     }
     if next == keys.len() || time.is_nan() {
-        return keys[last].value;
+        return keys[last].value as f32;
     }
     let (a, b) = (&keys[next - 1], &keys[next]);
     let span = b.time - a.time;
     if span <= 0.0 {
-        return b.value;
+        return b.value as f32;
     }
-    let fraction = if even || a.style == SAMPLED_COARSE { (time - a.time) / span } else { 1.0 - (b.time - time) / span };
-    a.value + (b.value - a.value) * ease(a.style, a.direction, fraction.clamp(0.0, 1.0))
+    if even || a.style == SAMPLED_COARSE {
+        let (from, to) = (a.value as f32, b.value as f32);
+        return from + (to - from) * ease(a.style, a.direction, ((time - a.time) / span).clamp(0.0, 1.0));
+    }
+    let eased = ease(a.style, a.direction, (1.0 - (b.time - time) / span).clamp(0.0, 1.0)) as f64;
+    (a.value + (b.value - a.value) * eased) as f32
 }
 
 /// Precomputed keyframe bracket for a clip at one time ([`Clip::bracket`]).
@@ -521,43 +583,50 @@ pub enum ClipBracket {
 
 /// [`sample`] using a [`ClipBracket`] computed once for the clip (bit-identical to [`sample`]).
 #[inline]
-pub fn sample_bracketed(keys: &[Key], time: f32, even: bool, bracket: ClipBracket) -> (Quat, Vec3A) {
+pub fn sample_bracketed(keys: &[Key], time: f32, even: bool, bracket: ClipBracket, turn: bool) -> (Quat, Vec3A) {
+    let turned = |rotation: Quat| if turn { through_angle(rotation) } else { rotation };
     match bracket {
         ClipBracket::Sampled { a, b, mix, hold_first } => {
             if hold_first {
-                return (through_angle(keys[0].rotation), keys[0].translation);
+                return (turned(keys[0].rotation), keys[0].translation);
             }
             let (a, b) = (&keys[a], &keys[b]);
             let translation = a.translation * (1.0 - mix) + b.translation * mix;
             let towards = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
             let rotation = if mix == 0.0 { a.rotation } else { (a.rotation * (1.0 - mix) + towards * mix).normalize() };
-            (through_angle(rotation), translation)
+            (turned(rotation), translation)
         }
-        ClipBracket::EvenHold { idx } => (through_angle(keys[idx].rotation), keys[idx].translation),
+        ClipBracket::EvenHold { idx } => (turned(keys[idx].rotation), keys[idx].translation),
         ClipBracket::EvenMix { a, b, alpha } => {
             let (a, b) = (&keys[a], &keys[b]);
             let towards = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
             let rotation = if alpha == 0.0 { a.rotation } else { (a.rotation * (1.0 - alpha) + towards * alpha).normalize() };
-            (through_angle(rotation), a.translation + (b.translation - a.translation) * alpha)
+            (turned(rotation), a.translation + (b.translation - a.translation) * alpha)
         }
-        ClipBracket::General => sample(keys, time, even),
+        ClipBracket::General => sample(keys, time, even, turn),
     }
 }
 
-/// A joint's offset (rotation, translation) at `time` seconds; `even` is the clip's ([`Clip::even`]). A time that
+/// A joint's offset (rotation, translation) at `time` seconds; `even` is the clip's ([`Clip::even`]), `turn` whether
+/// rotations go through [`through_angle`] (Animator:StepAnimations; a running game's frame step does not). A time that
 /// is no number gives a KeyframeSequence's last key (measured).
-pub fn sample(keys: &[Key], time: f32, even: bool) -> (Quat, Vec3A) {
+pub fn sample(keys: &[Key], time: f32, even: bool, turn: bool) -> (Quat, Vec3A) {
     if keys[0].style == SAMPLED {
-        return sampled(keys, time);
+        return sampled(keys, time, turn);
     }
     let coarse = keys[0].style == SAMPLED_COARSE;
-    let turned = |rotation: Quat| if coarse { rotation } else { through_angle(rotation) };
+    let turned = |rotation: Quat| if coarse || !turn { rotation } else { through_angle(rotation) };
     if time.is_nan() {
         let last = &keys[keys.len() - 1];
         return (turned(last.rotation), last.translation);
     }
     let next = keys.partition_point(|key| key.time <= time);
     if next == 0 {
+        // (measured, a 0.747 playing client and server: a sequence that is not packed leaves a joint at rest before its
+        // first key; keyframes at 1, 1 and 2 s read 0 at 0 and 0.5 s, animation_clips.luau. A packed one holds it)
+        if !even && !coarse {
+            return (Quat::IDENTITY, Vec3A::ZERO);
+        }
         return (turned(keys[0].rotation), keys[0].translation);
     }
     if next == keys.len() {
@@ -580,26 +649,29 @@ pub fn sample(keys: &[Key], time: f32, even: bool) -> (Quat, Vec3A) {
     // even one it is the time passed over the span: 45 of 45 poses of a line from 0 to 10 over 1 s)
     // The rotation goes the short way round at an even turning rate, or in a packed clip as the normalized mix of
     // the two quaternions (2 rad about X over 1 s reads 0.46675 rad at 0.25 s packed), and then through
-    // [`through_angle`] as a curve's does.
+    // [`through_angle`] as a curve's does when `turn`.
     if even {
         let alpha = ((time - a.time) / span).clamp(0.0, 1.0);
         let towards = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
         let rotation = if alpha == 0.0 { a.rotation } else { (a.rotation * (1.0 - alpha) + towards * alpha).normalize() };
-        return (through_angle(rotation), a.translation + (b.translation - a.translation) * alpha);
+        return (turned(rotation), a.translation + (b.translation - a.translation) * alpha);
     }
     let alpha = ease(a.style, a.direction, (1.0 - (b.time - time) / span).clamp(0.0, 1.0));
-    (through_angle(a.rotation.slerp(b.rotation, alpha)), a.translation + (b.translation - a.translation) * alpha)
+    (turned(a.rotation.slerp(b.rotation, alpha)), a.translation + (b.translation - a.translation) * alpha)
 }
 
 /// A Pose's easing from its key to the next (measured, Studio 0.747, at a quarter and at 0.6 of the way for each
 /// style and direction). Cubic's directions are the other way round: its In starts fast. Constant holds the later
 /// key's pose from the start with In, the earlier key's to the end with Out, and changes half way with InOut.
+///
+/// The float32 forms were fitted to a 0.747 playing client's poses at 19 fractions of the way for each style and direction
+/// (tools/parity/clips, animation_clips.luau; the sine and powers rounded from double, as the client's are): a style is a
+/// curve mirrored, `1 - curve(1 - alpha)`. Cubic mirrors the cubic of the same direction worked in double (In `u^3`, Out
+/// `1 - (1-u)^3`, InOut half of each), CubicV2 the one of the other direction in float32 (InOut's second half its Out), Elastic
+/// In its Out (`2^(-10u) sin((u - p/4) 2pi / p) + 1`, `p` 0.3) and InOut Penner's InOut of period 0.45; all 19 of each but
+/// Elastic InOut (18). Bounce's In and Out were right as they were; its InOut is right but for three values in its first half.
 pub fn ease(style: u32, direction: u32, alpha: f32) -> f32 {
-    let flipped = match direction {
-        IN => OUT,
-        OUT => IN,
-        other => other,
-    };
+    let mirrored = |curve: &dyn Fn(f32) -> f32| 1.0 - curve(1.0 - alpha);
     match style {
         LINEAR => alpha,
         CONSTANT => match direction {
@@ -607,55 +679,74 @@ pub fn ease(style: u32, direction: u32, alpha: f32) -> f32 {
             OUT => (alpha >= 1.0) as u32 as f32,
             _ => (alpha >= 0.5) as u32 as f32,
         },
-        CUBIC => tween(cubic_in, flipped, alpha),
-        CUBIC_V2 => tween(cubic_in, direction, alpha),
-        // (InOut is its own curve for these two: Elastic's has a period half as long again, and Bounce's second
-        // half is its first again from half way up: 0.6 of the way reads 0.53)
-        ELASTIC if direction != IN && direction != OUT => {
-            let (period, along) = (0.45, alpha * 2.0 - 1.0);
-            let wave = |power: f32| 2f32.powf(power * along) * ((along - period / 4.0) * std::f32::consts::TAU / period).sin();
-            if alpha <= 0.0 || alpha >= 1.0 {
-                alpha.clamp(0.0, 1.0)
-            } else if along < 0.0 {
-                -0.5 * wave(10.0)
-            } else {
-                0.5 * wave(-10.0) + 1.0
-            }
-        }
+        CUBIC => mirrored(&|u| cubic_wide(direction, u)),
+        CUBIC_V2 => mirrored(&|u| match direction {
+            IN => 1.0 - cube(1.0 - u),
+            OUT => cube(u),
+            _ if u < 0.5 => cube(u * 2.0) * 0.5,
+            _ => 0.5 + (1.0 - cube(1.0 - (u * 2.0 - 1.0))) * 0.5,
+        }),
+        // (Bounce's InOut is its own curve: its second half is its first again from half way up, 0.6 of the way reads 0.53)
         BOUNCE if direction != IN && direction != OUT => {
             if alpha < 0.5 { bounce_in(alpha * 2.0) * 0.5 } else { 0.5 + bounce_in(alpha * 2.0 - 1.0) * 0.5 }
         }
-        ELASTIC => tween(elastic_in, direction, alpha),
-        BOUNCE => tween(bounce_in, direction, alpha),
+        ELASTIC => match direction {
+            IN => mirrored(&elastic_out),
+            OUT => elastic_out(alpha),
+            _ => mirrored(&elastic_in_out),
+        },
+        BOUNCE => match direction {
+            IN => bounce_in(alpha),
+            _ => 1.0 - bounce_in(1.0 - alpha),
+        },
         _ => alpha,
     }
 }
 
-/// An In easing turned into the direction asked for.
-fn tween(ease_in: fn(f32) -> f32, direction: u32, alpha: f32) -> f32 {
-    match direction {
-        IN => ease_in(alpha),
-        OUT => 1.0 - ease_in(1.0 - alpha),
-        _ => {
-            if alpha < 0.5 {
-                ease_in(alpha * 2.0) * 0.5
-            } else {
-                1.0 - ease_in((1.0 - alpha) * 2.0) * 0.5
-            }
-        }
-    }
+/// A float32 cube rounded once, as the client's is.
+fn cube(x: f32) -> f32 {
+    let x = x as f64;
+    (x * x * x) as f32
 }
 
-fn cubic_in(alpha: f32) -> f32 {
-    alpha * alpha * alpha
+/// The cubic tween of `direction` (In `u^3`, Out `1 - (1-u)^3`, InOut half of each), worked in double.
+fn cubic_wide(direction: u32, u: f32) -> f32 {
+    let u = u as f64;
+    let cube = |x: f64| x * x * x;
+    (match direction {
+        IN => cube(u),
+        OUT => 1.0 - cube(1.0 - u),
+        _ if u < 0.5 => cube(2.0 * u) / 2.0,
+        _ => 1.0 - cube(2.0 * (1.0 - u)) / 2.0,
+    }) as f32
 }
 
-fn elastic_in(alpha: f32) -> f32 {
-    if alpha <= 0.0 || alpha >= 1.0 {
-        return alpha.clamp(0.0, 1.0);
+/// `2^power` and `sin(angle)` rounded from double.
+fn power_of_two(power: f32) -> f32 {
+    (power as f64).exp2() as f32
+}
+
+fn sine(angle: f32) -> f32 {
+    (angle as f64).sin() as f32
+}
+
+/// Elastic Out of period 0.3: `2^(-10u) sin((u - p/4) 2pi / p) + 1`, in float32.
+fn elastic_out(u: f32) -> f32 {
+    if u <= 0.0 || u >= 1.0 {
+        return u.clamp(0.0, 1.0);
     }
-    let period = 0.3;
-    -(2f32.powf(10.0 * (alpha - 1.0))) * ((alpha - 1.0 - period / 4.0) * std::f32::consts::TAU / period).sin()
+    let period = 0.3f32;
+    power_of_two(-10.0 * u) * sine((u - period / 4.0) * std::f32::consts::TAU / period) + 1.0
+}
+
+/// Penner's Elastic InOut of period 0.45, in float32.
+fn elastic_in_out(u: f32) -> f32 {
+    if u <= 0.0 || u >= 1.0 {
+        return u.clamp(0.0, 1.0);
+    }
+    let (period, along) = (0.45f32, u * 2.0 - 1.0);
+    let wave = sine((along - period / 4.0) * std::f32::consts::TAU / period);
+    if along < 0.0 { -0.5 * power_of_two(10.0 * along) * wave } else { power_of_two(-10.0 * along) * wave * 0.5 + 1.0 }
 }
 
 fn bounce_in(alpha: f32) -> f32 {

@@ -260,8 +260,8 @@ function setVariable(env, name, value) {
 // directly or through the service
 function animationJob(project, id, viaService = false, args = []) {
 	fs.writeFileSync(path.join(project, "Harness.luau"), `return function()
-local sequence = game:GetService("KeyframeSequenceProvider"):GetKeyframeSequenceAsync("rbxassetid://${id}")
-assert(sequence.Name == "Mock")
+local clip = game:GetService("AnimationClipProvider"):GetAnimationClipAsync("rbxassetid://${id}")
+assert(clip.Name == "Mock")
 print("worker asset ok")
 end`);
 	return ["run", "--harness", "Harness.luau", "--seconds", "0.05", ...args, ...(viaService ? ["--service"] : [])];
@@ -1103,8 +1103,8 @@ check("standalone release layout explains missing worker and starts subcommand w
 	const directory = project("project");
 	fs.mkdirSync(path.join(directory, "root"));
 	fs.writeFileSync(path.join(directory, "Harness.luau"), `return function()
-local sequence = game:GetService("KeyframeSequenceProvider"):GetKeyframeSequenceAsync("rbxassetid://9201")
-assert(sequence.Name == "Mock")
+local clip = game:GetService("AnimationClipProvider"):GetAnimationClipAsync("rbxassetid://9201")
+assert(clip.Name == "Mock")
 print("worker asset ok")
 end`);
 

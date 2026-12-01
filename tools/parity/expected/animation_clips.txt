@@ -1,0 +1,238 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred; Players.CharacterAutoLoads off, tools/parity/clips served offline as the asset delivery's answers for their ids)
+# captured: 2026-12-01
+even length 2 looped false priority Action
+even at 0 1000 3.9979248 0 0.699943066 
+even at 0.25 1000 3.49436951 0 0.600200295 
+even at 0.5 1000 2.99081397 0 0.499956757 
+even at 1 1000 1.98370314 0 0.299970269 
+even at 1.5 1000 2.99081397 0 0.499956757 
+uneven length 2.20000005 looped false priority Action
+uneven at 0 1000 4 0 0.699999869 
+uneven at 0.25 1000 3.5 0 0.599999785 
+uneven at 0.5 1000 3 0 0.499999762 
+uneven at 1 1000 2 0 0.299999714 
+uneven at 1.5 1000 2.83333325 0 0.466666371 
+uneven at 2 1000 3.66666651 0 0.633333087 
+even, cubic number poses length 2 looped false priority Action
+even, cubic number poses at 0 1000 4 0 0.699999869 jaw 0.200000003
+even, cubic number poses at 0.25 1000 3.5 0 0.599999785 jaw 0.546875
+even, cubic number poses at 0.5 1000 3 0 0.499999762 jaw 0.725000024
+even, cubic number poses at 1 1000 2 0 0.299999714 jaw 0.800000012
+even, cubic number poses at 1.5 1000 3 0 0.499999762 jaw 0.275000006
+rotations uneven length 2.5 looped false priority Action
+rotations uneven at 0 0 0 0 1 
+rotations uneven at 0.25 0 0 0 1.46249986 
+rotations uneven at 0.5 0 0 0 1.92500007 
+rotations uneven at 1 0 0 0 2.85000014 
+rotations uneven at 1.5 0 0 0 1.93333328 
+rotations uneven at 2.2 0 0 0 0.649999797 
+rotations of a curve length 2 looped false priority Action
+rotations of a curve at 0 0 0 0 0.599999964 
+rotations of a curve at 0.1 0 0 0 0.825000048 
+rotations of a curve at 0.5 0 0 0 1.72500026 
+rotations of a curve at 1 0 0 0 2.85000014 
+rotations of a curve at 1.25 0 0 0 2.38750005 
+rotations of a curve at 1.9 0 0 0 1.18499982 
+rotations packed length 2 looped false priority Action
+rotations packed at 0 3 0 0 0.999917448 
+rotations packed at 0.25 2.49999237 0 0 1.43632674 
+rotations packed at 0.5 1.99998474 0 0 1.92495906 
+rotations packed at 1 0.999969482 0 0 2.85000086 
+rotations packed at 1.5 1.49995422 0 0 1.47495854 
+rotations packed at 1.9 1.89994192 0 0 0.312479258 
+faces linear at 0 1000 3.9979248 jaw 0.200000003
+faces linear at 0.25 1000 3.49436951 jaw 0.350000024
+faces linear at 0.5 1000 2.99081397 jaw 0.5
+faces linear at 1.5 1000 2.99081397 jaw 0.5
+faces cubic, weight 0 at 0 1000 4 jaw 0
+faces cubic, weight 0 at 0.25 1000 3.5 jaw 0
+faces cubic, weight 0 at 0.5 1000 3 jaw 0
+faces cubic, weight 0 at 1.5 1000 3 jaw 0
+faces constant at 0 1000 4 jaw 0.200000003
+faces constant at 0.25 1000 3.5 jaw 0.800000012
+faces constant at 0.5 1000 3 jaw 0.800000012
+faces constant at 1.5 1000 3 jaw 0.200000003
+a face missing at 0 1000 4 jaw 0.200000003
+a face missing at 0.25 1000 3.5 jaw 0.200000003
+a face missing at 0.5 1000 3 jaw 0.200000003
+a face missing at 1.5 1000 3 jaw 0.200000003
+one face cubic at 0 1000 4 jaw 0.200000003
+one face cubic at 0.25 1000 3.5 jaw 0.349999994
+one face cubic at 0.5 1000 3 jaw 0.5
+one face cubic at 1.5 1000 3 jaw 0.275000006
+faces of a curve at 0 0 0 jaw 0.200000003
+faces of a curve at 0.25 2.5 0 jaw 0.350000024
+faces of a curve at 0.5 5 0 jaw 0.5
+faces linear, weight 0 at 0 1000 3.9979248 jaw 0
+faces linear, weight 0 at 0.25 1000 3.49436951 jaw 0
+faces linear, weight 0 at 0.5 1000 2.99081397 jaw 0
+faces linear, weight 0 at 1.5 1000 2.99081397 jaw 0
+a face of weight 0 at 0 1000 4 jaw 0.200000003
+a face of weight 0 at 0.25 1000 3.5 jaw 0.200000003
+a face of weight 0 at 0.5 1000 3 jaw 0.200000003
+a face of weight 0 at 1.5 1000 3 jaw 0.200000003
+faces constant, weight 0 at 0 1000 4 jaw 0
+faces constant, weight 0 at 0.25 1000 3.5 jaw 0
+faces constant, weight 0 at 0.5 1000 3 jaw 0
+faces constant, weight 0 at 1.5 1000 3 jaw 0
+faces linear out at 0 1000 3.9979248 jaw 0.200000003
+faces linear out at 0.25 1000 3.49436951 jaw 0.350000024
+faces linear out at 0.5 1000 2.99081397 jaw 0.5
+faces linear out at 1.5 1000 2.99081397 jaw 0.5
+a face in the first keyframe at 0 1000 4 jaw 0.200000003
+a face in the first keyframe at 0.25 1000 3.5 jaw 0.200000003
+a face in the first keyframe at 0.5 1000 3 jaw 0.200000003
+a face in the first keyframe at 1.5 1000 3 jaw 0.200000003
+keys before 0 length 1 looped false times Neg=0 Zero=0.5 One=1 Q=none A=none B=none C=none
+keys before 0 time of none error Could not find a keyframe by that name!
+keys before 0 at 0 -10 0 0 time 0
+keys before 0 at 0.1 -8 0 0 time 0.100000001
+keys before 0 at 0.5 0 0 0 time 0.5
+keys before 0 played kf:Neg kf:Zero kf:One stopped loop ended
+keys before 0, looped length 1 looped true times Neg=0 Zero=0.5 One=1 Q=none A=none B=none C=none
+keys before 0, looped time of none error Could not find a keyframe by that name!
+keys before 0, looped at 0 -10 0 0 time 0
+keys before 0, looped at 0.1 -8 0 0 time 0.100000001
+keys before 0, looped at 0.5 0 0 0 time 0.5
+keys before 0, looped played kf:Neg kf:Zero kf:One kf:Neg loop
+keys only before 0 length 0 looped false times Neg=none Zero=none One=none Q=none A=0 B=0 C=none
+keys only before 0 time of none error Could not find a keyframe by that name!
+keys only before 0 at 0 -20 0 0 time 0
+keys only before 0 at 0.1 -20 0 0 time 0.100000001
+keys only before 0 at 0.5 -20 0 0 time 0.5
+keys only before 0 played kf:A
+keys before 0, even length 1 looped false times Neg=0 Zero=none One=1 Q=0.5 A=none B=none C=none
+keys before 0, even time of none error Could not find a keyframe by that name!
+keys before 0, even at 0 -5.00015259 0 0 time 0
+keys before 0, even at 0.1 -3.50016785 0 0 time 0.100000001
+keys before 0, even at 0.5 2.49977112 0 0 time 0.5
+keys before 0, even played kf:Neg kf:Q kf:One stopped loop ended
+three before 0 length 0 looped false times Neg=none Zero=none One=none Q=none A=0 B=0 C=0
+three before 0 time of none error Could not find a keyframe by that name!
+three before 0 at 0 -30 0 0 time 0
+three before 0 at 0.1 -30 0 0 time 0.100000001
+three before 0 at 0.5 -30 0 0 time 0.5
+three before 0 played kf:A
+one at -1 length 0 looped false times Neg=none Zero=none One=none Q=none A=none B=none C=none
+one at -1 time of none error Could not find a keyframe by that name!
+one at -1 at 0 -10 0 0 time 0
+one at -1 at 0.1 -10 0 0 time 0.100000001
+one at -1 at 0.5 -10 0 0 time 0.5
+one at -1 played 
+two at -1 length 0 looped false times Neg=none Zero=none One=none Q=none A=0 B=0 C=none
+two at -1 time of none error Could not find a keyframe by that name!
+two at -1 at 0 -10.0003052 0 0 time 0
+two at -1 at 0.1 -10.0003052 0 0 time 0.100000001
+two at -1 at 0.5 -10.0003052 0 0 time 0.5
+two at -1 played kf:A
+keys before 0, uneven length 0 looped false times Neg=none Zero=none One=none Q=none A=-3 B=-2 C=-0.5
+keys before 0, uneven time of none error Could not find a keyframe by that name!
+keys before 0, uneven at 0 -5 0 0 time 0
+keys before 0, uneven at 0.1 -5 0 0 time 0.100000001
+keys before 0, uneven at 0.5 -5 0 0 time 0.5
+keys before 0, uneven played 
+two before 0, looped length 0 looped true times Neg=none Zero=none One=none Q=none A=0 B=0 C=none
+two before 0, looped time of none error Could not find a keyframe by that name!
+two before 0, looped at 0 -20 0 0 time 0
+two before 0, looped at 0.1 -20 0 0 time 0.100000001
+two before 0, looped at 0.5 -20 0 0 time 0.5
+two before 0, looped played kf:A
+two at 0 and one at 1 length 1 looped false times Neg=none Zero=none One=none Q=none A=0 B=0 C=1
+two at 0 and one at 1 time of none error Could not find a keyframe by that name!
+two at 0 and one at 1 at 0 -20 0 0 time 0
+two at 0 and one at 1 at 0.1 -17 0 0 time 0.100000001
+two at 0 and one at 1 at 0.5 -5 0 0 time 0.5
+two at 0 and one at 1 played kf:A kf:B
+one at 0.5 length 0.5 looped false times Neg=none Zero=none One=none Q=none A=none B=none C=none
+one at 0.5 time of none error Could not find a keyframe by that name!
+one at 0.5 at 0 1000 3.9979248 0 time 0
+one at 0.5 at 0.1 1000 3.9979248 0 time 0.100000001
+one at 0.5 at 0.5 944.444397 3.77581787 0 time 0.5
+one at 0.5 played mA=mAv kf:A stopped loop
+one at -1, marked length 0 looped false times Neg=none Zero=none One=none Q=none A=none B=none C=none
+one at -1, marked time of none error Could not find a keyframe by that name!
+one at -1, marked at 0 1000 3.9979248 0 time 0
+one at -1, marked at 0.1 1000 3.9979248 0 time 0.100000001
+one at -1, marked at 0.5 1000 3.9979248 0 time 0.5
+one at -1, marked played 
+two at 0 length 0 looped false times Neg=none Zero=none One=none Q=none A=0 B=0 C=none
+two at 0 time of none error Could not find a keyframe by that name!
+two at 0 at 0 1000 3.9979248 0 time 0
+two at 0 at 0.1 1000 3.9979248 0 time 0.100000001
+two at 0 at 0.5 1000 3.9979248 0 time 0.5
+two at 0 played mA=mAv kf:A
+two at 1 length 1 looped false times Neg=none Zero=none One=none Q=none A=0 B=1 C=none
+two at 1 time of none error Could not find a keyframe by that name!
+two at 1 at 0 1000 3.9979248 0 time 0
+two at 1 at 0.1 1000 3.79650259 0 time 0.100000001
+two at 1 at 0.5 1000 2.99081397 0 time 0.5
+two at 1 played mA=mAv kf:A
+two at 1 and one at 2 length 2 looped false times Neg=none Zero=none One=none Q=none A=1 B=1 C=2
+two at 1 and one at 2 time of none error Could not find a keyframe by that name!
+two at 1 and one at 2 at 0 0 0 0 time 0
+two at 1 and one at 2 at 0.1 0 0 0 time 0.100000001
+two at 1 and one at 2 at 0.5 0 0 0 time 0.5
+two at 1 and one at 2 played 
+three before 0, marked length 0 looped false times Neg=none Zero=none One=none Q=none A=0 B=0 C=0
+three before 0, marked time of none error Could not find a keyframe by that name!
+three before 0, marked at 0 1000 3.9979248 0 time 0
+three before 0, marked at 0.1 1000 3.9979248 0 time 0.100000001
+three before 0, marked at 0.5 1000 3.9979248 0 time 0.5
+three before 0, marked played mA=mAv kf:A
+two before 0, looped, marked length 0 looped true times Neg=none Zero=none One=none Q=none A=0 B=0 C=none
+two before 0, looped, marked time of none error Could not find a keyframe by that name!
+two before 0, looped, marked at 0 1000 3.9979248 0 time 0
+two before 0, looped, marked at 0.1 1000 3.9979248 0 time 0.100000001
+two before 0, looped, marked at 0.5 1000 3.9979248 0 time 0.5
+two before 0, looped, marked played mA=mAv kf:A
+one at 0 length 0 looped false times Neg=none Zero=none One=none Q=none A=none B=none C=none
+one at 0 time of none error Could not find a keyframe by that name!
+one at 0 at 0 1000 3.9979248 0 time 0
+one at 0 at 0.1 1000 3.9979248 0 time 0.100000001
+one at 0 at 0.5 1000 3.9979248 0 time 0.5
+one at 0 played 
+the joint from the second keyframe length 2.5 looped false times Neg=none Zero=none One=none Q=none A=0 B=1 C=2.5
+the joint from the second keyframe time of none error Could not find a keyframe by that name!
+the joint from the second keyframe at 0 0 0 0 time 0
+the joint from the second keyframe at 0.1 0 0 0 time 0.100000001
+the joint from the second keyframe at 0.5 0 0 0 time 0.5
+the joint from the second keyframe played kf:A
+two motors sequence 1000 2.99081397 | 1000 2.99081397
+two motors curve 5 10 | 5 10
+a bone after the motor sequence 1000 2.99081397 | 1000 2.99081397
+a bone after the motor curve 5 10 | 5 10
+a bone before the motor sequence 1000 2.99081397 | 1000 2.99081397
+a bone before the motor curve 5 10 | 5 10
+two bones sequence 1000 2.99081397 | 1000 2.99081397 | 1000 2.99081397
+two bones curve 5 10 | 5 10 | 5 10
+a bone under the arm sequence 1000 2.99081397 | 0 0
+a bone under the arm curve 5 10 | 5 10
+a bone under a bone sequence 1000 2.99081397 | 1000 2.99081397 | 0 0
+a bone under a bone curve 5 10 | 5 10 | 5 10
+drift round true fired  playing false
+copies of 2 yields true false true false same true true two true parents nil nil
+copies of 2 ksp KeyframeSequence KeyframeSequence [] {} 3 acp KeyframeSequence Uneven [] {} 3
+copies of 2 keyframes nil nil
+copies of 8 yields true false false false same true true two true parents nil nil
+copies of 8 ksp KeyframeSequence KeyframeSequence [] {} 31 acp CurveAnimation Curves [] {} 1
+copies of 8 keyframes nil nil
+copies of 60 yields true false true false same true true two true parents nil nil
+copies of 60 ksp KeyframeSequence KeyframeSequence [] {} 2 acp KeyframeSequence Tagged [Kind=root,N=3] {RootTag} 2
+copies of 60 keyframes Keyframe A [Kind=kf] {KfTag} 1 Keyframe A [Kind=kf] {KfTag} 1
+changed copy true true Renamed 0
+a track after the copy changed 2.20000005
+first copies after a track loaded it true true
+arrived renamed true Was true
+a clone of it false X true X
+ease CubicIn 0.142625034 0.271000087 0.385874927 0.487999976 0.578125 0.657000005 0.725375056 0.783999979 0.833624959 0.875 0.908874989 0.93599999 0.957125008 0.97299999 0.984375 0.991999984 0.996625006 0.999000013 0.999875009
+ease CubicOut 0.00012499094 0.000999987125 0.0033749938 0.00800001621 0.015625 0.02700001 0.0428749919 0.0640000105 0.0911250114 0.125 0.166374981 0.216000021 0.274624944 0.342999995 0.421875 0.512000024 0.614125013 0.728999972 0.857374966
+ease CubicInOut 0.000500023365 0.00400000811 0.0134999752 0.0320000052 0.0625 0.10800004 0.171500027 0.255999982 0.364499986 0.5 0.635500073 0.744000077 0.828499973 0.89199996 0.9375 0.967999995 0.986500025 0.995999992 0.999499977
+ease ElasticIn 0.00069051981 0.001953125 0.00138109922 -0.001953125 -0.00552427769 -0.00390625 0.00552427769 0.015625 0.0110485554 -0.015625 -0.0441942215 -0.03125 0.0441941023 0.125 0.0883883238 -0.125000119 -0.353553414 -0.250000119 0.353553176
+ease ElasticOut 0.646446824 1.25000012 1.35355341 1.12500012 0.911611676 0.875 0.955805898 1.03125 1.04419422 1.015625 0.988951445 0.984375 0.994475722 1.00390625 1.00552428 1.00195312 0.998618901 0.998046875 0.99930948
+ease ElasticInOut 0.0009765625 0.000339150429 -0.00367069244 -0.00390625 0.0119694471 0.0239388943 -0.0312501192 -0.117461562 0.0434119701 0.5 0.956588089 1.11746156 1.03125 0.976061106 0.988030553 1.00390625 1.00367069 0.99966085 0.999023438
+ease BounceIn 0.0154687762 0.0118750334 0.0548437238 0.0600000024 0.02734375 0.0693750381 0.167343795 0.227500021 0.249843776 0.234375 0.181093693 0.0899999142 0.0735936165 0.319374919 0.52734375 0.69749999 0.829843819 0.924374938 0.981093764
+ease BounceOut 0.0189062357 0.075625062 0.170156181 0.30250001 0.47265625 0.680625081 0.926406384 0.910000086 0.818906307 0.765625 0.750156224 0.772499979 0.832656205 0.930624962 0.97265625 0.939999998 0.945156276 0.988124967 0.984531224
+ease BounceInOut 0.00593751669 0.0299999714 0.0346874595 0.113749981 0.1171875 0.0449999571 0.159687638 0.348749936 0.462187469 0.5 0.505937517 0.529999971 0.534687459 0.613749981 0.6171875 0.544999957 0.659687638 0.848749936 0.962187469
+ease CubicV2In 0.00012499094 0.000999987125 0.0033749938 0.00800001621 0.015625 0.02700001 0.0428749919 0.0640000105 0.0911250114 0.125 0.166375041 0.216000021 0.274624944 0.342999995 0.421875 0.512000024 0.614125073 0.728999913 0.857374966
+ease CubicV2Out 0.142625034 0.271000087 0.385874927 0.487999976 0.578125 0.657000005 0.725375056 0.783999979 0.833624959 0.875 0.908874989 0.93599999 0.957125008 0.97299999 0.984375 0.991999984 0.996625006 0.999000013 0.999875009
+ease CubicV2InOut 0.00049996376 0.00400000811 0.0134999752 0.0320000052 0.0625 0.10800004 0.171500027 0.255999923 0.364499927 0.5 0.635500073 0.744000077 0.828499973 0.89199996 0.9375 0.967999995 0.986500025 0.995999992 0.999499977

@@ -936,11 +936,14 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let height = values.len() + 1;
         super::bindable::copied(lua, &e, values, height, true)
     })?)?;
-    // KeyframeSequenceProvider:GetKeyframeSequenceAsync's copy of an animation, else nil and the error
+    // KeyframeSequenceProvider:GetKeyframeSequenceAsync's copy of an animation, else nil and the error; with `kept`, the copy it
+    // gave before or nil (animation::source::kept_copy)
     let e = engine.clone();
     r.set(
         "KeyframeSequence",
-        super::lua_fn(lua, move |lua, uri: String| match crate::animation::source::sequence(&e, &uri) {
+        super::lua_fn(lua, move |lua, (uri, kept): (String, Option<bool>)| match kept {
+            Some(true) => Ok((crate::animation::source::kept_copy(&e, &uri, true).map_or(Ok(LuaValue::Nil), |copy| instance_value(lua, &e, copy))?, None)),
+            _ => match crate::animation::source::sequence(&e, &uri) {
             Ok(sequence) => Ok((instance_value(lua, &e, sequence)?, None)),
             // (an `active://` id's error is Studio's own text, measured, and so are the one for what is no clip and those
             // for an id no client can read: content_id::animation)
@@ -948,18 +951,23 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 Ok((LuaValue::Nil, Some(error)))
             }
             Err(error) => Ok((LuaValue::Nil, Some(format!("Failed to load animation {uri}: {error}")))),
+            },
         })?,
     )?;
-    // AnimationClipProvider:GetAnimationClipAsync's clip, else nil and the error, or false for an id that never answers
+    // AnimationClipProvider:GetAnimationClipAsync's clip, else nil and the error, or false for an id that never answers; with
+    // `kept`, the copy it gave before or nil
     let e = engine.clone();
     r.set(
         "AnimationClip",
-        super::lua_fn(lua, move |lua, uri: String| match crate::animation::source::animation_clip(&e, &uri) {
-            Ok(clip) => Ok((instance_value(lua, &e, clip)?, None)),
-            Err(error) if error == crate::animation::source::NEVER => Ok((LuaValue::Boolean(false), None)),
-            // (an `active://` id's error is Studio's own text, measured, and so are those for an id no client can read)
-            Err(error) if uri.trim().starts_with("active://") || error.starts_with(crate::content_id::INVALID) => Ok((LuaValue::Nil, Some(error))),
-            Err(error) => Ok((LuaValue::Nil, Some(format!("Failed to load animation {uri}: {error}")))),
+        super::lua_fn(lua, move |lua, (uri, kept): (String, Option<bool>)| match kept {
+            Some(true) => Ok((crate::animation::source::kept_copy(&e, &uri, false).map_or(Ok(LuaValue::Nil), |copy| instance_value(lua, &e, copy))?, None)),
+            _ => match crate::animation::source::animation_clip(&e, &uri) {
+                Ok(clip) => Ok((instance_value(lua, &e, clip)?, None)),
+                Err(error) if error == crate::animation::source::NEVER => Ok((LuaValue::Boolean(false), None)),
+                // (an `active://` id's error is Studio's own text, measured, and so are those for an id no client can read)
+                Err(error) if uri.trim().starts_with("active://") || error.starts_with(crate::content_id::INVALID) => Ok((LuaValue::Nil, Some(error))),
+                Err(error) => Ok((LuaValue::Nil, Some(format!("Failed to load animation {uri}: {error}")))),
+            },
         })?,
     )?;
     // ContentProvider:PreloadAsync's animations: the seconds until the ones it asks for arrive, and by the index of each

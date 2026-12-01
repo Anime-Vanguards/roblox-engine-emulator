@@ -9,7 +9,7 @@ use super::clip::{Clip, JointTrack, Key, Marker, ValueKey, ValueTrack};
 
 /// The layout's own version (the store's key also holds the digest of the code that decodes a clip: build.rs
 /// `emit_clip_identity`)
-const MAGIC: &[u8; 8] = b"REECLIP1";
+const MAGIC: &[u8; 8] = b"REECLIP2";
 
 /// `clip` as bytes ([`read`] gives it back).
 pub(crate) fn write(clip: &Clip) -> Vec<u8> {
@@ -59,7 +59,7 @@ pub(crate) fn write(clip: &Clip) -> Vec<u8> {
         out.len(track.keys.len());
         for key in &track.keys {
             out.f32(key.time);
-            out.f32(key.value);
+            out.f64(key.value);
             out.u32(key.style);
             out.u32(key.direction);
         }
@@ -114,7 +114,7 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Clip> {
         let count = input.len(16)?;
         let mut keys = Vec::with_capacity(count);
         for _ in 0..count {
-            keys.push(ValueKey { time: input.f32()?, value: input.f32()?, style: input.u32()?, direction: input.u32()? });
+            keys.push(ValueKey { time: input.f32()?, value: input.f64()?, style: input.u32()?, direction: input.u32()? });
         }
         clip.face.push(ValueTrack { name, keys });
     }
@@ -130,6 +130,10 @@ impl Writer {
 
     fn f32(&mut self, value: f32) {
         self.u32(value.to_bits());
+    }
+
+    fn f64(&mut self, value: f64) {
+        self.0.extend_from_slice(&value.to_bits().to_le_bytes());
     }
 
     fn flag(&mut self, value: bool) {
@@ -165,6 +169,10 @@ impl Reader<'_> {
 
     fn f32(&mut self) -> Option<f32> {
         self.u32().map(f32::from_bits)
+    }
+
+    fn f64(&mut self) -> Option<f64> {
+        Some(f64::from_bits(u64::from_le_bytes(self.take(8)?.try_into().ok()?)))
     }
 
     fn flag(&mut self) -> Option<bool> {

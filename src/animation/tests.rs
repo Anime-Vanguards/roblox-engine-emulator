@@ -38,29 +38,33 @@ fn easing_ends_and_legacy_directions() {
 #[test]
 fn sampling_holds_and_interpolates() {
     let keys = [key(0.5, 1.0, 0, 0), key(1.5, 3.0, 0, 0)];
-    assert_eq!(sample(&keys, 0.0, false).1.x, 1.0);
-    assert_eq!(sample(&keys, 1.0, false).1.x, 2.0);
-    assert_eq!(sample(&keys, 9.0, false).1.x, 3.0);
+    // (before the first key a sequence that is not packed leaves the joint at rest: measured, a 0.747 playing client)
+    assert_eq!(sample(&keys, 0.0, false, false).1.x, 0.0);
+    assert_eq!(sample(&keys, 1.0, false, false).1.x, 2.0);
+    assert_eq!(sample(&keys, 9.0, false, false).1.x, 3.0);
     // (Constant with Out holds the earlier key, with In the later one)
     let constant = [key(0.0, 0.0, 1, 1), key(1.0, 5.0, 0, 0)];
-    assert_eq!(sample(&constant, 0.99, false).1.x, 0.0);
-    assert_eq!(sample(&constant, 1.0, false).1.x, 5.0);
+    assert_eq!(sample(&constant, 0.99, false, false).1.x, 0.0);
+    assert_eq!(sample(&constant, 1.0, false, false).1.x, 5.0);
     let early = [key(0.0, 0.0, 1, 0), key(1.0, 5.0, 0, 0)];
-    assert_eq!((sample(&early, 0.0, false).1.x, sample(&early, 0.01, false).1.x), (0.0, 5.0));
+    assert_eq!((sample(&early, 0.0, false, false).1.x, sample(&early, 0.01, false, false).1.x), (0.0, 5.0));
     let rotated = [
         Key { rotation: Quat::IDENTITY, ..key(0.0, 0.0, 0, 0) },
         Key { rotation: Quat::from_rotation_x(1.0), ..key(1.0, 0.0, 0, 0) },
     ];
-    // (the short way round at an even rate, then through Studio's angle: 1 rad reads 1.0000431 rad)
-    assert!((sample(&rotated, 0.5, false).0.angle_between(Quat::from_rotation_x(0.5))).abs() < 1e-4);
-    let whole = sample(&rotated, 1.0, false).0;
+    // (the short way round at an even rate; Animator:StepAnimations then takes it through Studio's angle, 1 rad reading
+    // 1.0000431 rad, where a running game's step leaves it as it is)
+    assert!((sample(&rotated, 0.5, false, true).0.angle_between(Quat::from_rotation_x(0.5))).abs() < 1e-4);
+    let whole = sample(&rotated, 1.0, false, true).0;
     assert!((2.0 * whole.x.atan2(whole.w) - 1.000_043_1).abs() < 2e-6, "{whole:?}");
+    let plain = sample(&rotated, 1.0, false, false).0;
+    assert!((2.0 * plain.x.atan2(plain.w) - 1.0).abs() < 2e-7, "{plain:?}");
     // a packed clip mixes the two quaternions instead: a quarter of 2 rad reads 0.46675 rad
     let packed = [
         Key { rotation: Quat::IDENTITY, ..key(0.0, 0.0, clip::PACKED, 0) },
         Key { rotation: Quat::from_rotation_x(2.0), ..key(1.0, 0.0, clip::PACKED, 0) },
     ];
-    let quarter = sample(&packed, 0.25, true).0;
+    let quarter = sample(&packed, 0.25, true, true).0;
     assert!((2.0 * quarter.x.atan2(quarter.w) - 0.46675).abs() < 1e-4, "{quarter:?}");
 }
 
@@ -709,7 +713,7 @@ fn a_files_decoded_clip_is_kept_for_the_next_process() {
     let mut full = (*decoded).clone();
     full.keyframes.push((0.25, "Hit".into()));
     full.markers.push(clip::Marker { time: 0.5, name: "Spark".into(), value: vec![0, 1, 2], curve: 1 });
-    full.face.push(clip::ValueTrack { name: "JawDrop".into(), keys: vec![clip::ValueKey { time: 0.1, value: f32::NAN, style: 2, direction: 1 }] });
+    full.face.push(clip::ValueTrack { name: "JawDrop".into(), keys: vec![clip::ValueKey { time: 0.1, value: f64::NAN, style: 2, direction: 1 }] });
     full.uniform_times = true;
     full.even = true;
     full.curve = true;
@@ -1001,7 +1005,9 @@ fn get_keyframe_sequence_async_makes_a_files_sequence() {
         local First
         for _, Id in { "rbxassetid://4343", "http://www.roblox.com/asset/?id=4343", "rbxassetid://4343&version=2", "rbxassetid://4343?version=9" } do
             local Sequence = Provider:GetKeyframeSequenceAsync(Id)
-            assert(Sequence:IsA("KeyframeSequence") and Sequence.Name == "Swing" and Sequence.Parent == nil, Id)
+            -- (measured, a 0.747 playing client and server: named as a registered one's copy is, the same copy every call
+            -- and for every form of the id)
+            assert(Sequence:IsA("KeyframeSequence") and Sequence.Name == "KeyframeSequence" and Sequence.Parent == nil, Id)
             assert(Sequence.Loop == false and Sequence.Priority == Enum.AnimationPriority.Action3, tostring(Sequence.Priority))
             local Keyframes = Sequence:GetChildren()
             assert(#Keyframes == 2 and near(Keyframes[2].Time, 0.8), "the file's keyframes")
@@ -1010,7 +1016,7 @@ fn get_keyframe_sequence_async_makes_a_files_sequence() {
             local Arm = Root.Torso["Right Arm"]
             assert(Arm.Weight == 1 and near(angle(Arm.CFrame), 1), tostring(Arm.CFrame))
             assert(Arm.EasingStyle == Enum.PoseEasingStyle.Linear and Arm.EasingDirection == Enum.PoseEasingDirection.In)
-            assert(Sequence ~= First, "a new copy each call")
+            assert(First == nil or Sequence == First, "one copy of the id")
             if First then
                 assert(Describe(Sequence) == Describe(First), Describe(Sequence))
             end
@@ -1511,11 +1517,11 @@ fn sample_bracketed_is_bit_identical_to_sample() {
             .collect(),
     });
     let times = [-1.0f32, -0.0, 0.0, 1e-7, 1e-5, 0.0333333, 0.25, 0.5, 0.75, 1.0, 2.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
-    for clip in [&packed, &sampled] {
+    for (clip, turn) in [(&packed, false), (&sampled, false), (&packed, true), (&sampled, true)] {
         for &time in &times {
             let bracket = clip.bracket(time);
-            let (q1, t1) = clip::sample(&clip.joints[0].keys, time, clip.even);
-            let (q2, t2) = clip::sample_bracketed(&clip.joints[0].keys, time, clip.even, bracket);
+            let (q1, t1) = clip::sample(&clip.joints[0].keys, time, clip.even, turn);
+            let (q2, t2) = clip::sample_bracketed(&clip.joints[0].keys, time, clip.even, bracket, turn);
             assert_eq!(q1.to_array().map(f32::to_bits), q2.to_array().map(f32::to_bits), "quat at time={time:?}");
             assert_eq!(t1.to_array().map(f32::to_bits), t2.to_array().map(f32::to_bits), "trans at time={time:?}");
         }

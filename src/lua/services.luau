@@ -1072,16 +1072,16 @@ Method("ContentProvider", "GetAssetFetchStatus", function(_, ContentId) -- (ree 
 	return ContentIdArg(ContentId) and EnumItem("AssetFetchStatus", "None")
 end)
 
--- KeyframeSequenceProvider:GetKeyframeSequenceAsync: after a yield, a new copy of the KeyframeSequence
--- the id names, found as AnimationTracks find theirs (animation/source.rs). An id that does not load
--- raises after the yield, without a position (the message is not measured). (RegisterKeyframeSequence
+-- KeyframeSequenceProvider:GetKeyframeSequenceAsync: after a yield, a copy of the KeyframeSequence the id names,
+-- found as AnimationTracks find theirs, and that copy again from then on, at once (animation/source.rs). An id that
+-- does not load raises after the yield, without a position (the message is not measured). (RegisterKeyframeSequence
 -- is Rust: animation/mod.rs)
 Method("KeyframeSequenceProvider", "GetKeyframeSequenceAsync", function(_, AssetId)
 	if type(AssetId) ~= "string" then
 		ContentIdArg(AssetId)
 	end
-	task.wait()
-	local Sequence, Message = R.KeyframeSequence(tostring(AssetId))
+	local Sequence, Message = R.KeyframeSequence(tostring(AssetId), true)
+	if Sequence == nil then task.wait() Sequence, Message = R.KeyframeSequence(tostring(AssetId)) end
 	if not Sequence then
 		error(Message, 0)
 	end
@@ -1098,8 +1098,8 @@ Method("AnimationClipProvider", "GetAnimationClipAsync", function(_, AssetId)
 	if type(AssetId) ~= "string" then
 		ContentIdArg(AssetId)
 	end
-	task.wait()
-	local Clip, Message = R.AnimationClip(AssetId)
+	local Clip, Message = R.AnimationClip(AssetId, true)
+	if Clip == nil then task.wait() Clip, Message = R.AnimationClip(AssetId) end
 	if Clip == false then
 		-- (measured: the id of a registered instance that is no clip never answers)
 		coroutine.yield()

@@ -1,4 +1,74 @@
 {
+	"animation_clips": [
+		{
+			"line": "uneven at 0.25 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "uneven at 0.5 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "uneven at 1 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "uneven at 1.5 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "uneven at 2 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "even, cubic number poses at 0.25 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "even, cubic number poses at 0.5 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "even, cubic number poses at 1 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "even, cubic number poses at 1.5 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "rotations uneven at 1.5 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "rotations uneven at 2.2 ",
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "rotations of a curve at 0.5 ",
+			"why": "a RotationCurve's value between two keys: the client's float32 slerp differs from ree's (curve::rotation_at) in the last digit; open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "rotations packed at 0 ",
+			"why": "a packed sequence's rotation: the client's float32 forms of its quantized quaternion and of the mix between two keys differ from ree's in the last digit (1.2e-7 to 1.8e-7 rad); open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "rotations packed at 1.5 ",
+			"why": "a packed sequence's rotation: the client's float32 forms of its quantized quaternion and of the mix between two keys differ from ree's in the last digit (1.2e-7 to 1.8e-7 rad); open as ANIM-SLERP-DIGITS"
+		},
+		{
+			"line": "copies of 8 yields ",
+			"why": "AnimationClipProvider:GetAnimationClipAsync of a CurveAnimation asset that a track loaded before returns at once on a client and a server (a KeyframeSequence asset's first call still yields); ree yields once; open as ANIM-CURVE-CLIP-NO-YIELD"
+		},
+		{
+			"line": "ease ElasticInOut ",
+			"why": "the easing's float32 form: Elastic InOut fits the client in 18 of 19 values and Bounce InOut in 16 (Penner's forms with the client's mirror); open as ANIM-EASE-INOUT-DIGITS"
+		},
+		{
+			"line": "ease BounceInOut ",
+			"why": "the easing's float32 form: Elastic InOut fits the client in 18 of 19 values and Bounce InOut in 16 (Penner's forms with the client's mirror); open as ANIM-EASE-INOUT-DIGITS"
+		}
+	],
 	"arg_checks": [
 		{
 			"line": "refused CreateEditableMeshAsync-content",

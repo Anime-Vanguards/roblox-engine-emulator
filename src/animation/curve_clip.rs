@@ -281,7 +281,7 @@ pub fn clip<T: Tree>(tree: &T, node: T::Node) -> Clip {
         if face.iter().any(|track| track.name == *name) {
             continue;
         }
-        let keys = times.iter().map(|&time| ValueKey { time, value: curve::float_at(keys, time).unwrap_or(0.0), style, direction: 0 }).collect();
+        let keys = times.iter().map(|&time| ValueKey { time, value: curve::float_at(keys, time).unwrap_or(0.0) as f64, style, direction: 0 }).collect();
         face.push(ValueTrack { name: name.clone(), keys });
     }
     Clip {
