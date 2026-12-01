@@ -987,7 +987,7 @@ impl Recorder {
     /// Records the world as it is now as frame `frame`.
     pub fn sample(&self, engine: &Rc<Engine>, frame: u32) {
         // (EditableMesh snapshots of the meshes changed since the last sample)
-        crate::meshes::flush(engine);
+        crate::timing::time("frames: sample: meshes", || crate::meshes::flush(engine));
         let mut inner = self.inner.borrow_mut();
         inner.frame = frame;
         if inner.frame_work.is_some() {

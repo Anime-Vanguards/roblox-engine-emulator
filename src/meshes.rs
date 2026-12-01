@@ -320,17 +320,40 @@ impl Mesh {
         self.faces.listed.iter().rev().map(|&slot| self.faces.items[slot as usize].as_ref().expect("listed slots are live"))
     }
 
-    /// Every automatic normal's value: the normalised sum of its corners' weights; (0, 0, 0) when no face uses it.
-    fn automatic_normals(&self) -> FxHashMap<u32, Vec3> {
-        let mut sums: FxHashMap<u32, Vec3> = FxHashMap::default();
+    /// Every automatic normal's value, by its slot: the normalised sum of its corners' weights; (0, 0, 0) when no face uses it
+    /// (and for a slot that holds no automatic normal). Each face's corner positions are read once for its corners' weights,
+    /// computed as [`Mesh::corner_weight`] computes them, and each sum adds its corners in the same order.
+    fn automatic_normals(&self) -> Vec<Vec3> {
+        let automatic: Vec<bool> = self.normals.items.iter().map(|normal| matches!(normal, Some(None))).collect();
+        let mut sums = vec![Vec3::ZERO; automatic.len()];
         for face in self.faces_in_order() {
-            for (corner, &n) in face.normals[..face.len()].iter().enumerate() {
-                if matches!(self.normals.get(n), Some(None)) {
-                    *sums.entry(n).or_insert(Vec3::ZERO) += self.corner_weight(face, corner);
+            let count = face.len();
+            let normals = &face.normals[..count];
+            if !normals.iter().any(|&n| automatic.get(n as usize).copied().unwrap_or(false)) {
+                continue;
+            }
+            let mut p = [Vec3::ZERO; 4];
+            for (at, &vertex) in face.vertices[..count].iter().enumerate() {
+                p[at] = self.positions.get(vertex).copied().unwrap_or(Vec3::ZERO);
+            }
+            // (a quad's unit normal is the face's: Mesh::face_normal)
+            let quad = (count == 4).then(|| (p[2] - p[0]).cross(p[3] - p[1]).normalize_or_zero());
+            for (corner, &n) in normals.iter().enumerate() {
+                if !automatic.get(n as usize).copied().unwrap_or(false) {
+                    continue;
                 }
+                let at = p[corner];
+                let (before, after) = face.around(corner);
+                let (e1, e2) = (p[after] - at, p[before] - at);
+                let cos = e1.normalize_or_zero().dot(e2.normalize_or_zero());
+                let unit = quad.unwrap_or_else(|| e1.cross(e2).normalize_or_zero());
+                sums[n as usize] += unit * (1.0 - cos * cos);
             }
         }
-        sums.into_iter().map(|(n, sum)| (n, sum.normalize_or_zero())).collect()
+        for sum in &mut sums {
+            *sum = sum.normalize_or_zero();
+        }
+        sums
     }
 
     fn normal_value(&self, index: u32) -> Option<Vec3> {
@@ -761,6 +784,55 @@ impl Mesh {
     }
 }
 
+/// The file vertices a snapshot's subset made so far ([`encode`]), by their corner (vertex, normal, uv and colour slots): each
+/// vertex slot's in a short list, as a vertex has few distinct corners, so a mesh of thousands of faces finds each without
+/// hashing it
+#[derive(Default)]
+struct Corners {
+    /// By vertex slot: its first entry, plus one (0: none)
+    heads: Vec<u32>,
+    /// (normal, uv and colour slots, file vertex, the vertex's next entry plus one)
+    entries: Vec<([u32; 3], u32, u32)>,
+    /// The vertex slots with entries
+    touched: Vec<u32>,
+}
+
+impl Corners {
+    fn clear(&mut self) {
+        for &vertex in &self.touched {
+            self.heads[vertex as usize] = 0;
+        }
+        self.touched.clear();
+        self.entries.clear();
+    }
+
+    fn find(&self, key: [u32; 4]) -> Option<u32> {
+        let rest = [key[1], key[2], key[3]];
+        let mut at = self.heads.get(key[0] as usize).copied().unwrap_or(0);
+        while at != 0 {
+            let (corner, index, next) = self.entries[at as usize - 1];
+            if corner == rest {
+                return Some(index);
+            }
+            at = next;
+        }
+        None
+    }
+
+    fn insert(&mut self, key: [u32; 4], index: u32) {
+        let vertex = key[0] as usize;
+        if self.heads.len() <= vertex {
+            self.heads.resize(vertex + 1, 0);
+        }
+        let head = self.heads[vertex];
+        if head == 0 {
+            self.touched.push(key[0]);
+        }
+        self.entries.push(([key[1], key[2], key[3]], index, head));
+        self.heads[vertex] = self.entries.len() as u32;
+    }
+}
+
 /// A FileMesh 4.00 of `mesh` (Roblox's layout: ror-mesh's filemesh.rs and skinning.rs read it):
 /// one file vertex per distinct (vertex, normal, uv, colour) corner, skinned meshes in subsets of
 /// at most 26 bones.
@@ -819,35 +891,39 @@ pub fn encode(mesh: &Mesh) -> Vec<u8> {
         group.0.push(index);
     }
 
-    let mut vertices: Vec<u8> = Vec::new();
+    // (each file vertex is 40 bytes: at most one a corner)
+    let mut vertices: Vec<u8> = Vec::with_capacity(faces.len() * 3 * 40);
     let mut envelopes: Vec<u8> = Vec::new();
     let mut indices: Vec<u32> = Vec::with_capacity(faces.len() * 3);
     let mut subsets: Vec<[u32; 4]> = Vec::new();
     let mut culling = vec![0f32; bone_order.len()];
     let mut vertex_count = 0u32;
+    let mut seen = Corners::default();
     for (group_faces, group_bones) in &groups {
         let first_vertex = vertex_count;
         let first_face = (indices.len() / 3) as u32;
-        let mut seen: FxHashMap<[u32; 4], u32> = FxHashMap::default();
+        seen.clear();
         for &face_index in group_faces {
             let face = faces[face_index];
             for corner in 0..3 {
                 let key = [face.vertices[corner], face.normals[corner], face.uvs[corner], face.colors[corner]];
-                let index = *seen.entry(key).or_insert_with(|| {
+                let index = seen.find(key).unwrap_or_else(|| {
                     let position = mesh.positions.get(key[0]).copied().unwrap_or(Vec3::ZERO);
                     let normal = match mesh.normals.get(key[1]) {
                         Some(Some(normal)) => *normal,
-                        Some(None) => automatic.get(&key[1]).copied().unwrap_or(Vec3::ZERO),
+                        Some(None) => automatic.get(key[1] as usize).copied().unwrap_or(Vec3::ZERO),
                         None => mesh.face_normal(&face).normalize_or_zero(),
                     };
                     let uv = mesh.uvs.get(key[2]).copied().unwrap_or([0.0; 2]);
                     let (rgb, alpha) = mesh.colors.get(key[3]).copied().unwrap_or(([1.0; 3], 1.0));
-                    for value in [position.x, position.y, position.z, normal.x, normal.y, normal.z, uv[0], uv[1]] {
-                        vertices.extend_from_slice(&value.to_le_bytes());
-                    }
-                    vertices.extend_from_slice(&[127, 127, 127, 127]);
                     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    vertices.extend_from_slice(&[byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(alpha)]);
+                    let mut vertex = [0u8; 40];
+                    for (at, value) in [position.x, position.y, position.z, normal.x, normal.y, normal.z, uv[0], uv[1]].into_iter().enumerate() {
+                        vertex[at * 4..at * 4 + 4].copy_from_slice(&value.to_le_bytes());
+                    }
+                    vertex[32..36].copy_from_slice(&[127, 127, 127, 127]);
+                    vertex[36..40].copy_from_slice(&[byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(alpha)]);
+                    vertices.extend_from_slice(&vertex);
                     if skinned {
                         let mut slots = [0u8; 4];
                         let mut bytes = [0u8; 4];
@@ -871,6 +947,7 @@ pub fn encode(mesh: &Mesh) -> Vec<u8> {
                         envelopes.extend_from_slice(&bytes);
                     }
                     vertex_count += 1;
+                    seen.insert(key, vertex_count - 1);
                     vertex_count - 1
                 });
                 indices.push(index);
@@ -914,9 +991,7 @@ pub fn encode(mesh: &Mesh) -> Vec<u8> {
     out.extend_from_slice(&[0, 0]);
     out.extend_from_slice(&vertices);
     out.extend_from_slice(&envelopes);
-    for index in &indices {
-        out.extend_from_slice(&index.to_le_bytes());
-    }
+    out.extend(indices.iter().flat_map(|index| index.to_le_bytes()));
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&face_count.to_le_bytes());
     out.extend_from_slice(&bones);
