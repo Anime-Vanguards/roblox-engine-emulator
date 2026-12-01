@@ -1641,6 +1641,24 @@
 			"why": "a query compares its parent's AbsoluteSize, which needs a GUI layout, which plain ree has none of: plain ree's is 0 x 0, where the client's Frame is 100 x 50 (through rur, run.mjs --rur: the line matches the client from rur 7026f21 on, ST4)"
 		}
 	],
+	"style_edit_places": [
+		{
+			"line": "ReplicatedStorage color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 0",
+			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\")"
+		},
+		{
+			"line": "out of the DataModel color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query false signals 0",
+			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\")"
+		},
+		{
+			"line": "moved out of the DataModel color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 3",
+			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\"); and a StyleQuery moved out of the DataModel keeps the IsActive it had in the client, where ree sets it false"
+		},
+		{
+			"line": "moved into ReplicatedStorage color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 3",
+			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\")"
+		}
+	],
 	"description_scales": [
 		{
 			"line": "type1-prop0 hip ",
