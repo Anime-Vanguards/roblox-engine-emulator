@@ -927,6 +927,105 @@ return {
     assert!(has(&lines, "client[2] print: unequipped 2 0"), "{lines:?}");
 }
 
+/// A client's own moves of its tools (services/tools.rs "A client's own tools"): its equip reaches its server and the session's
+/// other client, its unequip the frame after comes after it and is not undone by its own move sent back, and the server's Activated
+/// fires for its Activate
+#[test]
+fn a_clients_own_tool_moves_reach_its_server_and_the_other_clients() {
+    let summary = run_pair(
+        "client-tools",
+        r##"
+local Players = game:GetService("Players")
+local function Character(UserId)
+	local Player = Players:GetPlayerByUserId(UserId)
+	while not (Player and Player.Character and Player.Character:FindFirstChild("RightHand")) do
+		task.wait()
+		Player = Players:GetPlayerByUserId(UserId)
+	end
+	return Player.Character
+end
+local function Where(Tool)
+	return if Tool.Parent then Tool.Parent.ClassName else "nil"
+end
+return {
+	Server = function(Context)
+		local Shared = Instance.new("IntValue")
+		Shared.Name = "Step"
+		Shared.Parent = game:GetService("ReplicatedStorage")
+		Character(1)
+		Character(2)
+		local Tool = Instance.new("Tool")
+		Tool.Name = "Held"
+		Tool.RequiresHandle = false
+		Tool.Parent = Players:GetPlayerByUserId(1):FindFirstChildOfClass("Backpack")
+		local Seen = {}
+		Tool.Activated:Connect(function()
+			table.insert(Seen, "activated")
+		end)
+		local C = Character(1)
+		C.ChildAdded:Connect(function(X)
+			table.insert(Seen, "in " .. X.Name)
+		end)
+		C.ChildRemoved:Connect(function(X)
+			table.insert(Seen, "out " .. X.Name)
+		end)
+		task.wait(0.1)
+		Shared.Value = 1
+		task.wait(0.3)
+		print("seen", table.concat(Seen, " "), "now in", Where(Tool))
+		Shared.Value = 2
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer.UserId
+		local Step = game:GetService("ReplicatedStorage"):WaitForChild("Step")
+		while Step.Value < 1 do
+			task.wait()
+		end
+		local C = Character(1)
+		if Me == 1 then
+			local Tool = Players.LocalPlayer:FindFirstChildOfClass("Backpack"):WaitForChild("Held")
+			local Moves = {}
+			C.ChildAdded:Connect(function(X)
+				table.insert(Moves, "in " .. X.Name)
+			end)
+			C.ChildRemoved:Connect(function(X)
+				table.insert(Moves, "out " .. X.Name)
+			end)
+			C:FindFirstChildOfClass("Humanoid"):EquipTool(Tool)
+			Tool:Activate()
+			game:GetService("RunService").Heartbeat:Wait()
+			C:FindFirstChildOfClass("Humanoid"):UnequipTools()
+			while Step.Value < 2 do
+				task.wait()
+			end
+			print("own moves", table.concat(Moves, " "), "now in", Where(Tool))
+			task.wait(0.05)
+			print("@done")
+		else
+			local Seen = {}
+			C.ChildAdded:Connect(function(X)
+				table.insert(Seen, "in " .. X.Name)
+			end)
+			C.ChildRemoved:Connect(function(X)
+				table.insert(Seen, "out " .. X.Name)
+			end)
+			while Step.Value < 2 do
+				task.wait()
+			end
+			print("seen", table.concat(Seen, " "))
+		end
+	end,
+}
+"##,
+        None,
+        &["--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "server print: seen in Held activated out Held now in Backpack"), "{lines:?}");
+    assert!(has(&lines, "client[1] print: own moves in Held out Held now in Backpack"), "{lines:?}");
+    assert!(has(&lines, "client[2] print: seen in Held out Held"), "{lines:?}");
+}
+
 /// A host that makes its own first client (rur's stories): the server started alone, the host's client linked, then the roster's
 /// other clients started and linked after it (`start_others`: a client that cannot start is named by its place in the roster and
 /// its user id); `begin_session` starts the server's part of the harness and joins the players, then each client's part, the

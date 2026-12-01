@@ -1,0 +1,270 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-01
+server: EquipTool: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: EquipTool: equip then: A character, Right Arm>A
+server: EquipTool: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: EquipTool: unequip then: A Backpack, no grip
+server: Parent writes: into the character: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: Parent writes: into the character then: A character, Right Arm>A
+server: Parent writes: into the Backpack: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: Parent writes: into the Backpack then: A Backpack, no grip
+server: no handle: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+server: no handle: equip then: A character, no grip
+server: no handle: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: no handle: unequip then: A Backpack, no grip
+server: over another: equip A: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: over another: equip A then: A character, B Backpack, Right Arm>A
+server: over another: equip B: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, Backpack ChildRemoved B@0, character ChildAdded B@0, B AncestryChanged character@0, B Equipped Instance in character@0
+server: over another: equip B then: A Backpack, B character, no grip
+server: over another: unequip: mark@0, character ChildRemoved B@0, Backpack ChildAdded B@0, B Unequipped in Backpack@0, B AncestryChanged Backpack@0
+server: over another: unequip then: A Backpack, B Backpack, no grip
+server: two by Parent: A in: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: two by Parent: A in then: A character, B Backpack, Right Arm>A
+server: two by Parent: B in: mark@0, Backpack ChildRemoved B@0, character ChildAdded B@0, B AncestryChanged character@0, B Equipped Instance in character@0
+server: two by Parent: B in then: A character, B character, Right Arm>A
+server: two by Parent: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, character ChildRemoved B@0, Backpack ChildAdded B@0, B Unequipped in Backpack@0, B AncestryChanged Backpack@0
+server: two by Parent: unequip then: A Backpack, B Backpack, no grip
+server: activate: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: activate: equip then: A character, Right Arm>A
+server: activate: activate: mark@0, A Activated@0
+server: activate: activate then: A character, Right Arm>A
+server: activate: deactivate: mark@0, A Deactivated@0
+server: activate: deactivate then: A character, Right Arm>A
+server: activate: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: activate: unequip then: A Backpack, no grip
+server: activate unequipped: activate: mark@0
+server: activate unequipped: activate then: A Backpack, no grip
+server: server's equip: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: server's equip: unequip then: A Backpack, no grip
+server: server's equip: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: server's equip: equip then: A character, Right Arm>A
+server: server's equip: activate: mark@0, A Activated@0
+server: server's equip: activate then: A character, Right Arm>A
+server: drop: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: drop: equip then: A character, Right Arm>A
+server: drop: to the Workspace: mark@0, character ChildRemoved A@0, Workspace ChildAdded A@0, grip removing@0, A Unequipped in Workspace@0, A AncestryChanged Workspace@0
+server: drop: to the Workspace then: A Workspace, no grip
+server: Backpack to the Workspace: to the Workspace: mark@0
+server: Backpack to the Workspace: to the Workspace then: A Backpack, no grip
+server: Backpack to nil: to nil: mark@0
+server: Backpack to nil: to nil then: A Backpack, no grip
+server: character to nil: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: character to nil: equip then: A character, Right Arm>A
+server: character to nil: to nil: mark@0
+server: character to nil: to nil then: A character, Right Arm>A
+server: Destroy in the Backpack: destroy: mark@0
+server: Destroy in the Backpack: destroy then: A Backpack, no grip
+server: Destroy in the character: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: Destroy in the character: equip then: A character, Right Arm>A
+server: Destroy in the character: destroy: mark@0
+server: Destroy in the character: destroy then: A character, Right Arm>A
+server: Backpack to ReplicatedStorage: to ReplicatedStorage: mark@0
+server: Backpack to ReplicatedStorage: to ReplicatedStorage then: A Backpack, no grip
+server: into an NPC: into the NPC: mark@0
+server: into an NPC: into the NPC then: A Backpack, no grip
+server: into an NPC: back: mark@0
+server: into an NPC: back then: A Backpack, no grip
+server: a Workspace tool: equip: mark@0, Workspace ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: a Workspace tool: equip then: A character, Right Arm>A
+server: a Workspace tool: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: a Workspace tool: unequip then: A Backpack, no grip
+server: a ReplicatedStorage tool: into the character: mark@0
+server: a ReplicatedStorage tool: into the character then: A ReplicatedStorage, no grip
+server: a ReplicatedStorage tool: into the Backpack: mark@0
+server: a ReplicatedStorage tool: into the Backpack then: A ReplicatedStorage, no grip
+server: property writes: writes: mark@0
+server: property writes: writes then: A Backpack, no grip
+server: property writes: equip with writes: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: property writes: equip with writes then: A character, Right Arm>A
+server: the client's new tool: equip: mark@0
+server: the client's new tool: equip then: , no grip
+server: the client's new tool: unequip: mark@0
+server: the client's new tool: unequip then: , no grip
+server: a ReplicatedStorage tool by EquipTool: equip: mark@0
+server: a ReplicatedStorage tool by EquipTool: equip then: A ReplicatedStorage, no grip
+server: a ReplicatedStorage tool by EquipTool: unequip: mark@0
+server: a ReplicatedStorage tool by EquipTool: unequip then: A ReplicatedStorage, no grip
+server: a Workspace tool by Parent: into the character: mark@0
+server: a Workspace tool by Parent: into the character then: A Workspace, no grip
+server: a Workspace tool by Parent: into the Backpack: mark@0
+server: a Workspace tool by Parent: into the Backpack then: A Workspace, no grip
+server: a Workspace tool into the Backpack: into the Backpack: mark@0
+server: a Workspace tool into the Backpack: into the Backpack then: A Workspace, no grip
+server: an NPC's tool by EquipTool: equip: mark@0
+server: an NPC's tool by EquipTool: equip then: A Npc, no grip
+server: an NPC's tool by EquipTool: unequip: mark@0
+server: an NPC's tool by EquipTool: unequip then: A Npc, no grip
+server: character to ReplicatedStorage: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: character to ReplicatedStorage: equip then: A character, Right Arm>A
+server: character to ReplicatedStorage: to ReplicatedStorage: mark@0
+server: character to ReplicatedStorage: to ReplicatedStorage then: A character, Right Arm>A
+server: character to a Folder: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: character to a Folder: equip then: A character, Right Arm>A
+server: character to a Folder: to the Folder: mark@0
+server: character to a Folder: to the Folder then: A character, Right Arm>A
+server: character to the NPC: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+server: character to the NPC: equip then: A character, no grip
+server: character to the NPC: to the NPC: mark@0
+server: character to the NPC: to the NPC then: A character, no grip
+server: character to the Camera: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: character to the Camera: equip then: A character, Right Arm>A
+server: character to the Camera: to the Camera: mark@0
+server: character to the Camera: to the Camera then: A character, Right Arm>A
+server: equip and unequip in a frame: both: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged Backpack@0, A Equipped Instance in Backpack@0, grip added@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: equip and unequip in a frame: both then: A Backpack, no grip
+server: unequip the next frame: equip, then unequip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged Backpack@0, A Equipped Instance in Backpack@0, grip added@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: unequip the next frame: equip, then unequip then: A Backpack, no grip
+server: drop, CanBeDropped off: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: drop, CanBeDropped off: equip then: A character, Right Arm>A
+server: drop, CanBeDropped off: to the Workspace: mark@0
+server: drop, CanBeDropped off: to the Workspace then: A character, Right Arm>A
+server: activate a tool the server has elsewhere: into the character: mark@0
+server: activate a tool the server has elsewhere: into the character then: A ReplicatedStorage, no grip
+server: activate a tool the server has elsewhere: activate: mark@0
+server: activate a tool the server has elsewhere: activate then: A ReplicatedStorage, no grip
+server: the NPC's EquipTool: NPC equips it: mark@0
+server: the NPC's EquipTool: NPC equips it then: A Backpack, no grip
+server: the NPC's EquipTool: NPC unequips: mark@0
+server: the NPC's EquipTool: NPC unequips then: A Backpack, no grip
+server: a dropped tool picked up: equip: mark@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: a dropped tool picked up: equip then: A character, Right Arm>A
+server: a dropped tool picked up: drop: mark@0, character ChildRemoved A@0, Workspace ChildAdded A@0, grip removing@0, A Unequipped in Workspace@0, A AncestryChanged Workspace@0
+server: a dropped tool picked up: drop then: A Workspace, no grip
+server: a dropped tool picked up: equip again: mark@0, Workspace ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+server: a dropped tool picked up: equip again then: A character, Right Arm>A
+server: a dropped tool picked up: unequip: mark@0, character ChildRemoved A@0, Backpack ChildAdded A@0, grip removing@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+server: a dropped tool picked up: unequip then: A Backpack, no grip
+client: EquipTool: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: EquipTool: equip then: ok , A character, Right Arm>A
+client: EquipTool: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0
+client: EquipTool: unequip then: ok , A Backpack, no grip
+client: Parent writes: into the character: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: Parent writes: into the character then: ok , A character, Right Arm>A
+client: Parent writes: into the Backpack: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0
+client: Parent writes: into the Backpack then: ok , A Backpack, no grip
+client: no handle: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+client: no handle: equip then: ok , A character, no grip
+client: no handle: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+client: no handle: unequip then: ok , A Backpack, no grip
+client: over another: equip A: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: over another: equip A then: ok , A character, B Backpack, Right Arm>A
+client: over another: equip B: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0, Backpack ChildRemoved B@0, character ChildAdded B@0, B AncestryChanged character@0, B Equipped Instance in character@0
+client: over another: equip B then: ok , A Backpack, B character, no grip
+client: over another: unequip: character ChildRemoved B@0, Backpack ChildAdded B@0, B Unequipped in Backpack@0, B AncestryChanged Backpack@0
+client: over another: unequip then: ok , A Backpack, B Backpack, no grip
+client: two by Parent: A in: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: two by Parent: A in then: ok , A character, B Backpack, Right Arm>A
+client: two by Parent: B in: Backpack ChildRemoved B@0, character ChildAdded B@0, B AncestryChanged character@0, B Equipped Instance in character@0
+client: two by Parent: B in then: ok , A character, B character, Right Arm>A
+client: two by Parent: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0, character ChildRemoved B@0, Backpack ChildAdded B@0, B Unequipped in Backpack@0, B AncestryChanged Backpack@0
+client: two by Parent: unequip then: ok , A Backpack, B Backpack, no grip
+client: activate: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: activate: equip then: ok , A character, Right Arm>A
+client: activate: activate: A Activated@0
+client: activate: activate then: ok , A character, Right Arm>A
+client: activate: deactivate: A Deactivated@0
+client: activate: deactivate then: ok , A character, Right Arm>A
+client: activate: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0
+client: activate: unequip then: ok , A Backpack, no grip
+client: activate unequipped: activate: nothing
+client: activate unequipped: activate then: ok , A Backpack, no grip
+client: server's equip: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0
+client: server's equip: unequip then: ok , A Backpack, no grip
+client: server's equip: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: server's equip: equip then: ok , A character, Right Arm>A
+client: server's equip: activate: A Activated@0
+client: server's equip: activate then: ok , A character, Right Arm>A
+client: drop: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: drop: equip then: ok , A character, Right Arm>A
+client: drop: to the Workspace: character ChildRemoved A@0, Workspace ChildAdded A@0, A Unequipped in Workspace@0, A AncestryChanged Workspace@0, grip removing@later
+client: drop: to the Workspace then: ok , A Workspace, no grip
+client: Backpack to the Workspace: to the Workspace: Backpack ChildRemoved A@0, Workspace ChildAdded A@0, A AncestryChanged Workspace@0
+client: Backpack to the Workspace: to the Workspace then: ok , A Workspace, no grip
+client: Backpack to nil: to nil: Backpack ChildRemoved A@0, A AncestryChanged nil@0
+client: Backpack to nil: to nil then: ok , A nil, no grip
+client: character to nil: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: character to nil: equip then: ok , A character, Right Arm>A
+client: character to nil: to nil: character ChildRemoved A@0, A Unequipped in nil@0, A AncestryChanged nil@0
+client: character to nil: to nil then: ok , A nil, Right Arm>A
+client: Destroy in the Backpack: destroy: A Destroying@0, Backpack ChildRemoved A@0, A AncestryChanged nil@0
+client: Destroy in the Backpack: destroy then: ok , A nil, no grip
+client: Destroy in the character: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: Destroy in the character: equip then: ok , A character, Right Arm>A
+client: Destroy in the character: destroy: A Destroying@0, character ChildRemoved A@0, A Unequipped in nil@0, A AncestryChanged nil@0
+client: Destroy in the character: destroy then: ok , A nil, Right Arm>nil
+client: Backpack to ReplicatedStorage: to ReplicatedStorage: Backpack ChildRemoved A@0, ReplicatedStorage ChildAdded A@0, A AncestryChanged ReplicatedStorage@0
+client: Backpack to ReplicatedStorage: to ReplicatedStorage then: ok , A ReplicatedStorage, no grip
+client: into an NPC: into the NPC: Backpack ChildRemoved A@0, Npc ChildAdded A@0, A AncestryChanged Npc@0
+client: into an NPC: into the NPC then: ok , A Npc, no grip
+client: into an NPC: back: Npc ChildRemoved A@0, Backpack ChildAdded A@0, A AncestryChanged Backpack@0
+client: into an NPC: back then: ok , A Backpack, no grip
+client: a Workspace tool: equip: Workspace ChildRemoved A@later, character ChildAdded A@later, A AncestryChanged character@later, A Equipped Instance in character@later, grip added@later
+client: a Workspace tool: equip then: ok , A character, Right Arm>A
+client: a Workspace tool: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@later
+client: a Workspace tool: unequip then: ok , A Backpack, no grip
+client: a ReplicatedStorage tool: into the character: ReplicatedStorage ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+client: a ReplicatedStorage tool: into the character then: ok , A character, no grip
+client: a ReplicatedStorage tool: into the Backpack: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+client: a ReplicatedStorage tool: into the Backpack then: ok , A Backpack, no grip
+client: property writes: writes: A Changed Enabled@0, A Changed ToolTip@0, A Changed Grip@0
+client: property writes: writes then: ok , A Backpack, no grip
+client: property writes: equip with writes: A Changed ToolTip@0, Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0, A Changed Enabled@0
+client: property writes: equip with writes then: ok , A character, Right Arm>A
+client: the client's new tool: equip: Backpack ChildAdded N@0, N AncestryChanged character@0, Backpack ChildRemoved N@0, character ChildAdded N@0, N AncestryChanged character@0, N Equipped Instance in character@0
+client: the client's new tool: equip then: ok , N character, no grip
+client: the client's new tool: unequip: character ChildRemoved N@0, Backpack ChildAdded N@0, N Unequipped in Backpack@0, N AncestryChanged Backpack@0
+client: the client's new tool: unequip then: ok , N Backpack, no grip
+client: a ReplicatedStorage tool by EquipTool: equip: ReplicatedStorage ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+client: a ReplicatedStorage tool by EquipTool: equip then: ok , A character, no grip
+client: a ReplicatedStorage tool by EquipTool: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+client: a ReplicatedStorage tool by EquipTool: unequip then: ok , A Backpack, no grip
+client: a Workspace tool by Parent: into the character: Workspace ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+client: a Workspace tool by Parent: into the character then: ok , A character, no grip
+client: a Workspace tool by Parent: into the Backpack: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0
+client: a Workspace tool by Parent: into the Backpack then: ok , A Backpack, no grip
+client: a Workspace tool into the Backpack: into the Backpack: Workspace ChildRemoved A@0, Backpack ChildAdded A@0, A AncestryChanged Backpack@0
+client: a Workspace tool into the Backpack: into the Backpack then: ok , A Backpack, no grip
+client: an NPC's tool by EquipTool: equip: nothing
+client: an NPC's tool by EquipTool: equip then: ok , A Npc, no grip
+client: an NPC's tool by EquipTool: unequip: nothing
+client: an NPC's tool by EquipTool: unequip then: ok , A Npc, no grip
+client: character to ReplicatedStorage: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: character to ReplicatedStorage: equip then: ok , A character, Right Arm>A
+client: character to ReplicatedStorage: to ReplicatedStorage: character ChildRemoved A@0, ReplicatedStorage ChildAdded A@0, A Unequipped in ReplicatedStorage@0, A AncestryChanged ReplicatedStorage@0, grip removing@0
+client: character to ReplicatedStorage: to ReplicatedStorage then: ok , A ReplicatedStorage, no grip
+client: character to a Folder: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: character to a Folder: equip then: ok , A character, Right Arm>A
+client: character to a Folder: to the Folder: character ChildRemoved A@0, Folder ChildAdded A@0, A Unequipped in Folder@0, A AncestryChanged Folder@0
+client: character to a Folder: to the Folder then: ok , A Folder, Right Arm>A
+client: character to the NPC: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+client: character to the NPC: equip then: ok , A character, no grip
+client: character to the NPC: to the NPC: character ChildRemoved A@0, Npc ChildAdded A@0, A Unequipped in Npc@0, A AncestryChanged Npc@0
+client: character to the NPC: to the NPC then: ok , A Npc, no grip
+client: character to the Camera: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: character to the Camera: equip then: ok , A character, Right Arm>A
+client: character to the Camera: to the Camera: character ChildRemoved A@0, Camera ChildAdded A@0, A Unequipped in Camera@0, A AncestryChanged Camera@0
+client: character to the Camera: to the Camera then: ok , A Camera, Right Arm>A
+client: equip and unequip in a frame: both: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged Backpack@0, A Equipped Instance in Backpack@0, grip added@0, character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@0
+client: equip and unequip in a frame: both then: ok , A Backpack, no grip
+client: unequip the next frame: equip, then unequip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0, character ChildRemoved A@1, Backpack ChildAdded A@1, A Unequipped in Backpack@1, A AncestryChanged Backpack@1, grip removing@1
+client: unequip the next frame: equip, then unequip then: ok , A Backpack, no grip
+client: drop, CanBeDropped off: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: drop, CanBeDropped off: equip then: ok , A character, Right Arm>A
+client: drop, CanBeDropped off: to the Workspace: character ChildRemoved A@0, Workspace ChildAdded A@0, A Unequipped in Workspace@0, A AncestryChanged Workspace@0
+client: drop, CanBeDropped off: to the Workspace then: ok , A Workspace, Right Arm>A
+client: activate a tool the server has elsewhere: into the character: ReplicatedStorage ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0
+client: activate a tool the server has elsewhere: into the character then: ok , A character, no grip
+client: activate a tool the server has elsewhere: activate: A Activated@0
+client: activate a tool the server has elsewhere: activate then: ok , A character, no grip
+client: the NPC's EquipTool: NPC equips it: Backpack ChildRemoved A@0, Npc ChildAdded A@0, A AncestryChanged Npc@0
+client: the NPC's EquipTool: NPC equips it then: ok , A Npc, no grip
+client: the NPC's EquipTool: NPC unequips: Npc ChildRemoved A@0, A AncestryChanged nil@0
+client: the NPC's EquipTool: NPC unequips then: ok , A nil, no grip
+client: a dropped tool picked up: equip: Backpack ChildRemoved A@0, character ChildAdded A@0, A AncestryChanged character@0, A Equipped Instance in character@0, grip added@0
+client: a dropped tool picked up: equip then: ok , A character, Right Arm>A
+client: a dropped tool picked up: drop: character ChildRemoved A@0, Workspace ChildAdded A@0, A Unequipped in Workspace@0, A AncestryChanged Workspace@0, grip removing@later
+client: a dropped tool picked up: drop then: ok , A Workspace, no grip
+client: a dropped tool picked up: equip again: Workspace ChildRemoved A@later, character ChildAdded A@later, A AncestryChanged character@later, A Equipped Instance in character@later, grip added@later
+client: a dropped tool picked up: equip again then: ok , A character, Right Arm>A
+client: a dropped tool picked up: unequip: character ChildRemoved A@0, Backpack ChildAdded A@0, A Unequipped in Backpack@0, A AncestryChanged Backpack@0, grip removing@later
+client: a dropped tool picked up: unequip then: ok , A Backpack, no grip

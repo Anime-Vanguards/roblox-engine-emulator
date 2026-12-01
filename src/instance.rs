@@ -1300,10 +1300,6 @@ fn reparent(
     if let Some(old) = old_parent {
         super::services::context_actions::tool_moved(state, reflection, id, old, false);
         fire_event_measured(state, old, K::ChildRemoved as NameId, vec![Value::Instance(id)], SignalKind::ChildRemoved);
-        // (an equipped tool leaving its model: its grip and Unequipped, before its AncestryChanged: services/tools.rs)
-        if state.collection.tools.has_held() {
-            super::services::tools::left(state, reflection, hooks, id, old);
-        }
     }
     if let Some(parent) = new_parent {
         // (Studio: every DescendantAdded of the subtree, then any before-child-added setup such as Players.PlayerAdded, then ChildAdded)
@@ -1328,6 +1324,13 @@ fn reparent(
             fire_measured(state, signal, vec![Value::Instance(id)], SignalKind::ChildAdded);
         }
     }
+    // (an equipped tool leaving its model: its grip and Unequipped, after the new parent's ChildAdded and before its AncestryChanged:
+    // services/tools.rs)
+    if let Some(old) = old_parent
+        && state.collection.tools.has_held()
+    {
+        super::services::tools::left(state, reflection, hooks, id, old, new_parent, inside_before && !inside_after);
+    }
     fire_ancestry_changed(state, id, new_parent, &old_chain);
     // (the moved instance's own Changed("Parent") and Parent property signal come last: measured with the others)
     notify_changed_events(state, reflection, hooks, id, K::Parent as NameId, None);
@@ -1343,9 +1346,12 @@ fn reparent(
     if inside_before != inside_after && !state.dom.at(id).children.is_empty() {
         crate::world::sound::tree_moved(state, reflection, id, inside_after);
     }
-    // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now: services/tools.rs)
+    // (a Tool coming into a model with a Humanoid: Equipped, then its grip; a client's grip of one that left goes now; a model coming
+    // into the DataModel equips its tools in the Workspace: services/tools.rs)
     if Some(state.dom.at(id).class) == state.collection.tools.class {
         super::services::tools::moved(state, reflection, hooks, id, old_parent, new_parent);
+    } else if inside_after && !inside_before && state.collection.tools.takes_entries() {
+        super::services::tools::entered_data_model(state, reflection, hooks, id);
     }
     // Joints and parts entering a WorldRoot link up, and those leaving every world leave their parts' lists of active joints
     // (world::joints)

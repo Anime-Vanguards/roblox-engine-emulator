@@ -2,7 +2,8 @@
 //! sides. Two engines, two DataModels, two Luau VMs, one thread: each frame the server steps, then the client, with the
 //! same `dt`. The client's DataModel is built by replication from the server's (replicate.rs): at the join a copy of the
 //! replicated containers, then every change the server makes there, in one ordered stream with the remote traffic
-//! (bridge.rs, remotes.rs, wire.rs). Nothing the client does to instances reaches the server.
+//! (bridge.rs, remotes.rs, wire.rs). Of what the client does to instances, only its own tools' moves and grips reach the server
+//! (services/tools.rs).
 //!
 //! The link lives in the client engine ([`Engine::peer`]): a host that steps the client steps the pair, with no change
 //! (`ree run` / `record`, rur's renders and sessions). Each side keeps its own rules: the server's are a server run's
@@ -713,7 +714,14 @@ pub(crate) fn receive(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         }
     };
     let Some((start, endpoint, bridge, due, count)) = work else { return Ok(()) };
-    apply_due(lua, engine, &endpoint, &bridge, due)?;
+    // (a client's moves while it takes its server's are the server's: services/tools.rs sends none of them back)
+    bridge.receiving.set(true);
+    let applied = apply_due(lua, engine, &endpoint, &bridge, due);
+    bridge.receiving.set(false);
+    if endpoint.side == Side::Client {
+        crate::services::tools::received(engine);
+    }
+    applied?;
     // (a server of several clients: each remaining client's messages, in roster order)
     for place in start + 1..count {
         let next_work = {
@@ -767,7 +775,7 @@ fn apply_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, br
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
             Msg::Track(track) => replicate::track(engine, endpoint, bridge, &track),
-            Msg::Grip { tool, holder, grip } => crate::services::tools::grip_arrived(engine, bridge, tool, holder, grip),
+            Msg::Tool { tool, act } => crate::services::tools::from_client(engine, bridge, tool, act),
             change => replicate::apply(lua, engine, endpoint, change)?,
         }
     }
@@ -794,7 +802,7 @@ fn apply_shared_owned_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoi
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke(lua, engine, endpoint, bridge, remote, call, args)?,
             Msg::Return { call, result } => remotes::deliver_return(lua, engine, endpoint, bridge, call, result)?,
             Msg::Track(track) => replicate::track(engine, endpoint, bridge, &track),
-            Msg::Grip { tool, holder, grip } => crate::services::tools::grip_arrived(engine, bridge, tool, holder, grip),
+            Msg::Tool { tool, act } => crate::services::tools::from_client(engine, bridge, tool, act),
             change => replicate::apply(lua, engine, endpoint, change)?,
         }
     }
@@ -821,7 +829,7 @@ fn apply_shared_ref_slice(lua: &Lua, engine: &Rc<Engine>, endpoint: &Rc<Endpoint
             Msg::Invoke { remote, call, args } => remotes::deliver_invoke_ref(lua, engine, endpoint, bridge, *remote, *call, args)?,
             Msg::Return { call, result } => remotes::deliver_return_ref(lua, engine, endpoint, bridge, *call, result.as_deref().map_err(String::as_str))?,
             Msg::Track(track) => replicate::track(engine, endpoint, bridge, track),
-            &Msg::Grip { tool, holder, grip } => crate::services::tools::grip_arrived(engine, bridge, tool, holder, grip),
+            &Msg::Tool { tool, act } => crate::services::tools::from_client(engine, bridge, tool, act),
             change => replicate::apply_ref(lua, engine, endpoint, change)?,
         }
     }

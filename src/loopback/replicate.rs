@@ -29,7 +29,8 @@
 //!   later client's Players the players before its own the last first ([`push_players`]).
 //!
 //! The client applies them at its receive point through the engine's setters, so its events fire, deferred, as for a
-//! script's change; a physics move arrives without Changed. Nothing the client does reaches the server.
+//! script's change; a physics move arrives without Changed. Of what the client does, only its own tools' moves and grips reach the
+//! server (services/tools.rs), and the server sends such a move to its other clients only.
 
 use std::rc::Rc;
 
@@ -201,8 +202,9 @@ fn rank_children(state: &State, ranks: &Ranks, node: InstanceId, keyed: &mut Vec
 /// end by [`flush`]: values are read then).
 pub enum Change {
     /// An instance's parent changed: to `parent`, in the replicated containers after it (`inside`) and before it (`was`); `held`:
-    /// a copy the client has, out of the tree, pinned until this is sealed
-    Moved { id: InstanceId, parent: Option<InstanceId>, inside: bool, was: bool, held: bool },
+    /// a copy the client has, out of the tree, pinned until this is sealed; `by`: the player whose client made the move (its own
+    /// tool's: services/tools.rs), which is not sent it
+    Moved { id: InstanceId, parent: Option<InstanceId>, inside: bool, was: bool, held: bool, by: Option<InstanceId> },
     Prop(InstanceId, NameId, bool),
     Attr(InstanceId, Str),
     Tag(InstanceId, Str),
@@ -922,8 +924,9 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
             if held {
                 state.dom.pin(id);
             }
+            let by = state.collection.tools.moved_by(id);
             if let Some(log) = state.loopback_log.as_mut() {
-                log.push(Change::Moved { id, parent: new, inside: now, was, held });
+                log.push(Change::Moved { id, parent: new, inside: now, was, held, by });
             }
         }
     }));
@@ -1086,6 +1089,8 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     let use_route = routed && !lone_routed;
     let session = links.as_ref().filter(|_| use_route);
     let mut tos: Vec<(usize, To)> = Vec::new();
+    // (the messages of a client's own moves, by index, and its player: route sends them to the other clients)
+    let mut by_client: Vec<(usize, InstanceId)> = Vec::new();
     let reflection = &server.reflection;
     let mut out: Vec<Msg> = if lone_routed { Vec::new() } else { Vec::with_capacity(log.len()) };
     let mut written: FxHashSet<(InstanceId, NameId)> = FxHashSet::default();
@@ -1145,13 +1150,21 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                         out.push(Msg::WorldGroups { id, snapshot: Box::new(snapshot) });
                     }
                 }
-                Change::Moved { id, parent, inside, was, .. } => {
+                Change::Moved { id, parent, inside, was, by, .. } => {
                     let left = moves_left.get_mut(&id).map_or(0, |count| {
                         *count -= 1;
                         *count
                     });
                     let before = out.len();
                     created += flush_move(server, state, reflection, filter, Step { id, parent, inside, was, last: left == 0 }, &moves_left, &mut out, &mut whole);
+                    // (a client's own move: that client made it already)
+                    if let Some(player) = by {
+                        if session.is_some() {
+                            by_client.extend((before..out.len()).map(|index| (index, player)));
+                        } else if bridge.player.get().is_some_and(|(own, _)| own == player) {
+                            out.truncate(before);
+                        }
+                    }
                     if !has_moves {
                         has_moves = out[before..].iter().any(|message| matches!(message, Msg::Parent { .. } | Msg::Detach { .. }));
                     }
@@ -1246,7 +1259,7 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
     crate::services::physics::flush_done(server);
     if let (Some(endpoint), Some(links)) = (endpoint, session) {
         let _ = (writes, created);
-        route(server, endpoint, state, links.as_slice(), filter, out, tos, has_moves);
+        route(server, endpoint, state, links.as_slice(), filter, out, tos, &by_client, has_moves);
         return (true, None);
     }
     if writes != 0 || created != 0 {
@@ -1413,9 +1426,9 @@ impl Views {
 /// what changes while it is out does not reach it; one coming into its view arrives as one coming back into the containers (a
 /// copy it holds) or as a new one (one only ever in another player's PlayerGui) ([`reveal`]; measured, a 0.747 session of two
 /// clients: clients_private.luau). The list is made once and shared ([`super::bridge::Shared`]); each bridge seals it with
-/// its count.
+/// its count. `by_client`: the messages of a client's own moves, by index, with its player, which they do not go to.
 #[allow(clippy::too_many_arguments)]
-fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge>], filter: &Filter, out: Vec<Msg>, tos: Vec<(usize, To)>, moves: bool) {
+fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge>], filter: &Filter, out: Vec<Msg>, tos: Vec<(usize, To)>, by_client: &[(usize, InstanceId)], moves: bool) {
     let reflection = &server.reflection;
     let live = links.iter().filter(|link| link.joined.get() && !link.left.get() && !link.cut.get()).fold(0u64, |mask, link| mask | link.bit.get());
     let mut views_guard = endpoint.views.borrow_mut();
@@ -1459,6 +1472,8 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
         shared.push((mask, message));
     };
     let mut to_idx = 0usize;
+    let mut by_idx = 0usize;
+    let all = live;
     for (index, message) in out.into_iter().enumerate() {
         let to = if to_idx < tos.len() && tos[to_idx].0 == index {
             let to = tos[to_idx].1;
@@ -1466,6 +1481,13 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
             Some(to)
         } else {
             None
+        };
+        // (a client's own move goes to the others)
+        let live = if by_idx < by_client.len() && by_client[by_idx].0 == index {
+            by_idx += 1;
+            all & !views.player_mask(by_client[by_idx - 1].1)
+        } else {
+            all
         };
         if let Some(to @ (To::All | To::Player(_))) = to {
             let mask = match to {
@@ -1570,9 +1592,9 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 let mask = if moves { mask & !hidden.any_bits(track.animator) } else { mask };
                 track.except.map_or(mask, |player| mask & !views.player_mask(player))
             }
-            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Grip { .. } => live,
+            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Tool { .. } => live,
         };
-        push(&mut shared, &mut views.per, mask, message);
+        push(&mut shared, &mut views.per, mask & !(all & !live), message);
     }
     drop(hidden);
     // each client's counts: its messages, the instances it was sent, the writes
@@ -2348,7 +2370,7 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             crate::world::sound::replicated_event(client, &mut state, copy, name);
             crate::instance::fire_event(&mut state, copy, name, values);
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Grip { .. } => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Tool { .. } => {}
     }
     Ok(())
 }
@@ -2688,7 +2710,7 @@ pub(super) fn apply_ref(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>,
             crate::world::sound::replicated_event(client, &mut state, copy, *name);
             crate::instance::fire_event(&mut state, copy, *name, values.clone());
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Grip { .. } => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Tool { .. } => {}
     }
     Ok(())
 }

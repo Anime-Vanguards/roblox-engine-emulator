@@ -280,5 +280,31 @@
 			"line": "client: sounds 9",
 			"why": "a client's own character sounds script (RbxCharacterSounds, which a client puts in its PlayerScripts) makes the Sounds in its character's root part; ree's client runs no such script, and the server makes none"
 		}
+	],
+	"character_client_tools": [
+		{
+			"line": "client: drop: to the Workspace: ",
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+		},
+		{
+			"line": "client: a Workspace tool: equip: ",
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+		},
+		{
+			"line": "client: a Workspace tool: unequip: ",
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+		},
+		{
+			"line": "client: a dropped tool picked up: drop: ",
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+		},
+		{
+			"line": "client: a dropped tool picked up: equip again: ",
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+		},
+		{
+			"line": "client: a dropped tool picked up: unequip: ",
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+		}
 	]
 }

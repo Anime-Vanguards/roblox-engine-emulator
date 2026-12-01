@@ -1119,11 +1119,11 @@ fn a_humanoid_equips_and_unequips_tools() {
         0.1,
     );
     assert!(has(&lines, "print: grip Weld true 0, -1, 0 0, 0, -1"), "{lines:?}");
-    // (the model is no player's character: UnequipTools leaves its tools where they are, EquipTool adds the second)
-    assert!(has(&lines, "print: after B Model Model RightGrip"), "{lines:?}");
-    assert!(has(&lines, "print: unequipped Model"), "{lines:?}");
+    // (the model is no player's character: UnequipTools puts its tools in nil, measured: loopback/character_outside_workspace.luau)
+    assert!(has(&lines, "print: after B nil Model nil"), "{lines:?}");
+    assert!(has(&lines, "print: unequipped nil"), "{lines:?}");
     assert!(has(&lines, "print: argument false Argument 1 missing or nil"), "{lines:?}");
-    assert!(has(&lines, "print: order A Equipped Mouse, A Activated, B Equipped Mouse"), "{lines:?}");
+    assert!(has(&lines, "print: order A Equipped Mouse, A Activated, A Unequipped, B Equipped Mouse, B Unequipped"), "{lines:?}");
 }
 
 #[test]

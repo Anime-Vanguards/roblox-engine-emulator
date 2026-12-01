@@ -63,9 +63,23 @@ pub enum Msg {
     /// An AnimationTrack's change, which the receiver's copy of it follows (animation/mod.rs receive; the Animator's id the
     /// sender's, mapped at delivery): either way, in its place among the frame's messages (replicate.rs track_changed)
     Track(Box<crate::animation::TrackMsg>),
-    /// A client's own RightGrip of a tool it equipped in `holder` (services/tools.rs; the client's ids, mapped at delivery): the server
-    /// makes its copy ([`crate::services::tools::grip_arrived`])
-    Grip { tool: InstanceId, holder: InstanceId, grip: InstanceId },
+    /// What a client did to its player's own tool `tool` that reaches its server ([`ToolAct`]; services/tools.rs, the client's ids,
+    /// mapped at delivery: [`crate::services::tools::from_client`])
+    Tool { tool: InstanceId, act: ToolAct },
+}
+
+/// A client's act on its player's own tool, for its server ([`Msg::Tool`]; services/tools.rs "A client's own tools")
+#[derive(Clone, Copy, Debug)]
+pub enum ToolAct {
+    /// Its own RightGrip of the tool, equipped in `holder`: the server makes its copy
+    Grip { holder: InstanceId, grip: InstanceId },
+    /// It moved the tool out of `from` into `to` (its player's Backpack, character or the Workspace): the server moves it when it
+    /// has the tool in `from`
+    Move { from: InstanceId, to: InstanceId },
+    /// Humanoid:EquipTool of a tool it does not hold: the server equips it
+    Equip { humanoid: InstanceId },
+    /// Tool:Activate (true) or Deactivate: the server's tool fires Activated or Deactivated
+    Activate(bool),
 }
 
 const _: () = assert!(std::mem::size_of::<Msg>() <= 64);
@@ -309,6 +323,9 @@ pub struct Bridge {
     /// server's instance, what the import made there as it was then; the copy takes it when its tree arrives (lazy.rs
     /// bundle_imported, replicate.rs apply)
     pub deferred: RefCell<rustc_hash::FxHashMap<InstanceId, Deferred>>,
+    /// The client is taking its server's messages (its receive point, loopback/mod.rs receive): a move it makes then is the
+    /// server's, never its own (services/tools.rs)
+    pub receiving: Cell<bool>,
 }
 
 /// What a bundle import made below a server instance whose client copy is on its way, as it was at the import: the copy takes it
@@ -348,6 +365,7 @@ impl Bridge {
             hidden: Default::default(),
             client: RefCell::new(std::rc::Weak::new()),
             deferred: Default::default(),
+            receiving: Cell::new(false),
         }
     }
 

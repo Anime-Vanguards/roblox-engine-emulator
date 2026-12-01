@@ -1,0 +1,298 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-01
+server: character in ReplicatedStorage, EquipTool equip: T1 AncestryChanged T1 to character
+server: character in ReplicatedStorage, EquipTool equip grip: no grip, tool in character
+server: character in ReplicatedStorage, EquipTool unequip: T1 AncestryChanged T1 to Backpack
+server: character in ReplicatedStorage, EquipTool unequip grip: no grip, tool in Backpack
+server: character in ReplicatedStorage, no handle equip: T2 AncestryChanged T2 to character
+server: character in ReplicatedStorage, no handle equip grip: no grip, tool in character
+server: character in ReplicatedStorage, no handle unequip: T2 AncestryChanged T2 to Backpack
+server: character in ReplicatedStorage, no handle unequip grip: no grip, tool in Backpack
+server: character in ReplicatedStorage, Parent write parent in: T3 AncestryChanged T3 to character
+server: character in ReplicatedStorage, Parent write parent in grip: no grip, tool in character
+server: character in ReplicatedStorage, Parent write parent out: T3 AncestryChanged T3 to Backpack
+server: character in ReplicatedStorage, Parent write parent out grip: no grip, tool in Backpack
+server: character in a Folder in the Workspace equip: T4 AncestryChanged T4 to character, T4 Equipped Instance in character
+server: character in a Folder in the Workspace equip grip: Right Arm>T4, tool in character
+server: character in a Folder in the Workspace unequip: T4 Unequipped in Backpack, T4 AncestryChanged T4 to Backpack
+server: character in a Folder in the Workspace unequip grip: no grip, tool in Backpack
+server: character in ServerStorage equip: T5 AncestryChanged T5 to character
+server: character in ServerStorage equip grip: no grip, tool in character
+server: character in ServerStorage unequip: T5 AncestryChanged T5 to Backpack
+server: character in ServerStorage unequip grip: no grip, tool in Backpack
+server: character in nil equip: T6 AncestryChanged T6 to character
+server: character in nil equip grip: no grip, tool in character
+server: character in nil unequip: T6 AncestryChanged T6 to nil
+server: character in nil unequip grip: no grip, tool in nil
+server: equipped, character to ReplicatedStorage and back equip: T7 AncestryChanged T7 to character, T7 Equipped Instance in character
+server: equipped, character to ReplicatedStorage and back equip grip: Right Arm>T7, tool in character
+server: equipped, character to ReplicatedStorage and back away ReplicatedStorage: T7 AncestryChanged character to ReplicatedStorage
+server: equipped, character to ReplicatedStorage and back away ReplicatedStorage grip: Right Arm>T7, tool in character
+server: equipped, character to ReplicatedStorage and back back: T7 AncestryChanged character to Workspace
+server: equipped, character to ReplicatedStorage and back back grip: Right Arm>T7, tool in character
+server: equipped, character to ReplicatedStorage and back unequip: T7 Unequipped in Backpack, T7 AncestryChanged T7 to Backpack
+server: equipped, character to ReplicatedStorage and back unequip grip: no grip, tool in Backpack
+server: equipped, character to nil and back equip: T8 AncestryChanged T8 to character, T8 Equipped Instance in character
+server: equipped, character to nil and back equip grip: Right Arm>T8, tool in character
+server: equipped, character to nil and back away nil: T8 Unequipped in character, T8 AncestryChanged character to nil
+server: equipped, character to nil and back away nil grip: no grip, tool in character
+server: equipped, character to nil and back back: T8 AncestryChanged character to Workspace, T8 Equipped Instance in character
+server: equipped, character to nil and back back grip: Right Arm>T8, tool in character
+server: equipped, character to nil and back unequip: T8 Unequipped in Backpack, T8 AncestryChanged T8 to Backpack
+server: equipped, character to nil and back unequip grip: no grip, tool in Backpack
+server: NPC in ReplicatedStorage parent in: T9 AncestryChanged T9 to Npc9
+server: NPC in ReplicatedStorage parent in grip: no grip, tool in Npc9
+server: NPC in ReplicatedStorage parent out: T9 AncestryChanged T9 to ReplicatedStorage
+server: NPC in ReplicatedStorage parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in ServerStorage parent in: T10 AncestryChanged T10 to Npc10
+server: NPC in ServerStorage parent in grip: no grip, tool in Npc10
+server: NPC in ServerStorage parent out: T10 AncestryChanged T10 to ReplicatedStorage
+server: NPC in ServerStorage parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in nil parent in: T11 AncestryChanged T11 to Npc11
+server: NPC in nil parent in grip: no grip, tool in Npc11
+server: NPC in nil parent out: T11 AncestryChanged T11 to ReplicatedStorage
+server: NPC in nil parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in a Folder in the Workspace parent in: T12 AncestryChanged T12 to Npc12, T12 Equipped Instance in Npc12
+server: NPC in a Folder in the Workspace parent in grip: no grip, tool in Npc12
+server: NPC in a Folder in the Workspace parent out: T12 Unequipped in ReplicatedStorage, T12 AncestryChanged T12 to ReplicatedStorage
+server: NPC in a Folder in the Workspace parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in the Workspace parent in: T13 AncestryChanged T13 to Npc13, T13 Equipped Instance in Npc13
+server: NPC in the Workspace parent in grip: no grip, tool in Npc13
+server: NPC in the Workspace parent out: T13 Unequipped in ReplicatedStorage, T13 AncestryChanged T13 to ReplicatedStorage
+server: NPC in the Workspace parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in the Workspace, a new tool parent in: T14 AncestryChanged T14 to Npc14, T14 Equipped Instance in Npc14
+server: NPC in the Workspace, a new tool parent in grip: no grip, tool in Npc14
+server: NPC in the Workspace, a new tool parent out: T14 Unequipped in ReplicatedStorage, T14 AncestryChanged T14 to ReplicatedStorage
+server: NPC in the Workspace, a new tool parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in a Folder, a new tool parent in: T15 AncestryChanged T15 to Npc15, T15 Equipped Instance in Npc15
+server: NPC in a Folder, a new tool parent in grip: no grip, tool in Npc15
+server: NPC in a Folder, a new tool parent out: T15 Unequipped in ReplicatedStorage, T15 AncestryChanged T15 to ReplicatedStorage
+server: NPC in a Folder, a new tool parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in ReplicatedStorage, a new tool parent in: T16 AncestryChanged T16 to Npc16
+server: NPC in ReplicatedStorage, a new tool parent in grip: no grip, tool in Npc16
+server: NPC in ReplicatedStorage, a new tool parent out: T16 AncestryChanged T16 to ReplicatedStorage
+server: NPC in ReplicatedStorage, a new tool parent out grip: no grip, tool in ReplicatedStorage
+server: equipped, character to ServerStorage and back equip: T17 AncestryChanged T17 to character, T17 Equipped Instance in character
+server: equipped, character to ServerStorage and back equip grip: Right Arm>T17, tool in character
+server: equipped, character to ServerStorage and back away ServerStorage: T17 AncestryChanged character to ServerStorage
+server: equipped, character to ServerStorage and back away ServerStorage grip: Right Arm>T17, tool in character
+server: equipped, character to ServerStorage and back back: T17 AncestryChanged character to Workspace
+server: equipped, character to ServerStorage and back back grip: Right Arm>T17, tool in character
+server: equipped, character to ServerStorage and back unequip: T17 Unequipped in Backpack, T17 AncestryChanged T17 to Backpack
+server: equipped, character to ServerStorage and back unequip grip: no grip, tool in Backpack
+server: equipped, character to nil, ReplicatedStorage, back equip: T18 AncestryChanged T18 to character, T18 Equipped Instance in character
+server: equipped, character to nil, ReplicatedStorage, back equip grip: Right Arm>T18, tool in character
+server: equipped, character to nil, ReplicatedStorage, back away nil: T18 Unequipped in character, T18 AncestryChanged character to nil
+server: equipped, character to nil, ReplicatedStorage, back away nil grip: no grip, tool in character
+server: equipped, character to nil, ReplicatedStorage, back away ReplicatedStorage: T18 AncestryChanged character to ReplicatedStorage
+server: equipped, character to nil, ReplicatedStorage, back away ReplicatedStorage grip: no grip, tool in character
+server: equipped, character to nil, ReplicatedStorage, back back: T18 AncestryChanged character to Workspace
+server: equipped, character to nil, ReplicatedStorage, back back grip: no grip, tool in character
+server: equipped, character to nil, ReplicatedStorage, back unequip: T18 AncestryChanged T18 to Backpack
+server: equipped, character to nil, ReplicatedStorage, back unequip grip: no grip, tool in Backpack
+server: character in nil, Parent write parent in: T19 AncestryChanged T19 to character
+server: character in nil, Parent write parent in grip: no grip, tool in character
+server: character in nil, Parent write parent out: T19 AncestryChanged T19 to Backpack
+server: character in nil, Parent write parent out grip: no grip, tool in Backpack
+server: NPC in nil, its UnequipTools parent in: T20 AncestryChanged T20 to Npc20
+server: NPC in nil, its UnequipTools parent in grip: no grip, tool in Npc20
+server: NPC in nil, its UnequipTools npc unequip: T20 AncestryChanged T20 to nil
+server: NPC in nil, its UnequipTools npc unequip grip: no grip, tool in nil
+server: NPC in the Workspace, its EquipTool npc equip: T21 AncestryChanged T21 to Npc21, T21 Equipped Instance in Npc21
+server: NPC in the Workspace, its EquipTool npc equip grip: no grip, tool in Npc21
+server: NPC in the Workspace, its EquipTool npc unequip: T21 Unequipped in nil, T21 AncestryChanged T21 to nil
+server: NPC in the Workspace, its EquipTool npc unequip grip: no grip, tool in nil
+server: NPC in nil holding a tool, into the Workspace parent in: T22 AncestryChanged T22 to Npc22
+server: NPC in nil holding a tool, into the Workspace parent in grip: no grip, tool in Npc22
+server: NPC in nil holding a tool, into the Workspace npc to Workspace: T22 AncestryChanged Npc22 to Workspace, T22 Equipped Instance in Npc22
+server: NPC in nil holding a tool, into the Workspace npc to Workspace grip: no grip, tool in Npc22
+server: NPC in nil holding a tool, into the Workspace parent out: T22 Unequipped in ReplicatedStorage, T22 AncestryChanged T22 to ReplicatedStorage
+server: NPC in nil holding a tool, into the Workspace parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in ReplicatedStorage holding a tool, into the Workspace parent in: T23 AncestryChanged T23 to Npc23
+server: NPC in ReplicatedStorage holding a tool, into the Workspace parent in grip: no grip, tool in Npc23
+server: NPC in ReplicatedStorage holding a tool, into the Workspace npc to Workspace: T23 AncestryChanged Npc23 to Workspace
+server: NPC in ReplicatedStorage holding a tool, into the Workspace npc to Workspace grip: no grip, tool in Npc23
+server: NPC in ReplicatedStorage holding a tool, into the Workspace parent out: T23 AncestryChanged T23 to ReplicatedStorage
+server: NPC in ReplicatedStorage holding a tool, into the Workspace parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in nil holding a tool, into ReplicatedStorage parent in: T24 AncestryChanged T24 to Npc24
+server: NPC in nil holding a tool, into ReplicatedStorage parent in grip: no grip, tool in Npc24
+server: NPC in nil holding a tool, into ReplicatedStorage npc to ReplicatedStorage: T24 AncestryChanged Npc24 to ReplicatedStorage
+server: NPC in nil holding a tool, into ReplicatedStorage npc to ReplicatedStorage grip: no grip, tool in Npc24
+server: NPC in nil holding a tool, into ReplicatedStorage npc to Workspace: T24 AncestryChanged Npc24 to Workspace
+server: NPC in nil holding a tool, into ReplicatedStorage npc to Workspace grip: no grip, tool in Npc24
+server: NPC in nil holding a tool, into ReplicatedStorage parent out: T24 AncestryChanged T24 to ReplicatedStorage
+server: NPC in nil holding a tool, into ReplicatedStorage parent out grip: no grip, tool in ReplicatedStorage
+server: character in ReplicatedStorage holding a tool, back equip: T25 AncestryChanged T25 to character
+server: character in ReplicatedStorage holding a tool, back equip grip: no grip, tool in character
+server: character in ReplicatedStorage holding a tool, back back: T25 AncestryChanged character to Workspace
+server: character in ReplicatedStorage holding a tool, back back grip: no grip, tool in character
+server: character in ReplicatedStorage holding a tool, back unequip: T25 AncestryChanged T25 to Backpack
+server: character in ReplicatedStorage holding a tool, back unequip grip: no grip, tool in Backpack
+server: equipped NPC to nil and back parent in: T26 AncestryChanged T26 to Npc26, T26 Equipped Instance in Npc26
+server: equipped NPC to nil and back parent in grip: no grip, tool in Npc26
+server: equipped NPC to nil and back npc to nil: T26 Unequipped in Npc26, T26 AncestryChanged Npc26 to nil
+server: equipped NPC to nil and back npc to nil grip: no grip, tool in Npc26
+server: equipped NPC to nil and back npc to Workspace: T26 AncestryChanged Npc26 to Workspace, T26 Equipped Instance in Npc26
+server: equipped NPC to nil and back npc to Workspace grip: no grip, tool in Npc26
+server: equipped NPC to nil and back parent out: T26 Unequipped in ReplicatedStorage, T26 AncestryChanged T26 to ReplicatedStorage
+server: equipped NPC to nil and back parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in the Workspace, a tool with a handle parent in: T27 AncestryChanged T27 to Npc27, T27 Equipped Instance in Npc27
+server: NPC in the Workspace, a tool with a handle parent in grip: Right Arm>T27, tool in Npc27
+server: NPC in the Workspace, a tool with a handle parent out: T27 Unequipped in ReplicatedStorage, T27 AncestryChanged T27 to ReplicatedStorage
+server: NPC in the Workspace, a tool with a handle parent out grip: no grip, tool in ReplicatedStorage
+server: NPC in the Workspace, a new tool with a handle parent in: T28 AncestryChanged T28 to Npc28, T28 Equipped Instance in Npc28
+server: NPC in the Workspace, a new tool with a handle parent in grip: Right Arm>T28, tool in Npc28
+server: NPC in the Workspace, a new tool with a handle parent out: T28 Unequipped in ReplicatedStorage, T28 AncestryChanged T28 to ReplicatedStorage
+server: NPC in the Workspace, a new tool with a handle parent out grip: no grip, tool in ReplicatedStorage
+client: character in ReplicatedStorage, EquipTool equip: T1 AncestryChanged T1 to character
+client: character in ReplicatedStorage, EquipTool equip grip: no grip, tool in character
+client: character in ReplicatedStorage, EquipTool unequip: T1 AncestryChanged T1 to Backpack
+client: character in ReplicatedStorage, EquipTool unequip grip: no grip, tool in Backpack
+client: character in ReplicatedStorage, no handle equip: T2 AncestryChanged T2 to character
+client: character in ReplicatedStorage, no handle equip grip: no grip, tool in character
+client: character in ReplicatedStorage, no handle unequip: T2 AncestryChanged T2 to Backpack
+client: character in ReplicatedStorage, no handle unequip grip: no grip, tool in Backpack
+client: character in ReplicatedStorage, Parent write parent in: T3 AncestryChanged T3 to character
+client: character in ReplicatedStorage, Parent write parent in grip: no grip, tool in character
+client: character in ReplicatedStorage, Parent write parent out: T3 AncestryChanged T3 to Backpack
+client: character in ReplicatedStorage, Parent write parent out grip: no grip, tool in Backpack
+client: character in a Folder in the Workspace equip: T4 AncestryChanged T4 to character, T4 Equipped Instance in character
+client: character in a Folder in the Workspace equip grip: Right Arm>T4, tool in character
+client: character in a Folder in the Workspace unequip: T4 Unequipped in Backpack, T4 AncestryChanged T4 to Backpack
+client: character in a Folder in the Workspace unequip grip: no grip, tool in Backpack
+client: character in ServerStorage equip: T5 AncestryChanged T5 to nil
+client: character in ServerStorage equip grip: no grip, tool in nil
+client: character in ServerStorage unequip: T5 AncestryChanged T5 to Backpack
+client: character in ServerStorage unequip grip: no grip, tool in Backpack
+client: character in nil equip: T6 AncestryChanged T6 to nil
+client: character in nil equip grip: no grip, tool in nil
+client: character in nil unequip: nothing
+client: character in nil unequip grip: no grip, tool in nil
+client: equipped, character to ReplicatedStorage and back equip: T7 AncestryChanged T7 to character, T7 Equipped Instance in character
+client: equipped, character to ReplicatedStorage and back equip grip: Right Arm>T7, tool in character
+client: equipped, character to ReplicatedStorage and back away ReplicatedStorage: T7 AncestryChanged character to ReplicatedStorage
+client: equipped, character to ReplicatedStorage and back away ReplicatedStorage grip: Right Arm>T7, tool in character
+client: equipped, character to ReplicatedStorage and back back: T7 AncestryChanged character to Workspace
+client: equipped, character to ReplicatedStorage and back back grip: Right Arm>T7, tool in character
+client: equipped, character to ReplicatedStorage and back unequip: T7 Unequipped in Backpack, T7 AncestryChanged T7 to Backpack
+client: equipped, character to ReplicatedStorage and back unequip grip: no grip, tool in Backpack
+client: equipped, character to nil and back equip: T8 AncestryChanged T8 to character, T8 Equipped Instance in character
+client: equipped, character to nil and back equip grip: Right Arm>T8, tool in character
+client: equipped, character to nil and back away nil: T8 Unequipped in character, T8 AncestryChanged character to nil
+client: equipped, character to nil and back away nil grip: Right Arm>T8, tool in character
+client: equipped, character to nil and back back: T8 AncestryChanged T8 to nil, T8 AncestryChanged T8 to character, T8 Equipped Instance in character
+client: equipped, character to nil and back back grip: Right Arm>T8, tool in character
+client: equipped, character to nil and back unequip: T8 Unequipped in Backpack, T8 AncestryChanged T8 to Backpack
+client: equipped, character to nil and back unequip grip: no grip, tool in Backpack
+client: NPC in ReplicatedStorage parent in: T9 AncestryChanged T9 to Npc9
+client: NPC in ReplicatedStorage parent in grip: no grip, tool in Npc9
+client: NPC in ReplicatedStorage parent out: T9 AncestryChanged T9 to ReplicatedStorage
+client: NPC in ReplicatedStorage parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in ServerStorage parent in: T10 AncestryChanged T10 to nil
+client: NPC in ServerStorage parent in grip: no grip, tool in nil
+client: NPC in ServerStorage parent out: T10 AncestryChanged T10 to ReplicatedStorage
+client: NPC in ServerStorage parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in nil parent in: T11 AncestryChanged T11 to nil
+client: NPC in nil parent in grip: no grip, tool in nil
+client: NPC in nil parent out: T11 AncestryChanged T11 to ReplicatedStorage
+client: NPC in nil parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in a Folder in the Workspace parent in: T12 AncestryChanged T12 to Npc12
+client: NPC in a Folder in the Workspace parent in grip: no grip, tool in Npc12
+client: NPC in a Folder in the Workspace parent out: T12 AncestryChanged T12 to ReplicatedStorage
+client: NPC in a Folder in the Workspace parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in the Workspace parent in: T13 AncestryChanged T13 to Npc13
+client: NPC in the Workspace parent in grip: no grip, tool in Npc13
+client: NPC in the Workspace parent out: T13 AncestryChanged T13 to ReplicatedStorage
+client: NPC in the Workspace parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in the Workspace, a new tool parent in: nothing
+client: NPC in the Workspace, a new tool parent in grip: no grip, tool in Npc14
+client: NPC in the Workspace, a new tool parent out: T14 AncestryChanged T14 to ReplicatedStorage
+client: NPC in the Workspace, a new tool parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in a Folder, a new tool parent in: nothing
+client: NPC in a Folder, a new tool parent in grip: no grip, tool in Npc15
+client: NPC in a Folder, a new tool parent out: T15 AncestryChanged T15 to ReplicatedStorage
+client: NPC in a Folder, a new tool parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in ReplicatedStorage, a new tool parent in: nothing
+client: NPC in ReplicatedStorage, a new tool parent in grip: no grip, tool in Npc16
+client: NPC in ReplicatedStorage, a new tool parent out: T16 AncestryChanged T16 to ReplicatedStorage
+client: NPC in ReplicatedStorage, a new tool parent out grip: no grip, tool in ReplicatedStorage
+client: equipped, character to ServerStorage and back equip: T17 AncestryChanged T17 to character, T17 Equipped Instance in character
+client: equipped, character to ServerStorage and back equip grip: Right Arm>T17, tool in character
+client: equipped, character to ServerStorage and back away ServerStorage: T17 Unequipped in character, T17 AncestryChanged character to nil
+client: equipped, character to ServerStorage and back away ServerStorage grip: Right Arm>T17, tool in character
+client: equipped, character to ServerStorage and back back: T17 AncestryChanged T17 to nil, T17 AncestryChanged T17 to character, T17 Equipped Instance in character
+client: equipped, character to ServerStorage and back back grip: Right Arm>T17, tool in character
+client: equipped, character to ServerStorage and back unequip: T17 Unequipped in Backpack, T17 AncestryChanged T17 to Backpack
+client: equipped, character to ServerStorage and back unequip grip: no grip, tool in Backpack
+client: equipped, character to nil, ReplicatedStorage, back equip: T18 AncestryChanged T18 to character, T18 Equipped Instance in character
+client: equipped, character to nil, ReplicatedStorage, back equip grip: Right Arm>T18, tool in character
+client: equipped, character to nil, ReplicatedStorage, back away nil: T18 Unequipped in character, T18 AncestryChanged character to nil
+client: equipped, character to nil, ReplicatedStorage, back away nil grip: Right Arm>T18, tool in character
+client: equipped, character to nil, ReplicatedStorage, back away ReplicatedStorage: T18 AncestryChanged T18 to nil, T18 AncestryChanged T18 to character
+client: equipped, character to nil, ReplicatedStorage, back away ReplicatedStorage grip: no grip, tool in character
+client: equipped, character to nil, ReplicatedStorage, back back: T18 AncestryChanged character to Workspace
+client: equipped, character to nil, ReplicatedStorage, back back grip: no grip, tool in character
+client: equipped, character to nil, ReplicatedStorage, back unequip: T18 AncestryChanged T18 to Backpack
+client: equipped, character to nil, ReplicatedStorage, back unequip grip: no grip, tool in Backpack
+client: character in nil, Parent write parent in: T19 AncestryChanged T19 to nil
+client: character in nil, Parent write parent in grip: no grip, tool in nil
+client: character in nil, Parent write parent out: T19 AncestryChanged T19 to Backpack
+client: character in nil, Parent write parent out grip: no grip, tool in Backpack
+client: NPC in nil, its UnequipTools parent in: T20 AncestryChanged T20 to nil
+client: NPC in nil, its UnequipTools parent in grip: no grip, tool in nil
+client: NPC in nil, its UnequipTools npc unequip: nothing
+client: NPC in nil, its UnequipTools npc unequip grip: no grip, tool in nil
+client: NPC in the Workspace, its EquipTool npc equip: T21 AncestryChanged T21 to Npc21
+client: NPC in the Workspace, its EquipTool npc equip grip: no grip, tool in Npc21
+client: NPC in the Workspace, its EquipTool npc unequip: T21 AncestryChanged T21 to nil
+client: NPC in the Workspace, its EquipTool npc unequip grip: no grip, tool in nil
+client: NPC in nil holding a tool, into the Workspace parent in: T22 AncestryChanged T22 to nil
+client: NPC in nil holding a tool, into the Workspace parent in grip: no grip, tool in nil
+client: NPC in nil holding a tool, into the Workspace npc to Workspace: T22 AncestryChanged T22 to Npc22
+client: NPC in nil holding a tool, into the Workspace npc to Workspace grip: no grip, tool in Npc22
+client: NPC in nil holding a tool, into the Workspace parent out: T22 AncestryChanged T22 to ReplicatedStorage
+client: NPC in nil holding a tool, into the Workspace parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in ReplicatedStorage holding a tool, into the Workspace parent in: T23 AncestryChanged T23 to Npc23
+client: NPC in ReplicatedStorage holding a tool, into the Workspace parent in grip: no grip, tool in Npc23
+client: NPC in ReplicatedStorage holding a tool, into the Workspace npc to Workspace: T23 AncestryChanged Npc23 to Workspace
+client: NPC in ReplicatedStorage holding a tool, into the Workspace npc to Workspace grip: no grip, tool in Npc23
+client: NPC in ReplicatedStorage holding a tool, into the Workspace parent out: T23 AncestryChanged T23 to ReplicatedStorage
+client: NPC in ReplicatedStorage holding a tool, into the Workspace parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in nil holding a tool, into ReplicatedStorage parent in: T24 AncestryChanged T24 to nil
+client: NPC in nil holding a tool, into ReplicatedStorage parent in grip: no grip, tool in nil
+client: NPC in nil holding a tool, into ReplicatedStorage npc to ReplicatedStorage: T24 AncestryChanged T24 to Npc24
+client: NPC in nil holding a tool, into ReplicatedStorage npc to ReplicatedStorage grip: no grip, tool in Npc24
+client: NPC in nil holding a tool, into ReplicatedStorage npc to Workspace: T24 AncestryChanged Npc24 to Workspace
+client: NPC in nil holding a tool, into ReplicatedStorage npc to Workspace grip: no grip, tool in Npc24
+client: NPC in nil holding a tool, into ReplicatedStorage parent out: T24 AncestryChanged T24 to ReplicatedStorage
+client: NPC in nil holding a tool, into ReplicatedStorage parent out grip: no grip, tool in ReplicatedStorage
+client: character in ReplicatedStorage holding a tool, back equip: T25 AncestryChanged T25 to character
+client: character in ReplicatedStorage holding a tool, back equip grip: no grip, tool in character
+client: character in ReplicatedStorage holding a tool, back back: T25 AncestryChanged character to Workspace
+client: character in ReplicatedStorage holding a tool, back back grip: no grip, tool in character
+client: character in ReplicatedStorage holding a tool, back unequip: T25 AncestryChanged T25 to Backpack
+client: character in ReplicatedStorage holding a tool, back unequip grip: no grip, tool in Backpack
+client: equipped NPC to nil and back parent in: T26 AncestryChanged T26 to Npc26
+client: equipped NPC to nil and back parent in grip: no grip, tool in Npc26
+client: equipped NPC to nil and back npc to nil: T26 AncestryChanged Npc26 to nil
+client: equipped NPC to nil and back npc to nil grip: no grip, tool in Npc26
+client: equipped NPC to nil and back npc to Workspace: T26 AncestryChanged T26 to nil, T26 AncestryChanged T26 to Npc26
+client: equipped NPC to nil and back npc to Workspace grip: no grip, tool in Npc26
+client: equipped NPC to nil and back parent out: T26 AncestryChanged T26 to ReplicatedStorage
+client: equipped NPC to nil and back parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in the Workspace, a tool with a handle parent in: T27 AncestryChanged T27 to Npc27
+client: NPC in the Workspace, a tool with a handle parent in grip: Right Arm>T27, tool in Npc27
+client: NPC in the Workspace, a tool with a handle parent out: T27 AncestryChanged T27 to ReplicatedStorage
+client: NPC in the Workspace, a tool with a handle parent out grip: no grip, tool in ReplicatedStorage
+client: NPC in the Workspace, a new tool with a handle parent in: T28 Equipped Instance in Npc28
+client: NPC in the Workspace, a new tool with a handle parent in grip: Right Arm>T28, tool in Npc28
+client: NPC in the Workspace, a new tool with a handle parent out: T28 Unequipped in ReplicatedStorage, T28 AncestryChanged T28 to ReplicatedStorage
+client: NPC in the Workspace, a new tool with a handle parent out grip: no grip, tool in ReplicatedStorage
+client: own NPC in nil with a handle: H1 AncestryChanged H1 to Own1, no grip, H1 AncestryChanged H1 to ReplicatedStorage
+client: own NPC in nil no handle: N1 AncestryChanged N1 to Own1, no grip, N1 AncestryChanged N1 to ReplicatedStorage
+client: own NPC in ReplicatedStorage with a handle: H2 AncestryChanged H2 to Own2, no grip, H2 AncestryChanged H2 to ReplicatedStorage
+client: own NPC in ReplicatedStorage no handle: N2 AncestryChanged N2 to Own2, no grip, N2 AncestryChanged N2 to ReplicatedStorage
+client: own NPC in the Camera with a handle: H3 AncestryChanged H3 to Own3, no grip, H3 AncestryChanged H3 to ReplicatedStorage
+client: own NPC in the Camera no handle: N3 AncestryChanged N3 to Own3, no grip, N3 AncestryChanged N3 to ReplicatedStorage
+client: own NPC in the Workspace with a handle: H4 AncestryChanged H4 to Own4, no grip, H4 AncestryChanged H4 to ReplicatedStorage
+client: own NPC in the Workspace no handle: N4 AncestryChanged N4 to Own4, no grip, N4 AncestryChanged N4 to ReplicatedStorage
