@@ -837,32 +837,53 @@ fn tags_unread(engine: &Engine, failed: Vec<(String, String, Option<PathBuf>)>) 
 /// those alive in the DataModel (GetTagged lists nothing else) that `visible` allows (a loopback client's lookup: the server's
 /// that it holds copies of)
 pub(crate) fn tagged_waiting(engine: &Engine, tag: Option<&str>, visible: &dyn Fn(&State, InstanceId) -> bool) -> Vec<InstanceId> {
-    let mut waiting: Vec<(String, InstanceId)> = {
+    let carry = |held: &[String]| match tag {
+        Some(tag) => held.iter().any(|name| name == tag),
+        None => !held.is_empty(),
+    };
+    // (each waiting bundle's key once, in order, and the waiting (key, instance) pairs by the key's place: no key copied for each
+    // pair; whether each key's bundle carries the tag, from the tags this engine knows already)
+    let (keys, waiting, mut carries) = {
         let state = engine.state.borrow();
-        state
-            .project
-            .model_assets
+        let assets = &state.project.model_assets;
+        let mut waiting: Vec<(&str, InstanceId)> = assets
             .pending
             .iter()
             .filter(|&(&id, _)| state.dom.get(id).is_some_and(|instance| instance.flags & flags::DESTROYED == 0) && crate::services::in_data_model(&state, id) && visible(&state, id))
-            .flat_map(|(&id, keys)| keys.iter().map(move |key| (key.clone(), id)))
-            .collect()
+            .flat_map(|(&id, keys)| keys.iter().map(move |key| (key.as_str(), id)))
+            .collect();
+        if waiting.is_empty() {
+            return Vec::new();
+        }
+        crate::sort::ord(&mut waiting);
+        let mut keys: Vec<String> = Vec::new();
+        let waiting: Vec<(usize, InstanceId)> = waiting
+            .into_iter()
+            .map(|(key, id)| {
+                if keys.last().is_none_or(|last| last != key) {
+                    keys.push(key.to_string());
+                }
+                (keys.len() - 1, id)
+            })
+            .collect();
+        let known = assets.tags.as_ref().map(|index| &index.keys);
+        let carries: Vec<Option<bool>> = keys.iter().map(|key| known.and_then(|known| known.get(key)).map(|held| carry(held))).collect();
+        (keys, waiting, carries)
     };
-    if waiting.is_empty() {
-        return Vec::new();
+    // (the keys this engine knows no tags of yet: read, or fetched and read, as tags_for does for every key it is given)
+    let unknown: Vec<String> = keys.iter().zip(&carries).filter(|(_, known)| known.is_none()).map(|(key, _)| key.clone()).collect();
+    if !unknown.is_empty() {
+        let tags = tags_for(engine, &unknown);
+        for (key, carries) in keys.iter().zip(carries.iter_mut()) {
+            if carries.is_none() {
+                *carries = Some(tags.get(key).is_some_and(|held| carry(held)));
+            }
+        }
     }
-    crate::sort::ord(&mut waiting);
-    let mut keys: Vec<String> = waiting.iter().map(|(key, _)| key.clone()).collect();
-    keys.dedup();
-    let tags = tags_for(engine, &keys);
     let mut seen = FxHashSet::default();
     let mut out = Vec::new();
     for (key, id) in waiting {
-        let carries = tags.get(&key).is_some_and(|held| match tag {
-            Some(tag) => held.iter().any(|name| name == tag),
-            None => !held.is_empty(),
-        });
-        if carries && seen.insert(id) {
+        if carries[key] == Some(true) && seen.insert(id) {
             out.push(id);
         }
     }
