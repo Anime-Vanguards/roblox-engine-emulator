@@ -1,0 +1,4 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+# repeated: 2 captures, the same lines
+a server: src/server_tests.rs

@@ -104,7 +104,7 @@ pub fn call_function(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name: NameI
         };
     };
     let method = match method {
-        crate::services::Method::Lua(function) => return lua_method(lua, engine, owner, name, function).map(Some),
+        crate::services::Method::Lua(function) => return lua_method(lua, engine, owner, name, function, permit).map(Some),
         crate::services::Method::Rust(method) => method,
     };
     if let Some(existing) = engine.lua.borrow().call_methods.get(&(owner, name)) {
@@ -160,7 +160,7 @@ fn method_function_uncached(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name
         return unimplemented_function(lua, engine, class, name);
     };
     let method = match method {
-        crate::services::Method::Lua(function) => return lua_method(lua, engine, owner, name, function).map(LuaValue::Function),
+        crate::services::Method::Lua(function) => return lua_method(lua, engine, owner, name, function, permit).map(LuaValue::Function),
         crate::services::Method::Rust(method) => method,
     };
     if let Some(existing) = engine.lua.borrow().methods.get(&(owner, name)) {
@@ -203,7 +203,7 @@ fn method_function_uncached(lua: &Lua, engine: &Rc<Engine>, class: ClassId, name
 /// (measured, Studio 0.747: `debug.info` gives `[C]` and the method's name, and an error raised inside has no frame of its own:
 /// tools/parity/probes/engine_functions.luau). The Luau computes an error's level past that C function (services.luau
 /// ScriptLevel). A function that is one of the engine's C functions already is used as it is.
-fn lua_method(lua: &Lua, engine: &Rc<Engine>, owner: ClassId, name: NameId, function: LuaFunction) -> LuaResult<LuaFunction> {
+fn lua_method(lua: &Lua, engine: &Rc<Engine>, owner: ClassId, name: NameId, function: LuaFunction, permit: Option<Permit>) -> LuaResult<LuaFunction> {
     let body = function.to_pointer() as usize;
     if let Some((existing, wrapped)) = engine.lua.borrow().lua_methods.get(&(owner, name))
         && *existing == body
@@ -218,18 +218,26 @@ fn lua_method(lua: &Lua, engine: &Rc<Engine>, owner: ClassId, name: NameId, func
             mlua::ffi::lua_pushboolean(state, engine as std::ffi::c_int);
         })?
     };
-    let wrapped = if is_engine {
+    // (an engine's Luau behaviour of a method a game script may not call refuses such code as a Rust behaviour does, before its
+    // body runs: lua/capabilities.rs EMULATED, Player:LoadCharacterBlocking's)
+    let wrapped = if is_engine && permit.is_none() {
         function
     } else {
         // (checking its self first, as the Rust methods do: cfunction::over_luau_method)
-        let check = match stand_in_signature(engine, owner, name) {
-            Some(signature) => {
+        let check = match (stand_in_signature(engine, owner, name), permit) {
+            (None, None) => None,
+            (signature, permit) => {
                 let e = engine.clone();
                 Some(super::create_boxed_fn(lua, Box::new(move |lua, args| {
-                    super::encode(lua, signature.check(lua, &e, &Args::new(args)).map(|_| super::none()))
+                    if let Err(flow) = permitted(&permit, lua, &e) {
+                        return super::encode(lua, Err(flow));
+                    }
+                    match &signature {
+                        Some(signature) => super::encode(lua, signature.check(lua, &e, &Args::new(args)).map(|_| super::none())),
+                        None => super::encode(lua, Ok(super::none())),
+                    }
                 }))?)
             }
-            None => None,
         };
         super::cfunction::over_luau_method(lua, engine.reflection.name(name), name, engine.reflection.declaring_class(owner, name), function, check)?
     };

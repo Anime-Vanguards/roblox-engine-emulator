@@ -363,12 +363,13 @@ pub enum ParentLock {
 
 /// The services a 0.747 client and server lock as an instance (they accept the parent they have and name it in the lock's
 /// message); the other 112 services they answer GetService with refuse by class. Nothing in the API dump tells the two apart
-/// (security, superclass, serialization, being there at the start), so the list is measured: tools/parity/probes/parent_locks.luau.
+/// (security, superclass, serialization, being there at the start), so the list is measured: tools/parity/probes/parent_locks.luau,
+/// and a server's SpawnerService, which its first character load makes (loopback/character_placement.luau).
 pub const INSTANCE_LOCKED_SERVICES: &[&str] = &[
     "AnimationClipProvider", "AssetService", "CollectionService", "ContentProvider", "ContextActionService", "CookiesService",
     "Debris", "GuidRegistryService", "HeightmapImporterService", "KeyboardService", "KeyframeSequenceProvider",
     "MemoryStoreService", "PermissionsService", "PhysicsService", "Players", "ProximityPromptService", "RunService",
-    "ScriptService", "Selection", "StarterGui", "StarterPack", "Stats", "TeleportService", "TestService", "TextService",
+    "ScriptService", "Selection", "SpawnerService", "StarterGui", "StarterPack", "Stats", "TeleportService", "TestService", "TextService",
     "TouchInputService", "TweenService", "VirtualInputManager", "Workspace",
 ];
 

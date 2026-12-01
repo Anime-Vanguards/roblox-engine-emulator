@@ -69,9 +69,10 @@ const CHARACTER_LIFETIME: f64 = 1.0;
 const PLAYER_LIFETIME: f64 = 5.0;
 /// Kick: the server closes the player's connection at the first frame that starts more than this long after the call
 const KICK_DELAY: f64 = 1.0;
-/// A joining player's character load starts this long after the join (its client loading the place: CharacterAdded came 53 to 59
-/// frames after PlayerAdded in the measured sessions, the avatar's 11 frames of it)
-const JOIN_LOAD_DELAY: f64 = 0.7;
+/// A joining player's character load starts this long after the join: the third frame on (measured, roblox-sim 0.747, two sessions
+/// of three joins each: CharacterAdded 2 to 4 frames after PlayerAdded for a StarterCharacter or without the avatar's appearance; with
+/// it the load waits for the appearance too, server.luau JOIN_APPEARANCE)
+const JOIN_LOAD_DELAY: f64 = 0.05;
 
 /// What the leave reads, interned once ([`install`])
 #[derive(Clone, Copy)]
@@ -130,6 +131,8 @@ pub(crate) struct Departures {
     spawned: Vec<InstanceId>,
     /// Characters the engine loads itself (Players.CharacterAutoLoads): a joining player's, a dead character's player's
     loads: Vec<Load>,
+    /// A server's SpawnerService, once its first load made it ([`load_character`])
+    spawner: bool,
 }
 
 /// A character the engine is to load ([`joined`], [`humanoid_died`], [`network_step`])
@@ -294,7 +297,8 @@ fn materialize_templates(engine: &Engine, player: InstanceId) {
 /// leaving its parent, the player's Backpack made again ([`respawn_backpack`]), CharacterAdded, Character's Changed
 /// ([`set_character`]); then CharacterAppearanceLoaded when the appearance loaded with it (`appearance`); then the PlayerGui's guis
 /// that reset on spawn made again ([`reset_player_gui`]); then the new character entering the Workspace. The old character is
-/// destroyed a second on, as a written one is. The engine's own step: muted (the call's price is the caller's, server.luau).
+/// destroyed a second on, as a written one is. A server's first load then makes its SpawnerService ([`make_spawner`]). The engine's
+/// own step: muted (the call's price is the caller's, server.luau).
 pub(crate) fn load_character(engine: &Rc<Engine>, player: InstanceId, model: InstanceId, appearance: bool) {
     materialize_templates(engine, player);
     let muted = Muted::raise(&engine.state.borrow().sched.muted);
@@ -310,12 +314,51 @@ pub(crate) fn load_character(engine: &Rc<Engine>, player: InstanceId, model: Ins
         state.collection.departures.workspace
     };
     let _ = crate::lua::instance::set_parent(engine, model, workspace);
+    make_spawner(engine);
     drop(muted);
 }
 
-/// A player joining a server's Players (services/mod.rs's join hook): with Players.CharacterAutoLoads its character loads once its
-/// client has loaded the place, at a network step [`JOIN_LOAD_DELAY`] on ([`network_step`]; measured: CharacterAdded 53 to 59
-/// frames after PlayerAdded, the avatar's wait included), unless a script set its Character meanwhile ([`write_character`]).
+/// A server's SpawnerService: made by its first character load (LoadCharacter and its family, the engine's own loads), once the
+/// character is in the Workspace, as the DataModel's last child (its ChildAdded after the load's events), not Archivable, its Parent
+/// locked (Destroy and Parent writes refused), its Name writable; a game script's GetService and FindService answer it from then on,
+/// nil before (services/mod.rs). A script's Character write makes none. Measured, roblox-sim 0.747, two sessions:
+/// tools/parity/probes/loopback/character_placement.luau. (A client makes its own when its character spawns on a SpawnLocation:
+/// not followed, backlog CLIENT-SPAWNER-SERVICE.)
+fn make_spawner(engine: &Rc<Engine>) {
+    let game = {
+        let state = engine.state.borrow();
+        if state.collection.departures.spawner || !state.collection.departures.server {
+            return;
+        }
+        state.collection.game
+    };
+    let Some(game) = game else { return };
+    engine.state.borrow_mut().collection.departures.spawner = true;
+    // (Studio's own code on a server gets one before any load: services/studio_view.rs)
+    if super::find_service(engine, game, "SpawnerService").is_some() {
+        return;
+    }
+    let Some(class) = engine.reflection.class_id("SpawnerService") else { return };
+    let spawner = {
+        let mut state = engine.state.borrow_mut();
+        let spawner = core::create_named(&mut state, &engine.reflection, class, "SpawnerService");
+        if let Some(archivable) = engine.reflection.name_id("Archivable") {
+            core::raw_set_silent(&mut state, &engine.reflection, spawner, archivable, Value::Bool(false));
+        }
+        spawner
+    };
+    let _ = crate::lua::instance::set_parent(engine, spawner, Some(game));
+    engine.state.borrow_mut().dom.at_mut(spawner).set_flag(flags::PARENT_LOCKED, true);
+}
+
+/// Whether a server's SpawnerService is made ([`make_spawner`]): until then a game script's GetService and FindService of it answer nil
+pub(crate) fn spawner_made(state: &State) -> bool {
+    state.collection.departures.spawner
+}
+
+/// A player joining a server's Players (services/mod.rs's join hook): with Players.CharacterAutoLoads its character loads at a
+/// network step [`JOIN_LOAD_DELAY`] on ([`network_step`]; its wait for the avatar's appearance is server.luau's), unless a script set
+/// its Character meanwhile ([`write_character`]).
 pub(crate) fn joined(state: &mut State, player: InstanceId) {
     if !state.collection.departures.server || state.collection.departures.names.is_none() {
         return;
@@ -349,7 +392,7 @@ pub(crate) fn humanoid_died(state: &mut State, humanoid: InstanceId) {
 /// The characters whose load came due (a server's [`network_step`]): each still in Players, its Character still the dead one (or, for
 /// a join, CharacterAutoLoads still on and no character set), loads through the engine's Luau (server.luau R.AutoLoad), muted.
 fn due_loads(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
-    let due: Vec<InstanceId> = {
+    let due: Vec<(InstanceId, bool)> = {
         let mut state = engine.state.borrow_mut();
         if state.collection.departures.loads.is_empty() {
             return Ok(());
@@ -377,7 +420,7 @@ fn due_loads(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                     }
                 }
             })
-            .map(|load| load.player)
+            .map(|load| (load.player, load.after.is_none()))
             .collect()
     };
     if due.is_empty() {
@@ -385,9 +428,9 @@ fn due_loads(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     }
     let Some(load) = crate::lua::stubs::auto_load(lua) else { return Ok(()) };
     let muted = Muted::raise(&engine.state.borrow().sched.muted);
-    for player in due {
+    for (player, joined) in due {
         let value = crate::lua::instance_value(lua, engine, player)?;
-        if let Err(error) = load.call::<()>(value) {
+        if let Err(error) = load.call::<()>((value, joined)) {
             engine.output("error", error.to_string(), None);
         }
     }

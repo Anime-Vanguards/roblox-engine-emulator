@@ -1,0 +1,6 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-01
+# repeated: 2 captures, the same lines
+server: 1: without the appearance, CharacterAdded 2 to 4 frames after PlayerAdded
+server: 2: with the appearance, CharacterAdded 25 to 70 frames after PlayerAdded
+server: 2: with the appearance, CharacterAppearanceLoaded with its character in place true

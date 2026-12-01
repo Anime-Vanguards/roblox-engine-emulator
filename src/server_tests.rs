@@ -965,9 +965,9 @@ fn a_server_loads_characters_in_a_spawns_order() {
     assert!(lines.iter().filter(|line| line.starts_with("missing: Player.LoadCharacter (the avatar's appearance: its body parts, accessories and clothing) is not emulated")).count() == 1, "{lines:?}");
 }
 
-/// Players.CharacterAutoLoads (services/players.rs joined, humanoid_died; measured: tools/parity/probes/loopback/character_spawn.luau):
-/// a joining player's character loads by itself once its client would have loaded the place (0.7 s on, then the avatar's 11 frames),
-/// a dead one's again RespawnTime after the death, and none with it off at the death.
+/// Players.CharacterAutoLoads (services/players.rs joined, humanoid_died; measured: tools/parity/probes/loopback/character_spawn.luau,
+/// character_join.luau): a joining player's character loads by itself at the third frame on, then waits the join's 36 frames for the
+/// avatar's appearance; a dead one's again RespawnTime after the death, and none with it off at the death.
 #[test]
 fn a_server_loads_characters_by_itself() {
     let lines = run(
@@ -979,7 +979,7 @@ fn a_server_loads_characters_by_itself() {
         print("at once", Player.Character)
         local T0 = time()
         local First = Player.CharacterAdded:Wait()
-        -- (a network step 0.7 s on, as the client loads the place, then the avatar's 11 frames)
+        -- (a network step three frames on, then the join's 36 frames for the avatar's appearance)
         print("loaded", First.Name, First.Parent, math.round((time() - T0) * 60))
         Player.CanLoadCharacterAppearance = false
         task.wait(0.2)
@@ -999,9 +999,66 @@ fn a_server_loads_characters_by_itself() {
         4.0,
     );
     assert!(has(&lines, "print: at once nil"), "{lines:?}");
-    assert!(has(&lines, "print: loaded Player Workspace 53"), "{lines:?}");
+    assert!(has(&lines, "print: loaded Player Workspace 39"), "{lines:?}");
     assert!(has(&lines, "print: respawned true 61"), "{lines:?}");
     assert!(has(&lines, "print: off true"), "{lines:?}");
+}
+
+/// Player:LoadCharacterBlocking by code holding LocalUser (the command bar's identity 4) loads as LoadCharacter does on a server, its
+/// wait for the avatar's appearance too, an argument passed over (measured, roblox-sim 0.747, a server at identity 4, two sessions: 12
+/// frames, none without the appearance); the first load makes the server's SpawnerService, which a script's Character write does not.
+/// A game script's call is refused by the guard of lua/capabilities.rs EMULATED, which holds for a Luau behaviour too
+/// (a_server_loads_characters_in_a_spawns_order).
+#[test]
+fn code_holding_local_user_loads_characters_by_blocking() {
+    let root = std::env::temp_dir().join(format!("ree-blocking-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(root.join("place")).unwrap();
+    std::fs::write(
+        root.join("Harness.luau"),
+        r#"return function(Context)
+        local Players = game:GetService("Players")
+        Players.CharacterAutoLoads = false
+        local Player = Context.Join()
+        local Frames = 0
+        game:GetService("RunService").Heartbeat:Connect(function() Frames += 1 end)
+        task.wait()
+        local Written = Instance.new("Model")
+        Instance.new("Part", Written).Name = "HumanoidRootPart"
+        Written.Parent = workspace
+        Player.Character = Written
+        print("written", game:FindService("SpawnerService"))
+        Frames = 0
+        print("blocking", pcall(Player.LoadCharacterBlocking, Player, 5))
+        print("waited", Frames, Player.Character ~= Written, Player.Character.Parent == workspace)
+        local Spawner = game:FindService("SpawnerService")
+        print("spawner", Spawner and Spawner.ClassName, Spawner and Spawner.Archivable, game:GetService("SpawnerService") == Spawner)
+        Player.CanLoadCharacterAppearance = false
+        local Old = Player.Character
+        Frames = 0
+        Player:LoadCharacterBlocking()
+        print("no appearance", Frames, Player.Character ~= Old)
+        print("dot", pcall(Player.LoadCharacterBlocking))
+        end"#,
+    )
+    .unwrap();
+    let args: Vec<String> = ["--harness", &root.join("Harness.luau").to_string_lossy(), "--roots", &root.join("place").to_string_lossy(), "--seconds", "1", "--mode", "play", "--run-context", "server", "--identity", "4"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let parsed = crate::record::run::parse(&args, false).expect("arguments");
+    let (done, emulator) = crate::record::run::execute_with(&parsed, &crate::launch::Host::default(), false, false).expect("run");
+    let mut bytes = Vec::new();
+    done.print(&mut bytes).expect("printed");
+    drop(emulator);
+    let _ = std::fs::remove_dir_all(&root);
+    let summary: serde_json::Value = serde_json::from_str(&String::from_utf8(bytes).expect("UTF-8")).expect("one line of JSON");
+    let lines: Vec<String> = summary["output"].as_array().expect("output").iter().filter(|line| line["kind"] == "print").map(|line| format!("print: {}", line["message"].as_str().unwrap_or_default())).collect();
+    assert!(has(&lines, "print: written nil"), "{lines:?}");
+    assert!(has(&lines, "print: blocking true"), "{lines:?}");
+    assert!(has(&lines, "print: waited 11 true true"), "{lines:?}");
+    assert!(has(&lines, "print: spawner SpawnerService false true"), "{lines:?}");
+    assert!(has(&lines, "print: no appearance 0 true"), "{lines:?}");
+    assert!(has(&lines, "print: dot false Expected ':' not '.' calling member function LoadCharacterBlocking"), "{lines:?}");
 }
 
 /// Humanoid:EquipTool / UnequipTools and a Tool's Equipped / Unequipped and grip (services/tools.rs; measured:
@@ -1593,6 +1650,7 @@ fn a_character_write_costs_the_old_characters_removal() {
         let (lua, engine) = start(RunContext::Server);
         let source = format!(
             r#"
+game:GetService("Players").CharacterAutoLoads = false
 local Player = Context.Join({{ identity = {{ name = "P" }} }})
 local function Model(Name) local M = Instance.new("Model") M.Name = Name local Part = Instance.new("Part") Part.Anchored = true Part.Parent = M M.Parent = workspace return M end
 local Old, New = Model("Old"), Model("New")

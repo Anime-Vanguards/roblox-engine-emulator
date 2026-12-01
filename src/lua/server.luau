@@ -1730,8 +1730,9 @@ end
 RunRequest = ({ function(Handler, Request) return xpcall(Handler, debug.traceback, Request) end })[1]
 
 -- Characters: Player:LoadCharacter and its family, and the loads the engine makes itself (Players.CharacterAutoLoads: a joining
--- player's at the next frame, a dead one's after RespawnTime: services/players.rs). Measured in roblox-sim 0.747 sessions of a
--- server and a client (tools/parity/probes/loopback/character_load.luau, character_spawn.luau; docs/engine.md "Characters"):
+-- player's at its third frame, a dead one's after RespawnTime: services/players.rs). Measured in roblox-sim 0.747 sessions of a
+-- server and a client (tools/parity/probes/loopback/character_load.luau, character_spawn.luau, character_placement.luau,
+-- character_join.luau; docs/engine.md "Characters"):
 --
 -- - What loads: a copy of StarterPlayer's StarterCharacter (a Model) when there is one; else the default rig of the game's avatar
 --   type (StarterPlayer.GameSettingsAvatar): R6's Parts and Motor6Ds, as Roblox's documentation has them, with the attachments,
@@ -1744,14 +1745,15 @@ RunRequest = ({ function(Handler, Request) return xpcall(Handler, debug.tracebac
 --   then the default Health Script and Animate LocalScript unless a copy has that name (an Animate copy gets its
 --   ScaleDampeningPercent, and on R15 its mood, added), and an Animator under the Humanoid when it has none.
 -- - Where: the player's RespawnLocation when it is an enabled SpawnLocation in the Workspace the player may use (a Neutral one,
---   or its team's colour), else one of those it may use picked at random, else (0, 100, 0); on a spawn a random point of its top,
---   or its centre when the top is small for the character (Place); the character turned to the spawn's heading, the lowest point
---   of its parts 0.01 above the point. A spawn with a Duration gives the character a ForceField for that long.
+--   or its team's colour), else one of those it may use picked at random, else (0, 100, 0); on a spawn a random point of its top a
+--   stud in from the edges, or its centre when that top is small for the copy's box (Place); the character turned to the spawn's
+--   heading, its pivot as high above the point as it was above its lowest point, plus 0.01. A spawn with a Duration gives the
+--   character a ForceField for that long. A server's first load makes its SpawnerService (services/players.rs make_spawner).
 -- - When: a load that takes the avatar's appearance (Player.CanLoadCharacterAppearance on, no StarterCharacter) waits for it on
---   R15, 11 frames for LoadCharacter and 29 for LoadCharacterAsync (10 to 12 and 27 to 30 measured: Roblox's web), 1 for a
---   description's; then it spawns, CharacterAppearanceLoaded among its events. On R6 it spawns at once and the appearance's event
---   comes 11 frames later. Without the appearance nothing waits and that event never fires. The spawn's events are
---   services/players.rs load_character's.
+--   R15, 11 frames for LoadCharacter and LoadCharacterBlocking and 29 for LoadCharacterAsync (10 to 12 and 27 to 30 measured:
+--   Roblox's web), 1 for a description's, 36 for a join's (JOIN_APPEARANCE); then it spawns, CharacterAppearanceLoaded among its
+--   events. On R6 it spawns at once and the appearance's event comes 11 frames later. Without the appearance nothing waits and that
+--   event never fires. The spawn's events are services/players.rs load_character's.
 -- - The price: the caller pays Cost.CharacterLoadBase and Cost.CharacterLoadPart for each part of the copy, or the default R15
 --   rig's Cost.CharacterLoadR15, at the call; the loads the engine makes itself cost no script anything.
 do
@@ -1766,6 +1768,9 @@ do
 		return SpawnSeed / 4294967296
 	end
 	local Charge, Cost, RawGet = R.Charge, R.Cost, R.RawGet
+	-- (a joining player's load waits longer for the avatar's appearance than a later LoadCharacter: CharacterAdded 35 to 43 frames
+	-- after PlayerAdded in four joins of two sim sessions, 53 to 59 in earlier ones, against 2 to 4 without the appearance; Roblox's web)
+	local JOIN_APPEARANCE = 36
 
 	local function Make(Class, Name, Parent, Values)
 		local X = Create(Class)
@@ -1819,13 +1824,16 @@ end
 		local Half = (math.abs(R10) * Size.X + math.abs(R11) * Size.Y + math.abs(R12) * Size.Z) / 2
 		return Y - Half
 	end
-	-- Where the character goes (measured: character_spawn.luau). The model is turned to the spawn's heading about its pivot, then
-	-- moved so the lowest point of its parts is 0.01 above the spawn's top: at a random point of it, the root part within the top,
-	-- when the top is larger than the root across both axes (a 2 x 2 x 1 root, with or without a leg below it, took a random point
-	-- on a 6 x 6 spawn and up), for the default R15 rig when the top is over 64 square studs (the centre on 8 x 8, a point on 9 x 9
-	-- and 4 x 40); else on its centre, the base its centre's height, lifted until no part that can collide is in the spawn, as
-	-- Model:MoveTo lifts a model. With no spawn the point is (0, 100, 0). `DefaultR15`: the default R15 rig's rule. Not followed: a
-	-- rig of loose parts 5 studs tall took the centre of a 16 x 4 spawn, unexplained.
+	-- Where the character goes (measured: character_spawn.luau, character_placement.luau; two sim sessions alike, 0.747). The copy's box
+	-- across the world's axes as it was made, before any turn: its lowest point, how far its pivot is above that, its width (X) and
+	-- height (Y), every part of it (loose ones, ones that cannot collide). A spawn whose top, a stud in from each edge, holds at least
+	-- twice the box's width times its height ((X - 2)(Z - 2) >= 2 * width * height, a side under 2 holding nothing) gives a random
+	-- point of that inset top; else its centre, the base the spawn's centre's height. The model is turned to the spawn's heading about
+	-- its pivot (its own turn replaced, a tilt too), then put so its pivot is that far above the base plus 0.01, in float32 steps
+	-- (f32(f32(base + 0.01) + height)): a tilted copy lands as high as its tilt made it. On the centre it is then lifted until no part
+	-- that can collide is in the spawn, as Model:MoveTo lifts a model (a client lands a few float steps higher: 12.500008 for 12.5, the
+	-- steps depending on where the copy was made: not followed). With no spawn the base is (0, 100, 0). `Height`: the default R15's
+	-- measured height of its pivot above its lowest point (R15_HEIGHT).
 	local function PivotParts(Model, Parts, Target, From)
 		R.PivotBegin(Model, From)
 		R.BeginMoves()
@@ -1835,10 +1843,18 @@ end
 		R.EndMoves()
 		R.PivotDone(Model, Target)
 	end
-	local function Place(Model, Spawn, DefaultR15, DirectPartsOnly)
+	-- (a value as float32 holds it)
+	local function F32(Value)
+		return Vector3.new(Value, 0, 0).X
+	end
+	-- The default R15 body's pivot above its lowest point when a server places it: 1.3e-5 above what its parts' boxes say (ree's
+	-- 2.999998), the root so at every height measured (spawns at 0, 10, 50, 100 and 500, none, the centre and a random point: one
+	-- float32 fits all six); a copy of that body as a StarterCharacter lands by its boxes. Every part of the body a server places is
+	-- also turned about 1e-7 (not followed).
+	local R15_HEIGHT = 3.0000112056732178
+	local function Place(Model, Spawn, Height, DirectPartsOnly)
 		local Base, Heading, Centred, Top = Vector3.new(0, 100, 0), CFrame.identity, false, 0
 		local Pivot = Model:GetPivot()
-		local Root = Model.PrimaryPart
 		if Spawn then
 			local Look = Spawn.CFrame.LookVector
 			if math.abs(Look.X) + math.abs(Look.Z) > 1e-6 then
@@ -1846,65 +1862,76 @@ end
 			end
 		end
 		local Turned = CFrame.new(Pivot.Position) * Heading
-		local Bottom, Lowest = math.huge, math.huge
-		local DirectParts, PivotCharge
+		local Parts, PivotCharge
 		if DirectPartsOnly then
-			DirectParts = {}
+			Parts = {}
 			for _, Child in Model:GetChildren() do
 				if Child:IsA("BasePart") then
-					table.insert(DirectParts, Child)
+					table.insert(Parts, Child)
 				end
 			end
-			local Moved = #DirectParts
+			local Moved = #Parts
 			local Others = R.DescendantCount(Model) - Moved
 			PivotCharge = Cost.PivotBase + Moved * Cost.PivotLoose + Others * Cost.PivotDescendant
-			PivotParts(Model, DirectParts, Turned, Pivot)
-			Charge(PivotCharge)
-			for _, Part in DirectParts do
-				local Low = SpanLow(Part)
-				if Low < Bottom then
-					Bottom = Low
-				end
-				if Part.CanCollide and Low < Lowest then
-					Lowest = Low
-				end
-			end
 		else
-			Model:PivotTo(Turned)
+			Parts = {}
 			for _, Part in Model:GetDescendants() do
 				if Part:IsA("BasePart") then
-					local Low = SpanLow(Part)
-					if Low < Bottom then
-						Bottom = Low
-					end
-					if Part.CanCollide and Low < Lowest then
-						Lowest = Low
-					end
+					table.insert(Parts, Part)
 				end
 			end
+		end
+		-- (the box as the copy was made)
+		local Bottom, Upper, Left, Right = math.huge, -math.huge, math.huge, -math.huge
+		for _, Part in Parts do
+			local Frame, Size = Part.CFrame, Part.Size
+			local X, Y, _, R00, R01, R02, R10, R11, R12 = Frame:GetComponents()
+			local HalfX = (math.abs(R00) * Size.X + math.abs(R01) * Size.Y + math.abs(R02) * Size.Z) / 2
+			local HalfY = (math.abs(R10) * Size.X + math.abs(R11) * Size.Y + math.abs(R12) * Size.Z) / 2
+			Bottom, Upper = math.min(Bottom, Y - HalfY), math.max(Upper, Y + HalfY)
+			Left, Right = math.min(Left, X - HalfX), math.max(Right, X + HalfX)
+		end
+		if DirectPartsOnly then
+			PivotParts(Model, Parts, Turned, Pivot)
+			Charge(PivotCharge)
+		else
+			Model:PivotTo(Turned)
 		end
 		if Bottom == math.huge then
 			return
 		end
 		if Spawn then
 			local Size, Frame = Spawn.Size, Spawn.CFrame
-			local Half = if Root then Root.Size / 2 else Vector3.zero
 			Top = Frame.Position.Y + Size.Y / 2
-			if if DefaultR15 then Size.X * Size.Z > 64 else Size.X / 2 > Half.X and Size.Z / 2 > Half.Z then
-				local Offset = Frame:VectorToWorldSpace(Vector3.new((Draw() * 2 - 1) * math.max(Size.X / 2 - Half.X, 0), 0, (Draw() * 2 - 1) * math.max(Size.Z / 2 - Half.Z, 0)))
+			if math.max(Size.X - 2, 0) * math.max(Size.Z - 2, 0) >= 2 * (Right - Left) * (Upper - Bottom) then
+				local Offset = Frame:VectorToWorldSpace(Vector3.new((Draw() * 2 - 1) * (Size.X / 2 - 1), 0, (Draw() * 2 - 1) * (Size.Z / 2 - 1)))
 				Base = Frame.Position + Vector3.new(Offset.X, Size.Y / 2, Offset.Z)
 			else
 				Base, Centred = Frame.Position, true
 			end
 		end
+		local Above = Height or Pivot.Y - Bottom
 		Pivot = Model:GetPivot()
-		local Rise = Base.Y + 0.01 - Bottom
-		if Centred and Lowest + Rise < Top then
-			Rise += Top - (Lowest + Rise)
+		local Y = F32(Base.Y + 0.01) + Above
+		if Centred then
+			local Lowest = math.huge
+			for _, Part in Parts do
+				if Part.CanCollide then
+					local Low = SpanLow(Part)
+					if Low < Lowest then
+						Lowest = Low
+					end
+				end
+			end
+			-- (how far the turned copy's lowest part that can collide is below its pivot)
+			Lowest = Y + Lowest - Pivot.Y
+			if Lowest < Top then
+				Y += Top - Lowest
+			end
 		end
-		local Final = Pivot + Vector3.new(Base.X - Pivot.X, Rise, Base.Z - Pivot.Z)
-		if DirectParts then
-			PivotParts(Model, DirectParts, Final, Pivot)
+		local Final = Pivot.Rotation + Vector3.new(Base.X, Y, Base.Z)
+		if DirectPartsOnly then
+			PivotParts(Model, Parts, Final, Pivot)
 			Charge(PivotCharge)
 		else
 			Model:PivotTo(Final)
@@ -1918,8 +1945,10 @@ end
 		end
 	end
 
-	-- A load (Kind: "LoadCharacter", "LoadCharacterAsync", a description's, or "auto" for the engine's own)
+	-- A load (Kind: "LoadCharacter", "LoadCharacterAsync", a description's, or the engine's own: "join" for a joining player's, "auto"
+	-- for a dead one's)
 	local function Load(Player, Kind, Description)
+		local Engines = Kind == "auto" or Kind == "join"
 		local Rigs = R.Rigs()
 		local Players_ = Player.Parent
 		if Players_ == nil or not Players_:IsA("Players") then
@@ -1944,7 +1973,7 @@ end
 			Model, Humanoid = Rigs.R15()
 		end
 		local Parts = 0
-		if Model and Kind ~= "auto" then
+		if Model and not Engines then
 			if Template then
 				for _, Part in Model:GetDescendants() do
 					if Part:IsA("BasePart") then
@@ -1959,12 +1988,12 @@ end
 		if Model == nil then
 			return
 		end
-		if Kind ~= "auto" then
+		if not Engines then
 			Charge(if Template == nil and not R6 then Cost.CharacterLoadR15 else Cost.CharacterLoadBase + Parts * Cost.CharacterLoadPart)
 		end
 		if Appearance and not R6 then
-			Frames(if Description then 1 elseif Kind == "LoadCharacterAsync" then 29 else 11)
-			if Player.Parent ~= Players_ or (Kind == "auto" and Player.Character ~= Held) then
+			Frames(if Description then 1 elseif Kind == "LoadCharacterAsync" then 29 elseif Kind == "join" then JOIN_APPEARANCE else 11)
+			if Player.Parent ~= Players_ or (Engines and Player.Character ~= Held) then
 				return
 			end
 		end
@@ -2036,7 +2065,7 @@ end
 			Rigs.Dress(Model, Humanoid, Avatar, false)
 		end
 		local Spawn = SpawnOf(Player)
-		Place(Model, Spawn, Template == nil and not R6, Template == nil and not UsedStarterHumanoid and OwnCount == 0 and Description == nil)
+		Place(Model, Spawn, if Template == nil and not R6 then R15_HEIGHT else nil, Template == nil and not UsedStarterHumanoid and OwnCount == 0 and Description == nil)
 		if Spawn and Spawn.Duration > 0 then
 			local Field = Make("ForceField", "ForceField", Model)
 			local Duration = Spawn.Duration
@@ -2078,13 +2107,19 @@ end
 			Load(Self, Name)
 		end)
 	end
+	-- (code holding LocalUser, the command bar's identity 4 and up: a load as LoadCharacter's, its wait for the appearance too, any
+	-- arguments passed over; measured, a 0.747 server at identity 4, two sessions; a game script lacks the capability: the guard's text,
+	-- lua/capabilities.rs EMULATED)
+	Method("Player", "LoadCharacterBlocking", function(Self)
+		Load(Self, "LoadCharacter")
+	end)
 	for _, Name in { "LoadCharacterWithHumanoidDescription", "LoadCharacterWithHumanoidDescriptionAsync" } do
 		Method("Player", Name, function(Self, Given)
 			Load(Self, Name, Description(Given))
 		end)
 	end
-	R.AutoLoad = function(Player)
-		task.spawn(Load, Player, "auto")
+	R.AutoLoad = function(Player, Joined)
+		task.spawn(Load, Player, if Joined then "join" else "auto")
 	end
 end
 

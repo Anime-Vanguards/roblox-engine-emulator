@@ -3210,12 +3210,12 @@ do
 	end
 end
 
--- Player:LoadCharacter and its family on a client: refused, all four with one text (measured, roblox-sim 0.747, a playing client:
--- tools/parity/probes/loopback/character_load.luau; LoadCharacterBlocking lacks LocalUser: lua/method_capabilities.rs). A server loads
--- (server.luau); an edit run reports them as not emulated.
+-- Player:LoadCharacter and its family on a client: refused, all five with one text (measured, roblox-sim 0.747, a playing client:
+-- tools/parity/probes/loopback/character_load.luau; LoadCharacterBlocking to code holding LocalUser: character_blocking.luau). A server
+-- loads (server.luau); an edit run reports them as not emulated.
 do
 	local Refusal = "LoadCharacter can only be called by the backend server"
-	for _, Name in { "LoadCharacter", "LoadCharacterAsync", "LoadCharacterWithHumanoidDescription", "LoadCharacterWithHumanoidDescriptionAsync" } do
+	for _, Name in { "LoadCharacter", "LoadCharacterAsync", "LoadCharacterWithHumanoidDescription", "LoadCharacterWithHumanoidDescriptionAsync", "LoadCharacterBlocking" } do
 		Method("Player", Name, function()
 			if R.Side == "client" then
 				error(Refusal, 0)
@@ -3223,11 +3223,11 @@ do
 			Missing("Player", Name)
 		end)
 	end
-	-- (a game script lacks LoadCharacterBlocking's capability, LocalUser, on both sides: measured, the capability's text; the method is
-	-- guarded, lua/capabilities.rs EMULATED)
-	Method("Player", "LoadCharacterBlocking", function()
-		error("The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)", 0)
-	end)
+	-- (LoadCharacterBlocking is guarded, lua/capabilities.rs EMULATED: a game script lacks its capability, LocalUser, on both sides
+	-- and gets the guard's text, measured. Code holding it, the command bar's identity 4 and up, gets the refusal above on a client
+	-- and a load on a server (server.luau), measured at identity 4 in roblox-sim 0.747: tools/parity/probes/character_blocking.luau
+	-- on a client; on a server src/server_tests.rs, as ree's server runs of a probe have no player while the capture's server has
+	-- its client's.)
 	-- Humanoid:EquipTool and UnequipTools (services/tools.rs), after a client's casts of their arguments (lua/arguments.rs
 	-- CHECKED_STAND_INS); the moves they make are the caller's to pay
 	Method("Humanoid", "EquipTool", function(Self, Tool)

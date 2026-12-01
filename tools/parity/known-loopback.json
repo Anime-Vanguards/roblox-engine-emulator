@@ -257,16 +257,16 @@
 			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		}
 	],
-	"character_load": [
+	"character_placement": [
 		{
-			"line": "server: no appearance root 103.010009765625, hip 2, Animate [StringValue:cheer StringValue:climb StringValue:dance StringValue:dance2 StringValue:dance3 StringValue:fall StringValue:idle StringValue:jump StringValue:laugh StringValue:point StringValue:sit StringValue:toollunge StringValue:toolnone StringValue:toolslash StringValue:wave NumberValue:ScaleDampeningPercent StringValue:run StringValue:swim StringValue:swimidle StringValue:walk BindableFunction:PlayEmote StringValue:mood]",
-			"why": "a server places the default R15 rig by its body's lowest point in float32 steps of its own (the probe character_r15 shows the turn near 1e-7 they leave): its root lands one float step above ree's 103.01000213623047, which places the same body from its joints"
+			"line": "client: SpawnerService: SpawnerService",
+			"why": "a client makes a SpawnerService of its own when its character spawns on a SpawnLocation, not on a load without one (two sim sessions, 0.747); ree's loopback client makes none (backlog CLIENT-SPAWNER-SERVICE)"
 		}
 	],
 	"character_spawn": [
 		{
 			"line": "server: spawn 1 3 1: centred 6/6, within the root's reach 0/6, heights 12.500007629394531",
-			"why": "a spawn too small for the root takes its centre and lifts the character clear of it as Model:MoveTo does, a client's landing a few float steps higher (12.500008 for 12.5), as MoveTo's own lift (services.luau Lift) does not follow"
+			"why": "a spawn too small for the character takes its centre and lifts it clear of the spawn as Model:MoveTo does; a server lands a few float steps higher (12.500008 for 12.5), steps that depend on where the StarterCharacter was made, which ree's lift (server.luau Place) does not follow (character_placement prints these heights rounded)"
 		}
 	],
 	"character_r15": [
