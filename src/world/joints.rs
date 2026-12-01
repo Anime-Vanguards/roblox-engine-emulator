@@ -4011,8 +4011,15 @@ fn relatives(state: &State, _reflection: &Reflection, setup: &Setup, assembly: &
     SmallRelatives::Heap(relative)
 }
 
-/// Settles the assemblies of `seeds` from their roots, from their kept components (walked when not kept).
+/// Settles the assemblies of `seeds` from their roots, from their kept components (walked when not kept), a part already where its
+/// joints put it within float noise keeping its value ([`settled`]).
 fn settle_from_roots(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, seeds: &[InstanceId]) {
+    settle_roots(state, reflection, hooks, setup, seeds, true);
+}
+
+/// [`settle_from_roots`]; `tolerant` false: every part placed where its joints put it, as the simulation step places the parts of
+/// the assemblies whose joints it turned ([`step_transforms`], [`step_motors`]).
+fn settle_roots(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, seeds: &[InstanceId], tolerant: bool) {
     state.joints.visited_epoch = state.joints.visited_epoch.wrapping_add(1);
     if state.joints.visited_epoch == 0 {
         state.joints.visited_epoch = 1;
@@ -4045,7 +4052,7 @@ fn settle_from_roots(state: &mut State, reflection: &Reflection, hooks: &Hooks, 
                 state.joints.visited_mark[slot] = (epoch, node.part.generation);
             }
             if assembly.nodes.len() > 1 {
-                total_changed += settle_with_skip(state, reflection, hooks, setup, assembly, Anchor::Root, true, skip_memo).1;
+                total_changed += settle_with_skip(state, reflection, hooks, setup, assembly, Anchor::Root, tolerant, skip_memo).1;
             }
         }
         if skip_memo && total_changed > 0 {
@@ -6258,7 +6265,10 @@ impl Drop for Unpriced<'_> {
     }
 }
 
-/// The deferred Motor6D.Transform batch: each changed motor's assembly settles from its root.
+/// The deferred Motor6D.Transform batch: each changed motor's assembly settles from its root, every part placed where its joints put
+/// it (Studio 0.747, a playing client and its server: Transforms turned by 1e-6 to 1e-4 rad a frame, a Motor6D's and an
+/// AnimationConstraint's, and an Animator playing the R15 idle, leave each part within 5e-7 of Part0 * C0 * Transform * C1:Inverse()
+/// at PostSimulation; rigid_constraints.luau. Settled tolerantly, a slow turn left parts up to 3e-5 behind.)
 pub fn step_transforms(engine: &Engine) {
     let hooks = engine.hooks.borrow();
     let mut state = engine.state.borrow_mut();
@@ -6288,7 +6298,7 @@ pub fn step_transforms(engine: &Engine) {
             }
         }
     }
-    settle_from_roots(&mut state, &engine.reflection, &hooks, &setup, &seeds);
+    settle_roots(&mut state, &engine.reflection, &hooks, &setup, &seeds, false);
     seeds.clear();
     if seeds.capacity() <= 4096 && state.joints.step_seeds.is_empty() {
         state.joints.step_seeds = seeds;
@@ -6304,7 +6314,8 @@ pub fn step_transforms(engine: &Engine) {
 /// NaN DesiredAngle turns it down), and its assembly settles from its root. Measured in a playing client and its server (Studio
 /// 0.747, tools/parity/probes/legacy_motors.luau): a client steps in quarters of MaxVelocity by its frames' real time, so its angle
 /// after a frame varies between runs; its end and its rules do not. The angle changes without Changed events, as physics moves
-/// parts. A motor outside every world does not turn.
+/// parts. A motor outside every world does not turn. Its assembly's parts are placed where the joints put them, as
+/// [`step_transforms`] places them (a client's: a motor turning 1e-5 rad a frame leaves its part within 4e-7).
 pub fn step_motors(engine: &Engine) {
     let hooks = engine.hooks.borrow();
     let mut state = engine.state.borrow_mut();
@@ -6345,7 +6356,7 @@ pub fn step_motors(engine: &Engine) {
         seeds.extend(parts_of(&state, &setup, motor).into_iter().flatten());
     }
     if !seeds.is_empty() {
-        settle_from_roots(&mut state, &engine.reflection, &hooks, &setup, &seeds);
+        settle_roots(&mut state, &engine.reflection, &hooks, &setup, &seeds, false);
     }
 }
 

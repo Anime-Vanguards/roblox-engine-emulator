@@ -741,26 +741,6 @@
 		{
 			"line": "break 2 fired ",
 			"why": "a server's BreakJoints leaves WeldConstraints in place from about a second into the session (backlog BREAKJOINTS-WC-SERVER); ree takes them out"
-		},
-		{
-			"line": "slow M rate 0.000001 ",
-			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
-		},
-		{
-			"line": "slow C rate 0.000001 ",
-			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
-		},
-		{
-			"line": "slow M rate 0.00001 ",
-			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
-		},
-		{
-			"line": "slow C rate 0.00001 ",
-			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
-		},
-		{
-			"line": "slow motor ",
-			"why": "a client places the parts of an assembly whose joints a step turned where the joints put them (within 5e-7); ree's step keeps a part already within 1e-4 there, so a slow turn leaves it up to 3e-5 behind (backlog ANIM-SETTLE-LAG)"
 		}
 	],
 	"style_pseudo": [
