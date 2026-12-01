@@ -420,6 +420,127 @@ fn a_server_binds_nothing() {
     assert_eq!(run.take(), ["print: false ContextActionService:BindAction can only be called from a local script", "print: false Unable to cast double to Function", "print: nil"]);
 }
 
+impl Run {
+    /// [`Run::deliver`] with the deferred work run after it: the tool events the input fired
+    fn click(&self, kind: &str, key: &str, state: &str) -> String {
+        self.take();
+        let input = self.input(kind, key, state);
+        let sunk = context_actions::deliver(&self.lua, &self.engine, input).expect("deliver");
+        scheduler::flush_deferred(&self.lua, &self.engine).unwrap();
+        format!("{}{}", self.take().iter().map(|line| format!("{} ", line.trim_start_matches("print: "))).collect::<String>(), if sunk { "sunk" } else { "passed" })
+    }
+
+    /// How many MouseButton1 presses BindActivate's keys make of an input ([`context_actions::activations`])
+    fn activations(&self, kind: &str, key: &str, state: &str) -> usize {
+        let input = self.input(kind, key, state);
+        context_actions::activations(&self.engine, input)
+    }
+}
+
+/// The local player's character with a Tool A that prints its Activated and Deactivated; `_G.Tool(name)` makes another
+const TOOL_CHARACTER: &str = r#"
+    local Player = game:GetService("Players").LocalPlayer
+    local C = Instance.new("Model") C.Name = "C"
+    Instance.new("Humanoid").Parent = C
+    C.Parent = workspace
+    Player.Character = C
+    function _G.Tool(Name)
+        local T = Instance.new("Tool") T.Name = Name T.RequiresHandle = false
+        T.Activated:Connect(function() print(Name .. ".Activated") end)
+        T.Deactivated:Connect(function() print(Name .. ".Deactivated") end)
+        _G[Name] = T
+        return T
+    end
+    _G.C = C
+    _G.Tool("A").Parent = C
+"#;
+
+/// MouseButton1 activates the local player's tool after the bindings, when none sank it (measured, E10: parity-backlog/probe/
+/// e10-activate tools.luau and ree issue 74's activate.luau, 0.747 clients, every take alike): Activated on its Begin (none for a
+/// ManualActivationOnly tool), Deactivated on its End whatever the Begin did, nothing for a disabled or unequipped tool. The tool is
+/// the last that came into the character; any tool leaving it and any Character written (nil aside) leave none.
+#[test]
+fn mouse_button1_activates_the_local_players_tool() {
+    let run = Run::new(client());
+    run.script(TOOL_CHARACTER, 0.1);
+    run.take();
+    let mouse = || ["Begin", "End"].map(|state| run.click("MouseButton1", "None", state));
+    assert_eq!(mouse(), ["A.Activated passed", "A.Deactivated passed"]);
+    assert_eq!(run.click("MouseButton2", "None", "Begin"), "passed");
+    assert_eq!(run.click("Keyboard", "F", "Begin"), "passed");
+    // (a binding's handlers come first: one that sinks it keeps it from the tool, Begin and End alike)
+    run.script("CAS:BindAction('P', H('P', Pass), false, Enum.UserInputType.MouseButton1)", 0.1);
+    assert_eq!(mouse(), ["P:Begin A.Activated passed", "P:End A.Deactivated passed"]);
+    run.script("CAS:BindAction('S', function(_, State) print('S:' .. State.Name) return if State == Enum.UserInputState.End then Sink else Pass end, false, Enum.UserInputType.MouseButton1)", 0.1);
+    assert_eq!(mouse(), ["S:Begin P:Begin A.Activated passed", "S:End sunk"]);
+    run.script("CAS:UnbindAllActions()", 0.1);
+    assert_eq!(mouse(), ["A.Activated passed", "A.Deactivated passed"], "UnbindAllActions leaves MouseButton1's");
+    run.script("_G.A.ManualActivationOnly = true", 0.1);
+    assert_eq!(mouse(), ["passed", "A.Deactivated passed"]);
+    run.script("_G.A.ManualActivationOnly = false _G.A.Enabled = false", 0.1);
+    assert_eq!(mouse(), ["passed", "passed"]);
+    run.script("_G.A.Enabled = true", 0.1);
+    // (a second tool is the one; once a tool left, none, until one comes)
+    run.script("_G.Tool('B').Parent = _G.C", 0.1);
+    assert_eq!(mouse(), ["B.Activated passed", "B.Deactivated passed"]);
+    run.script("_G.B.Parent = nil", 0.1);
+    assert_eq!(mouse(), ["passed", "passed"]);
+    run.script("_G.A.Parent = nil _G.A.Parent = _G.C", 0.1);
+    assert_eq!(mouse(), ["A.Activated passed", "A.Deactivated passed"]);
+    // (an End after the tool came, its Begin before)
+    run.script("_G.A.Parent = nil", 0.1);
+    assert_eq!(run.click("MouseButton1", "None", "Begin"), "passed");
+    run.script("_G.A.Parent = _G.C", 0.1);
+    assert_eq!(run.click("MouseButton1", "None", "End"), "A.Deactivated passed");
+    // (out of the Workspace with its character the tool is unequipped; back, it is the one again)
+    run.script("_G.C.Parent = nil", 0.1);
+    assert_eq!(mouse(), ["passed", "passed"]);
+    run.script("_G.C.Parent = workspace", 0.1);
+    assert_eq!(mouse(), ["A.Activated passed", "A.Deactivated passed"]);
+    // (Character written nil keeps it; written a model, the same one too, leaves none)
+    run.script("game:GetService('Players').LocalPlayer.Character = nil", 0.1);
+    assert_eq!(mouse(), ["A.Activated passed", "A.Deactivated passed"]);
+    run.script("game:GetService('Players').LocalPlayer.Character = _G.C", 0.1);
+    assert_eq!(mouse(), ["passed", "passed"]);
+    // (a tool that needs a handle and has none is not held: it comes, and activates nothing)
+    run.script("local T = _G.Tool('H') T.RequiresHandle = true T.Parent = _G.C", 0.1);
+    assert_eq!(mouse(), ["passed", "passed"]);
+}
+
+/// BindActivate keeps a list of keys for each UserInputType: a bind takes the list's last key out and adds its own, an unbind takes
+/// the last out whichever key it names, UnbindAllActions empties them all; each key of the input's type that is its KeyCode is one
+/// MouseButton1 press for the host to make (measured, E10: parity-backlog/probe/e10-activate bind.luau and pad.luau, 0.747 clients)
+#[test]
+fn bind_activate_keeps_a_list_of_keys_for_each_type() {
+    let run = Run::new(client());
+    let keys = |body: &str| {
+        run.script(&format!("CAS:UnbindAllActions() local T, K = Enum.UserInputType, Enum.KeyCode {body}"), 0.1);
+        ["F", "G", "H"].map(|key| run.activations("Keyboard", key, "Begin"))
+    };
+    assert_eq!(keys(""), [0, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F, K.G, K.H)"), [1, 1, 1]);
+    for unbound in ["K.F", "K.G", "K.H", "K.J", "nil"] {
+        assert_eq!(keys(&format!("CAS:BindActivate(T.Keyboard, K.F, K.G, K.H) CAS:UnbindActivate(T.Keyboard, {unbound})")), [1, 1, 0], "{unbound}");
+    }
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F, K.G, K.H) CAS:UnbindActivate(T.Keyboard, K.F) CAS:UnbindActivate(T.Keyboard, K.F)"), [1, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F) CAS:BindActivate(T.Keyboard)"), [0, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard) CAS:BindActivate(T.Keyboard, K.F)"), [1, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F) CAS:BindActivate(T.Keyboard, K.G)"), [0, 1, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F, K.F, K.G) CAS:UnbindActivate(T.Keyboard, K.F)"), [2, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F, K.G) CAS:BindActivate(T.Keyboard, K.H, K.F)"), [2, 0, 1]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F, K.G) CAS:UnbindActivate(T.Gamepad1, K.F)"), [1, 1, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Gamepad1, K.G) CAS:BindActivate(T.Keyboard, K.F) CAS:UnbindActivate(T.Gamepad1)"), [1, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.Keyboard, K.F) CAS:BindActivate(T.Gamepad1, K.G) CAS:BindActivate(T.Keyboard, K.H) CAS:UnbindActivate(T.Keyboard, K.F)"), [0, 0, 0]);
+    assert_eq!(keys("CAS:BindActivate(T.MouseButton1, K.F)"), [0, 0, 0]);
+    // (a key counts for its own UserInputType alone, its press and its release; a move, and a mouse's input, none)
+    keys("CAS:BindActivate(T.Gamepad1, K.ButtonX) CAS:BindActivate(T.Gamepad2, K.ButtonY) CAS:BindActivate(T.Keyboard, K.ButtonR2)");
+    assert_eq!([run.activations("Gamepad1", "ButtonX", "Begin"), run.activations("Gamepad1", "ButtonX", "End"), run.activations("Gamepad1", "ButtonX", "Change")], [1, 1, 0]);
+    assert_eq!([run.activations("Gamepad1", "ButtonY", "Begin"), run.activations("Gamepad2", "ButtonY", "Begin"), run.activations("Gamepad1", "ButtonR2", "Begin")], [0, 1, 0]);
+    assert_eq!(run.activations("MouseButton1", "None", "Begin"), 0);
+    run.script("CAS:UnbindAllActions()", 0.1);
+    assert_eq!(run.activations("Gamepad1", "ButtonX", "Begin"), 0);
+}
+
 /// A host's buttons, logging what the core asks of them
 #[derive(Default)]
 struct Buttons(RefCell<Vec<String>>);

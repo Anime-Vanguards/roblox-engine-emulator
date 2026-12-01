@@ -52,6 +52,8 @@
 //! - **Activate** fires Activated (Deactivate Deactivated) for an enabled, equipped tool, on the side that calls it; a server's call is
 //!   also heard by the clients whose copy of the tool is equipped there (measured: a client heard it as it does the server's events),
 //!   and a client's by its server when the tool is equipped there too, at the receive point a remote event fired before it reaches.
+//!   A client's MouseButton1 (and the keys ContextActionService:BindActivate bound) activate its player's tool the same way
+//!   ([`clicked`]; when, and which tool: services/context_actions.rs "Activation").
 //! - **A client's own tools** ([`client_move`], [`from_client`]). A client's moves of its player's tool reach its server as a remote
 //!   event fired before them does (the same receive point), when they go out of its Backpack or character into its character or
 //!   Backpack (EquipTool, UnequipTools, Parent writes), or out of the character into the Workspace itself (a drop, CanBeDropped on),
@@ -107,6 +109,7 @@ struct Names {
     enabled: Option<NameId>,
     activated: Option<NameId>,
     deactivated: Option<NameId>,
+    manual_activation_only: Option<NameId>,
     character: Option<NameId>,
     can_be_dropped: Option<NameId>,
 }
@@ -222,6 +225,7 @@ pub(crate) fn install(state: &mut State, reflection: &Reflection, server: bool) 
         enabled: name("Enabled"),
         activated: name("Activated"),
         deactivated: name("Deactivated"),
+        manual_activation_only: name("ManualActivationOnly"),
         character: name("Character"),
         can_be_dropped: name("CanBeDropped"),
     });
@@ -948,6 +952,19 @@ pub(crate) fn activate(engine: &Engine, tool: InstanceId, event: &str) -> bool {
         link.send(crate::loopback::Side::Client, Msg::Tool { tool, act: ToolAct::Activate(Some(event) == names.activated) });
     }
     true
+}
+
+/// MouseButton1 pressed (`begin`) or released for the local player's tool (context_actions::deliver): Activated, unless the tool is
+/// ManualActivationOnly, or Deactivated, as [`activate`] fires them (an enabled, equipped tool; a loopback client's server hears it)
+pub(crate) fn clicked(engine: &Engine, tool: InstanceId, begin: bool) {
+    if begin {
+        let state = engine.state.borrow();
+        let manual = state.collection.tools.names.and_then(|names| names.manual_activation_only);
+        if manual.is_some_and(|manual| state.dom.boolean(tool, manual) == Some(true)) {
+            return;
+        }
+    }
+    activate(engine, tool, if begin { "Activated" } else { "Deactivated" });
 }
 
 /// The Backpack of the player whose character `holder` is, while `holder` is in the DataModel

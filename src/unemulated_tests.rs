@@ -311,7 +311,7 @@ fn stubs_that_do_nothing_report_themselves() {
 	local StarterGui = game:GetService("StarterGui")
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
-	game:GetService("ContextActionService"):BindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.F)
+	game:GetService("Stats"):GetTotalMemoryUsageMb()
 	game:GetService("MarketplaceService"):PromptProductPurchase(game:GetService("Players").LocalPlayer, 1)
 end
 "#,
@@ -322,10 +322,10 @@ end
     assert_eq!(
         summary["unemulated"],
         json!([
-            { "member": "ContextActionService.BindActivate", "count": 1, "first": at(8) },
             { "member": "Humanoid.ApplyDescription", "count": 1, "first": at(4) },
             { "member": "Humanoid.Move", "count": 1, "first": at(3) },
             { "member": "MarketplaceService.PromptProductPurchase", "count": 1, "first": at(9) },
+            { "member": "Stats.GetTotalMemoryUsageMb", "count": 1, "first": at(8) },
         ])
     );
 }
@@ -418,7 +418,7 @@ fn a_loopback_run_lists_both_sides() {
 		local Humanoid = Instance.new("Humanoid")
 		Humanoid:RemoveAccessories()
 		Humanoid:RemoveAccessories()
-		game:GetService("ContextActionService"):BindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.F)
+		game:GetService("Stats"):GetTotalMemoryUsageMb()
 	end,
 }
 "#,
@@ -427,11 +427,11 @@ fn a_loopback_run_lists_both_sides() {
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let sides: Vec<String> = summary["output"].as_array().unwrap().iter().filter(|line| line["kind"] == "missing").map(|line| format!("{} {}", line["side"].as_str().unwrap(), line["message"].as_str().unwrap())).collect();
-    assert_eq!(sides, ["server Humanoid.RemoveAccessories is not emulated", "client Humanoid.RemoveAccessories is not emulated", "client ContextActionService.BindActivate is not emulated"]);
+    assert_eq!(sides, ["server Humanoid.RemoveAccessories is not emulated", "client Humanoid.RemoveAccessories is not emulated", "client Stats.GetTotalMemoryUsageMb is not emulated"]);
     let list = summary["unemulated"].as_array().unwrap();
     assert_eq!(list[0]["member"], "Humanoid.RemoveAccessories");
     assert_eq!(list[0]["count"], 3);
-    assert_eq!(list[1], json!({ "member": "ContextActionService.BindActivate", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:10" }));
+    assert_eq!(list[1], json!({ "member": "Stats.GetTotalMemoryUsageMb", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:10" }));
 }
 
 /// Stand-ins for what a client fetches from the web (another account's name, an avatar, a badge) answer as before and report

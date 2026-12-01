@@ -41,8 +41,17 @@
 //!   SetImage, SetDescription, SetPosition and GetButton of a name that is not bound warn [`NOT_BOUND`]; UnbindAction does not.
 //! - LocalToolEquipped and LocalToolUnequipped ([`tool_moved`]): a Tool becoming, or ceasing to be, a child of the local player's
 //!   character. GetCurrentLocalToolIcon is the TextureId of the character's first Tool.
-//! - BindActivate and UnbindActivate check their arguments; that a bound input activates the equipped Tool is not emulated (a Tool's
-//!   input is not), and BindActivate reports it.
+//! - **Activation** (E10: parity-backlog/probe/e10-activate, 0.747 clients, two sessions alike, and ree issue 74's activate.luau
+//!   in three): a MouseButton1 press that no handler sank fires the local player's tool's Activated after the handlers (none for a
+//!   ManualActivationOnly tool), its release Deactivated whatever the press did ([`deliver`]); a disabled or unequipped tool fires
+//!   nothing. The tool is the last that came into the character ([`tool_moved`]); once any tool left it, or Character was written
+//!   a model (the same one too; nil keeps it), none is until one comes. BindActivate keeps a list of keys for each UserInputType: a
+//!   bind takes the list's last key out and adds its own (a bare one adds none), UnbindActivate takes the last out whichever key it
+//!   names, UnbindAllActions empties every list. MouseButton1 needs none (unbinding it changes nothing), MouseButton2 never
+//!   activates, and a key counts only for its own UserInputType. A key's press or release the GUI left and no binding sank then
+//!   presses or releases MouseButton1 once for each of its type's keys that is its KeyCode ([`activations`]; the host makes them:
+//!   the GUI under the mouse, the bindings of MouseButton1, the tool, the legacy Mouse's Button1Down), until one is taken; a
+//!   gamepad's ButtonR2 activates because the default PlayerModule binds it.
 
 use std::rc::Rc;
 
@@ -116,8 +125,11 @@ struct Names {
     player_actions: Option<EnumId>,
     result_pass: Option<EnumItemId>,
     state_cancel: Option<EnumItemId>,
+    state_begin: Option<EnumItemId>,
+    state_end: Option<EnumItemId>,
     input_none: Option<EnumItemId>,
     input_keyboard: Option<EnumItemId>,
+    input_mouse1: Option<EnumItemId>,
     key_none: Option<EnumItemId>,
     medium_priority: i32,
     gamepad_inputs: Vec<EnumItemId>,
@@ -170,8 +182,11 @@ impl Names {
             player_actions: reflection.enum_id("PlayerActions"),
             result_pass: reflection.enum_item("ContextActionResult", "Pass"),
             state_cancel: reflection.enum_item("UserInputState", "Cancel"),
+            state_begin: reflection.enum_item("UserInputState", "Begin"),
+            state_end: reflection.enum_item("UserInputState", "End"),
             input_none: reflection.enum_item("UserInputType", "None"),
             input_keyboard: reflection.enum_item("UserInputType", "Keyboard"),
+            input_mouse1: reflection.enum_item("UserInputType", "MouseButton1"),
             key_none: reflection.enum_item("KeyCode", "None"),
             medium_priority,
             gamepad_inputs,
@@ -232,6 +247,11 @@ pub struct Actions {
     touch: Option<Rc<dyn TouchButtons>>,
     /// The local player's last character ([`tool_moved`])
     watched: Option<InstanceId>,
+    /// The Tool MouseButton1 activates ([`deliver`]): the last that came into the local player's character, until a Tool leaves it
+    /// ([`tool_moved`]) or Character is written ([`character_set`])
+    tool: Option<InstanceId>,
+    /// BindActivate's keys, a list for each UserInputType, in the order they were bound ([`activations`])
+    activators: Vec<(EnumItemId, Vec<EnumItemId>)>,
     /// Interned reflection ids installed by [`install`]
     names: Option<Rc<Names>>,
 }
@@ -598,20 +618,25 @@ fn info(lua: &Lua, engine: &Rc<Engine>, at: usize) -> LuaResult<LuaTable> {
 /// [`super::input_actions::deliver_wheel`]. A host calls it for every input (keys, mouse buttons, movement and wheel, touches,
 /// gamepad buttons, triggers and sticks) with no engine borrow held, after the GUI had it and before it fires the input's legacy
 /// Mouse and UserInputService events. When a binding takes the input, the deferred work queued so far (LastInputTypeChanged, the
-/// GUI objects' events of the input) runs first, as a client runs it before its handlers.
+/// GUI objects' events of the input) runs first, as a client runs it before its handlers. A MouseButton1 press or release none sank
+/// then activates or deactivates the local player's tool (the module's "Activation"), the mouse's own and those a bound key makes
+/// ([`activations`]) alike.
 pub fn deliver(lua: &Lua, engine: &Rc<Engine>, input: InstanceId) -> LuaResult<bool> {
-    let (names, handlers, state_item) = {
+    let (names, handlers, state_item, click) = {
         let state = engine.state.borrow();
-        if state.context_actions.bound.is_empty() {
+        let actions = &state.context_actions;
+        if actions.bound.is_empty() && actions.tool.is_none() {
             return Ok(false);
         }
-        let Some(names) = state.context_actions.names.clone() else { return Ok(false) };
+        let Some(names) = actions.names.clone() else { return Ok(false) };
         let (Some(kind_name), Some(key_name), Some(state_name)) = (names.prop_user_input_type, names.prop_key_code, names.prop_user_input_state) else { return Ok(false) };
         let item = |name| state.dom.raw_get(input, name).and_then(Value::as_enum);
         let (Some(kind), Some(key), Some(state_item)) = (item(kind_name), item(key_name), item(state_name)) else { return Ok(false) };
-        let taking = state.context_actions.bound.iter().rev().filter(|binding| binding.inputs.iter().any(|bound| takes(&engine.reflection, &names, bound, kind, key)));
+        let taking = actions.bound.iter().rev().filter(|binding| binding.inputs.iter().any(|bound| takes(&engine.reflection, &names, bound, kind, key)));
         let handlers: Vec<_> = taking.map(|binding| (binding.name.clone(), binding.handler.clone())).collect();
-        (names, handlers, state_item)
+        // (MouseButton1's press or release: the local player's tool's, when no handler sinks it)
+        let click = (Some(kind) == names.input_mouse1).then_some(state_item).filter(|&at| Some(at) == names.state_begin || Some(at) == names.state_end);
+        (names, handlers, state_item, click)
     };
     if !handlers.is_empty() {
         scheduler::flush_deferred(lua, engine)?;
@@ -621,7 +646,35 @@ pub fn deliver(lua: &Lua, engine: &Rc<Engine>, input: InstanceId) -> LuaResult<b
             return Ok(true);
         }
     }
+    if let Some(at) = click {
+        let tool = engine.state.borrow().context_actions.tool;
+        if let Some(tool) = tool {
+            super::tools::clicked(engine, tool, Some(at) == names.state_begin);
+        }
+    }
     Ok(false)
+}
+
+/// How many of BindActivate's keys a keyboard's or a gamepad's press or release `input` is: those bound for its UserInputType that are
+/// its KeyCode (a key bound twice counts twice). For an input no GUI took and no binding sank ([`deliver`] false), a host presses
+/// (Begin) or releases (End) MouseButton1 that many times where the mouse is, each as the mouse's own press or release goes but for
+/// UserInputService's events and the InputActions: the GUI under the mouse, the bindings of MouseButton1 ([`deliver`] of a
+/// MouseButton1 InputObject: the tool's Activated or Deactivated), the legacy Mouse's Button1Down or Button1Up. Before the input's own
+/// legacy Mouse and UserInputService events, which are gameProcessed when the GUI took the press or a binding sank it.
+pub fn activations(engine: &Engine, input: InstanceId) -> usize {
+    let state = engine.state.borrow();
+    let actions = &state.context_actions;
+    if actions.activators.is_empty() {
+        return 0;
+    }
+    let Some(names) = actions.names.as_ref() else { return 0 };
+    let (Some(kind_name), Some(key_name), Some(state_name)) = (names.prop_user_input_type, names.prop_key_code, names.prop_user_input_state) else { return 0 };
+    let item = |name| state.dom.raw_get(input, name).and_then(Value::as_enum);
+    let (Some(kind), Some(key), Some(at)) = (item(kind_name), item(key_name), item(state_name)) else { return 0 };
+    if Some(key) == names.key_none || (Some(at) != names.state_begin && Some(at) != names.state_end) {
+        return 0;
+    }
+    actions.activators.iter().find(|(of, _)| *of == kind).map_or(0, |(_, keys)| keys.iter().filter(|&&bound| bound == key).count())
 }
 
 /// Calls the action `name`'s handler with `state` (a UserInputState's name) and `input`, as a touch button does: whether it is bound
@@ -697,6 +750,7 @@ fn character(names: &Names, state: &State) -> Option<InstanceId> {
 pub(crate) fn character_set(state: &mut State, player: InstanceId, character: InstanceId) {
     if state.collection.departures.local() == Some(player) {
         state.context_actions.watched = Some(character);
+        state.context_actions.tool = None;
     }
 }
 
@@ -717,6 +771,8 @@ fn tool_moved_watched(state: &mut State, reflection: &Reflection, id: InstanceId
     if !names.is_tool(reflection, state.dom.at(id).class) {
         return;
     }
+    // (the tool MouseButton1 activates: the one that came, none after any left)
+    state.context_actions.tool = equipped.then_some(id);
     let Some(event) = (if equipped { names.ev_tool_equipped } else { names.ev_tool_unequipped }) else { return };
     let Some(service) = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, names.service_class)) else { return };
     core::fire_event(state, service, event, vec![Value::Instance(id)]);
@@ -778,6 +834,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let (count, buttons) = {
             let mut state = engine.state.borrow_mut();
             let actions = &mut state.context_actions;
+            actions.activators.clear();
             (std::mem::take(&mut actions.bound).len(), actions.touch.clone())
         };
         charge(engine, count as f64 * cost::ACTION_CLEARED);
@@ -838,15 +895,30 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     add("BindActivate", method(move |lua, engine, _, args| {
         let kind = type_argument(lua, engine, args)?;
         activate_refused(engine, &n, "BindActivate", kind)?;
-        let key_code = |value: &LuaValue| {
-            matches!(hotkey(engine, &n, value), Some(Input::Item(item)) if Some(engine.reflection.enum_item_info(item).enum_type) == n.key_code)
+        let key_code = |value: &LuaValue| match hotkey(engine, &n, value) {
+            Some(Input::Item(item)) if Some(engine.reflection.enum_item_info(item).enum_type) == n.key_code => Some(item),
+            _ => None,
         };
         charge(engine, args.len().saturating_sub(2) as f64 * cost::ACTION_ACTIVATE_KEY);
-        if !args.0.iter().skip(2).all(key_code) {
+        let Some(keys) = args.0.iter().skip(2).map(key_code).collect::<Option<Vec<_>>>() else {
             charge(engine, cost::ACTION_KEY_CODE_REFUSED);
             return raise("ContextActionService:BindActivate called with an invalid keyCode (should be Enum.KeyCode)");
+        };
+        let mut state = engine.state.borrow_mut();
+        let activators = &mut state.context_actions.activators;
+        let at = match activators.iter().position(|(of, _)| *of == kind) {
+            Some(at) => at,
+            None => {
+                activators.push((kind, Vec::new()));
+                activators.len() - 1
+            }
+        };
+        let list = &mut activators[at].1;
+        list.pop();
+        list.extend(keys);
+        if list.is_empty() {
+            activators.swap_remove(at);
         }
-        engine.missing(Some(lua), "ContextActionService", "BindActivate");
         Ok(none())
     }));
     let n = names.clone();
@@ -856,6 +928,15 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         }
         let kind = type_argument(lua, engine, args)?;
         activate_refused(engine, &n, "UnbindActivate", kind)?;
+        // (the last key bound for the type goes, whichever is named: [`activations`])
+        let mut state = engine.state.borrow_mut();
+        let activators = &mut state.context_actions.activators;
+        if let Some(at) = activators.iter().position(|(of, _)| *of == kind) {
+            activators[at].1.pop();
+            if activators[at].1.is_empty() {
+                activators.swap_remove(at);
+            }
+        }
         Ok(none())
     }));
     add("GetCurrentLocalToolIcon", method(move |lua, engine, _, _| {
