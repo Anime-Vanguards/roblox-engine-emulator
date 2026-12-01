@@ -278,6 +278,21 @@ fn to_thread(lua: &Lua, engine: &Engine, value: &LuaValue, index: usize, call: &
     }
 }
 
+/// task.defer and task.delay of a thread that is not suspended (running, resuming another, dead, a cancelled one closed) refuse
+/// arguments for it, `cannot defer non-suspended coroutine with arguments` (`delay`), as task.spawn does (measured, a 0.747 playing
+/// client and a server: tools/parity/probes/callback_threads.luau); `at` is the thread's argument (from 0)
+fn refuse_arguments(lua: &Lua, engine: &Engine, args: &Args, at: usize, thread: &LuaThread, call: &str) -> Result<(), Flow> {
+    // SAFETY: the running thread and `thread` are live threads of the VM; lua_costatus only reads them
+    if args.0.len() > at + 1
+        && matches!(args.get(at), LuaValue::Thread(_))
+        && unsafe { mlua::ffi::lua_costatus(lua.state(), thread.state()) } != mlua::ffi::LUA_COSUS
+    {
+        charge_refused(engine);
+        return raise_plain(format!("cannot {call} non-suspended coroutine with arguments"));
+    }
+    Ok(())
+}
+
 /// The thread the legacy spawn / delay run: a function's own, or a new thread with the value itself at its bottom, which the
 /// resumption calls as any value is called. Measured in a 0.747 playing client and a server (tools/parity/probes/
 /// legacy_spawn_args.luau): the call takes any value; when it is due, a table with `__call` gets itself and the two numbers a
@@ -494,7 +509,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 if let Some(script) = unsafe { super::script_of_thread(lua.state()) } {
                     engine.state.borrow_mut().sched.set_thread_script(&thread, script);
                 }
-                scheduler::resume(lua, engine, &thread, args.rest(1));
+                scheduler::resume_spawned(lua, engine, &thread, args.rest(1));
                 Ok(values([LuaValue::Thread(thread)]))
             })())
         })?,
@@ -506,6 +521,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 let args = Args::new(args);
                 let thread = to_thread(lua, engine, args.get(0), 1, "defer")?;
                 refs::admit(engine, Hold::Work, "task.defer")?;
+                refuse_arguments(lua, engine, &args, 0, &thread, "defer")?;
                 charge_thread(lua, engine, args.get(0), "defer");
                 let caller_script = unsafe { super::script_of_thread(lua.state()) };
                 let rest: Vec<Value> = args.0.iter().skip(1).map(super::convert::from_lua).collect();
@@ -534,6 +550,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 let delay = task_seconds(lua, engine, args.get(0), "delay")?.unwrap_or(0.0);
                 let thread = to_thread(lua, engine, args.get(1), 2, "delay")?;
                 refs::admit(engine, Hold::Work, "task.delay")?;
+                refuse_arguments(lua, engine, &args, 1, &thread, "delay")?;
                 charge_thread(lua, engine, args.get(1), "delay");
                 // (its timer, a thread or a function's: cost.rs DELAYED)
                 engine.state.borrow().sched.charge(crate::cost::DELAYED);

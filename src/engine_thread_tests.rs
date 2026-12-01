@@ -322,3 +322,166 @@ fn a_connections_handler_thread_is_kept_and_takes_its_connectors_category() {
     );
     done(&lines);
 }
+
+/// A BindableFunction's callback that yielded answers its invoker only when a resumption of the scheduler's ends it: task.spawn
+/// and task.defer do (the invoker goes on two deferred hops after the end, behind work queued meanwhile), a script's own
+/// coroutine.resume does not (the invoker waits for ever); a callback thread task.spawn took to its end reads "dead", one a deferred
+/// resumption ended "suspended" (measured, a 0.747 client and server: tools/parity/probes/callback_threads.luau).
+#[test]
+fn a_yielded_callback_answers_two_hops_after_a_scheduler_resumption_ends_it() {
+    let lines = run(
+        RunContext::Server,
+        r##"
+        local F = Instance.new("BindableFunction")
+        local Saved
+        F.OnInvoke = function(Tag)
+            Saved = coroutine.running()
+            coroutine.yield()
+            return Tag
+        end
+        local Order = {}
+        local function Note(Text) table.insert(Order, Text) end
+        local function Invoke(Tag)
+            return task.spawn(function() Note("got " .. F:Invoke(Tag)) end)
+        end
+        Invoke("spawned")
+        task.defer(function()
+            Note("job")
+            task.defer(Note, "child")
+        end)
+        task.spawn(Saved)
+        Note("status " .. coroutine.status(Saved))
+        task.defer(Note, "after")
+        task.wait()
+        assert(table.concat(Order, ",") == "status dead,job,after,child,got spawned", table.concat(Order, ","))
+        table.clear(Order)
+        Invoke("deferred")
+        task.defer(Saved)
+        task.wait()
+        assert(table.concat(Order, ",") == "got deferred" and coroutine.status(Saved) == "suspended", table.concat(Order, ","))
+        table.clear(Order)
+        local Invoker = Invoke("resumed")
+        assert(coroutine.resume(Saved))
+        task.wait()
+        task.wait()
+        assert(#Order == 0 and coroutine.status(Invoker) == "suspended" and coroutine.status(Saved) == "dead")
+        print("done")
+        "##,
+        0.2,
+    );
+    done(&lines);
+}
+
+/// task.defer and task.delay refuse arguments for a thread that cannot run now (running, resuming another, dead), as task.spawn
+/// does, and take it without arguments; a task.delay that comes due on a thread that cannot run leaves it 'delayed' (a callback's
+/// thread reused after too), where a task.defer's clears (measured, a 0.747 client and server: tools/parity/probes/
+/// callback_threads.luau).
+#[test]
+fn task_defer_and_delay_refuse_arguments_for_a_thread_that_cannot_run() {
+    let lines = run(
+        RunContext::Server,
+        r##"
+        local Dead = coroutine.create(function() end)
+        coroutine.resume(Dead)
+        for _, Call in { "defer", "delay" } do
+            local function Queue(Thread, ...)
+                if Call == "defer" then return pcall(task.defer, Thread, ...) end
+                return pcall(task.delay, 5, Thread, ...)
+            end
+            local Expected = "cannot " .. Call .. " non-suspended coroutine with arguments"
+            local Ok, Error = Queue(coroutine.running(), 1)
+            assert(not Ok and Error == Expected, tostring(Error))
+            local Outer = coroutine.running()
+            local Inner = coroutine.create(function() return Queue(Outer, 1) end)
+            local _, InnerOk, InnerError = coroutine.resume(Inner)
+            assert(not InnerOk and InnerError == Expected, tostring(InnerError))
+            Ok, Error = Queue(Dead, 1)
+            assert(not Ok and Error == Expected, tostring(Error))
+            assert((Queue(coroutine.create(function() end), 1)))
+        end
+        local Deferred, Delayed = coroutine.create(function() end), coroutine.create(function() end)
+        coroutine.resume(Deferred)
+        coroutine.resume(Delayed)
+        task.defer(Deferred)
+        task.delay(0, Delayed)
+        task.wait(0.05)
+        assert(pcall(task.spawn, Deferred))
+        local Ok, Error = pcall(task.spawn, Delayed)
+        assert(not Ok and Error == "Cannot call task.spawn on a thread that is already 'delayed' in the task library", tostring(Error))
+        local F = Instance.new("BindableFunction")
+        F.OnInvoke = function(Tag)
+            if Tag == "a" then
+                task.delay(0, coroutine.running())
+                return nil
+            end
+            return pcall(task.wait)
+        end
+        F:Invoke("a")
+        task.wait(0.05)
+        assert(not F:Invoke("b"), "the reused thread refuses")
+        print("done")
+        "##,
+        0.3,
+    );
+    done(&lines);
+}
+
+/// A RunService binding's call (BindToRenderStep's on a client, BindToSimulation's) runs on the thread the last call of any binding
+/// returned on, any function's and an unbound one's too: a new one after a yield or an error. Each call starts with the memory
+/// category its own binder has then (measured, a 0.747 client and server: tools/parity/probes/render_step_threads.luau).
+#[test]
+fn bindings_share_the_idle_thread_and_take_their_binders_category() {
+    let lines = run(
+        RunContext::Client,
+        r##"
+        local RunService = game:GetService("RunService")
+        local Seen, Cats, Runs = {}, {}, 0
+        local function Bound()
+            Runs += 1
+            table.insert(Seen, coroutine.running())
+            table.insert(Cats, debug.getmemorycategory())
+            debug.setmemorycategory("inside")
+            if Runs == 3 then
+                task.wait()
+            elseif Runs == 5 then
+                error("binding")
+            end
+        end
+        local function BindAs(Name, Priority, Category)
+            coroutine.resume(coroutine.create(function()
+                debug.setmemorycategory(Category)
+                RunService:BindToRenderStep(Name, Priority, function() Bound() end)
+            end))
+        end
+        BindAs("x", 1, "bx")
+        BindAs("y", 2, "by")
+        repeat task.wait() until Runs >= 6
+        RunService:UnbindFromRenderStep("x")
+        RunService:UnbindFromRenderStep("y")
+        local Same = {}
+        for I = 2, 6 do
+            table.insert(Same, if Seen[I] == Seen[I - 1] then "1" else "0")
+        end
+        assert(table.concat(Same) == "11010", table.concat(Same))
+        assert(table.concat(Cats, ",", 1, 6) == "bx,by,bx,by,bx,by", table.concat(Cats, ","))
+        local Before = Runs
+        RunService:BindToRenderStep("again", 1, Bound)
+        repeat task.wait() until Runs > Before
+        RunService:UnbindFromRenderStep("again")
+        assert(Seen[Before + 1] == Seen[Before], "rebound")
+        local Sims, Simulated = {}, 0
+        local function Sim()
+            Simulated += 1
+            table.insert(Sims, coroutine.running())
+        end
+        local A, B = RunService:BindToSimulation(Sim), RunService:BindToSimulation(Sim)
+        repeat task.wait() until Simulated >= 4
+        A:Disconnect()
+        B:Disconnect()
+        assert(Sims[1] == Sims[2] and Sims[2] == Sims[3] and Sims[3] == Sims[4] and Sims[1] == Seen[Before + 1], "simulation")
+        print("done")
+        "##,
+        0.5,
+    );
+    done(&lines);
+}

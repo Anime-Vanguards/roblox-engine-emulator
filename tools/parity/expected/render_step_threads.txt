@@ -1,0 +1,10 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+simulation: ids 1 1 2 2 2 2 2 2 cats parity-sim-binder parity-sim-binder parity-sim-binder parity-sim-binder parity-sim-binder parity-sim-binder parity-sim-binder parity-sim-binder
+simulation-two: ids 1 1 1 1 1 1
+bind: first yieldable=true info2=nil nil info3=nil dt=number trace=@129 | cats parity-binder parity-binder parity-binder2 parity-binder2 parity-binder2 parity-binder2 parity-binder2 parity-binder2 | waited parity-inside-3 errors 1 | ids 1 1 1 2 2 3 3 3 | status dead dead dead dead dead dead dead dead | resume-first false
+shared: ids 1 1 1 1 1 1
+binders: ids 1 1 1 1 cats parity-bx parity-by parity-bx parity-by
+two-functions: ids 1 1 1 1 1 1 callback-as-A false new-binding-as-A true
+render-and-simulation: render 1 1 1 1 simulation 1 1 shared true
+delay: ids 1 1 1 second ok=false Cannot call task.wait on a thread that is already 'delayed' in the task library

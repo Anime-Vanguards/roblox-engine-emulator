@@ -652,14 +652,19 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
         Member::Callback => {
             // (a loopback run refuses the other side's callback, and runs the invokes that waited for this one)
             crate::loopback::remotes::setting_callback(engine, name)?;
-            {
+            let old = {
                 let mut state = engine.state.borrow_mut();
                 let callbacks = state.dom.at_mut(id).cold_mut().callbacks.vec_mut();
                 match callbacks.iter_mut().find(|(n, _)| *n == name) {
-                    Some(entry) => entry.1 = value.clone(),
-                    None => callbacks.push((name, value.clone())),
+                    Some(entry) => std::mem::replace(&mut entry.1, value.clone()),
+                    None => {
+                        callbacks.push((name, value.clone()));
+                        LuaValue::Nil
+                    }
                 }
-            }
+            };
+            // (a write starts the callback's runs afresh: no thread an earlier run kept goes on, lua/bindable.rs run_own)
+            super::bindable::callback_written(lua, engine, id, &old)?;
             if engine.loopback.borrow().is_some() && matches!(value, LuaValue::Function(_)) {
                 crate::loopback::remotes::callback_set(lua, engine, id)?;
             }

@@ -849,7 +849,8 @@ struct RenderStep {
     priority: f64,
     callback: LuaFunction,
     sequence: u64,
-    /// The script's thread that bound it: its calls take that thread's owner tag and globals (scripts.rs)
+    /// The thread that bound it: its calls take its memory category, and its owner tag and globals when it is a script's
+    /// ([`binding_thread`])
     binder: Option<LuaThread>,
 }
 
@@ -859,6 +860,8 @@ struct RenderSteps {
     snapshot: Rc<[Rc<RenderStep>]>,
     /// Incremented on every bind/unbind so unchanged steps skip `Rc::ptr_eq` scans
     version: u64,
+    /// The bindings' idle thread, shared with the step bindings ([`binding_thread`])
+    idle: IdleThread,
 }
 
 impl Default for RenderSteps {
@@ -867,7 +870,38 @@ impl Default for RenderSteps {
             list: Vec::new(),
             snapshot: Rc::from([]),
             version: 0,
+            idle: IdleThread::default(),
         }
+    }
+}
+
+/// The thread the last call of a RunService binding returned on, which the next call of any binding takes: BindToRenderStep's,
+/// BindToSimulation's and BindToAnimation's share it ([`binding_thread`])
+type IdleThread = Rc<RefCell<Option<LuaThread>>>;
+
+/// The thread a RunService binding's call runs on, as a client's and a server's (measured, 0.747: tools/parity/probes/
+/// render_step_threads.luau): the thread the last call of any binding (BindToRenderStep's, BindToSimulation's, any function's)
+/// returned on, when it returned, whatever its run left on it (a task.delay's state); else a new one, with its binder's script
+/// globals and owner tag (scripts.rs). A call that yields or raises gives its thread up for good. Either way the call runs with
+/// the memory category its own binder has then. A BindableFunction's callback has threads of its own (lua/bindable.rs).
+fn binding_thread(lua: &Lua, idle: &RefCell<Option<LuaThread>>, callback: &LuaFunction, binder: Option<&LuaThread>) -> LuaResult<LuaThread> {
+    let kept = idle.borrow_mut().take();
+    let thread = match kept {
+        Some(thread) if crate::lua::globals::reuse_thread(lua, &thread, callback) => thread,
+        _ => {
+            let thread = lua.create_thread(callback.clone())?;
+            crate::scripts::adopt_if(lua, &thread, binder.filter(|binder| crate::scripts::scripted(binder)));
+            thread
+        }
+    };
+    crate::lua::globals::memory_category_from(lua, &thread, binder);
+    Ok(thread)
+}
+
+/// After a binding's call on `thread`: one that returned is the idle thread now ([`binding_thread`])
+fn binding_ran(idle: &RefCell<Option<LuaThread>>, thread: LuaThread) {
+    if thread.status() == LuaThreadStatus::Finished {
+        *idle.borrow_mut() = Some(thread);
     }
 }
 
@@ -879,7 +913,7 @@ struct StepBinding {
     every: u32,
     priority: f64,
     sequence: u64,
-    /// The script's thread that bound it (scripts.rs)
+    /// The thread that bound it, as a render step's ([`RenderStep`])
     binder: Option<LuaThread>,
 }
 
@@ -896,6 +930,8 @@ struct StepBindings {
     simulation: Vec<StepBinding>,
     sequence: u64,
     steps: u64,
+    /// The bindings' idle thread, shared with the render steps ([`binding_thread`])
+    idle: IdleThread,
 }
 
 fn run_step_bindings(lua: &Lua, engine: &Rc<Engine>, bindings: &Rc<RefCell<StepBindings>>, animation: bool) -> LuaResult<()> {
@@ -916,11 +952,12 @@ fn run_step_bindings(lua: &Lua, engine: &Rc<Engine>, bindings: &Rc<RefCell<StepB
     if due.is_empty() {
         return Ok(());
     }
+    let idle = bindings.borrow().idle.clone();
     for (callback, delta, binder) in due {
-        let thread = lua.create_thread(callback)?;
-        crate::scripts::adopt_if(lua, &thread, binder.as_ref());
+        let thread = binding_thread(lua, &idle, &callback, binder.as_ref())?;
         super::scheduler::charge_dispatch_to(lua, engine, &thread, crate::cost::RENDER_STEP_DISPATCH, 0);
         super::scheduler::resume(lua, engine, &thread, LuaMultiValue::from_iter([LuaValue::Number(delta)]));
+        binding_ran(&idle, thread);
     }
     super::scheduler::flush_deferred(lua, engine)
 }
@@ -1334,7 +1371,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                 value => String::from_utf8_lossy(&convert::string_param(lua, engine, value, 1, true)?).into_owned(),
             };
             let mut held = bind_steps.borrow_mut();
-            let binder = Some(lua.current_thread()).filter(crate::scripts::scripted);
+            let binder = Some(lua.current_thread());
             held.list.push(Rc::new(RenderStep { name, priority: level, callback, sequence: sequence.get(), binder }));
             crate::sort::by(&mut held.list, |a, b| a.priority.partial_cmp(&b.priority).unwrap_or(std::cmp::Ordering::Equal).then(a.sequence.cmp(&b.sequence)));
             held.version = held.version.wrapping_add(1);
@@ -1345,7 +1382,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         // last ("Unable to cast string to StepFrequency", "Unable to cast double to Function", "Argument 1 missing or nil"); the
         // Parallel ones refuse outside an Actor as ConnectParallel does, in its words ("Function RunService:BindToSimulationParallel
         // can only be used inside scripts" where no script calls; inside an Actor not emulated)
-        let step_bindings: Rc<RefCell<StepBindings>> = Rc::default();
+        let step_bindings: Rc<RefCell<StepBindings>> = Rc::new(RefCell::new(StepBindings { idle: steps.borrow().idle.clone(), ..StepBindings::default() }));
         for (member, animation) in [("BindToSimulation", false), ("BindToAnimation", true)] {
             let Some(n) = name(reflection, member) else { continue };
             let bindings = step_bindings.clone();
@@ -1382,7 +1419,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                 let connection = engine.state.borrow_mut().signals.connect_with(signal, callback.clone(), false, false);
                 let mut all = bindings.borrow_mut();
                 all.sequence += 1;
-                let binding = StepBinding { connection, callback, every, priority, sequence: all.sequence, binder: Some(lua.current_thread()).filter(crate::scripts::scripted) };
+                let binding = StepBinding { connection, callback, every, priority, sequence: all.sequence, binder: Some(lua.current_thread()) };
                 let list = if animation { &mut all.animation } else { &mut all.simulation };
                 list.push(binding);
                 crate::sort::by(list, |a, b| a.priority.partial_cmp(&b.priority).unwrap_or(std::cmp::Ordering::Equal).then(a.sequence.cmp(&b.sequence)));
@@ -1442,12 +1479,12 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             }
             // Camera:Interpolate's step: at the start of the render step, before the bindings (world/camera_moves.rs)
             crate::world::camera_moves::step(engine, delta);
-            let (snapshot, version) = {
+            let (snapshot, version, idle) = {
                 let held = hook_steps.borrow();
                 if held.snapshot.is_empty() {
                     return Ok(());
                 }
-                (held.snapshot.clone(), held.version)
+                (held.snapshot.clone(), held.version, held.idle.clone())
             };
             for step in snapshot.iter() {
                 // Unbound by an earlier callback of this render step: skipped
@@ -1457,10 +1494,10 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                 };
                 if still_bound {
                     // (a binding's call, booked to it: cost.rs RENDER_STEP_DISPATCH)
-                    let thread = lua.create_thread(step.callback.clone())?;
-                    crate::scripts::adopt_if(lua, &thread, step.binder.as_ref());
+                    let thread = binding_thread(lua, &idle, &step.callback, step.binder.as_ref())?;
                     super::scheduler::charge_dispatch_to(lua, engine, &thread, crate::cost::RENDER_STEP_DISPATCH, 0);
                     super::scheduler::resume(lua, engine, &thread, LuaMultiValue::from_iter([LuaValue::Number(delta)]));
+                    binding_ran(&idle, thread);
                 }
             }
             Ok(())

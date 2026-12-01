@@ -735,6 +735,37 @@ struct CallbackThreads {
     setters: LuaTable,
     /// callback -> { [BindableFunction] = thread } (weak keys)
     kept: LuaTable,
+    /// Each instance's last callback write, as [`CALLBACK_WRITES`] counted it ([`callback_written`])
+    written: std::cell::RefCell<rustc_hash::FxHashMap<crate::InstanceId, u64>>,
+}
+
+/// Callback writes so far in this process, any engine's: a run reads it as it begins and as it returns, and looks at its own
+/// instance's last write only when it moved ([`written_since`]), so a run that no write meets costs two loads
+static CALLBACK_WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A callback member of `id` (OnInvoke, a RemoteFunction's) was written over `old`, the same function again too: the thread a run
+/// of `old` kept on it goes to no later run, nor does the thread of a run going on now ([`run_own`])
+pub(crate) fn callback_written(lua: &Lua, engine: &Engine, id: crate::InstanceId, old: &LuaValue) -> LuaResult<()> {
+    let writes = CALLBACK_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let (_, kept) = callback_threads(lua)?;
+    if let Some(threads) = lua.app_data_ref::<CallbackThreads>() {
+        threads.written.borrow_mut().insert(id, writes);
+    }
+    if let LuaValue::Function(old) = old
+        && let Some(held) = kept.raw_get::<Option<LuaTable>>(old)?
+    {
+        held.raw_set(super::instance_value(lua, engine, id)?, LuaValue::Nil)?;
+    }
+    Ok(())
+}
+
+/// Whether `target`'s callback was written since [`CALLBACK_WRITES`] read `began`
+fn written_since(lua: &Lua, target: &LuaValue, began: u64) -> bool {
+    if CALLBACK_WRITES.load(std::sync::atomic::Ordering::Relaxed) == began {
+        return false;
+    }
+    let (Some(threads), LuaValue::UserData(target)) = (lua.app_data_ref::<CallbackThreads>(), target) else { return false };
+    super::raw::instance_of_ud(target).and_then(|id| threads.written.borrow().get(&id).copied()).is_some_and(|at| at > began)
 }
 
 fn callback_threads(lua: &Lua) -> LuaResult<(LuaTable, LuaTable)> {
@@ -747,7 +778,7 @@ fn callback_threads(lua: &Lua) -> LuaResult<(LuaTable, LuaTable)> {
     setters.set_metatable(Some(weak.clone()))?;
     let kept = lua.create_table()?;
     kept.set_metatable(Some(weak))?;
-    lua.set_app_data(CallbackThreads { setters: setters.clone(), kept: kept.clone() });
+    lua.set_app_data(CallbackThreads { setters: setters.clone(), kept: kept.clone(), written: Default::default() });
     Ok((setters, kept))
 }
 
@@ -765,8 +796,10 @@ pub(crate) fn callback_set(lua: &Lua, value: &LuaValue) -> LuaResult<()> {
 /// server: tools/parity/probes/engine_threads.luau):
 /// - on a thread of its own whose bottom it is, so `debug.info(2)` in it is nil, a traceback in it lists its own frames, and the
 ///   invoking thread is "normal" while it runs;
-/// - on the thread its last run on this BindableFunction returned on, when that run returned without yielding or raising (a
-///   reused thread, rawequal to the one before), else a new one;
+/// - on the thread its last run on this BindableFunction returned on, when that run returned without yielding or raising and no
+///   write of the BindableFunction's callback came since that run began (a reused thread, rawequal to the one before), else a new
+///   one: a run that replaced the callback, or set it again, keeps no thread, nor does a run after a write, the same function set
+///   again included (measured, a 0.747 client and server: tools/parity/probes/callback_threads.luau);
 /// - with the memory category of the thread that set the callback, as that thread has it now, at every run;
 /// - an error it raises before it first yields is logged as an uncaught error is, with its own frames as the stack (scheduler.rs
 ///   report_callback_error, charged), and one raised after a yield is not.
@@ -782,6 +815,7 @@ pub(crate) fn callback_set(lua: &Lua, value: &LuaValue) -> LuaResult<()> {
 pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback: LuaFunction, finished: LuaFunction, args: LuaMultiValue, nested: bool, current: &dyn Fn() -> bool) -> LuaResult<()> {
     let (setters, kept) = callback_threads(lua)?;
     let held: Option<LuaTable> = kept.raw_get(&callback)?;
+    let began = CALLBACK_WRITES.load(std::sync::atomic::Ordering::Relaxed);
     let reused = match &held {
         Some(held) => match held.raw_get::<Option<LuaThread>>(&target)? {
             Some(thread) => {
@@ -824,6 +858,7 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
             }
             if let crate::scheduler::Ran::Returned(_) = outcome
                 && current()
+                && !written_since(lua, &target, began)
             {
                 let held = match held {
                     Some(held) => held,

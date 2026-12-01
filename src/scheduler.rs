@@ -75,6 +75,9 @@ impl DispatchKind {
 /// A deferred resumption.
 pub enum JobTarget {
     Thread(LuaThread),
+    /// A thread's resumption one deferred hop later: when it runs, it queues the thread (a BindableFunction's invoker whose
+    /// callback yielded goes on two hops after the callback ends: lua/stubs.rs R.Defer)
+    Hop(LuaThread),
     /// A connection's handler: a fresh thread on its callback, if still connected when it runs. `kind` says where the price of
     /// starting it came from (cost.rs kind bits). It sits here and not in [`Job`]: the `Thread` variant is larger and leaves room
     /// for it, where a byte in `Job` would make every queued job bigger (scheduler_tests profiling_does_not_enlarge_queued_jobs).
@@ -374,6 +377,10 @@ pub struct Scheduler {
     /// Threads task.defer or task.delay queued that have not resumed since, by address, with their task-library state
     /// ('deferred', 'delayed'); the queued job or timer holds each one alive while it is listed
     task_states: FxHashMap<usize, &'static str>,
+    /// Threads a task.delay came due on when they could not run (returned, died): 'delayed' for good, as on a client (nothing
+    /// clears it: whether a task.cancel would is not measured), by thread in a table with weak keys (they go with their thread, and
+    /// a new thread at a freed one's address is not one); made at the first
+    stale_delays: Option<LuaTable>,
     /// Originating script `Instance` recorded when a script spawns/defers/delays a C-function thread (`task.spawn(error, ...)`)
     thread_scripts: FxHashMap<usize, InstanceId>,
     /// Threads whose end something waits for, by address, with where their outcome goes ([`ThreadEnd`]): [`resume`] hands it over
@@ -556,6 +563,7 @@ impl Scheduler {
             timer_sequence: 0,
             cancelled: FxHashMap::default(),
             task_states: FxHashMap::default(),
+            stale_delays: None,
             thread_scripts: FxHashMap::default(),
             thread_ends: FxHashMap::default(),
             pattern_cache: Vec::new(),
@@ -1139,7 +1147,7 @@ impl Scheduler {
             }
         }
         for queued in self.deferred.iter().chain(&self.held) {
-            if let JobTarget::Thread(thread) = &queued.job.target {
+            if let JobTarget::Thread(thread) | JobTarget::Hop(thread) = &queued.job.target {
                 visit(thread, "deferred", self.now);
             }
         }
@@ -1232,10 +1240,11 @@ impl Scheduler {
     /// (task.spawn, task.defer and task.delay alike; measured in a playing client, Studio 0.744:
     /// tools/parity/probes/task_order.luau).
     pub fn task_state(&self, thread: &LuaThread) -> Option<&'static str> {
-        if self.task_states.is_empty() {
-            return None;
+        if let Some(state) = (!self.task_states.is_empty()).then(|| self.task_states.get(&(thread.to_pointer() as usize)).copied()).flatten() {
+            return Some(state);
         }
-        self.task_states.get(&(thread.to_pointer() as usize)).copied()
+        let stale = self.stale_delays.as_ref()?;
+        stale.raw_get::<bool>(thread).unwrap_or(false).then_some("delayed")
     }
 
     pub fn set_task_state(&mut self, thread: &LuaThread, state: &'static str) {
@@ -1247,6 +1256,29 @@ impl Scheduler {
         if !self.task_states.is_empty() {
             self.task_states.remove(&(thread.to_pointer() as usize));
         }
+    }
+
+    /// The state of a thread a task.defer or a timer holds now, without the stale 'delayed' ones ([`Scheduler::task_state`])
+    fn queued_state(&self, thread: &LuaThread) -> Option<&'static str> {
+        if self.task_states.is_empty() {
+            return None;
+        }
+        self.task_states.get(&(thread.to_pointer() as usize)).copied()
+    }
+
+    /// A task.delay came due on `thread`, which could not run: it stays 'delayed' ([`Scheduler::stale_delays`])
+    fn keep_delayed(&mut self, lua: &Lua, thread: &LuaThread) -> LuaResult<()> {
+        if self.task_states.remove(&(thread.to_pointer() as usize)) != Some("delayed") {
+            return Ok(());
+        }
+        if self.stale_delays.is_none() {
+            let stale = lua.create_table()?;
+            let weak = lua.create_table()?;
+            weak.raw_set("__mode", "k")?;
+            stale.set_metatable(Some(weak))?;
+            self.stale_delays = Some(stale);
+        }
+        self.stale_delays.as_ref().map_or(Ok(()), |stale| stale.raw_set(thread, true))
     }
 
     pub fn set_thread_script(&mut self, thread: &LuaThread, script: InstanceId) {
@@ -1451,7 +1483,14 @@ pub fn error_message(error: &LuaError) -> String {
 /// Scheduler.Resume: resumes a suspended, uncancelled thread; errors go to the output with the
 /// thread's traceback. Returns whether it ran without error.
 pub fn resume(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMultiValue) -> bool {
-    resume_thread(lua, engine, thread, args, true)
+    resume_thread(lua, engine, thread, args, true, false)
+}
+
+/// task.spawn's resumption ([`resume`]): a BindableFunction callback's thread that it takes to its end reads "dead" after, what it
+/// returned taken for its invoker and cleared from its stack, where a deferred or a timer's resumption leaves it there ("suspended";
+/// measured, a 0.747 playing client and a server: tools/parity/probes/callback_threads.luau)
+pub(crate) fn resume_spawned(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMultiValue) -> bool {
+    resume_thread(lua, engine, thread, args, true, true)
 }
 
 /// Whether a queued thread can run: not cancelled, and suspended. A caller that charges for the resumption asks this first and then
@@ -1504,7 +1543,7 @@ fn state_ready(state: &crate::State, thread: &LuaThread) -> bool {
 
 /// Resumes a thread [`can_resume`] has just said can run, with no Luau run in between that could have changed that.
 pub(crate) fn resume_ready(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMultiValue) -> bool {
-    resume_thread(lua, engine, thread, args, false)
+    resume_thread(lua, engine, thread, args, false, false)
 }
 
 enum ResumeError {
@@ -1728,8 +1767,8 @@ pub(crate) fn resume_apart(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, a
 }
 
 /// `check_ready`: look at the thread first (`resume`), or trust the caller's [`can_resume`] (`resume_ready`). A thread whose end
-/// something waits for (Scheduler::await_end) hands its outcome there once it returns or raises.
-fn resume_thread(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMultiValue, check_ready: bool) -> bool {
+/// something waits for (Scheduler::await_end) hands its outcome there once it returns or raises (`spawned`: [`resume_spawned`]).
+fn resume_thread(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMultiValue, check_ready: bool, spawned: bool) -> bool {
     let key = thread.to_pointer() as usize;
     let report = {
         let state = engine.state.borrow();
@@ -1748,7 +1787,12 @@ fn resume_thread(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMu
     if let Some(outcome @ (Ran::Returned(_) | Ran::Raised(_))) = ran {
         let end = engine.state.borrow_mut().sched.thread_ends.remove(&key);
         if let Some((_, end)) = end {
+            let invoke = matches!(end, ThreadEnd::Invoke { .. });
             thread_ended(lua, engine, end, outcome);
+            if spawned && invoke {
+                // SAFETY: the thread stopped; what it returned was copied out for its invoker
+                unsafe { mlua::ffi::lua_settop(thread.state(), 0) };
+            }
         }
     }
     ok
@@ -2068,10 +2112,11 @@ fn run_job(lua: &Lua, engine: &Rc<Engine>, queued: QueuedJob) -> LuaResult<()> {
             let mut state = engine.state.borrow_mut();
             super::lua::actors::queue_handler(&mut state, connection, job.signal, job.args);
         }
+        JobTarget::Hop(thread) => engine.state.borrow_mut().sched.defer(JobTarget::Thread(thread), job.args),
         JobTarget::Thread(thread) => {
             let deferred = {
                 let mut state = engine.state.borrow_mut();
-                let deferred = state.sched.task_state(&thread) == Some("deferred");
+                let deferred = state.sched.queued_state(&thread) == Some("deferred");
                 state.sched.clear_task_state(&thread);
                 deferred
             };
@@ -2317,7 +2362,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             TimerKind::Wait => {
                 // (its wait is over: task.spawn / defer / delay take it again, to_thread)
                 let mut state = engine.state.borrow_mut();
-                if state.sched.task_state(&timer.thread) == Some("waiting") {
+                if state.sched.queued_state(&timer.thread) == Some("waiting") {
                     state.sched.clear_task_state(&timer.thread);
                 }
                 LuaMultiValue::from_iter([LuaValue::Number(elapsed)])
@@ -2338,7 +2383,14 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
                 LuaMultiValue::from_iter([LuaValue::Number(elapsed), LuaValue::Number(clock)])
             }
             TimerKind::Delay => {
-                engine.state.borrow_mut().sched.clear_task_state(&timer.thread);
+                // (a task.delay due on a thread that cannot run, one that returned or died, leaves it 'delayed' for good: task.spawn,
+                // task.defer, task.delay and task.wait refuse it after, a reused callback's or binding's thread too; a task.defer
+                // due on one clears it. Measured, a 0.747 client and server: tools/parity/probes/callback_threads.luau)
+                if resumable {
+                    engine.state.borrow_mut().sched.clear_task_state(&timer.thread);
+                } else {
+                    engine.state.borrow_mut().sched.keep_delayed(lua, &timer.thread)?;
+                }
                 job_args(lua, engine, &timer.args, None, &|| super::lua::vms::thread_vm_for(engine, lua, &timer.thread))?
             }
         };

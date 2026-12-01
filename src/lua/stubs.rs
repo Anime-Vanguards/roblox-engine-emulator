@@ -705,14 +705,15 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(e.state.borrow().dom.at(id).callback(name).cloned().unwrap_or(LuaValue::Nil))
         })?,
     )?;
-    // A thread the engine Luau parked (a BindableFunction's caller waiting for its callback that yielded) resumed at the next
-    // deferred point, after deferred work the callback queued (measured, a 0.747 client and server: tools/parity/probes/
-    // engine_threads.luau), without task.defer's price: the call that parked it is priced whole
+    // A thread the engine Luau parked (a BindableFunction's caller waiting for its callback that yielded) resumed two deferred hops
+    // after its callback ends: the end queues a job, and that job queues the caller, so it goes on after deferred work the callback
+    // queued, and after work queued meanwhile by what runs before that job (measured, a 0.747 client and server: tools/parity/probes/
+    // engine_threads.luau, callback_threads.luau "spawn2"); without task.defer's price: the call that parked it is priced whole
     let e = engine.clone();
     r.set(
         "Defer",
         super::lua_fn(lua, move |_, thread: LuaThread| {
-            super::instance::defer_thread(&e, thread, Vec::new());
+            e.state.borrow_mut().sched.defer(crate::scheduler::JobTarget::Hop(thread), Vec::new());
             Ok(())
         })?,
     )?;
