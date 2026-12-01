@@ -725,7 +725,13 @@ mod tests {
     /// times a power of ten (each as `rojo build` 7.6.1 wrote it into a JSON module's source)
     #[test]
     fn numbers_read_as_rojos_serde_json_reads_them() {
-        let read = |text: &str| rojo_number(text.as_bytes()).map(|number| number.to_string());
+        // (a double shown as Rust shows it, which no serde_json release changes: 1.0.154 shows 1.8446744073709552e+19)
+        let shown = |number: serde_json::Number| match (number.as_u64(), number.as_i64(), number.as_f64()) {
+            (Some(whole), _, _) => whole.to_string(),
+            (None, Some(whole), _) => whole.to_string(),
+            (None, None, double) => format!("{:?}", double.unwrap()),
+        };
+        let read = |text: &str| rojo_number(text.as_bytes()).map(shown);
         assert_eq!(read("422.85714285714283").as_deref(), Some("422.8571428571428"));
         assert_eq!(read("1e-23").as_deref(), Some("1.0000000000000001e-23"));
         assert_eq!(read("4.9406564584124654e-324").as_deref(), Some("5e-324"));

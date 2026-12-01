@@ -47,8 +47,8 @@ dhat-heap = ["dep:dhat"]
 
 # Compatible versions (Cargo's ordinary requirements), so a host (roblox-ui-renderer, or a program of its own) can take
 # newer releases of the crates it shares with the engine. Our builds and releases take the tested versions from
-# Cargo.lock (CI builds `--locked`), and a weekly CI job builds and tests the newest compatible ones. Only mlua
-# and mlua-sys are exact (below: they bind the vendored VM's C API).
+# Cargo.lock (CI builds `--locked`), and a weekly CI job builds and tests the newest compatible ones. Only mlua and
+# mlua-sys (they bind the vendored VM's C API) and jsonc-parser (Rojo's JSON reader) are exact: each says why below.
 [dependencies]
 chrono = "0.4.45"
 # The 3D world's CFrame arithmetic and spatial queries (src/world); the version Lune's datatypes use
@@ -86,8 +86,9 @@ ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer
 # A project's data files read with the readers `rojo build` 7.6.1 uses (its Cargo.lock), so their edge cases read as in a
 # place it built (src/project/data_files.rs): JSON as lenient JSONC (modules, models, meta and project files), TOML and
 # YAML modules. (yaml-rust2 0.10.3 does not build without its default `encoding` feature, which adds encoding_rs for a byte
-# decoder neither Rojo nor ree calls.)
-jsonc-parser = { version = "0.27.0", features = ["serde"] }
+# decoder neither Rojo nor ree calls.) jsonc-parser is exact: 0.27.1 reads a surrogate pair escape ("\ud83d\ude00") that
+# 7.6.1's 0.27.0 refuses (data_files.rs json_reads_as_rojo_reads_it_and_refuses_what_it_refuses).
+jsonc-parser = { version = "=0.27.0", features = ["serde"] }
 toml = "0.5.11"
 yaml-rust2 = "0.10.3"
 # A Sound's TimeLength (src/sound_length.rs): the Ogg reader alone, which walks a stream's pages and packets without decoding

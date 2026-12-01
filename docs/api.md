@@ -90,7 +90,7 @@ mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", 
 ```
 
 Take `mlua` and `mlua-sys` at the exact versions `Cargo.toml` here names (`=x.y.z`), with the `[patch.crates-io]` lines above: they bind the vendored VM's C API.
-Every other crate you share with the engine (`rbx-dom`, `serde`, `serde_json`, ...) can be at any version Cargo calls compatible with the one `Cargo.toml` names.
+`jsonc-parser` is exact too (Rojo 7.6.1's JSON reader, whose edge cases a newer release reads otherwise). Every other crate you share with the engine (`rbx-dom`, `serde`, `serde_json`, ...) can be at any version Cargo calls compatible with the one `Cargo.toml` names.
 Releases and `Cargo.lock` carry the versions they were tested with, and a weekly CI job builds and tests the newest compatible ones.
 When developing against a local checkout of both repos, add a path patch in an untracked `.cargo/config.toml`:
 `[patch."https://github.com/Anime-Vanguards/roblox-engine-emulator"] roblox-engine-emulator = { path = "..." }`.
