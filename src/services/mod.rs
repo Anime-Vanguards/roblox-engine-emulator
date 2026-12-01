@@ -2256,18 +2256,24 @@ fn install_starter_debris(behaviors: &mut Behaviors, reflection: &Reflection, op
             // Measured in a playing client (Studio 0.744, tools/parity/probes/lifetime.luau): an item that is no Instance
             // raises "Unable to cast value to Object" (nil is ignored), a lifetime that is no number "Unable to cast string to
             // double". The engine's timer step destroys the item, one of 0 or less at the next (scheduler.rs add_debris)
-            let item_value = args.get(1);
-            if !item_value.is_nil() && args.instance(1).is_none() {
-                return raise("Unable to cast value to Object");
-            }
+            let item = match args.get(1) {
+                LuaValue::Nil => None,
+                _ => match args.instance(1) {
+                    Some(id) => Some(id),
+                    None => return raise("Unable to cast value to Object"),
+                },
+            };
             let lifetime = match args.get(2) {
-                LuaValue::String(_) => match lua.coerce_number(args.get(2).clone())? {
+                LuaValue::Number(lifetime) => *lifetime,
+                LuaValue::Integer(lifetime) => *lifetime as f64,
+                LuaValue::Nil => 10.0,
+                val @ LuaValue::String(_) => match lua.coerce_number(val.clone())? {
                     Some(lifetime) => lifetime,
                     None => return raise("Unable to cast string to double"),
                 },
-                _ => args.number(2).unwrap_or(10.0),
+                _ => 10.0,
             };
-            if let Some(item) = args.instance(1) {
+            if let Some(item) = item {
                 super::lua::refs::admit(engine, super::lua::refs::Hold::Work, "AddItem")?;
                 // (the scheduler keeps the item alive, lua/raw.rs collection, until Debris destroys it)
                 engine.state.borrow_mut().sched.add_debris(item, lifetime);

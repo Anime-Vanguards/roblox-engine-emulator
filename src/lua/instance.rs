@@ -2006,7 +2006,7 @@ fn attribute_to_lua(lua: &Lua, engine: &Engine, value: &Value) -> LuaResult<LuaV
 /// gets an existing child and raises `thread is not yieldable` for a missing one, whatever its timeout (in this order, and
 /// without a position: measured in a 0.747 playing client and server, tools/parity/probes/yield_refused.luau).
 fn wait_for_child(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -> Ret {
-    let name = args.get(1).clone();
+    let name = args.get(1);
     if name.is_nil() {
         return raise("Argument 1 missing or nil");
     }
@@ -2016,20 +2016,22 @@ fn wait_for_child(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -
     if timeout.is_some_and(|timeout| timeout <= 0.0 || timeout.is_nan()) {
         return raise("illegal argument #2 (timeOut must be greater than 0)");
     }
-    let name_string = name_arg(&name);
+    let name_string = name_arg(name);
     let name_bytes = name_string.as_ref().map(|s| s.as_bytes());
     if let Some(existing) = find_first_child(engine, id, name_bytes.as_deref(), false) {
         return optional_instance(lua, engine, Some(existing));
     }
     let thread = lua.current_thread();
     let yieldable = super::yieldable(&thread);
-    if let LuaValue::String(s) = &name {
+    if matches!(name, LuaValue::String(_))
+        && let Some(bytes) = name_bytes.as_deref()
+    {
         // (services port: the yieldable lookup runs a pending rur.json clientGui mount first; one that cannot yield is an
         // index's, globals::missing_child)
         let found = if yieldable {
-            super::globals::missing_child_yieldable(lua, engine, id, &s.as_bytes())?
+            super::globals::missing_child_yieldable(lua, engine, id, bytes)?
         } else {
-            super::globals::missing_child(lua, engine, id, &s.as_bytes())?
+            super::globals::missing_child(lua, engine, id, bytes)?
         };
         if let Some(child) = found {
             return optional_instance(lua, engine, Some(child));
@@ -2040,8 +2042,8 @@ fn wait_for_child(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -
     }
     super::refs::admit(engine, super::refs::Hold::Wait, "WaitForChild")?;
     // (the wait itself, its timeout, warning and resumption: scheduler.rs wait_for_child)
-    let warning = timeout.is_none().then(|| format!("Infinite yield possible on '{}:WaitForChild(\"{}\")'", full_name(engine, id), key_text(&name)));
-    let name = name_arg(&name).map(|name| Box::<[u8]>::from(&*name.as_bytes()));
+    let warning = timeout.is_none().then(|| format!("Infinite yield possible on '{}:WaitForChild(\"{}\")'", full_name(engine, id), key_text(name)));
+    let name = name_bytes.as_deref().map(Box::<[u8]>::from);
     scheduler::wait_for_child(engine, id, name, thread, timeout, warning);
     Err(Flow::Yield)
 }
