@@ -58,6 +58,10 @@ pub(crate) const KIND_ENGINE_BYTECODE: u8 = 5;
 /// payload its content's SHA-256. A file whose stamp is the same now has that content, so its bytecode (kind 1, keyed
 /// by that digest) is loaded without the file being opened.
 pub(crate) const KIND_SOURCE_STAT: u8 = 6;
+/// 9: an animation file's decoded clip (animation/kept_clip.rs), keyed by the file's content (animation/source.rs
+/// `stored_clip_key`). Only in a store of its own ([`derived_store`]): a build from before the kind reads an index as far
+/// as its first record of a kind it does not know, so a record of it in the module store would hide every later one there.
+pub(crate) const KIND_CLIP: u8 = 9;
 
 const PACK_MAGIC: &[u8; 8] = b"REEMPK01";
 const INDEX_MAGIC: &[u8; 8] = b"REEMIX03";
@@ -244,7 +248,7 @@ fn encode_record(out: &mut Vec<u8>, key: &EntryKey, offset: u64, len: u32, check
 /// An index record's entry, when the 64 bytes are a record: (key, payload offset, length, checksum)
 fn decode_record(record: &[u8]) -> Option<(EntryKey, u64, u32, u64)> {
     let kind = record[0];
-    if !matches!(kind, KIND_STD_BYTECODE | KIND_LOADMODULE_BYTECODE | KIND_BINARY_JSON | KIND_ENGINE_BYTECODE | KIND_SOURCE_STAT) || record[1..4] != record_tag(record) {
+    if !matches!(kind, KIND_STD_BYTECODE | KIND_LOADMODULE_BYTECODE | KIND_BINARY_JSON | KIND_ENGINE_BYTECODE | KIND_SOURCE_STAT | KIND_CLIP) || record[1..4] != record_tag(record) {
         return None;
     }
     let len = u32::from_le_bytes(record[4..8].try_into().ok()?);
@@ -858,6 +862,27 @@ pub(crate) fn for_state_dir(state_dir: &Path) -> Option<Arc<Store>> {
         return Some(entry.clone());
     }
     Some(created)
+}
+
+/// The store of data derived from input files that is not compiled code (an animation file's decoded clip: [`KIND_CLIP`]),
+/// in the state folder's `folder`, one per `identity` (what decides the derived data's content and layout: a build whose
+/// derivation differs keeps its own). Apart from the module store, whose builds read its records; flushed with it
+/// ([`flush_all`]).
+pub(crate) fn derived_store(state_dir: &Path, folder: &str, identity: &str) -> Option<Arc<Store>> {
+    if !enabled() {
+        return None;
+    }
+    let abi = sha256(identity.as_bytes());
+    let versioned = state_dir.join(folder).join(format!("v{FORMAT_VERSION}-{}", hex8(&abi)));
+    let map = STORES.get_or_init(|| RwLock::new(FxHashMap::default()));
+    if let Some(found) = map.read().ok().and_then(|m| m.get(&versioned).cloned()) {
+        return Some(found);
+    }
+    let created = Store::open_at(versioned.clone(), abi);
+    match map.write() {
+        Ok(mut guard) => Some(guard.entry(versioned).or_insert(created).clone()),
+        Err(_) => Some(created),
+    }
 }
 
 pub(crate) fn default_store() -> Option<Arc<Store>> {

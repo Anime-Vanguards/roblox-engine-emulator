@@ -99,6 +99,28 @@ type Kept<T> = Mutex<HashMap<PathBuf, (files::Stamp, Result<Arc<T>, String>)>>;
 /// (an archive's content that reads as empty: project::decode_model) is warned about in `engine`, and such a file is
 /// read again next time, so every engine that loads it says so. Returns the value and whether it is clean (cacheable).
 fn kept_checked<T>(engine: &Engine, cache: &Kept<T>, path: &Path, make: impl FnOnce(&WeakDom) -> Result<T, String>) -> Result<(Arc<T>, bool), String> {
+    kept_stored(engine, cache, path, None, make)
+}
+
+/// How a value made of a model file is kept across processes ([`kept_stored`]): as bytes in a store, by the file's content
+struct Stored<T> {
+    /// The value the bytes hold, None for bytes it cannot read
+    read: fn(&[u8]) -> Option<T>,
+    write: fn(&T) -> Vec<u8>,
+    /// The store's key for the file's bytes
+    key: fn(&[u8]) -> crate::lua::modules::store::EntryKey,
+}
+
+/// [`kept_checked`], and with `stored` (how, and the store), the value is also kept in that store by the file's content: a
+/// process that did not make it yet reads it from there instead of decoding the file again. Only a clean value is stored (one
+/// whose file noted nothing), so one read back is clean too.
+fn kept_stored<T>(
+    engine: &Engine,
+    cache: &Kept<T>,
+    path: &Path,
+    stored: Option<(&Stored<T>, Arc<crate::lua::modules::store::Store>)>,
+    make: impl FnOnce(&WeakDom) -> Result<T, String>,
+) -> Result<(Arc<T>, bool), String> {
     files::note(path);
     let stamp = files::stamp(path).ok_or_else(|| format!("{}: not found", path.display()))?;
     if let Some((kept, made)) = cache.lock().unwrap().get(path) {
@@ -107,14 +129,23 @@ fn kept_checked<T>(engine: &Engine, cache: &Kept<T>, path: &Path, make: impl FnO
         }
     }
     let mut notes = Vec::new();
-    let made = std::fs::read(path)
-        .map_err(|error| format!("{}: {error}", path.display()))
-        .and_then(|bytes| crate::project::decode_model(&bytes))
-        .and_then(|(dom, noted)| {
+    let made = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display())).and_then(|bytes| {
+        let key = stored.as_ref().map(|(how, _)| (how.key)(&bytes));
+        if let (Some((how, store)), Some(key)) = (&stored, &key)
+            && let Some(value) = store.get(key).and_then(|bytes| (how.read)(&bytes))
+        {
+            return Ok(value);
+        }
+        let value = crate::project::decode_model(&bytes).and_then(|(dom, noted)| {
             notes = noted;
             make(&dom)
-        })
-        .map(Arc::new);
+        })?;
+        if let (Some((how, store)), Some(key), true) = (&stored, key, notes.is_empty()) {
+            store.put(key, Arc::from((how.write)(&value)));
+        }
+        Ok(value)
+    });
+    let made = made.map(Arc::new);
     crate::project::warn_notes(engine, &path.to_string_lossy(), &notes);
     let clean = notes.is_empty();
     if clean {
@@ -134,7 +165,44 @@ pub fn clip_from_file(engine: &Engine, path: &Path) -> Result<Arc<Clip>, String>
 
 fn clip_from_file_checked(engine: &Engine, path: &Path) -> Result<(Arc<Clip>, bool), String> {
     static CLIPS: std::sync::OnceLock<Kept<Clip>> = std::sync::OnceLock::new();
-    kept_checked(engine, CLIPS.get_or_init(Default::default), path, |dom| Clip::find(&FileTree(dom), dom.root_ref()))
+    let stored = clip_store(engine).map(|store| (&STORED_CLIPS, store));
+    kept_stored(engine, CLIPS.get_or_init(Default::default), path, stored, |dom| Clip::find(&FileTree(dom), dom.root_ref()))
+}
+
+/// Decoded clips as the clip store keeps them ([`clip_store`])
+const STORED_CLIPS: Stored<Clip> = Stored { read: super::kept_clip::read, write: super::kept_clip::write, key: stored_clip_key };
+
+/// The clip store's key of the clip decoded from an animation file's `bytes` (the store is the decoding code's own:
+/// [`clip_store`])
+fn stored_clip_key(bytes: &[u8]) -> crate::lua::modules::store::EntryKey {
+    use crate::lua::modules::store;
+    let mut material = Vec::with_capacity(bytes.len() + 64);
+    material.extend_from_slice(b"ree animation clip\0");
+    material.extend_from_slice(bytes);
+    store::EntryKey { kind: store::KIND_CLIP, hash: store::sha256(&material), source_len: bytes.len() as u64 }
+}
+
+/// The store decoded clips are kept in: `<state dir>/clip-store`, one per decoding code ([`clip_identity`])
+fn clip_store(engine: &Engine) -> Option<Arc<crate::lua::modules::store::Store>> {
+    let state = crate::try_state_dir(&engine.options.repo).ok()?;
+    crate::lua::modules::store::derived_store(&state, "clip-store", clip_identity::get())
+}
+
+/// [`clip_from_file`] with the clips kept in `store`, decoded by `make` when it does not hold the file's (tests: a process's
+/// first decode, and another process's read of what it stored)
+#[cfg(test)]
+pub(super) fn clip_from_file_stored(engine: &Engine, path: &Path, store: Arc<crate::lua::modules::store::Store>, make: impl FnOnce(&WeakDom) -> Result<Clip, String>) -> Result<Arc<Clip>, String> {
+    kept_stored(engine, &Kept::default(), path, Some((&STORED_CLIPS, store)), make).map(|(clip, _)| clip)
+}
+
+/// Isolated in its own leaf module, so a change of `OUT_DIR/clip_identity.rs` rebuilds one small codegen unit
+mod clip_identity {
+    const DIGEST: &str = include!(concat!(env!("OUT_DIR"), "/clip_identity.rs"));
+
+    #[inline(never)]
+    pub(super) fn get() -> &'static str {
+        std::hint::black_box(DIGEST)
+    }
 }
 
 /// The KeyframeSequence in model file `path` as a plan to make it of (converted once per process

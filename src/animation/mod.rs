@@ -31,6 +31,7 @@ pub mod clip;
 pub mod curve;
 pub mod curve_clip;
 mod curves;
+mod kept_clip;
 mod members;
 pub mod source;
 #[cfg(test)]

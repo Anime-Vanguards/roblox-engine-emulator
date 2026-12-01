@@ -684,6 +684,42 @@ fn write_sequence(path: &std::path::Path) {
     std::fs::write(path, bytes).expect("write file");
 }
 
+/// A file's decoded clip kept in the clip store: what a process decodes it into is stored, and another process (another cache,
+/// the same store) reads that back instead of decoding the file, field for field the clip the decode made (but its id, a new
+/// one, as a decode gives); bytes the store's layout does not hold whole read as nothing.
+#[test]
+fn a_files_decoded_clip_is_kept_for_the_next_process() {
+    let directory = std::env::temp_dir().join(format!("ree-kept-clips-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("4343.rbxm");
+    write_sequence(&file);
+    let (_lua, engine) = start("play");
+    let store = || crate::lua::modules::store::derived_store(&directory.join("state"), "clip-store", "test").expect("a store");
+    let decoded = super::source::clip_from_file_stored(&engine, &file, store(), |dom| clip::Clip::find(&clip::FileTree(dom), dom.root_ref())).expect("decoded");
+    store().flush();
+    // (another process: a store opened on the same folder, which reads what the first published)
+    let versioned = std::fs::read_dir(directory.join("state").join("clip-store")).unwrap().next().unwrap().unwrap().path();
+    let other = crate::lua::modules::store::Store::open_at(versioned, crate::lua::modules::store::sha256(b"test"));
+    let read = super::source::clip_from_file_stored(&engine, &file, other, |_| panic!("the stored clip is read, not decoded again")).expect("read");
+    let fields = |clip: &clip::Clip| format!("{:?}", clip::Clip { id: 0, ..clip.clone() });
+    assert_ne!(decoded.id, read.id, "a read clip has an id of its own");
+    assert_eq!(fields(&decoded), fields(&read));
+    assert!(decoded.length > 0.0 && !decoded.joints.is_empty(), "the file's keyframes");
+    // the layout, every field: written, read back the same; cut short or added to, not read
+    let mut full = (*decoded).clone();
+    full.keyframes.push((0.25, "Hit".into()));
+    full.markers.push(clip::Marker { time: 0.5, name: "Spark".into(), value: vec![0, 1, 2], curve: 1 });
+    full.face.push(clip::ValueTrack { name: "JawDrop".into(), keys: vec![clip::ValueKey { time: 0.1, value: f32::NAN, style: 2, direction: 1 }] });
+    full.uniform_times = true;
+    full.even = true;
+    full.curve = true;
+    let bytes = super::kept_clip::write(&full);
+    assert_eq!(fields(&super::kept_clip::read(&bytes).expect("read back")), fields(&full));
+    assert!(super::kept_clip::read(&bytes[..bytes.len() - 1]).is_none());
+    assert!(super::kept_clip::read(&[bytes.as_slice(), &[0]].concat()).is_none());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 #[test]
 fn sequences_load_from_mounted_files_and_missing_ids_warn_once() {
     let directory = std::env::temp_dir().join(format!("ree-animations-{}", std::process::id()));

@@ -78,6 +78,30 @@ fn emit_luau_identity(root: &Path, out_dir: &Path) {
     write_if_changed(&out_dir.join("luau_identity.rs"), &format!("\"{high:016x}{low:016x}\"\n"));
 }
 
+/// The digest of what decides an animation file's decoded clip (src/animation/source.rs keeps each in the module store by
+/// it): the model decoding the conversion digest covers (`conversion`, its material) and the animation code that reads the
+/// clip out of the decoded model, so a build that changes either decodes every file again.
+fn emit_clip_identity(root: &Path, out_dir: &Path, conversion: &[u8]) {
+    const CLIP_INPUTS: &[&str] = &["src/animation"];
+    let mut list = Vec::new();
+    for input in CLIP_INPUTS {
+        println!("cargo:rerun-if-changed={input}");
+        files(&root.join(input), &mut list);
+    }
+    let mut material = conversion.to_vec();
+    for file in &list {
+        let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+        let bytes = fs::read(file).unwrap_or_default();
+        material.extend_from_slice(relative.as_bytes());
+        material.push(0);
+        material.extend(bytes.iter().copied().filter(|&byte| byte != b'\r'));
+        material.push(0);
+    }
+    let low = fnv(0xcbf2_9ce4_8422_2325, material.iter().copied());
+    let high = fnv(0x6c62_272e_07bb_0142, material.iter().copied().rev());
+    write_if_changed(&out_dir.join("clip_identity.rs"), &format!("\"{high:016x}{low:016x}\"\n"));
+}
+
 /// Compiles `src/cpp_heap.cpp` on x86-64 Windows MSVC for the `ree` CLI binary (when `dhat-heap` is off). Its object
 /// is linked into the `ree` binary alone (and that binary's own tests), never into the library: a host that links the
 /// crate keeps its own allocator, and the crate's other test targets link no mimalloc for the object to call.
@@ -131,6 +155,7 @@ fn main() {
     // change the crate-wide env fingerprint and invalidate rustc's incremental cache for modules
     // that do not read the digest.
     write_if_changed(&out_dir.join("conversion_digest.rs"), &format!("\"{high:016x}{low:016x}\"\n"));
+    emit_clip_identity(&root, &out_dir, &material);
     emit_luau_identity(&root, &out_dir);
     build_cpp_heap(&root);
 }
