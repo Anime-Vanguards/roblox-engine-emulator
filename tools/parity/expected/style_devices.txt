@@ -1,0 +1,6 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless phone playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+device Enum.PreferredInput.Touch Enum.DisplaySize.Small Enum.PreferredTextSize.Medium false
+inputs touch true keyboard false mouse false gamepad false
+active InputTouch DisplaySmall TextMedium ReducedOff
+styled LayoutOrder 3 ZIndex 1 Rotation 1 SelectionOrder 2

@@ -1385,13 +1385,32 @@ impl Cx<'_> {
                         Some(running) => running.retarget(current.clone(), target, &end, timing, now),
                         None => Running::new(self.reflection, id, of, class, name, current.clone(), target, timing, now),
                     };
-                    pass.running.insert(key, next);
-                    put(new, name, Some(current));
+                    if timing.delay >= 0.0 {
+                        pass.running.insert(key, next);
+                        put(new, name, Some(current));
+                    } else {
+                        // (a negative delay starts it so far in: transition.rs)
+                        self.head_start(state, pass, key, next, new);
+                    }
                 }
                 None => {
                     pass.running.remove(&key);
                 }
             }
+        }
+    }
+
+    /// A transition with a negative delay at the pass that starts it: what it shows there, or the end where it has ended
+    #[cold]
+    #[inline(never)]
+    fn head_start(&mut self, state: &State, pass: &mut Pass, key: RunKey, mut next: Running, new: &mut Vec<(NameId, Value)>) {
+        let (first, done) = next.head(state);
+        if done {
+            pass.running.remove(&key);
+        } else {
+            let name = key.2;
+            pass.running.insert(key, next);
+            put(new, name, Some(first));
         }
     }
 

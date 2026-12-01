@@ -210,6 +210,8 @@ export function reeRun(name, scratch, server = false, realAssets = false) {
 	// the run goes on past timeouts, as a client does)
 	if (options.timeout) context.push("--script-timeout", String(options.timeout), "--max-script-timeouts", "0");
 	if (options.topbar && !server) context.push("--client-profile", options.topbar === "gamepad" ? TOPBAR_GAMEPAD_PROFILE : TOPBAR_PROFILE);
+	// ("device=phone": captured on the sim's phone, an 844 x 390 touch screen; ree's phone preset is that device)
+	if (options.device === "phone" && !server) context.push("--client-profile", "phone");
 	// (300 s of the run's clock, the capture's cap on one job: a probe may wait on the engine, ten seconds a translator)
 	return { harness, text, seconds: 300, args: ["--roots", emptyRoot(scratch), "--seconds", "300", ...context] };
 }

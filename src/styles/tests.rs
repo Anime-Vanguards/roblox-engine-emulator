@@ -670,6 +670,52 @@ fn a_query_is_active_with_no_link() {
     assert!(!state.styles.pass.live && state.styles.pass.store.is_empty());
 }
 
+/// A device's queries (measured, roblox-sim 0.747 clients with `--device-input` keyboard and mouse, touch and gamepad on 1920 x
+/// 1080, 844 x 390 and 1180 x 820 screens; tools/parity/probes/style_devices.luau the phone): PreferredInput's query of the
+/// device's input holds, and ViewportDisplaySize reads Small on every screen (Studio's display-size API is off), Medium text
+#[test]
+fn a_devices_queries_hold_its_preferred_input() {
+    use crate::client_profile::DeviceKind;
+    let source = r##"
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Parent = Gui
+        local Queries = {}
+        for _, Pair in { { "PreferredInput", Enum.PreferredInput }, { "ViewportDisplaySize", Enum.DisplaySize }, { "PreferredTextSize", Enum.PreferredTextSize } } do
+            for _, Item in Pair[2]:GetEnumItems() do
+                local Q = Instance.new("StyleQuery")
+                Q.Name = Item.Name
+                Q:SetCondition(Pair[1], Item)
+                Q.Parent = F
+                table.insert(Queries, Q)
+            end
+        end
+        Gui.Parent = workspace
+        task.wait()
+        task.wait()
+        local Active = {}
+        for _, Q in Queries do
+            if Q.IsActive then
+                table.insert(Active, Q.Name)
+            end
+        end
+        print(table.concat(Active, " "))
+        Gui:Destroy()
+        "##;
+    let active = |kind: DeviceKind| {
+        let mut options = Options { mode: "play".into(), ..Options::default() };
+        options.profile.device.kind = Some(kind);
+        let engine = Engine::new(options).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        run_in(&lua, &engine, source, 0.2)
+    };
+    assert_eq!(active(DeviceKind::Desktop), ["print: KeyboardAndMouse Small Medium"]);
+    assert_eq!(active(DeviceKind::Touch), ["print: Touch Small Medium"]);
+    assert_eq!(active(DeviceKind::Phone), ["print: Touch Small Medium"]);
+    assert_eq!(active(DeviceKind::Gamepad), ["print: Gamepad Small Medium"]);
+}
+
 /// The pass's host time for 5,000 instances restyled through one token (`cargo test --release -- --ignored --nocapture
 /// restyling_5000`): the client takes about 1 us an instance (styling/probes/reference cost-1.txt); prints the median of 9.
 /// A layer's input state, stored at `Phase::Input` (its input step), restyles at the frame's state pass after the PreRender

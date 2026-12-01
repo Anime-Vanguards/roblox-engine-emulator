@@ -9,13 +9,22 @@
 //!   matching takes its transition with it: the value jumps.
 //! - **When.** From the pass that takes the change: there GetStyled still reads the start, and at each pass after it
 //!   `start + (end - start) * ease((t - delay) / Time)` (TweenService's easing and interpolation, services/tween.rs), `t` the time since
-//!   that pass; DelayTime holds the start that long. RepeatCount and Reverses are ignored (one run of Time). Time 0 jumps. An
-//!   instance entering a link's reach takes its values at once; one in reach that a rule starts matching moves from the value it
-//!   had (the default, where no rule styled it). A value no rule sets any more moves to the default.
+//!   that pass; DelayTime holds the start that long. RepeatCount and Reverses are ignored (one run of Time). An instance entering
+//!   a link's reach takes its values at once; one in reach that a rule starts matching moves from the value it had (the default,
+//!   where no rule styled it). A value no rule sets any more moves to the default.
+//! - **Time 0 and negative delays** (as CSS transitions; style_timing): Time 0 jumps at the pass that takes the change, whatever
+//!   its DelayTime (0.1 held nothing). A negative DelayTime starts the transition that far in: the pass that takes the change
+//!   reads `ease(-delay / Time)` (Time 0.2, delay -0.1: 50 % at once, the end 6 frames later), and one of at least Time jumps.
+//!   A change while a positive delay runs starts over from the value held (to another value: the new delay and time; back to the
+//!   start: nothing moves).
 //! - **A change while one runs** (as CSS transitions do): back to where the running one started, it takes the time scaled by how far
 //!   the running one had gone (its eased progress: 0.5 back after 6 of 12 frames took 6; Quad Out back after 4 of 12 took 0.111 s
-//!   from 0.556); to any other value, the whole time from where it is (0.5 to 0.75 after 6 frames took 12). The running one is where
-//!   the last pass left it.
+//!   from 0.556), a negative delay scaled the same (Time 0.2, delay -0.1, back after 3 frames from 75 %: 0.15 s from 0.075 s in,
+//!   so 37.5 % at once); to any other value, the whole time from where it is (0.5 to 0.75 after 6 frames took 12). The running one
+//!   is where the last pass left it.
+//! - **Easing:** every EasingStyle TweenInfo takes (Spring and Bezier it refuses) follows TweenService:GetValue each frame, in
+//!   each direction. A client's frames are 1/60 s apart to within a few microseconds (a 0.2 s transition's last step falls on
+//!   its 13th or 14th frame), so its values match to about 0.003 of the change.
 //! - **What does not tween** (text, a bool, an enum) keeps its start until the eased progress passes one half, then takes the end.
 //! - Every pass that moves a value fires StyledPropertiesChanged and the property's GetStyledPropertyChangedSignal (style_transitions).
 //!
@@ -53,10 +62,11 @@ pub(crate) struct Timing {
 }
 
 impl Timing {
-    /// A rule's TweenInfo as a transition plays it; None where it plays none (no time and no delay)
+    /// A rule's TweenInfo as a transition plays it; None where it plays none: no time (whatever the delay), or a negative delay
+    /// that starts it at its end or past it (the value jumps)
     pub fn of(engine: &Engine, transition: &Transition) -> Option<Self> {
         let (time, delay) = (transition.time.max(0.0) as f64, transition.delay as f64);
-        if time + delay.max(0.0) <= 0.0 {
+        if time <= 0.0 || -delay >= time {
             return None;
         }
         let reflection = &engine.reflection;
@@ -115,7 +125,7 @@ impl Running {
             timing,
             shortening: 1.0,
             progress: 0.0,
-            elapsed: 0.0,
+            elapsed: head_start(timing.delay),
             waited: 0.0,
             waiting: timing.delay > 0.0,
             last: now,
@@ -156,6 +166,28 @@ impl Running {
         (value, false)
     }
 
+    /// With a negative delay, what it shows at the pass that starts it (CSS's: so far in) and whether it has ended there: `step`'s
+    /// end at the time it starts from (a copy: `step` sharing one body with it made a running transition's step dearer)
+    pub fn head(&mut self, state: &crate::State) -> (Value, bool) {
+        let to_ref: &Value = match &self.to {
+            Some(value) => value,
+            None => state.dom.defaults.get(self.class, self.name).unwrap_or(&Value::Nil),
+        };
+        if self.timing.time <= 0.0 || self.elapsed >= self.timing.time {
+            self.progress = 1.0;
+            return (to_ref.clone(), true);
+        }
+        let alpha = f32r(self.elapsed / self.timing.time);
+        let eased = ease_fast(alpha, self.timing.style, self.timing.direction);
+        self.progress = eased;
+        let value = match self.blend {
+            Some(spec) => blend_fast(spec, &self.from, to_ref, eased),
+            None if eased > 0.5 => to_ref.clone(),
+            None => self.from.clone(),
+        };
+        (value, false)
+    }
+
     /// The transition a change to `to` (`end_now` its value) starts while this one runs, from `current` at the pass at `now`
     /// (CSS's reversal rule: back to where this one started, the time scaled by how far it has gone)
     pub fn retarget(&self, current: Value, to: Option<Value>, end_now: &Value, timing: Timing, now: f64) -> Running {
@@ -186,8 +218,15 @@ impl Running {
             next.back = self.to.clone().unwrap_or_else(|| end_now.clone());
             next.shortening = shortening;
         }
+        next.elapsed = head_start(next.timing.delay);
         next
     }
+}
+
+/// How far in a transition starts: a negative delay's length (CSS's), else nothing
+#[inline]
+fn head_start(delay: f64) -> f64 {
+    if delay < 0.0 { f32r(-delay) } else { 0.0 }
 }
 
 /// The TweenInfo that moves property `name` of an instance of `class` matched by `rules` (in cascade order): the last that names

@@ -1,0 +1,51 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+time 0 delay 0.1 ends 100.0
+time 0.2 delay -0.1 ends 100.0
+time 0 delay -0.1 ends 100.0
+time 0.2 delay -0.3 ends 100.0
+time 0.2 delay -0.1 reversed after 3 frames ends 0.0
+delay 0.1 retargeted to 50 after 3 frames ends 50.0
+delay 0.1 back to the start after 3 frames ends 0.0
+delay 0.1 back to the start after 9 frames ends 0.0
+Linear In ends 100.0
+Linear Out ends 100.0
+Linear InOut ends 100.0
+Sine In ends 100.0
+Sine Out ends 100.0
+Sine InOut ends 100.0
+Back In ends 100.0
+Back Out ends 100.0
+Back InOut ends 100.0
+Quad In ends 100.0
+Quad Out ends 100.0
+Quad InOut ends 100.0
+Quart In ends 100.0
+Quart Out ends 100.0
+Quart InOut ends 100.0
+Quint In ends 100.0
+Quint Out ends 100.0
+Quint InOut ends 100.0
+Bounce In ends 100.0
+Bounce Out ends 100.0
+Bounce InOut ends 100.0
+Elastic In ends 100.0
+Elastic Out ends 100.0
+Elastic InOut ends 100.0
+Exponential In ends 100.0
+Exponential Out ends 100.0
+Exponential InOut ends 100.0
+Circular In ends 100.0
+Circular Out ends 100.0
+Circular InOut ends 100.0
+Cubic In ends 100.0
+Cubic Out ends 100.0
+Cubic InOut ends 100.0
+Bezier In TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Bezier Out TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Bezier InOut TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Spring In TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Spring Out TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Spring InOut TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+a pseudo-instance's CornerRadius ends 12.0
+F's own Rotation ends 100.0

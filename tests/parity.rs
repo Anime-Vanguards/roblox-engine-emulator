@@ -175,6 +175,10 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
     if directive("topbar=gamepad") && !server {
         args.extend(["--client-profile".to_owned(), r#"{"device":{"kind":"gamepad","topbarInset":58,"viewport":[1280,720]}}"#.to_owned()]);
     }
+    // ("device=phone": the sim's phone, an 844 x 390 touch screen, is ree's phone preset: run.mjs runInRee)
+    if directive("device=phone") && !server {
+        args.extend(["--client-profile", "phone"].map(str::to_owned));
+    }
     serde_json::json!({ "id": name, "args": args })
 }
 

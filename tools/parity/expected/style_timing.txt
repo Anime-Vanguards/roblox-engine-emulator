@@ -1,0 +1,96 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-01
+time 0 delay 0.1 ends 100.0
+  time 0 delay 0.1 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0
+time 0.2 delay -0.1 ends 100.0
+  time 0.2 delay -0.1 50.0 58.3 66.7 75.0 83.3 91.7 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0
+time 0 delay -0.1 ends 100.0
+  time 0 delay -0.1 100.0 100.0 100.0 100.0
+time 0.2 delay -0.3 ends 100.0
+  time 0.2 delay -0.3 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0 100.0
+time 0.2 delay -0.1 reversed after 3 frames ends 0.0
+  time 0.2 delay -0.1 reversed after 3 frames 37.5 29.2 20.8 12.5 4.2 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+delay 0.1 retargeted to 50 after 3 frames ends 50.0
+  delay 0.1 retargeted to 50 after 3 frames 0.0 0.0 0.0 0.0 0.0 0.0 0.0 4.2 8.3 12.5 16.7 20.8 25.0 29.2 33.3 37.5 41.7 45.8 50.0 50.0 50.0 50.0
+delay 0.1 back to the start after 3 frames ends 0.0
+  delay 0.1 back to the start after 3 frames 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+delay 0.1 back to the start after 9 frames ends 0.0
+  delay 0.1 back to the start after 9 frames 25.0 25.0 25.0 25.0 25.0 25.0 25.0 16.7 8.3 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+Linear In ends 100.0
+  Linear In follows GetValue each frame
+Linear Out ends 100.0
+  Linear Out follows GetValue each frame
+Linear InOut ends 100.0
+  Linear InOut follows GetValue each frame
+Sine In ends 100.0
+  Sine In follows GetValue each frame
+Sine Out ends 100.0
+  Sine Out follows GetValue each frame
+Sine InOut ends 100.0
+  Sine InOut follows GetValue each frame
+Back In ends 100.0
+  Back In follows GetValue each frame
+Back Out ends 100.0
+  Back Out follows GetValue each frame
+Back InOut ends 100.0
+  Back InOut follows GetValue each frame
+Quad In ends 100.0
+  Quad In follows GetValue each frame
+Quad Out ends 100.0
+  Quad Out follows GetValue each frame
+Quad InOut ends 100.0
+  Quad InOut follows GetValue each frame
+Quart In ends 100.0
+  Quart In follows GetValue each frame
+Quart Out ends 100.0
+  Quart Out follows GetValue each frame
+Quart InOut ends 100.0
+  Quart InOut follows GetValue each frame
+Quint In ends 100.0
+  Quint In follows GetValue each frame
+Quint Out ends 100.0
+  Quint Out follows GetValue each frame
+Quint InOut ends 100.0
+  Quint InOut follows GetValue each frame
+Bounce In ends 100.0
+  Bounce In follows GetValue each frame
+Bounce Out ends 100.0
+  Bounce Out follows GetValue each frame
+Bounce InOut ends 100.0
+  Bounce InOut follows GetValue each frame
+Elastic In ends 100.0
+  Elastic In follows GetValue each frame
+Elastic Out ends 100.0
+  Elastic Out follows GetValue each frame
+Elastic InOut ends 100.0
+  Elastic InOut follows GetValue each frame
+Exponential In ends 100.0
+  Exponential In follows GetValue each frame
+Exponential Out ends 100.0
+  Exponential Out follows GetValue each frame
+Exponential InOut ends 100.0
+  Exponential InOut follows GetValue each frame
+Circular In ends 100.0
+  Circular In follows GetValue each frame
+Circular Out ends 100.0
+  Circular Out follows GetValue each frame
+Circular InOut ends 100.0
+  Circular InOut follows GetValue each frame
+Cubic In ends 100.0
+  Cubic In follows GetValue each frame
+Cubic Out ends 100.0
+  Cubic Out follows GetValue each frame
+Cubic InOut ends 100.0
+  Cubic InOut follows GetValue each frame
+Bezier In TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Bezier Out TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Bezier InOut TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Spring In TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Spring Out TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+Spring InOut TweenInfo.new TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+a pseudo-instance's CornerRadius ends 12.0
+  a pseudo-instance's CornerRadius 0.0 1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0 10.0 11.0 12.0 12.0
+  a pseudo-instance's CornerRadius StyledPropertiesChanged frames 1-12 1 1 1 1 1 1 1 1 1 1 1 1 | frames 15-20 0 0 0 0 0 0 | Rotation's signal 0
+F's own Rotation ends 100.0
+  F's own Rotation 0.0 8.3 16.7 25.0 33.3 41.7 50.0 58.3 66.7 75.0 83.3 91.7 100.0 100.0
+  F's own Rotation StyledPropertiesChanged frames 1-12 1 1 1 1 1 1 1 1 1 1 1 1 | frames 15-20 0 0 0 0 0 0 | Rotation's signal each frame
