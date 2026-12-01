@@ -262,13 +262,32 @@ struct TweenData {
 #[derive(Default)]
 struct Tweens {
     data: FxHashMap<InstanceId, TweenData>,
-    /// Playing, delayed and paused tweens (stepped from the end; swap-remove on finish)
+    /// The tweens a step goes over, from the end (measured, 0.747 client and server, tools/parity/probes/tween_order.luau): Play()
+    /// puts a tween last (taking it out first if it is here, the list's last taking its place); a step passes over a paused one and
+    /// takes one out where it reaches it cancelled or it completes there, the list's last taking its place
     active: Vec<InstanceId>,
     /// (target, property) -> the tween that last took it with Play()
     owners: FxHashMap<(InstanceId, NameId), InstanceId>,
-    /// Tweens that lost a property to a later Play(), cancelled before the next step if they own
-    /// none of their properties any more
+    /// Tweens a later Play() took their last property from: out of `active` at that Play(), cancelled at the next step's start in
+    /// the order of those Play() calls if still playing, delayed or paused then (one played again in between is cancelled too)
     displaced: Vec<InstanceId>,
+    /// PlaybackState's items, read by id in the step
+    states: States,
+}
+
+#[derive(Default, Clone, Copy)]
+struct States {
+    name: Option<NameId>,
+    playing: Option<EnumItemId>,
+    delayed: Option<EnumItemId>,
+    paused: Option<EnumItemId>,
+}
+
+impl States {
+    /// Whether `state` is one of `items` (a missing item matches nothing)
+    fn is(state: Option<EnumItemId>, items: &[Option<EnumItemId>]) -> bool {
+        state.is_some() && items.contains(&state)
+    }
 }
 
 type Shared = Rc<RefCell<Tweens>>;
@@ -360,17 +379,25 @@ fn set_state(engine: &Engine, tween: InstanceId, name: &str) {
     core::raw_set(&mut state, &engine.reflection, &hooks, tween, playback, Value::EnumItem(item));
 }
 
-/// PlaybackState changes first, then Completed (both deferred events).
-fn finish(engine: &Engine, tweens: &Shared, tween: InstanceId, name: &str) {
+/// PlaybackState changes first, then Completed (both deferred events). A listed tween stays listed until a step reaches it.
+fn finish(engine: &Engine, tween: InstanceId, name: &str) {
     set_state(engine, tween, name);
     if let (Some(completed), Some(item)) = (engine.reflection.name_id("Completed"), engine.reflection.enum_item("PlaybackState", name)) {
         core::fire_event(&mut engine.state.borrow_mut(), tween, completed, vec![Value::EnumItem(item)]);
     }
-    let mut shared = tweens.borrow_mut();
-    if let Some(index) = shared.active.iter().position(|t| *t == tween) {
-        shared.active.swap_remove(index);
-        engine.state.borrow_mut().dom.unpin(tween);
-    }
+}
+
+/// The tween's PlaybackState item.
+fn state_item(engine: &Engine, states: States, tween: InstanceId) -> Option<EnumItemId> {
+    engine.state.borrow().dom.raw_get(tween, states.name?).and_then(Value::as_enum)
+}
+
+/// Takes a tween out of the step's list, the list's last taking its place (and lets it go); false if it was not listed.
+fn unlist(engine: &Engine, shared: &mut Tweens, tween: InstanceId) -> bool {
+    let Some(index) = shared.active.iter().position(|t| *t == tween) else { return false };
+    shared.active.swap_remove(index);
+    engine.state.borrow_mut().dom.unpin(tween);
+    true
 }
 
 fn owns(shared: &Tweens, tween: InstanceId, data: &TweenData, name: NameId) -> bool {
@@ -654,13 +681,14 @@ fn end_iteration(engine: &Engine, tweens: &Shared, tween: InstanceId) {
         (repeat, delayed)
     };
     if !repeat {
-        finish(engine, tweens, tween, "Completed");
+        finish(engine, tween, "Completed");
     } else if delayed {
         set_state(engine, tween, "Delayed");
     }
 }
 
-fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId, delta: f64) -> LuaResult<()> {
+/// One step of a playing or delayed tween (`delayed`: its PlaybackState reads Delayed).
+fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId, delayed: bool, delta: f64) -> LuaResult<()> {
     let (owned, count) = {
         let shared = tweens.borrow();
         let Some(data) = shared.data.get(&tween) else { return Ok(()) };
@@ -668,11 +696,8 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
         (owned, data.properties.len())
     };
     if owned.is_empty() && count > 0 {
-        finish(engine, tweens, tween, "Cancelled");
-        return Ok(());
-    }
-    let current = state_name(engine, tween);
-    if current == "Paused" {
+        // (not reached: Play() takes a tween's properties, and the Play() that takes another's last one unlists that one)
+        finish(engine, tween, "Cancelled");
         return Ok(());
     }
     // The delay's leftover time is dropped; this step writes nothing
@@ -693,7 +718,7 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
             if needs_start {
                 capture(lua, engine, tweens, tween)?;
             }
-            if current == "Delayed" {
+            if delayed {
                 set_state(engine, tween, "Playing");
             }
         }
@@ -729,36 +754,44 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
 
 /// Once per render frame (the Tween phase): every tween's elapsed time grows by the frame's dt.
 fn step_tweens(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, render_delta: f64) -> LuaResult<()> {
-    {
+    let states = {
         let shared = tweens.borrow();
         if shared.displaced.is_empty() && shared.active.is_empty() {
             return Ok(());
         }
-    }
+        shared.states
+    };
     let delta = f32r(render_delta);
-    let displaced = std::mem::take(&mut tweens.borrow_mut().displaced);
-    for tween in displaced {
-        let cancel = {
-            let shared = tweens.borrow();
-            let active = shared.active.contains(&tween);
-            let data = &shared.data[&tween];
-            let owns_any = data.properties.is_empty() || data.properties.iter().any(|p| owns(&shared, tween, data, p.name));
-            active && !owns_any
-        };
-        if cancel {
-            finish(engine, tweens, tween, "Cancelled");
+    if !tweens.borrow().displaced.is_empty() {
+        let displaced = std::mem::take(&mut tweens.borrow_mut().displaced);
+        for tween in displaced {
+            if States::is(state_item(engine, states, tween), &[states.playing, states.delayed, states.paused]) {
+                finish(engine, tween, "Cancelled");
+            }
+            engine.state.borrow_mut().dom.unpin(tween);
         }
     }
-    let mut index = tweens.borrow().active.len() as i64;
+    // From the list's end, a paused tween kept in its place; one reached that was cancelled since, or that completes in its step,
+    // leaves the list there, the list's last (stepped already) taking its place
+    let mut index = tweens.borrow().active.len();
     while index >= 1 {
-        let len = tweens.borrow().active.len() as i64;
+        let len = tweens.borrow().active.len();
         if index > len {
             index = len;
             continue;
         }
-        let tween = tweens.borrow().active[(index - 1) as usize];
+        let tween = tweens.borrow().active[index - 1];
         index -= 1;
-        step_tween(lua, engine, tweens, tween, delta)?;
+        let state = state_item(engine, states, tween);
+        if States::is(state, &[states.playing, states.delayed]) {
+            step_tween(lua, engine, tweens, tween, state == states.delayed, delta)?;
+            if States::is(state_item(engine, states, tween), &[states.playing, states.delayed]) {
+                continue;
+            }
+        } else if States::is(state, &[states.paused]) {
+            continue;
+        }
+        unlist(engine, &mut tweens.borrow_mut(), tween);
     }
     Ok(())
 }
@@ -832,6 +865,10 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         return;
     };
     let tweens: Shared = Rc::default();
+    {
+        let item = |name: &str| reflection.enum_item("PlaybackState", name);
+        tweens.borrow_mut().states = States { name: reflection.name_id("PlaybackState"), playing: item("Playing"), delayed: item("Delayed"), paused: item("Paused") };
+    }
     let n = |name: &str| reflection.name_id(name);
     // A freed (unreachable, inactive) tween releases its target
     let shared = tweens.clone();
@@ -903,7 +940,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         }));
     }
     // Play from Begin reports Delayed when there is a DelayTime; from Completed / Cancelled it
-    // reports Playing even though the delay still runs (measured). Play on a paused tween resumes.
+    // reports Playing even though the delay still runs (measured). Play on a paused tween resumes, taking its properties again.
     if let Some(name) = n("Play") {
         let shared = tweens.clone();
         behaviors.add_method(tween_class, name, method(move |_, engine, _, args| {
@@ -914,16 +951,19 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             let current = state_name(engine, tween);
             if current == "Playing" || current == "Delayed" {
                 return Ok(none());
-            } else if current == "Paused" {
+            }
+            let resumed = current == "Paused";
+            if resumed {
                 set_state(engine, tween, "Playing");
-                return Ok(none());
             }
             let (delay, loose) = {
                 let shared = shared.borrow();
                 let data = &shared.data[&tween];
                 (data.delay, data.target.is_none())
             };
-            set_state(engine, tween, if current == "Begin" && delay > 0.0 { "Delayed" } else { "Playing" });
+            if !resumed {
+                set_state(engine, tween, if current == "Begin" && delay > 0.0 { "Delayed" } else { "Playing" });
+            }
             // (a tween of no instance plays without end: it is never stepped, measured, see create)
             if loose {
                 return Ok(none());
@@ -931,25 +971,31 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             let mut guard = shared.borrow_mut();
             let tweens = &mut *guard;
             let data = tweens.data.get_mut(&tween).unwrap();
-            data.phase = Some(if delay > 0.0 { TweenPhase::Delay } else { TweenPhase::Play });
-            data.delay_elapsed = 0.0;
-            data.elapsed = 0.0;
-            data.iteration = 0.0;
-            data.start = None;
+            if !resumed {
+                data.phase = Some(if delay > 0.0 { TweenPhase::Delay } else { TweenPhase::Play });
+                data.delay_elapsed = 0.0;
+                data.elapsed = 0.0;
+                data.iteration = 0.0;
+                data.start = None;
+            }
             let Some(target) = data.target else { return Ok(none()) };
             let names: Vec<NameId> = data.properties.iter().map(|p| p.name).collect();
             for name in names {
-                if let Some(previous) = tweens.owners.insert((target, name), tween) {
-                    if previous != tween && !tweens.displaced.contains(&previous) {
-                        tweens.displaced.push(previous);
-                    }
+                let Some(previous) = tweens.owners.insert((target, name), tween) else { continue };
+                // A tween that loses its last property leaves the list now (one that keeps a property plays on in its place)
+                if previous == tween || tweens.data.get(&previous).is_none_or(|data| data.properties.iter().any(|p| owns(tweens, previous, data, p.name))) {
+                    continue;
+                }
+                unlist(engine, tweens, previous);
+                if !tweens.displaced.contains(&previous) {
+                    tweens.displaced.push(previous);
+                    engine.state.borrow_mut().dom.pin(previous);
                 }
             }
-            if !tweens.active.contains(&tween) {
-                tweens.active.push(tween);
-                // A playing tween stays alive without script references
-                engine.state.borrow_mut().dom.pin(tween);
-            }
+            // Last in the list (out of its place first); a listed tween stays alive without script references
+            unlist(engine, tweens, tween);
+            tweens.active.push(tween);
+            engine.state.borrow_mut().dom.pin(tween);
             Ok(none())
         }));
     }
@@ -963,14 +1009,14 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             Ok(none())
         }));
     }
-    // Cancel leaves the properties where they are; Cancel on an idle tween does nothing
+    // Cancel leaves the properties where they are; Cancel on an idle tween does nothing. A listed tween leaves the list when the
+    // next step reaches it
     if let Some(name) = n("Cancel") {
-        let shared = tweens.clone();
         behaviors.add_method(tween_class, name, method(move |_, engine, _, args| {
             let tween = tween_of(args)?;
             let current = state_name(engine, tween);
             if matches!(current.as_str(), "Playing" | "Delayed" | "Paused") {
-                finish(engine, &shared, tween, "Cancelled");
+                finish(engine, tween, "Cancelled");
             }
             Ok(none())
         }));

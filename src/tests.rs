@@ -14641,6 +14641,76 @@ fn a_color3_tween_blends_its_channels_linearly() {
     assert!(output.iter().any(|line| line.ends_with("ok")), "{output:?}");
 }
 
+/// The order a step goes over the tweens, and so the order of its Changed and Completed events (measured in roblox-sim's 0.747
+/// client and server and Studio 0.748's edit session, tools/parity/probes/tween_order.luau): from the list's end; Cancel and Pause
+/// leave a tween in its place, the step taking a cancelled one out where it reaches it (the list's last taking its place) and
+/// passing over a paused one; Play puts a tween last, out of its place first; a tween that loses its last property to another's
+/// Play leaves the list at that Play and is cancelled at the next step, even if it played again in between.
+#[test]
+fn tweens_step_in_the_order_a_client_keeps_them() {
+    let (lua, engine) = start_with(Options { mode: "play".into(), ..Options::default() });
+    engine.state.borrow_mut().sched.set_main_thread(&lua.current_thread());
+    run(
+        &lua,
+        &engine,
+        r#"
+        local TweenService = game:GetService("TweenService")
+        local Log = {}
+        shared.Values = {}
+        function shared.Make(Name)
+            local Value = shared.Values[Name]
+            if not Value then
+                Value = Instance.new("NumberValue")
+                Value.Parent = workspace
+                Value.Changed:Connect(function()
+                    table.insert(Log, Name)
+                end)
+                shared.Values[Name] = Value
+            end
+            local Tween = TweenService:Create(Value, TweenInfo.new(10, Enum.EasingStyle.Linear), { Value = Value.Value + 1000 })
+            Tween.Completed:Connect(function(State)
+                table.insert(Log, (if State == Enum.PlaybackState.Cancelled then "x" else "+") .. Name)
+            end)
+            return Tween
+        end
+        function shared.Take()
+            local Text = table.concat(Log)
+            table.clear(Log)
+            return Text
+        end
+        shared.T = {}
+        for _, Name in { "a", "b", "c", "d", "e", "f" } do
+            shared.T[Name] = shared.Make(Name)
+            shared.T[Name]:Play()
+        end
+        "#,
+    );
+    let mut log = Vec::new();
+    for script in [
+        "",
+        // a cancelled tween leaves where the step reaches it, the last (f) taking its place
+        "shared.T.b:Cancel()",
+        "",
+        // a paused one stays in its place; Play puts it last, the last (e) taking its place
+        "shared.T.c:Pause()",
+        "",
+        "shared.T.c:Play()",
+        // a tween losing its last property leaves at that Play (the last, g, taking its place) before the new one goes last
+        "shared.Make('g'):Play() shared.C2 = shared.Make('d') shared.C2:Play()",
+        // played again before the step, it is cancelled with the one it took the property back from
+        "shared.T.f:Pause() shared.C3 = shared.Make('f') shared.C3:Play() shared.T.f:Play()",
+        "",
+    ] {
+        run(&lua, &engine, script);
+        scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+        let output = run(&lua, &engine, "print('log ' .. shared.Take())");
+        log.push(output.iter().rev().find_map(|line| line.split_once("log ").map(|(_, log)| log.to_string())).unwrap_or_default());
+    }
+    assert_eq!(log, ["fedcba", "xbfedca", "edcfa", "edfa", "edfa", "cdefa", "xddcgefa", "xfxfcgeda", "cgeda"]);
+    let output = run(&lua, &engine, "print(shared.T.f.PlaybackState.Name, shared.C3.PlaybackState.Name)");
+    assert!(output.iter().any(|line| line.ends_with("Cancelled Cancelled")), "{output:?}");
+}
+
 /// The Input Action System as a 0.747 client answers scripts (tools/parity/probes/input_actions.luau): GetState's defaults;
 /// Fire sets the state at once and queues Pressed / Released, then StateChanged; a value the state holds changes nothing;
 /// Fire acts in an enabled context anywhere (or with no context, in the DataModel) and nowhere else; a Scriptable binding's
