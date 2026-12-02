@@ -427,6 +427,13 @@ pub fn join(server: &Rc<Engine>, joining: &[Joining]) -> Result<(), String> {
         }
         pairs_of.push(pairs);
     }
+    // (what each client's services hold before the copy: a client booting the place's own scripts shows its ReplicatedFirst
+    // scripts that until its load, [`stage`])
+    for (joiner, pairs) in joining.iter().zip(&pairs_of) {
+        let state = joiner.client.state.borrow();
+        let held = pairs.iter().filter(|&&(name, _, _)| name != "ReplicatedFirst").map(|&(_, _, copy)| Held::of(&state, copy)).collect();
+        *joiner.bridge.before_join.borrow_mut() = held;
+    }
     let copying = crate::timing::start("loopback: join: copy");
     // (each list in the order its children came into the containers: Ranks, which stop here)
     let ranks = std::mem::take(&mut *joining[0].bridge.ranks.borrow_mut());
@@ -487,6 +494,211 @@ pub fn join(server: &Rc<Engine>, joining: &[Joining]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A client service's values and attributes as it held them before the join's copy ([`stage`])
+pub struct Held {
+    service: InstanceId,
+    props: Vec<(NameId, Value)>,
+    attributes: Vec<(Str, Value)>,
+}
+
+impl Held {
+    fn of(state: &State, service: InstanceId) -> Held {
+        let instance = state.dom.at(service);
+        let props = instance.props.iter().map(|(name, value)| (name, value.clone())).collect();
+        Held { service, props, attributes: attributes_of(instance) }
+    }
+}
+
+/// An instance's attributes, in their order
+fn attributes_of(instance: &crate::dom::Instance) -> Vec<(Str, Value)> {
+    if instance.has_cold() { instance.cold().attributes.iter().cloned().collect() } else { Vec::new() }
+}
+
+/// The services whose part of the load a 0.747 client takes first, in this order (measured: [`stage`]); the other containers'
+/// follow, in [`CONTAINERS`]' order
+const ARRIVAL: [&str; 9] = ["Lighting", "SoundService", "StarterPack", "StarterGui", "StarterPlayer", "Workspace", "Players", "Teams", "ReplicatedStorage"];
+
+/// What a client booting the place's own scripts takes in at its load, after its ReplicatedFirst scripts started ([`stage`])
+pub struct Load {
+    /// By service, in the order they arrive
+    services: Vec<Arrival>,
+    /// The local player's children that arrive after the DataModel's Loaded: StarterGear, then Backpack and any other
+    after: Vec<InstanceId>,
+    player: Option<InstanceId>,
+}
+
+/// A service's part of a [`Load`]: the values its server gives it that differ from what it held before the join, the server's
+/// attributes when they differ, and the children that come into it, in their order
+struct Arrival {
+    service: InstanceId,
+    values: Vec<(NameId, Value)>,
+    attributes: Option<Vec<(Str, Value)>>,
+    children: Vec<InstanceId>,
+}
+
+/// A joined loopback client booting the place's own scripts (loopback/mod.rs boot), before its ReplicatedFirst scripts start: the
+/// join's copy is taken back to what a 0.747 client holds when they start, and the rest kept for its [`Load`] (None for a client
+/// with nothing held: not a joined loopback client, or one staged already).
+///
+/// Measured, roblox-sim 0.747 (one server, a client in a process of its own, offline; a place `rojo build` made with values,
+/// attributes and children in nine services, 40 and 20,000 parts, StreamingEnabled, Deferred and Immediate; two takes each, kit
+/// parity-backlog/probe/boot-rf-tree): at the first ReplicatedFirst script's first line the Workspace holds its Camera only, and
+/// the other containers nothing but ReplicatedFirst's own and Players' local player, which holds PlayerGui and PlayerScripts, both
+/// empty. The services read the values a client starts with (Gravity 196.2, ClockTime 14, StarterPlayer.CameraMaxZoomDistance
+/// 400) and have no attributes, while the local player's own values are the server's (CameraMaxZoomDistance 50, TeamColor,
+/// Neutral); its Team is nil (Teams is empty) and GetTagged finds nothing. The rest comes at the load ([`load`]). The services'
+/// part arrives in [`ARRIVAL`]'s order, each service's values before its children: Lighting, SoundService, StarterPack, StarterGui,
+/// StarterPlayer, Workspace, Players, Teams, then ReplicatedStorage's (a session sent one Script of it first and its BaseParts,
+/// the Workspace's included, after everything else: not followed, a service's children arrive in their order, each whole).
+///
+/// The copy's children are taken out of the tree with no events (nothing of the client ran yet: the join made them with none),
+/// kept (pinned) until they enter, and its services' values and attributes put back as they were.
+pub fn stage(engine: &Rc<Engine>) -> Option<Load> {
+    let endpoint = engine.loopback()?;
+    let bridge = &endpoint.bridge;
+    if endpoint.side != Side::Client || !bridge.joined.get() {
+        return None;
+    }
+    let held = std::mem::take(&mut *bridge.before_join.borrow_mut());
+    if held.is_empty() {
+        return None;
+    }
+    let filter = bridge.filter.borrow().clone()?;
+    let reflection = &engine.reflection;
+    let world = engine.world();
+    let player = world.local_player;
+    // (what a look makes is made now, so it is taken out with the rest and a look before the load makes nothing new: the
+    // services' Studio-only children of a place's snapshot, its player's starting children with PlayerScripts, no second Backpack)
+    for held in &held {
+        crate::lua::instance::materialize(engine, held.service);
+    }
+    if let Some(player) = player {
+        crate::services::starting::make(engine, player);
+    }
+    let kept = [reflection.class_id("PlayerGui"), reflection.class_id("PlayerScripts")];
+    // (the Workspace's SignalBehavior is the server's from the start: the scripts' events run as it says, and no Changed comes)
+    let signal_behavior = reflection.name_id("SignalBehavior");
+    let rank = |name: &str| ARRIVAL.iter().position(|&n| n == name).unwrap_or_else(|| ARRIVAL.len() + CONTAINERS.iter().position(|&n| n == name).unwrap_or(CONTAINERS.len()));
+    let mut services: Vec<(usize, Arrival)> = Vec::with_capacity(held.len());
+    let mut after = Vec::new();
+    {
+        let mut state = engine.state.borrow_mut();
+        for Held { service, props, attributes } in held {
+            let Some(instance) = state.dom.get(service) else { continue };
+            let class = instance.class;
+            let mut props = props;
+            if let Some(name) = signal_behavior
+                && let Some(value) = instance.props.get(name)
+            {
+                match props.binary_search_by_key(&name, |&(n, _)| n) {
+                    Ok(at) => props[at].1 = value.clone(),
+                    Err(at) => props.insert(at, (name, value.clone())),
+                }
+            }
+            let before = |name: NameId| props.binary_search_by_key(&name, |&(n, _)| n).ok().map(|at| &props[at].1);
+            let values: Vec<(NameId, Value)> = instance
+                .props
+                .iter()
+                .filter(|&(name, value)| filter.replicates(reflection, class, name) && !before(name).is_some_and(|held| held.same(value)))
+                .map(|(name, value)| (name, value.clone()))
+                .collect();
+            let now = attributes_of(instance);
+            let differ = now.len() != attributes.len() || now.iter().zip(&attributes).any(|(a, b)| a.0 != b.0 || !a.1.same(&b.1));
+            let children: Vec<InstanceId> = instance.children.iter().copied().filter(|&child| Some(child) != player && child != world.camera).collect();
+            let order = rank(&reflection.class(class).name);
+            let target = state.dom.at_mut(service);
+            target.props = crate::dom::Props::from(props);
+            if differ {
+                target.set_attributes(attributes.into());
+            }
+            for &child in &children {
+                state.dom.detach(child);
+                state.dom.pin(child);
+            }
+            services.push((order, Arrival { service, values, attributes: differ.then_some(now), children }));
+        }
+        if let Some(player) = player {
+            let mut others: Vec<InstanceId> = state.dom.at(player).children.iter().copied().filter(|&child| !kept.contains(&Some(state.dom.at(child).class))).collect();
+            // (StarterGear first, then Backpack: measured)
+            if let Some(gear) = reflection.class_id("StarterGear")
+                && let Some(at) = others.iter().position(|&child| state.dom.at(child).class == gear)
+            {
+                let gear = others.remove(at);
+                others.insert(0, gear);
+            }
+            for &child in &others {
+                state.dom.detach(child);
+                state.dom.pin(child);
+            }
+            after = others;
+        }
+    }
+    services.sort_by_key(|&(order, _)| order);
+    // (its Team as the empty Teams gives it: nil)
+    if let Some(player) = player {
+        crate::services::teams::settle_local_player(engine, player, true);
+    }
+    Some(Load { services: services.into_iter().map(|(_, arrival)| arrival).collect(), after, player })
+}
+
+/// A staged client's load ([`stage`]), right after its ReplicatedFirst scripts started, in the frame they start (measured, 7 of
+/// 8 takes; one Immediate take took two frames): service by service, the values its server gives it (each one's Changed: a 0.747
+/// client fired Lighting's ClockTime and TimeOfDay, StarterPlayer's CameraMaxZoomDistance, the Workspace's Gravity, WorldPivot,
+/// StreamingEnabled and Terrain, Players' PreferredPlayers), its attributes (none fired AttributeChanged), then its children, each
+/// entering as a tree the server sends after the join does (DescendantAdded, the tagged instances' added signals, ChildAdded; a
+/// Team in Teams gives the local player its Team; WaitForChild resumes). As the server's: no work-clock price (the join's copy
+/// had none), no script starts (the boot queues them), and a tool's move is not the client's own.
+pub fn load(engine: &Rc<Engine>, load: &Load) {
+    let Some(endpoint) = engine.loopback() else { return };
+    let muted = crate::scheduler::Muted::raise(&engine.state.borrow().sched.muted);
+    endpoint.bridge.receiving.set(true);
+    let reflection = &engine.reflection;
+    for arrival in &load.services {
+        {
+            let hooks = engine.hooks.borrow();
+            let mut state = engine.state.borrow_mut();
+            for (name, value) in &arrival.values {
+                core::raw_set(&mut state, reflection, &hooks, arrival.service, *name, value.clone());
+            }
+            if let Some(attributes) = &arrival.attributes {
+                state.dom.at_mut(arrival.service).set_attributes(attributes.clone().into());
+                crate::styles::attribute_changed(&mut state, arrival.service);
+            }
+        }
+        for &child in &arrival.children {
+            enter(engine, child, arrival.service);
+        }
+    }
+    endpoint.bridge.receiving.set(false);
+    drop(muted);
+}
+
+/// A staged client's arrivals after its DataModel's Loaded fired ([`stage`]): its player's StarterGear, then its Backpack (measured:
+/// each one's ChildAdded after Loaded's handlers, in that order)
+pub fn load_after(engine: &Rc<Engine>, load: &Load) {
+    let (Some(endpoint), Some(player)) = (engine.loopback(), load.player) else { return };
+    let muted = crate::scheduler::Muted::raise(&engine.state.borrow().sched.muted);
+    endpoint.bridge.receiving.set(true);
+    for &child in &load.after {
+        enter(engine, child, player);
+    }
+    endpoint.bridge.receiving.set(false);
+    drop(muted);
+}
+
+/// One of a load's children entering its parent, as a tree the server sends does ([`apply`]'s Tree), past a class's Parent lock
+/// (Terrain, StarterPlayer's script folders: the engine's own move)
+fn enter(engine: &Rc<Engine>, child: InstanceId, parent: InstanceId) {
+    #[cfg(feature = "bundles")]
+    crate::project::model_assets::before_parent(engine, child, parent);
+    let hooks = engine.hooks.borrow();
+    let mut state = engine.state.borrow_mut();
+    if state.dom.get(child).is_some() {
+        state.dom.unpin(child);
+        let _ = core::set_parent_unlocked(&mut state, &engine.reflection, &hooks, child, Some(parent));
+    }
 }
 
 /// A track's change on a linked engine (animation/mod.rs replicate): on the server, logged in its place among the frame's changes

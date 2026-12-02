@@ -399,9 +399,12 @@ pub fn recorded(engine: &Rc<Engine>) -> Rc<Engine> {
 /// PlayerScripts, then runs every enabled LocalScript under ReplicatedFirst, its PlayerScripts, PlayerGui and Backpack, and
 /// every enabled Script whose RunContext is Client anywhere, the Starter containers too (so StarterPlayerScripts' Client
 /// Script runs there and as its PlayerScripts copy): ReplicatedFirst's first, in their tree order, before the game is loaded
-/// (IsLoaded false); then the game is loaded: the rest's starts are queued in [`load_order`] and the DataModel's Loaded fires
-/// after them (services/starting.rs "Loaded"). The server starts its scripts in the tree's order, one a session gives (a
-/// session's order differs between sessions of one file: E12 in docs/engine.md). Each starts once.
+/// (IsLoaded false), in a place that has not arrived yet (replicate.rs `stage`: the Workspace holds its Camera, the other
+/// containers nothing, the services their starting values, the player its PlayerGui and PlayerScripts); then the game loads:
+/// the rest of the place arrives, its events fired (replicate.rs `load`), StarterPlayerScripts' children are copied into
+/// PlayerScripts, the rest's starts are queued in [`load_order`] and the DataModel's Loaded fires after them (services/starting.rs
+/// "Loaded"); then the player's StarterGear and Backpack arrive. The server starts its scripts in the tree's order, one a session
+/// gives (a session's order differs between sessions of one file: E12 in docs/engine.md). Each starts once.
 pub fn boot(lua: &Lua, engine: &Rc<Engine>, side: Side) -> Result<(), String> {
     if side == Side::Server {
         let (scripts, _) = eligible(engine, side);
@@ -412,12 +415,24 @@ pub fn boot(lua: &Lua, engine: &Rc<Engine>, side: Side) -> Result<(), String> {
         crate::scripts::open(&mut engine.state.borrow_mut());
         return Ok(());
     }
-    copy_player_scripts(engine);
+    let staged = replicate::stage(engine);
+    if staged.is_none() {
+        copy_player_scripts(engine);
+    }
     let (scripts, first) = eligible(engine, side);
     crate::services::starting::begin_load(&mut engine.state.borrow_mut());
     let started = scripts[..first].iter().try_for_each(|&script| crate::scripts::start_now(lua, engine, script));
+    // (the load, before scripts that come to run start: the boot queues them)
+    let rest = match &staged {
+        Some(load) => {
+            replicate::load(engine, load);
+            copy_player_scripts(engine);
+            let (scripts, first) = eligible(engine, side);
+            load_order(engine, &scripts[first..])
+        }
+        None => load_order(engine, &scripts[first..]),
+    };
     crate::scripts::open(&mut engine.state.borrow_mut());
-    let rest = load_order(engine, &scripts[first..]);
     {
         let mut state = engine.state.borrow_mut();
         for script in rest {
@@ -425,6 +440,9 @@ pub fn boot(lua: &Lua, engine: &Rc<Engine>, side: Side) -> Result<(), String> {
         }
     }
     crate::services::starting::finish_load(engine);
+    if let Some(load) = &staged {
+        replicate::load_after(engine, load);
+    }
     started.map_err(|error| error.to_string())
 }
 

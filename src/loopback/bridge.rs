@@ -326,6 +326,9 @@ pub struct Bridge {
     /// The client is taking its server's messages (its receive point, loopback/mod.rs receive): a move it makes then is the
     /// server's, never its own (services/tools.rs)
     pub receiving: Cell<bool>,
+    /// What the client's services held before the join's copy (its values, its attributes), which a client booting the place's
+    /// own scripts shows its ReplicatedFirst scripts until its load (replicate.rs [`super::replicate::stage`])
+    pub before_join: RefCell<Vec<super::replicate::Held>>,
 }
 
 /// What a bundle import made below a server instance whose client copy is on its way, as it was at the import: the copy takes it
@@ -366,6 +369,7 @@ impl Bridge {
             client: RefCell::new(std::rc::Weak::new()),
             deferred: Default::default(),
             receiving: Cell::new(false),
+            before_join: Default::default(),
         }
     }
 

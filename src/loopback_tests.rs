@@ -1370,8 +1370,8 @@ fn a_client_starts_a_places_scripts_in_a_sessions_order() {
     );
 }
 
-/// A script that a ReplicatedFirst script disables or takes out as it starts does not start at the load, as a queued start's
-/// script disabled or moved out before its turn does not (scripts.rs)
+/// A script that a ReplicatedFirst script disables or takes out in what it deferred (after the load, before the starts the load
+/// queued) does not start, as a queued start's script disabled or moved out before its turn does not (scripts.rs)
 #[test]
 fn what_replicated_first_turns_off_does_not_start_at_the_load() {
     let root = scratch("boot-off");
@@ -1380,7 +1380,7 @@ fn what_replicated_first_turns_off_does_not_start_at_the_load() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     };
-    write("c/ReplicatedFirst/A.client.luau", "workspace.W.Enabled = false\ngame:GetService('ReplicatedStorage').Q.Parent = nil");
+    write("c/ReplicatedFirst/A.client.luau", "task.defer(function()\n\tworkspace.W.Enabled = false\n\tgame:GetService('ReplicatedStorage').Q.Parent = nil\nend)");
     for (dir, name) in [("ReplicatedStorage", "Q"), ("Workspace", "W"), ("Workspace", "Z")] {
         write(&format!("c/{dir}/{name}.server.luau"), "print('start', script.Name)");
         write(&format!("c/{dir}/{name}.meta.json"), r#"{"properties": {"RunContext": "Client"}}"#);
@@ -1461,6 +1461,135 @@ fn a_clients_replicated_first_starts_before_its_game_loads() {
         "{lines:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A client's ReplicatedFirst scripts start in a place that has not arrived: the Workspace holds its Camera, the other containers
+/// nothing, the services their starting values, the player its PlayerGui and an empty PlayerScripts, its Team nil; the load brings
+/// the rest with its events (the services' changed values, their children, a team's Team, the tagged instances, WaitForChild),
+/// then the starts and Loaded, then the player's StarterGear and Backpack. (roblox-sim 0.747, two takes alike, kit
+/// parity-backlog/probe/boot-rf-tree; replicate.rs stage.)
+#[test]
+fn replicated_first_starts_in_a_place_that_has_not_arrived() {
+    let root = scratch("boot-rf-tree");
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let a = r#"local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local CS = game:GetService("CollectionService")
+local function L(...) print("trace", ...) end
+local function Kids(P) local T = {} for _, C in P:GetChildren() do table.insert(T, C.Name) end table.sort(T) return "{" .. table.concat(T, ",") .. "}" end
+local Added = 0
+game.DescendantAdded:Connect(function() Added += 1 end)
+for _, N in { "Lighting", "Workspace", "StarterPlayer", "Teams", "ReplicatedStorage" } do
+	local S = game:GetService(N)
+	S.ChildAdded:Connect(function(C) L(N .. ".ChildAdded " .. C.Name) end)
+	S.Changed:Connect(function(P) L(N .. ".Changed " .. P) end)
+	S.AttributeChanged:Connect(function(A) L(N .. ".AttributeChanged " .. A) end)
+end
+LP.ChildAdded:Connect(function(C) L("LocalPlayer.ChildAdded " .. C.Name) end)
+LP:GetPropertyChangedSignal("Team"):Connect(function() L("LocalPlayer.Team " .. tostring(LP.Team)) end)
+LP.PlayerScripts.ChildAdded:Connect(function(C) L("PlayerScripts.ChildAdded " .. C.Name) end)
+CS:GetInstanceAddedSignal("T"):Connect(function(I) L("tagged " .. I.Name) end)
+task.spawn(function() workspace:WaitForChild("Marker") L("WaitForChild Marker") end)
+task.spawn(function() LP:WaitForChild("Backpack") L("WaitForChild Backpack") end)
+local function Snap(Tag)
+	L(Tag, "ws=" .. Kids(workspace), "rs=" .. Kids(game:GetService("ReplicatedStorage")), "teams=" .. Kids(game:GetService("Teams")),
+		"lp=" .. Kids(LP), "ps=" .. Kids(LP.PlayerScripts), "grav=" .. workspace.Gravity, "clock=" .. game:GetService("Lighting").ClockTime,
+		"zoom=" .. game:GetService("StarterPlayer").CameraMaxZoomDistance, "lpzoom=" .. LP.CameraMaxZoomDistance, "attr=" .. tostring(workspace:GetAttribute("WsAttr")),
+		"team=" .. tostring(LP.Team), "tagged=" .. #CS:GetTagged("T"), "added=" .. Added, "loaded=" .. tostring(game:IsLoaded()))
+end
+Snap("start")
+game.Loaded:Connect(function() Snap("Loaded") end)
+task.defer(function() L("defer A") end)
+"#;
+    write("c/ReplicatedFirst/A.client.luau", a);
+    write("c/StarterPlayerScripts/P.client.luau", "print('trace', 'P start', #workspace:GetChildren())");
+    write("c/ReplicatedStorage/Q.server.luau", "print('trace', 'Q start')");
+    write("c/ReplicatedStorage/Q.meta.json", r#"{"properties": {"RunContext": "Client"}}"#);
+    write("c/Workspace/Marker.model.json", r#"{"className": "Part", "properties": {"Anchored": true, "Tags": ["T"]}}"#);
+    write("c/StarterPack/Gear.model.json", r#"{"className": "Tool", "properties": {"RequiresHandle": false}}"#);
+    write(
+        "default.project.json",
+        r#"{"name": "RfTree", "tree": {"$className": "DataModel", "ReplicatedFirst": {"$path": "c/ReplicatedFirst"}, "ReplicatedStorage": {"$path": "c/ReplicatedStorage"},
+            "Workspace": {"$path": "c/Workspace", "$properties": {"Gravity": 100}, "$attributes": {"WsAttr": 7}}, "Lighting": {"$properties": {"ClockTime": 3}},
+            "StarterPlayer": {"$properties": {"CameraMaxZoomDistance": 50}, "StarterPlayerScripts": {"$path": "c/StarterPlayerScripts"}}, "StarterPack": {"$path": "c/StarterPack"},
+            "Teams": {"Red": {"$className": "Team", "$properties": {"TeamColor": {"BrickColor": 21}, "AutoAssignable": true}}}}}"#,
+    );
+    let project = root.join("default.project.json").to_string_lossy().into_owned();
+    let words: Vec<String> = ["--rojo", &project, "--seconds", "0.2", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let summary = run::run_only(&run::parse(&words, false).unwrap(), &Host::default()).unwrap();
+    let lines = lines(&summary);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    let traced: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("client print: trace ")).collect();
+    assert_eq!(
+        traced,
+        [
+            "start ws={Camera} rs={} teams={} lp={PlayerGui,PlayerScripts} ps={} grav=196.1999969482422 clock=14 zoom=400 lpzoom=50 attr=nil team=nil tagged=0 added=0 loaded=false",
+            "defer A",
+            "Lighting.Changed TimeOfDay",
+            "Lighting.Changed ClockTime",
+            "StarterPlayer.Changed CameraMaxZoomDistance",
+            "StarterPlayer.ChildAdded StarterPlayerScripts",
+            "StarterPlayer.ChildAdded StarterCharacterScripts",
+            "Workspace.Changed Gravity",
+            "Workspace.ChildAdded Terrain",
+            "tagged Marker",
+            "Workspace.ChildAdded Marker",
+            "Teams.ChildAdded Red",
+            "LocalPlayer.Team Red",
+            "ReplicatedStorage.ChildAdded Q",
+            "PlayerScripts.ChildAdded P",
+            "P start 3",
+            "Q start",
+            "Loaded ws={Camera,Marker,Terrain} rs={Q} teams={Red} lp={Backpack,PlayerGui,PlayerScripts,StarterGear} ps={P} grav=100 clock=3 zoom=50 lpzoom=50 attr=7 team=Red tagged=1 added=13 loaded=true",
+            "LocalPlayer.ChildAdded StarterGear",
+            "LocalPlayer.ChildAdded Backpack",
+            "WaitForChild Marker",
+            "WaitForChild Backpack",
+        ],
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A place with a Studio hierarchy snapshot: its Studio-only instances arrive with the load too, so a ReplicatedFirst script's
+/// look before it makes none on the client (replicate.rs stage materializes the containers first and takes them out)
+#[test]
+fn a_places_studio_only_instances_arrive_with_the_load() {
+    let root = studio_project("boot-rf-studio");
+    std::fs::create_dir_all(root.join("ReplicatedFirst")).unwrap();
+    let a = r#"local Storage = game:GetService("ReplicatedStorage")
+local function Kids(P) local T = {} for _, C in P:GetChildren() do table.insert(T, C.Name) end table.sort(T) return "{" .. table.concat(T, ",") .. "}" end
+print("trace", "start", Kids(workspace), Kids(Storage))
+workspace.ChildAdded:Connect(function(C) print("trace", "Workspace+", C.Name) end)
+Storage.ChildAdded:Connect(function(C) print("trace", "Storage+", C.Name) end)
+game.Loaded:Wait()
+print("trace", "loaded", Kids(workspace), Kids(Storage), Storage.Remotes.Ping.ClassName)
+"#;
+    std::fs::write(root.join("ReplicatedFirst/A.client.luau"), a).unwrap();
+    let words: Vec<String> = ["--roots", &root.to_string_lossy(), "--seconds", "0.2", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let summary = run::run_only(&run::parse(&words, false).unwrap(), &Host::default()).unwrap();
+    let lines = lines(&summary);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    let traced: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("client print: trace ")).collect();
+    assert_eq!(
+        traced,
+        [
+            "start {Camera} {}",
+            "Workspace+ Terrain",
+            "Workspace+ Map",
+            "Storage+ Note",
+            "Storage+ Remotes",
+            "Storage+ Assets",
+            "Storage+ Props",
+            "loaded {Camera,Map,Terrain} {Assets,Note,Props,Remotes} RemoteEvent",
+        ],
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(root.parent().unwrap());
 }
 
 /// `--latency 2`: what one side sends reaches the other a frame later than by default (an echo from the other side takes
