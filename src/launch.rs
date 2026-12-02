@@ -6,7 +6,7 @@
 //!   [--mount Service/Name=<dir|file>]... [--instance Service/Name=<ClassName>]...
 //!   [--rojo <file.project.json> [--rojo-at Service/Name]]
 //!   [--snapshot <Service.rbxm|.rbxmx|.rbx>]... [--snapshot-dir <dir>] [--no-snapshots] [--viewport WxH]
-//!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play]
+//!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play] [--physics on|off]
 //!   [--run-context client|server|loopback] [--client-profile <preset|file.json|{json}>]... [--player Name]
 //!   [--device desktop|touch|gamepad|phone] [--place-id N] [--streaming R] [--offline] [--native] [--verbose]
 //!   [--repo <dir>]
@@ -159,6 +159,7 @@ pub struct Args {
     pub viewport: Option<(f64, f64)>,
     pub scale: Option<f64>,
     pub mode: Option<String>,
+    pub physics: Option<bool>,
     pub run_context: Option<String>,
     pub studio: Option<bool>,
     /// `--identity <2|4|5>`: the script identity the harness's own code runs at, and in a play run at 4 or 5 its VM, the Studio VM
@@ -214,6 +215,11 @@ impl Args {
             "--camera" => self.camera = Some(size(key, &need()?)?),
             "--scale" => self.scale = Some(number(need()?)?),
             "--mode" => self.mode = Some(need()?),
+            "--physics" => self.physics = Some(match need()?.as_str() {
+                "on" => true,
+                "off" => false,
+                _ => return Err("--physics must be on or off".into()),
+            }),
             "--run-context" => self.run_context = Some(need()?),
             "--studio" => {
                 self.studio = Some(match need()?.as_str() {
@@ -363,6 +369,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         RunContext::Edit => names_player,
         RunContext::Client | RunContext::Loopback => true,
     };
+    let defaults = Options::default();
     let options = Options {
         offline: args.offline,
         clips_descendants_supports_rotation: rotation_clipping == "enabled",
@@ -370,6 +377,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         mode,
         run_context,
         studio: args.studio.unwrap_or(true),
+        physics: args.physics.unwrap_or(defaults.physics),
         identity: args.identity.unwrap_or(2),
         explicit_identity: args.identity.is_some(),
         load_module: args.load_module,
@@ -385,7 +393,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         project: project_dir,
         place_prices,
         clock_probe: None,
-        ..Options::default()
+        ..defaults
     };
     let mounts = args
         .mounts
@@ -595,7 +603,7 @@ mod tests {
 
     #[test]
     fn engine_options_are_taken_and_other_arguments_skipped() {
-        let argv: Vec<String> = ["--story", "x.luau", "--verbose", "--viewport", "800x600", "--mount", "ReplicatedStorage/Lib=lib", "--mode", "play", "--headless"]
+        let argv: Vec<String> = ["--story", "x.luau", "--verbose", "--viewport", "800x600", "--mount", "ReplicatedStorage/Lib=lib", "--mode", "play", "--physics", "on", "--headless"]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -606,6 +614,9 @@ mod tests {
         assert_eq!(args.mounts.len(), 1);
         assert!(parse(&["--scale".to_string()]).unwrap_err().contains("needs a value"));
         let prepared = prepare(&args, Path::new("C:/somewhere")).unwrap();
+        assert!(prepared.options.physics);
+        assert_eq!(parse(&split_equals(&["--physics=off".into()])).unwrap().physics, Some(false));
+        assert!(parse(&["--physics".into(), "invalid".into()]).unwrap_err().contains("--physics must be on or off"));
         assert_eq!(prepared.options.profile.device.viewport(), (800.0, 600.0));
         assert!(prepared.roots.is_empty(), "mounts without roots: no implicit project");
         assert!(matches!(&prepared.mounts[0].target, project::MountTarget::Path(path) if Path::new(path).is_absolute()));

@@ -73,7 +73,7 @@ use rbx_dom_weak::types::Variant;
 use crate::{ClassId, Engine, Hooks, InstanceId, NameId, Reflection, State, instance as core, reflection::EnumItemId, value::Value};
 
 /// Names and classes, resolved once at install.
-struct Setup {
+pub(super) struct Setup {
     anchored: NameId,
     can_collide: NameId,
     cframe: NameId,
@@ -102,8 +102,8 @@ struct Setup {
     custom_physical: Option<NameId>,
     massless: Option<NameId>,
     shape: Option<NameId>,
-    /// Each Material's density (PhysicalProperties.new(material), as measured: vendor lune-roblox physical_properties.rs)
-    densities: FxHashMap<EnumItemId, f32>,
+    /// Material defaults in the order returned by PhysicalProperties.new(material).
+    materials: FxHashMap<EnumItemId, [f32; 6]>,
     ball: Option<EnumItemId>,
     cylinder: Option<EnumItemId>,
     wedge_shape: Option<EnumItemId>,
@@ -115,9 +115,11 @@ struct Setup {
 /// The free-fall state of one engine (in [`State`]).
 #[derive(Default)]
 pub struct Gravity {
-    setup: Option<Rc<Setup>>,
+    pub(super) setup: Option<Rc<Setup>>,
+    // The last unshared CFrame removed by write-back. Script and recorder snapshots retain their own values.
+    frame_spare: Option<Rc<Variant>>,
     /// Whether the parts already in the Workspace at the first step have been listed
-    scanned: bool,
+    pub(super) scanned: bool,
     /// Unanchored parts that entered the Workspace, in order (checked each step)
     loose: Vec<InstanceId>,
     listed: FxHashSet<InstanceId>,
@@ -211,7 +213,7 @@ pub fn install(engine: &Rc<Engine>) {
         custom_physical: name("CustomPhysicalProperties"),
         massless: name("Massless"),
         shape: name("Shape"),
-        densities: DENSITIES.iter().filter_map(|&(material, density)| reflection.enum_item("Material", material).map(|item| (item, density))).collect(),
+        materials: crate::derived::MATERIAL_PHYSICAL_PROPERTIES.iter().filter_map(|&(name, values)| reflection.enum_item("Material", name).map(|id| (id, values))).collect(),
         ball: reflection.enum_item("PartType", "Ball"),
         cylinder: reflection.enum_item("PartType", "Cylinder"),
         wedge_shape: reflection.enum_item("PartType", "Wedge"),
@@ -223,6 +225,7 @@ pub fn install(engine: &Rc<Engine>) {
     let body_setup = setup.clone();
     let mut hooks = engine.hooks.borrow_mut();
     let entered = setup.clone();
+    let legacy_flight = !engine.options.physics || engine.options.edit_mode();
     let reflection_for_parent = engine.reflection.clone();
     hooks.hierarchy_changed.push(Box::new(move |state, id, old, new| {
         // (a tree that was in the Workspace's world already, once the first step listed what was there, holds nothing to list:
@@ -241,7 +244,9 @@ pub fn install(engine: &Rc<Engine>) {
             let mut nodes = vec![id];
             nodes.extend(state.dom.descendants(id));
             for node in nodes {
-                note(state, &reflection_for_parent, &entered, node);
+                if legacy_flight {
+                    note(state, &reflection_for_parent, &entered, node);
+                }
                 // (a Humanoid's state machine starts over)
                 super::humanoid::entered(state, &reflection_for_parent, node);
             }
@@ -252,7 +257,7 @@ pub fn install(engine: &Rc<Engine>) {
     watched.extend([setup.anchored, setup.cframe, setup.velocity]);
     watched.extend([setup.assembly_linear, setup.assembly_angular, setup.rot_velocity].into_iter().flatten());
     hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
-        if name == setup.anchored && in_workspace(state, &reflection_for_property, &setup, id) {
+        if legacy_flight && name == setup.anchored && in_workspace(state, &reflection_for_property, &setup, id) {
             note(state, &reflection_for_property, &setup, id);
         } else if name == setup.cframe && !state.gravity.stepping && state.gravity.velocity.contains_key(&id) {
             state.gravity.steered.insert(id);
@@ -376,7 +381,7 @@ fn unsimulated_in_stream(state: &State, setup: &Setup, part: InstanceId) -> bool
 }
 
 /// A replication focus and how far its streamed area holds an assembly's bounding sphere.
-struct Focus {
+pub(super) struct Focus {
     at: Vec3,
     /// An assembly starting with its bounding sphere about this focus simulates while its centre's
     /// distance plus its radius stays within this
@@ -391,7 +396,7 @@ struct Focus {
 /// focus's 32 less (measured in a playtest client of a streaming place: target 400 holds
 /// bounding spheres to 384 about the character and a ReplicationFocus part, 352 about one
 /// AddReplicationFocus adds; target 1,024 to 1,024). A server simulates everywhere (module documentation).
-fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine, foci: &mut Vec<Focus>) -> Option<f32> {
+pub(super) fn reach(state: &State, reflection: &Reflection, setup: &Setup, engine: &Engine, foci: &mut Vec<Focus>) -> Option<f32> {
     foci.clear();
     let world = engine.world();
     let streams = setup.streaming.is_some_and(|name| state.dom.boolean(world.workspace, name) == Some(true));
@@ -432,6 +437,34 @@ fn bounds(state: &State, setup: &Setup, component: &[InstanceId], spheres: &mut 
     let (low, high) = spheres.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(low, high), (centre, _)| (low.min(*centre), high.max(*centre)));
     let middle = (low + high) * 0.5;
     (middle, spheres.iter().map(|(centre, radius)| centre.distance(middle) + radius).fold(0.0, f32::max))
+}
+
+pub(super) fn within_reach(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId,
+    reach_radius: Option<f32>, foci: &[Focus], spheres: &mut Vec<(Vec3, f32)>) -> bool {
+    if let Some(radius) = reach_radius {
+        if component.iter().any(|&other| unsimulated_in_stream(state, setup, other)) {
+            return false;
+        }
+        // one that started about a focus is held to that focus's reach, one that started clear of
+        // every focus falls on wherever it goes (measured: cubes about the character froze with
+        // their velocity as centre distance + half diagonal passed 384, 4-stud ones and a 200-stud
+        // one 200 off fell on past 530)
+        let (centre, radius_of) = bounds(state, setup, component, spheres);
+        let within = |focus: &Focus| focus.at.distance(centre) + radius_of <= focus.reach;
+        let simulates = if state.gravity.velocity.contains_key(&part) {
+            !state.gravity.bounded.contains(&part) || foci.iter().any(within)
+        } else {
+            let starts = foci.iter().any(|focus| within(focus) || focus.added && focus.at.distance(centre) >= radius_of && focus.at.distance(centre) <= radius);
+            if starts && foci.iter().any(|focus| focus.at.distance(centre) < radius_of) {
+                state.gravity.bounded.extend(component.iter().copied());
+            }
+            starts
+        };
+        if !simulates {
+            return false;
+        }
+    }
+    true
 }
 
 /// The simulation step: every free assembly falls for `delta` seconds.
@@ -513,28 +546,8 @@ pub fn step(engine: &Engine, delta: f64) {
                 continue;
             }
         }
-        if let Some(radius) = reach_radius {
-            if component.iter().any(|&other| unsimulated_in_stream(&state, &setup, other)) {
-                continue;
-            }
-            // one that started about a focus is held to that focus's reach, one that started clear of
-            // every focus falls on wherever it goes (measured: cubes about the character froze with
-            // their velocity as centre distance + half diagonal passed 384, 4-stud ones and a 200-stud
-            // one 200 off fell on past 530)
-            let (centre, radius_of) = bounds(&state, &setup, component, &mut spheres);
-            let within = |focus: &Focus| focus.at.distance(centre) + radius_of <= focus.reach;
-            let simulates = if state.gravity.velocity.contains_key(&part) {
-                !state.gravity.bounded.contains(&part) || foci.iter().any(within)
-            } else {
-                let starts = foci.iter().any(|focus| within(focus) || focus.added && focus.at.distance(centre) >= radius_of && focus.at.distance(centre) <= radius);
-                if starts && foci.iter().any(|focus| focus.at.distance(centre) < radius_of) {
-                    state.gravity.bounded.extend(component.iter().copied());
-                }
-                starts
-            };
-            if !simulates {
-                continue;
-            }
+        if !within_reach(&mut state, &setup, component, part, reach_radius, &foci, &mut spheres) {
+            continue;
         }
         fly(&mut state, reflection, &hooks, &setup, component, part, g, dt);
     }
@@ -542,9 +555,7 @@ pub fn step(engine: &Engine, delta: f64) {
         let gravity = &mut state.gravity;
         for &part in &gone {
             gravity.listed.remove(&part);
-            gravity.velocity.remove(&part);
-            gravity.bounded.remove(&part);
-            gravity.spin.remove(&part);
+            gravity.left_flight(part);
         }
         let listed = &gravity.listed;
         gravity.loose.retain(|part| listed.contains(part));
@@ -569,18 +580,13 @@ pub fn step(engine: &Engine, delta: f64) {
     }
 }
 
-/// Each Material's density, as PhysicalProperties.new(material) reads it in a playing client (the table the datatype keeps:
-/// vendor lune-roblox physical_properties.rs, Studio 0.744); a part's Mass is its volume times this (notes/macro bodyprobe.luau).
-const DENSITIES: &[(&str, f32)] = &[
-    ("Plastic", 0.7), ("SmoothPlastic", 0.7), ("Neon", 0.7), ("Wood", 0.35), ("WoodPlanks", 0.35), ("Marble", 2.563),
-    ("Basalt", 2.691), ("Slate", 2.691), ("CrackedLava", 2.691), ("Concrete", 2.403), ("Limestone", 2.691), ("Granite", 2.691),
-    ("Pavement", 2.691), ("Brick", 1.922), ("Pebble", 2.403), ("Cobblestone", 2.691), ("Rock", 2.691), ("Sandstone", 2.691),
-    ("CorrodedMetal", 7.85), ("DiamondPlate", 7.85), ("Foil", 2.7), ("Metal", 7.85), ("Grass", 0.9), ("LeafyGrass", 0.9),
-    ("Sand", 1.602), ("Fabric", 0.7), ("Snow", 0.9), ("Mud", 0.9), ("Ground", 0.9), ("Asphalt", 2.36), ("Salt", 2.165),
-    ("Ice", 0.919), ("Glacier", 0.919), ("Glass", 2.403), ("ForceField", 2.403), ("Air", 0.01), ("Water", 1.0),
-    ("Cardboard", 0.7), ("Carpet", 1.1), ("CeramicTiles", 2.4), ("ClayRoofTiles", 2.0), ("RoofShingles", 2.36),
-    ("Leather", 0.86), ("Plaster", 0.75), ("Rubber", 1.3),
-];
+impl Gravity {
+    pub(super) fn left_flight(&mut self, part: InstanceId) {
+        self.velocity.remove(&part);
+        self.bounded.remove(&part);
+        self.spin.remove(&part);
+    }
+}
 
 /// A free assembly's spin decays this much a second: 0.99913 a 60 Hz frame (notes/macro flyprobe.luau: a 2-stud cube spun at
 /// 6 rad/s read 5.995, 5.990, 5.903 and 5.800 at its 2nd, 3rd, 20th and 40th frames).
@@ -620,6 +626,29 @@ fn own_mass(state: &mut State, reflection: &Reflection, setup: &Setup, part: Ins
     if massless(state, setup, part) && joints::root_part(state, reflection, part).is_some_and(|root| root != part) { 0.0 } else { mass }
 }
 
+pub(super) fn physical_properties(state: &State, setup: &Setup, part: InstanceId) -> [f32; 6] {
+    let custom = setup.custom_physical.and_then(|name| match state.dom.raw_get(part, name) {
+        Some(Value::Dom(variant)) => match &**variant {
+            Variant::PhysicalProperties(rbx_dom_weak::types::PhysicalProperties::Custom(custom)) => Some(*custom),
+            _ => None,
+        },
+        // (a script's PhysicalProperties.new(...) is kept as it was given)
+        Some(Value::Lua(value)) => match &**value {
+            LuaValue::UserData(data) => data
+                .borrow::<lune_roblox::datatypes::types::PhysicalProperties>()
+                .ok()
+                .map(|properties| rbx_dom_weak::types::CustomPhysicalProperties::from(*properties)),
+            _ => None,
+        },
+        _ => None,
+    });
+    if let Some(custom) = custom {
+        return [custom.density(), custom.friction(), custom.elasticity(), custom.friction_weight(), custom.elasticity_weight(), custom.acoustic_absorption()];
+    }
+    let item = setup.material.and_then(|name| state.dom.raw_get(part, name)).and_then(Value::as_enum);
+    item.and_then(|id| setup.materials.get(&id).copied()).unwrap_or(crate::derived::MATERIAL_PHYSICAL_PROPERTIES[0].1)
+}
+
 /// A part's mass, Massless or not ([`massless`] says when it counts), its inertia tensor about its centre of mass and that centre,
 /// in its own frame: a box's from its Size, a sphere's for a Ball, a cylinder's (along X) for a Cylinder, each about the part's
 /// position; a wedge's and a corner wedge's own, half and a third of the box's volume, about their own centres (world/convex.rs
@@ -629,28 +658,7 @@ fn part_body(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3
         Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z),
         _ => Vec3::ONE,
     };
-    let custom = setup.custom_physical.and_then(|name| match state.dom.raw_get(part, name) {
-        Some(Value::Dom(variant)) => match &**variant {
-            Variant::PhysicalProperties(rbx_dom_weak::types::PhysicalProperties::Custom(custom)) => Some(custom.density()),
-            _ => None,
-        },
-        // (a script's PhysicalProperties.new(...) is kept as it was given)
-        Some(Value::Lua(value)) => match &**value {
-            LuaValue::UserData(data) => data
-                .borrow::<lune_roblox::datatypes::types::PhysicalProperties>()
-                .ok()
-                .map(|properties| rbx_dom_weak::types::CustomPhysicalProperties::from(*properties).density()),
-            _ => None,
-        },
-        _ => None,
-    });
-    let density = custom.unwrap_or_else(|| {
-        let material = setup.material.and_then(|name| state.dom.raw_get(part, name)).and_then(|value| match value {
-            Value::EnumItem(item) => Some(*item),
-            _ => None,
-        });
-        material.and_then(|item| setup.densities.get(&item).copied()).unwrap_or(0.7)
-    });
+    let density = physical_properties(state, setup, part)[0];
     let class = state.dom.at(part).class;
     let shape = setup.shape.and_then(|name| state.dom.raw_get(part, name)).and_then(|value| match value {
         Value::EnumItem(item) => Some(*item),
@@ -684,29 +692,41 @@ fn part_body(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3
 }
 
 /// An assembly's mass, centre of mass and inertia about it (world axes).
-struct Body {
-    mass: f32,
-    centre: Vec3,
-    inertia: Mat3,
+#[derive(Clone, Copy)]
+pub(super) struct Body {
+    pub mass: f32,
+    pub centre: Vec3,
+    pub inertia: Mat3,
 }
 
 /// The body of an assembly's parts (`assembly`, its root first: joints::assembly_parts), each counted as the assembly reads count
 /// it (a Massless part but the root weighs nothing), its centre worked out about the root as they work it out (joints::mass_centre).
-fn body_of(state: &State, setup: &Setup, assembly: &[InstanceId]) -> Body {
-    let parts: Vec<(Affine3A, Vec3, f32, Mat3)> = assembly
-        .iter()
-        .enumerate()
-        .map(|(index, &part)| {
-            let (mass, own, centre) = if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body(state, setup, part) };
-            let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
-            let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
-            (at, point, mass, own)
-        })
-        .collect();
+pub(super) fn body_of(state: &State, setup: &Setup, assembly: &[InstanceId]) -> Body {
+    body_with_scratch(state, setup, assembly, &mut Vec::new())
+}
+
+pub(super) type MassParts = Vec<(Affine3A, Vec3, f32, Mat3)>;
+
+pub(super) fn body_with_scratch(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts) -> Body {
+    let sample = |index, part| {
+        let (mass, own, centre) = if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body(state, setup, part) };
+        let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
+        let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
+        (at, point, mass, own)
+    };
+    let single;
+    let parts: &[_] = if let [part] = assembly {
+        single = [sample(0, *part)];
+        &single
+    } else {
+        parts.clear();
+        parts.extend(assembly.iter().enumerate().map(|(i, &part)| sample(i, part)));
+        parts
+    };
     let (mass, offset) = joints::mass_centre(parts.iter().map(|(_, point, part_mass, _)| (*point, *part_mass)));
     let centre = parts.first().map_or(Vec3::ZERO, |(_, point, ..)| *point) + offset;
     let mut inertia = Mat3::ZERO;
-    for (at, point, part_mass, own) in &parts {
+    for (at, point, part_mass, own) in parts.iter() {
         let rotation = Mat3::from(at.matrix3);
         inertia += rotation * *own * rotation.transpose();
         let r = *point - centre;
@@ -823,7 +843,7 @@ pub(crate) fn hold_path(state: &mut State, path: &[InstanceId]) {
 
 /// Each of `parts` (of `root`'s assembly) keeps in its body the motion the root's body gives it, the velocity at its own position and
 /// the spin ([`hold_path`]); they are worked out ([`Gravity::stale`]), the root with them.
-fn hold(state: &mut State, setup: &Setup, root: InstanceId, parts: &[InstanceId]) {
+pub(super) fn hold(state: &mut State, setup: &Setup, root: InstanceId, parts: &[InstanceId]) {
     let (at_root, spin) = state.gravity.bodies.get(&root).copied().unwrap_or((Vec3::ZERO, Vec3::ZERO));
     let position = |state: &State, part: InstanceId| Vec3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).translation);
     let root_at = position(state, root);
@@ -1021,9 +1041,30 @@ pub(crate) fn assemblies_changed(state: &mut State, reflection: &Reflection) {
 /// after (each: velocity, then the move by it), the spin turning it about its centre of mass as a free rigid body.
 #[allow(clippy::too_many_arguments)]
 fn fly(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, component: &[InstanceId], part: InstanceId, g: Vec3, dt: f32) {
+    let input = take_motion(state, setup, component, part);
+    let turning = input.spin != Vec3::ZERO || input.twist != Vec3::ZERO;
+    let body = (input.push != Vec3::ZERO || turning).then(|| {
+        if component.len() == 1 { return body_of(state, setup, component); }
+        let assembly = joints::assembly_parts(state, reflection, part);
+        body_of(state, setup, &assembly)
+    });
+    let (motion, _, _) = free_flight(input, body, g, dt);
+    publish(state, reflection, hooks, setup, component, part, motion);
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Input {
+    pub linear: Vec3,
+    pub spin: Vec3,
+    pub push: Vec3,
+    pub twist: Vec3,
+    pub first: bool,
+}
+
+pub(super) fn take_motion(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId) -> Input {
     let first = !state.gravity.velocity.contains_key(&part);
     let read = |state: &State, name: Option<NameId>| name.and_then(|name| state.dom.raw_get(part, name)).and_then(frame::vector_of);
-    let (mut linear, spin) = if first {
+    let (linear, spin) = if first {
         let linear = read(state, setup.assembly_linear).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, Some(setup.velocity))).unwrap_or(Vec3::ZERO);
         let spin = read(state, setup.assembly_angular).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, setup.rot_velocity)).unwrap_or(Vec3::ZERO);
         (linear, spin)
@@ -1037,21 +1078,33 @@ fn fly(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
             twist += twisted;
         }
     }
+    Input { linear, spin, push, twist, first }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Motion {
+    pub linear: Vec3,
+    pub omega: Vec3,
+    pub moved: Vec3,
+    pub turn: Quat,
+    pub centre: Option<Vec3>,
+}
+
+/// The flight and the two velocities after applying pending impulses, before integrating gravity.
+pub(super) fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
+    let Input { mut linear, spin, push, twist, first } = input;
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO;
-    let body = (push != Vec3::ZERO || wants_spin).then(|| {
-        let assembly = joints::assembly_parts(state, reflection, part);
-        body_of(state, setup, &assembly)
-    });
-    if let Some(body) = &body {
-        if push != Vec3::ZERO && body.mass > 0.0 {
-            linear += push / body.mass;
-        }
+    let steps = if first { 4 } else { 1 };
+    if let Some(body) = &body && push != Vec3::ZERO && body.mass > 0.0 {
+        linear += push / body.mass;
     }
     // (an assembly with no inertia to turn, all of it Massless, does not spin)
     let turning = body.as_ref().filter(|body| wants_spin && body.inertia.determinant().abs() > 1e-12);
     let inverse = turning.map(|body| body.inertia.inverse()).unwrap_or(Mat3::ZERO);
     let mut momentum = turning.map(|body| body.inertia * spin + twist).unwrap_or(Vec3::ZERO);
-    let steps = if first { 4 } else { 1 };
+    let initial_linear = linear;
+    let initial_spin = if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+
     let h = dt / steps as f32;
     let mut moved = Vec3::ZERO;
     let mut turn = Quat::IDENTITY;
@@ -1073,6 +1126,12 @@ fn fly(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
     }
     let omega = if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
     let centre = turning.map(|body| body.centre);
+    (Motion { linear, omega, moved, turn, centre }, initial_linear, initial_spin)
+}
+
+pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
+    component: &[InstanceId], part: InstanceId, motion: Motion) {
+    let Motion { linear, omega, moved, turn, centre } = motion;
     // (a step that moves the assembly leaves its parts for a client to work out again at their next placed read: placed_read)
     let moves = moved != Vec3::ZERO || turn != Quat::IDENTITY;
     state.gravity.stepping = true;
@@ -1086,7 +1145,20 @@ fn fly(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
             }
             None => (Affine3A::from_translation(moved) * cframe, linear),
         };
-        core::raw_set_unsignalled(state, reflection, hooks, other, setup.cframe, frame::cframe_value(&target));
+        let next = Variant::CFrame(frame::from_affine(&target));
+        let stored = match state.gravity.frame_spare.take() {
+            Some(mut spare) if Rc::strong_count(&spare) == 1 => {
+                *Rc::make_mut(&mut spare) = next;
+                spare
+            }
+            _ => Rc::new(next),
+        };
+        let previous = match state.dom.raw_get(other, setup.cframe) {
+            Some(Value::Dom(value)) if Rc::strong_count(value) == 1 => Some(value.clone()),
+            _ => None,
+        };
+        core::raw_set_unsignalled(state, reflection, hooks, other, setup.cframe, Value::Dom(stored));
+        state.gravity.frame_spare = previous;
         core::raw_set_unsignalled(state, reflection, hooks, other, setup.velocity, frame::vector_value(velocity));
         if let Some(name) = setup.assembly_linear {
             core::raw_set_unsignalled(state, reflection, hooks, other, name, frame::vector_value(linear));
@@ -1217,6 +1289,9 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             let centre = at.map(|_| assembly(engine, &setup, id, true).centre);
             let mut state = engine.state.borrow_mut();
             if state.dom.boolean(id, setup.anchored) == Some(false) {
+                if let Some(physics) = &mut state.physics {
+                    physics.motion_changed(id);
+                }
                 let entry = state.gravity.impulses.entry(id).or_default();
                 match (kind, at, centre) {
                     (0, ..) => entry.0 += impulse,

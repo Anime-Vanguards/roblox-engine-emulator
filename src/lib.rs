@@ -143,6 +143,8 @@ pub struct Options {
     pub clips_descendants_supports_rotation: bool,
     /// "edit" (UI Labs previews) or a running game
     pub mode: String,
+    /// Simulate rigid-body contacts during play. A host may override the REE_PHYSICS default.
+    pub physics: bool,
     /// Whose side scripts run on: a playing client (the default, with its local player) or a Studio
     /// Play-mode server (`--run-context server`: no local player, the server-only services)
     pub run_context: RunContext,
@@ -205,6 +207,7 @@ impl Default for Options {
             pixel_scale: 1.0,
             clips_descendants_supports_rotation: true,
             mode: "edit".into(),
+            physics: std::env::var_os("REE_PHYSICS").is_some_and(|value| value == "1"),
             run_context: RunContext::Client,
             studio: true,
             identity: 2,
@@ -923,6 +926,7 @@ pub struct State {
     pub joints: world::joints::Joints,
     /// Free fall: the unanchored parts in the Workspace and their velocities (world::gravity)
     pub gravity: world::gravity::Gravity,
+    pub(crate) physics: Option<Box<world::physics::Physics>>,
     /// What cameras hold beyond their properties: SetRoll's rolls (world::camera)
     pub cameras: world::camera::Cameras,
     /// The Humanoids' state machines and walks (world::humanoid)
@@ -1201,6 +1205,7 @@ impl Engine {
                 context_actions: Default::default(),
                 joints: Default::default(),
                 gravity: Default::default(),
+                physics: None,
                 cameras: Default::default(),
                 humanoids: Default::default(),
                 sounds: Default::default(),

@@ -32,6 +32,7 @@ pub mod humanoid;
 pub mod joints;
 pub mod mouse;
 mod parts;
+pub mod physics;
 pub mod query;
 mod region;
 pub mod sound;
@@ -759,6 +760,9 @@ pub fn install(engine: &Rc<Engine>) {
     keep_homes(engine);
     joints::install(engine);
     gravity::install(engine);
+    if engine.options.physics && !engine.options.edit_mode() {
+        physics::install(engine);
+    }
     parts::install(engine);
     humanoid::install(engine);
     // (Sounds: loads, lengths and playback, Play / Pause / Resume / Stop and SoundService:PlayLocalSound included)

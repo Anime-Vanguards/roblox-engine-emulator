@@ -1,6 +1,5 @@
 //! PhysicsService's collision groups: a registry of up to 32 named groups per DataModel and which pairs of them collide,
-//! and BasePart.CollisionGroup / CollisionGroupId as they follow it. ree simulates no collisions (it has no rigid-body
-//! contacts): the registry is the state scripts read and write, nothing more.
+//! and BasePart.CollisionGroup / CollisionGroupId as they follow it. Queries and rigid-body contacts use the world's masks.
 //!
 //! Measured in roblox-sim's 0.747.0.7471481 client and server, script identity 2 (tools/parity/probes/collision_groups.luau,
 //! collision_group_args.luau, loopback/collision_groups.luau):
@@ -352,6 +351,7 @@ impl Groups {
     /// on that ([`Resolved::charge`]); a loopback client hears of it. `outside`: [`Groups::server_only`] found the WorldModel
     /// outside the DataModel, so there are no parts to work out and no walk up to look for it again.
     fn changed(&self, engine: &Engine, world: Owner, ids: bool, outside: bool) {
+        if engine.options.physics && let Some(scene) = &mut engine.state.borrow_mut().physics { scene.geometry_changed(); }
         if ids {
             self.tracking.set(true);
             if !outside {
@@ -387,6 +387,7 @@ impl Groups {
         if held && follows == followed {
             return;
         }
+        if engine.options.physics && let Some(scene) = &mut engine.state.borrow_mut().physics { scene.geometry_changed(); }
         self.tracking.set(follows);
         match world {
             Owner::Shared => *self.registry.borrow_mut() = registry,
@@ -846,6 +847,12 @@ pub(crate) fn cloned(engine: &Engine, pairs: &[(InstanceId, InstanceId)]) {
             models.insert(copy, registry);
         }
     }
+}
+
+pub(crate) fn contact_masks(engine: &Engine, state: &State, root: InstanceId) -> [u32; MAX_GROUPS] {
+    let Some(groups) = engine.physics.get() else { return [u32::MAX; MAX_GROUPS] };
+    let world = if root == engine.world().workspace { Owner::Shared } else { Owner::Model(root) };
+    groups.read(groups.used(state, world), |registry| registry.masks)
 }
 
 /// The engine's collision-group registry snapshot for loopback join replication.

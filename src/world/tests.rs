@@ -7828,10 +7828,133 @@ fn an_anchored_root_stays_when_a_pose_lands_while_it_moves() {
 
 // Free fall (gravity.rs)
 
+fn check_physics_modes(options: Options, source: &str, seconds: f64) {
+    for physics in [false, true] {
+        let options = Options { physics, ..options.clone() };
+        check_with(options, &format!("local rigidPhysics = {physics}\n{source}"), seconds);
+    }
+}
+
+#[test]
+fn rigid_physics_free_flight_matches_every_published_float() {
+    let flight = |physics| {
+        let engine = Engine::new(Options { physics, mode: "play".into(), ..Options::default() }).unwrap();
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).unwrap();
+        run(&lua, &engine, r#"
+            local root = Instance.new("Part")
+            root.CanCollide, root.Size = false, Vector3.new(4, 2, 1)
+            root.CFrame = CFrame.new(24, 500, -30) * CFrame.Angles(0.13, 0.21, 0.33)
+            root.Parent = workspace
+            local tip = Instance.new("WedgePart")
+            tip.CanCollide, tip.Size = false, Vector3.new(1, 2, 3)
+            tip.CFrame, tip.Parent = root.CFrame * CFrame.new(4, 1, 2), workspace
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = root, tip, root
+            root.AssemblyLinearVelocity = Vector3.new(30, 50, -9)
+            tip.AssemblyAngularVelocity = Vector3.new(3, -2, 1)
+            local step = game:GetService("RunService").PostSimulation
+            local bytes = buffer.create(4)
+            for frame = 1, 40 do
+                if frame == 7 then tip:ApplyImpulseAtPosition(Vector3.new(43, -9, 17), tip.Position) end
+                if frame == 18 then root:ApplyAngularImpulse(Vector3.new(9, -17, 4)) end
+                step:Wait()
+                for _, part in {root, tip} do
+                    local v, w, legacy = part.AssemblyLinearVelocity, part.AssemblyAngularVelocity, part.Velocity
+                    local values = {v.X, v.Y, v.Z, w.X, w.Y, w.Z, legacy.X, legacy.Y, legacy.Z, part.CFrame:GetComponents()}
+                    for i, value in values do
+                        buffer.writef32(bytes, 0, value)
+                        values[i] = buffer.readu32(bytes, 0)
+                    end
+                    print("flight " .. table.concat(values, ","))
+                end
+            end
+        "#);
+        let state = engine.state.borrow();
+        state.output.entries.iter().filter(|e| e.message.starts_with("flight ")).map(|e| e.message.clone()).collect::<Vec<_>>()
+    };
+    let original = flight(false);
+    assert_eq!(original.len(), 80);
+    assert_eq!(flight(true), original);
+}
+
+#[test]
+fn rigid_physics_sphere_sleeps_and_wakes_when_its_support_moves() {
+    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
+        local step = game:GetService("RunService").PostSimulation
+        local floor = Instance.new("Part")
+        floor.Size, floor.Position, floor.Anchored = Vector3.new(32, 2, 32), Vector3.new(0, -1, 0), true
+        floor.CustomPhysicalProperties = PhysicalProperties.new(1, 0.3, 0)
+        floor.Parent = workspace
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.new(2, 2, 2), Vector3.new(0, 6, 0)
+        ball.CustomPhysicalProperties = floor.CustomPhysicalProperties
+        ball.Parent = workspace
+        for i = 1, 180 do step:Wait() end
+        assert(math.abs(ball.Position.Y - 1) < 0.055, tostring(ball.Position))
+        assert(ball.AssemblyLinearVelocity == Vector3.zero and workspace:GetNumAwakeParts() == 0, "ball still awake")
+        local placed = ball.CFrame
+        for i = 1, 20 do step:Wait() end
+        assert(ball.CFrame == placed, "resting pose changed")
+        local far = Instance.new("Part")
+        far.Anchored, far.Position, far.Parent = true, Vector3.new(500, 10, 0), workspace
+        step:Wait()
+        assert(workspace:GetNumAwakeParts() == 0 and ball.CFrame == placed, "distant geometry woke the ball")
+        floor.CFrame = CFrame.new(80, -1, 0)
+        assert(workspace:GetNumAwakeParts() == 0, "awake count changed before the simulation step")
+        for i = 1, 4 do step:Wait() end
+        assert(ball.Position.Y < placed.Y - 0.1 and ball.AssemblyLinearVelocity.Y < -1, "removed support did not wake the ball")
+    "#, 4.0);
+}
+
+#[test]
+fn rigid_physics_separates_worlds_and_respects_disabled_groups() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        local ps = game:GetService("PhysicsService")
+        ps:RegisterCollisionGroup("Floor")
+        ps:RegisterCollisionGroup("Ball")
+        ps:CollisionGroupSetCollidable("Floor", "Ball", false)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(40, 2, 40), Vector3.new(0, -1, 0)
+        floor.CollisionGroup, floor.Parent = "Floor", workspace
+        local other = Instance.new("WorldModel")
+        other.Parent = workspace
+        local plate = floor:Clone()
+        plate.CollisionGroup, plate.Parent = "Default", other
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.new(2, 2, 2), Vector3.new(0, 5, 0)
+        ball.CollisionGroup, ball.Parent = "Ball", workspace
+        local step = game:GetService("RunService").PostSimulation
+        for i = 1, 30 do step:Wait() end
+        assert(ball.Position.Y < -5, "blocked by disabled group or a different world")
+        ps:CollisionGroupSetCollidable("Floor", "Ball", true)
+        ball.Position, ball.AssemblyLinearVelocity = Vector3.new(0, 5, 0), Vector3.zero
+        for i = 1, 180 do step:Wait() end
+        assert(math.abs(ball.Position.Y - 1) < 0.055, "registry change missed")
+    "#, 4.0);
+}
+
+#[test]
+fn rigid_physics_transfers_momentum_between_unanchored_assemblies() {
+    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local a = Instance.new("Part")
+        a.Shape, a.Size, a.Position = Enum.PartType.Ball, Vector3.new(2, 2, 2), Vector3.new(-4, 10, 0)
+        a.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 1)
+        a.Parent = workspace
+        local b = a:Clone()
+        b.Position, b.Parent = Vector3.new(0, 10, 0), workspace
+        a.AssemblyLinearVelocity = Vector3.new(16, 0, 0)
+        for i = 1, 20 do game:GetService("RunService").PostSimulation:Wait() end
+        assert(b.AssemblyLinearVelocity.X > 15.9, tostring(b.AssemblyLinearVelocity))
+        assert(math.abs(a.AssemblyLinearVelocity.X + b.AssemblyLinearVelocity.X - 16) < 0.0001)
+    "#, 0.6);
+}
+
 #[test]
 fn a_free_assembly_falls_under_gravity() {
-    check_running(
-        "play",
+    check_physics_modes(
+        Options { mode: "play".into(), ..Options::default() },
         r#"
         local function part(name, anchored, collide, y)
             local P = Instance.new("Part")
@@ -7871,8 +7994,15 @@ fn a_free_assembly_falls_under_gravity() {
         assert(math.abs((510 - Welded.Position.Y) - Drop) < 1e-2, "the welded part did not fall with it")
         assert(Free.AssemblyLinearVelocity.Y < -150 or Free.Velocity.Y < -150, "no velocity")
         assert(Fired == 0, "physics fired CFrame changes")
-        for _, P in { Colliding, Anchored, Held, Elsewhere } do
+        for _, P in { Anchored, Held } do
             assert(P.Position.Y == 500, P.Name .. " moved")
+        end
+        for _, P in { Colliding, Elsewhere } do
+            if rigidPhysics then
+                assert(math.abs((500 - P.Position.Y) - Drop) < 0.01, P.Name .. " did not follow free flight")
+            else
+                assert(P.Position.Y == 500, P.Name .. " moved")
+            end
         end
         Anchored.Anchored = false
         task.wait(0.1)
@@ -7884,8 +8014,8 @@ fn a_free_assembly_falls_under_gravity() {
 
 #[test]
 fn nothing_falls_in_edit_mode() {
-    check_running(
-        "edit",
+    check_physics_modes(
+        Options { mode: "edit".into(), ..Options::default() },
         r#"
         local P = Instance.new("Part")
         P.Anchored = false
@@ -7904,8 +8034,8 @@ fn a_thrown_part_flies_as_a_playing_client_steps_it() {
     // Measured in a playing client (notes/macro flyprobe.luau): velocity first, then the move by it, four 1/240 s steps on
     // the first simulated frame and one 1/60 s step a frame after; a velocity set by AssemblyLinearVelocity, the legacy
     // Velocity, ApplyImpulse or on a welded partner flies the same path
-    check_running(
-        "play",
+    check_physics_modes(
+        Options { mode: "play".into(), ..Options::default() },
         r#"
         local RunService = game:GetService("RunService")
         local function part(x)
@@ -7965,8 +8095,8 @@ fn a_thrown_part_flies_as_a_playing_client_steps_it() {
 fn a_spinning_part_turns_about_its_centre_and_slows() {
     // Measured (notes/macro flyprobe.luau, bodyprobe.luau): a 2-stud cube spun at 6 rad/s about Y reads 5.995 after one frame
     // and 5.800 after 39; ApplyAngularImpulse divides by the inertia (a cube's m * 2/3), so m * (0, 4, 0) spins it at 6
-    check_running(
-        "play",
+    check_physics_modes(
+        Options { mode: "play".into(), ..Options::default() },
         r#"
         local RunService = game:GetService("RunService")
         local function cube(x)
@@ -8134,7 +8264,7 @@ fn cframe_and_vector3_properties_keep_their_floats() {
 
 #[test]
 fn a_streaming_place_simulates_near_its_foci() {
-    check_with(
+    check_physics_modes(
         Options { mode: "play".into(), profile: crate::client_profile::ClientProfile::parse(r#"{"game":{"streamingTargetRadius":400}}"#).unwrap(), ..Options::default() },
         r#"
         assert(workspace.StreamingEnabled, "the place does not stream")
@@ -8175,7 +8305,7 @@ fn a_streaming_place_simulates_near_its_foci() {
 /// falls on (Studio, target radius 400: a 400-stud cube about an added focus fell 5.9 studs in 0.21 s).
 #[test]
 fn a_streaming_place_holds_an_assembly_to_its_focus_reach() {
-    check_with(
+    check_physics_modes(
         Options { mode: "play".into(), profile: crate::client_profile::ClientProfile::parse(r#"{"game":{"streamingTargetRadius":400}}"#).unwrap(), ..Options::default() },
         r#"
         local function part(size, at)
@@ -8219,7 +8349,7 @@ fn a_streaming_place_holds_an_assembly_to_its_focus_reach() {
 /// the same frame; ree's server held all but the focus's).
 #[test]
 fn a_streaming_server_simulates_beyond_its_players_foci() {
-    check_with(
+    check_physics_modes(
         Options {
             mode: "play".into(),
             run_context: crate::RunContext::Server,

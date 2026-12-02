@@ -226,7 +226,7 @@ impl DerivedViews {
 /// elasticity, friction weight, elasticity weight, acoustic absorption: the table the vendored Lune datatype keeps,
 /// vendor/lune-roblox physical_properties.rs MATERIAL_ENUM_MAP, which world/gravity.rs's densities follow); a material it does not
 /// list reads Plastic's.
-const MATERIAL_PHYSICAL_PROPERTIES: &[(&str, [f32; 6])] = &[
+pub(crate) const MATERIAL_PHYSICAL_PROPERTIES: &[(&str, [f32; 6])] = &[
     ("Plastic", [0.7, 0.3, 0.5, 1.0, 1.0, 0.3]), ("SmoothPlastic", [0.7, 0.2, 0.5, 1.0, 1.0, 0.2]), ("Neon", [0.7, 0.3, 0.2, 1.0, 1.0, 0.3]),
     ("Wood", [0.35, 0.48, 0.2, 1.0, 1.0, 0.25]), ("WoodPlanks", [0.35, 0.48, 0.2, 1.0, 1.0, 0.25]), ("Marble", [2.563, 0.2, 0.17, 1.0, 1.0, 0.01]),
     ("Basalt", [2.691, 0.7, 0.15, 0.3, 1.0, 0.2]), ("Slate", [2.691, 0.4, 0.2, 1.0, 1.0, 0.03]), ("CrackedLava", [2.691, 0.65, 0.15, 1.0, 1.0, 0.35]),

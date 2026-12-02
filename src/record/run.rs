@@ -1045,6 +1045,9 @@ pub(crate) fn run_done(emulator: &Emulator, args: &RecordArgs, host: &Host, ran:
         "errors": errors,
         "output": output,
     });
+    if let Some(timing) = state.physics.as_ref().and_then(|scene| scene.timing_summary()) {
+        summary["physicsTiming"] = timing;
+    }
     if let Some(failure) = ran.failure {
         summary["failure"] = json!(failure);
     }
