@@ -522,6 +522,7 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [Upright response](measure-humanoid/upright-response.luau) | R6 and R15 pitch and roll after an imposed tilt, spin or calibrated angular impulse, with floor and wall contacts. |
 | [Client upright response](measure-humanoid/client/upright-response.luau) | Client pitch, roll and planar velocity in the free and supported posture controls. |
 | [Death collision properties](measure-humanoid/death-collision.luau) | Per-part collision flags and filtered physical contacts at death, in Ragdoll, and after Humanoid removal or an explicit write. |
+| [Passive feet after death](measure-humanoid/dead-passive-feet.luau) | Compare a connected dying R6 with unanchored passive clones that receive the same limb collision flags in the same standing pose. |
 | [Client death collision properties](measure-humanoid/client/death-collision.luau) | Client-local per-part contact and property changes on R6 and R15. |
 | [Collision mask phases](measure-humanoid/collision-mask-phases.luau) | Natural recovery with authored and script-written limb and torso flags, detached head correction, extra parts and accessory handles. |
 | [Client collision mask phases](measure-humanoid/client/collision-mask-phases.luau) | The same mask writes and state callbacks on locally simulated R6 and R15 bodies. |
@@ -535,6 +536,7 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [Awake parts of a standing R6](measure-humanoid/awake-state-machine.luau) | Frame and immediate awake counts as the state machine, Humanoid parent and anchored root change. |
 | [Client awake parts of a standing R6](measure-humanoid/client/awake-state-machine.luau) | The same lifecycle transitions on a client-built rig. |
 | [Slope seam samples](measure-humanoid/slope-seam-samples.luau) | Cross a flat-to-ramp seam with fixed body yaw, different torso and root dimensions, diagonal input and transverse conveyors. |
+| [Fore–aft ramp samples by rig dimensions](measure-humanoid/slope-seam-dimensions.luau) | Both rig types cross a 30-degree seam facing uphill with independent root width, depth, height and HipHeight changes. |
 | [Slopes and steps](measure-humanoid/slopes-steps.luau) | Uphill angle limits, individual steps, staircases and departure from a ledge. |
 | [Rig comparison](measure-humanoid/rig-comparison.luau) | Locally simulated R6 and R15 locomotion with matched clearance, mass and inputs. |
 | [Jump arc](measure-humanoid/jump-arc.luau) | Power and height sweeps, moving and repeated jumps, air input and a sloped takeoff. |
@@ -542,6 +544,7 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [State transitions](measure-humanoid/state-transitions.luau) | State requests and recovery, enable masks, evaluation, terrain water and posture. |
 | [State requests](measure-humanoid/state-requests.luau) | Every ordered pair of enum requests with the actual source and the next two observed states. |
 | [Climbing](measure-humanoid/climbing.luau) | Truss and rung capture, speed, ascent and release. |
+| [Climbing attachment range](measure-humanoid/climb-attach-range.luau) | Fixed upright R6 and R15 at measured distances from a truss or two-stud rungs, after approaching from either side of the attachment range. |
 | [Walking impulses and support reaction](measure-humanoid/impulse-transfer.luau) | Impulses during acceleration and reversal, and on riders above equal-mass or heavier mobile floors. |
 | [Truss jump release](measure-humanoid/truss-release.luau) | Jump vectors on two truss faces across gravity, jump settings and signed climb speeds. |
 | [Running speed at death](measure-humanoid/dead-speed-reentry.luau) | Outgoing speed and body collision flags across death and direct Running requests at zero health. |
