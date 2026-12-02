@@ -360,15 +360,19 @@
 | `measure-constraints/rod-length-step` | Measure travel, gravity and scripted force on both ends of a moving rod as its length changes. | `measurement`, `rod`, `cadence`, `force` |
 | `measure-constraints/rod-mass-and-grade` | Measure how two free cubes share a rod's length correction and a later axial impact across seven mass ratios and both attachment orders. | `measurement`, `rod`, `position`, `mass` |
 | `measure-constraints/rod-recovery` | Measure how fast free, unequal and anchored endpoints return to the rod length at creation and after a length change. | `measurement`, `rod`, `position` |
+| `measure-constraints/rod-shape-response` | Recover off-centre rod errors on rotated boxes, balls and cylinders with independent measurements of each shape’s inertia. | `measurement`, `rod`, `inertia` |
 | `measure-constraints/servo-and-stops` | Three position step sizes reverse under two force budgets. Signed launches strike rotated hinge and slider stops. | `measurement`, `servo`, `angle-limit`, `slide-limit` |
 | `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
 | `measure-constraints/small-sphere-spring` | Compare capped springs on centred and offset attachments with a free off-centre impulse on Ice spheres. | `measurement`, `spring`, `impulse` |
+| `measure-constraints/spring-rate-boundary` | Measure when a resting spring changes step rate as stiffness, damping and both endpoint masses vary. | `measurement`, `spring`, `cadence` |
 | `measure-constraints/spring-stiffness-clock` | Two falling Ice spheres reveal the spring's step lengths as diameter, stiffness, damping and force cap vary. | `measurement`, `spring`, `cadence` |
 | `measure-constraints/spring-stop-clock` | Two moving endpoints expose the physical intervals on an open spring and at its lower and upper stops. | `measurement`, `spring`, `limits`, `cadence` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
+| `measure-constraints/torsion-stop-prefix` | Apply a rotating force at the body centre to measure the first angular corrections at a torsion stop. | `measurement`, `torsion`, `limits` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
 | `measure-constraints/winch-cadence` | Track slack cables with reversed endpoints and different start times while a distant cube changes speed. | `measurement`, `rope`, `winch`, `stepping` |
 | `measure-constraints/winch-driven-clock` | Track three slack cables as a distant force accelerates and brakes a free cube. | `measurement`, `rope`, `winch`, `stepping` |
+| `measure-constraints/winch-endpoint-clock` | Compare slack cable shortening with the measured step widths of both endpoints and a distant driver. | `measurement`, `rope`, `winch`, `cadence` |
 | `movers/angular-velocity-limits` | Measure torque along three axes as the reference and the target angular velocity change. | `movers`, `angular-velocity`, `torque` |
 | `movers/attachment-axes` | Drive along authored line and plane directions in three reference frames, then rotate both attachments. | `movers`, `linear-velocity`, `attachments` |
 | `movers/gyro-startup-response` | Start BodyGyro on moving cubes at three physical rates and measure the response to signed goals, initial spin, gains and torque caps. | `movers`, `legacy`, `gains`, `stepping` |
