@@ -1180,7 +1180,7 @@ pub(crate) fn assemblies_changed(state: &mut State, reflection: &Reflection) {
 /// after (each: velocity, then the move by it), the spin turning it about its centre of mass as a free rigid body.
 #[allow(clippy::too_many_arguments)]
 fn fly(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup, component: &[InstanceId], part: InstanceId, g: Vec3, dt: f32) {
-    let input = take_motion(state, setup, component, part);
+    let input = take_motion::<false>(state, setup, component, part);
     let turning = input.spin != Vec3::ZERO || input.twist != Vec3::ZERO;
     let body = (input.push != Vec3::ZERO || turning).then(|| {
         if component.len() == 1 { return body_of(state, setup, component); }
@@ -1200,11 +1200,15 @@ pub(super) struct Input {
     pub first: bool,
 }
 
-pub(super) fn take_motion(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId) -> Input {
+pub(super) fn take_motion<const RIGID: bool>(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId) -> Input {
     let flight = state.gravity.flight.get(&part).copied();
     let read = |state: &State, name: Option<NameId>| name.and_then(|name| state.dom.raw_get(part, name)).and_then(frame::vector_of);
     let (linear, spin) = flight.unwrap_or_else(|| {
-        let linear = read(state, setup.assembly_linear).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, Some(setup.velocity))).unwrap_or(Vec3::ZERO);
+        // A spinning corner wedge can have a stationary centre of mass and a moving part origin.
+        // A legacy place can also supply only the origin velocity, leaving the assembly field at its class default.
+        let linear = read(state, setup.assembly_linear).filter(|v| *v != Vec3::ZERO
+            || RIGID && setup.assembly_linear.is_some_and(|name| state.dom.at(part).stored(name).is_some()))
+            .or_else(|| read(state, Some(setup.velocity))).unwrap_or(Vec3::ZERO);
         let spin = read(state, setup.assembly_angular).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, setup.rot_velocity)).unwrap_or(Vec3::ZERO);
         (linear, spin)
     });

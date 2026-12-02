@@ -431,7 +431,7 @@ impl Physics {
         // unanchored step. Bodies::install keeps invalid mass out of the solver's awake list.
         if !anchored && mass.mass.is_nan() && gravity::has_partial_mesh_mass(state, setup, assembly)
             && super::frame::affine_of(state.dom.raw_get(root, names.shape.cframe)).translation.is_finite() {
-            let input = motion_input(gravity::take_motion(state, setup, assembly, root));
+            let input = motion_input(gravity::take_motion::<true>(state, setup, assembly, root));
             let motion = Motion { moved: Vec3::NAN, single_position: None, linear: input.linear, omega: input.spin, turn: Quat::IDENTITY, centre: None };
             gravity::publish(state, &engine.reflection, &engine.hooks.borrow(), setup, assembly, root, motion);
         }
@@ -446,7 +446,7 @@ impl Physics {
         } else { flight_shape };
         b.meta[id].min_edge = min_edge;
         if anchored {
-            let input = motion_input(gravity::take_motion(state, setup, parts, root));
+            let input = motion_input(gravity::take_motion::<true>(state, setup, parts, root));
             b.velocity.linear[id] = input.linear;
             b.velocity.spin[id] = input.spin;
             let followers = parts.strip_prefix(&[root]).unwrap_or(parts);
@@ -680,7 +680,7 @@ impl Physics {
                 continue;
             }
             if b.inv_mass[id] == 0.0 {
-                let input = motion_input(gravity::take_motion(state, setup, parts, b.meta[id].root));
+                let input = motion_input(gravity::take_motion::<true>(state, setup, parts, b.meta[id].root));
                 b.velocity.linear[id] = input.linear;
                 b.velocity.spin[id] = input.spin;
                 let root = b.meta[id].root;
@@ -732,7 +732,7 @@ impl Physics {
             if m.held { continue; }
             let input = if m.refresh {
                 m.refresh = false;
-                motion_input(gravity::take_motion(state, setup, parts, m.root))
+                motion_input(gravity::take_motion::<true>(state, setup, parts, m.root))
             } else {
                 Input { linear: b.velocity.linear[id], spin: b.velocity.spin[id], first: m.first, ..Input::default() }
             };
@@ -1423,6 +1423,33 @@ pub(super) fn set_test_clock(engine: &Engine, phase: Option<u8>, count: Option<u
 mod tests {
     use super::*;
     use crate::{Options, RunContext, lua, world::tests::run};
+
+    #[test]
+    fn rigid_physics_free_spin_preserves_a_stationary_centre_of_mass() {
+        let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Client, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        lua::start(&vm, &engine).unwrap();
+        set_test_clock(&engine, Some(2), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            local p = Instance.new("CornerWedgePart")
+            p.Name, p.Size, p.Parent = "Spinning", Vector3.new(1, 1.5, .5), workspace
+            p.AssemblyAngularVelocity = Vector3.new(-2, 4, 0)
+            assert(p.AssemblyLinearVelocity == Vector3.zero)
+            assert(p.Velocity == Vector3.new(.25, .125, -.25))
+            local legacy = Instance.new("Part")
+            legacy.Name, legacy.Position, legacy.Parent = "Saved", Vector3.new(0, 40, 0), workspace
+        "#);
+        // Serialized places can contain the deprecated Velocity property without a stored assembly velocity.
+        let saved = engine.state.borrow().dom.find_child(engine.world().workspace, b"Saved").unwrap();
+        let velocity = engine.reflection.name_id("Velocity").unwrap();
+        engine.state.borrow_mut().dom.exchange(saved, velocity, crate::world::frame::vector_value(Vec3::X * 5.0));
+        crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            assert(workspace.Spinning.AssemblyLinearVelocity.Magnitude < 1e-6, tostring(workspace.Spinning.AssemblyLinearVelocity))
+            assert(workspace.Saved.AssemblyLinearVelocity == Vector3.xAxis * 5)
+        "#);
+    }
 
     #[test]
     fn mobile_cargo_cadence_checks_relative_approach_and_support_footprint() {
