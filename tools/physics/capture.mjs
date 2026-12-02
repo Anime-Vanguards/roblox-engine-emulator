@@ -332,8 +332,8 @@ function attestStudio(exe) {
 	if (read.status !== 0 || actual !== studio) throw new Error(`Selected Studio is ${actual || "unidentified"}; select the simulator copy of ${studio}`);
 }
 
-export function attestedSession(scratch, selectedExe) {
-	const native = JSON.parse(fs.readFileSync(path.join(scratch, "session", "native-result.json"), "utf8"));
+export function attestedSession(scratch, selectedExe, report = path.join(scratch, "session", "native-result.json")) {
+	const native = JSON.parse(fs.readFileSync(report, "utf8"));
 	const actual = String(native.studioVersion).split(/\s*[,\.]\s*/).join(".");
 	if (!native.success || !native.sessionId || actual !== studio || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
 		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studio}`);

@@ -7,9 +7,10 @@ import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { here, scenarios, reeRun, studio, digest } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { atomic, budget, bytes, cacheDirectory, decode, keepAcceptedTakes, readTruth, restoreCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { atomic, budget, bytes, cacheDirectory, decode, keepAcceptedTakes, readTruth, recordedTimings, restoreCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
-import { performance as timePhysics } from "./performance.mjs";
+import { performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
+import { cohortEvidence, importCohorts } from "./cohorts.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
 const passes = status => ["exact", "within-spread"].includes(status);
@@ -39,7 +40,7 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "resume"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -48,6 +49,7 @@ function options(argv) {
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
+	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
 	return opts;
 }
@@ -72,6 +74,12 @@ export function timingSelection(items, named) {
 }
 
 function capture(items, opts, scratch) {
+	if (opts["import-timing"]) {
+		if (items.length !== 1) throw new Error("Select the single scenario measured by the recording manifest");
+		const e = importCohorts(items[0], opts["import-timing"]);
+		console.log(`${items[0].name}: retained ${e.cohorts.length} cohort windows from ${Object.values(e.roles).reduce((n, ts) => n + ts.length, 0)} native takes.`);
+		return;
+	}
 	const cache = cacheDirectory();
 	if (opts.perf) items = timingSelection(items, opts.names.length > 0);
 	const mode = opts.perf ? "timing" : "trace";
@@ -87,7 +95,8 @@ function capture(items, opts, scratch) {
 	if (opts.pending) items = items.filter(s => {
 		try {
 			const truth = readTruth(s, true);
-			if ((opts.perf ? timingTakes(truth) : truth.takes).length >= opts.takes) return false;
+			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
+			if (takes.length >= opts.takes && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
 		if (!restoreCapture(s, opts.takes, cache, opts.perf)) return true;
 		restored++;
@@ -205,9 +214,17 @@ export function main(argv) {
 		}
 		if (opts.capture) { capture(items, opts, scratch); console.log("Next: " + command); return; }
 		const timed = new Set(opts.perf ? timingSelection(items, opts.names.length > 0) : []);
+		const supplemental = new Map([...timed].map(s => [s, cohortEvidence(s)]));
+		for (const [s, evidence] of supplemental) {
+			if (evidence && !s.cohorts.length) s.cohorts = evidence.cohorts;
+		}
 		if (timed.size) {
 			const needsTiming = [...timed].filter(s => {
-				try { return timingTakes(readTruth(s)).length < opts.takes; } catch { return true; }
+				if ((supplemental.get(s)?.roles[s.context]?.length ?? 0) >= opts.takes) return false;
+				try {
+					const takes = recordedTimings(s, readTruth(s), cacheDirectory());
+					return takes.length < opts.takes || (s.cohorts.length && takes.some(t => Object.values(t).some(v => !v.timing?.series)));
+				} catch { return true; }
 			});
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
 		}
@@ -233,11 +250,19 @@ export function main(argv) {
 			const runs = runBatch(ree, batch.map(s => reeRun(s, scratch, extra)));
 			for (const [j, s] of batch.entries()) {
 				const missing = [...new Set(runs[j].messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
+				let row;
+				try { row = score(s, runs[j]); }
+				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message }; }
 				try {
-					const row = score(s, runs[j]);
-					if (timed.has(s) || saved.get(s.name)) {
+					const evidence = supplemental.get(s);
+					if (evidence && evidence.roles[s.context].length >= opts.takes) {
+						row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key: digest(JSON.stringify(evidence)) };
+					} else if (timed.has(s) || saved.get(s.name)) {
 						const truth = readTruth(s);
-						const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => [side, { timing }])));
+						const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => {
+							const { series, observations, ...total } = timing;
+							return [side, { timing: s.cohorts.length ? timing : total }];
+						})));
 						const key = digest(JSON.stringify([truth.studio, truth.scenarioHash, truth.preludeHash, samples]));
 						if (timed.has(s)) {
 							try { row.perf = { ...timePhysics(s, truth, ree, scratch, extra), key }; }
@@ -245,15 +270,19 @@ export function main(argv) {
 						}
 						else if (saved.get(s.name)?.key === key) row.perf = saved.get(s.name);
 					}
-					rows.push({ ...row, missing });
-				} catch (err) { rows.push({ name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message, missing }); }
+				} catch (err) { row.perf = { error: err.message }; }
+				rows.push({ ...row, missing });
 			}
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
 		const report = { studio, engine: active ? "physics on" : "legacy free flight", build, totals, rows };
-		const worst = rows[0];
-		console.log(`${rows.length} scenarios: ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
+		const worst = rows.find(r => r.status === "diverged") ?? rows[0];
+		const timedRows = rows.filter(r => r.perf && !r.perf.error);
+		if (opts.perf && opts.names.length && timedRows.length) {
+			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
+			console.log(`${timedRows.length} timed, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
+		} else console.log(`${rows.length} scenarios: ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
 		if (opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json)) {
@@ -264,7 +293,11 @@ export function main(argv) {
 		const timingErrors = rows.filter(r => r.perf?.error);
 		if (opts.perf) for (const r of rows.filter(r => r.perf)) {
 			if (r.perf.error) console.error(`${r.name} timing failed: ${r.perf.error}`);
-			else console.log(`${r.name}: ${fmt(r.perf.ratio)}× Roblox (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second)${r.perf.reason ? " — " + r.perf.reason : ""}`);
+			else {
+				console.log(`${r.name}: ${fmt(r.perf.ratio)}× Roblox (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second)${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`);
+				for (const [side, data] of Object.entries(r.perf.bySide)) for (const c of data.cohorts ?? [])
+					console.log(`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${fmt(c.ratio)}× (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`);
+			}
 		}
 		if (!argv.length) console.log("\n" + guide);
 		if (opts.ci) {
@@ -273,9 +306,9 @@ export function main(argv) {
 			const missing = [...new Set([...known.matched, ...Object.keys(known.gaps), ...previouslyMatched])].filter(name => !all.some(s => s.name === name));
 			const failed = rows.filter(r => regression(r, known, active, previouslyMatched.has(r.name)));
 			if (failed.length || missing.length || bytes() > budget) throw new Error(`physics regression: ${[...failed.map(r => r.name), ...missing].join(", ")} (truth ${bytes()} bytes)`);
-		} else if (totals.error || (opts.perf && timingErrors.length)) process.exitCode = 1;
+		} else if (rows.some(r => r.status === "error" && !(opts.perf && r.error === "missing truth" && r.perf?.ratio != null)) || (opts.perf && timingErrors.length)) process.exitCode = 1;
 		if (!opts.ci && worst) {
-			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? ""));
+			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? "") && !(opts.perf && r.perf?.ratio != null));
 			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : worst.first && !opts.explain ? " explain " + worst.name : " run";
 			console.log("Next: " + command + next);
 		}

@@ -10,6 +10,20 @@ const source = file => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 const prelude = source(path.join(here, "prelude.luau"));
 export const preludeHash = digest(prelude);
 
+export function cohortRanges(value, firstFrame, frames) {
+	if (value === undefined) return [];
+	let previous = firstFrame - 1;
+	return String(value).split(",").map(token => {
+		const match = /^(?:([A-Za-z0-9_.-]+)@)?(\d+)-(\d+)$/.exec(token);
+		if (!match) throw new Error("Specify perf-cohorts as first-last or label@first-last, separated by commas");
+		const first = Number(match[2]), last = Number(match[3]);
+		if (!Number.isSafeInteger(last) || first <= previous || last < first || last > frames)
+			throw new Error("Performance cohorts must be ordered, disjoint and inside the timing window");
+		previous = last;
+		return { label: match[1] ?? token, first, last };
+	});
+}
+
 export function scenarios() {
 	const root = path.join(here, "scenarios");
 	const found = [];
@@ -36,7 +50,8 @@ export function scenarios() {
 			if (version !== studio && !studio.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${studio}`);
 			const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
 			for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
-			found.push({ name, frames, perfFrom, context, tags, hash: digest(text), text });
+			const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);
+			found.push({ name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text });
 		}
 	}
 	visit(root);
@@ -79,7 +94,8 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false) {
 		const phase = profiled === "timing"
 			? `function(on, frame) if not on and (frame == ${s.perfFrom} or frame == ${s.frames}) then print("PH-FRAME " .. frame) end end`
 			: profiled ? `function(on) Context.ProfilePhase(if on then "physics-${side}" else "outside-window") end` : "nil";
-		return `local write = ${profiled ? "function() end" : writer}\nlocal scenario = ${caseFunction(s, side)}\nscenario(write, false, ${phase})`;
+		const output = profiled === "timing" && s.cohorts?.length ? 'function(block) for line in string.gmatch(block, "[^\\n]+") do if string.match(line, "^n%d+ ") then print("PH-NOTE " .. line) end end end' : profiled ? "function() end" : writer;
+		return `local write = ${output}\nlocal scenario = ${caseFunction(s, side)}\nscenario(write, false, ${phase})`;
 	}
 	// Match the capture place before a loopback client joins and before the harness's first yield.
 	const bootstrap = (s.context === "client" ? "" : "if game:GetService(\"RunService\"):IsServer() then game:GetService(\"Players\").CharacterAutoLoads = false end\n") + factory;

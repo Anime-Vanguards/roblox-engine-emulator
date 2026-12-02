@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studio, preludeHash } from "./scenario.mjs";
+import { studio, preludeHash, cohortRanges } from "./scenario.mjs";
+import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { decode, expandFixture, fixture, serializeFixture, timingTakes } from "./truth.mjs";
 import { regression, timingSelection } from "./run.mjs";
@@ -35,6 +36,15 @@ test("float rounding, quaternion sign, spread and the first divergent quantity",
 	assert.equal(result.items.cube.max.position, 3);
 	assert.equal(result.items.cube.final.position, 3);
 	assert.equal(result.items.cube.spread.position, 2);
+});
+
+test("component peaks keep the signed excess and the ordered Studio values at that frame", () => {
+	const a = trace([row(0), row(1, 100), row(2, 1)]);
+	const b = trace([row(0), row(1, -100), row(2, 2)]);
+	const actual = trace([row(0), row(1, 101), row(2, -2)]);
+	const item = compare(s, actual, [a,b]).items.cube;
+	assert.deepEqual(item.componentExcess, { px: { frame: 2, component: "px", excess: -3, ree: -2, roblox: [1, 2] } });
+	assert.deepEqual(compare(s, a, [a,b]).items.cube.componentExcess, {});
 });
 
 test("events preserve multiplicity and align an omitted early firing", () => {
@@ -124,19 +134,41 @@ test("the native timing window excludes setup and settling, and counts skipped s
 	assert.equal(kept.length, 2);
 	assert.equal(kept[0].server.clock, "normal");
 	assert.equal(kept[0].server.timing.simulated, 0.033);
+	assert.deepEqual(kept[0].server.timing.series, [[1,1_000_000,0.016],[2,2_000_000,0.017]]);
 	const scene = { ...s, frames: 4, perfFrom: 3 };
 	const summary = { fps: 60, output: [
 		{ kind: "print", message: "PH-FRAME 3", time: 24 / 60 }, { kind: "print", message: "PH-FRAME 4", time: 25 / 60 },
 	], physicsTiming: { frames: [22,23,24,25].map(frame => ({ frame, dt: 1 / 60, wallNs: frame, skipped: frame === 23 })) } };
 	const sample = timingWindow(scene, summary);
 	assert.deepEqual([sample.first, sample.last, sample.frames, sample.skipped], [23,24,2,1]);
+	assert.deepEqual(sample.series, [[3,23,1/60],[4,24,1/60]]);
 	assert.equal(sample.wall.server, 47 / 1e6);
 	assert.equal(sample.simulated, 2 / 60);
+	const paired = { ...summary, output: [
+		{ kind: "print", side: "server", message: "PH-FRAME 3", time: 23 / 60 },
+		{ kind: "print", side: "server", message: "PH-FRAME 4", time: 24 / 60 },
+		...summary.output.map(e => ({ ...e, side: "client" })),
+	] };
+	const loop = { ...scene, context: "loopback" };
+	assert.equal(timingWindow(loop, paired, "client").wall.client, 47 / 1e6);
+	assert.equal(timingWindow(loop, paired, "server").wall.server, 45 / 1e6);
 	summary.physicsTiming.frames.splice(1,1);
 	assert.throws(() => timingWindow(scene, summary), /incomplete/);
 	const captured = lines(["n0 control 0", "PH-PERF 3 0.001 0.016 0.001 0 0 60", "PH-PERF 4 0.001 0.016 0.001 0 1 60"]) + "\nPH-TIME 0.002 0.032 2";
 	assert.equal(parseTrace(captured, 4, 3).timing.from, 3);
 	assert.throws(() => parseTrace(captured, 4, 1));
+});
+
+test("cohorts align by PH frame and normalize each measured window by its own simulated time", () => {
+	assert.deepEqual(cohortRanges("rest@2-3,6-8", 2, 8), [
+		{ label: "rest", first: 2, last: 3 }, { label: "6-8", first: 6, last: 8 },
+	]);
+	for (const bad of ["1-2,2-3", "0-2", "7-9", "2-1"])
+		assert.throws(() => cohortRanges(bad, 1, 8), /cohorts/);
+	const series = [[1,9_000_000,0.10],[2,1_000_000,0.02],[3,2_000_000,0.03]];
+	assert.deepEqual(windowRate(series, 2, 3), { wallNs: 3_000_000, dt: 0.05, msPerSecond: 60 });
+	assert.throws(() => windowRate(series, 2, 4), /missing PH timing/);
+	assert.throws(() => windowRate([[2,1,0],[3,1,0.01]], 2, 3), /invalid timing/);
 });
 
 test("shared captures keep every PostSimulation delta and identify a slow take", () => {

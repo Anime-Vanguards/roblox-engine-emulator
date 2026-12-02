@@ -107,6 +107,8 @@ export function fixture(s, captures) {
 	const takes = captures.map(raw => {
 		return Object.fromEntries(checkedSides(s, raw).map(([side, t, clock]) => {
 			const timing = t.timing && { ...t.timing };
+			if (timing) timing.series = t.samples.map(([frame, seconds, dt]) => [frame, Math.round(seconds * 1e9), dt]);
+			if (timing && s.cohorts?.length) timing.observations = Object.fromEntries(t.notes);
 			if (timing && t.samples.every(row => row.length === 7)) {
 				const avg = i => t.samples.reduce((sum, row) => sum + row[i], 0) / t.samples.length;
 				const moving = t.samples.map(row => row[5]);
@@ -205,8 +207,10 @@ function publish(s, truth) {
 	if (previous && truth.captureMode === "timing") truth = { ...previous, timingTakes: timingTakes(truth) };
 	else if (previous && timingTakes(previous).length && !timingTakes(truth).length) truth.timingTakes = timingTakes(previous);
 	if (previous?.numericStorage === "plain") truth.numericStorage = "plain";
-	const text = serializeFixture(truth);
-	const file = truthPath(s);
+	writeBudgeted(truthPath(s), serializeFixture(truth));
+}
+
+export function writeBudgeted(file, text) {
 	const total = bytes() - (fs.existsSync(file) ? fs.statSync(file).size : 0) + Buffer.byteLength(text);
 	if (total > budget) throw new Error(`expected fixtures need ${total} bytes, budget ${budget}`);
 	atomic(file, text);
@@ -273,7 +277,7 @@ export function saveCaptures(s, dir, count, cache) {
 	}
 }
 
-export function restoreCapture(s, count, cache, timing = false) {
+export function restoreCapture(s, count, cache, timing = false, originalTimings) {
 	if (!cache) return false;
 	const parent = path.join(cache, studio, s.hash, preludeHash);
 	if (!fs.existsSync(parent)) return false;
@@ -285,10 +289,20 @@ export function restoreCapture(s, count, cache, timing = false) {
 		if (info.count < count || (timing && info.mode === "trace")) continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
 		const truth = fixture(s, raws);
-		if (timing && timingTakes(truth).length < count) continue;
+		const measured = timing ? timingTakes(truth) : [];
+		if (timing && measured.length < count) continue;
+		if (originalTimings && !originalTimings.every((t, i) => Object.entries(t).every(([side, { timing: saved }]) =>
+			["wall", "simulated", "frames", "from"].every(key => measured[i]?.[side]?.timing?.[key] === saved[key])))) continue;
 		if (timing) truth.captureMode = "timing";
 		publish(s, truth);
 		return true;
 	}
 	return false;
+}
+
+export function recordedTimings(s, truth, cache) {
+	const takes = timingTakes(truth);
+	if (takes.length && takes.some(t => Object.values(t).some(v => !v.timing.series)) && restoreCapture(s, takes.length, cache, true, takes))
+		return timingTakes(readTruth(s));
+	return takes;
 }

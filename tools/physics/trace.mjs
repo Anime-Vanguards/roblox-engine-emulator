@@ -131,7 +131,7 @@ export const quantities = {
 	f: "px py pz qx qy qz qw vx vy vz wx wy wz".split(" "),
 	h: ["state", "floor", "moveX", "moveY", "moveZ", "jump"],
 };
-function rowFit(kind, actual, truth, outside) {
+function rowFit(kind, actual, truth, outside, peaks, frame) {
 	const valid = truth.filter(Array.isArray);
 	if (!Array.isArray(actual) || !valid.length) {
 		const fit = quantity(actual == null ? actual : "present", truth.map(r => r == null ? r : "present"));
@@ -141,8 +141,18 @@ function rowFit(kind, actual, truth, outside) {
 	let grade = valid.length === truth.length ? 0 : 1;
 	for (let i = 0; i < actual.length; i++) {
 		if (kind === "f" && i >= 3 && i < 7) continue;
-		const fit = quantity(actual[i], valid.map(r => r[i]));
-		if (fit === 2) outside?.push(quantities[kind][i]);
+		const values = valid.map(r => r[i]);
+		const fit = quantity(actual[i], values);
+		if (fit === 2) {
+			const component = quantities[kind][i];
+			outside?.push(component);
+			if (peaks && valid.length === truth.length) {
+				const lo = Math.min(...values), hi = Math.max(...values);
+				const excess = actual[i] - (actual[i] < lo ? lo : hi);
+				if (Math.abs(excess) > Math.abs(peaks[component]?.excess ?? 0))
+					peaks[component] = { frame, component, excess, ree: actual[i], roblox: values };
+			}
+		}
 		grade = Math.max(grade, fit);
 	}
 	if (kind === "f") {
@@ -244,6 +254,7 @@ export function compare(s, actual, takes) {
 		const a = actual.items.get(label), refs = takes.map(t => t.items.get(label));
 		const kind = a?.kind || refs.find(Boolean).kind;
 		const stat = { kind, firstFrame: null, max: emptyErrors(), final: null, spread: emptyErrors() };
+		if (kind === "f") stat.componentExcess = {};
 		if (chaotic && kind === "f") stat.trajectoryFirstFrame = null;
 		if (kind === "h") stat.moveDirection = { max: 0, final: null, spread: 0 };
 		items[label] = stat;
@@ -253,7 +264,7 @@ export function compare(s, actual, takes) {
 		}
 		for (let f = 0; f <= s.frames; f++) {
 			const row = a?.rows.get(f), truth = refs.map(ref => ref?.kind === kind ? ref.rows.get(f) : undefined);
-			const level = rowFit(kind, row, truth);
+			const level = rowFit(kind, row, truth, undefined, stat.componentExcess, f);
 			if (level === 2) {
 				if (chaotic && kind === "f") stat.trajectoryFirstFrame ??= f;
 				else stat.firstFrame ??= f;
