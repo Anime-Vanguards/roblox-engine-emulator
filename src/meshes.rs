@@ -290,6 +290,16 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// Face positions for the physical shape frozen when CreateMeshPartAsync runs.
+    pub(crate) fn collision_triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.faces.by_slot().flat_map(move |(_, face)| {
+            let (first, second) = self.split(face);
+            std::iter::once(first).chain(second).map(move |corners| {
+                corners.map(|i| self.positions.get(face.vertices[i]).copied().unwrap_or(Vec3::ZERO))
+            })
+        })
+    }
+
     fn face_normal(&self, face: &Face) -> Vec3 {
         let p = |i: usize| self.positions.get(face.vertices[i]).copied().unwrap_or(Vec3::ZERO);
         if face.len() == 4 {
@@ -1481,6 +1491,20 @@ pub fn data_model_copy(engine: &Engine, id: InstanceId) -> Result<String, String
     Ok(format!("file://{}", path.display()))
 }
 
+fn check_triangle_hull(engine: &Engine, mesh: &Mesh, options: &LuaValue) -> Result<(), Flow> {
+    // Both playing 0.747 takes rejected Hull for a single tilted triangle. Axis-aligned
+    // triangles cooked at every fidelity, and the same tilted triangle cooked at Default.
+    if !engine.options.physics || mesh.faces.count() != 1 { return Ok(()); }
+    let mut triangles = mesh.collision_triangles();
+    if let Some([a, b, c]) = triangles.next() && triangles.next().is_none()
+        && (a.max(b).max(c) - a.min(b).min(c)).min_element() > 0.0
+        && let LuaValue::Table(options) = options && let Ok(value) = options.get::<LuaValue>("CollisionFidelity")
+        && let Value::EnumItem(item) = convert::from_lua(&value) && engine.reflection.enum_item_info(item).name.as_ref() == "Hull" {
+        return Err(err("Async physics data generation task failed."));
+    }
+    Ok(())
+}
+
 /// A new MeshPart showing `mesh` (CreateMeshPartAsync of an EditableMesh's Content).
 fn mesh_part(lua: &Lua, engine: &Rc<Engine>, mesh_id: InstanceId, options: &LuaValue) -> Ret {
     let names = names(engine).ok_or_else(|| err("MeshPart is not available"))?;
@@ -1492,6 +1516,7 @@ fn mesh_part(lua: &Lua, engine: &Rc<Engine>, mesh_id: InstanceId, options: &LuaV
         if mesh.bounds().is_some_and(|(min, max)| (max - min).max_element() > MAX_EXTENT) {
             return Err(err(EXTENTS_TOO_LARGE));
         }
+        check_triangle_hull(engine, mesh, options)?;
         (snapshot(engine, mesh).map_err(|problem| err(format!("CreateMeshPartAsync: {problem}")))?, mesh.size(), mesh.skinned())
     };
     let part = {
@@ -1512,6 +1537,10 @@ fn mesh_part(lua: &Lua, engine: &Rc<Engine>, mesh_id: InstanceId, options: &LuaV
                     }
                 }
             }
+        }
+        if state.mesh_collision.is_some() && let Some(mesh) = extension(engine).meshes.borrow().get(&mesh_id) {
+            let key = format!("file {}", path.display());
+            crate::meshes_collision::created(engine, &state, part, &key, mesh, names.collision_fidelity);
         }
         part
     };
@@ -1923,6 +1952,9 @@ fn pose_values(lua: &Lua, engine: &Engine, m: &Mesh, pose: Option<&Vec<(u32, [f3
 const SECOND: &[crate::services::StringParam] = &[crate::services::StringParam::at(2)];
 
 pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
+    if engine.options.physics {
+        crate::meshes_collision::install(engine);
+    }
     let reflection = engine.reflection.clone();
     let n = |name: &str| reflection.name_id(name);
     let (Some(mesh_id), Some(mesh_size), Some(initial_size), Some(size), Some(fixed_size), Some(render_fidelity), Some(collision_fidelity), Some(has_skinned_mesh), Some(editable_mesh), Some(mesh_part_class)) = (
@@ -1973,6 +2005,22 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let value = mesh_size_of(&engine.state.borrow(), &names, id);
         Ok(convert::to_lua(lua, engine, &value)?)
     }));
+    if engine.options.physics && let Some(union) = reflection.class_id("PartOperation") {
+        behaviors.add_getter(union, mesh_size, crate::services::getter(move |lua, engine, id| {
+            let state = engine.state.borrow();
+            let value = state.dom.at(id).props.get(initial_size).or_else(|| state.dom.raw_get(id, mesh_size));
+            Ok(convert::to_lua(lua, engine, value.unwrap_or(&Value::Nil))?)
+        }));
+    }
+    if engine.options.physics && let Some(base) = reflection.class_id("TriangleMeshPart") {
+        behaviors.add_getter(base, collision_fidelity, crate::services::getter(move |lua, engine, id| {
+            let state = engine.state.borrow();
+            if let Some(item) = crate::meshes_collision::fidelity_name(&state, id).and_then(|name| engine.reflection.enum_item("CollisionFidelity", name)) {
+                return Ok(crate::lua::enum_item_value(lua, engine, item)?);
+            }
+            Ok(convert::to_lua(lua, engine, state.dom.raw_get(id, collision_fidelity).unwrap_or(&Value::Nil))?)
+        }));
+    }
 
     let mut add = |class: &str, name: &str, f: crate::services::MethodFn| {
         if let (Some(class), Some(name)) = (reflection.class_id(class), reflection.name_id(name)) {
@@ -2041,10 +2089,12 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         };
         let names = names(engine).ok_or_else(|| err("MeshPart is not available"))?;
         // Studio's error for content it cannot load (measured 2026-11-03), with the reason after it
-        let (size, skinned) = match load_asset(engine, &uri) {
-            Ok(mesh) => (mesh.size(), mesh.skinned()),
+        let mesh = match load_asset(engine, &uri) {
+            Ok(mesh) => mesh,
             Err(problem) => return Err(Flow::Error(ScriptError::plain(format!("Failed to load mesh asset. {problem}")))),
         };
+        let size = mesh.size();
+        check_triangle_hull(engine, &mesh, args.get(2))?;
         let part = {
             let hooks = engine.hooks.borrow();
             let mut state = engine.state.borrow_mut();
@@ -2053,7 +2103,15 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             for name in [names.mesh_size, names.initial_size, names.size] {
                 core::raw_set(&mut state, &engine.reflection, &hooks, part, name, size_value(size));
             }
-            core::raw_set(&mut state, &engine.reflection, &hooks, part, names.has_skinned_mesh, Value::Bool(skinned));
+            core::raw_set(&mut state, &engine.reflection, &hooks, part, names.has_skinned_mesh, Value::Bool(mesh.skinned()));
+            if state.mesh_collision.is_some() {
+                if let LuaValue::Table(options) = args.get(2) && let Ok(value) = options.get::<LuaValue>("CollisionFidelity")
+                    && let Value::EnumItem(item) = convert::from_lua(&value) {
+                    core::raw_set(&mut state, &engine.reflection, &hooks, part, names.collision_fidelity, Value::EnumItem(item));
+                }
+                let key = asset_key(engine, &uri);
+                crate::meshes_collision::created(engine, &state, part, &key, &mesh, names.collision_fidelity);
+            }
             part
         };
         Ok(values([instance_value(lua, engine, part)?]))
@@ -2080,6 +2138,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             let content = state.dom.raw_get(source, names.mesh_id).cloned().unwrap_or(Value::Nil);
             // as MeshSize reads it: a part from a file holds its mesh's size as the file's InitialSize
             let mesh_size = mesh_size_of(&state, &names, source);
+            crate::meshes_collision::apply(&mut state, source, id);
             let skinned = matches!(state.dom.raw_get(source, names.has_skinned_mesh), Some(Value::Bool(true)));
             core::raw_set(&mut state, &engine.reflection, &hooks, id, names.mesh_id, content);
             core::raw_set(&mut state, &engine.reflection, &hooks, id, names.mesh_size, mesh_size.clone());

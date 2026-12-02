@@ -1692,6 +1692,7 @@ pub fn clone_instance_mapped(state: &mut State, reflection: &Reflection, root: I
             }
         }
     }
+    crate::meshes_collision::cloned(state, &map);
     Some((result, map))
 }
 
@@ -1812,6 +1813,7 @@ fn copy_one(
 /// not kept.
 pub struct KeptTree {
     nodes: Vec<KeptNode>,
+    meshes: crate::dom::ThinVec<(u32, crate::meshes_collision::Binding)>,
 }
 
 pub struct KeptNode {
@@ -1835,6 +1837,7 @@ impl KeptTree {
             return None;
         }
         let mut nodes: Vec<KeptNode> = Vec::new();
+        let mut meshes = crate::dom::ThinVec::default();
         let mut stack: Vec<(InstanceId, Option<u32>)> = vec![(root, None)];
         while let Some((id, parent)) = stack.pop() {
             let source = state.dom.at(id);
@@ -1854,9 +1857,10 @@ impl KeptTree {
                 studio_node: source.studio_node(),
                 unmodeled: source.cold().unmodeled.clone(),
             });
+            if let Some(mesh) = crate::meshes_collision::cached(state, id) { meshes.push((index, mesh)); }
             stack.extend(source.children.iter().rev().filter(|&&child| archivable(state, child)).map(|&child| (child, Some(index))));
         }
-        Some(KeptTree { nodes })
+        Some(KeptTree { nodes, meshes })
     }
 
     pub fn nodes(&self) -> &[KeptNode] {
@@ -1886,6 +1890,7 @@ impl KeptTree {
             }
             made.push(copy);
         }
+        for (index, mesh) in &self.meshes { crate::meshes_collision::receive(state, made[*index as usize], mesh.clone()); }
         for (node, &copy) in self.nodes.iter().zip(&made).skip(bare as usize) {
             for tag in node.tags.clone() {
                 super::services::tag_added(state, copy, &tag);

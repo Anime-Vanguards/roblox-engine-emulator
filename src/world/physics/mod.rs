@@ -153,15 +153,19 @@ pub(super) fn install(engine: &Rc<Engine>) {
 }
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents.
-fn part_colliders(part: &query::Solid, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+fn part_colliders(state: &State, part: &query::Solid, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+    if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, |shape, centre, half| emit(shape, Pose::IDENTITY, centre, half)) {
+        return;
+    }
+    let half = crate::meshes_collision::box_half(state, part.part, part.half_extents());
     let shape = match part.shape {
         query::Shape::Ball(r) => Shape::Ball { r },
-        query::Shape::Box(half) | query::Shape::Truss(half) => Shape::Box { half },
+        query::Shape::Box(_) | query::Shape::Truss(_) => Shape::Box { half },
         query::Shape::Cylinder(half_len, r) => Shape::Cylinder { half_len, r },
         query::Shape::Wedge(half) => Shape::Wedge { half },
         query::Shape::CornerWedge(half) => Shape::CornerWedge { half },
     };
-    emit(shape, Pose::IDENTITY, Vec3::ZERO, part.half_extents());
+    emit(shape, Pose::IDENTITY, Vec3::ZERO, half);
 }
 
 impl Physics {
@@ -220,7 +224,7 @@ impl Physics {
                         (1u32 << group as usize, masks[group as usize])
                     } else { (0, u32::MAX) };
                     let material = Material::from_properties(gravity::physical_properties(state, setup, member));
-                    part_colliders(&solid, |shape, local, centre, half| {
+                    part_colliders(state, &solid, |shape, local, centre, half| {
                         let at = frame.compose(local);
                         b.meta[id].radius = b.meta[id].radius.max((at.pos + at.rot * centre).length() + half.length());
                         let pose = Pose { pos: properties.centre + at.pos, rot: at.rot };
@@ -489,7 +493,11 @@ impl Physics {
             } else { m.predicted };
             motion.linear = b.velocity.linear[id];
             motion.omega = b.velocity.spin[id];
-            gravity::publish(state, &engine.reflection, &hooks, setup, &b.parts[m.parts.clone()], m.root, motion);
+            let parts = &b.parts[m.parts.clone()];
+            // Both 0.747 takes kept a part with a partial mass record in place until its first
+            // unanchored step. That step published a NaN position even with gravity and spin zero.
+            if b.inv_mass[id].is_nan() && crate::meshes_collision::has_partial_mass(state, parts) { motion.moved = Vec3::NAN; }
+            gravity::publish(state, &engine.reflection, &hooks, setup, parts, m.root, motion);
             m.first = false;
         }
         if self.sleep_changed { b.awake.retain(|&id| !self.sleep.sleeping(id)); }

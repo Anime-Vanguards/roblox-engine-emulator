@@ -35,6 +35,7 @@ pub mod lune_run;
 pub mod luau_profile;
 pub mod loopback;
 pub mod meshes;
+mod meshes_collision;
 pub mod lune_json;
 pub mod microprofile;
 pub mod mount;
@@ -927,6 +928,7 @@ pub struct State {
     /// Free fall: the unanchored parts in the Workspace and their velocities (world::gravity)
     pub gravity: world::gravity::Gravity,
     pub(crate) physics: Option<Box<world::physics::Physics>>,
+    pub(crate) mesh_collision: Option<Box<meshes_collision::Meshes>>,
     /// What cameras hold beyond their properties: SetRoll's rolls (world::camera)
     pub cameras: world::camera::Cameras,
     /// The Humanoids' state machines and walks (world::humanoid)
@@ -1285,6 +1287,7 @@ impl Engine {
                 joints: Default::default(),
                 gravity: Default::default(),
                 physics: None,
+                mesh_collision: None,
                 cameras: Default::default(),
                 humanoids: Default::default(),
                 sounds: Default::default(),

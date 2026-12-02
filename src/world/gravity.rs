@@ -55,10 +55,11 @@
 //! first moved it (`physicsFrom`), and a renderer leaves its locked particles behind from there.
 //!
 //! Not modelled: collisions (an assembly with a part that can collide stays where it is, as before), Humanoids (a part
-//! beside one), constraints and body movers under its parts, FallenPartsDestroyHeight; a mesh's own volume and inertia (a
-//! MeshPart weighs and turns as its box); the steps a client adds when a frame runs long (five 1/240 s steps in a slow
+//! beside one), constraints and body movers under its parts, FallenPartsDestroyHeight; the steps a client adds when a frame runs long (five 1/240 s steps in a slow
 //! first frame) or the 1/120 s ones its adaptive stepping gave a fast thrown part for a while in one session; and a thrown
 //! part without spin that took half a frame more of gravity on its third frame in one session (0.12 studs by its 11th).
+//! With physics enabled, part_body uses a mesh's saved mass properties or those of its EditableMesh.
+//! A mesh-less part and a saved mesh without mass fields take their mass and inertia from Size.
 
 use std::rc::Rc;
 
@@ -614,8 +615,7 @@ fn massless(state: &State, setup: &Setup, part: InstanceId) -> bool {
     setup.massless.is_some_and(|name| state.dom.boolean(part, name) == Some(true))
 }
 
-/// What the assembly reads take from a part (joints::Point): its centre of mass (its position, but a wedge's and a corner wedge's
-/// own: [`part_body`]), its mass and whether it is Massless.
+/// The assembly uses the world position of the local centre from [`part_body`], the mass, and the Massless flag.
 fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
     let (mass, _, centre) = part_body(state, setup, part);
     let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
@@ -623,8 +623,7 @@ fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
     (point, mass, massless(state, setup, part))
 }
 
-/// An assembly's centre of mass's offset from its root's position, from its offset from the root's centre of mass (what the
-/// assembly reads work out from [`part_point`]): the same unless the root is a wedge or a corner wedge.
+/// Convert an offset from the root's centre of mass into an offset from the root's part position.
 fn from_root(state: &State, setup: &Setup, root: InstanceId, offset: Vec3) -> Vec3 {
     let (_, _, centre) = part_body(state, setup, root);
     if centre == Vec3::ZERO {
@@ -676,6 +675,9 @@ fn part_body(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3
     };
     let density = physical_properties(state, setup, part)[0];
     let class = state.dom.at(part).class;
+    if let Some(properties) = crate::meshes_collision::mass(state, part, size, density) {
+        return properties;
+    }
     let shape = setup.shape.and_then(|name| state.dom.raw_get(part, name)).and_then(|value| match value {
         Value::EnumItem(item) => Some(*item),
         _ => None,
@@ -1280,7 +1282,8 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
                 match root {
                     Some(root) if state.dom.boolean(root, setup.anchored) != Some(true) => {
                         let parts = joints::assembly_parts(&mut state, &engine.reflection, id);
-                        Some(body_of(&state, &setup, &parts).inertia)
+                        let body = body_of(&state, &setup, &parts);
+                        if body.mass.is_nan() && crate::meshes_collision::has_partial_mass(&state, &parts) { None } else { Some(body.inertia) }
                     }
                     _ => None,
                 }

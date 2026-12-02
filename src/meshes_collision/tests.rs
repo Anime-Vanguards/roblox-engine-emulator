@@ -1,0 +1,448 @@
+use super::*;
+use crate::{Options, lua};
+use mlua::Lua;
+use rbx_dom_weak::{InstanceBuilder, WeakDom, types as dom};
+
+fn tetra(engine: &Engine, class: &str, with_mass: bool) -> InstanceId {
+    tetra_center(engine, class, with_mass, Vec3::splat(0.5))
+}
+
+fn tetra_center(engine: &Engine, class: &str, with_mass: bool, centre: Vec3) -> InstanceId {
+    tetra_sized(engine, class, with_mass, centre, Vec3::splat(2.0), Vec3::splat(2.0))
+}
+
+fn tetra_sized(engine: &Engine, class: &str, with_mass: bool, centre: Vec3, initial: Vec3, size: Vec3) -> InstanceId {
+    // Four points at the origin and at distance two along each axis, saved at Default fidelity.
+    let bytes = base64::decode("Q1NHUEhTCAAAAAIAKLUv/SBwBQEAYAEAAAAEBzAAQC8AQAgAPymsvNf9+BLMne3FBaxAd7U=").unwrap();
+    let uniform = |v| dom::Vector3::new(v, v, v);
+    let mut part = InstanceBuilder::new(class)
+        .with_property("InitialSize", dom::Vector3::new(initial.x, initial.y, initial.z))
+        .with_property("Size", dom::Vector3::new(size.x, size.y, size.z));
+    if class == "UnionOperation" {
+        part = part.with_property("PhysicsData", dom::BinaryString::from(bytes));
+    } else {
+        part = part.with_property("PhysicalConfigData", dom::SharedString::new(bytes));
+    }
+    if with_mass {
+        part = part.with_property("UnscaledVolume", 4.0f32 / 3.0)
+            .with_property("UnscaledCofm", dom::Vector3::new(centre.x, centre.y, centre.z))
+            .with_property("UnscaledVolInertiaDiags", uniform(0.4))
+            .with_property("UnscaledVolInertiaOffDiags", uniform(1.0 / 15.0));
+    }
+    let model = WeakDom::new(InstanceBuilder::new("DataModel").with_child(part));
+    crate::project::convert_instances(engine, &model, model.root().children(), Some(engine.world().workspace))[0]
+}
+
+#[test]
+fn zero_initial_axes_keep_finite_hull_scaling_and_use_box_mass() {
+    let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let stored = Vec3::splat(2.0);
+    let mesh = tetra_sized(&engine, "MeshPart", true, Vec3::splat(0.5), Vec3::new(2.0, 0.0, 2.0), stored);
+    let legacy = tetra_sized(&engine, "MeshPart", true, Vec3::splat(0.5), Vec3::ZERO, stored);
+    let stretched = Vec3::new(4.0, 6.0, 8.0);
+    let resized = tetra_sized(&engine, "MeshPart", true, Vec3::splat(0.5), Vec3::ZERO, stretched);
+    let state = engine.state.borrow();
+    for (height, expected_mass) in [(2.0, 8.0), (0.001, 0.2), (0.5, 2.0)] {
+        let size = Vec3::new(2.0, height, 2.0);
+        let (pieces, scale) = geometry(&state, mesh, size).unwrap();
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(scale, Vec3::new(1.0, height.max(0.05), 1.0));
+        assert_eq!(geometry(&state, legacy, size).unwrap().1, Vec3::new(1.0, height.max(0.05) * 0.5, 1.0));
+        let (weight, tensor, centre) = mass(&state, mesh, size, 1.0).unwrap();
+        assert_eq!((weight, centre), (expected_mass, Vec3::ZERO));
+        assert!(tensor.is_finite());
+    }
+    assert!(geometry(&state, mesh, Vec3::new(1.0, f32::NAN, 1.0)).is_none());
+    assert!(geometry(&state, mesh, Vec3::new(1.0, f32::INFINITY, 1.0)).is_none());
+    for part in [legacy, resized] {
+        assert_eq!(geometry(&state, part, stretched).unwrap().1, Vec3::new(2.0, 3.0, 4.0));
+        let (weight, tensor, centre) = mass(&state, part, stretched, 1.0).unwrap();
+        assert_eq!((weight, centre), (192.0, Vec3::ZERO));
+        assert_eq!(tensor, Mat3::from_diagonal(Vec3::new(1600.0, 1279.9999, 831.99994)));
+    }
+}
+
+#[test]
+fn file_mass_and_collision_are_independent_and_scaled_in_the_original_part_frame() {
+    let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let mesh = tetra(&engine, "MeshPart", true);
+    let union = tetra(&engine, "UnionOperation", true);
+    let legacy = tetra(&engine, "MeshPart", false);
+    let mut state = engine.state.borrow_mut();
+    let size = Vec3::new(3.0, 1.0, 4.0);
+    for part in [mesh, union] {
+        assert_eq!(fidelity_name(&state, part), Some("Default"));
+        let (weight, tensor, centre) = mass(&state, part, size, 1.0).unwrap();
+        assert_eq!(weight, 2.0);
+        assert_eq!(centre, Vec3::new(0.75, 0.25, 1.0));
+        assert!(tensor.abs_diff_eq(Mat3::from_cols(
+            Vec3::new(1.275, 0.075, 0.3), Vec3::new(0.075, 1.875, 0.1), Vec3::new(0.3, 0.1, 0.75)), 1e-6));
+    }
+    let boxed = (12.0, Mat3::from_diagonal(Vec3::new(17.0, 25.0, 9.999999)), Vec3::ZERO);
+    assert_eq!(mass(&state, legacy, size, 1.0), Some(boxed));
+    let cache = state.mesh_collision.as_ref().unwrap().surfaces.get().unwrap();
+    assert!(cache.borrow().by_content.values().flatten().filter_map(Weak::upgrade).all(|s| s.pieces.get().is_none()),
+        "mass reads constructed the collision hulls");
+    let (a, scale) = geometry(&state, mesh, size).unwrap();
+    let (b, original) = geometry(&state, union, Vec3::splat(2.0)).unwrap();
+    assert!(Rc::ptr_eq(&a, &b));
+    assert_eq!(a.len(), 1);
+    assert_eq!((a[0].centre, a[0].half), (Vec3::ONE, Vec3::ONE));
+    assert_eq!(scale, Vec3::new(1.5, 0.5, 2.0));
+    assert_eq!(original, Vec3::ONE);
+    assert!(Rc::ptr_eq(&a, &geometry(&state, legacy, size).unwrap().0));
+    apply(&mut state, legacy, mesh);
+    assert_eq!(mass(&state, mesh, size, 1.0), Some(boxed));
+    apply(&mut state, union, mesh);
+    assert_eq!(mass(&state, mesh, size, 2.5).unwrap().0, 5.0);
+    drop(state);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load("return function(p) p.Size=Vector3.new(3,1,4); return p.MeshSize == Vector3.one * 2 end")
+        .set_environment(env).eval::<mlua::Function>().unwrap();
+    assert!(check.call::<bool>(lua::instance_value(&lua, &engine, union).unwrap()).unwrap());
+}
+
+#[test]
+fn a_client_can_decode_a_shared_file_before_any_server_part_uses_it() {
+    let server = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let client = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let server_lua = Lua::new();
+    let client_lua = Lua::new();
+    lua::start(&server_lua, &server).unwrap();
+    lua::start(&client_lua, &client).unwrap();
+    let sent = tetra(&server, "MeshPart", true);
+    let other = tetra(&server, "UnionOperation", true);
+    let copy = tetra(&client, "MeshPart", true);
+    let source = binding(&server.state.borrow(), sent).unwrap();
+    receive(&mut client.state.borrow_mut(), copy, source);
+    let size = Vec3::splat(2.0);
+    let (client_hulls, _) = geometry(&client.state.borrow(), copy, size).unwrap();
+    let (server_hulls, _) = geometry(&server.state.borrow(), other, size).unwrap();
+    assert!(Rc::ptr_eq(&client_hulls, &server_hulls));
+}
+
+#[test]
+fn saved_center_outside_the_collision_bounds_uses_the_scaled_padded_box_tensor() {
+    let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let part = tetra_center(&engine, "MeshPart", true, Vec3::new(0.125, -0.25, 0.375));
+    let (weight, tensor, centre) = mass(&engine.state.borrow(), part, Vec3::new(3.0, 1.0, 4.0), 1.0).unwrap();
+    assert_eq!(weight, 2.0);
+    assert_eq!(centre, Vec3::new(1.5, 0.5, 2.0));
+    assert!(tensor.abs_diff_eq(Mat3::from_diagonal(Vec3::new(17.03695, 25.05363, 10.02385)), 1e-5));
+}
+
+#[test]
+fn mass_limits_use_scaled_bounds_and_an_absolute_center_tolerance() {
+    let bounds = Some(Bounds::Local { min: Vec3::ZERO, max: Vec3::splat(2.0) });
+    let mut mass = Mass { bounds, moments: Moments {
+        volume: 9.0, centre: Vec3::splat(0.5), diag: Vec3::splat(0.4), cross: Vec3::splat(1.0 / 15.0),
+    } };
+    let sample = |m: &Mass, x| m.scaled(Vec3::new(2.0 * x, 2.0, 2.0), Vec3::new(x, 1.0, 1.0), 1.0, false);
+    for (x, expected_mass, ixx) in [(1.0, 8.012005, 0.35608914), (4.0, 32.036015, 1.423823), (0.25, 2.006004, 0.08915575)] {
+        let (weight, tensor, _) = sample(&mass, x);
+        assert!((weight - expected_mass).abs() < 5e-6);
+        assert!((tensor.x_axis.x - ixx).abs() < 2e-6);
+    }
+    mass.moments.volume = 4.0 / 3.0;
+    mass.moments.centre.x = -0.001;
+    assert_eq!(sample(&mass, 1.0).2, mass.moments.centre);
+    assert_eq!(sample(&mass, 4.0).2, Vec3::new(4.0, 1.0, 1.0));
+    mass.moments.centre.x = -0.00101;
+    assert_eq!(sample(&mass, 1.0).2, Vec3::ONE);
+    assert_eq!(sample(&mass, 0.25).2.x, -0.00101 * 0.25);
+    mass.moments.centre.x = -0.004;
+    assert_eq!(sample(&mass, 0.25).2, Vec3::new(0.25, 1.0, 1.0));
+}
+
+#[test]
+fn a_partial_saved_mass_record_is_nan_before_and_after_parenting() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let size = dom::Vector3::new(2.0, 2.0, 2.0);
+    let model = WeakDom::new(InstanceBuilder::new("DataModel").with_child(InstanceBuilder::new("MeshPart")
+        .with_property("InitialSize", size).with_property("Size", size).with_property("UnscaledVolume", 9.0f32)));
+    let part = crate::project::convert_instances(&engine, &model, model.root().children(), None)[0];
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let inspect = lua.load(r#"
+        return function(p)
+            p.Anchored, p.CanCollide = true, false
+            assert(p.Mass ~= p.Mass and p.AssemblyMass ~= p.AssemblyMass)
+            p.Parent = workspace
+            assert(p.AssemblyMass == math.huge)
+            p.Anchored = false
+            assert(p.Mass ~= p.Mass and p.AssemblyMass ~= p.AssemblyMass)
+            assert(p.AssemblyCenterOfMass.X ~= p.AssemblyCenterOfMass.X)
+            assert(p.Position == Vector3.zero)
+            return function()
+                local position = p.Position
+                assert(position.X ~= position.X and position.Y ~= position.Y and position.Z ~= position.Z)
+                local torque = p:AngularAccelerationToTorque(Vector3.xAxis, Vector3.zero)
+                assert(torque.X == math.huge and torque.Y == math.huge and torque.Z == math.huge)
+            end
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    let after_step = inspect.call::<mlua::Function>(lua::instance_value(&lua, &engine, part).unwrap()).unwrap();
+    crate::world::physics::step(&engine, 1.0 / 60.0);
+    after_step.call::<()>(()).unwrap();
+}
+
+#[test]
+fn disabled_mesh_physics_preserves_the_file_without_decoding_it() {
+    let engine = Engine::new(Options { physics: false, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let part = tetra(&engine, "MeshPart", true);
+    let state = engine.state.borrow();
+    assert!(state.mesh_collision.is_none());
+    assert!(mass(&state, part, Vec3::ONE, 1.0).is_none());
+    assert!(geometry(&state, part, Vec3::ONE).is_none());
+    assert!(state.dom.at(part).cold().unmodeled.as_ref().unwrap().bytes("PhysicalConfigData").unwrap().starts_with(b"CSGPHS"));
+}
+
+#[test]
+fn a_ball_meets_the_saved_tetrahedron_outside_its_nominal_box() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let mesh = tetra(&engine, "MeshPart", true);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let scene = lua.load(r#"
+        return function(mesh)
+            mesh.Anchored, mesh.Position = true, Vector3.new(0, 64, 0)
+            local function ball(x, z)
+                local b = Instance.new("Part")
+                b.Shape, b.Size = Enum.PartType.Ball, Vector3.one * 0.2
+                b.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+                b.Position, b.Parent = mesh.Position + Vector3.new(x, 3, z), workspace
+                return b
+            end
+            local slope, gap = ball(1.3, 0.2), ball(-0.6, -0.6)
+            return function()
+                return slope.AssemblyLinearVelocity.X, gap.Position.Y - mesh.Position.Y
+            end
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    let observe = scene.call::<mlua::Function>(lua::instance_value(&lua, &engine, mesh).unwrap()).unwrap();
+    for _ in 0..24 { crate::world::physics::step(&engine, 1.0 / 60.0); }
+    let (sideways, gap_y) = observe.call::<(f32, f32)>(()).unwrap();
+    assert!(sideways > 0.1, "the ball missed the sloping face beyond Size / 2: {sideways}");
+    assert!(gap_y < -3.0, "the empty corner caught a ball at {gap_y}");
+}
+
+#[test]
+fn applying_the_same_size_mesh_refreshes_luau_mass_reads_on_a_welded_member_and_its_clone() {
+    let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let source = tetra(&engine, "MeshPart", true);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load(r#"
+        return function(source)
+            local unit = PhysicalProperties.new(1, 0.5, 0)
+            source.CustomPhysicalProperties = unit
+            local target = Instance.new("MeshPart")
+            assert(source.CollisionFidelity == Enum.CollisionFidelity.Default)
+            assert(target.CollisionFidelity == Enum.CollisionFidelity.Box)
+            target.CustomPhysicalProperties, target.Size = unit, Vector3.one * 2
+            target.CFrame, target.Parent = CFrame.new(0, 20, 0), workspace
+            local block = Instance.new("Part")
+            block.Size, block.CustomPhysicalProperties = Vector3.one, PhysicalProperties.new(2, 0.5, 0)
+            block.CFrame, block.Parent = target.CFrame * CFrame.new(3, 4, 0.5), workspace
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = target, block, block
+            assert(target.AssemblyMass == 10)
+            local oldCentre = target.AssemblyCenterOfMass
+            target:ApplyMesh(source)
+            assert(target.CollisionFidelity == Enum.CollisionFidelity.Default)
+            assert(math.abs(target:GetMass() - 4/3) < 1e-5)
+            assert(math.abs(block.AssemblyMass - 10/3) < 1e-5)
+            local centre = target.CFrame:PointToObjectSpace(block.AssemblyCenterOfMass)
+            assert((centre - Vector3.new(2, 2.6, 0.5)).Magnitude < 1e-5)
+            assert(oldCentre ~= block.AssemblyCenterOfMass)
+            local copy = target:Clone()
+            copy.Size, copy.Parent = Vector3.new(3, 1, 4), workspace
+            assert(math.abs(copy.Mass - 2) < 1e-5)
+            assert((copy.CFrame:PointToObjectSpace(copy.AssemblyCenterOfMass) - Vector3.new(0.75, 0.25, 1)).Magnitude < 1e-5)
+            assert((copy:AngularAccelerationToTorque(Vector3.xAxis, Vector3.zero) - Vector3.new(1.275, 0.075, 0.3)).Magnitude < 1e-5)
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    check.call::<()>(lua::instance_value(&lua, &engine, source).unwrap()).unwrap();
+}
+
+#[test]
+fn two_authored_blocks_keep_their_visual_mass_at_each_fidelity() {
+    let mut triangles = Vec::new();
+    for (centre, half) in [(Vec3::new(-2.0, -0.5, -0.5), Vec3::ONE), (Vec3::new(2.5, 0.75, 1.0), Vec3::new(0.5, 0.75, 0.5))] {
+        let corners: [Vec3; 8] = std::array::from_fn(|bits| centre + half * Vec3::new(
+            if bits & 1 == 0 { -1.0 } else { 1.0 }, if bits & 2 == 0 { -1.0 } else { 1.0 }, if bits & 4 == 0 { -1.0 } else { 1.0 }));
+        for [a, b, c, d] in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3]] {
+            triangles.push([corners[a], corners[b], corners[c]]);
+            triangles.push([corners[a], corners[c], corners[d]]);
+        }
+    }
+    for (fidelity, count) in [(Fidelity::Box, None), (Fidelity::Hull, Some(1)), (Fidelity::Default, Some(2)), (Fidelity::Precise, Some(2))] {
+        let shape = Created::new(triangles.iter().copied(), fidelity);
+        let (mass, inertia, centre) = shape.moments().unwrap().scaled(Vec3::ONE);
+        assert_eq!(mass, 9.5);
+        assert!(centre.abs_diff_eq(Vec3::new(-1.289474, -0.302632, -0.263158), 1e-6));
+        assert!(inertia.x_axis.abs_diff_eq(Vec3::new(10.55537, -7.105263, -8.526316), 1e-5));
+        assert_eq!(shape.pieces().map(|pieces| pieces.len()), count);
+    }
+}
+
+#[test]
+fn flat_mesh_mass_uses_the_physical_thickness_scale_and_the_collision_volume_limit() {
+    use crate::world::physics::collide::{Manifold, Pose, collide};
+
+    let corners = [Vec3::new(-3.0, 0.0, -1.5), Vec3::new(-3.0, 0.0, 1.5),
+        Vec3::new(3.0, 0.0, 1.5), Vec3::new(3.0, 0.0, -1.5)];
+    for (fidelity, expected, ixx) in [(Fidelity::Box, 0.036018, 0.04576257),
+                                      (Fidelity::Hull, 45.0, 57.174_62),
+                                      (Fidelity::Default, 0.018009, 0.02288128)] {
+        let shape = Created::new([[0, 1, 2], [0, 2, 3]].into_iter().map(|f| f.map(|i| corners[i])), fidelity);
+        let mass = Mass { moments: shape.moments().unwrap(), bounds: shape.collision_bounds() };
+        let (weight, tensor, centre) = mass.scaled(Vec3::new(6.0, 0.001, 3.0), Vec3::new(1.0, 50.0, 1.0), 1.0, false);
+        assert!((weight - expected).abs() < 1e-5, "{weight}");
+        assert!((tensor.x_axis.x - ixx).abs() < 1e-5, "{}", tensor.x_axis.x);
+        assert_eq!(centre, Vec3::ZERO);
+        if matches!(fidelity, Fidelity::Hull) {
+            let pieces = shape.pieces().unwrap();
+            let piece = &pieces[0];
+            assert!(piece.half.abs_diff_eq(Vec3::new(6.0, 0.15, 3.0), 1e-6));
+            let original = Vec3::new(6.0, 0.001, 3.0);
+            for (height, top) in [(0.001, 0.0), (0.05, 0.0), (0.5, 60.0), (5.0, 735.0)] {
+                let size = Vec3::new(6.0, height, 3.0);
+                let scale = size.max(Vec3::splat(0.05)) / original;
+                let contact = piece.sheet_contact_scale(size, original, scale);
+                assert!((piece.half.y * contact.y - top).abs() <= 0.0001);
+                let shape = Shape::Hull { hull: piece.hull.clone(), scale: contact };
+                let pose = Pose { pos: Vec3::new(4.5, top + 0.19, 0.2), ..Pose::IDENTITY };
+                let mut hit = Manifold::default();
+                assert!(collide(&shape, &Pose::IDENTITY, &Shape::Ball { r: 0.2 }, &pose, 0.0, &mut hit));
+                assert!(hit.normal.abs_diff_eq(Vec3::Y, 1e-6));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_open_triangle_uses_its_area_centroid_and_normal_thickness() {
+    let triangle = [Vec3::new(-3.0, -1.0, -1.5), Vec3::new(-3.0, -1.0, 1.5), Vec3::new(3.0, 1.0, -1.5)];
+    let shape = Created::new([triangle].into_iter(), Fidelity::Default);
+    let (volume, inertia, center) = shape.moments().unwrap().scaled(Vec3::ONE);
+    assert!((volume - 0.47434166).abs() < 1e-6);
+    assert!(center.abs_diff_eq(Vec3::new(-1.0, -1.0 / 3.0, -0.5), 1e-6));
+    assert!(inertia.x_axis.abs_diff_eq(Vec3::new(0.342669, -0.3161981, 0.23717083), 1e-6));
+    let mut flat = triangle;
+    for v in &mut flat { v.y = 0.0; }
+    let shape = Created::new([flat].into_iter(), Fidelity::Hull);
+    let (mass, tensor, center) = shape.moments().unwrap().scaled(Vec3::new(1.0, 50.0, 1.0));
+    assert_eq!(mass, 22.5);
+    assert_eq!(center, Vec3::new(-1.0, 0.0, -0.5));
+    assert!(tensor.x_axis.abs_diff_eq(Vec3::new(22.96231, 0.0, 11.25), 1e-5));
+}
+
+#[test]
+fn an_off_center_box_request_makes_a_hull_at_the_original_bounds() {
+    let delta = Vec3::new(7.0, -2.0, 4.0);
+    let vertices = [Vec3::ZERO, Vec3::X * 2.0, Vec3::Y * 2.0, Vec3::Z * 2.0].map(|p| p + delta);
+    let shape = Created::new([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]].into_iter().map(|f| f.map(|i| vertices[i])), Fidelity::Box);
+    let pieces = shape.pieces().unwrap();
+    assert_eq!(shape.fidelity_name(), "Hull");
+    assert_eq!(pieces.len(), 1);
+    assert_eq!((pieces[0].centre, pieces[0].half), (delta + Vec3::ONE, Vec3::ONE));
+    assert_eq!(pieces[0].hull.vertices().len(), 8);
+}
+
+#[test]
+fn loopback_delivers_a_mesh_with_its_tree_and_replaces_its_geometry_after_apply() {
+    let summary = crate::loopback_tests::run_pair("mesh-collision-copy", r#"
+        local store = game:GetService("ReplicatedStorage")
+        local asset = game:GetService("AssetService")
+        local unit = PhysicalProperties.new(1, 0.5, 0)
+        return {
+            Server = function()
+                local mesh = asset:CreateEditableMesh()
+                local ids = {}
+                for _, v in {Vector3.zero, 2 * Vector3.xAxis, 2 * Vector3.yAxis, 2 * Vector3.zAxis} do
+                    table.insert(ids, mesh:AddVertex(v))
+                end
+                for _, f in {{1,3,2}, {1,2,4}, {1,4,3}, {2,3,4}} do mesh:AddTriangle(ids[f[1]], ids[f[2]], ids[f[3]]) end
+                local source = asset:CreateMeshPartAsync(Content.fromObject(mesh))
+                source.Name, source.CustomPhysicalProperties, source.Parent = "Tetra", unit, store
+                local target = Instance.new("MeshPart")
+                target.Name, target.Size, target.CustomPhysicalProperties = "Target", Vector3.one * 2, unit
+                target.Parent = store
+                local swap = Instance.new("RemoteEvent")
+                swap.Name = "Swap"
+                swap.OnServerEvent:Connect(function() target:ApplyMesh(source) end)
+                swap.Parent = store
+            end,
+            Client = function()
+                local source, target = store:WaitForChild("Tetra"), store:WaitForChild("Target")
+                assert(math.abs(source.Mass - 4/3) < 1e-5)
+                assert(target.Mass == 8)
+                store:WaitForChild("Swap"):FireServer()
+                for _ = 1, 20 do
+                    task.wait()
+                    if math.abs(target.Mass - 4/3) < 1e-5 then print("received tetra mass"); return end
+                end
+                error(tostring(target.Mass))
+            end,
+        }
+    "#, None, &["--physics", "on"]);
+    let lines = crate::loopback_tests::lines(&summary);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    assert!(lines.iter().any(|line| line == "client print: received tetra mass"), "{lines:?}");
+}
+
+#[test]
+fn every_piece_from_the_authored_collision_files_constructs_a_hull() {
+    // The eight simple lab files and eight 0.747 union and sheet exports contain 25 pieces,
+    // including four explicit triangles. Each Box record takes the primitive path.
+    let files = [
+        ("shape-one-Default", 1, "Q1NHUEhTCAAAAAIAKLUv/SCgnQEAsAEAAAAIAAAADBcEYIC/P7dbFAC/Pz8NoLAcA5sDwBbxGurO0flwdYxD9Da8ChAwtNFl"),
+        ("shape-one-Hull", 1, "Q1NHUEhTCAAAAAEAKLUv/SCgjQEAoAEAAAAIAAAADBcEYIC/Pz+1Cr8/DACAgKvAG6rxC2F/ggHv7iLGFBgAxIUDITTuEQ=="),
+        ("shape-one-PreciseConvexDecomposition", 1, "Q1NHUEhTCAAAAAMAKLUv/SCgpQEAqAEAAAAIAAAADBcEYIC/P/epCgC/Pw0gkBIFel/Lo4bLAesEVgazdOS+YXCxACFcITTEEQ=="),
+        ("shape-tetra-Default", 1, "Q1NHUEhTCAAAAAIAKLUv/SBwBQEAYAEAAAAEBzAAQC8AQAgAPymsvNf9+BLMne3FBaxAd7U="),
+        ("cubes-two-Default", 2, "Q1NHUEhTCAAAAAIAKLUv/WAEAFUDAEQDAgAAABAAAAAYAAAACAAAAAwALsCAwAAAwL8AAIBAAADAPwAAgD9Rbrcotxs/v7+gvwAAvxigILvHzhiAKCBTDxfINNES9NhclNnbE/xKDDK8aviaXI+A9lzmG53hXZjs5O21s6swlQI="),
+        ("cubes-two-PreciseConvexDecomposition", 2, "Q1NHUEhTCAAAAAMAKLUv/WAEAC0DAIQDAgAAABAAAAAYAAAACAAAAAwALsCAwAAAwL8AAIBAAADAPwAAgD8q7lMV9ykAAKC/vz+/vz+/vz8VoNDasms3EGeGtgM6GSAHrOF4TK28ZepnAT1bl/LT8DR89bOFv0cGQ5YB"),
+        ("cubes-three-Default", 4, "Q1NHUEhTCAAAAAIAKLUv/WDIAI0EAHIEDxmwJx0AwIr2tdDqhLLOOqC5CoCCQasgQdimbc1of029MvXvWtoPjKKQ0zyGQgmJtOtvAWmZ+IX/+Is/CCqgwdlMW+8GoCygsg4Xphq51TjHB2z4toNxFsKDkq/RLf240F0uen82nbL/yM4ZOvRTbiBrS0bjZePRie1gwM+jMSMKyFIQECAAwOBg6GVhmGo="),
+        ("cubes-three-PreciseConvexDecomposition", 3, "Q1NHUEhTCAAAAAMAKLUv/WBoALUDAELEDhvAJa0Bm9y/rlW81/fH74A6DvBgUKsvsJURT1JlVmaVUiE0ihQMAwFDODR1rhtw29nudIQSeNz48uRFHKAgd/aPzdAmqDIdehnQ1exy59IX29n3ZiS8DF2yFzLnpwzfuCi1dBNNB3jQ2xtxQhkNTvYGIAM="),
+        ("sheet-Box", 0, "Q1NHUEhTAAAAAEJMT0NL"),
+        ("sheet-Default", 2, "Q1NHUEhTCAAAAAIAKLUv/SC0vQEAmAB4QMDAvwAAQEA/AgwBAwIBDMAQgHByc3sQb2DgHYP307izPxQZyNcCgJWsoDK95IBhzTkBOQ=="),
+        ("sheet-Hull", 1, "Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE="),
+        ("sheet-PreciseConvexDecomposition", 2, "Q1NHUEhTCAAAAAMAKLUv/SC01QEAqAB4QMDAvwAAQEA/AgwDAQIAQEDAPxCAcO7le+BeSWMw+Eo+ymGocFnXffFnrisOQTl6cQFszVkCXg=="),
+        ("union-Box", 0, "Q1NHUEhTAAAAAEJMT0NL"),
+        ("union-Default", 2, "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT"),
+        ("union-Hull", 1, "Q1NHUEhTCAAAAAEAKLUv/SDs/QIA1AIBAAAADgAAABgvCKhAwAAAwL9AQAAAwD9aLlUUb08APwA/AABAgL/AvwA/AD8YoPBMo2vwTKToARelHZfmJNePMjgZ3vwGjGBwsP4rkoWd2cajwHRRsf2ABQu3IVI="),
+        ("union-PreciseConvexDecomposition", 2, "Q1NHUEhTCAAAAAMAKLUv/WAEACUDADQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8q7roU9ykAP4DAv8AAP8AAAMA/F6Dg8GL7GcAuGKoDpKVLMt3IWxfmO+PqfRUkNHsAbT3ux7rYRkbkgjPmeshiACk="),
+    ];
+    for (name, count, stream) in files {
+        let bytes = base64::decode(stream).unwrap();
+        match saved::decode(&bytes).unwrap() {
+            saved::Geometry::Box => assert_eq!(count, 0, "{name}"),
+            saved::Geometry::Pieces(pieces) => {
+                assert_eq!(pieces.len(), count, "{name}");
+                for (i, vertices) in pieces.iter().enumerate() {
+                    assert!(Piece::new(vertices).is_some(), "{name} piece {i}");
+                }
+            }
+        }
+    }
+}

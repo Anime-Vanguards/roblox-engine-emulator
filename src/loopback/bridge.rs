@@ -37,6 +37,8 @@ pub enum Msg {
     /// A property's value when its batch was sealed (instance values mapped at delivery); `quiet`: a physics move, which
     /// fires no Changed
     Prop { id: InstanceId, name: NameId, value: Value, quiet: bool },
+    /// ApplyMesh replaced the collision geometry without necessarily changing a visible property.
+    Mesh { id: InstanceId, binding: crate::meshes_collision::Binding },
     /// An attribute's value when its batch was sealed (nil: removed)
     Attr { id: InstanceId, name: Str, value: Value },
     /// A copy coming back into the containers: the instance's attributes, in place of the copy's, with no event (replicate.rs
@@ -95,6 +97,7 @@ pub struct Node {
     pub attributes: Vec<(Str, Value)>,
     pub tags: Vec<Str>,
     pub source: Option<crate::dom::ScriptSource>,
+    pub mesh: Option<crate::meshes_collision::Binding>,
     pub json: bool,
     /// Its place in the Studio snapshot and whether its Studio children were made (lazy.rs): the client makes them itself
     pub studio: crate::dom::StudioNode,

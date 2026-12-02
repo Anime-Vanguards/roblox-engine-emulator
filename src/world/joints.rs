@@ -3697,11 +3697,20 @@ pub fn assembly_size(state: &mut State, reflection: &Reflection, part: InstanceI
 /// anchored or not; a root rank's input forgets the whole component.
 #[inline]
 pub fn stored(state: &mut State, id: InstanceId, name: NameId) {
-    let State { joints, dom, .. } = state;
-    let what = joints.watch.get(name as usize).copied().unwrap_or(0);
+    let what = state.joints.watch.get(name as usize).copied().unwrap_or(0);
     if what == 0 {
         return;
     }
+    part_input(state, id, what);
+}
+
+/// ApplyMesh can replace an assembly member's mass without changing its Size or any visible property.
+pub(crate) fn mass_changed(state: &mut State, id: InstanceId) {
+    part_input(state, id, watch::MASS);
+}
+
+fn part_input(state: &mut State, id: InstanceId, what: u8) {
+    let State { joints, dom, .. } = state;
     if what == watch::C01 {
         joints.c01_version = joints.c01_version.wrapping_add(1);
         return;

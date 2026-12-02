@@ -1255,6 +1255,7 @@ impl ModelPlan {
         // Technology; one of a name it held already is replaced)
         if node.unmodeled.len > 0 {
             let given = Unmodeled { table: self.unmodeled.clone(), span: node.unmodeled };
+            crate::meshes_collision::loaded(state, target, &given);
             let merged = match &state.dom.at(target).cold().unmodeled {
                 Some(held) => {
                     let mut entries: Vec<(String, Variant)> = held.iter().filter(|(name, _)| !given.iter().any(|(own, _)| own == *name)).map(|(name, value)| (name.to_string(), value)).collect();
@@ -1454,6 +1455,28 @@ pub struct Unmodeled {
 }
 
 impl Unmodeled {
+    fn field(&self, name: &str) -> Option<&FlatVariant> {
+        let entry = self.table.entries[self.span.range()].iter()
+            .find(|entry| &self.table.text[entry.name.range()] == name.as_bytes())?;
+        let UnmodeledValue::Shared(index) = entry.value()? else { return None };
+        self.table.values.get(index as usize)
+    }
+
+    pub(crate) fn plain(&self, name: &str) -> Option<&Variant> {
+        match self.field(name)? {
+            FlatVariant::Plain(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Borrow a saved physics stream in place, including when its plan is memory-mapped.
+    pub(crate) fn bytes(&self, name: &str) -> Option<&[u8]> {
+        match self.field(name)? {
+            FlatVariant::SharedString(span) | FlatVariant::BinaryString(span) => Some(&self.table.text[span.range()]),
+            _ => None,
+        }
+    }
+
     /// `entries` (name, value), in their order, as values an instance holds
     fn of(entries: &[(String, Variant)]) -> Unmodeled {
         let mut text = Text::default();

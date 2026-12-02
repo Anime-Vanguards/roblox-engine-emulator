@@ -216,6 +216,7 @@ pub enum Change {
     /// A WorldModel's own collision groups changed (services/physics.rs): logged at their first change since the last flush,
     /// which sends them as they then are in this place, once however often they changed
     WorldGroups(InstanceId),
+    Mesh(InstanceId),
 }
 
 /// Whom a server's remote message goes to: every client, one player's (FireClient, InvokeClient, a call's answer), or the
@@ -1072,6 +1073,9 @@ fn copy_values(
         client.dom.note_written(to);
     }
     client.dom.refresh_name(reflection, to);
+    if let Some(mesh) = crate::meshes_collision::binding(server, from) {
+        crate::meshes_collision::receive(client, to, mesh);
+    }
     for name in tags.iter() {
         tag(client, to, name);
     }
@@ -1346,6 +1350,13 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                         tos.push((out.len(), to));
                     }
                     out.push(message);
+                }
+                Change::Mesh(id) => {
+                    if sent_and_replicated(state, id) && !whole.contains(&id)
+                        && lone_views.as_deref_mut().is_none_or(|views| views.mask(state, id) != 0)
+                        && let Some(binding) = crate::meshes_collision::binding(state, id) {
+                        out.push(Msg::Mesh { id, binding });
+                    }
                 }
                 Change::CollisionGroups => {
                     if let Some(snapshot) = groups.take() {
@@ -1790,7 +1801,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 let mask = views.mask(state, id);
                 if moves { mask & !hidden.any_bits(id) } else { mask }
             }
-            Msg::Prop { id, .. } | Msg::Attr { id, .. } | Msg::Attributes { id, .. } | Msg::Tag { id, .. } | Msg::WorldGroups { id, .. } | Msg::Fire { id, .. } => {
+            Msg::Prop { id, .. } | Msg::Mesh { id, .. } | Msg::Attr { id, .. } | Msg::Attributes { id, .. } | Msg::Tag { id, .. } | Msg::WorldGroups { id, .. } | Msg::Fire { id, .. } => {
                 let mask = views.mask(state, *id);
                 if moves { mask & !hidden.any_bits(*id) } else { mask }
             }
@@ -1894,6 +1905,7 @@ fn reveal(server: &Engine, state: &State, reflection: &Reflection, filter: &Filt
 /// replicated property (a changed one's Changed fires, before the AncestryChanged of the entry), and the server's attributes in
 /// place of the copy's, the client's own gone, with no AttributeChanged
 fn whole_state(state: &State, reflection: &Reflection, filter: &Filter, id: InstanceId, out: &mut Vec<Msg>) {
+    if let Some(binding) = crate::meshes_collision::binding(state, id) { out.push(Msg::Mesh { id, binding }); }
     let class = state.dom.at(id).class;
     for (name, value) in state.dom.at(id).props.iter() {
         if filter.replicates(reflection, class, name)
@@ -2063,6 +2075,7 @@ fn node_of(state: &State, reflection: &Reflection, filter: &Filter, id: Instance
         attributes,
         tags,
         source: script_source(reflection, instance),
+        mesh: crate::meshes_collision::binding(state, id),
         json: instance.flags & flags::JSON_MODULE != 0,
         studio,
         studio_flags,
@@ -2179,6 +2192,7 @@ fn take_deferred(client: &Engine, bridge: &Bridge, copy: InstanceId, deferred: s
 
 /// [`fill_copy`] from a shared `&Node` (avoids cloning `node.props` and empty attributes/tags per client of a session)
 fn fill_copy_ref(state: &mut State, copy: InstanceId, node: &Node, (refs, attribute_refs): (&mut Vec<(InstanceId, NameId, InstanceId)>, &mut Vec<(InstanceId, Str, InstanceId)>)) {
+    if let Some(mesh) = &node.mesh { crate::meshes_collision::receive(state, copy, mesh.clone()); }
     let mut props: Vec<(NameId, Value)> = Vec::with_capacity(node.props.len());
     for (name, value) in &node.props {
         match value.as_instance() {
@@ -2212,6 +2226,7 @@ fn fill_copy_ref(state: &mut State, copy: InstanceId, node: &Node, (refs, attrib
 /// A client copy takes a node's values (instance values noted in `refs`, set once every copy is made): its properties as one
 /// vector in the server's name order, its attributes, tags, source and flags
 fn fill_copy(state: &mut State, copy: InstanceId, node: &mut Node, (refs, attribute_refs): (&mut Vec<(InstanceId, NameId, InstanceId)>, &mut Vec<(InstanceId, Str, InstanceId)>)) {
+    if let Some(mesh) = node.mesh.take() { crate::meshes_collision::receive(state, copy, mesh); }
     let mut props = std::mem::take(&mut node.props);
     props.retain(|(name, value)| match value.as_instance() {
         Some(instance) => {
@@ -2571,6 +2586,9 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
         Msg::CollisionGroups(snapshot) => {
             crate::services::physics::apply_snapshot(client, *snapshot);
         }
+        Msg::Mesh { id, binding } => {
+            if let Some(copy) = live(id) { crate::meshes_collision::receive(&mut client.state.borrow_mut(), copy, binding); }
+        }
         Msg::WorldGroups { id, snapshot } => {
             let Some(copy) = live(id) else { return Ok(()) };
             crate::services::physics::apply_model_snapshot(client, copy, *snapshot);
@@ -2911,6 +2929,9 @@ pub(super) fn apply_ref(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>,
         }
         Msg::CollisionGroups(snapshot) => {
             crate::services::physics::apply_snapshot(client, (**snapshot).clone());
+        }
+        Msg::Mesh { id, binding } => {
+            if let Some(copy) = live(*id) { crate::meshes_collision::receive(&mut client.state.borrow_mut(), copy, binding.clone()); }
         }
         Msg::WorldGroups { id, snapshot } => {
             let Some(copy) = live(*id) else { return Ok(()) };
