@@ -189,7 +189,7 @@ async function runPhysicsBatchAsync(ree, items, scratch, extra) {
 	const chunkSize = 1024;
 	for (let start = 0; start < orderedIndices.length; start += chunkSize) {
 		const slice = orderedIndices.slice(start, start + chunkSize);
-		const workers = slice.length === 1 ? 1 : Math.max(1, Math.min(8, os.availableParallelism(), Math.ceil(slice.length / 8)));
+		const workers = slice.length === 1 ? 1 : Math.max(1, Math.min(8, os.availableParallelism(), slice.length));
 		let maxCapSeconds = 0;
 		const jobs = slice.map(idx => {
 			const run = runSpecs[idx];
@@ -212,8 +212,13 @@ async function runPhysicsBatchAsync(ree, items, scratch, extra) {
 			? envTimeoutMs
 			: Math.min(2_147_483_647, Math.max(30_000, waves * perJobMs + 30_000));
 		const payload = JSON.stringify({ workers, jobs });
+		// Avoid nested Rayon oversubscription when running multiple scenarios concurrently in one batch process.
+		const batchEnv = workers > 1 && !process.env.RAYON_NUM_THREADS
+			? { ...process.env, RAYON_NUM_THREADS: "1" }
+			: process.env;
 		const batchOut = await new Promise(resolve => {
 			const child = spawn(ree, ["run", "--batch", "-"], {
+				env: batchEnv,
 				windowsHide: true,
 				stdio: ["pipe", "pipe", "ignore"],
 			});
