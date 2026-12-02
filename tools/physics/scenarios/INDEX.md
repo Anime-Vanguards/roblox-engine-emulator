@@ -228,4 +228,6 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [Ragdoll recovery](measure-humanoid/ragdoll-recovery.luau) | Recovery under walking, prescribed translation or spin, tilt and airborne motion. |
 | [Ragdoll release speed](measure-humanoid/ragdoll-threshold.luau) | Linear and angular recovery thresholds under sustained axis and diagonal motion, on and off the floor. |
 | [Mass and gravity in traction](measure-humanoid/traction-inertia.luau) | Ground acceleration at three gravities on three floors with light, heavy and Massless-limb rigs. |
+| [Client traction scaling](measure-humanoid/client/traction-inertia.luau) | Client-local repeat of the independent mass, gravity and floor-friction sweep. |
 | [Standing correction onset](measure-humanoid/standing-onset.luau) | Before-physics and after-physics samples around increases in HipHeight, with both simulation clocks. |
+| [Client support onset](measure-humanoid/client/standing-onset.luau) | Client-local repeat of the first spring update on supported R6 and R15 rigs. |
