@@ -2,7 +2,13 @@
 local V = Vector3.new
 
 -- Coordinates are relative to the root. All limbs are plain Parts with fixed Motor6D offsets.
-local function makeRig(name, position, fifteen, options)
+local authoredBody = {
+	Head = false, Torso = false, LowerTorso = false, UpperTorso = false,
+	["Left Arm"] = true, ["Right Leg"] = true,
+	LeftUpperArm = true, LeftLowerArm = false, LeftHand = true,
+	RightUpperLeg = true, RightLowerLeg = false, RightFoot = true,
+}
+local function makeRig(name, position, fifteen, options, authored)
 	local m = Instance.new("Model")
 	m.Name = name
 	local h = Instance.new("Humanoid")
@@ -12,7 +18,7 @@ local function makeRig(name, position, fifteen, options)
 	end
 	local function limb(label, size, offset, parent, joint, collides)
 		local p = PH.part({ Name = label, Size = size, CFrame = CFrame.new(position + offset),
-			CanCollide = collides == true, TopSurface = Enum.SurfaceType.Smooth, BottomSurface = Enum.SurfaceType.Smooth }, m)
+			CanCollide = if authored and authoredBody[label] ~= nil then authoredBody[label] else collides == true, TopSurface = Enum.SurfaceType.Smooth, BottomSurface = Enum.SurfaceType.Smooth }, m)
 		if parent then
 			local j = Instance.new("Motor6D")
 			j.Name, j.Part0, j.Part1 = joint, parent, p
@@ -42,6 +48,14 @@ local function makeRig(name, position, fifteen, options)
 			limb(side .. " Arm", V(1, 2, 1), V(sign * 1.5, 0, 0), torso, side .. " Shoulder")
 			limb(side .. " Leg", V(1, 2, 1), V(sign * 0.5, -2, 0), torso, side .. " Hip")
 		end
+	end
+	if authored then
+		local fields = {}
+		for _, p in m:GetChildren() do
+			if p:IsA("BasePart") then table.insert(fields, p.Name .. "=" .. tostring(p.CanCollide)) end
+		end
+		table.sort(fields)
+		PH.note(name .. "-pre-humanoid", table.concat(fields, "|"))
 	end
 	m.PrimaryPart = r
 	h.Parent = m
@@ -113,15 +127,26 @@ end
 local function connect(signal, fn)
 	table.insert(connections, signal:Connect(fn))
 end
+local function setNamed(t, where)
+	observe(t, where .. "-before", true)
+	for _, item in t.slots do
+		local wanted = authoredBody[item[1]]
+		if wanted ~= nil then item[2].CanCollide = wanted end
+	end
+	observe(t, where .. "-after", true)
+end
+local modes = { "rest", "moving", "break", "keep", "keep-on",
+	"authored", "walking-write", "entry-write", "ragdoll-write", "running-only" }
 for _, fifteen in { false, true } do
-	for _, mode in { "rest", "moving", "break", "keep", "keep-on" } do
+	for _, mode in modes do
 		local name = (if fifteen then "r15-" else "r6-") .. mode
 		local c = V((#rigs % 5) * 58, 32, math.floor(#rigs / 5) * 54)
 		floorAt("Floor", c - V(0, 0.5, 0), V(52, 1, 50))
 		local h, root, model = makeRig(name, c + V(0, 3, 0), fifteen, {
 			HipHeight = if fifteen then 2 else 0, AutomaticScalingEnabled = false,
 			BreakJointsOnDeath = mode == "break", AutoRotate = false,
-		})
+		}, mode == "authored")
+		if mode == "ragdoll-write" then h:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false) end
 		local t = { name = name, mode = mode, h = h, root = root, model = model, slots = {} }
 		for _, p in model:GetChildren() do
 			if p:IsA("BasePart") then table.insert(t.slots, { p.Name, p }) end
@@ -179,10 +204,19 @@ end)
 PH.at(2, function()
 	for _, t in rigs do if t.mode == "moving" then t.h:Move(Vector3.xAxis) end end
 end)
+PH.at(4, function()
+	for _, t in rigs do
+		if t.mode == "walking-write" or t.mode == "running-only" then setNamed(t, "walking-write") end
+	end
+end)
 PH.at(13, function()
 	for _, t in rigs do
 		observe(t, "state-request-before", true)
-		if t.mode == "rest" or t.mode == "moving" then t.h:ChangeState(Enum.HumanoidStateType.Ragdoll)
+		if t.mode == "running-only" then
+			observe(t, "continued-running", true)
+		elseif t.mode ~= "break" and t.mode ~= "keep" and t.mode ~= "keep-on" then
+			if t.mode == "entry-write" then setNamed(t, "entry-write") end
+			t.h:ChangeState(Enum.HumanoidStateType.Ragdoll)
 		else
 			if t.mode == "keep-on" then write(t, "seed-true", true, true) end
 			t.h.Health = 0
@@ -190,8 +224,18 @@ PH.at(13, function()
 		observe(t, "state-request-after", true)
 	end
 end)
+PH.at(16, function()
+	for _, t in rigs do if t.mode == "ragdoll-write" then setNamed(t, "ragdoll-write") end end
+end)
 PH.at(20, function()
-	for _, t in rigs do if t.mode == "moving" then t.h:Move(Vector3.zero) end end
+	for _, t in rigs do
+		if t.mode == "moving" then t.h:Move(Vector3.zero) end
+		if t.mode == "ragdoll-write" then
+			observe(t, "allow-getting-up-before", true)
+			t.h:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+			observe(t, "allow-getting-up-after", true)
+		end
+	end
 end)
 for _, f in { 22, 24, 27, 30, 32 } do
 	PH.at(f, function()
