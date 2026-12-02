@@ -1,10 +1,10 @@
 # Physics scoreboard
 
-671 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `affca18afea3`). 3 exact, 0 within spread, 490 diverged, 0 missing captures, 4 incomplete time comparisons, 174 incomplete birth-phase comparisons, 0 other errors.
+675 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `9756a500c9a8`). 3 exact, 0 within spread, 490 diverged, 0 missing captures, 4 incomplete time comparisons, 178 incomplete birth-phase comparisons, 0 other errors.
 
-The largest position error among divergent scenes was 1809 studs in `measure-humanoid/state-transitions`. Of 50 comparable single-worker timings, 7 exceeded one third of Roblox’s time. The highest ratio was 3.19× in `perf/dominoes-500`. High host load affected 24 of the timed scenarios.
+The largest position error among divergent scenes was 1809 studs in `measure-humanoid/state-transitions`. High host load affected 74 of the timed scenarios.
 
-Used 348 full references from the repository and 323 from the local archive. 0 archive objects unavailable.
+Used 348 full references from the repository and 327 from the local archive. 0 archive objects unavailable.
 
 ## Error distribution
 
@@ -39,7 +39,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | bounce/first-impact-and-rest | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | bounce/weights-body-zero | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | chaos/crossing-streams | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
-| chaos/hundred-link-chain | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/240), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.004484 | — |
+| chaos/hundred-link-chain | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/240), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | chaos/tilting-tray | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | characters/belt-boarding | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/210), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | characters/box-jump | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/165), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
@@ -150,9 +150,13 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-constraints/joint-welded-contact | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/46), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/pivot-startup-stride | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/16), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/rod-mass-and-grade | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement), partial (PH0/14), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/rod-offset-mass | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/10), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/rod-recovery | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement), partial (PH0/20), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/rod-start-threshold | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement), partial (PH0/6), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/rope-hidden-endpoints | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement), partial (PH0/58), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/small-sphere-spring | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/14), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/spring-stiffness-clock | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement), partial (PH0/10), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/spring-stop-activation | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/8), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/spring-stop-clock | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement), partial (PH0/10), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/winch-driven-clock | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/118), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-contact/client/free-spin-40 | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/40), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
@@ -163,7 +167,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-humanoid/dead-passive-feet | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/80), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-humanoid/freefall-corners | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/142), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-humanoid/freefall-impact | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and horizontal displacement with independent free body), partial (PH0/170), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
-| measure-humanoid/idle-cost | error (incomplete simulated-time coverage) | 3 (archive) | simulated time, partial (PH522/522) | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.1477 | — |
+| measure-humanoid/idle-cost | error (incomplete simulated-time coverage) | 3 (archive) | simulated time, partial (PH522/522) | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-humanoid/leg-correction | error (incomplete simulated-time coverage) | 2 (archive) | simulated time, partial (PH32/32) | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-humanoid/slope-seam-dimensions | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/165), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-humanoid/slope-seam-samples | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/190), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
@@ -176,17 +180,17 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | movers/velocity-first-steps | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/10), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | movers/velocity-startup-cadence | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/9), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | perf-baseline/chain-100 | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
-| perf-baseline/client/chain-100 | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.008724 | — |
-| perf-baseline/client/pile-0001-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.0002755 | — |
-| perf-baseline/client/pile-0010-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.0004332 | — |
-| perf-baseline/client/pile-0100-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.0001981 | — |
-| perf-baseline/client/pile-1000-asleep | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.00008215 | — |
-| perf-baseline/client/pile-3000-asleep | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.00003878 | — |
+| perf-baseline/client/chain-100 | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/pile-0001-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/pile-0010-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/pile-0100-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/pile-1000-asleep | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/pile-3000-asleep | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | perf-baseline/pile-0001-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | perf-baseline/pile-0010-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
-| perf-baseline/pile-0100-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.0001772 | — |
-| perf-baseline/pile-1000-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.00007954 | — |
-| perf-baseline/pile-3000-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.00002557 | — |
+| perf-baseline/pile-0100-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/pile-1000-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/pile-3000-asleep | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/480), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | seed/hinged-door | error (incomplete birth-phase coverage) | 2 | server PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/100), birth unverified / client PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/100), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | seed/ramp | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/100), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | seed/stack | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/150), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
@@ -202,22 +206,22 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | stacking/tapered-thirty | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | stacking/tower-thirty | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | stacking/tower-twelve | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
-| vehicles/banked-sled | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.02158 | — |
+| vehicles/banked-sled | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | vehicles/crawler-steps | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | vehicles/floating-axle-hauler | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
-| vehicles/four-wheel-jump | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/270), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.04558 | — |
-| vehicles/glider-approach | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.05379 | — |
-| vehicles/guideway-shuttle | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/220), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.00639 | — |
-| vehicles/ice-raft | error (incomplete birth-phase coverage) | 4 (archive) | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.1838 | — |
-| vehicles/linked-carts | error (incomplete birth-phase coverage) | 4 (archive) | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/245), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.03597 | — |
-| vehicles/rolling-drum-cart | error (incomplete birth-phase coverage) | 4 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/190), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.1059 | — |
-| vehicles/sprung-buggy | error (incomplete birth-phase coverage) | 4 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/235), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.02999 | — |
-| vehicles/towed-trailer | error (incomplete birth-phase coverage) | 4 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/195), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.09425 | — |
+| vehicles/four-wheel-jump | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/270), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/glider-approach | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/guideway-shuttle | error (incomplete birth-phase coverage) | 2 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/220), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/ice-raft | error (incomplete birth-phase coverage) | 4 (archive) | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/180), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/linked-carts | error (incomplete birth-phase coverage) | 4 (archive) | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/245), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/rolling-drum-cart | error (incomplete birth-phase coverage) | 4 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/190), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/sprung-buggy | error (incomplete birth-phase coverage) | 4 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/235), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
+| vehicles/towed-trailer | error (incomplete birth-phase coverage) | 4 | PH0 only (physical clock unavailable) (gravity and translation with independent free body), partial (PH0/195), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-humanoid/state-transitions | diverged | 2 (archive) | simulated time, partial (PH296/296) | 1 | 1809 / 1809 | 93.52 | 840.4 / 54.74 | 0.4515 | 372 / 32 / 1 | — | — |
 | games/tilt-switchback | diverged | 2 | verified 60 Hz | 1 | 1710 / 1710 | 179.6 | 817.5 / 61.23 | 0 | 0 / 3 / 0 | — | — |
 | machines/passenger-elevator | diverged | 2 (archive) | simulated time | 1 | 1278 / 1278 | 0.04005 | 703.1 / 0.01528 | 0.1669 | 1 / 0 / 0 | — | — |
 | characters/cape-gust | diverged | 2 | verified 60 Hz | 1 | 737.4 / 737.4 | 133.1 | 536.6 / 23.52 | 0 | 1 / 5 / 0 | — | — |
-| vehicles/garage-rollers | diverged | 2 (archive) | verified 60 Hz | 1 | 584.8 / 584.8 | 178.4 | 477.4 / 34.47 | 0 | 0 / 2 / 0 | 0.003129 | — |
+| vehicles/garage-rollers | diverged | 2 (archive) | verified 60 Hz | 1 | 584.8 / 584.8 | 178.4 | 477.4 / 34.47 | 0 | 0 / 2 / 0 | High host load (100% CPU) | — |
 | drop/small-cylinder-settling | diverged | 2 (archive) | simulated time, partial (PH280/280) | 280 | 497.7 / 1.806 | 178.9 | 441.1 / 77.46 | 78.47 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture drop/small-cylinder-settling --takes 21` |
 | drop/cornerwedge-scale-edge | diverged | 2 | simulated time, partial (PH142/142) | 7 | 496.8 / 3.685 | 6.677 | 460.3 / 1.188 | 60.59 | 0 / 8 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture drop/cornerwedge-scale-edge --takes 21` |
 | drop/cylinder-scale-corner | diverged | 2 (archive) | simulated time, partial (PH142/142) | 6 | 496.7 / 94.95 | 179.4 | 463.5 / 100.9 | 3.41 | 0 / 25 / 0 | — | — |
@@ -228,9 +232,9 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | drop/ball-scale-edge | diverged | 2 | simulated time | 5 | 493.2 / 1.545 | 1.464 | 463.5 / 0.3092 | 8.035 | 0 / 22 / 0 | — | — |
 | drop/cornerwedge-scale-corner | diverged | 2 | simulated time, partial (PH142/142) | 6 | 485.5 / 482.9 | 179.4 | 460.3 / 58.15 | 68.76 | 0 / 15 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture drop/cornerwedge-scale-corner --takes 21` |
 | perf-baseline/movers-grouped | diverged | 3 | simulated time | 120 | 396.7 / 396.7 | 52.77 | 393.4 / 14.68 | 7.876 | 0 / 0 / 0 | High host load (100% CPU) | 1 of 3 outcome 1, 2 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/movers-grouped --takes 21` |
-| perf-baseline/client/movers-grouped | diverged | 3 | simulated time, partial (PH119/120) | 1 | 390.2 / 390.2 | 53.27 | 389.3 / 14.59 | 1.45 | 0 / 0 / 0 | 0.01187 | — |
+| perf-baseline/client/movers-grouped | diverged | 3 | simulated time, partial (PH119/120) | 1 | 390.2 / 390.2 | 53.27 | 389.3 / 14.59 | 1.45 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-constraints/chain-mass-ratio | diverged | 2 (archive) | simulated time, partial (PH119/120) | 1 | 389.6 / 389.6 | 17.19 | 389.1 / 5.828 | 0.1256 | 0 / 0 / 0 | High host load (100% CPU) | — |
-| chaos/brick-panel | diverged | 2 (archive) | simulated time, partial (PH250/250) | 53 | 337.2 / 337.2 | 179.9 | 352 / 46.98 | 16.06 | 0 / 173 / 0 | High host load (76% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/brick-panel --takes 21` |
+| chaos/brick-panel | diverged | 2 (archive) | simulated time, partial (PH250/250) | 53 | 337.2 / 337.2 | 179.9 | 352 / 46.98 | 16.06 | 0 / 173 / 0 | High host load (100% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/brick-panel --takes 21` |
 | measure-contact/client/sleep-joints | diverged | 2 (archive) | verified 60 Hz | 3 | 303.3 / 303.3 | 0.00001757 | 343.3 / 0.00001837 | 0 | 209 / 0 / 0 | — | — |
 | measure-contact/sleep-joints | diverged | 2 (archive) | simulated time, partial (PH209/210) | 3 | 297.5 / 297.5 | 0.00001757 | 340.1 / 0.00001837 | 0.000003098 | 209 / 0 / 0 | — | — |
 | measure-humanoid/freefall-contact-scale | diverged | 2 (archive) | verified 60 Hz | 1 | 282.8 / — | 3.369 | 340.2 / 4.616 | 0 | 341 / 0 / 0 | — | — |
@@ -257,36 +261,36 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-constraints/pair-collision | diverged | 2 | simulated time | 1 | 63.77 / 63.77 | 0.08299 | 56.2 / 0.006197 | 1.125 | 139 / 0 / 0 | — | — |
 | measure-constraints/loaded-winch | diverged | 2 (archive) | simulated time, partial (PH47/48) | 0 | 62.46 / 62.46 | 1.513 | 154.8 / 0.2205 | 0.04782 | 0 / 0 / 0 | — | — |
 | measure-constraints/winch-cadence | diverged | 2 (archive) | simulated time, partial (PH128/128) | 0 | 55.31 / 55.31 | 0 | 74.33 / 0 | 4.416 | 0 / 0 / 0 | — | — |
-| chaos/mixed-stack | diverged | 2 | simulated time, partial (PH240/240) | 5 | 50.82 / 50.82 | 179.6 | 89.88 / 55.18 | 22.82 | 0 / 29 / 0 | High host load (88% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/mixed-stack --takes 21` |
-| perf-baseline/client/walk-200 | diverged | 3 | simulated time | 4 | 47.93 / 47.93 | 90.01 | 30.68 / 12.56 | 0.094 | 0 / 0 / 0 | High host load (93% CPU) | — |
-| perf-baseline/client/walk-010 | diverged | 3 | simulated time | 2 | 47.92 / 47.92 | 90.01 | 30.68 / 12.36 | 0.07906 | 0 / 0 / 0 | 0.08739 | — |
-| perf-baseline/walk-200 | diverged | 3 | simulated time | 4 | 47.92 / 47.92 | 90.01 | 30.69 / 12.56 | 0.0741 | 0 / 0 / 0 | 0.2057 | — |
-| perf-baseline/client/walk-050 | diverged | 3 | simulated time | 2 | 47.91 / 47.91 | 90.01 | 30.71 / 11.85 | 0.07598 | 0 / 0 / 0 | 0.1472 | — |
-| perf-baseline/walk-050 | diverged | 3 | simulated time, partial (PH179/180) | 3 | 47.65 / 47.65 | 90.01 | 30.71 / 11.85 | 0.08153 | 0 / 0 / 0 | 0.1667 | — |
-| perf-baseline/walk-010 | diverged | 3 | simulated time, partial (PH178/180) | 1 | 47.42 / 47.42 | 90.01 | 30.71 / 11.72 | 0.06672 | 0 / 0 / 0 | High host load (76% CPU) | — |
+| chaos/mixed-stack | diverged | 2 | simulated time, partial (PH240/240) | 5 | 50.82 / 50.82 | 179.6 | 89.88 / 55.18 | 22.82 | 0 / 29 / 0 | High host load (100% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/mixed-stack --takes 21` |
+| perf-baseline/client/walk-200 | diverged | 3 | simulated time | 4 | 47.93 / 47.93 | 90.01 | 30.68 / 12.56 | 0.094 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/walk-010 | diverged | 3 | simulated time | 2 | 47.92 / 47.92 | 90.01 | 30.68 / 12.36 | 0.07906 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/walk-200 | diverged | 3 | simulated time | 4 | 47.92 / 47.92 | 90.01 | 30.69 / 12.56 | 0.0741 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/client/walk-050 | diverged | 3 | simulated time | 2 | 47.91 / 47.91 | 90.01 | 30.71 / 11.85 | 0.07598 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/walk-050 | diverged | 3 | simulated time, partial (PH179/180) | 3 | 47.65 / 47.65 | 90.01 | 30.71 / 11.85 | 0.08153 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/walk-010 | diverged | 3 | simulated time, partial (PH178/180) | 1 | 47.42 / 47.42 | 90.01 | 30.71 / 11.72 | 0.06672 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-contact/client/thin-wall | diverged | 2 (archive) | verified 60 Hz | 1 | 46.08 / 46.08 | 0.4748 | 120 / 0.1153 | 0 | 0 / 0 / 0 | — | — |
 | measure-humanoid/slopes-steps | diverged | 2 (archive) | simulated time, partial (PH180/181) | 0 | 45.61 / 45.61 | 91.78 | 72.1 / 12.5 | 0.9447 | 180 / 7 / 0 | — | — |
-| perf-baseline/client/vehicle-suspension | diverged | 3 | simulated time | 180 | 44.12 / 44.12 | 3.14 | 30.68 / 1.027 | 41.31 | 0 / 0 / 0 | High host load (85% CPU) | 2 of 3 outcome 1, 1 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/vehicle-suspension --takes 21` |
+| perf-baseline/client/vehicle-suspension | diverged | 3 | simulated time | 180 | 44.12 / 44.12 | 3.14 | 30.68 / 1.027 | 41.31 | 0 / 0 / 0 | High host load (100% CPU) | 2 of 3 outcome 1, 1 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/vehicle-suspension --takes 21` |
 | measure-humanoid/traction-inertia | diverged | 2 (archive) | simulated time, partial (PH158/159) | 18 | 39.76 / 39.1 | 80.76 | 160 / 11.57 | 20.5 | 158 / 0 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/traction-inertia --takes 21` |
 | measure-humanoid/client/traction-inertia | diverged | 2 | verified 60 Hz | 0 | 39.74 / 39.74 | 80.59 | 160 / 11.71 | 0 | 158 / 0 / 0 | — | — |
-| characters/crowd-crossing | diverged | 2 (archive) | simulated time, partial (PH270/270) | 2 | 38.09 / 38.09 | 154.1 | 26.32 / 12.57 | 4.141 | 2 / 4 / 0 | High host load (78% CPU) | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture characters/crowd-crossing --takes 21` |
+| characters/crowd-crossing | diverged | 2 (archive) | simulated time, partial (PH270/270) | 2 | 38.09 / 38.09 | 154.1 | 26.32 / 12.57 | 4.141 | 2 / 4 / 0 | High host load (100% CPU) | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture characters/crowd-crossing --takes 21` |
 | drop/cornerwedge-corner-high | diverged | 2 | simulated time | 1 | 37.72 / 37.72 | 115.2 | 70.72 / 4.608 | 6.505 | 0 / 0 / 0 | — | — |
 | measure-humanoid/traction-law | diverged | 2 (archive) | simulated time, partial (PH69/69) | 24 | 37 / 37 | 86.87 | 100.4 / 11.37 | 36.52 | 68 / 0 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/traction-law --takes 21` |
-| vehicles/sail-cart | diverged | 2 (archive) | simulated time, partial (PH220/220) | 122 | 36.76 / 36.76 | 0.03239 | 22.93 / 0.02195 | 1.305 | 0 / 6 / 0 | 0.04126 | — |
+| vehicles/sail-cart | diverged | 2 (archive) | simulated time, partial (PH220/220) | 122 | 36.76 / 36.76 | 0.03239 | 22.93 / 0.02195 | 1.305 | 0 / 6 / 0 | High host load (100% CPU) | — |
 | measure-humanoid/external-forces | diverged | 2 (archive) | simulated time, partial (PH162/163) | 0 | 36.22 / 36.22 | 90.01 | 88.72 / 18.86 | 0.7795 | 181 / 35 / 0 | — | — |
 | measure-humanoid/platforms | diverged | 2 | simulated time | 1 | 35.84 / 35.84 | 132.5 | 63.84 / 17.21 | 1.034 | 188 / 12 / 0 | — | — |
 | measure-contact/tower-mass | diverged | 2 (archive) | simulated time, partial (PH300/300) | 32 | 35.45 / 35.45 | 180 | 76.73 / 47.36 | 24.08 | 297 / 0 / 2 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/tower-mass --takes 21` |
 | machines/rope-chain | diverged | 2 (archive) | simulated time | 2 | 35.37 / 35.37 | 0 | 29.54 / 0 | 0.0794 | 0 / 0 / 0 | — | — |
 | machines/spring-chain | diverged | 2 (archive) | simulated time | 1 | 34.78 / 34.78 | 0 | 32.32 / 0 | 0.02815 | 0 / 0 / 0 | — | — |
-| perf/pile-3000 | diverged | 2 | simulated time, partial (PH300/300) | 300 | 33.33 / 33.33 | 171.2 | 96.65 / 29.72 | 0.7752 | 0 / 0 / 0 | 1.699 | — |
+| perf/pile-3000 | diverged | 2 | simulated time, partial (PH300/300) | 300 | 33.33 / 33.33 | 171.2 | 96.65 / 29.72 | 0.7752 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-humanoid/air-braking | diverged | 2 (archive) | simulated time, partial (PH77/78) | 0 | 33.09 / 33.09 | 179.6 | 64 / 11.45 | 0.5334 | 99 / 20 / 0 | — | — |
 | shapes/wedge-on-cylinder | diverged | 2 | simulated time | 66 | 31.72 / 31.72 | 162.1 | 106.3 / 32.68 | 39.87 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture shapes/wedge-on-cylinder --takes 21` |
 | machines/spring-marble-hop | diverged | 2 (archive) | simulated time, partial (PH120/120) | 15 | 30.57 / 30.57 | 179.2 | 98.43 / 40.21 | 25.95 | 0 / 8 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture machines/spring-marble-hop --takes 21` |
 | measure-constraints/velocity-movers | diverged | 2 (archive) | simulated time | 1 | 30.48 / 30.48 | 179.9 | 16.28 / 4.358 | 0.2105 | 195 / 0 / 0 | — | — |
 | measure-humanoid/standing-dimensions | diverged | 2 | simulated time, partial (PH164/165) | 1 | 27.4 / 26.6 | 0.3808 | 50.9 / 0.516 | 0.2604 | 164 / 0 / 0 | — | — |
-| perf-baseline/tower-ten-high | diverged | 3 | simulated time, partial (PH320/320) | 320 | 26.85 / 26.69 | 148.9 | 83.76 / 8.584 | 53.53 | 0 / 0 / 0 | 0.1625 | 2 of 3 toppled, 1 of 3 standing. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/tower-ten-high --takes 21` |
+| perf-baseline/tower-ten-high | diverged | 3 | simulated time, partial (PH320/320) | 320 | 26.85 / 26.69 | 148.9 | 83.76 / 8.584 | 53.53 | 0 / 0 / 0 | High host load (100% CPU) | 2 of 3 toppled, 1 of 3 standing. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/tower-ten-high --takes 21` |
 | measure-constraints/springs-and-lengths | diverged | 2 (archive) | simulated time, partial (PH196/196) | 0 | 26.82 / 26.82 | 179.4 | 23.3 / 6.803 | 0.5832 | 195 / 0 / 0 | — | — |
-| stacking/ten-cube-drift | diverged | 3 | simulated time, partial (PH320/320) | 320 | 25.68 / 25.68 | 171 | 83.07 / 33.04 | 25.22 | 0 / 0 / 0 | 0.3529 | 1 of 3 toppled, 2 of 3 standing. Needs more takes. `node tools/physics/run.mjs capture stacking/ten-cube-drift --takes 21` |
+| stacking/ten-cube-drift | diverged | 3 | simulated time, partial (PH320/320) | 320 | 25.68 / 25.68 | 171 | 83.07 / 33.04 | 25.22 | 0 / 0 / 0 | High host load (100% CPU) | 1 of 3 toppled, 2 of 3 standing. Needs more takes. `node tools/physics/run.mjs capture stacking/ten-cube-drift --takes 21` |
 | measure-contact/client/incline | diverged | 2 (archive) | verified 60 Hz | 1 | 24.37 / 24.37 | 24.74 | 44.09 / 1.528 | 1.457 | 0 / 0 / 0 | — | — |
 | measure-contact/incline | diverged | 2 (archive) | simulated time | 1 | 24.32 / 24.32 | 24.62 | 43.99 / 1.306 | 0.8903 | 0 / 0 / 0 | — | — |
 | measure-constraints/rocket-propulsion | diverged | 2 | simulated time | 5 | 24.27 / 24.03 | 62.1 | 32.28 / 1.522 | 6.778 | 195 / 12 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-constraints/rocket-propulsion --takes 21` |
@@ -298,7 +302,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-humanoid/rig-comparison | diverged | 2 | simulated time | 1 | 21.16 / 21.16 | 90 | 56.41 / 12.21 | 0.06667 | 170 / 4 / 0 | — | — |
 | measure-humanoid/climbing-seams | diverged | 2 (archive) | simulated time, partial (PH169/170) | 2 | 20.17 / 20.17 | 93.12 | 76.09 / 12.21 | 20.34 | 176 / 99 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/climbing-seams --takes 21` |
 | measure-humanoid/floor-footprint | diverged | 2 (archive) | simulated time, partial (PH122/123) | 2 | 19.9 / 19.9 | 179.8 | 73.2 / 18.93 | 5.353 | 122 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/floor-footprint --takes 21` |
-| perf/pile-1000 | diverged | 2 | simulated time, partial (PH300/300) | 300 | 19.76 / 19.76 | 179.7 | 80.44 / 16.97 | 1.011 | 0 / 0 / 0 | 1.407 | — |
+| perf/pile-1000 | diverged | 2 | simulated time, partial (PH300/300) | 300 | 19.76 / 19.76 | 179.7 | 80.44 / 16.97 | 1.011 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | shapes/cylinder-on-truss | diverged | 2 | simulated time | 1 | 18.65 / 18.65 | 178.8 | 82.25 / 7.481 | 0.189 | 0 / 0 / 0 | — | — |
 | measure-constraints/driven-joints | diverged | 2 (archive) | simulated time, partial (PH195/196) | 1 | 18.39 / 18.39 | 180 | 12.65 / 7.004 | 0.4786 | 195 / 0 / 0 | — | — |
 | measure-constraints/servo-and-stops | diverged | 2 | simulated time, partial (PH139/140) | 1 | 18.17 / 18.17 | 179.2 | 72.47 / 11.95 | 0.4095 | 139 / 0 / 0 | — | — |
@@ -316,7 +320,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-constraints/alignment | diverged | 2 (archive) | simulated time, partial (PH195/196) | 0 | 15.4 / 15.4 | 156.3 | 22.04 / 4.167 | 0.25 | 195 / 0 / 0 | — | — |
 | measure-contact/overlap-exit | diverged | 2 (archive) | simulated time, partial (PH31/32) | 1 | 14.56 / 14.56 | 175.8 | 0 / 0 | 1.922 | 0 / 0 / 0 | — | — |
 | measure-contact/client/overlap-exit | diverged | 2 (archive) | verified 60 Hz | 1 | 14.56 / 14.56 | 179.3 | 0 / 0 | 0 | 0 / 0 / 0 | — | — |
-| perf-baseline/blast-500 | diverged | 3 | simulated time | 150 | 13.59 / 13.59 | 176.4 | 36.48 / 30.09 | 10.79 | 0 / 0 / 0 | High host load (96% CPU) | 1 of 3 outcome 1, 1 of 3 outcome 2, 1 of 3 outcome 3. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/blast-500 --takes 21` |
+| perf-baseline/blast-500 | diverged | 3 | simulated time | 150 | 13.59 / 13.59 | 176.4 | 36.48 / 30.09 | 10.79 | 0 / 0 / 0 | High host load (100% CPU) | 1 of 3 outcome 1, 1 of 3 outcome 2, 1 of 3 outcome 3. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/blast-500 --takes 21` |
 | measure-humanoid/seats | diverged | 2 | simulated time, partial (PH144/145) | 2 | 13.41 / 7.504 | 98.1 | 52.46 / 37.72 | 4.562 | 172 / 104 / 8 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/seats --takes 21` |
 | measure-constraints/animation-joint | diverged | 2 (archive) | simulated time, partial (PH155/156) | 2 | 12.78 / 12.78 | 179.8 | 52.71 / 73.07 | 2.446 | 154 / 0 / 1 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture measure-constraints/animation-joint --takes 21` |
 | events/pair-filter | diverged | 2 (archive) | simulated time, partial (PH20/20) | 5 | 12.54 / 12.54 | 0 | 44.96 / 0 | 0.225 | 0 / 14 / 0 | — | — |
@@ -334,7 +338,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-humanoid/client/upright-diagonal | diverged | 2 (archive) | verified 60 Hz | 0 | 8.318 / 4.607 | 146.8 | 55.59 / 136.3 | 0 | 109 / 68 / 4 | — | — |
 | stacking/settled-tower-side-impulse | diverged | 2 (archive) | simulated time | 156 | 8.245 / 8.242 | 180 | 61.26 / 28.12 | 7.235 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture stacking/settled-tower-side-impulse --takes 21` |
 | bounce/materials-leather | diverged | 2 | simulated time | 1 | 8.187 / 6.985 | 0 | 124.9 / 0 | 1.688 | 0 / 0 / 0 | — | — |
-| chaos/funnel-pour | diverged | 2 | simulated time, partial (PH310/310) | 24 | 7.916 / 7.916 | 179.9 | 84.29 / 57.53 | 5.709 | 0 / 836 / 0 | 0.09306 | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/funnel-pour --takes 21` |
+| chaos/funnel-pour | diverged | 2 | simulated time, partial (PH310/310) | 24 | 7.916 / 7.916 | 179.9 | 84.29 / 57.53 | 5.709 | 0 / 836 / 0 | High host load (100% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/funnel-pour --takes 21` |
 | games/cargo-separation | diverged | 2 | simulated time, partial (PH88/88) | 25 | 7.593 / 6.579 | 179.9 | 98.02 / 83.32 | 4.93 | 0 / 12 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture games/cargo-separation --takes 21` |
 | drop/wedge-edge-high | diverged | 2 | simulated time | 1 | 7.473 / 7.473 | 52.95 | 196.4 / 11.51 | 2.899 | 0 / 0 / 0 | — | — |
 | games/late-entry-bell | diverged | 2 (archive) | verified 60 Hz | 41 | 7.392 / 7.264 | 0.7662 | 52.32 / 0.04764 | 0 | 0 / 10 / 0 | — | — |
@@ -346,7 +350,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-contact/client/rebound-height | diverged | 2 (archive) | verified 60 Hz | 145 | 5.764 / 5.764 | 0 | 217.7 / 0 | 3.27 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/client/rebound-height --takes 21` |
 | assemblies/compound-weld | diverged | 2 | simulated time, partial (PH125/126) | 125 | 5.67 / 4.894 | 178.5 | 34.83 / 14.63 | 4.117 | 0 / 0 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture assemblies/compound-weld --takes 21` |
 | friction/breakaway-one-percent | diverged | 2 | simulated time, partial (PH93/94) | 1 | 5.669 / 5.669 | 0.02441 | 7.321 / 0.001005 | 0.009966 | 0 / 0 / 0 | — | — |
-| chaos/welded-clusters | diverged | 2 | simulated time, partial (PH215/215) | 19 | 5.632 / 5.629 | 128.4 | 57.97 / 53.65 | 3.173 | 0 / 19 / 0 | High host load (89% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/welded-clusters --takes 21` |
+| chaos/welded-clusters | diverged | 2 | simulated time, partial (PH215/215) | 19 | 5.632 / 5.629 | 128.4 | 57.97 / 53.65 | 3.173 | 0 / 19 / 0 | High host load (100% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/welded-clusters --takes 21` |
 | core-review/world-roots-client | diverged | 2 | verified 60 Hz | 1 | 5.625 / 5.625 | 0 | 16 / 0 | 0 | 0 / 0 / 0 | — | — |
 | bounce/custom-elastic | diverged | 2 | simulated time, partial (PH102/103) | 3 | 5.485 / 3.923 | 0 | 129.9 / 0 | 1.06 | 0 / 0 / 0 | — | — |
 | bounce/weights-floor-zero | diverged | 2 | simulated time, partial (PH94/95) | 8 | 5.377 / 5.377 | 0 | 124.4 / 0 | 1.176 | 0 / 0 / 0 | — | — |
@@ -362,12 +366,12 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | bounce/weights-body-dominant | diverged | 2 (archive) | simulated time, partial (PH94/95) | 94 | 4.349 / 4.349 | 0 | 126.7 / 0 | 2.732 | 0 / 0 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture bounce/weights-body-dominant --takes 21` |
 | measure-constraints/axis-and-defaults | diverged | 2 (archive) | simulated time, partial (PH128/128) | 0 | 4.285 / 4.285 | 180 | 2.006 / 906.8 | 0.15 | 127 / 0 / 0 | — | — |
 | measure-contact/rebound-height | diverged | 2 (archive) | simulated time | 1 | 4.256 / 4.256 | 0 | 223 / 0 | 1.527 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/blast-500 | diverged | 3 | simulated time | 150 | 4.047 / 4.047 | 119.3 | 19.6 / 14.06 | 4.025 | 0 / 0 / 0 | High host load (86% CPU) | 2 of 3 outcome 1, 1 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/blast-500 --takes 21` |
+| perf-baseline/client/blast-500 | diverged | 3 | simulated time | 150 | 4.047 / 4.047 | 119.3 | 19.6 / 14.06 | 4.025 | 0 / 0 / 0 | High host load (100% CPU) | 2 of 3 outcome 1, 1 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/blast-500 --takes 21` |
 | shapes/cornerwedge-on-ball | diverged | 2 | simulated time | 1 | 4.008 / 2.884 | 167.2 | 62.9 / 38.98 | 0.1163 | 0 / 0 / 0 | — | — |
 | measure-constraints/chain-start-free | diverged | 2 (archive) | simulated time | 1 | 4 / 4 | 27.51 | 38.44 / 4.982 | 0.01517 | 0 / 0 / 0 | — | — |
 | measure-constraints/client/chain-start-free | diverged | 2 (archive) | verified 60 Hz | 1 | 4 / 4 | 27.52 | 38.45 / 5.018 | 0 | 0 / 0 / 0 | — | — |
 | measure-constraints/chain-start-collidable | diverged | 2 (archive) | simulated time | 1 | 4 / 4 | 27.53 | 38.44 / 4.804 | 0.02913 | 0 / 0 / 0 | — | — |
-| chaos/settling-shelves | diverged | 2 | simulated time, partial (PH230/230) | 3 | 3.964 / 3.942 | 120.7 | 75.47 / 33.58 | 6.819 | 0 / 41 / 0 | 0.2124 | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/settling-shelves --takes 21` |
+| chaos/settling-shelves | diverged | 2 | simulated time, partial (PH230/230) | 3 | 3.964 / 3.942 | 120.7 | 75.47 / 33.58 | 6.819 | 0 / 41 / 0 | High host load (100% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/settling-shelves --takes 21` |
 | assemblies/reroot-priority | diverged | 2 | simulated time, partial (PH84/85) | 1 | 3.714 / 3.431 | 2.809 | 3.863 / 0.001874 | 1.936 | 0 / 0 / 0 | — | — |
 | measure-humanoid/client/death-collision | diverged | 2 (archive) | verified 60 Hz | 0 | 3.542 / 3.542 | 18.9 | 26.16 / 0.8532 | 0 | 279 / 122 / 0 | — | — |
 | perf-baseline/bowl-100 | diverged | 3 | simulated time | 180 | 3.462 / 3.462 | 168.7 | 14.86 / 20.21 | 4.422 | 0 / 0 / 0 | High host load (100% CPU) | 2 of 3 outcome 1, 1 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/bowl-100 --takes 21` |
@@ -383,15 +387,15 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | movers/legacy-default-gains | diverged | 2 | simulated time | 1 | 3 / 1 | 0 | 82.5 / 0 | 0.4558 | 0 / 0 / 0 | — | — |
 | measure-constraints/alignment-gains | diverged | 2 | simulated time, partial (PH111/112) | 1 | 3 / 3 | 47.73 | 198.5 / 70 | 1.639 | 111 / 0 / 0 | — | — |
 | measure-contact/step-birth | diverged | 2 | simulated time, partial (PH75/75) | 1 | 2.975 / 2.04 | 0.2127 | 166.1 / 1.031 | 2.697 | 74 / 0 / 0 | — | — |
-| perf-baseline/vehicle-suspension | diverged | 3 | simulated time, partial (PH156/180) | 156 | 2.945 / 2.945 | 3.2 | 28.48 / 1.074 | 8.866 | 0 / 0 / 0 | 0.03473 | 1 of 3 outcome 1, 2 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/vehicle-suspension --takes 21` |
+| perf-baseline/vehicle-suspension | diverged | 3 | simulated time, partial (PH156/180) | 156 | 2.945 / 2.945 | 3.2 | 28.48 / 1.074 | 8.866 | 0 / 0 / 0 | High host load (100% CPU) | 1 of 3 outcome 1, 2 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/vehicle-suspension --takes 21` |
 | measure-contact/client/step-birth | diverged | 2 (archive) | verified 60 Hz | 15 | 2.912 / 0.01964 | 0.1165 | 208.4 / 0.07953 | 0 | 74 / 0 / 0 | — | — |
-| perf/dominoes-500 | diverged | 2 | simulated time, partial (PH899/900) | 300 | 2.822 / 0.3136 | 89.56 | 27.39 / 14.55 | 2.807 | 0 / 0 / 0 | 3.19 | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture perf/dominoes-500 --takes 21` |
+| perf/dominoes-500 | diverged | 2 | simulated time, partial (PH899/900) | 300 | 2.822 / 0.3136 | 89.56 | 27.39 / 14.55 | 2.807 | 0 / 0 / 0 | High host load (100% CPU) | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture perf/dominoes-500 --takes 21` |
 | movers/loaded-platform | diverged | 2 | simulated time | 1 | 2.816 / 2.816 | 0 | 3.294 / 0 | 0.03719 | 0 / 0 / 0 | — | — |
-| perf/bowl-200 | diverged | 2 | simulated time, partial (PH299/300) | 60 | 2.629 / 1.724 | 179.7 | 93.61 / 65.78 | 28.46 | 0 / 0 / 0 | 0.4144 | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf/bowl-200 --takes 21` |
+| perf/bowl-200 | diverged | 2 | simulated time, partial (PH299/300) | 60 | 2.629 / 1.724 | 179.7 | 93.61 / 65.78 | 28.46 | 0 / 0 / 0 | High host load (100% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf/bowl-200 --takes 21` |
 | drop/ball-corner-low | diverged | 2 | simulated time, partial (PH77/78) | 1 | 2.618 / 2.618 | 73.96 | 13.3 / 1.47 | 2.169 | 0 / 0 / 0 | — | — |
 | movers/attachment-axes | diverged | 2 | simulated time | 1 | 2.584 / 2.584 | 102.1 | 4.243 / 2.608 | 0.04125 | 0 / 0 / 0 | — | — |
 | shapes/wedge-on-ball | diverged | 2 | simulated time | 66 | 2.578 / 1.046 | 179.9 | 13.78 / 10.89 | 7.934 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture shapes/wedge-on-ball --takes 21` |
-| perf-baseline/bowl-1000 | diverged | 3 | simulated time | 180 | 2.57 / 2.409 | 97.92 | 35.55 / 29.2 | 3.167 | 0 / 0 / 0 | High host load (91% CPU) | Final range across 3 takes. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/bowl-1000 --takes 21` |
+| perf-baseline/bowl-1000 | diverged | 3 | simulated time | 180 | 2.57 / 2.409 | 97.92 | 35.55 / 29.2 | 3.167 | 0 / 0 / 0 | High host load (100% CPU) | Final range across 3 takes. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/bowl-1000 --takes 21` |
 | events/touch-impact | diverged | 2 (archive) | simulated time, partial (PH12/12) | 1 | 2.518 / 0.2388 | 0.5014 | 15.9 / 0.0423 | 2.509 | 0 / 31 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture events/touch-impact --takes 21` |
 | measure-constraints/slack-winch | diverged | 2 | simulated time, partial (PH180/180) | 0 | 2.503 / 2.503 | 0 | 2 / 0 | 1.516 | 178 / 0 / 1 | — | — |
 | sleep/remove-support | diverged | 2 | simulated time, partial (PH335/336) | 1 | 2.459 / 2.459 | 0.009298 | 5.309 / 0.004362 | 1.732 | 0 / 0 / 0 | — | — |
@@ -415,11 +419,11 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | gravity/weld-off-centre | diverged | 2 | simulated time | 3 | 1.767 / 1.088 | 3.066 | 6.702 / 0.8019 | 0.7962 | 0 / 0 / 0 | — | — |
 | drop/block-flat-high | diverged | 2 | simulated time, partial (PH129/130) | 1 | 1.758 / 0.07211 | 0.02759 | 97.55 / 0.01869 | 1.59 | 0 / 0 / 0 | — | — |
 | drop/cornerwedge-scale-face | diverged | 2 (archive) | simulated time | 6 | 1.745 / 0.2139 | 25.98 | 197.1 / 33.55 | 1.819 | 0 / 13 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture drop/cornerwedge-scale-face --takes 21` |
-| perf-baseline/client/tower-ten-high | diverged | 3 | simulated time, partial (PH320/320) | 320 | 1.701 / 1.693 | 7.541 | 11.02 / 0.3315 | 1.417 | 0 / 0 / 0 | High host load (95% CPU) | — |
+| perf-baseline/client/tower-ten-high | diverged | 3 | simulated time, partial (PH320/320) | 320 | 1.701 / 1.693 | 7.541 | 11.02 / 0.3315 | 1.417 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | gravity/velocity-before-parent | diverged | 2 | simulated time | 1 | 1.642 / 0.1907 | 11.43 | 2.453 / 0.4596 | 1.515 | 0 / 0 / 0 | — | — |
 | measure-contact/step-flight | diverged | 2 | simulated time | 1 | 1.635 / 0.01755 | 0.2111 | 27.45 / 0.01844 | 1.666 | 107 / 0 / 0 | — | — |
 | filters/groups-pass | diverged | 2 | simulated time, partial (PH84/85) | 1 | 1.591 / 1.591 | 0 | 2.453 / 0 | 0.6643 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/bowl-100 | diverged | 3 | simulated time | 180 | 1.584 / 0.1809 | 126.4 | 24.67 / 18.75 | 1.887 | 0 / 0 / 0 | 0.08711 | — |
+| perf-baseline/client/bowl-100 | diverged | 3 | simulated time | 180 | 1.584 / 0.1809 | 126.4 | 24.67 / 18.75 | 1.887 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | kinematic/descending-floor | diverged | 2 | simulated time | 1 | 1.555 / 0.04007 | 0.4677 | 46.4 / 0.03294 | 1.217 | 0 / 0 / 0 | — | — |
 | measure-contact/rebound-grid | diverged | 2 | simulated time | 4 | 1.538 / 1.538 | 0 | 0.0000039 / 0 | 1.723 | 0 / 0 / 0 | — | — |
 | rolling/ball-slope-steep | diverged | 2 | simulated time | 2 | 1.51 / 0.6292 | 41.03 | 0.8745 / 0.3983 | 0.9241 | 0 / 0 / 0 | — | — |
@@ -427,7 +431,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | gravity/upward-speed-bands | diverged | 2 | simulated time, partial (PH99/100) | 1 | 1.478 / 0.5039 | 0 | 2.453 / 0 | 1.467 | 0 / 0 / 0 | — | — |
 | gravity/velocity-after-parent | diverged | 2 | simulated time | 1 | 1.455 / 0.1907 | 11.43 | 2.289 / 0.4596 | 0.9622 | 0 / 0 / 0 | — | — |
 | drop/cornerwedge-corner-low | diverged | 2 | simulated time, partial (PH77/78) | 1 | 1.445 / 1.445 | 5.994 | 10.15 / 6.555 | 0.3504 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/bowl-1000 | diverged | 3 | simulated time | 180 | 1.415 / 1.409 | 84.01 | 48.55 / 23.49 | 2.361 | 0 / 0 / 0 | 0.277 | Final range across 3 takes. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/bowl-1000 --takes 21` |
+| perf-baseline/client/bowl-1000 | diverged | 3 | simulated time | 180 | 1.415 / 1.409 | 84.01 | 48.55 / 23.49 | 2.361 | 0 / 0 / 0 | High host load (100% CPU) | Final range across 3 takes. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/bowl-1000 --takes 21` |
 | measure-contact/client/rolling-spin | diverged | 2 (archive) | verified 60 Hz | 180 | 1.412 / 1.412 | 24.14 | 3.591 / 3.434 | 2.734 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/client/rolling-spin --takes 21` |
 | gravity/thrown-apex | diverged | 2 | simulated time, partial (PH77/78) | 4 | 1.343 / 0.6131 | 0 | 2.453 / 0 | 0.888 | 0 / 0 / 0 | — | — |
 | measure-contact/rebound-threshold | diverged | 2 | simulated time | 1 | 1.332 / 0.6255 | 0 | 127.9 / 0 | 1.971 | 0 / 0 / 0 | — | — |
@@ -441,7 +445,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | bounce/weights-equal | diverged | 2 | simulated time | 1 | 1.167 / 0.008386 | 0 | 67 / 0 | 1.506 | 0 / 0 / 0 | — | — |
 | measure-contact/client/step-flight | diverged | 2 (archive) | verified 60 Hz | 1 | 1.161 / 0.09781 | 0.2998 | 137.3 / 0.01916 | 0 | 107 / 0 / 0 | — | — |
 | measure-contact/client/step-stall | diverged | 2 | verified 60 Hz | 6 | 1.149 / 1.149 | 0 | 2.058 / 0 | 0 | 31 / 0 / 0 | — | — |
-| seed/ball-drop | diverged | 2 | simulated time | 1 | 1.132 / 0.01207 | 0 | 50.81 / 0 | 0.5041 | 0 / 11 / 0 | 0.006457 | — |
+| seed/ball-drop | diverged | 2 | simulated time | 1 | 1.132 / 0.01207 | 0 | 50.81 / 0 | 0.5041 | 0 / 11 / 0 | High host load (100% CPU) | — |
 | shapes/ball-on-cylinder | diverged | 2 | simulated time | 1 | 1.122 / 1.122 | 34.06 | 75.13 / 6.437 | 0.2291 | 0 / 0 / 0 | — | — |
 | assemblies/release-anchored-tip | diverged | 2 | simulated time | 24 | 1.11 / 0.4257 | 0 | 2.453 / 0 | 0.7971 | 0 / 0 / 0 | — | — |
 | stacking/offset-three | diverged | 2 (archive) | simulated time, partial (PH174/174) | 174 | 1.102 / 1.099 | 10.36 | 13.15 / 4.473 | 0.3228 | 0 / 0 / 0 | — | — |
@@ -481,51 +485,51 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | shapes/wedge-on-truss | diverged | 2 | simulated time, partial (PH65/66) | 1 | 0.8942 / 0.01324 | 0.758 | 59.79 / 0.6068 | 0.1987 | 0 / 0 / 0 | — | — |
 | gravity/impulse-centre | diverged | 2 (archive) | simulated time, partial (PH67/68) | 39 | 0.8837 / 0.3951 | 0 | 2.289 / 0 | 1.662 | 0 / 0 / 0 | — | — |
 | measure-contact/thin-wall | diverged | 2 (archive) | simulated time | 24 | 0.875 / 0.06134 | 0.4748 | 30 / 0.1153 | 46.48 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/thin-wall --takes 21` |
-| perf-baseline/client/pile-0100-fall | diverged | 3 | simulated time, partial (PH119/120) | 119 | 0.8277 / 0.03348 | 0.4725 | 10.19 / 0.3419 | 0.5708 | 0 / 0 / 0 | 0.2243 | — |
+| perf-baseline/client/pile-0100-fall | diverged | 3 | simulated time, partial (PH119/120) | 119 | 0.8277 / 0.03348 | 0.4725 | 10.19 / 0.3419 | 0.5708 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | friction/ramp-threshold-low | diverged | 2 | simulated time | 1 | 0.8079 / 0.8079 | 0.3418 | 3.29 / 0.008404 | 0.5334 | 0 / 0 / 0 | — | — |
 | shapes/cornerwedge-on-cornerwedge | diverged | 2 | simulated time | 1 | 0.8056 / 0.009543 | 1.179 | 75.15 / 1.21 | 0.5588 | 0 / 0 / 0 | — | — |
 | shapes/block-on-wedge | diverged | 2 | simulated time, partial (PH65/66) | 1 | 0.8017 / 0.01188 | 0.4931 | 36.55 / 0.03246 | 0.6025 | 0 / 0 / 0 | — | — |
 | gravity/spin-oblique | diverged | 2 | simulated time, partial (PH77/78) | 1 | 0.8015 / 0.395 | 22.63 | 2.452 / 1.193 | 1.033 | 0 / 0 / 0 | — | — |
-| perf-baseline/pile-1000-fall | diverged | 3 | simulated time | 120 | 0.795 / 0.03351 | 0.4737 | 21.7 / 0.3319 | 0.5532 | 0 / 0 / 0 | 0.311 | — |
+| perf-baseline/pile-1000-fall | diverged | 3 | simulated time | 120 | 0.795 / 0.03351 | 0.4737 | 21.7 / 0.3319 | 0.5532 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | filters/disable-floor | diverged | 2 | simulated time | 1 | 0.7866 / 0.7866 | 0.431 | 28.05 / 0.03023 | 2.971 | 0 / 10 / 0 | — | — |
 | kinematic/velocity-drag-free | diverged | 2 | simulated time | 1 | 0.7764 / 0.6904 | 0.01956 | 0.981 / 0.001225 | 0.252 | 0 / 0 / 0 | — | — |
 | filters/groups-switch | diverged | 2 | simulated time | 1 | 0.7403 / 0.2328 | 0.3212 | 49 / 0.02703 | 0.8302 | 0 / 0 / 0 | — | — |
 | limits/destroy-height-write | diverged | 2 | simulated time, partial (PH45/46) | 1 | 0.7357 / 0 | 0 | 2.453 / 0 | 0.7357 | 0 / 1 / 0 | — | — |
-| perf-baseline/pile-3000-fall | diverged | 3 | simulated time | 120 | 0.7217 / 0.0342 | 0.3794 | 26.51 / 0.4137 | 1.093 | 0 / 0 / 0 | 0.114 | — |
+| perf-baseline/pile-3000-fall | diverged | 3 | simulated time | 120 | 0.7217 / 0.0342 | 0.3794 | 26.51 / 0.4137 | 1.093 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-contact/client/moving-base | diverged | 2 (archive) | verified 60 Hz | 1 | 0.7201 / 0.01514 | 0.1214 | 22.9 / 0.006651 | 0.7118 | 0 / 0 / 0 | — | — |
 | bounce/custom-partial | diverged | 2 | simulated time | 1 | 0.6816 / 0.003274 | 0 | 87.92 / 0 | 0.8175 | 0 / 0 / 0 | — | — |
 | filters/solid-touch-ended | diverged | 2 | simulated time, partial (PH87/88) | 1 | 0.6721 / 0.3267 | 0.4253 | 59.97 / 1.082 | 0.4621 | 0 / 14 / 0 | — | — |
 | assemblies/anchor-moving-tip | diverged | 2 | simulated time | 10 | 0.654 / 0.2316 | 0 | 2.453 / 0 | 0.654 | 0 / 0 / 0 | — | — |
 | limits/very-heavy | diverged | 2 | simulated time, partial (PH111/112) | 10 | 0.6401 / 0.03282 | 1.654 | 87.92 / 1.86 | 0.6131 | 0 / 0 / 0 | — | — |
 | assemblies/break-weld-in-flight | diverged | 2 | simulated time | 1 | 0.6249 / 0.6249 | 3.805 | 0.9653 / 0.002499 | 4.278 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/pile-0001-fall | diverged | 3 | simulated time | 120 | 0.6162 / 0.0001995 | 0.009242 | 46.6 / 0.0008916 | 0.6113 | 0 / 0 / 0 | 0.01971 | — |
-| perf-baseline/pile-0100-fall | diverged | 3 | simulated time | 120 | 0.6006 / 0.03373 | 0.4234 | 2.453 / 0.28 | 0.5927 | 0 / 0 / 0 | 0.2958 | — |
-| perf/pile-100 | diverged | 2 | simulated time, partial (PH300/300) | 45 | 0.5932 / 0.5865 | 4.426 | 62.22 / 3.826 | 0.684 | 0 / 0 / 0 | 1.963 | — |
+| perf-baseline/client/pile-0001-fall | diverged | 3 | simulated time | 120 | 0.6162 / 0.0001995 | 0.009242 | 46.6 / 0.0008916 | 0.6113 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf-baseline/pile-0100-fall | diverged | 3 | simulated time | 120 | 0.6006 / 0.03373 | 0.4234 | 2.453 / 0.28 | 0.5927 | 0 / 0 / 0 | High host load (100% CPU) | — |
+| perf/pile-100 | diverged | 2 | simulated time, partial (PH300/300) | 45 | 0.5932 / 0.5865 | 4.426 | 62.22 / 3.826 | 0.684 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | limits/destroy-height-default | diverged | 2 | simulated time, partial (PH46/46) | 6 | 0.5723 / 0 | 0 | 2.453 / 0 | 0.6949 | 0 / 1 / 0 | — | — |
 | limits/thin-wall-starting-phase | diverged | 2 | simulated time, partial (PH27/28) | 1 | 0.5635 / 0.1254 | 16.38 | 239.7 / 0.6484 | 0.4981 | 0 / 0 / 0 | — | — |
 | friction/slide-marble | diverged | 2 (archive) | simulated time, partial (PH65/66) | 1 | 0.5617 / 0.2891 | 0.02282 | 9.989 / 0.002584 | 0.5581 | 0 / 0 / 0 | — | — |
 | measure-contact/moving-base | diverged | 2 | simulated time | 1 | 0.5608 / 0.04059 | 0.1602 | 24.54 / 0.00691 | 0.6642 | 0 / 0 / 0 | — | — |
 | limits/very-light | diverged | 2 | simulated time, partial (PH111/112) | 1 | 0.5607 / 0.008219 | 0.5402 | 65.32 / 0.03989 | 0.6847 | 0 / 0 / 0 | — | — |
 | friction/slide-mud | diverged | 2 (archive) | simulated time, partial (PH65/66) | 1 | 0.5606 / 0.0953 | 0.01823 | 22.34 / 0.002268 | 0.544 | 0 / 0 / 0 | — | — |
-| perf/pile-10 | diverged | 2 | simulated time, partial (PH300/300) | 45 | 0.5486 / 0.06463 | 0.8172 | 53.09 / 0.8494 | 0.608 | 0 / 0 / 0 | High host load (78% CPU) | — |
+| perf/pile-10 | diverged | 2 | simulated time, partial (PH300/300) | 45 | 0.5486 / 0.06463 | 0.8172 | 53.09 / 0.8494 | 0.608 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | limits/wall-thick-fast | diverged | 2 | simulated time, partial (PH37/38) | 1 | 0.5377 / 0.5377 | 48.83 | 0.8542 / 1.433 | 0.00000575 | 0 / 0 / 0 | — | — |
 | filters/groups-collide | diverged | 2 | simulated time, partial (PH84/85) | 1 | 0.5358 / 0.3365 | 9.602 | 27.65 / 10.14 | 0.4098 | 0 / 0 / 0 | — | — |
 | drop/cornerwedge-edge-low | diverged | 2 | simulated time | 2 | 0.5254 / 0.5253 | 12.88 | 12.85 / 13.32 | 0.2837 | 0 / 0 / 0 | — | — |
 | filters/enable-floor | diverged | 2 | simulated time | 1 | 0.5187 / 0.009274 | 0.431 | 28.05 / 0.6701 | 0.3368 | 0 / 9 / 0 | — | — |
 | measure-contact/slide-grid | diverged | 2 (archive) | simulated time, partial (PH109/110) | 1 | 0.503 / 0.07879 | 0.01273 | 3.36 / 0.001129 | 0.5017 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/pile-3000-fall | diverged | 3 | simulated time | 120 | 0.5007 / 0.03348 | 0.4677 | 20.61 / 0.3313 | 0.667 | 0 / 0 / 0 | 0.4067 | — |
+| perf-baseline/client/pile-3000-fall | diverged | 3 | simulated time | 120 | 0.5007 / 0.03348 | 0.4677 | 20.61 / 0.3313 | 0.667 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | friction/slide-forcefield | diverged | 2 (archive) | simulated time, partial (PH65/66) | 1 | 0.4782 / 0.1193 | 0.02661 | 9.916 / 0.005391 | 0.3566 | 0 / 0 / 0 | — | — |
 | friction/slide-fabric | diverged | 2 (archive) | simulated time, partial (PH65/66) | 1 | 0.4733 / 0.1067 | 0.01991 | 7.967 / 0.002635 | 0.3523 | 0 / 0 / 0 | — | — |
 | friction/slide-glacier | diverged | 2 (archive) | simulated time, partial (PH65/66) | 1 | 0.4694 / 0.3052 | 0.01717 | 7.483 / 0.002722 | 0.1979 | 0 / 0 / 0 | — | — |
 | drop/wedge-corner-low | diverged | 2 | simulated time, partial (PH77/78) | 1 | 0.4612 / 0.4612 | 12.22 | 16.94 / 6.285 | 0.235 | 0 / 0 / 0 | — | — |
 | filters/no-collision-released | diverged | 2 | simulated time | 1 | 0.4515 / 0.009274 | 0.3964 | 27.4 / 0.5024 | 0.3368 | 0 / 0 / 0 | — | — |
 | drop/wedge-edge-low | diverged | 2 | simulated time | 8 | 0.4438 / 0.07909 | 4.852 | 31.99 / 7.565 | 0.1744 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/pile-1000-fall | diverged | 3 | simulated time | 120 | 0.436 / 0.03329 | 0.512 | 11.45 / 0.3133 | 0.3543 | 0 / 0 / 0 | 0.332 | — |
+| perf-baseline/client/pile-1000-fall | diverged | 3 | simulated time | 120 | 0.436 / 0.03329 | 0.512 | 11.45 / 0.3133 | 0.3543 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | friction/slide-concrete | diverged | 2 (archive) | simulated time, partial (PH65/66) | 1 | 0.4305 / 0.217 | 0.06572 | 7.453 / 0.2884 | 0.2903 | 0 / 0 / 0 | — | — |
 | shapes/wedge-on-wedge | diverged | 2 | simulated time | 1 | 0.4281 / 0.005013 | 0.4597 | 32.54 / 0.0306 | 0.2033 | 0 / 0 / 0 | — | — |
-| perf-baseline/client/pile-0010-fall | diverged | 3 | simulated time | 120 | 0.4088 / 0.03417 | 0.4595 | 35.35 / 0.3245 | 0.703 | 0 / 0 / 0 | 0.09583 | — |
+| perf-baseline/client/pile-0010-fall | diverged | 3 | simulated time | 120 | 0.4088 / 0.03417 | 0.4595 | 35.35 / 0.3245 | 0.703 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | bounce/ball-on-ball-centred | diverged | 2 | simulated time, partial (PH64/65) | 5 | 0.4039 / 0.4039 | 0 | 16.36 / 0 | 0.4062 | 0 / 0 / 0 | — | — |
-| perf-baseline/pile-0001-fall | diverged | 3 | simulated time | 120 | 0.4033 / 0.0002284 | 0.01913 | 8.532 / 0.02087 | 0.5314 | 0 / 0 / 0 | High host load (99% CPU) | — |
+| perf-baseline/pile-0001-fall | diverged | 3 | simulated time | 120 | 0.4033 / 0.0002284 | 0.01913 | 8.532 / 0.02087 | 0.5314 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | gravity/shared-clock-sizes | diverged | 2 | simulated time, partial (PH28/29) | 4 | 0.4019 / 0.4019 | 0 | 2.452 / 0 | 1.213 | 0 / 0 / 0 | — | — |
 | bounce/materials-foil | diverged | 2 | simulated time | 1 | 0.3824 / 0.042 | 0 | 21.08 / 0 | 0.9197 | 0 / 0 / 0 | — | — |
 | friction/slide-ceramictiles | diverged | 2 (archive) | simulated time | 1 | 0.379 / 0.09966 | 0.02559 | 7.416 / 0.303 | 0.3839 | 0 / 0 / 0 | — | — |
@@ -637,7 +641,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | kinematic/cframe-platform-vertical | diverged | 2 | simulated time | 1 | 0.01569 / 0.0002985 | 0.01548 | 0.003274 / 0.001769 | 0.03588 | 0 / 0 / 0 | — | — |
 | events/point-frame | diverged | 2 (archive) | verified 60 Hz | 1 | 0.01559 / 0.01559 | 0.2093 | 0 / 0.001196 | 0 | 0 / 0 / 0 | — | — |
 | events/point-velocity | diverged | 2 | verified 60 Hz | 0 | 0.01559 / 0.01559 | 0.2092 | 0 / 0.001125 | 0 | 0 / 0 / 0 | — | — |
-| perf/pile-1000-resting | diverged | 2 | simulated time, partial (PH650/650) | 1 | 0.01412 / 0.01405 | 0.1032 | 0.07508 / 0.0327 | 0.002393 | 0 / 0 / 0 | 0.0001014 | — |
+| perf/pile-1000-resting | diverged | 2 | simulated time, partial (PH650/650) | 1 | 0.01412 / 0.01405 | 0.1032 | 0.07508 / 0.0327 | 0.002393 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | measure-contact/client/rebound-grid | diverged | 2 | verified 60 Hz | 4 | 0.01387 / 0.01387 | 0 | 0.032 / 0 | 0.4 | 0 / 0 / 0 | — | — |
 | measure-contact/awake-count | diverged | 2 | simulated time, partial (PH90/90) | 3 | 0.0125 / 0.0125 | 0 | 0 / 0 | 0.05 | 89 / 0 / 0 | — | — |
 | measure-contact/client/sleep-speeds | diverged | 2 (archive) | verified 60 Hz | 1 | 0.01105 / 0.01105 | 16.49 | 0.32 / 0.4869 | 0 | 239 / 0 / 0 | — | — |
@@ -704,5 +708,5 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | movers/torque-start | diverged | 2 (archive) | verified 60 Hz | 1 | 0 / 0 | 123.6 | 0 / 29.03 | 0 | 7 / 0 / 0 | — | — |
 | seed/spinning-cube | diverged | 2 | verified 60 Hz | 1 | 0 / 0 | 0.006668 | 0 / 0.001085 | 0 | 0 / 0 / 0 | — | — |
 | measure-contact/client/awake-count | exact | 2 | verified 60 Hz | — | 0.000001 / 9e-7 | 0 | 0 / 0 | 0 | 89 / 0 / 0 | — | — |
-| perf-baseline/client/empty | exact | 3 | PH0 checkpoint | — | — / — | — | — / — | — | 0 / 0 / 0 | 0.0004228 | — |
+| perf-baseline/client/empty | exact | 3 | PH0 checkpoint | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
 | perf-baseline/empty | exact | 3 | PH0 checkpoint | — | — / — | — | — / — | — | 0 / 0 / 0 | High host load (100% CPU) | — |
