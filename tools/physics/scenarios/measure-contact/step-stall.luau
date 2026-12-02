@@ -9,7 +9,9 @@ end)
 for i, size in { 0.25, 2, 12 } do
 	PH.trace(PH.part({ Size = Vector3.one * size, Position = Vector3.new(20 * i, 80, 0) }), "fall" .. i)
 end
-for i, duration in { 0.045, 0.105 } do
+-- The longer delays measure the world-step cap in a separate timing session.
+local delays = if workspace:GetAttribute("MeasureLongFrames") then { 0.045, 0.105 } else { 0.020, 0.024 }
+for i, duration in delays do
 	PH.at(6 + (i - 1) * 12, function()
 		local start = os.clock()
 		for _ = 1, 2000000 do
