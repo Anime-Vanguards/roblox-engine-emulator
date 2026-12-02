@@ -8,6 +8,7 @@ mod endpoint;
 pub(crate) mod events;
 mod island;
 mod ldl;
+mod movers;
 mod parallel;
 mod rate;
 pub mod rows;
@@ -303,6 +304,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }));
     drop(hooks);
     events::install(engine);
+    movers::install(engine);
     if let (Some(workspace), Some(count)) = (r.class_id("Workspace"), r.name_id("GetNumAwakeParts")) {
         engine.behaviors.borrow_mut().add_method(workspace, count, crate::services::method(|_, engine, _, _| {
             // Studio 0.747 sleep-writes: a write wakes a part at the simulation step, never inside the write itself.

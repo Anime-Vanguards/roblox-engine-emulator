@@ -72,6 +72,78 @@ mod loopback_alloc {
 
     use super::{allocations, live, run};
 
+    #[test]
+    fn movers_allocate_nothing_per_frame_after_their_rows_are_warm() {
+        let make = || {
+            let options = Options { physics: true, ..options(RunContext::Server) };
+            Emulator::start(Engine::new(options).unwrap(), &ProjectSpec::default()).unwrap()
+        };
+        let (free, driven) = (make(), make());
+        let bodies = r#"
+            workspace.Gravity = 0
+            local classes = {
+                "LinearVelocity", "AngularVelocity", "AlignPosition", "AlignOrientation",
+                "VectorForce", "Torque", "LineForce", "BodyPosition", "BodyGyro",
+                "BodyVelocity", "BodyAngularVelocity", "BodyForce", "BodyThrust", "RocketPropulsion",
+            }
+            for i, class in classes do
+                local body = Instance.new("Part")
+                body.Name, body.Size = class, Vector3.new(2, 1, 1)
+                body.CanCollide, body.CanTouch = false, false
+                -- Stay in one eight-stud query cell while the actuator rows run.
+                body.Position, body.Parent = Vector3.new(3.5, 60, i * 40 + 4), workspace
+                body.AssemblyLinearVelocity = Vector3.yAxis * 0.5
+                local a = Instance.new("Attachment", body)
+                a.Position = Vector3.new(0, 0.3, 0.1)
+            end
+        "#;
+        for engine in [&free, &driven] { run(engine, "MovingBodies", bodies); }
+        run(&driven, "AttachMovers", r#"
+            for _, body in workspace:GetChildren() do
+                if not body:IsA("Part") then continue end
+                local c = Instance.new(body.Name)
+                local x = Vector3.xAxis
+                if c:IsA("Constraint") then c.Attachment0 = body.Attachment end
+                if c:IsA("LinearVelocity") then c.VectorVelocity, c.MaxForce = Vector3.new(0.5, 0.5, 0), 32
+                elseif c:IsA("AngularVelocity") then c.AngularVelocity, c.MaxTorque = x, 3
+                elseif c:IsA("AlignPosition") then
+                    c.Mode, c.Position = Enum.PositionAlignmentMode.OneAttachment, body.Position + x
+                    c.ForceLimitMode, c.MaxAxesForce = Enum.ForceLimitMode.PerAxis, x * 16
+                elseif c:IsA("AlignOrientation") then
+                    c.Mode, c.CFrame, c.MaxTorque = Enum.OrientationAlignmentMode.OneAttachment, CFrame.Angles(0, 0.5, 0), 16
+                elseif c:IsA("VectorForce") or c:IsA("BodyForce") or c:IsA("BodyThrust") then c.Force = x * 0.25
+                elseif c:IsA("Torque") then c.Torque = x
+                elseif c:IsA("LineForce") then c.Attachment1, c.Magnitude = workspace.VectorForce.Attachment, 0.25
+                elseif c:IsA("BodyPosition") then c.Position, c.MaxForce = body.Position + x, x * 16
+                elseif c:IsA("BodyGyro") then c.CFrame = CFrame.Angles(0.3, 0, 0)
+                elseif c:IsA("BodyVelocity") then c.Velocity = Vector3.new(0.5, 0.5, 0)
+                elseif c:IsA("BodyAngularVelocity") then c.AngularVelocity = x
+                elseif c:IsA("RocketPropulsion") then c.TargetOffset, c.MaxThrust = body.Position + x * 100, 0.5 end
+                c.Parent = body
+                if c:IsA("RocketPropulsion") then c:Fire() end
+            end
+        "#);
+        let background = idle_allocations(&free, 100);
+        let moving = idle_allocations(&driven, 100);
+        run(&free, "ObserveFreeBodies", r#"
+            for _, body in workspace:GetChildren() do
+                if body:IsA("Part") then assert(body.AssemblyLinearVelocity.Y == 0.5) end
+            end
+        "#);
+        run(&driven, "ObserveMovers", r#"
+            for _, body in workspace:GetChildren() do
+                if body:IsA("Part") then assert(body.AssemblyLinearVelocity.Y > 0.325, body.Name) end
+            end
+            local p = workspace.LinearVelocity
+            local velocity = p:GetVelocityAtPosition(p.Attachment.WorldPosition)
+            assert((velocity - Vector3.new(0.5, 0.5, 0)).Magnitude < 0.002, tostring(velocity))
+            assert(workspace.AlignPosition.Position.X > 4)
+            assert(workspace.RocketPropulsion.Position.X > 4)
+        "#);
+        eprintln!("allocations over 100 frames with 14 moving bodies: free {background}, driven {moving}");
+        assert_eq!((background, moving), (0, 0), "steady allocations with fourteen awake bodies");
+    }
+
     fn options(context: RunContext) -> Options {
         Options {
             mode: "play".into(),
