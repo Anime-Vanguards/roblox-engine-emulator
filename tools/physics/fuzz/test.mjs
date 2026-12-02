@@ -6,7 +6,7 @@ import { mechanisms } from "./mechanisms.mjs";
 import { render } from "./render.mjs";
 import { rank, goalFor, reproduces, feedback, owner } from "./rank.mjs";
 import { reductions, minimize } from "./reduce.mjs";
-import { Harness, fixtureHashes, observedCreationResidue, sceneId, withRunLock } from "./harness.mjs";
+import { Harness, fixtureHashes, hasNativePair, observedCreationResidue, sceneId, withRunLock } from "./harness.mjs";
 import { originatingSeeds, reconsider, selectReductions } from "./run.mjs";
 import { compare, parseTrace } from "../trace.mjs";
 import { digest } from "../scenario.mjs";
@@ -18,6 +18,18 @@ test("fixture receipts survive Git checkout line endings and reject changed refe
 	assert.equal(hashes[0], digest(lf));
 	assert.ok(hashes.includes(digest(crlf)));
 	assert.ok(!hashes.includes(digest('[1,3]\n')));
+});
+
+test("a native pair is reusable after a ree error only at its recorded role and residue", () => {
+	const take = (side, worldPhase) => ({ [side]: { birth: { sessionId: "studio", worldPhase } } });
+	const r0 = { side: "client", residue: 0 };
+	const a = take("client", 0), b = take("client", 0);
+	assert.ok(hasNativePair([a, b], r0));
+	assert.equal(hasNativePair([a], r0), false);
+	assert.equal(hasNativePair([a, take("client", 1)], r0), false);
+	assert.equal(hasNativePair([a, take("server", 0)], r0), false);
+	assert.equal(hasNativePair([a, { client: {} }], r0), false);
+	assert.ok(hasNativePair([a, take("client", 1)], null));
 });
 
 test("overlapping replays cannot write to the same checkout or round", async () => {

@@ -30,6 +30,13 @@ export function observedCreationResidue(row, side) {
 	return row.takes >= 2 && takes.size === row.takes ? residue : null;
 }
 
+export function hasNativePair(takes, phase) {
+	return takes.length >= 2 && (!phase || takes.every(take => {
+		const birth = take[phase.side]?.birth;
+		return birth?.sessionId && birth.worldPhase === phase.residue;
+	}));
+}
+
 const exists = fs.existsSync;
 const realRoot = fs.realpathSync(root);
 function localPath(file) {
@@ -180,11 +187,13 @@ export class Harness {
 					if (exists(archived)) fs.copyFileSync(archived, path.join(truthDir, names[i] + ".json"));
 				}
 				const selected = names.map(name => group + "/" + name);
-				const missing = recordedOnly ? [] : scenariosDirect(selected).filter(s => {
-					if (!exists(path.join(fixtures, s.hash + ".json"))) return true;
-					try { return readTruth(s, true).takes.length < 2; }
-					catch { return true; }
-				}).map(s => s.name);
+				const items = scenariosDirect(selected);
+				const paired = s => {
+					try { return hasNativePair(readTruth(s, true).takes, phase); }
+					catch { return false; }
+				};
+				const missing = recordedOnly ? [] : items.filter(s =>
+					!exists(path.join(fixtures, s.hash + ".json")) || !paired(s)).map(s => s.name);
 				const clock = phase ? ["--creation-residue", String(phase.residue)] : ["--pending"];
 				const code = missing.length ? call(["capture", ...missing, "--birth-witness", "--takes", "2", "--workers", "1", ...clock], options, true) : 0;
 				const reportFile = path.join(scores, "batch-" + randomUUID() + ".json");
@@ -196,18 +205,19 @@ export class Harness {
 				for (const [i, id] of ids.entries()) {
 					const row = lookup.get(selected[i]);
 					if (!row) throw new Error("Missing runner row for " + selected[i]);
-					if (phase && observedCreationResidue(row, phase.side) !== phase.residue) {
-						rows.set(id, { ...row, status: "error", error: row.error ?? "requested creation phase was not observed" });
-						continue;
-					}
-					rows.set(id, row);
-					// A clock or engine error can leave two valid native takes available for replay.
-					if (row.takes >= 2) {
+					const matched = !phase || observedCreationResidue(row, phase.side) === phase.residue;
+					// A failed ree trace can have no take count even when Studio returned a valid pair.
+					if ((matched && row.takes >= 2) || (row.status === "error" && paired(items[i]))) {
 						const fixture = path.join(truthDir, names[i] + ".json");
 						const meta = read(fixture);
 						if (meta.scenarioHash !== id || meta.preludeHash !== preludeHash) throw new Error("Fixture belongs to another source");
 						fs.copyFileSync(fixture, path.join(fixtures, id + ".json"));
-					} else if (row.status !== "error") throw new Error("Cannot rank a single Roblox take");
+					} else if (matched && row.status !== "error") throw new Error("Cannot rank a single Roblox take");
+					if (!matched) {
+						rows.set(id, { ...row, status: "error", error: row.error ?? "requested creation phase was not observed" });
+						continue;
+					}
+					rows.set(id, row);
 					if (row.status === "error") continue;
 					write(path.join(scores, id + ".json"), row);
 					accepted++;
