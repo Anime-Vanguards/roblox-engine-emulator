@@ -454,6 +454,8 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [Floor footprint](measure-humanoid/floor-footprint.luau) | Edges, corners, rails, a thin sheet, a ball, a slope and another Humanoid. |
 | [Floor pad scan](measure-humanoid/floor-pad-scan.luau) | FloorMaterial and support over a small pad at 77 offsets for each rig type. |
 | [Walking](measure-humanoid/walking.luau) | Move, MoveTo, turning, braking, friction, walls and pushing dynamic bodies. |
+| [Oblique wall contact](measure-humanoid/wall-oblique.luau) | Signed velocity, heading and first body contact on dry and smooth walls with AutoRotate on and off, plus open-floor controls. |
+| [Client oblique wall contact](measure-humanoid/client/wall-oblique.luau) | Identical wall, friction and rotation controls measured on the client. |
 | [Slopes and steps](measure-humanoid/slopes-steps.luau) | Uphill angle limits, individual steps, staircases and departure from a ledge. |
 | [Rig comparison](measure-humanoid/rig-comparison.luau) | Locally simulated R6 and R15 locomotion with matched clearance, mass and inputs. |
 | [Jump arc](measure-humanoid/jump-arc.luau) | Power and height sweeps, moving and repeated jumps, air input and a sloped takeoff. |

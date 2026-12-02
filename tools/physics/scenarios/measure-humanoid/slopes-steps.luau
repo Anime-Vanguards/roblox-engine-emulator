@@ -46,6 +46,7 @@ local function watch(h, r, name)
 	PH.watch(h.StateChanged, name .. "-state")
 end
 
+local rs = game:GetService("RunService")
 local lane = 0
 local function trial(label, setup)
 	lane += 1
@@ -54,11 +55,11 @@ local function trial(label, setup)
 	floorAt("Start", c - V(15, 0.5, 0), V(30, 1, 10))
 	-- Catch the entire rig below the ledge, including at the end of the run.
 	floorAt("Catch", c + V(12, -14.5, 0), V(90, 1, 11), Enum.Material.Brick)
-	watch(h, r, label)
+	PH.at(0, function() watch(h, r, label) end)
 	setup(c, h)
 	PH.at(35, function() h:Move(Vector3.xAxis) end)
+	if lane % 2 == 0 then rs.Heartbeat:Wait() end
 end
-PH.watch(game:GetService("RunService").PostSimulation, "dt")
 for _, angle in { 15, 29, 30, 31, 40, 44, 45, 46, 55, 60, 75 } do
 	for _, limit in { 30, 45 } do
 		trial("slope-" .. angle .. "-" .. limit, function(c, h)
@@ -82,4 +83,6 @@ for _, rise in { 0.5, 1, 1.5, 2 } do
 	end)
 end
 trial("ledge", function() end)
+for _ = 1, 15 do rs.Heartbeat:Wait() end
+PH.watch(rs.PostSimulation, "dt")
 PH.run(181)
