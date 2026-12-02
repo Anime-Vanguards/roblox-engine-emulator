@@ -2,6 +2,45 @@ import fs from "node:fs";
 import path from "node:path";
 import { cacheDirectory, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
+// The native leader appends these records as soon as a role misses a tick.
+export function frameClockFailure(text) {
+	const record = /\b(?:lockstep_late|clock_overrun)\b[^\r\n]*/i.exec(text)?.[0];
+	if (!record) return null;
+	const error = new Error("The shared frame clock missed a tick (" + record + "). Retake the motion in a healthy session.");
+	return Object.assign(error, { clockLost: record, sessionLost: true });
+}
+
+export function followFrameClock(file) {
+	let offset = 0, tail = "";
+	const buffer = Buffer.alloc(8192);
+	return () => {
+		let fd;
+		try {
+			fd = fs.openSync(file, "r");
+			const size = fs.fstatSync(fd).size;
+			if (size < offset) {
+				offset = 0;
+				tail = "";
+			}
+			while (offset < size) {
+				const length = fs.readSync(fd, buffer, 0, Math.min(size - offset, buffer.length), offset);
+				if (!length) break;
+				offset += length;
+				const text = tail + buffer.toString("utf8", 0, length);
+				const failure = frameClockFailure(text);
+				if (failure) return failure;
+				// An append or buffer boundary can split either marker.
+				tail = text.slice(-16);
+			}
+		} catch (error) {
+			if (!["ENOENT", "EACCES", "EPERM", "EBUSY"].includes(error.code)) throw error;
+		} finally {
+			if (fd !== undefined) fs.closeSync(fd);
+		}
+		return null;
+	};
+}
+
 // After a job timeout, a companion can shut down cleanly (64, exit 0) or have no final status.
 export function nativeJobTimeout(native) {
 	if (native?.success !== false || !Array.isArray(native.clients)) return false;
@@ -18,9 +57,9 @@ export async function recoverTimeouts(manifest, items, run, cache = cacheDirecto
 		try { return await run(manifest); }
 		catch (error) {
 			// Only the supervisor can attest the build, selected binary and native timeout.
-			const native = error.nativeTimeout;
-			if ((!native && !error.transportLost) || !items.length || manifest.calibration) throw error;
-			const reason = native ? "native 623" : "a closed reply stream";
+			const native = error.clockLost ? null : error.nativeTimeout;
+			if ((!native && !error.transportLost && !error.clockLost) || !items.length || manifest.calibration) throw error;
+			const reason = error.clockLost || (native ? "native 623" : "a closed reply stream");
 			const archive = path.join(scratch, "lost-sessions", String(attempt));
 			if (native) for (const s of items) keepAcceptedTakes(s, scratch, takes, local, mode, native.sessionId, true);
 			// Keep the evidence of each launch. A partial page or a rejected attempt has no

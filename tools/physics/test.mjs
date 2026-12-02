@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
+import { digest, studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { birthMeasurement, creationInventory, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
@@ -12,10 +12,10 @@ import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
-import { attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
+import { session, attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
-import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
+import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -692,6 +692,41 @@ test("the frame clock checks Heartbeat, cumulative physics time and gravity subs
 	assert.deepEqual(witnessSteps(different), { intervals: 13, fixed: 12, longest: 10, wrongDisplacement: 0 });
 });
 
+test("a missed native tick stops the active job and a split leader-log record is detected", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(),"ree-physics-live-clock-"));
+	const file = path.join(root,"frames.csv"), stopped = path.join(root,"stop.json");
+	try {
+		const scan = followFrameClock(file);
+		assert.equal(scan(),null);
+		fs.writeFileSync(file,"0\n".repeat(4093) + "lockst");
+		assert.equal(scan(),null);
+		fs.appendFileSync(file,"ep_late,411,30000,0\r\n");
+		assert.equal(scan().clockLost,"lockstep_late,411,30000,0");
+		fs.writeFileSync(file,"scale,arm,-1\n");
+		const peer = [
+			'const fs = require("node:fs"), lines = require("node:readline").createInterface({input:process.stdin});',
+			'console.log(JSON.stringify({type:"ready"}));',
+			'lines.on("line", line => {',
+			' const r = JSON.parse(line);',
+			' if (r.stop) { fs.writeFileSync(process.argv[2],line); console.log(JSON.stringify({type:"stopped",success:true})); lines.close(); process.stdin.destroy(); return; }',
+			' fs.appendFileSync(process.argv[1],"clock_overrun,72\\n");',
+			' setTimeout(()=>console.log(JSON.stringify({type:"error",client:1,message:"worker did not stop the job"})),15000).unref();',
+			'});',
+		].join("\n");
+		const sim = session(process.execPath,["-e",peer,file,stopped],root);
+		try {
+			await sim.ready;
+			await assert.rejects(sim.run(1,"record"), e => e.clockLost === "clock_overrun,72" && e.sessionLost === true);
+		} finally {
+			await assert.rejects(sim.close(), e => e.clockLost === "clock_overrun,72");
+		}
+		assert.deepEqual(JSON.parse(fs.readFileSync(stopped,"utf8")),{stop:true});
+	} finally {
+		for (const f of [file,stopped]) if (fs.existsSync(f)) fs.unlinkSync(f);
+		fs.rmdirSync(root);
+	}
+});
+
 test("accepted takes resume across healthy sessions and native 623 without duplicating a take or admitting partial output", async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-pair-"));
 	try {
@@ -752,6 +787,34 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 			assert.ok(fs.existsSync(path.join(disconnected, "lost-sessions/1", s.name, "0.json")));
 		}, path.join(root, "closed-cache"));
 		assert.equal(connections, 2);
+		const missed = path.join(root,"missed-clock"), earlier = path.join(root,"earlier-clock");
+		keepAcceptedTakes(s,job,2,earlier,"trace","earlier-healthy-session");
+		let clockAttempts = 0;
+		await recoverTimeouts({scratch:missed,takes:2,timing:false},[s],async manifest => {
+			if (++clockAttempts === 1) {
+				atomic(path.join(missed,s.name,"1.json"),JSON.stringify({...raw,sides:{server:lines(cube(9))}}));
+				atomic(path.join(missed,"session","frames.csv"),"lockstep_late,411,30000,0\n");
+				throw Object.assign(frameClockFailure("lockstep_late,411,30000,0"),{nativeTimeout:timeout});
+			}
+			assert.deepEqual(manifest.resumed,{[s.name]:1});
+			assert.ok(fs.existsSync(path.join(missed,"lost-sessions/1",s.name,"1.json")));
+			assert.equal(fs.existsSync(path.join(missed,s.name,"1.json")),false);
+			const kept = JSON.parse(fs.readFileSync(path.join(missed,s.name,"0.json"),"utf8"));
+			assert.equal(kept.takeId,digest(JSON.stringify(["earlier-healthy-session",s.name,1])));
+			assert.deepEqual(kept.sides,raw.sides);
+		},earlier);
+		assert.equal(clockAttempts,2);
+		const repeated = path.join(root,"repeated-missed-clock");
+		let unhealthy = 0;
+		await assert.rejects(recoverTimeouts({scratch:repeated,takes:2,timing:false},[s],async () => {
+			unhealthy++;
+			atomic(path.join(repeated,"session","frames.csv"),"clock_overrun,72\n");
+			throw frameClockFailure("clock_overrun,72");
+		},path.join(root,"no-healthy-takes")),/three times without further progress/);
+		assert.equal(unhealthy,3);
+		for (const attempt of [1,2,3])
+			assert.ok(fs.existsSync(path.join(repeated,"lost-sessions",String(attempt),"session","frames.csv")));
+
 		const previousArchive = process.env.REE_PHYSICS_ARCHIVE;
 		try {
 			process.env.REE_PHYSICS_ARCHIVE = path.join(root, "physics-archive");

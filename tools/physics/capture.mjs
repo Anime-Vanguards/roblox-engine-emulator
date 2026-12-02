@@ -11,7 +11,7 @@ import { here, studio, preludeHash, digest, factory, caseFunction, scenarios } f
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { collectBodyPages } from "./body-history.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
-import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
+import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import { birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
@@ -276,14 +276,14 @@ function deferred() {
 	return { promise, resolve, reject };
 }
 
-function session(exe, args, shared) {
+export function session(exe, args, sharedDirectory) {
 	const child = spawn(exe, args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
 	const ready = deferred();
 	const jobs = new Map();
 	const ended = once(child, "close");
 	let stopped;
 	let failed;
-	let transportLoss;
+	let transportLoss, clockLoss, monitor;
 	function fail(problem) {
 		problem.sessionLost = true;
 		failed = problem;
@@ -293,7 +293,23 @@ function session(exe, args, shared) {
 	}
 	child.on("error", fail);
 	child.stdin.on("error", fail);
-	child.on("close", code => fail(new Error(`sim ended (${code}): ${JSON.stringify(stopped ?? {})}`)));
+	child.on("close", code => {
+		clearInterval(monitor);
+		fail(new Error(`sim ended (${code}): ${JSON.stringify(stopped ?? {})}`));
+	});
+	if (sharedDirectory) {
+		const check = followFrameClock(path.join(sharedDirectory, "frames.csv"));
+		monitor = setInterval(() => {
+			let failure;
+			try { failure = check(); } catch (error) { failure = error; }
+			if (!failure) return;
+			clearInterval(monitor);
+			if (failure.clockLost) clockLoss = failure;
+			fail(failure);
+			// Native STOP cancels the running job; EOF by itself waits for that job.
+			if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.write('{"stop":true}\n');
+		}, 1000).unref();
+	}
 	const lines = createInterface({ input: child.stdout });
 	lines.on("line", line => {
 		let event;
@@ -320,12 +336,14 @@ function session(exe, args, shared) {
 			if (jobs.has(client)) throw new Error("client already busy");
 			const done = deferred();
 			jobs.set(client, done);
-			child.stdin.write(JSON.stringify({ client, job, timeoutSeconds: shared ? 300 : Math.min(300, seconds) }) + "\n");
+			child.stdin.write(JSON.stringify({ client, job, timeoutSeconds: sharedDirectory ? 300 : Math.min(300, seconds) }) + "\n");
 			return done.promise;
 		},
 		async close() {
+			clearInterval(monitor);
 			child.stdin.end();
 			const [code] = await ended;
+			if (clockLoss) throw clockLoss;
 			if (code !== 0 || !stopped?.success) throw new Error(`unclean sim shutdown (${code}): ${JSON.stringify(stopped)}`);
 		},
 	};
@@ -413,7 +431,9 @@ export function attestedSession(scratch, selectedExe, report = path.join(scratch
 		if (evidence.lockstep && evidence.clock === "frame") {
 			const log = path.join(path.dirname(report), "frames.csv");
 			const frames = fs.readFileSync(log, "utf8");
-			if (!frames.trim() || /\b(?:lockstep_late|clock_overrun)\b/i.test(frames))
+			const failure = frameClockFailure(frames);
+			if (failure) throw failure;
+			if (!frames.trim())
 				throw new Error("The shared frame clock reported incomplete or missed ticks. Retake the motion in a healthy session.");
 			const checks = { leaderFrameLogSha256: digest(frames), bytes: Buffer.byteLength(frames) };
 			if (native.success && native.requestedClients > 0) {
@@ -492,7 +512,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const sessionDir = path.join(scratch, "session");
 	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
 	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
-		"--trim-every-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration);
+		"--trim-every-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
@@ -589,6 +609,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	} finally {
 		try { await sim.close(); }
 		catch (error) {
+			if (error.clockLost) throw error;
 			const report = path.join(scratch, "session", "native-result.json");
 			const native = fs.existsSync(report) && JSON.parse(fs.readFileSync(report, "utf8"));
 			if (nativeJobTimeout(native)) {
