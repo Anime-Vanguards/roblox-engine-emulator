@@ -607,6 +607,9 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Climbing gap elevation](measure-humanoid/climbing-gap-height.luau) | Move a narrow opening up the face of the same obstacle and vary the standing root height. |
 | [Climbing at isolated edges](measure-humanoid/climbing-independent-edges.luau) | Move an inner opening and the outer top independently in front of an upright R6 at three face distances. |
 | [Freefall contact across gravities and torso sizes](measure-humanoid/freefall-contact-scale.luau) | Compare horizontal motion on a smooth catch across three gravities, assembly masses and torso dimensions. |
+| [Freefall impact speed and overlap](measure-humanoid/freefall-impact.luau) | Approach a smooth slab with independent speed and penetration at normal and zero gravity, including staggered physical contact and natural free falls. |
+| [Turning with a vertical disturbance](measure-humanoid/yaw-height-cadence.luau) | Compare the 121.75° and 122° turns on a moving R6 with matched HipHeight or vertical velocity changes. |
+| [Climbing through a thin slit](measure-humanoid/climbing-slit-sweep.luau) | Move an open, flush or overlapping partition in hundredth-stud increments at fixed exterior bounds with four rig geometries. |
 | [Climbing at torso and head seams](measure-humanoid/climbing-seams.luau) | Flush and separated blocks, a single slab, fixed and live R6 rigs, and a truss on the same approach. |
 | [Freefall on a wide floor](measure-humanoid/freefall-contact.luau) | Uncommanded floor-contact motion across rig shape, yaw, state evaluation, support offset and detached-body controls. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
