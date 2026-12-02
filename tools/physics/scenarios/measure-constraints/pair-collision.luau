@@ -27,7 +27,10 @@ for i, mode in { "control", "enabled", "disabled", "toggle" } do
 		c.Part1 = block
 		c.Enabled = mode == "enabled"
 		c.Parent = block
-		PH.at(40, function() PH.note(mode .. ".active", c.Active) end)
+		PH.at(40, function()
+			local ok, active = pcall(function() return c.Active end)
+			PH.note(mode .. ".active", if ok then tostring(active) else "unavailable")
+		end)
 		if mode == "toggle" then
 			PH.at(56, function() c.Enabled = true end)
 			PH.at(86, function()
