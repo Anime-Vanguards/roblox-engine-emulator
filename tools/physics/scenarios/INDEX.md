@@ -151,3 +151,8 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [External forces](measure-humanoid/external-forces.luau) | Impulses, velocity writes and Explosion pressure while standing, walking or in PlatformStand. |
 | [Death and ragdoll](measure-humanoid/death-ragdoll.luau) | Joint survival and part trajectories after health loss, neck loss or a ragdoll request. |
 | [Support limits](measure-humanoid/support-limits.luau) | Signed floor-sample positions and single-step heights between 2.00 and 2.25 studs. |
+| [Vertical floor reach](measure-humanoid/vertical-reach.luau) | FloorMaterial and root speed during natural jumps, velocity launches, drops and a vertical floor scan. |
+| [HipHeight decreases](measure-humanoid/height-down.luau) | Downward clearance corrections at ordinary and zero gravity, with matched stationary and upward controls. |
+| [Ground traction](measure-humanoid/traction-law.luau) | Walk acceleration across floor friction coefficients and weights, body properties, mass and gravity. |
+| [Air braking](measure-humanoid/air-braking.luau) | Airborne stopping, acceleration, reversal and steering over initial speeds, with a grounded jump control. |
+| [Ragdoll recovery](measure-humanoid/ragdoll-recovery.luau) | Recovery under walking, prescribed translation or spin, tilt and airborne motion. |
