@@ -571,6 +571,9 @@
 | [fuzz/plane-constraint-294](fuzz/plane-constraint-294.luau) | Start two free unit cubes at the same center, with collision enabled and a default PlaneConstraint. Trace their first separation at creation residue two. |
 | [fuzz/linear-velocity-317](fuzz/linear-velocity-317.luau) | Give a free unit cube an upward LinearVelocity target of 3 studs/s and measure its first vertical displacement. |
 | [fuzz/body-gyro-350](fuzz/body-gyro-350.luau) | Set BodyGyro’s rotation target to 5 degrees about X and 45 degrees about Y with P = 12. Trace the free cube’s first X spin. |
+| [fuzz/block-contact-221](fuzz/block-contact-221.luau) | Rest a unit cube 0.05 stud into an anchored block at gravity 10 and measure the first X spin. |
+| [fuzz/block-contact-227](fuzz/block-contact-227.luau) | Rest a unit cube 0.05 stud into an anchored block at gravity 18 and measure the first X spin. |
+| [fuzz/block-contact-240](fuzz/block-contact-240.luau) | Start two overlapping free cubes in zero gravity, give the upper cube a downward speed of 12 studs/s and measure its first X spin. |
 
 ## Contact measurements
 
