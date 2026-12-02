@@ -767,7 +767,7 @@ fn movers_legacy_position_gyro_and_local_thrust() {
 fn movers_gyro_samples_its_first_command_at_the_body_rate() {
     let request = glam::Vec3::X * (3000.0 * (384.0_f32 / 500.0).powi(2) * 1.0_f32.to_radians().sin() / 240.0);
     let cap = glam::Vec3::splat(f32::INFINITY);
-    for (hz, expected) in [(240.0, 0.11303190), (120.0, 0.12036090), (60.0, 0.08640779)] {
+    for (hz, expected) in [(240.0, 0.1130319), (120.0, 0.1203609), (60.0, 0.08640779)] {
         let increment = super::startup::initial_gyro_increment(request, cap, 1.0 / hz, true);
         assert!((increment.x - expected).abs() < 0.000002);
     }
