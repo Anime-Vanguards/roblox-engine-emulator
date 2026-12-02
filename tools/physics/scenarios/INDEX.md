@@ -579,6 +579,12 @@
 | [fuzz/cylindrical-constraint-272](fuzz/cylindrical-constraint-272.luau) | Use a cylindrical servo inclined 34 degrees between free cubes one stud apart and measure the first X spin. |
 | [fuzz/universal-constraint-279-r1-3782a252](fuzz/universal-constraint-279-r1-3782a252.luau) | Join two free unit cubes two studs apart with a universal constraint and measure the first X correction at creation residue one. |
 | [fuzz/rod-constraint-286](fuzz/rod-constraint-286.luau) | Connect the centers of two coincident free cubes with a default rod and measure their first separation along X. |
+| [fuzz/body-velocity-212-r1-062935aa](fuzz/body-velocity-212-r1-062935aa.luau) | Set a unit cube's BodyVelocity target to +1 stud/s along X and measure its first displacement at creation residue one. |
+| [fuzz/body-position-214-r1-6697e050](fuzz/body-position-214-r1-6697e050.luau) | Give a unit cube a BodyPosition target two studs along negative X and record its first X velocity. |
+| [fuzz/angular-velocity-320](fuzz/angular-velocity-320.luau) | Drive an attachment on a unit cube toward local angular velocity (0, 1, −3) with maximum torque 50. |
+| [fuzz/align-orientation-328](fuzz/align-orientation-328.luau) | Give a one-attachment AlignOrientation a one-degree target about Y and measure the cube's first rotation. |
+| [fuzz/body-gyro-350-r0-6f53376a](fuzz/body-gyro-350-r0-6f53376a.luau) | Give a unit cube a one-degree BodyGyro target about X with damping zero and measure its first X spin. |
+| [fuzz/linear-velocity-384](fuzz/linear-velocity-384.luau) | Apply a plane LinearVelocity at an offset on a unit cube rolled seven degrees and measure the first Y spin. |
 
 ## Contact measurements
 
