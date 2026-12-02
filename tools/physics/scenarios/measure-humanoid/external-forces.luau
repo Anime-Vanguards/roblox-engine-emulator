@@ -75,7 +75,6 @@ local function trial(label, kind, mode, delta)
 	end)
 	if mode == "platform" then PH.at(94, function() h.PlatformStand = false end) end
 end
-PH.watch(game:GetService("RunService").PostSimulation, "dt")
 for _, kind in { "impulse", "velocity" } do
 	for _, mode in { "idle", "run", "platform", "ledge" } do
 		trial(kind .. "-" .. mode, kind, mode, V(46, 15, 0))
@@ -84,4 +83,7 @@ for _, kind in { "impulse", "velocity" } do
 	trial(kind .. "-up", kind, "idle", V(0, 60, 0))
 end
 for _, pressure in { 0, 100000, 500000 } do trial("blast-" .. pressure, "blast", "idle", pressure) end
+local rs = game:GetService("RunService")
+for _ = 1, 3 do rs.Heartbeat:Wait() end
+PH.watch(rs.PostSimulation, "dt")
 PH.run(163)

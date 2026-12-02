@@ -100,5 +100,7 @@ trial("on-rig", function(c)
 	PH.note("lower-health", h.Health)
 	PH.note("lower-start", r.Position.Y)
 end)
-PH.watch(game:GetService("RunService").PostSimulation, "dt")
+local rs = game:GetService("RunService")
+for _ = 1, 3 do rs.Heartbeat:Wait() end
+PH.watch(rs.PostSimulation, "dt")
 PH.run(123)
