@@ -85,7 +85,7 @@ function capture(items, opts, scratch) {
 	const mode = opts.perf ? "timing" : "trace";
 	if (opts.resume) {
 		if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to recover individual takes");
-		const folder = path.resolve(opts.resume), native = attestedSession(folder);
+		const folder = path.resolve(opts.resume), native = attestedSession(folder, undefined, undefined, true);
 		const manifest = read(path.join(folder, "capture.json")), errorFile = path.join(folder, "capture-errors.json");
 		const errors = fs.existsSync(errorFile) ? read(errorFile) : null;
 		items = items.filter(s => manifest.names.includes(s.name) && (!errors || Object.hasOwn(errors, s.name)));

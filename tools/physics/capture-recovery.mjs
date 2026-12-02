@@ -1,0 +1,45 @@
+import fs from "node:fs";
+import path from "node:path";
+import { cacheDirectory, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
+
+// A job's wall timeout recycles the client. A following server can exit with no status.
+export function nativeJobTimeout(native) {
+	if (native?.success !== false || !Array.isArray(native.clients)) return false;
+	const statuses = [native.server, ...native.clients].filter(Boolean).map(r => r.nativeStatus);
+	return statuses.includes(623) && statuses.every(n => n == null || n === 0 || n === 623);
+}
+
+export async function recoverTimeouts(manifest, items, run, cache = cacheDirectory()) {
+	const { scratch, takes } = manifest, mode = manifest.timing ? "timing" : "trace";
+	const local = cache || path.join(scratch, "recovery-cache");
+	let best = Object.values(manifest.resumed || {}).reduce((a, n) => a + n, 0), stalled = 0;
+	for (let attempt = 1; ; attempt++) {
+		try { return await run(manifest); }
+		catch (error) {
+			// Only the supervisor can attest the build, selected binary and native timeout.
+			const native = error.nativeTimeout;
+			if (!native || !items.length || manifest.calibration) throw error;
+			const archive = path.join(scratch, "lost-sessions", String(attempt));
+			for (const s of items) keepAcceptedTakes(s, scratch, takes, local, mode, native.sessionId, true);
+			// Keep the evidence of each launch. A partial page or a rejected attempt has no
+			// numbered take file and cannot enter the new session's set of accepted takes.
+			for (const name of ["session", "clock.json", "clock-session", ...items.map(s => s.name)]) {
+				const source = path.join(scratch, name), target = path.join(archive, name);
+				if (!fs.existsSync(source)) continue;
+				fs.mkdirSync(path.dirname(target), { recursive: true });
+				fs.renameSync(source, target);
+			}
+			const resumed = {};
+			for (const s of items) {
+				const count = resumeTakes(s, scratch, takes, local, mode);
+				if (count) resumed[s.name] = count;
+			}
+			const total = Object.values(resumed).reduce((a, n) => a + n, 0);
+			stalled = total > best ? 0 : stalled + 1;
+			best = Math.max(total, best);
+			if (stalled >= 3) throw new Error(`Session lost to native 623 three times without further progress. Retained ${total} takes. Repeat capture when the host can advance frames.`);
+			console.error(`Session lost to native 623. Relaunching in this slot with ${total} completed takes.`);
+			manifest = { ...manifest, resumed };
+		}
+	}
+}

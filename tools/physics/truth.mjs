@@ -116,6 +116,7 @@ export function fixture(s, captures) {
 			}
 			return [side, { trace: encode(t), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
+				...(raw.clockReason ? { clockReason: raw.clockReason } : {}),
 				...(clock ? { cadence: { dtColumn: column(clock.dt), maxDt: Math.max(...clock.dt),
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
 		}));
@@ -253,8 +254,8 @@ export function writeBudgeted(file, text) {
 
 const pendingDirectory = (cache, s, mode) => path.join(cache, studio, s.hash, preludeHash, "pending", mode);
 
-// Called only after a healthy native shutdown attested the entire session. A paired
-// play take contains both sides from that session; never combine sides across sessions.
+// The native report attests the build and either a healthy shutdown or the later job's
+// isolated 623 timeout. Only complete, validated takes from before that timeout survive.
 export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, recovering = false) {
 	if (!cache || !sessionId) return 0;
 	const pending = pendingDirectory(cache, s, mode);
@@ -262,13 +263,22 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 	for (let n = 0; n < count; n++) {
 		const file = path.join(scratch, s.name, n + ".json");
 		if (!fs.existsSync(file)) continue;
-		const raw = read(file);
+		let raw;
+		try { raw = read(file); }
+		catch (error) {
+			if (!recovering) throw error;
+			console.error(`Skipping unreadable take ${n + 1} of ${s.name}: ${error.message}`); continue;
+		}
 		if (raw.mode !== mode) continue;
 		if (recovering && (raw.studio !== studio || raw.hash !== s.hash || raw.preludeHash !== preludeHash)) {
 			console.error(`Stale take for ${s.name} in ${scratch}; capturing the current source.`);
 			continue;
 		}
-		checkedSides(s, raw);
+		try { checkedSides(s, raw); }
+		catch (error) {
+			if (!recovering) throw error;
+			console.error(`Skipping incomplete take ${n + 1} of ${s.name}: ${error.message}`); continue;
+		}
 		raw.takeId ??= digest(JSON.stringify([sessionId, s.name, n]));
 		if (!/^[0-9a-f]{64}$/.test(raw.takeId)) throw new Error("invalid take identity");
 		const target = path.join(pending, raw.takeId + ".json");

@@ -8,6 +8,7 @@ import { regression, timingSelection } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
 import { attestStudio, witnessSteps, sameGravitySteps } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
+import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -226,7 +227,7 @@ test("the frame clock checks Heartbeat, cumulative physics time and gravity subs
 	assert.deepEqual(witnessSteps(different), { intervals: 13, fixed: 12, longest: 10, wrongDisplacement: 0 });
 });
 
-test("accepted takes from independent healthy sessions resume without mixing modes or reusing one take twice", () => {
+test("accepted takes resume across healthy sessions and native 623 without duplicating a take or admitting partial output", async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-pair-"));
 	try {
 		const cache = path.join(root, "cache"), job = path.join(root, "job"), next = path.join(root, "next");
@@ -246,6 +247,29 @@ test("accepted takes from independent healthy sessions resume without mixing mod
 		assert.throws(() => fixture(s, [left, { ...right, clock: "frame" }]), /same Studio clock/);
 		const tampered = { ...raw, cadence: { server: { dt: [0.040,1/60], wall: [0,1/60], slow: null } } };
 		assert.throws(() => fixture(s, [tampered, tampered]), /slow shared/);
+		const timeout = { success: false, sessionId: "lost", server: { nativeStatus: null }, clients: [{ nativeStatus: 623 }] };
+		assert.ok(nativeJobTimeout(timeout));
+		assert.equal(nativeJobTimeout({ ...timeout, server: { nativeStatus: 627 } }), false);
+		assert.equal(nativeJobTimeout({ ...timeout, clients: [{ nativeStatus: null }] }), false);
+		const scratch = path.join(root, "restart");
+		let launches = 0;
+		await recoverTimeouts({ scratch, takes: 2, timing: false }, [s], async m => {
+			launches++;
+			if (launches === 1) {
+				atomic(path.join(scratch, "session", "native-result.json"), JSON.stringify(timeout));
+				atomic(path.join(scratch, s.name, "1.json"), JSON.stringify({ ...raw, clockReason: "server follower" }));
+				atomic(path.join(scratch, s.name, "0.json"), "{");
+				atomic(path.join(scratch, s.name, "0.json.rejected-1"), JSON.stringify(tampered.cadence));
+				throw Object.assign(new Error("job expired"), { nativeTimeout: timeout });
+			}
+			assert.deepEqual(m.resumed, { [s.name]: 1 });
+			const kept = JSON.parse(fs.readFileSync(path.join(scratch, s.name, "0.json")));
+			assert.ok(kept.takeId);
+			assert.equal(fixture(s, [kept, raw]).takes[0].server.clockReason, "server follower");
+			assert.equal(fs.existsSync(path.join(scratch, s.name, "1.json")), false);
+			assert.ok(fs.existsSync(path.join(scratch, "lost-sessions/1/session/native-result.json")));
+		}, path.join(root, "restart-cache"));
+		assert.equal(launches, 2);
 	} finally {
 		if (path.dirname(fs.realpathSync(root)) === fs.realpathSync(os.tmpdir())) fs.rmSync(root, { recursive: true, force: true });
 	}

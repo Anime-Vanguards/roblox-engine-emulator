@@ -10,6 +10,7 @@ import os from "node:os";
 import { here, studio, preludeHash, factory, caseFunction, scenarios } from "./scenario.mjs";
 import { frameCadence } from "./trace.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
+import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
 const literal = JSON.stringify;
@@ -126,6 +127,7 @@ async function selectClock(sim, clients, scratch, calibration) {
 		}
 		evidence.clock = "frame";
 	} catch (error) {
+		if (error.sessionLost) throw error;
 		evidence.reason = error.message;
 		if (requested && !String(evidence.reply).startsWith("BAD\t")) {
 			// A timed-out job may already have changed the clock. Only reuse a confirmed normal session.
@@ -133,6 +135,7 @@ async function selectClock(sim, clients, scratch, calibration) {
 				evidence.restore = await sim.run(1, requestScale(1), 18);
 				if (!String(evidence.restore).startsWith("DONE\t")) evidence.restart = true;
 			} catch (restoreError) {
+				if (restoreError.sessionLost) throw restoreError;
 				evidence.restoreError = restoreError.message;
 				evidence.restart = true;
 			}
@@ -243,7 +246,7 @@ function deferred() {
 	return { promise, resolve, reject };
 }
 
-function session(exe, args) {
+function session(exe, args, shared) {
 	const child = spawn(exe, args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
 	const ready = deferred();
 	const jobs = new Map();
@@ -251,6 +254,7 @@ function session(exe, args) {
 	let stopped;
 	let failed;
 	function fail(problem) {
+		problem.sessionLost = true;
 		failed = problem;
 		ready.reject(problem);
 		for (const job of jobs.values()) job.reject(problem);
@@ -267,6 +271,7 @@ function session(exe, args) {
 		if (event.type === "stopped") { stopped = event; return; }
 		const job = jobs.get(event.client || 1);
 		if (!job || !["completed", "error", "timeout", "cancelled", "transport_error"].includes(event.type)) return;
+		if (event.type === "timeout") { fail(new Error(event.message || "Studio job exceeded its wall-clock deadline")); return; }
 		jobs.delete(event.client || 1);
 		if (event.type === "completed") job.resolve(event.value);
 		else job.reject(new Error(event.message || event.error || JSON.stringify(event)));
@@ -278,7 +283,7 @@ function session(exe, args) {
 			if (jobs.has(client)) throw new Error("client already busy");
 			const done = deferred();
 			jobs.set(client, done);
-			child.stdin.write(JSON.stringify({ client, job, timeoutSeconds: Math.min(300, seconds) }) + "\n");
+			child.stdin.write(JSON.stringify({ client, job, timeoutSeconds: shared ? 300 : Math.min(300, seconds) }) + "\n");
 			return done.promise;
 		},
 		async close() {
@@ -348,10 +353,10 @@ export function attestStudio(exe) {
 	throw new Error(`Could not read the Studio FileVersion in ${exe} (${failures.join(", ")}). Check the selected executable and retry capture.`);
 }
 
-export function attestedSession(scratch, selectedExe, report = path.join(scratch, "session", "native-result.json")) {
+export function attestedSession(scratch, selectedExe, report = path.join(scratch, "session", "native-result.json"), allowTimeout = false) {
 	const native = JSON.parse(fs.readFileSync(report, "utf8"));
 	const actual = String(native.studioVersion).split(/\s*[,\.]\s*/).join(".");
-	if (!native.success || !native.sessionId || actual !== studio || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
+	if ((!native.success && !(allowTimeout && nativeJobTimeout(native))) || !native.sessionId || actual !== studio || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
 		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studio}`);
 	if (!selectedExe) attestStudio(native.studioExe);
 	return native;
@@ -370,11 +375,15 @@ export function throughQueue(manifest, timingSensitive) {
 }
 
 async function capture(file) {
-	const { names, takes, resumed = {}, scratch, ree: requestedRee, timing: requestedTiming, calibration } = JSON.parse(fs.readFileSync(file, "utf8"));
-	// Manifests already queued by older launchers used exclusive slots for tagged timing.
-	const timing = requestedTiming ?? (process.env.AV_SESSION_SHARED !== "1");
-	const wanted = new Set(names);
+	const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+	const wanted = new Set(manifest.names);
 	const items = scenarios().filter(s => wanted.has(s.name));
+	// Manifests already queued by older launchers used exclusive slots for tagged timing.
+	manifest.timing ??= process.env.AV_SESSION_SHARED !== "1";
+	await recoverTimeouts(manifest, items, attempt => captureSession(attempt, items));
+}
+
+async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
 	if (!exe) throw new Error("Set REE_PHYSICS_SIM to the simulator executable and retry capture");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studio + " executable and retry capture");
@@ -407,11 +416,13 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 			? ["--role-env", "ROBLOX_SIM_TIME_SCALE=1", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE=physics-" + clockId]
 			: ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="];
 		return session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), "--launch-delay-ms", "500",
-			...clockArgs, "--server-script", server, "--session-dir", sessionDir]);
+			"--trim-every-s", "0", "--idle-park-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration);
 	}
 	let sim = launch(needsFrameClock);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
+	let clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
+	const serverReason = "The deployed simulator cannot acknowledge individual ticks on a following server or lead a server-only session. This server or loopback trace uses the normal clock.";
 	async function record(s, n, clock) {
 		try {
 			const destination = path.join(scratch, s.name, n + ".json");
@@ -436,13 +447,15 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 				console.error(`Dropped ${s.name} take ${n + 1} (${reason}), retrying.`);
 			}
 			const roles = Object.fromEntries(Object.keys(raw.sides).map(side => [side, clock === "frame" && side === "client" ? "leading-client" : side]));
-			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, mode: timing ? "timing" : "trace", clock, roles, ...(timing ? {} : { clockId }), rejected, ...raw }));
+			const clockReason = timing ? "Exclusive performance measurement uses the normal clock." : s.context === "client" ? clientReason : serverReason;
+			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, mode: timing ? "timing" : "trace", clock, clockReason, roles, ...(timing ? {} : { clockId }), rejected, ...raw }));
 			completed++;
 			if (Date.now() - lastProgress >= 30_000) {
 				console.error(`Captured ${completed} new takes, latest ${s.name}.`);
 				lastProgress = Date.now();
 			}
 		} catch (error) {
+			if (error.sessionLost) throw error;
 			errors[s.name] = error.message;
 			console.error(`${s.name} take ${n + 1}: ${error.message}`);
 		}
@@ -453,6 +466,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 		if (needsFrameClock) {
 			const evidence = await selectClock(sim, clients, scratch, calibration);
 			clientClock = evidence.clock;
+			if (clientClock !== "frame") clientReason = evidence.reason;
 			if (evidence.restart) {
 				try { await sim.close(); } catch { /* The failed clock session supplied no takes. */ }
 				fs.renameSync(sessionDir, path.join(scratch, "clock-session"));
@@ -460,7 +474,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 				await sim.ready;
 			}
 		} else if (!timing) {
-			fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify({ clock: "normal-fallback", reason: "Server and loopback roles use the native normal clock until synchronized stepping is available." }));
+			fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify({ clock: "normal-fallback", requested: false, reason: serverReason }));
 		}
 		for (const s of items) {
 			const n = resumed[s.name] ?? 0;
@@ -490,6 +504,10 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 		catch (error) {
 			const report = path.join(scratch, "session", "native-result.json");
 			const native = fs.existsSync(report) && JSON.parse(fs.readFileSync(report, "utf8"));
+			if (nativeJobTimeout(native)) {
+				error.nativeTimeout = attestedSession(scratch, studioExe, report, true);
+				throw error;
+			}
 			const log = native?.server?.stdoutPath?.replace(/\.out$/, ".err");
 			const detail = log && fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim() : "";
 			throw new Error([error.message, native?.failure, detail].filter(Boolean).join("\n"));
@@ -504,7 +522,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 		const file = path.join(scratch, "clock.json");
 		const evidence = JSON.parse(fs.readFileSync(file, "utf8"));
 		if (calibration) {
-			const trial = spawnSync(exe, ["session", place, "--studio", studioExe, "--clients", "0", "--session-dir", path.join(scratch, "server-only")],
+			const trial = spawnSync(exe, ["session", place, "--studio", studioExe, "--clients", "0", "--trim-every-s", "0", "--idle-park-s", "0", "--session-dir", path.join(scratch, "server-only")],
 				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
 			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
 		}
