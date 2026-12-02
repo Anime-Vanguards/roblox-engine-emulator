@@ -519,7 +519,7 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | `step-flight`, `step-birth`, `step-reversal`, `step-stall` | Substep size, first frame, rising and falling speed bands, rest and sliding. Frame stalls are 20 and 24 ms by default. Set the Workspace attribute `MeasureLongFrames` to true for 45 and 105 ms. |
 | `drop-shapes` | Drop, rebound and final clearance of four shapes at four sizes |
 | `rebound-grid`, `rebound-height`, `rebound-threshold`, `rebound-cutoff` | Normal speed ratio, apex and low-speed response |
-| `supported-restitution` | Velocity writes and equivalent impulses on supported spheres and upright tiles at two elasticities, with airborne and new-contact controls |
+| `supported-restitution` | Supported spheres and upright tiles at two elasticities, with momentum split between velocity writes and impulses, reversed call order, airborne and new-contact controls |
 | `slide-grid`, `incline`, `rolling-spin` | Sliding and breakaway friction, directional response, rolling and spin |
 | `overlap`, `recovery-clock` | Separation from shallow penetration and containment inside a wall, with a moving time reference |
 | `overlap-exit` | Exit face for centered shapes and deep box overlaps at exact and near-axis rotations in both creation orders |

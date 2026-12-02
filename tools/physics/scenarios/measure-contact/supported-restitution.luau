@@ -15,7 +15,7 @@ local function readMotion(part, edge)
 		.. string.format(" %.9g", part:GetVelocityAtPosition(point).Y)
 end
 
-local function experiment(shape, support, frame, elasticity, method)
+local function experiment(shape, support, frame, elasticity, method, writeFraction, impulseFirst)
 	lane += 1
 	local label = string.format("%s-%s-%d-%d-%s", shape, support, frame, elasticity * 100, method)
 	local tile = shape == "tile"
@@ -52,14 +52,17 @@ local function experiment(shape, support, frame, elasticity, method)
 		PH.note(label .. ".touching", floor ~= nil and table.find(part:GetTouchingParts(), floor) ~= nil)
 		PH.note(label .. ".before", readMotion(part, edge))
 		PH.note(label .. ".delta", vectors(deltaV, deltaW))
-		if method == "write" then
-			part.AssemblyLinearVelocity += deltaV
-			if tile then part.AssemblyAngularVelocity += deltaW end
-		elseif tile then
-			part:ApplyImpulseAtPosition(impulse, point)
-		else
-			part:ApplyImpulse(impulse)
+		local fraction = writeFraction or (if method == "write" then 1 else 0)
+		local function queueImpulse()
+			local remainder = impulse * (1 - fraction)
+			if tile then part:ApplyImpulseAtPosition(remainder, point) else part:ApplyImpulse(remainder) end
 		end
+		if impulseFirst then queueImpulse() end
+		if fraction > 0 then
+			part.AssemblyLinearVelocity += deltaV * fraction
+			if tile then part.AssemblyAngularVelocity += deltaW * fraction end
+		end
+		if fraction < 1 and not impulseFirst then queueImpulse() end
 		PH.note(label .. ".immediate", readMotion(part, edge))
 	end)
 end
@@ -86,5 +89,19 @@ for _, method in { "write", "impulse" } do
 	for _, elasticity in { 0, 0.5 } do
 		experiment("sphere", "fresh", 90, elasticity, method)
 	end
+end
+
+-- Keep total momentum fixed as the share written into the velocity properties changes.
+for _, elasticity in { 0, 0.5 } do
+	for _, percent in { 25, 50, 75 } do
+		experiment("sphere", "resting", 90, elasticity, "write" .. percent, percent / 100)
+	end
+	experiment("sphere", "resting", 90, elasticity, "impulseFirst50", 0.5, true)
+	experiment("tile", "resting", 90, elasticity, "write50", 0.5)
+	experiment("tile", "resting", 90, elasticity, "impulseFirst50", 0.5, true)
+end
+for _, shape in { "sphere", "tile" } do
+	experiment(shape, "free", 90, 0, "write50", 0.5)
+	experiment(shape, "free", 90, 0, "impulseFirst50", 0.5, true)
 end
 PH.run(102)
