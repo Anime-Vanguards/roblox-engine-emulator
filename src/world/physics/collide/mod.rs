@@ -2,13 +2,16 @@ use std::sync::Arc;
 use glam::{Mat3, Vec3};
 
 mod sphere;
+mod boxes;
+mod contacts;
+mod cylinder;
+mod poly;
+mod sat;
+mod support;
+#[cfg(test)]
+mod tests;
 
-/// A convex piece in its original mesh coordinates. Each collider supplies its own scale.
-#[derive(Clone, Debug)]
-pub struct Hull {
-    pub vertices: Vec<Vec3>,
-    pub faces: Vec<Vec<u32>>,
-}
+pub use poly::Hull;
 
 #[derive(Clone, Debug)]
 pub enum Shape {
@@ -59,6 +62,11 @@ pub fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mu
             if hit { out.normal = -out.normal; }
             hit
         }
-        _ => false,
+        (Shape::Ball { r }, _) => cylinder::ball(*r, pa, b, pb, margin, out),
+        (_, Shape::Ball { r }) => contacts::flipped(cylinder::ball(*r, pb, a, pa, margin, out), out),
+        (Shape::Box { half: ha }, Shape::Box { half: hb }) => boxes::boxes(*ha, pa, *hb, pb, margin, out),
+        (Shape::Cylinder { .. }, _) => cylinder::collide(a, pa, b, pb, margin, out),
+        (_, Shape::Cylinder { .. }) => contacts::flipped(cylinder::collide(b, pb, a, pa, margin, out), out),
+        _ => sat::collide(a, pa, b, pb, margin, out),
     }
 }

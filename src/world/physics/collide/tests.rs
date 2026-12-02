@@ -1,0 +1,410 @@
+use super::*;
+use glam::{Mat3, Vec3};
+
+fn pose(pos: Vec3) -> Pose {
+    Pose { pos, rot: Mat3::IDENTITY }
+}
+fn block(x: f32, y: f32, z: f32) -> Shape {
+    Shape::Box { half: Vec3::new(x, y, z) }
+}
+fn cylinder(r: f32, half_len: f32) -> Shape {
+    Shape::Cylinder { r, half_len }
+}
+fn near(a: f32, b: f32) {
+    assert!((a - b).abs() < 2e-5, "{a} vs {b}");
+}
+
+#[test]
+fn resting_boxes_keep_four_feature_ids_while_sliding() {
+    let a = block(5.0, 1.0, 5.0);
+    let b = block(1.0, 1.0, 1.0);
+    let mut m = Manifold::default();
+    let mut ids = [0; 4];
+    for (i, x) in [0.0, 0.0001, 0.001, 0.01].into_iter().enumerate() {
+        assert!(collide(&a, &pose(Vec3::ZERO), &b, &pose(Vec3::new(x, 1.98, 0.2)), 0.0, &mut m));
+        assert_eq!(m.normal, Vec3::Y);
+        assert_eq!(m.len, 4);
+        for p in &m.points {
+            near(p.depth, 0.02);
+            near(p.pos.y, 0.99);
+            near((p.pos.x - x).abs(), 1.0);
+            near((p.pos.z - 0.2).abs(), 1.0);
+        }
+        let mut current = m.points.map(|p| p.id);
+        current.sort();
+        assert!(current.windows(2).all(|p| p[0] != p[1]));
+        if i == 0 {
+            ids = current;
+        } else {
+            assert_eq!(current, ids);
+        }
+    }
+}
+
+#[test]
+fn tilted_face_and_crossed_edges() {
+    let thin = block(2.0, 0.2, 0.2);
+    let pa = pose(Vec3::ZERO);
+    let b = Pose { pos: Vec3::Y * 0.39, rot: Mat3::from_rotation_y(0.7) };
+    let mut m = Manifold::default();
+    assert!(collide(&thin, &pa, &thin, &b, 0.0, &mut m));
+    assert_eq!(m.len, 4);
+    near(m.normal.y, 1.0);
+    for p in &m.points {
+        near(p.depth, 0.01);
+    }
+    let a = Pose { pos: Vec3::ZERO, rot: Mat3::from_rotation_x(0.4) };
+    let ob = Mat3::from_rotation_y(0.7) * Mat3::from_rotation_x(-0.3);
+    let n = a.rot.x_axis.cross(ob.x_axis).normalize();
+    let off = |r: Mat3| r.y_axis * 0.2 * n.dot(r.y_axis).signum() + r.z_axis * 0.2 * n.dot(r.z_axis).signum();
+    let b = Pose { pos: off(a.rot) + off(ob) - n * 0.01, rot: ob };
+    assert!(collide(&thin, &a, &thin, &b, 0.0, &mut m));
+    assert_eq!(m.len, 1);
+    near(m.normal.dot(n), 1.0);
+    near(m.points[0].depth, 0.01);
+}
+
+#[test]
+fn rotated_box_clips_the_whole_incident_face() {
+    let a = block(1.0, 1.0, 1.0);
+    let b = Pose { pos: Vec3::new(0.1, 0.8, 0.2), rot: Mat3::from_rotation_y(0.37) * Mat3::from_rotation_z(0.18) };
+    let mut m = Manifold::default();
+    assert!(collide(&a, &Pose::IDENTITY, &a, &b, 0.02, &mut m));
+    assert_eq!(m.len, 4);
+    near(m.normal.y, 1.0);
+    near(m.points.iter().map(|p| p.depth).fold(0.0, f32::max), 1.3628733);
+}
+
+#[test]
+fn rotated_vertex_on_face_is_one_contact_at_first_touch() {
+    let floor = block(4.0, 1.0, 4.0);
+    let s = block(1.0, 1.0, 1.0);
+    let rot = Mat3::from_rotation_z(0.4) * Mat3::from_rotation_x(0.3);
+    let radius = (rot.transpose() * Vec3::Y).abs().element_sum();
+    let b = Pose { pos: Vec3::Y * (1.0 + radius - 0.001), rot };
+    let mut m = Manifold::default();
+    assert!(collide(&floor, &pose(Vec3::ZERO), &s, &b, 0.0, &mut m));
+    assert_eq!(m.len, 1);
+    near(m.normal.y, 1.0);
+    near(m.points[0].depth, 0.001);
+}
+
+#[test]
+fn slopes_are_the_measured_wedge_and_corner_wedge_planes() {
+    let h = Vec3::new(2.0, 3.0, 4.0);
+    let ball = Shape::Ball { r: 0.5 };
+    let cases = [
+        (Shape::Wedge { half: h }, Vec3::ZERO, Vec3::new(0.0, 0.8, -0.6)),
+        (Shape::CornerWedge { half: h }, Vec3::new(0.0, 0.0, -2.0), Vec3::new(-3.0, 2.0, 0.0).normalize()),
+        (Shape::CornerWedge { half: h }, Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.8, 0.6)),
+    ];
+    for (s, q, n) in cases {
+        let pa = pose(q + n * 0.49);
+        let mut m = Manifold::default();
+        assert!(collide(&ball, &pa, &s, &pose(Vec3::ZERO), 0.0, &mut m));
+        near(m.normal.dot(-n), 1.0);
+        near(m.points[0].depth, 0.01);
+        assert!(m.points[0].pos.distance(q - n * 0.005) < 2e-5);
+    }
+}
+
+#[test]
+fn decoded_cloud_shares_face_loops_at_two_scales() {
+    let mut pts = vec![Vec3::ZERO, Vec3::Y, Vec3::Y];
+    for x in [-1.0, 1.0] {
+        for y in [-1.0, 1.0] {
+            for z in [-1.0, 1.0] {
+                pts.push(Vec3::new(x, y, z));
+            }
+        }
+    }
+    let h = Arc::new(Hull::from_points(&pts).unwrap());
+    assert_eq!((h.vertices().len(), h.faces().len(), h.edges().len()), (8, 6, 12));
+    let ball = Shape::Ball { r: 0.25 };
+    let mut m = Manifold::default();
+    for scale in [Vec3::new(0.1, 3.0, 0.5), Vec3::new(4.0, 0.6, 2.0)] {
+        let s = Shape::Hull { hull: h.clone(), scale };
+        assert!(collide(&s, &pose(Vec3::ZERO), &ball, &pose(Vec3::Y * (scale.y + 0.24)), 0.0, &mut m));
+        near(m.normal.y, 1.0);
+        near(m.points[0].depth, 0.01);
+    }
+    let wedge = Hull::from_points(&[Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z]).unwrap();
+    let slope = Shape::Hull { hull: Arc::new(wedge), scale: Vec3::new(1.0, 2.0, 4.0) };
+    let n = Vec3::new(1.0, 0.5, 0.25).normalize();
+    let q = Vec3::new(1.0, 2.0, 4.0) / 3.0;
+    assert!(collide(&slope, &pose(Vec3::ZERO), &ball, &pose(q + 0.24 * n), 0.0, &mut m));
+    near(m.normal.dot(n), 1.0);
+    near(m.points[0].depth, 0.01);
+}
+
+#[test]
+fn triangulation_diagonals_do_not_split_a_resting_patch() {
+    let v: Vec<_> =
+        (0..8).map(|i| Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 })).collect();
+    let mut triangles = Vec::new();
+    for [a, b, c, d] in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
+        triangles.push(vec![a, b, c]);
+        triangles.push(vec![a, c, d]);
+    }
+    let h = Arc::new(Hull::new(v, triangles).unwrap());
+    assert_eq!((h.faces().len(), h.edges().len()), (6, 12));
+    let floor = Shape::Hull { hull: h, scale: Vec3::new(4.0, 1.0, 4.0) };
+    let mut m = Manifold::default();
+    assert!(collide(&floor, &Pose::IDENTITY, &block(1.0, 1.0, 1.0), &pose(Vec3::Y * 1.98), 0.0, &mut m));
+    assert_eq!(m.len, 4);
+    for p in &m.points {
+        near(p.pos.x.abs(), 1.0);
+        near(p.pos.z.abs(), 1.0);
+        near(p.depth, 0.02);
+    }
+}
+
+#[test]
+fn flat_hull_has_two_sides_and_a_finite_boundary() {
+    let pts = [Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 0.0, -1.0), Vec3::new(1.0, 0.0, 1.0), Vec3::new(-1.0, 0.0, 1.0), Vec3::ZERO];
+    let h = Arc::new(Hull::from_points(&pts).unwrap());
+    assert_eq!((h.faces().len(), h.edges().len()), (2, 4));
+    let sheet = Shape::Hull { hull: h, scale: Vec3::ONE };
+    let b = Shape::Ball { r: 0.2 };
+    let mut m = Manifold::default();
+    for sign in [-1.0, 1.0] {
+        assert!(collide(&sheet, &pose(Vec3::ZERO), &b, &pose(Vec3::Y * sign * 0.19), 0.0, &mut m));
+        near(m.normal.y, sign);
+        near(m.points[0].depth, 0.01);
+    }
+    assert!(!collide(&sheet, &pose(Vec3::ZERO), &b, &pose(Vec3::X * 1.3), 0.0, &mut m));
+    assert!(!collide(&sheet, &pose(Vec3::ZERO), &sheet, &pose(Vec3::X * 3.0), 0.01, &mut m));
+    assert!(collide(&sheet, &pose(Vec3::ZERO), &sheet, &pose(Vec3::X * 2.03), 0.04, &mut m));
+    near(m.points[0].depth, -0.03);
+    near(m.normal.x, 1.0);
+    assert!(Hull::from_points(&[Vec3::ZERO, Vec3::X, Vec3::X * 2.0]).is_none());
+}
+
+#[test]
+fn signed_margin_at_corners_and_caps() {
+    let s = block(1.0, 1.0, 1.0);
+    let mut m = Manifold::default();
+    let p = pose(Vec3::ZERO);
+    for b in [s.clone(), cylinder(1.0, 1.0)] {
+        let pos = Vec3::new(2.03, 2.04, 0.0);
+        assert!(!collide(&s, &p, &b, &pose(pos), 0.049, &mut m));
+        assert_eq!(m.len, 0);
+        assert!(collide(&s, &p, &b, &pose(pos), 0.051, &mut m));
+        near(m.points[0].depth, -0.05);
+    }
+    let ball = Shape::Ball { r: 0.2 };
+    let cyl = cylinder(1.0, 0.5);
+    assert!(collide(&ball, &pose(Vec3::new(0.56, 1.08, 0.0)), &cyl, &p, 0.0, &mut m));
+    near(m.points[0].depth, 0.1);
+}
+
+#[test]
+fn small_box_inside_a_long_cylinder_uses_its_transverse_projection() {
+    let a = block(0.039231043, 0.14727688, 0.051687684);
+    let b = cylinder(29.398853, 702.2907);
+    let pa = Pose {
+        pos: Vec3::ZERO,
+        rot: Mat3::from_cols(
+            Vec3::new(0.6462322, 0.7475044, -0.15369144),
+            Vec3::new(-0.7266792, 0.5412408, -0.4230789),
+            Vec3::new(-0.23306927, 0.3850916, 0.8929632),
+        ),
+    };
+    let pb = Pose {
+        pos: Vec3::ZERO,
+        rot: Mat3::from_cols(
+            Vec3::new(-0.28512427, 0.89662606, -0.3387712),
+            Vec3::new(0.9159855, 0.358979, 0.17917764),
+            Vec3::new(0.28226706, -0.2592216, -0.9236501),
+        ),
+    };
+    let mut m = Manifold::default();
+    assert!(collide(&a, &pa, &b, &pb, 0.0, &mut m));
+    assert!(m.normal.dot(pb.rot.x_axis).abs() < 2e-6);
+    let expected = (pa.rot.transpose() * m.normal).abs().dot(Vec3::new(0.039231043, 0.14727688, 0.051687684)) + 29.398853;
+    near(m.points[0].depth, expected);
+}
+
+#[test]
+fn wide_disk_against_a_thin_hull_edge_reaches_its_support_plane() {
+    let a = cylinder(29.003744, 0.4301944);
+    let pa = Pose {
+        pos: Vec3::ZERO,
+        rot: Mat3::from_cols(
+            Vec3::new(-0.06442053, 0.9212044, -0.3837088),
+            Vec3::new(0.14163949, -0.3721742, -0.917292),
+            Vec3::new(-0.98781997, -0.11344075, -0.10650326),
+        ),
+    };
+    let pb = Pose {
+        pos: Vec3::ZERO,
+        rot: Mat3::from_cols(
+            Vec3::new(-0.5338199, 0.15252654, 0.8317283),
+            Vec3::new(-0.81783456, -0.34310094, -0.46198308),
+            Vec3::new(0.21490207, -0.9268319, 0.3078956),
+        ),
+    };
+    let mut vertices = Vec::new();
+    for i in 0..6 {
+        let (s, c) = (std::f64::consts::TAU * i as f64 / 6.0).sin_cos();
+        vertices.push(Vec3::new(c as f32, -1.0, s as f32));
+        vertices.push(Vec3::new(0.21 + 0.72 * c as f32, 0.83, 0.72 * s as f32));
+    }
+    let scale = Vec3::new(0.044127423, 0.06327151, 120.09618);
+    let hull = Shape::Hull { hull: Arc::new(Hull::from_points(&vertices).unwrap()), scale };
+    let mut m = Manifold::default();
+    assert!(collide(&a, &pa, &hull, &pb, 0.0, &mut m));
+    let local = pa.rot.transpose() * m.normal;
+    let support_a = 0.4301944 * local.x.abs() + 29.003744 * local.y.hypot(local.z);
+    let support_b = vertices.iter().map(|v| m.normal.dot(pb.rot * (*v * scale))).fold(f32::INFINITY, f32::min);
+    assert!((m.points[0].depth - support_a + support_b).abs() < 0.00015);
+    assert!((28.709..28.726).contains(&m.points[0].depth));
+}
+
+#[test]
+fn nearly_axial_wedge_edges_keep_the_cylinder_cap_contact() {
+    let a = cylinder(0.32230493, 2.014821);
+    let b = Shape::Wedge { half: Vec3::new(0.04099222, 0.7261134, 0.80469686) };
+    let axis = Vec3::new(-0.43479022, -0.5250434, -0.731633);
+    let pa = Pose {
+        pos: Vec3::new(-1.3970587, 0.29277694, 1.0341835),
+        rot: Mat3::from_cols(axis, Vec3::new(-0.682258, 0.72233784, -0.11292494), Vec3::new(0.5877767, 0.45006385, -0.6722805)),
+    };
+    let pb = Pose {
+        pos: Vec3::new(-0.44254485, 1.975839, 1.9119384),
+        rot: Mat3::from_cols(axis, Vec3::new(0.7090225, 0.30130148, -0.63757706), Vec3::new(0.5551978, -0.79595655, 0.24126469)),
+    };
+    let mut m = Manifold::default();
+    assert!(collide(&a, &pa, &b, &pb, 0.0, &mut m));
+    near(m.points[0].depth, 0.11492481);
+    near(m.normal.dot(-axis), 1.0);
+}
+
+#[test]
+fn skew_cylinders_keep_the_rim_witness_on_the_long_side() {
+    // A very long generator and a small rim form nearly collinear EPA triangles.
+    let thin = cylinder(0.12000872, 432.7503);
+    let thick = cylinder(1.0719247, 8.46528);
+    let pa = Pose {
+        pos: Vec3::new(-264.66696, -305.3853, 43.655296),
+        rot: Mat3::from_cols(
+            Vec3::new(-0.7957195, 0.4091017, 0.44661644),
+            Vec3::new(0.60424685, 0.58665377, 0.53918743),
+            Vec3::new(-0.0414267, 0.69890857, -0.71401024),
+        ),
+    };
+    let pb = Pose {
+        pos: Vec3::new(78.532974, -479.8561, -153.22327),
+        rot: Mat3::from_cols(
+            Vec3::new(-0.1737937, 0.683677, -0.70878875),
+            Vec3::new(0.19713119, -0.6810215, -0.70522976),
+            Vec3::new(-0.96484977, -0.26228887, -0.016416805),
+        ),
+    };
+    let mut m = Manifold::default();
+    assert!(collide(&thick, &pb, &thin, &pa, 0.0, &mut m));
+    assert!((m.points[0].depth - 0.43891346).abs() < 0.0001);
+    let n = Vec3::new(0.46190992, 0.6922492, 0.554_464);
+    assert!(m.normal.dot(n) > 0.99999);
+}
+
+#[test]
+fn substep_contact_side_changes_with_wall_thickness_and_phase() {
+    // Studio 0.747: one-stud balls at 1920 and 3840 studs/s can cross four-stud walls on a 1/240 s tick.
+    let ball = Shape::Ball { r: 0.5 };
+    let wall = block(2.0, 10.0, 10.0);
+    let mut m = Manifold::default();
+    for (x, normal) in [(-1.75, Vec3::X), (1.75, Vec3::NEG_X)] {
+        assert!(collide(&ball, &pose(Vec3::X * x), &wall, &Pose::IDENTITY, 0.0, &mut m));
+        assert_eq!(m.normal, normal);
+    }
+    assert!(!collide(&ball, &pose(Vec3::X * (-4.5)), &wall, &Pose::IDENTITY, 0.0, &mut m));
+    assert!(!collide(&ball, &pose(Vec3::X * (-4.5 + 1920.0 / 240.0)), &wall, &Pose::IDENTITY, 0.0, &mut m));
+}
+
+#[test]
+fn thin_box_hits_depend_on_the_substep_and_launch_phase() {
+    // At 30 studs/s the 0.747 client stops the last two launches; at 120 it stops only the last.
+    let projectile = block(0.025, 0.2, 0.5);
+    let wall = block(0.05, 0.4, 2.0);
+    for (speed, hz, stopped) in
+        [(30.0, 120.0, [false, false, true, true]), (120.0, 240.0, [false, false, false, true]), (480.0, 240.0, [false; 4]), (1920.0, 240.0, [false; 4])]
+    {
+        for (i, gap) in [0.015, 0.075, 0.21, 0.47].into_iter().enumerate() {
+            let mut x = -0.075 - gap;
+            let mut m = Manifold::default();
+            let impact = loop {
+                x += speed / hz;
+                if x > 0.075 {
+                    break false;
+                }
+                if collide(&projectile, &pose(Vec3::X * x), &wall, &Pose::IDENTITY, 0.0, &mut m) {
+                    break m.normal.x > 0.0;
+                }
+            };
+            assert_eq!(impact, stopped[i], "speed {speed}, gap {gap}");
+        }
+    }
+}
+
+#[test]
+fn cylinder_side_cap_and_lens_manifolds() {
+    let cyl = cylinder(1.0, 2.0);
+    let floor = block(5.0, 1.0, 5.0);
+    let p = pose(Vec3::ZERO);
+    let mut m = Manifold::default();
+    assert!(collide(&floor, &p, &cyl, &pose(Vec3::Y * 1.99), 0.0, &mut m));
+    assert_eq!(m.len, 2);
+    near(m.points[0].pos.x.abs(), 2.0);
+    near(m.points[1].pos.x.abs(), 2.0);
+    let wall = block(1.0, 5.0, 5.0);
+    assert!(collide(&wall, &p, &cyl, &pose(Vec3::X * 2.99), 0.0, &mut m));
+    assert_eq!(m.len, 4);
+    for q in &m.points {
+        near(q.depth, 0.01);
+        near(q.pos.y.hypot(q.pos.z), 1.0);
+    }
+    assert!(collide(&cyl, &p, &cyl, &pose(Vec3::new(3.99, 1.95, 0.0)), 0.0, &mut m));
+    assert_eq!(m.len, 4);
+    for q in &m.points {
+        near(q.depth, 0.01);
+        assert!(q.pos.y >= 0.95 - 1e-5 && q.pos.y <= 1.0 + 1e-5);
+    }
+}
+
+#[test]
+fn cylinder_and_box_use_the_endpoint_of_each_contact_interval() {
+    let a = cylinder(1.0, 1.0);
+    let b = block(2.0, 1.0, 1.0);
+    let rotation = Mat3::from_rotation_x(0.71);
+    let mut m = Manifold::default();
+    let mut pa = Pose { pos: Vec3::new(0.5, 1.6, 1.8), rot: rotation };
+    assert!(collide(&a, &pa, &b, &Pose::IDENTITY, 1e-5, &mut m));
+    assert_eq!(m.len, 2);
+    assert_ne!(m.points[0].id, m.points[1].id);
+    near(m.normal.dot(Vec3::new(0.0, -0.6, -0.8)), 1.0);
+    near(m.points[0].pos.x, -0.5);
+    near(m.points[1].pos.x, 1.5);
+    pa.pos = Vec3::new(3.03, 1.624, 1.832);
+    assert!(!collide(&a, &pa, &b, &Pose::IDENTITY, 0.049, &mut m));
+    assert!(collide(&a, &pa, &b, &Pose::IDENTITY, 0.051, &mut m));
+    assert_eq!(m.len, 1);
+    near(m.points[0].depth, -0.05);
+    near(m.normal.dot(Vec3::new(-0.6, -0.48, -0.64)), 1.0);
+}
+
+#[test]
+fn convex_hull_validation_and_displaced_local_vertices() {
+    let offset = Vec3::new(4.0, 3.0, 2.0);
+    let verts = vec![offset, offset + Vec3::X * 2.0, offset + Vec3::Y * 2.0, offset + Vec3::Z * 2.0];
+    let faces = vec![vec![0, 1, 2], vec![0, 1, 3], vec![0, 2, 3], vec![1, 2, 3]];
+    assert!(Hull::new(verts.clone(), faces[..3].to_vec()).is_none());
+    let h = Shape::Hull { hull: Arc::new(Hull::new(verts, faces).unwrap()), scale: Vec3::ONE };
+    let b = Shape::Ball { r: 0.5 };
+    let n = Vec3::ONE.normalize();
+    let q = offset + Vec3::splat(2.0 / 3.0);
+    let mut m = Manifold::default();
+    assert!(collide(&h, &pose(Vec3::ZERO), &b, &pose(q + 0.48 * n), 0.0, &mut m));
+    near(m.points[0].depth, 0.02);
+    near(m.normal.dot(n), 1.0);
+}

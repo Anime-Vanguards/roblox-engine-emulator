@@ -1,0 +1,312 @@
+use super::contacts::feature_id;
+use super::{ContactPoint, Manifold, Pose, Shape};
+use glam::{Mat3, Vec2, Vec3};
+
+#[derive(Clone, Copy)]
+enum Axis {
+    A(usize),
+    B(usize),
+    Edge(usize, usize),
+}
+
+fn mask(axis: usize, sign: f32) -> u32 {
+    1 << (axis + if sign < 0.0 { 3 } else { 0 })
+}
+fn feature(v: Vec3, omit: usize) -> u32 {
+    (0..3).filter(|&i| i != omit).fold(0, |bits, i| bits | mask(i, v[i]))
+}
+
+fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold) -> Option<bool> {
+    if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
+        return None;
+    }
+    let inv = pa.rot.transpose();
+    let r = inv * pb.rot;
+    let t = inv * (pb.pos - pa.pos);
+    let abs = Mat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
+    let rt = r.transpose();
+    let ta = rt * t;
+    let da = a + abs * b - t.abs();
+    let db = b + abs.transpose() * a - ta.abs();
+    let eps = (a.max_element() + b.max_element()) * 1e-6;
+    let ia = da.min_position();
+    let ib = db.min_position();
+    let (mut depth, mut axis) = if da[ia] <= db[ib] + eps { (da[ia], Axis::A(ia)) } else { (db[ib], Axis::B(ib)) };
+    if depth < -margin - eps {
+        return Some(false);
+    }
+    if depth <= eps {
+        return None;
+    }
+    for j in 0..3 {
+        let c = r.col(j);
+        let k = (j + 1) % 3;
+        let l = (j + 2) % 3;
+        let rb = abs.col(l) * b[k] + abs.col(k) * b[l];
+        for i in 0..3 {
+            let k = (i + 1) % 3;
+            let l = (i + 2) % 3;
+            let len2 = c[k] * c[k] + c[l] * c[l];
+            if len2 <= 1e-12 {
+                continue;
+            }
+            let ra = a[k] * c[l].abs() + a[l] * c[k].abs();
+            let dist = (t[l] * c[k] - t[k] * c[l]).abs();
+            let raw = ra + rb[i] - dist;
+            if raw < 0.0 && raw < -margin * len2.sqrt() - eps {
+                return Some(false);
+            }
+            if raw <= eps || raw * raw < (depth - eps) * (depth - eps) * len2 {
+                let d = raw / len2.sqrt();
+                if d <= eps {
+                    return None;
+                }
+                if d < depth - eps {
+                    depth = d;
+                    axis = Axis::Edge(i, j);
+                }
+            }
+        }
+    }
+    match axis {
+        Axis::A(i) => face_contacts(a, Incident { half: b, rot: r, offset: t }, (i, t[i].signum()), pa, false, margin, out),
+        Axis::B(i) => face_contacts(b, Incident { half: a, rot: rt, offset: -ta }, (i, (-ta[i]).signum()), pb, true, margin, out),
+        Axis::Edge(i, j) => {
+            let u = Vec3::AXES[i];
+            let v = r.col(j);
+            let cross = u.cross(v);
+            let det = cross.length_squared();
+            if det < 1e-4 {
+                return None;
+            }
+            let n = cross * (cross.dot(t).signum() / det.sqrt());
+            let m = rt * (-n);
+            let mut left = n.signum() * a;
+            left[i] = 0.0;
+            let mut right = m.signum() * b;
+            right[j] = 0.0;
+            let right = t + r * right;
+            let delta = right - left;
+            let s = (delta[i] - v[i] * v.dot(delta)) / det;
+            let q = v[i] * s - v.dot(delta);
+            if s.abs() > a[i] + eps || q.abs() > b[j] + eps {
+                return None;
+            }
+            let wa = left + u * s;
+            let wb = right + v * q;
+            if (wa - wb - depth * n).length_squared() > eps * eps {
+                return None;
+            }
+            out.normal = pa.rot * n;
+            out.points[0] = ContactPoint { pos: pa.pos + pa.rot * ((wa + wb) * 0.5), depth, id: feature_id(feature(n, i), feature(m, j)) };
+            out.len = 1;
+            Some(true)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ClipVertex {
+    p: Vec3,
+    incident: u32,
+    reference: u32,
+}
+
+struct Incident {
+    half: Vec3,
+    rot: Mat3,
+    offset: Vec3,
+}
+
+fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &Pose, reverse: bool, margin: f32, out: &mut Manifold) -> Option<bool> {
+    let Incident { half: b, rot: r, offset: t } = incident;
+    let (axis, sign) = face_normal;
+    let n = Vec3::AXES[axis] * sign;
+    let dir = r.transpose() * -n;
+    let face = dir.abs().max_position();
+    let j = (face + 1) % 3;
+    let k = (face + 2) % 3;
+    let mut first = [ClipVertex::default(); 9];
+    let mut second = [ClipVertex::default(); 9];
+    let (mut poly, mut next) = (&mut first, &mut second);
+    let mut len = 4;
+    let center = t + r.col(face) * (b[face] * dir[face].signum());
+    let edge1 = r.col(j) * b[j];
+    let edge2 = r.col(k) * b[k];
+    let incident_face = mask(face, dir[face]);
+    for (q, (s, w)) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].into_iter().enumerate() {
+        poly[q] = ClipVertex { p: center + edge1 * s + edge2 * w, incident: incident_face | mask(j, s) | mask(k, w), reference: mask(axis, sign) };
+    }
+    for i in [(axis + 1) % 3, (axis + 2) % 3] {
+        for side in [-1.0, 1.0] {
+            let count = len;
+            len = 0;
+            if count == 0 {
+                return None;
+            }
+            let bit = mask(i, side);
+            let mut last = poly[count - 1];
+            let mut old = a[i] - side * last.p[i];
+            for &cur in &poly[..count] {
+                let d = a[i] - side * cur.p[i];
+                if (d < 0.0 && old > 0.0) || (d > 0.0 && old < 0.0) {
+                    next[len] = ClipVertex {
+                        p: last.p + (cur.p - last.p) * (old / (old - d)),
+                        incident: last.incident & cur.incident,
+                        reference: (last.reference & cur.reference) | bit,
+                    };
+                    len += 1;
+                }
+                if d >= 0.0 {
+                    next[len] = cur;
+                    if d == 0.0 {
+                        next[len].reference |= bit;
+                    }
+                    len += 1;
+                }
+                last = cur;
+                old = d;
+            }
+            std::mem::swap(&mut poly, &mut next);
+        }
+    }
+    let mut num = 0;
+    let mut deep = 0;
+    let mut max_depth = f32::NEG_INFINITY;
+    for i in 0..len {
+        let q = poly[i];
+        let depth = a[axis] - q.p[axis] * sign;
+        if depth < -margin {
+            continue;
+        }
+        if depth > max_depth {
+            deep = num;
+            max_depth = depth;
+        }
+        poly[num] = q;
+        num += 1;
+    }
+    if num == 0 {
+        return None;
+    }
+    let mut indices = [0, 1, 2, 3];
+    if num > 4 {
+        let x = (axis + 1) % 3;
+        let y = (axis + 2) % 3;
+        let base = poly[deep].p;
+        let before = if deep == 0 { num - 1 } else { deep - 1 };
+        let after = if deep + 1 == num { 0 } else { deep + 1 };
+        let mut projected = [Vec2::ZERO; 9];
+        let (mut far, mut distance) = (deep, 0.0);
+        for (j, q) in poly[..num].iter().enumerate() {
+            let v = Vec2::new(q.p[x] - base[x], q.p[y] - base[y]);
+            projected[j] = v;
+            if j != before && j != after && v.length_squared() > distance {
+                distance = v.length_squared();
+                far = j;
+            }
+        }
+        // Keep the deepest point and its longest interior diagonal. The maximum-area quadrilateral on that diagonal
+        // uses the vertex furthest from it on each side.
+        let (mut low, mut high, mut left, mut right) = (0.0, 0.0, deep, deep);
+        for (j, v) in projected[..num].iter().enumerate() {
+            let area = projected[far].perp_dot(*v);
+            if area < low {
+                low = area;
+                left = j;
+            } else if area > high {
+                high = area;
+                right = j;
+            }
+        }
+        if left == deep || right == deep {
+            return None;
+        }
+        indices = [deep, left, far, right];
+    }
+    let count = num.min(4);
+    for (i, &j) in indices[..count].iter().enumerate() {
+        let q = poly[j];
+        let depth = a[axis] - q.p[axis] * sign;
+        let id = if reverse { feature_id(q.incident, q.reference) } else { feature_id(q.reference, q.incident) };
+        if out.points[..i].iter().any(|p| p.id == id) {
+            return None;
+        }
+        out.points[i] = ContactPoint { pos: pose.pos + pose.rot * (q.p + n * (depth * 0.5)), depth, id };
+    }
+    out.normal = pose.rot * (if reverse { -n } else { n });
+    out.len = count as u8;
+    Some(true)
+}
+
+pub(super) fn boxes(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+    if pa.rot != pb.rot {
+        return oriented(a, pa, b, pb, margin, out)
+            .unwrap_or_else(|| super::sat::collide(&Shape::Box { half: a }, pa, &Shape::Box { half: b }, pb, margin, out));
+    }
+    // In a common frame the contact rectangle is the intersection of two intervals in each tangent direction.
+    let delta = pa.rot.transpose() * (pb.pos - pa.pos);
+    let lower = (-a).max(delta - b);
+    let upper = a.min(delta + b);
+    let gaps = delta.abs() - (a + b);
+    let sep = gaps.max(Vec3::ZERO);
+    let dist2 = sep.length_squared();
+    if dist2 > margin * margin {
+        return false;
+    }
+    let axis = gaps.max_position();
+    let signs = delta.signum();
+    let n = if dist2 > 0.0 { sep * signs / dist2.sqrt() } else { Vec3::AXES[axis] * signs[axis] };
+    let depth = if dist2 > 0.0 { -dist2.sqrt() } else { -gaps[axis] };
+    let mut fixed = sep.cmpgt(Vec3::ZERO).bitmask() | (1 << axis);
+    let mut low = lower;
+    let mut high = upper;
+    for k in 0..3 {
+        if fixed & (1 << k) != 0 {
+            let mid = 0.5 * (signs[k] * a[k] + delta[k] - signs[k] * b[k]);
+            low[k] = mid;
+            high[k] = mid;
+        } else if low[k] == high[k] {
+            fixed |= 1 << k;
+        }
+    }
+    let normal = pa.rot * n;
+    out.normal = normal;
+    let mut len = 0;
+    for mask in 0..8 {
+        if mask & fixed != 0 {
+            continue;
+        }
+        let mut p = low;
+        let mut fa = 0u32;
+        let mut fb = 0u32;
+        for k in 0..3 {
+            let bit = 1 << k;
+            if mask & bit != 0 {
+                p[k] = high[k];
+            }
+            if fixed & bit != 0 {
+                fa |= bit << (if signs[k] < 0.0 { 3 } else { 0 });
+                fb |= bit << (if signs[k] > 0.0 { 3 } else { 0 });
+            } else if mask & bit == 0 {
+                if -a[k] >= delta[k] - b[k] {
+                    fa |= bit << 3;
+                }
+                if delta[k] - b[k] >= -a[k] {
+                    fb |= bit << 3;
+                }
+            } else {
+                if a[k] <= delta[k] + b[k] {
+                    fa |= bit;
+                }
+                if delta[k] + b[k] <= a[k] {
+                    fb |= bit;
+                }
+            }
+        }
+        out.points[len] = ContactPoint { pos: pa.pos + pa.rot * p, depth, id: feature_id(fa, fb) };
+        len += 1;
+    }
+    out.len = len as u8;
+    true
+}

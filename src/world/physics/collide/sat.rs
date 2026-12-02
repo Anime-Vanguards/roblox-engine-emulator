@@ -1,0 +1,138 @@
+use super::contacts::Patch;
+use super::poly::Placed;
+use super::{Manifold, Pose, Shape, contacts};
+use glam::DVec3;
+
+#[derive(Clone, Copy)]
+enum Axis {
+    A(usize),
+    B(usize),
+    Edge,
+}
+
+pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+    let a = Placed::new(a, pa, pa.pos);
+    let b = Placed::new(b, pb, pa.pos);
+    let margin = f64::from(margin);
+    let scale = a.radius() + b.radius();
+    let eps = scale * 2e-11;
+    let mut best = (f64::INFINITY, DVec3::X, Axis::Edge);
+    let mut test = |n: DVec3, axis: Axis| {
+        let (alo, ahi) = a.interval(n);
+        let (blo, bhi) = b.interval(n);
+        let forward = ahi - blo;
+        let backward = bhi - alo;
+        if forward.min(backward) < -margin - eps {
+            return false;
+        }
+        let (d, n) = if matches!(axis, Axis::Edge) && backward < forward { (backward, -n) } else { (forward, n) };
+        let tie = if matches!(axis, Axis::Edge) && !matches!(best.2, Axis::Edge) { scale * 4e-8 } else { eps };
+        if d < best.0 - tie || (d < -eps && best.0 >= -eps) {
+            best = (d, n, axis);
+        }
+        true
+    };
+    for i in 0..a.faces() {
+        if !test(a.normal(i), Axis::A(i)) {
+            return false;
+        }
+    }
+    for i in 0..b.faces() {
+        if !test(-b.normal(i), Axis::B(i)) {
+            return false;
+        }
+    }
+    if !a.directions(|x| {
+        b.directions(|y| {
+            let v = x.cross(y);
+            let len = v.length_squared();
+            if len <= 1e-26 {
+                return true;
+            }
+            let n = v / len.sqrt();
+            test(n, Axis::Edge)
+        })
+    }) {
+        return false;
+    }
+    let (d, n, axis) = best;
+    if d < -eps {
+        // Common supporting features certify a plane gap directly, even when it is below float32 resolution.
+        if contacts::clip(contacts::poly_patch(a, n, eps), contacts::poly_patch(b, -n, eps), n, pa.pos, margin, eps, out) {
+            return true;
+        }
+        // SAT gaps are distances between supporting planes. Near two separated corners the Euclidean gap is larger.
+        let (wa, wb, id) = closest(a, b);
+        let distance = wa.distance(wb);
+        if distance > margin + eps {
+            return false;
+        }
+        let normal = if distance < scale * 8e-8 || n.dot(wb - wa) <= 0.0 { n } else { (wb - wa) / distance };
+        return contacts::single(pa.pos, normal, (wa + wb) * 0.5, -distance, id, out);
+    }
+    let (ap, bp) = match axis {
+        Axis::A(i) => (Patch::Face(a, i), Patch::Face(b, b.incident(-n, eps))),
+        Axis::B(i) => (Patch::Face(a, a.incident(n, eps)), Patch::Face(b, i)),
+        Axis::Edge => (contacts::poly_patch(a, n, eps), contacts::poly_patch(b, -n, eps)),
+    };
+    if contacts::clip(ap, bp, n, pa.pos, margin, eps, out) {
+        return true;
+    }
+    // At an edge tie the selected faces can have disjoint projections. The separating translation still fixes the normal exactly.
+    let mut moved = b;
+    moved.center += n * d;
+    let (wa, wb, id) = closest(a, moved);
+    // Coplanar sheets have no separating edge cross product in their plane.
+    if a.faces() == 2 && b.faces() == 2 && d.abs() <= eps {
+        let delta = wb - wa;
+        let gap = delta.length();
+        if gap > margin + eps {
+            return false;
+        }
+        if gap > eps {
+            return contacts::single(pa.pos, delta / gap, (wa + wb) * 0.5, -gap, id, out);
+        }
+    }
+    contacts::single(pa.pos, n, (wa + wb - n * d) * 0.5, d, id, out)
+}
+
+fn closest(a: Placed<'_>, b: Placed<'_>) -> (DVec3, DVec3, u32) {
+    let mut best = (f64::INFINITY, DVec3::ZERO, DVec3::ZERO, 0);
+    let mut keep = |p: DVec3, q: DVec3, i: u32, j: u32| {
+        let d = p.distance_squared(q);
+        if d < best.0 {
+            best = (d, p, q, contacts::feature_id(i, j));
+        }
+    };
+    for i in 0..a.count() as u32 {
+        let p = a.vertex(i);
+        let (_, q, _, j) = b.nearest(p);
+        keep(p, q, a.vertex_id(i), j);
+    }
+    for j in 0..b.count() as u32 {
+        let q = b.vertex(j);
+        let (_, p, _, i) = a.nearest(q);
+        keep(p, q, i, b.vertex_id(j));
+    }
+    // Endpoints are covered above. Skew edge interiors meet along their common perpendicular.
+    for &(i, j) in a.edges() {
+        let p = a.vertex(i);
+        let u = a.vertex(j) - p;
+        for &(k, l) in b.edges() {
+            let q = b.vertex(k);
+            let v = b.vertex(l) - q;
+            let cross = u.cross(v);
+            let det = cross.length_squared();
+            if det <= 1e-28 * u.length_squared() * v.length_squared() {
+                continue;
+            }
+            let delta = q - p;
+            let s = delta.cross(v).dot(cross) / det;
+            let t = delta.cross(u).dot(cross) / det;
+            if (0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t) {
+                keep(p + s * u, q + t * v, a.edge_id(i, j), b.edge_id(k, l));
+            }
+        }
+    }
+    (best.1, best.2, best.3)
+}
