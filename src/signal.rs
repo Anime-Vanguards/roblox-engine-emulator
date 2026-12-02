@@ -22,11 +22,13 @@ pub(crate) const FLAG_RENDER_STEPPED: u8 = 1 << 0;
 pub(crate) const FLAG_CAPABILITY_RESTRICTED: u8 = 1 << 1;
 pub(crate) const FLAG_EQUIPPED: u8 = 1 << 2;
 pub(crate) const FLAG_REMOTE_EVENT: u8 = 1 << 3;
+pub(crate) const FLAG_TOUCH: u8 = 1 << 4;
 
 fn signal_flags(label: &[u8]) -> u8 {
     match label {
         b"RunService.RenderStepped" => FLAG_RENDER_STEPPED,
         b"Tool.Equipped" => FLAG_EQUIPPED,
+        b"BasePart.Touched" | b"BasePart.TouchEnded" => FLAG_TOUCH,
         _ => {
             if label.ends_with(b".OnServerEvent") || label.ends_with(b".OnClientEvent") {
                 FLAG_REMOTE_EVENT

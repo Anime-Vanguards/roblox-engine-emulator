@@ -1610,7 +1610,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                 }
             });
             crate::world::broadphase::index_parts(engine);
-            // Both events/removal-phase takes ran ancestry callbacks before PostSimulation.
+            // Both the touch and removal phase probes in Studio 0.747 delivered callbacks before PostSimulation.
             if physics_signals {
                 super::scheduler::flush_deferred(lua, engine)?;
                 super::lua::actors::parallel_point(lua, engine)?;
@@ -1631,6 +1631,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
         state.sched.add_hook(Phase::Heartbeat, Rc::new(|lua, engine, delta| {
             let _point = super::scheduler::resumption_point(engine);
             fire_frame_event(lua, engine, K::Heartbeat as NameId, &[Value::Number(delta)])?;
+            if engine.options.physics { crate::world::physics::events::heartbeat(engine); }
             super::scheduler::flush_deferred(lua, engine)
         }));
     }

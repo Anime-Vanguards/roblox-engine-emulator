@@ -8325,13 +8325,142 @@ fn rigid_physics_constrained_body_sleeps_and_delivers_wake_before_the_next_row()
 }
 
 #[test]
-fn rigid_physics_undefined_steering_publishes_only_after_advancing_the_body() {
-    use super::physics::rows::{self, Jacobian, Row, Source, Step};
+fn rigid_physics_retires_an_invalid_mass_on_the_first_completed_step() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    super::physics::set_test_clock(&engine, Some(0), None);
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        local bad = PhysicalProperties.new(0/0, 0.5, 0)
+        local function root(name, anchored, x)
+            local p = Instance.new("Part")
+            p.Name, p.RootPriority, p.Anchored = name, 127, anchored
+            p.CustomPhysicalProperties, p.Position, p.Parent = bad, Vector3.new(x, 128, 0), workspace
+            return p
+        end
+        local badRoot = root("Bad", false, 0)
+        root("Pinned", true, 12)
+        root("Repair", false, 24)
+        local visual = Instance.new("Part")
+        visual.Name, visual.Massless, visual.CanCollide, visual.CanTouch, visual.CanQuery = "Visual", true, false, false, false
+        visual.Position, visual.Parent = Vector3.new(4, 128, 0), workspace
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = badRoot, visual, badRoot
+    "#);
+    super::physics::step(&engine, 1.0 / 960.0);
+    run(&lua, &engine, r#"
+        local bad, visual, pinned, repaired = workspace.Bad, workspace.Visual, workspace.Pinned, workspace.Repair
+        assert(bad.Position.Y == 128 and visual.Position.Y == 128)
+        repaired.CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0)
+        local post = game:GetService("RunService").PostSimulation
+        post:Wait()
+        for _, piece in {bad, visual} do
+            assert(piece.Parent == nil and piece.AssemblyRootPart == nil)
+            local pos = piece.Position
+            assert(pos.X ~= pos.X and pos.Y ~= pos.Y and pos.Z ~= pos.Z)
+        end
+        assert(pinned.Parent == workspace and pinned.Position.Y == 128)
+        assert(repaired.Parent == workspace and repaired.Position.Y == 128)
+        pinned.Anchored = false
+        post:Wait()
+        assert(pinned.Parent == nil and repaired.Parent == workspace)
+    "#);
+}
+
+#[test]
+fn rigid_physics_retires_an_invalid_body_when_a_source_emits_no_rows() {
+    use super::physics::rows::{self, Row, Source, Step};
     struct InvalidSteering(crate::InstanceId);
     impl Source for InvalidSteering {
         fn active(&self) -> bool { true }
+        fn emit(&mut self, step: &Step<'_>, _: &mut Vec<Row>) {
+            if let Some(id) = step.body(self.0) { step.invalidate_rotation_at_writeback(id); }
+        }
+    }
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    let workspace = engine.world().workspace;
+    let stepping = engine.reflection.name_id("PhysicsSteppingMethod").unwrap();
+    let fixed = engine.reflection.enum_item("PhysicsSteppingMethod", "Fixed").unwrap();
+    engine.state.borrow_mut().dom.exchange(workspace, stepping, crate::value::Value::EnumItem(fixed));
+    super::physics::set_test_clock(&engine, Some(0), None);
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        local p = Instance.new("Part")
+        p.Name, p.CanCollide, p.Parent = "Driven", false, workspace
+        local control = p:Clone()
+        control.Name, control.Position, control.Parent = "Control", Vector3.xAxis * 20, workspace
+    "#);
+    let part = engine.state.borrow().dom.find_child(workspace, b"Driven").unwrap();
+    rows::register(&engine, InvalidSteering(part));
+    run(&lua, &engine, r#"
+        local p, control = workspace.Driven, workspace.Control
+        game:GetService("RunService").PostSimulation:Wait()
+        assert(p.Parent == nil and control.Parent == workspace)
+        for _, value in {p.CFrame:GetComponents()} do assert(value ~= value) end
+        for _, v in {p.AssemblyLinearVelocity, p.AssemblyAngularVelocity} do assert(v.X ~= v.X and v.Y ~= v.Y and v.Z ~= v.Z) end
+        assert(control.Position == Vector3.xAxis * 20 and control.AssemblyLinearVelocity == Vector3.zero)
+    "#);
+}
+
+#[test]
+fn rigid_physics_retires_an_invalid_coarse_body_within_the_callback() {
+    use super::physics::rows::{self, Row, Source, Step};
+    use std::cell::Cell;
+
+    struct CoarseStart { part: crate::InstanceId, fired: Rc<Cell<bool>> }
+    impl Source for CoarseStart {
+        fn active(&self) -> bool { !self.fired.get() }
+        fn emit(&mut self, step: &Step<'_>, _: &mut Vec<Row>) {
+            let Some(id) = step.body(self.part) else { return };
+            let cadence = step.cadence(id);
+            assert!(cadence.first_slice && cadence.steps == 1 && cadence.dt == 1.0 / 60.0);
+            assert!(step.cadence_at(id, 0).first_slice);
+            assert!((1..4).all(|slice| !step.cadence_at(id, slice).first_slice));
+            self.fired.set(true);
+            step.invalidate_rotation_at_writeback(id);
+        }
+    }
+
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    super::physics::set_test_clock(&engine, Some(0), None);
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        local p = Instance.new("Part")
+        p.Name, p.CanCollide, p.Parent = "Driven", false, workspace
+        p.AssemblyLinearVelocity = Vector3.xAxis
+        for _ = 1, 8 do game:GetService("RunService").PostSimulation:Wait() end
+    "#);
+    let part = engine.state.borrow().dom.find_child(engine.world().workspace, b"Driven").unwrap();
+    let fired = Rc::new(Cell::new(false));
+    rows::register(&engine, CoarseStart { part, fired: fired.clone() });
+    run(&lua, &engine, r#"
+        local p = workspace.Driven
+        game:GetService("RunService").PostSimulation:Wait()
+        assert(p.Parent == nil)
+        for _, value in {p.CFrame:GetComponents()} do assert(value ~= value) end
+        for _, v in {p.AssemblyLinearVelocity, p.AssemblyAngularVelocity} do assert(v.X ~= v.X and v.Y ~= v.Y and v.Z ~= v.Z) end
+    "#);
+    assert!(fired.get());
+}
+
+#[test]
+fn rigid_physics_undefined_steering_publishes_only_after_advancing_the_body() {
+    use super::physics::rows::{self, Jacobian, Row, Source, Step};
+    // In the calibrated Adaptive take B, the request falls on the fourth and final world tick.
+    struct LastSlice { part: crate::InstanceId, slices: usize }
+    impl Source for LastSlice {
+        fn active(&self) -> bool { true }
+        fn continuous(&self) -> bool { true }
         fn emit(&mut self, step: &Step<'_>, out: &mut Vec<Row>) {
-            if let Some(id) = step.body(self.0) {
+            let Some(id) = step.body(self.part) else { return };
+            self.slices += 1;
+            if self.slices == 4 {
+                assert!(step.cadence(id).first_slice);
                 step.invalidate_rotation_at_writeback(id);
                 out.push(Row::single(id, Jacobian { angular: glam::Vec3::Y, ..Jacobian::default() }, f32::NAN, [-1.0, 1.0]));
             }
@@ -8340,25 +8469,38 @@ fn rigid_physics_undefined_steering_publishes_only_after_advancing_the_body() {
     let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).unwrap();
+    super::physics::set_test_clock(&engine, Some(0), None);
     run(&lua, &engine, r#"
         workspace.Gravity = 0
         local p = Instance.new("Part")
         p.Name, p.CanCollide, p.Position = "Mover", false, Vector3.new(7.17093897, 128, -7.17093897)
-        p.Parent, p.AssemblyLinearVelocity = workspace, Vector3.new(21.2132034, 0, -21.2132034)
+        p.RootPriority, p.Parent = 127, workspace
+        local visual = Instance.new("Part")
+        visual.Name, visual.Massless, visual.CanCollide = "Visual", true, false
+        visual.CanTouch, visual.CanQuery = false, false
+        visual.Position, visual.Parent = p.Position + Vector3.yAxis * 4, workspace
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = p, visual, p
+        p.AssemblyLinearVelocity = Vector3.new(21.2132034, 0, -21.2132034)
         local other = Instance.new("Part")
         other.Name, other.Position, other.Parent = "Neighbour", Vector3.new(10, 128, -8), workspace
     "#);
     let id = engine.state.borrow().dom.find_child(engine.world().workspace, b"Mover").unwrap();
-    rows::register(&engine, InvalidSteering(id));
+    rows::register(&engine, LastSlice { part: id, slices: 0 });
     run(&lua, &engine, r#"
         local step = game:GetService("RunService").PostSimulation
+        local p, visual = workspace.Mover, workspace.Visual
+        local heldPose, heldVelocity, heldSpin = visual.CFrame, visual.AssemblyLinearVelocity, visual.AssemblyAngularVelocity
         step:Wait()
-        local p = workspace.Mover
         local cf = {p.CFrame:GetComponents()}
         assert(math.abs(cf[1] - 7.52449226) < 0.000002 and cf[2] == 128 and math.abs(cf[3] + 7.52449226) < 0.000002)
         for i = 4, 12 do assert(cf[i] ~= cf[i]) end
         for _, v in {p.AssemblyLinearVelocity, p.AssemblyAngularVelocity} do assert(v.X ~= v.X and v.Y ~= v.Y and v.Z ~= v.Z) end
         step:Wait()
+        assert(p.Parent == nil and visual.Parent == nil)
+        p.Parent, visual.Parent = game:GetService("ReplicatedStorage"), game:GetService("ReplicatedStorage")
+        for _, v in {p.CFrame:GetComponents()} do assert(v ~= v) end
+        assert(visual.CFrame == heldPose and visual.AssemblyLinearVelocity == heldVelocity and visual.AssemblyAngularVelocity == heldSpin)
         assert(workspace.Neighbour.Position == Vector3.new(10, 128, -8) and workspace.Neighbour.AssemblyLinearVelocity == Vector3.zero)
     "#);
 }
@@ -8708,6 +8850,335 @@ fn rigid_physics_only_advances_parts_in_the_workspace_world() {
         for _ = 1, 4 do step:Wait() end
         assert(parts[3].CFrame == moved)
     "#, 1.0);
+}
+
+#[test]
+fn rigid_physics_no_collision_changes_only_its_named_pair() {
+    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
+        local step = game:GetService("RunService").PostSimulation
+        local floor = Instance.new("Part")
+        floor.Size, floor.Position, floor.Anchored = Vector3.new(60, 2, 20), Vector3.new(0, -1, 0), true
+        floor.CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0)
+        floor.Parent = workspace
+        local function ball(x)
+            local p = Instance.new("Part")
+            p.Shape, p.Size, p.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(x, 2, 0)
+            p.CustomPhysicalProperties, p.Parent = floor.CustomPhysicalProperties, workspace
+            return p
+        end
+        local a, b = ball(-10), ball(10)
+        local first = Instance.new("NoCollisionConstraint")
+        first.Enabled, first.Part0, first.Part1, first.Parent = false, floor, a, a
+        for i = 1, 100 do step:Wait() end
+        assert(workspace:GetNumAwakeParts() == 0)
+        local resting = b.CFrame
+        first.Enabled = true
+        assert(not a:CanCollideWith(floor) and b:CanCollideWith(floor))
+        for i = 1, 20 do step:Wait() end
+        assert(a.Position.Y < -1 and b.CFrame == resting and workspace:GetNumAwakeParts() == 1)
+        first.Part1 = b
+        a.Position, a.AssemblyLinearVelocity = Vector3.new(-10, 4, 0), Vector3.zero
+        for i = 1, 100 do step:Wait() end
+        assert(b.Position.Y < -5 and math.abs(a.Position.Y - 1) < 0.055)
+    "#, 4.0);
+}
+
+#[test]
+fn rigid_physics_preserves_local_touches_and_restarts_named_singletons() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local groups = game:GetService("PhysicsService")
+        for _, name in {"Other", "Alpha", "Beta"} do groups:RegisterCollisionGroup(name) end
+        local post = game:GetService("RunService").PostSimulation
+        local function lane(z, weld, group)
+            local wall, body = Instance.new("Part"), Instance.new("Part")
+            wall.Size, wall.Position, wall.Anchored = Vector3.new(2, 8, 8), Vector3.new(0, 100, z), true
+            body.Size, body.Shape, body.Position = Vector3.one * 2, Enum.PartType.Ball, wall.Position - Vector3.xAxis * 1.5
+            wall.Parent, body.Parent = workspace, workspace
+            wall.CollisionGroup, body.CollisionGroup = group, group
+            if weld then
+                for _, part in {wall, body} do
+                    local pin = Instance.new("Part")
+                    pin.Size, pin.Position, pin.CanCollide, pin.CanTouch = Vector3.one * 0.2, part.Position + Vector3.yAxis * 5, false, false
+                    pin.Parent = workspace
+                    local joint = Instance.new("WeldConstraint")
+                    joint.Part0, joint.Part1, joint.Parent = part, pin, part
+                end
+            end
+            body:SetNetworkOwner(nil)
+            local filter = Instance.new("NoCollisionConstraint")
+            filter.Part0, filter.Part1, filter.Parent = body, wall, wall
+            local events = {}
+            wall.Touched:Connect(function(p) if p == body then table.insert(events, "B") end end)
+            wall.TouchEnded:Connect(function(p) if p == body then table.insert(events, "E") end end)
+            return filter, events
+        end
+        local localFilter, localEvents = lane(8, false, "Other")
+        local _, selected = lane(20, false, "Default")
+        local _, welded = lane(32, true, "Default")
+        local _, unrelated = lane(44, false, "Other")
+        for i = 1, 4 do post:Wait() end
+        localFilter.Enabled = false
+        post:Wait()
+        assert(table.concat(localEvents) == "B", table.concat(localEvents))
+        groups:CollisionGroupSetCollidable("Alpha", "Beta", false)
+        post:Wait()
+        assert(table.concat(selected) == "B")
+        for i = 1, 2 do
+            groups:CollisionGroupSetCollidable("Default", "Alpha", false)
+            post:Wait()
+            assert(table.concat(selected) == "B" .. string.rep("EB", i), table.concat(selected))
+            assert(table.concat(welded) == "B" and table.concat(unrelated) == "B")
+        end
+    "#, 0.5);
+}
+
+#[test]
+fn rigid_physics_touch_reentry_and_grid_moves_share_the_script_boundary() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local post = game:GetService("RunService").PostSimulation
+        local walls, bodies, begins, ends = {}, {}, {}, {}
+        for i = 1, 3 do
+            local wall = Instance.new("Part")
+            wall.Size, wall.Position, wall.Anchored = Vector3.one * 2, Vector3.new(0, 100, i * 64), true
+            wall.Parent = workspace
+            walls[i] = wall
+        end
+        for _, i in {3, 1, 2} do
+            local body = Instance.new("Part")
+            body.Size, body.Position, body.CanCollide = Vector3.one * 2, walls[i].Position + Vector3.xAxis * 1.5, false
+            body.Parent = workspace
+            bodies[i] = body
+            walls[i].Touched:Connect(function() table.insert(begins, tostring(i) .. "w") end)
+            body.Touched:Connect(function() table.insert(begins, tostring(i) .. "b") end)
+            walls[i].TouchEnded:Connect(function() table.insert(ends, i) end)
+        end
+        post:Wait()
+        assert(table.concat(begins) == "1w1b2w2b3w3b", table.concat(begins))
+        table.clear(begins)
+        for _, wall in walls do wall.Parent = nil end
+        for _, i in {2, 1, 3} do walls[i].Parent = workspace end
+        post:Wait()
+        assert(table.concat(ends) == "123" and table.concat(begins) == "3w3b1w1b2w2b", table.concat(ends) .. "/" .. table.concat(begins))
+        table.clear(ends)
+        table.clear(begins)
+        local wall, body = walls[1], bodies[1]
+        local anchor, home = wall.CFrame, body.CFrame
+        body.CFrame = anchor * CFrame.new(9.299, 0, 0)
+        assert(not table.find(wall:GetTouchingParts(), body))
+        body.CFrame = home
+        workspace:BulkMoveTo({wall, body}, {anchor + Vector3.xAxis * 64, home + Vector3.xAxis * 64})
+        workspace:BulkMoveTo({wall, body}, {anchor, home})
+        post:Wait()
+        assert(#ends == 0 and #begins == 0)
+        body.CFrame = anchor * CFrame.new(9.301, 0, 0)
+        body.CFrame = home
+        post:Wait()
+        assert(table.concat(ends) == "1" and table.concat(begins) == "1w1b")
+    "#, 0.3);
+}
+
+#[test]
+fn rigid_physics_listener_rechecks_a_sleeping_contact_in_an_idle_world() {
+    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
+        local post = game:GetService("RunService").PostSimulation
+        local floor = Instance.new("Part")
+        floor.Size, floor.Position, floor.Anchored = Vector3.new(12, 2, 12), Vector3.new(0, 100, 0), true
+        floor.Parent = workspace
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(0, 101.98, 0)
+        ball.CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0)
+        ball.Parent = workspace
+        local began, ended = 0, 0
+        local function begin() began += 1 end
+        local function finish() ended += 1 end
+        ball.Touched:Connect(begin)
+        ball.TouchEnded:Connect(finish)
+        for i = 1, 100 do post:Wait() end
+        assert(workspace:GetNumAwakeParts() == 0 and began > 0)
+        began, ended = 0, 0
+        floor.Touched:Connect(begin)
+        floor.TouchEnded:Connect(finish)
+        post:Wait()
+        assert(began == 2 and ended == 2, tostring(began) .. "/" .. tostring(ended))
+        assert(workspace:GetNumAwakeParts() == 0)
+    "#, 2.0);
+}
+
+#[test]
+fn rigid_physics_reports_a_rebound_that_separates_at_writeback_in_the_same_frame() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 24
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(4, 1, 4), Vector3.new(0, -0.5, 0)
+        floor.Parent = workspace
+        local body = Instance.new("Part")
+        body.Size, body.Position = Vector3.one, Vector3.new(0, 0.45, 0)
+        body.Parent = workspace
+        body:SetNetworkOwner(nil)
+        local events = {}
+        body.Touched:Connect(function(other) if other == floor then table.insert(events, "begin") end end)
+        body.TouchEnded:Connect(function(other) if other == floor then table.insert(events, "end") end end)
+        body.AssemblyLinearVelocity = Vector3.new(0, -30, 0)
+        game:GetService("RunService").PostSimulation:Wait()
+        assert(body.Position.Y > 0.5 and table.concat(events, ",") == "begin,end", table.concat(events, ","))
+    "#, 0.1);
+}
+
+#[test]
+fn rigid_physics_touching_parts_reports_new_anchored_overlaps() {
+    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
+        local function part(x, anchored)
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.Anchored, p.Parent = Vector3.one * 4, Vector3.new(x, 80, 0), anchored, workspace
+            return p
+        end
+        local a, b, c = part(0, true), part(2, false), part(1, true)
+        local list = a:GetTouchingParts()
+        assert(#list == 2 and list[1] == b and list[2] == c)
+        c.Position = Vector3.new(30, 80, 0)
+        assert(#a:GetTouchingParts() == 1 and #c:GetTouchingParts() == 0)
+    "#, 0.1);
+}
+
+#[test]
+fn rigid_physics_delivers_explosion_hits_before_the_impulse() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local rs = game:GetService("RunService")
+        local p = Instance.new("Part")
+        p.CanCollide, p.CustomPhysicalProperties = false, PhysicalProperties.new(1, 0, 0)
+        p.Size, p.Position, p.Parent = Vector3.one * 2, Vector3.new(2, 100, 0), workspace
+        local e = Instance.new("Explosion")
+        e.Position, e.BlastRadius, e.BlastPressure = Vector3.new(0, 100, 0), 6, 1024
+        e.DestroyJointRadiusPercent = 0
+        local hit = 0
+        e.Hit:Connect(function(part, distance)
+            if part == p then hit += 1; assert(distance == 2 and p.AssemblyLinearVelocity == Vector3.zero) end
+        end)
+        rs.PreSimulation:Wait()
+        e.Parent = workspace
+        assert(hit == 0)
+        rs.PreSimulation:Wait()
+        assert(hit == 1 and p.AssemblyLinearVelocity == Vector3.zero)
+        rs.PostSimulation:Wait()
+        assert(math.abs(p.AssemblyLinearVelocity.X - 0.08421053) < 0.00001)
+        assert(math.abs(p.AssemblyAngularVelocity.X - 0.10939270) < 0.0002)
+    "#, 0.2);
+}
+
+#[test]
+fn rigid_physics_withdraws_an_awake_assembly_when_membership_changes() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        workspace.Gravity = 0
+        local run = game:GetService("RunService")
+        local function count(n)
+            local read = workspace:GetNumAwakeParts()
+            assert(read == n, `expected {n} awake parts, read {read}`)
+        end
+        local function part(x, parent)
+            local p = Instance.new("Part")
+            p.CFrame = CFrame.new(x, 120, 0)
+            p.Parent = parent
+            return p
+        end
+        local keeper = part(-100, workspace)
+        local model = Instance.new("Model")
+        local root, member = part(0, model), part(8, model)
+        root.RootPriority = 127
+        member.CanCollide, member.CanTouch, member.CanQuery, member.Massless = false, false, false, true
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = root, member, root
+        model.Parent = workspace
+        keeper.AssemblyLinearVelocity = Vector3.xAxis * 6
+        root.AssemblyLinearVelocity = Vector3.xAxis * 12
+        run.PostSimulation:Wait()
+        count(3)
+        member.Anchored = true
+        count(1)
+        member.Anchored = true
+        member.Anchored = false
+        count(1)
+        run.PostSimulation:Wait()
+        count(3)
+        member.Parent = nil
+        count(1)
+        run.PostSimulation:Wait()
+        count(2)
+        member.Parent = model
+        count(1)
+        run.PostSimulation:Wait()
+        count(3)
+        model:Destroy()
+        count(1)
+        run.PostSimulation:Wait()
+        count(1)
+    "#, 0.3);
+}
+
+#[test]
+fn rigid_physics_script_nonfinite_pose_and_velocity_writes_follow_their_native_rules() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local function body(x, anchored)
+            local p = Instance.new("Part")
+            p.Anchored, p.CanCollide, p.CFrame = anchored, false, CFrame.new(x, 128, 12) * CFrame.Angles(0.3, -0.5, 0.2)
+            p.Parent = workspace
+            return p
+        end
+        local moving, fixed, repaired, velocity = body(12, false), body(24, true), body(36, false), body(48, false)
+        local nan = 0 / 0
+        local original = repaired.CFrame
+        moving.CFrame = CFrame.new(12, 128, 12, 1, nan, 0, 0, 1, 0, 0, 0, 1)
+        fixed.CFrame = CFrame.new(math.huge, 128, 12)
+        repaired.CFrame = CFrame.new(36, nan, 12)
+        repaired.CFrame = original
+        local stored = CFrame.new(0, -1000000, 0)
+        assert(moving.CFrame == stored and fixed.CFrame == stored and moving.Parent == workspace)
+        velocity.AssemblyLinearVelocity = Vector3.new(1, 2, 3)
+        velocity.AssemblyAngularVelocity = Vector3.new(3, 2, 1)
+        local linear, spin = velocity.AssemblyLinearVelocity, velocity.AssemblyAngularVelocity
+        velocity.AssemblyLinearVelocity = Vector3.new(9, nan, 6)
+        velocity.AssemblyAngularVelocity = Vector3.new(9, math.huge, 6)
+        assert(velocity.AssemblyLinearVelocity == linear and velocity.AssemblyAngularVelocity == spin)
+        game:GetService("RunService").PostSimulation:Wait()
+        assert(moving.Parent == nil and moving.CFrame == stored)
+        assert(fixed.Parent == workspace and repaired.Parent == workspace and repaired.CFrame == original)
+    "#, 0.1);
+}
+
+#[test]
+fn rigid_physics_fallen_assembly_preserves_references_and_siblings() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local h = workspace.FallenPartsDestroyHeight
+        local outer = Instance.new("Model", workspace)
+        local model = Instance.new("Model", outer)
+        local label = Instance.new("StringValue", model)
+        local function part(x, y, anchored, parent)
+            local p = Instance.new("Part")
+            p.Anchored, p.CanCollide = anchored, false
+            p.Position, p.Parent = Vector3.new(x, y, 0), parent
+            return p
+        end
+        local equal = part(8, h, false, outer)
+        local fixed = part(16, h - 9, true, outer)
+        local high, low = part(0, h + 2, false, model), part(0, h - 2, false, model)
+        high.RootPriority, low.RootPriority = 127, -127
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = high, low, high
+        local post = game:GetService("RunService").PostSimulation
+        post:Wait()
+        assert(high.AssemblyRootPart == high and high.Parent == model and low.Parent == model)
+        high.AssemblyLinearVelocity = -Vector3.yAxis * 240
+        post:Wait()
+        assert(low.Parent == nil and high.Parent == nil and model.Parent == nil)
+        assert(equal.Parent == outer and fixed.Parent == outer and outer.Parent == workspace and label.Parent == model)
+        high.Parent = outer
+        assert(high.Parent == outer)
+    "#, 0.2);
 }
 
 #[test]

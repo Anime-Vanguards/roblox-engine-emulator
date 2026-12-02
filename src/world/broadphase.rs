@@ -1120,6 +1120,7 @@ pub(crate) fn settle(state: &mut State, reflection: &crate::Reflection) {
         for (world, unit, generation) in pending.dirty.drain(..) {
             refile_dirty(state, world, unit, generation, frame);
         }
+        finish_touch_edits(state);
     }
     // (the link list's storage back, if no link came since)
     let mut links = links;
@@ -1846,6 +1847,25 @@ fn refile_marked(state: &mut State) {
     let frame = state.sched.frame;
     for (world, unit, generation) in std::mem::take(&mut state.spatial.pending.dirty) {
         refile_dirty(state, world, unit, generation, frame);
+    }
+    finish_touch_edits(state);
+}
+
+fn finish_touch_edits(state: &mut State) {
+    let Some(scene) = state.physics.as_deref_mut() else { return };
+    let spatial = &state.spatial;
+    super::physics::events::finish_placements(scene, |[a, b]| {
+        let (Some((wa, a)), Some((wb, b))) = (spatial.unit_of(a), spatial.unit_of(b)) else { return false };
+        if wa != wb { return false; }
+        let units = &spatial.index(wa).units;
+        matches!((units[a as usize].place, units[b as usize].place), (Place::Filed(left), Place::Filed(right)) if !left.shares_cell(&right))
+    });
+}
+
+/// Commit both ends of a bulk placement before the next script instruction can move them again.
+pub(super) fn finish_touch_placement(state: &mut State) {
+    if state.physics.as_deref().is_some_and(super::physics::events::has_placements) {
+        refile_marked(state);
     }
 }
 

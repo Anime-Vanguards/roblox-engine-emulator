@@ -211,6 +211,34 @@ fn disabled_mesh_physics_preserves_the_file_without_decoding_it() {
 }
 
 #[test]
+fn touching_parts_finds_the_saved_mesh_overhang_in_both_directions() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let mesh = tetra(&engine, "MeshPart", true);
+    let probe = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let environment = lua::modules::environment(&lua, &engine, probe).unwrap();
+    let check = lua.load(r#"
+        return function(mesh)
+            mesh.Anchored, mesh.CFrame, mesh.Size = true, CFrame.identity, Vector3.new(128, 2, 2)
+            local box = Instance.new("Part")
+            box.Size, box.Parent = Vector3.new(.45, .3, .6), workspace
+            box.Touched:Connect(function() end)
+            for _, collidable in {true, false} do
+                box.CanCollide = collidable
+                for _, row in {{90, true}, {-40, false}} do
+                    box.Position = Vector3.new(row[1], .25, .15)
+                    assert((table.find(mesh:GetTouchingParts(), box) ~= nil) == row[2])
+                    assert((table.find(box:GetTouchingParts(), mesh) ~= nil) == row[2])
+                end
+            end
+        end
+    "#).set_environment(environment).eval::<mlua::Function>().unwrap();
+    check.call::<()>(lua::instance_value(&lua, &engine, mesh).unwrap()).unwrap();
+}
+
+#[test]
 fn a_ball_meets_the_saved_tetrahedron_outside_its_nominal_box() {
     let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
     let lua = Lua::new();

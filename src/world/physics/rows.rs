@@ -415,6 +415,8 @@ impl Step<'_> {
     pub fn world_starts(&self) -> WorldStarts { self.world_clock.starts(self.bodies, self.schedule) }
     pub fn world_start(&self) -> bool { self.world_starts().contains(self.schedule.slice) }
     pub fn parts(&self, id: BodyId) -> &[InstanceId] { &self.bodies.parts[self.bodies.meta[id].parts.clone()] }
+    /// Number of assembly members, including welded followers omitted from collision geometry.
+    pub fn member_count(&self, id: BodyId) -> usize { self.bodies.meta[id].member_count() }
     pub fn awake_bodies(&self) -> impl Iterator<Item = BodyId> + '_ {
         self.bodies.awake.iter().copied().filter(|&id| self.awake(id))
     }
@@ -515,7 +517,7 @@ pub fn release_endpoint(state: &mut State, part: InstanceId) {
 /// Wake a mechanism after a limit, control input or applied force changes.
 pub fn wake(state: &mut State, part: InstanceId) {
     if let Some(scene) = &mut state.physics && let Some(id) = scene.bodies.endpoint_body(part) {
-        scene.sleep_changed |= scene.sleep.wake(&mut scene.bodies, id);
+        scene.sleep_changed |= scene.sleep.wake(&mut scene.bodies, id, &mut scene.events);
     }
 }
 
@@ -526,7 +528,7 @@ pub fn hold_fine_after_edit(state: &mut State, part: InstanceId) {
     let Some(id) = scene.bodies.endpoint_body(part) else { return };
     if !scene.bodies.live(id) || scene.bodies.inv_mass[id] == 0.0 { return; }
     let change = RateChange::hold_fine(scene.clock.next, scene.bodies.meta[id].rate_change);
-    scene.sleep_changed |= scene.sleep.wake(&mut scene.bodies, id);
+    scene.sleep_changed |= scene.sleep.wake(&mut scene.bodies, id, &mut scene.events);
     scene.bodies.meta[id].rate_change = Some(change);
 }
 

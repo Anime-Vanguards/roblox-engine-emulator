@@ -86,6 +86,15 @@ impl Filing {
         (0..3).any(|axis| self.lo[axis] > self.hi[axis])
     }
 
+    /// Whether the two filings meet in a cell at the coarser of their levels.
+    pub(crate) fn shares_cell(&self, other: &Self) -> bool {
+        let level = self.level.max(other.level);
+        let (a, b) = (level - self.level, level - other.level);
+        !self.is_empty() && !other.is_empty() && (0..3).all(|axis| {
+            (self.lo[axis] >> a) <= (other.hi[axis] >> b) && (other.lo[axis] >> b) <= (self.hi[axis] >> a)
+        })
+    }
+
     /// Whether `key` is one of its cells
     pub fn holds(&self, key: Key) -> bool {
         (0..3).all(|axis| self.lo[axis] <= key[axis] && key[axis] <= self.hi[axis])

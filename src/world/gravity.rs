@@ -216,7 +216,7 @@ pub struct Gravity {
     /// Falling parts whose assembly started about a focus (held to its reach)
     bounded: PartMap<()>,
     /// Impulses applied since the last step, by part: linear (ApplyImpulse) and angular
-    impulses: PartMap<(Vec3, Vec3)>,
+    impulses: PartMap<PendingImpulse>,
     /// Each part's own motion, as a client's physics body keeps it: the velocity of its position and the spin. A velocity write
     /// sets its assembly root's ([`assign`]), a simulation step each part's it moves ([`fly`]); none reads zero. An assembly reads its
     /// motion from its root's, so a part that leaves its root's assembly, or becomes its assembly's root, takes what its own body
@@ -700,7 +700,7 @@ fn massless(state: &State, setup: &Setup, part: InstanceId) -> bool {
 
 /// The assembly uses the world position of the local centre from [`part_body`], the mass, and the Massless flag.
 fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
-    let (mass, _, centre) = part_body(state, setup, part);
+    let (mass, _, centre) = part_body::<false>(state, setup, part);
     let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
     let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
     (point, mass, massless(state, setup, part))
@@ -708,7 +708,7 @@ fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
 
 /// Convert an offset from the root's centre of mass into an offset from the root's part position.
 fn from_root(state: &State, setup: &Setup, root: InstanceId, offset: Vec3) -> Vec3 {
-    let (_, _, centre) = part_body(state, setup, root);
+    let (_, _, centre) = part_body::<false>(state, setup, root);
     if centre == Vec3::ZERO {
         return offset;
     }
@@ -720,7 +720,7 @@ fn from_root(state: &State, setup: &Setup, root: InstanceId, offset: Vec3) -> Ve
 /// part alone, anchored, at the root of an all-Massless assembly or outside every world reads its mass: Studio 0.747, client and
 /// server, tools/parity/probes/assembly_mass.luau).
 fn own_mass(state: &mut State, reflection: &Reflection, setup: &Setup, part: InstanceId) -> f32 {
-    let mass = part_body(state, setup, part).0;
+    let mass = part_body::<false>(state, setup, part).0;
     if massless(state, setup, part) && joints::root_part(state, reflection, part).is_some_and(|root| root != part) { 0.0 } else { mass }
 }
 
@@ -751,7 +751,7 @@ pub(super) fn physical_properties(state: &State, setup: &Setup, part: InstanceId
 /// in its own frame: a box's from its Size, a sphere's for a Ball, a cylinder's (along X) for a Cylinder, each about the part's
 /// position; a wedge's and a corner wedge's own, half and a third of the box's volume, about their own centres (world/convex.rs
 /// mass_properties: measured, Studio 0.747, client and server).
-fn part_body(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3) {
+fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3) {
     let size = match setup.size.and_then(|name| state.dom.raw_get(part, name)) {
         Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z),
         _ => Vec3::ONE,
@@ -774,22 +774,49 @@ fn part_body(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3
         let scale = if exact > 0.0 { f64::from(mass) / exact } else { 0.0 };
         (mass, super::convex::inertia_matrix(&inertia, scale), centre.as_vec3())
     };
-    let (volume, moments) = if shape.is_some() && shape == setup.ball {
+    let (volume, moments, dimensions, unit) = if shape.is_some() && shape == setup.ball {
         let r = size.min_element() * 0.5;
-        (4.0 / 3.0 * std::f32::consts::PI * r * r * r, Vec3::splat(0.4 * r * r))
+        (4.0 / 3.0 * std::f32::consts::PI * r * r * r, Vec3::splat(0.4 * r * r), Vec3::splat(2.0 * r),
+            Vec3::splat((std::f32::consts::PI / 6.0) * 0.1))
     } else if shape.is_some() && shape == setup.cylinder {
         let (r, h) = (size.y.min(size.z) * 0.5, size.x);
         let across = (3.0 * r * r + h * h) / 12.0;
-        (std::f32::consts::PI * r * r * h, Vec3::new(0.5 * r * r, across, across))
+        let unit_mass = std::f32::consts::FRAC_PI_4;
+        let unit_across = unit_mass * 1.75 / 12.0;
+        (std::f32::consts::PI * r * r * h, Vec3::new(0.5 * r * r, across, across), Vec3::new(h, 2.0 * r, 2.0 * r),
+            Vec3::new(unit_mass * 0.125, unit_across, unit_across))
     } else if (shape.is_some() && shape == setup.wedge_shape) || (shape.is_none() && Some(class) == setup.wedge_part) {
         return own(super::convex::Kind::Wedge, volume * 0.5);
     } else if (shape.is_some() && shape == setup.corner_shape) || (shape.is_none() && Some(class) == setup.corner_part) {
         return own(super::convex::Kind::CornerWedge, volume / 3.0);
     } else {
-        (volume, boxed)
+        (volume, boxed, size, Vec3::splat(1.0 / 6.0))
     };
     let mass = volume * density;
-    (mass, Mat3::from_diagonal(moments * mass), Vec3::ZERO)
+    let diagonal = if SCALED_INERTIA { scaled_inertia(unit, dimensions) * density } else { moments * mass };
+    (mass, Mat3::from_diagonal(diagonal), Vec3::ZERO)
+}
+
+/// Scale the unit-density primitive's second moments about its centre, then recover its principal moments.
+/// Studio 0.747 events/inertia: a 2×4×6 brick gives 207.9999847, 159.9999847 and 79.99999237.
+/// Both torque conversions and an explosion's first angular impulse use these moments.
+fn scaled_inertia(unit: Vec3, size: Vec3) -> Vec3 {
+    if size == Vec3::ONE { return unit; }
+    let half_trace = (unit.x + unit.y + unit.z) * 0.5;
+    let second = (Vec3::splat(half_trace) - unit) * size * size;
+    Vec3::new(second.y + second.z, second.x + second.z, second.x + second.y) * (size.x * size.y * size.z)
+}
+
+/// Both 0.747 events/inertia takes give 0.006868132390 about X for the density-0.7 brick.
+/// Expanding the determinant along X preserves that float32 result for the inverse tensor.
+fn inverse_inertia(inertia: Mat3) -> Mat3 {
+    let cofactors = Mat3::from_cols(
+        inertia.y_axis.cross(inertia.z_axis),
+        inertia.z_axis.cross(inertia.x_axis),
+        inertia.x_axis.cross(inertia.y_axis),
+    );
+    let determinant = inertia.x_axis.dot(cofactors.x_axis);
+    cofactors.transpose() * determinant.recip()
 }
 
 /// An assembly's mass, centre of mass and inertia about it (world axes).
@@ -835,7 +862,13 @@ pub(super) type LocalMass = (f32, Mat3, Vec3);
 pub(super) type MassParts = Vec<(Affine3A, Vec3, f32, Mat3)>;
 
 pub(super) fn local_mass(state: &State, setup: &Setup, index: usize, part: InstanceId) -> LocalMass {
-    if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body(state, setup, part) }
+    if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<false>(state, setup, part) }
+}
+
+pub(super) fn body_for_torque(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts) -> Body {
+    body_with_scratch(state, setup, assembly, parts, |i, p| {
+        if i > 0 && massless(state, setup, p) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<true>(state, setup, p) }
+    })
 }
 
 pub(super) fn body_with_scratch(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts,
@@ -1192,11 +1225,19 @@ fn fly(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
 }
 
 #[derive(Clone, Copy, Default)]
+struct PendingImpulse {
+    linear: Vec3,
+    angular: Vec3,
+    blast_angular: Vec3,
+}
+
+#[derive(Clone, Copy, Default)]
 pub(super) struct Input {
     pub linear: Vec3,
     pub spin: Vec3,
     pub push: Vec3,
     pub twist: Vec3,
+    pub blast_twist: Vec3,
     pub first: bool,
 }
 
@@ -1212,14 +1253,15 @@ pub(super) fn take_motion<const RIGID: bool>(state: &mut State, setup: &Setup, c
         let spin = read(state, setup.assembly_angular).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, setup.rot_velocity)).unwrap_or(Vec3::ZERO);
         (linear, spin)
     });
-    let (mut push, mut twist) = (Vec3::ZERO, Vec3::ZERO);
+    let mut impulses = PendingImpulse::default();
     for other in component {
-        if let Some((pushed, twisted)) = state.gravity.impulses.remove(other) {
-            push += pushed;
-            twist += twisted;
+        if let Some(pending) = state.gravity.impulses.remove(other) {
+            impulses.linear += pending.linear;
+            impulses.angular += pending.angular;
+            impulses.blast_angular += pending.blast_angular;
         }
     }
-    Input { linear, spin, push, twist, first: flight.is_none() }
+    Input { linear, spin, push: impulses.linear, twist: impulses.angular, blast_twist: impulses.blast_angular, first: flight.is_none() }
 }
 
 #[derive(Clone, Copy)]
@@ -1266,8 +1308,8 @@ fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, V
 
 pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, g: Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
     mut next: impl FnMut(Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
-    let Input { mut linear, spin, push, twist, .. } = input;
-    let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO;
+    let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
+    let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO;
     if let Some(body) = &body && push != Vec3::ZERO && body.mass > 0.0 {
         linear += push / body.mass;
     }
@@ -1283,7 +1325,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let mut free_spin = spin;
     let initial_linear = linear;
     let mut angular_kick = if isotropic && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
-    let initial_spin = if isotropic { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+    let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
+        else if isotropic { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
     let mut prior_spin = initial_spin;
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
@@ -1320,6 +1363,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
                 free_spin
             } else {
                 momentum *= (-SPIN_DECAY * h).exp();
+                // Studio 0.747 events/explosion-joints: the first impulse enters after damping.
+                if blast_twist != Vec3::ZERO { momentum += std::mem::take(&mut blast_twist); }
                 spin_at(turn, momentum)
             };
             prior_spin = omega;
@@ -1342,8 +1387,8 @@ pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks,
 }
 
 pub(super) fn publish_invalid_rotation(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
-    component: &[InstanceId], part: InstanceId, motion: Motion) {
-    publish_motion::<true>(state, reflection, hooks, setup, component, part, motion);
+    root: InstanceId, motion: Motion) {
+    publish_motion::<true>(state, reflection, hooks, setup, std::slice::from_ref(&root), root, motion);
 }
 
 fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
@@ -1478,7 +1523,9 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
                 match root {
                     Some(root) if state.dom.boolean(root, setup.anchored) != Some(true) => {
                         let parts = joints::assembly_parts(&mut state, &engine.reflection, id);
-                        let body = body_of(&state, &setup, &parts);
+                        let body = if engine.options.physics {
+                            body_for_torque(&state, &setup, &parts, &mut Vec::new())
+                        } else { body_of(&state, &setup, &parts) };
                         if body.mass.is_nan() && has_partial_mesh_mass(&state, &setup, &parts) { None } else { Some(body.inertia) }
                     }
                     _ => None,
@@ -1486,7 +1533,10 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             };
             let answer = match inertia {
                 Some(inertia) if to_torque => inertia * given + spin.cross(inertia * spin),
-                Some(inertia) => inertia.inverse() * (given - spin.cross(inertia * spin)),
+                Some(inertia) => {
+                    let inverse = if engine.options.physics { inverse_inertia(inertia) } else { inertia.inverse() };
+                    inverse * (given - spin.cross(inertia * spin))
+                }
                 None if to_torque => Vec3::splat(f32::INFINITY),
                 None => Vec3::ZERO,
             };
@@ -1511,8 +1561,15 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             };
             let root = joints::root_part(&mut engine.state.borrow_mut(), &engine.reflection, id).unwrap_or(id);
             let (velocity, spin) = (read("Velocity", root)?, read("AssemblyAngularVelocity", root)?);
-            let at = Vec3::from(frame::affine_of(engine.state.borrow().dom.raw_get(root, setup.cframe)).translation);
-            let answer = velocity + spin.cross(point - at);
+            let pose = frame::affine_of(engine.state.borrow().dom.raw_get(root, setup.cframe));
+            let offset = point - Vec3::from(pose.translation);
+            // Both Studio 0.747 events/point-velocity takes round the displacement through
+            // the root's axes. At (310, 60, 40) the common point reads X = 0.312244773.
+            let offset = if engine.options.physics {
+                let axes = Mat3::from(pose.matrix3);
+                axes * (axes.transpose() * offset)
+            } else { offset };
+            let answer = velocity + spin.cross(offset);
             Ok(crate::lua::values([crate::lua::convert::to_lua(lua, engine, &frame::vector_value(answer))?]))
         }));
     }
@@ -1530,28 +1587,37 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             };
             let centre = at.map(|_| assembly(engine, &setup, id, true).centre);
             let mut state = engine.state.borrow_mut();
-            if state.dom.boolean(id, setup.anchored) == Some(false) {
-                // An excluded visual still transmits an explicit impulse to its mobile carrier.
-                let target = if state.physics.as_ref().is_some_and(|scene| scene.untracked_visual(&state.dom, id)) {
-                    let root = joints::grid_root(&mut state, &engine.reflection, id);
-                    if state.dom.boolean(root, setup.anchored) == Some(true) { return Ok(crate::lua::none()); }
-                    root
-                } else { id };
-                if let Some(physics) = &mut state.physics {
-                    physics.motion_changed(target);
-                }
-                let entry = state.gravity.impulses.get_or_default(target);
+            if let Some(pending) = pending_impulse(&mut state, &engine.reflection, &setup, id) {
                 match (kind, at, centre) {
-                    (0, ..) => entry.0 += impulse,
-                    (1, ..) => entry.1 += impulse,
+                    (0, ..) => pending.linear += impulse,
+                    (1, ..) => pending.angular += impulse,
                     (_, Some(at), Some(centre)) => {
-                        entry.0 += impulse;
-                        entry.1 += (at - centre).cross(impulse);
+                        pending.linear += impulse;
+                        pending.angular += (at - centre).cross(impulse);
                     }
                     _ => {}
                 }
             }
             Ok(crate::lua::none())
         }));
+    }
+}
+
+fn pending_impulse<'a>(state: &'a mut State, reflection: &Reflection, setup: &Setup, part: InstanceId) -> Option<&'a mut PendingImpulse> {
+    if state.dom.boolean(part, setup.anchored) != Some(false) { return None; }
+    // A visual excluded from the solver still transmits an impulse to its mobile carrier.
+    let target = if state.physics.as_ref().is_some_and(|scene| scene.untracked_visual(&state.dom, part)) {
+        let root = joints::grid_root(state, reflection, part);
+        if state.dom.boolean(root, setup.anchored) == Some(true) { return None; }
+        root
+    } else { part };
+    if let Some(physics) = &mut state.physics { physics.motion_changed(target); }
+    Some(state.gravity.impulses.get_or_default(target))
+}
+
+pub(super) fn blast_impulse(state: &mut State, reflection: &Reflection, setup: &Setup, part: InstanceId, linear: Vec3, angular: Vec3) {
+    if let Some(pending) = pending_impulse(state, reflection, setup, part) {
+        pending.linear += linear;
+        pending.blast_angular += angular;
     }
 }

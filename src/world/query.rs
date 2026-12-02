@@ -665,6 +665,22 @@ pub(crate) fn world_reach(solid: &Solid) -> (Vec3, Vec3) {
     (frame::translation(&solid.frame), reach)
 }
 
+/// In both 0.747 query-cross takes, a 128-stud tetrahedron was found at x=90 and missed
+/// at x=-40 by both bounds queries. A same-size ApplyMesh moved an offset cube across x=0.
+fn mesh_bounds(state: &State, solid: &Solid) -> Option<Solid> {
+    let Shape::Box(half) = solid.shape else { return None };
+    let (offset, size) = crate::meshes_collision::query_bounds(state, solid.part, half * 2.0)?;
+    let mut bounds = *solid;
+    bounds.frame.translation = solid.frame.transform_point3(offset).into();
+    bounds.shape = Shape::Box(size * 0.5);
+    Some(bounds)
+}
+
+pub(crate) fn mesh_reach(state: &State, solid: &Solid) -> Option<(Vec3, Vec3)> {
+    let bounds = mesh_bounds(state, solid)?;
+    Some((frame::translation(&bounds.frame), box_extent(&bounds.frame, bounds.half_extents() * 2.0)?))
+}
+
 /// Where a ray from `origin` along `direction` (its length the reach) first enters `solid`, or a sphere of radius `grow` swept along
 /// it first touches it: (fraction of the direction, local normal), or None (a ray starting inside or on its surface does not hit,
 /// nor one only reaching it at its end). A swept sphere meets a box as the box grown by its radius with rounded edges and corners
@@ -1129,12 +1145,14 @@ pub fn overlaps_box(solid: &Solid, frame: &Affine3A, size: Vec3) -> bool {
 pub fn overlaps_sphere(solid: &Solid, center: Vec3, radius: f32) -> bool {
     match solid.shape {
         Shape::Ball(own) => (frame::translation(&solid.frame) - center).length() <= own + radius,
-        _ => {
-            let local = solid.frame.inverse().transform_point3(center);
-            let half = solid.half_extents();
-            (local - local.clamp(-half, half)).length() <= radius
-        }
+        _ => bounds_overlap_sphere(solid, center, radius),
     }
+}
+
+pub(crate) fn bounds_overlap_sphere(solid: &Solid, center: Vec3, radius: f32) -> bool {
+    let local = solid.frame.inverse().transform_point3(center);
+    let half = solid.half_extents();
+    (local - local.clamp(-half, half)).length() <= radius
 }
 
 /// Whether `solid` overlaps the part `query`, each as its own shape (GetPartsInPart: a wedge's and a corner wedge's own, measured;

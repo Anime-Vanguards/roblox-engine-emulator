@@ -45,7 +45,7 @@ fn charge(engine: &Engine, seconds: f64) {
 }
 
 /// A new table of instances (each call its own: a client's lists are fresh, unfrozen tables).
-fn list(lua: &Lua, engine: &Engine, ids: &[InstanceId]) -> Ret {
+pub(super) fn list(lua: &Lua, engine: &Engine, ids: &[InstanceId]) -> Ret {
     let table = lua.create_table_with_capacity(ids.len(), 0)?;
     for &id in ids {
         table.raw_push(instance_value(lua, engine, id)?)?;
@@ -354,20 +354,22 @@ fn joints_of(state: &mut State, reflection: &Reflection, part: InstanceId) -> Ve
 /// made (none outside every world).
 fn no_collision_constraints(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<InstanceId> {
     let Some(world) = joints::world_root(state, reflection, part) else { return Vec::new() };
-    let (Some(class), Some(enabled), Some(part0), Some(part1)) = (reflection.class_id("NoCollisionConstraint"), reflection.name_id("Enabled"), reflection.name_id("Part0"), reflection.name_id("Part1")) else {
-        return Vec::new();
-    };
+    let Some(class) = reflection.class_id("NoCollisionConstraint") else { return Vec::new() };
     let mut found: Vec<InstanceId> = state
         .dom
         .instances_of_class(class)
         .into_iter()
-        .filter(|&held| {
-            let names = |name| matches!(state.dom.raw_get(held, name), Some(Value::Instance(target)) if *target == part);
-            state.dom.boolean(held, enabled) != Some(false) && (names(part0) || names(part1)) && joints::world_root(state, reflection, held) == Some(world)
-        })
+        .filter(|&held| no_collision_ends(state, reflection, held).is_some_and(|(home, ends)| home == world && ends.contains(&Some(part))))
         .collect();
     found.sort_by_key(|&id| state.dom.at(id).serial);
     found
+}
+
+pub(super) fn no_collision_ends(state: &State, reflection: &Reflection, constraint: InstanceId) -> Option<(InstanceId, [Option<InstanceId>; 2])> {
+    if state.dom.boolean(constraint, reflection.name_id("Enabled")?) == Some(false) { return None; }
+    let world = joints::world_root(state, reflection, constraint)?;
+    let end = |name| state.dom.raw_get(constraint, name).and_then(Value::as_instance);
+    Some((world, [end(reflection.name_id("Part0")?), end(reflection.name_id("Part1")?)]))
 }
 
 /// Whether an active NoCollisionConstraint holds `a` and `b` apart.
@@ -756,7 +758,7 @@ pub(super) fn break_model_joints(engine: &Rc<Engine>, model: InstanceId) {
 /// not) first, then the WeldConstraints (the order their AncestryChanged fire in), each out of the tree as a script's Parent = nil
 /// takes it (no Destroying; it may come back); a RigidConstraint stays (Studio 0.747, a playing client and its server:
 /// rigid_constraints.luau).
-fn break_joints(engine: &Rc<Engine>, parts: &[InstanceId]) {
+pub(super) fn break_joints(engine: &Engine, parts: &[InstanceId]) {
     for &part in parts {
         let mut entries = joints::part_joints(&mut engine.state.borrow_mut(), &engine.reflection, part);
         entries.retain(|entry| !entry.rigid_constraint && !entry.solver_or_rotate);

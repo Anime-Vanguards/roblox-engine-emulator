@@ -4,6 +4,7 @@ mod broad;
 pub mod collide;
 mod contact;
 mod endpoint;
+pub(crate) mod events;
 mod island;
 mod parallel;
 mod rate;
@@ -89,7 +90,8 @@ struct Names {
 }
 
 #[derive(Clone, Copy)]
-struct Frame {
+struct Frame<'a> {
+    reflection: &'a crate::Reflection,
     workspace: InstanceId,
     gravity: Vec3,
     stream: Option<f32>,
@@ -124,6 +126,8 @@ pub(crate) struct Physics {
     names: Names,
     dirty: bool,
     masks_changed: bool,
+    written_groups: u32,
+    exclusions_changed: bool,
     pending: Parts,
     candidates: Parts,
     conveyors: Parts,
@@ -148,6 +152,7 @@ pub(crate) struct Physics {
     sleep_changed: bool,
     islands: Islands,
     contacts: Contacts,
+    events: events::Events,
     solver: Solver,
     fallen: fallen::FallenParts,
     sources: rows::Sources,
@@ -183,11 +188,11 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }
     engine.state.borrow_mut().physics = Some(Box::new(Physics {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
-            align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")) }, dirty: true, masks_changed: false,
+            align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, gravity: 196.2, clock,
         bodies: Bodies::default(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
-        islands: Islands::default(), contacts: Contacts::default(), solver: Solver::default(), sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
+        islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(), sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
     }));
@@ -198,6 +203,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let parts = Rc::new(parts);
     let hier = parts.clone();
     let roots: Vec<_> = r.classes.iter().map(|class| class.is_a(world_root)).collect();
+    let exclusion = r.class_id("NoCollisionConstraint");
+    if let Some(class) = exclusion { engine.state.borrow_mut().dom.count_of_class(class); }
     hooks.hierarchy_changed.push(Box::new(move |state, id, old, new| {
         let Some(workspace) = state.collection.departures.workspace() else { return };
         let Some(scene) = &mut state.physics else { return };
@@ -208,6 +215,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
         while let Some(node) = scene.hierarchy_scratch.pop() {
             let Some(obj) = state.dom.get(node) else { continue };
             if roots[obj.class as usize] { continue; }
+            if exclusion == Some(obj.class) || hier[obj.class as usize] && exclusion.is_some_and(|class| state.dom.tracked_count(class) != 0) {
+                scene.exclusions_changed = true;
+            }
             if hier[obj.class as usize] {
                 scene.bodies.endpoints.mark(node);
                 scene.bodies.endpoints.mark_root(node);
@@ -245,6 +255,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
             return;
         };
         if (key == touch || key == query) && participation.enabled(&state.dom, id) { return; }
+        scene.events.property_written(id, key == scene.names.shape.cframe || Some(key) == size);
         scene.bodies.meta[body].resized_asleep = Some(key) == size && scene.sleep.sleeping(body);
         if key == scene.names.shape.cframe && scene.bodies.meta[body].valid && super::frame::affine_of(state.dom.raw_get(id, key)).is_finite() {
             scene.note_pose(body);
@@ -252,6 +263,20 @@ pub(super) fn install(engine: &Rc<Engine>) {
             scene.pending.add(id);
         }
     }));
+    if let Some(can_touch) = r.name_id("CanTouch") {
+        let owner = Rc::downgrade(engine);
+        hooks.add_property_hook_for(&[can_touch], Box::new(move |state, id, _| {
+            if let Some(engine) = owner.upgrade() {
+                let _ = events::sync_interest(&engine, state, id, events::InterestChange::CanTouch);
+            }
+        }));
+    }
+    if let Some(exclusion) = exclusion {
+        let keys: Vec<_> = ["Part0", "Part1", "Enabled"].into_iter().filter_map(|name| r.name_id(name)).collect();
+        hooks.add_property_hook_for(&keys, Box::new(move |state, id, _| {
+            if state.dom.at(id).class == exclusion && let Some(scene) = &mut state.physics { scene.exclusions_changed = true; }
+        }));
+    }
     let velocity: Vec<_> = ["Velocity", "RotVelocity", "AssemblyLinearVelocity", "AssemblyAngularVelocity"].into_iter().filter_map(|s| r.name_id(s)).collect();
     hooks.add_property_hook_for(&velocity, Box::new(|state, id, _| {
         if let Some(scene) = &mut state.physics && let Some(body) = scene.bodies.find(id) {
@@ -261,17 +286,20 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }));
     hooks.add_property_hook_for(&[gravity], Box::new(|state, world, _| {
         if let Some(scene) = &mut state.physics {
-            scene.sleep_changed |= scene.sleep.gravity_changed(&mut scene.bodies, world, scene.clock.next);
+            scene.sleep_changed |= scene.sleep.gravity_changed(&mut scene.bodies, world, scene.clock.next, &mut scene.events);
         }
     }));
-    hooks.instance_freed.push(Box::new(|state, id| {
+    hooks.instance_freed.push(Box::new(move |state, id| {
         if let Some(scene) = &mut state.physics {
+            scene.events.freed(&state.dom, id);
+            if exclusion == Some(state.dom.at(id).class) { scene.exclusions_changed = true; }
             scene.bodies.endpoints.mark(id);
             scene.bodies.endpoints.mark_root(id);
             if scene.bodies.find(id).is_some() { scene.pending.add(id); }
         }
     }));
     drop(hooks);
+    events::install(engine);
     if let (Some(workspace), Some(count)) = (r.class_id("Workspace"), r.name_id("GetNumAwakeParts")) {
         engine.behaviors.borrow_mut().add_method(workspace, count, crate::services::method(|_, engine, _, _| {
             // Studio 0.747 sleep-writes: a write wakes a part at the simulation step, never inside the write itself.
@@ -314,10 +342,15 @@ fn rim(shape: &query::Shape, half: Vec3) -> f32 {
 
 fn motion_input(input: Input) -> Input {
     let finite = |v: Vec3| if v.is_finite() { v } else { Vec3::select(v.is_finite_mask(), v, Vec3::ZERO) };
-    Input { linear: finite(input.linear), spin: finite(input.spin), push: finite(input.push), twist: finite(input.twist), ..input }
+    Input { linear: finite(input.linear), spin: finite(input.spin), push: finite(input.push),
+        twist: finite(input.twist), blast_twist: finite(input.blast_twist), ..input }
 }
 
 impl Physics {
+    fn withdraw_published(&mut self, body: body::BodyId) {
+        self.bodies.meta[body].publish_awake(&mut self.awake_parts, 0);
+    }
+
     pub(crate) fn clock_summary(&self, state: &State, workspace: InstanceId) -> serde_json::Value {
         let fixed = self.fixed(state, workspace);
         let phase_source = if self.clock.phase_override.is_some() { "override" } else if self.clock.measured_birth.is_some() { "birthTicks" } else { "default" };
@@ -337,6 +370,15 @@ impl Physics {
         Some(serde_json::json!({ "steps": steps.len(), "skippedSteps": steps.iter().filter(|s| s.skipped).count(),
             "simulatedSeconds": steps.iter().map(|s| s.dt).sum::<f64>(),
             "wallNs": steps.iter().map(|s| s.wall_ns).sum::<u64>(), "frames": steps }))
+    }
+
+    pub(crate) fn mask_written(&mut self, groups: u32, affects: impl Fn(InstanceId, InstanceId) -> bool) {
+        self.written_groups |= groups;
+        self.broad.wake.clear();
+        self.events.mask_written(&self.bodies, affects, &mut self.broad.wake);
+        for &id in &self.broad.wake {
+            if self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
+        }
     }
 
     pub(crate) fn geometry_changed(&mut self) { self.masks_changed = true; }
@@ -363,7 +405,7 @@ impl Physics {
             self.note_pose(id);
         } else {
             self.bodies.meta[id].refresh = true;
-            self.sleep_changed |= self.sleep.wake(&mut self.bodies, id);
+            self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
         }
     }
 
@@ -410,16 +452,20 @@ impl Physics {
             radius = radius.max(frame.pos.length() + rim(&solid.shape, solid.half_extents()));
             p.poses.push(frame);
             let start = p.colliders.len();
+            let collidable = state.dom.boolean(member, flags.collide) != Some(false);
+            let (can_touch, interested) = self.events.flags(state, member);
             if valid && frame.pos.is_finite() && frame.rot.is_finite() && solid.half_extents().is_finite()
-                && state.dom.boolean(member, flags.collide) != Some(false) {
+                && (collidable || can_touch) {
                 let (group, mask) = collision_filter(state, member, names.group, &masks);
                 let material = Material::from_properties(gravity::physical_properties(state, setup, member));
+                let entered = if can_touch { super::broadphase::entered_at(state, member) } else { 0 };
                 part_colliders(state, &solid, |shape, local, centre, half| {
                     let at = frame.compose(local);
                     let extent = if let Shape::Ball { r } = &shape { *r } else { half.length() };
                     radius = radius.max((at.pos + at.rot * centre).length() + extent);
                     let pose = Pose { pos: mass.centre + at.pos, rot: at.rot };
-                    p.colliders.push(Collider { body: 0, part: member, part_index: index, shape, local, from_body: at, pose, centre, half, group, mask, material });
+                    p.colliders.push(Collider { body: 0, part: member, serial: state.dom.at(member).serial, entered, part_index: index, shape, local,
+                        from_body: at, pose, centre, half, group, mask, material, collidable, can_touch, interested });
                 });
             }
             p.ranges.push(start..p.colliders.len());
@@ -427,14 +473,7 @@ impl Physics {
         let b = &mut self.bodies;
         let id = b.install(reuse, world, parts, mass, anchored.then_some(root), p);
         b.visual_count(id, assembly.len() - parts.len());
-        // A 0.747 part with an incomplete saved mass keeps its finite pose until the first
-        // unanchored step. Bodies::install keeps invalid mass out of the solver's awake list.
-        if !anchored && mass.mass.is_nan() && gravity::has_partial_mesh_mass(state, setup, assembly)
-            && super::frame::affine_of(state.dom.raw_get(root, names.shape.cframe)).translation.is_finite() {
-            let input = motion_input(gravity::take_motion::<true>(state, setup, assembly, root));
-            let motion = Motion { moved: Vec3::NAN, single_position: None, linear: input.linear, omega: input.spin, turn: Quat::IDENTITY, centre: None };
-            gravity::publish(state, &engine.reflection, &engine.hooks.borrow(), setup, assembly, root, motion);
-        }
+        if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
         if !anchored && b.meta[id].first && b.meta[id].rate_change.is_none() {
             let start = self.clock.frame_first;
             let prefix = rows::FineClock::birth_prefix(state.sched.game_time, start);
@@ -474,12 +513,14 @@ impl Physics {
         let workspace = engine.world().workspace;
         let flags = self.names.participation;
         joints::ready(state, r);
-        if let Some(ends) = &mut state.joints.physics_links {
+        if let Some(mut ends) = state.joints.physics_links.take() {
+            self.events.rigid_links_changed(state, r, &self.bodies, &ends);
             for id in ends.drain(..) {
                 self.bodies.endpoints.mark(id);
                 self.bodies.endpoints.mark_root(id);
                 self.candidates.add(id);
             }
+            state.joints.physics_links = Some(ends);
         }
         // An anchor inserted in the middle of a rigid tree can divide parts between several roots.
         if self.bodies.mixed != 0 {
@@ -509,7 +550,7 @@ impl Physics {
                 if let Some(body) = old {
                     let meta = &self.bodies.meta[body];
                     if meta.root == root && meta.anchored == anchored
-                        && (anchored || meta.parts.len() + meta.visual_parts == assembly.len())
+                        && (anchored || meta.member_count() == assembly.len())
                         && active.eq(self.bodies.parts[meta.parts.clone()].iter().copied()) {
                         self.bodies.visual_count(body, assembly.len() - meta.parts.len());
                         continue;
@@ -525,7 +566,8 @@ impl Physics {
     }
 
     fn has_work(&self) -> bool {
-        !self.conveyors.items.is_empty() || self.dirty || self.masks_changed || !self.pending.items.is_empty() || !self.reframed.is_empty()
+        !self.conveyors.items.is_empty() || self.dirty || self.masks_changed || self.exclusions_changed || !self.events.changed_parts.is_empty()
+            || !self.pending.items.is_empty() || !self.reframed.is_empty() || !self.fallen.invalid_mass.items.is_empty()
             || !self.bodies.awake.is_empty() || !self.bodies.changes.is_empty() || self.sources.pending()
             || !self.bodies.endpoints.pending.is_empty() || !self.bodies.endpoints.changed.is_empty()
     }
@@ -545,6 +587,16 @@ impl Physics {
                     self.pending.add(id);
                 }
             }
+        }
+        if std::mem::take(&mut self.exclusions_changed) {
+            self.broad.exclusions.rebuild(state, &engine.reflection, |part| {
+                self.events.invalidate(part);
+                if let Some(id) = self.bodies.find(part) {
+                    self.contacts.invalidate(self.bodies.meta[id].shapes.clone());
+                    if self.bodies.inv_mass[id] > 0.0 { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
+                }
+            });
+            self.contacts.finish_edits();
         }
         if self.masks_changed { self.update_masks(engine, state); }
         if self.pending.items.is_empty() && !initial { return; }
@@ -586,11 +638,21 @@ impl Physics {
         }
         self.broad.wake.clear();
         for &id in &self.retiring {
+            let meta = &self.bodies.meta[id];
+            let members = &self.bodies.parts[meta.parts.clone()];
+            self.events.woke(members);
+            // Studio 0.747 events/removal-phase: the mover's invalid pose was published on
+            // the preceding step. The incremental layout retires that lane before integration.
+            if meta.invalid_rotation && state.dom.get(meta.root).is_some()
+                && !super::frame::affine_of(state.dom.raw_get(meta.root, self.names.shape.cframe)).is_finite() {
+                self.fallen.retire_invalid(engine, state, setup, &self.bodies, id);
+            }
             self.broad.wake_neighbours(&self.bodies, id);
-            self.sleep_changed |= if self.bodies.meta[id].resized_asleep { self.sleep.recheck(&mut self.bodies, id) } else { self.sleep.wake(&mut self.bodies, id) };
+            self.sleep_changed |= if self.bodies.meta[id].resized_asleep { self.sleep.recheck(&mut self.bodies, id, &mut self.events) }
+                else { self.sleep.wake(&mut self.bodies, id, &mut self.events) };
         }
         for &id in &self.broad.wake {
-            if self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id); }
+            if self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
         }
         self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
         for id in self.retiring.drain(..) {
@@ -600,6 +662,7 @@ impl Physics {
             self.broad.remove(shapes);
             let reuse = self.reserved[id];
             if !reuse { self.bodies.notice(id, rows::BodyChangeKind::Removed); }
+            self.bodies.meta[id].publish_awake(&mut self.awake_parts, 0);
             self.bodies.retire(id, reuse);
             self.reserved[id] = false;
         }
@@ -613,7 +676,7 @@ impl Physics {
                 self.broad.fixed_body(&self.bodies, id);
                 self.broad.wake.clear();
                 self.broad.wake_neighbours(&self.bodies, id);
-                for &other in &self.broad.wake { self.sleep_changed |= self.sleep.wake(&mut self.bodies, other); }
+                for &other in &self.broad.wake { self.sleep_changed |= self.sleep.wake(&mut self.bodies, other, &mut self.events); }
             }
         }
         self.next = next;
@@ -631,6 +694,7 @@ impl Physics {
 
     fn update_masks(&mut self, engine: &Engine, state: &State) {
         self.masks_changed = false;
+        let written = std::mem::take(&mut self.written_groups);
         let masks = crate::services::physics::contact_masks(engine, state, engine.world().workspace);
         let b = &mut self.bodies;
         self.broad.wake.clear();
@@ -645,10 +709,20 @@ impl Physics {
             if changed {
                 self.contacts.invalidate(b.meta[id].shapes.clone());
                 self.broad.wake_neighbours(b, id);
-                self.sleep_changed |= self.sleep.wake(b, id);
+            }
+            // In events/filter-sleep-participants, an identical write woke sleepers in
+            // the named group. A bit change left an already awake body's quiet time intact.
+            let asleep = self.sleep.sleeping(id);
+            let named = asleep && written != 0 && b.parts[b.meta[id].parts.clone()].iter().any(|&part| {
+                state.dom.get(part).is_some() && collision_filter(state, part, self.names.group, &masks).0 & written != 0
+            });
+            if (asleep || written == 0) && (changed || named) {
+                self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
             }
         }
-        for &id in &self.broad.wake { self.sleep_changed |= self.sleep.wake(b, id); }
+        for &id in &self.broad.wake {
+            if written == 0 || self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(b, id, &mut self.events); }
+        }
         self.contacts.finish_edits();
     }
 
@@ -689,7 +763,7 @@ impl Physics {
                     gravity::hold(state, setup, root, followers);
                 }
             } else {
-                self.sleep_changed |= self.sleep.wake(b, id);
+                self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
             }
             b.set_frame(id, body);
             let mut radius = 0.0_f32;
@@ -708,14 +782,14 @@ impl Physics {
             if b.inv_mass[id] == 0.0 { self.broad.fixed_body(b, id); }
             self.broad.wake_neighbours(b, id);
         }
-        for &id in &self.broad.wake { self.sleep_changed |= self.sleep.wake(b, id); }
+        for &id in &self.broad.wake { self.sleep_changed |= self.sleep.wake(b, id, &mut self.events); }
         self.contacts.finish_edits();
         self.contacts.discard_reframed(b);
         for &id in &self.reframed { b.meta[id].reframe = false; }
         self.reframed.clear();
     }
 
-    fn prepare(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame) {
+    fn prepare(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>) {
         let Frame { workspace, gravity: g, stream, fixed, schedule, .. } = frame;
         let b = &mut self.bodies;
         for &id in &b.awake[self.prepared..] {
@@ -740,7 +814,14 @@ impl Physics {
             m.last_spin = input.spin;
             m.start = b.pos[id];
             m.start_rot = b.rot[id];
-            let body = if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO {
+            let body = if input.blast_twist != Vec3::ZERO {
+                let assembly;
+                let members = if m.visual_parts == 0 { parts } else {
+                    assembly = joints::assembly_parts(state, frame.reflection, m.root);
+                    &assembly
+                };
+                Some(gravity::body_for_torque(state, setup, members, &mut self.mass_parts))
+            } else if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO {
                 // Script reads use the stored part frames. Recompute the same world inertia for a thrown spinning assembly.
                 if m.visual_parts != 0 {
                     Some(b.world_body(id))
@@ -753,14 +834,14 @@ impl Physics {
             let single = if m.visual_parts == 0 && let [(mass, inertia, _)] = &b.part_mass[m.parts.clone()] {
                 Some(gravity::SinglePartFlight {
                     centre: m.start, mass: *mass,
-                    isotropic: *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x)),
+                    isotropic: input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x)),
                     centred: b.part_pose[m.parts.start].pos == Vec3::ZERO,
                 })
             } else { None };
             let rate = if fixed {
                 // All 410 measured Fixed airborne intervals fit 240 Hz in Studio 0.747 step-flight.
                 Some(240.0)
-            } else if matches!(m.flight_shape, FlightShape::WeldedBoxes { .. }) && (input.spin != Vec3::ZERO || input.twist != Vec3::ZERO) {
+            } else if matches!(m.flight_shape, FlightShape::WeldedBoxes { .. }) && (input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO) {
                 None
             } else { m.flight_shape.rate(input.linear + input.push * b.inv_mass[id], m.first) };
             m.stride = if fixed { 1 } else { rate.map_or(4, |r| (240.0 / r) as usize) };
@@ -798,8 +879,9 @@ impl Physics {
                 gravity::flight_steps::<true>(input, body, g, single, &mut gravity::FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
             };
             (m.predicted, b.velocity.linear[id], b.velocity.spin[id]) = prediction;
-            if input.push != Vec3::ZERO || input.twist != Vec3::ZERO {
-                let delta = (b.velocity.linear[id] - input.linear, if input.twist == Vec3::ZERO { Vec3::ZERO } else { b.velocity.spin[id] - input.spin });
+            let angular_impulse = input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;
+            if input.push != Vec3::ZERO || angular_impulse {
+                let delta = (b.velocity.linear[id] - input.linear, if angular_impulse { b.velocity.spin[id] - input.spin } else { Vec3::ZERO });
                 if delta.0 != Vec3::ZERO || delta.1 != Vec3::ZERO {
                     b.drive_samples.record(id, m.root, first, clock, delta);
                 }
@@ -808,7 +890,7 @@ impl Physics {
         self.prepared = b.awake.len();
     }
 
-    fn gather(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame, updated: bool) {
+    fn gather(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>, updated: bool) {
         loop {
             // A linked awake body wakes its partner. Leave unrelated sleeping mechanisms alone.
             let mut woke = false;
@@ -819,7 +901,7 @@ impl Physics {
                 let active = |id| bodies.inv_mass[id] > 0.0 && !self.sleep.sleeping(id);
                 if !active(a) && !active(b) { continue; }
                 for id in [a, b] {
-                    if self.sleep.sleeping(id) { woke |= self.sleep.wake(&mut self.bodies, id); }
+                    if self.sleep.sleeping(id) { woke |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
                 }
             }
             self.sleep_changed |= woke;
@@ -829,10 +911,10 @@ impl Physics {
                 self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
                 self.sleep_changed = false;
             }
-            self.broad.find(&self.bodies, frame.dt, solver::MARGIN, updated.then_some(frame.gravity));
+            self.broad.find(&self.bodies, frame.dt, solver::MARGIN, updated.then_some(frame.gravity), self.events.touch_groups(state, frame.workspace));
             if self.broad.wake.is_empty() { break; }
             for &id in &self.broad.wake {
-                self.sleep_changed |= self.sleep.wake(&mut self.bodies, id);
+                self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
             }
         }
         let b = &mut self.bodies;
@@ -843,6 +925,14 @@ impl Physics {
             for id in [b.shapes[pair.0].body, b.shapes[pair.1].body] {
                 b.meta[id].near = true;
                 b.meta[id].pair_epoch = b.pair_epoch;
+            }
+        }
+        for pair in &self.broad.touch_pairs {
+            for id in [b.shapes[pair.0].body, b.shapes[pair.1].body] {
+                if b.meta[id].pair_epoch != b.pair_epoch {
+                    b.meta[id].near = true;
+                    b.meta[id].stride = 1;
+                }
             }
         }
     }
@@ -857,14 +947,14 @@ impl Physics {
             for id in [a, c] {
                 if b.inv_mass[id] == 0.0 { continue; }
                 b.meta[id].near = true;
-                if self.sleep.sleeping(id) { woke |= self.sleep.wake(b, id); }
+                if self.sleep.sleeping(id) { woke |= self.sleep.wake(b, id, &mut self.events); }
             }
         }
         self.sleep_changed |= woke;
         woke
     }
 
-    fn mechanism_rates(&mut self, state: &State, frame: Frame) {
+    fn mechanism_rates(&mut self, state: &State, frame: Frame<'_>) {
         self.driven_bodies.clear();
         let b = &self.bodies;
         let islands = &mut self.islands;
@@ -976,7 +1066,7 @@ impl Physics {
         starts
     }
 
-    fn select_contact_rates(&mut self, frame: Frame) {
+    fn select_contact_rates(&mut self, frame: Frame<'_>) {
         if frame.fixed { return; }
         let bodies = &mut self.bodies;
         let down = frame.gravity.normalize_or_zero();
@@ -1015,6 +1105,29 @@ impl Physics {
         }
     }
 
+    fn retire_invalid_on_next_slice(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup) -> bool {
+        debug_assert_eq!(self.prepared, self.bodies.awake.len());
+        let mut pending = std::mem::take(self.sources.invalid_rotations.get_mut());
+        let mut removed = false;
+        for id in pending.drain(..) {
+            if !self.bodies.live(id) { continue; }
+            self.fallen.retire_invalid(engine, state, setup, &self.bodies, id);
+            let body = &mut self.bodies.meta[id];
+            body.publish_awake(&mut self.awake_parts, 0);
+            self.pending.add(body.root);
+            self.contacts.invalidate(body.shapes.clone());
+            self.broad.remove(body.shapes.clone());
+            self.bodies.invalidate(id);
+            removed = true;
+        }
+        *self.sources.invalid_rotations.get_mut() = pending;
+        if removed {
+            // Every body left in the compact awake list was prepared on the preceding slice.
+            self.prepared = self.bodies.awake.len();
+            self.contacts.finish_edits();
+        }
+        removed
+    }
 
     fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, schedule: rows::Schedule) {
         let (dt, steps) = (schedule.frame_dt, schedule.count);
@@ -1022,16 +1135,23 @@ impl Physics {
         if let Some(value) = state.dom.number(workspace, self.names.gravity).map(|g| g as f32).filter(|g| g.is_finite()) { self.gravity = value; }
         let g = Vec3::NEG_Y * self.gravity;
         self.prepared = 0;
-        self.awake_parts = 0;
         self.bodies.drive_samples.expire(schedule.first);
+        if !self.fallen.invalid_mass.items.is_empty() { self.fallen.retire_invalid_mass(engine, state, setup, &self.bodies); }
+        if !self.events.changed_parts.is_empty() {
+            self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
+            self.broad.changed_touches(&self.bodies, &self.sleep, &self.events.changed_parts, self.events.touch_groups(state, workspace));
+            self.events.sample(&self.bodies, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, events::TouchSample::Start, None);
+            self.events.changed_parts.clear();
+        }
         if self.bodies.awake.is_empty() {
             self.sources.notify(state, &mut self.bodies, schedule);
+            self.events.finish(state, &self.bodies, &self.sleep);
             return;
         }
         let stream = gravity::reach(state, &engine.reflection, setup, engine, &mut self.foci);
         let h: f32 = 1.0 / 240.0;
         let fixed = self.fixed(state, workspace);
-        let frame = Frame { workspace, gravity: g, stream, dt, fixed, schedule };
+        let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule };
         self.prepare(state, setup, frame);
         self.sources.notify(state, &mut self.bodies, schedule);
         self.sources.rows.clear();
@@ -1048,8 +1168,8 @@ impl Physics {
             self.row_endpoints();
             for &id in &self.bodies.awake[before..] { self.islands.activate(id); }
         }
-        let emit_mask = self.sources.emission_mask(&self.bodies, schedule);
-        if !self.broad.pairs.is_empty() || emit_mask != 0 {
+        let mut emit_mask = self.sources.emission_mask(&self.bodies, schedule);
+        if !self.broad.pairs.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0 || !self.sources.invalid_rotations.get_mut().is_empty() {
             // Studio 0.747 roll-spin: the decay of a sphere spinning against a plane was 0.0512949 to 0.0512953 per second.
             let decay = (-0.051295 * h).exp();
             let half_decay = (-0.051295 * 2.0 * h).exp();
@@ -1059,12 +1179,19 @@ impl Physics {
             for substep in 0..steps {
                 let schedule = rows::Schedule { slice: substep, ..schedule };
                 let tick = Substep { index: schedule.first.wrapping_add(substep), dt: h, gravity: g };
+                let remaining = Frame { dt: (steps - substep) as f32 * h, schedule, ..frame };
+                // Studio 0.747 events/removal-phase: an invalid coarse step can move its partner.
+                // The next world tick removes the assembly, even between two of its own steps.
+                if substep != 0 && !self.sources.invalid_rotations.get_mut().is_empty()
+                    && self.retire_invalid_on_next_slice(engine, state, setup) {
+                    self.gather(state, setup, remaining, true);
+                    emit_mask = self.sources.emission_mask(&self.bodies, schedule);
+                }
                 let driven = substep != 0 && self.driven_starts(schedule);
                 let emit = driven || emit_mask & (1 << (tick.index & 3)) != 0;
                 if substep != 0 && !emit { self.sources.rows.clear(); }
                 if substep != 0 && (emit || escaped) {
                     let already_awake = self.bodies.awake.len();
-                    let remaining = Frame { dt: (steps - substep) as f32 * h, schedule, ..frame };
                     if escaped { self.gather(state, setup, remaining, true); }
                     if emit {
                         self.sources.notify(state, &mut self.bodies, schedule);
@@ -1106,6 +1233,10 @@ impl Physics {
                     b.correction.linear[id] = Vec3::ZERO;
                     b.correction.spin[id] = Vec3::ZERO;
                 }
+                if !self.broad.touch_pairs.is_empty() {
+                    let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
+                    self.events.sample(b, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, sample, Some(tick));
+                }
                 self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, tick);
                 if emit || substep == 0 { self.sources.solved(); }
                 for i in 0..b.awake.len() {
@@ -1142,16 +1273,23 @@ impl Physics {
             b.velocity.spin[id] = moved.omega;
             b.place_shapes(id);
         }
+        if !self.broad.touch_pairs.is_empty() {
+            self.events.sample(b, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, events::TouchSample::Published, None);
+        }
         for id in self.sources.invalid_rotations.get_mut().drain(..) {
             b.meta[id].invalid_rotation = true;
             b.meta[id].recheck = false;
             b.meta[id].quiet = 0.0;
         }
         self.sleep_changed |= self.sleep.finish(b, &mut self.islands, dt, g);
+        self.events.finish(state, b, &self.sleep);
         let height = self.fallen.height(state, workspace);
         let hooks = engine.hooks.borrow();
         for index in 0..b.awake.len() {
             let id = b.awake[index];
+            let m = &mut b.meta[id];
+            let count = if m.world == workspace && !m.held && !self.sleep.sleeping(id) { m.member_count() } else { 0 };
+            m.publish_awake(&mut self.awake_parts, count);
             if std::mem::take(&mut b.meta[id].recheck) && self.sleep.sleeping(id) {
                 let m = &mut b.meta[id];
                 m.prepared = false;
@@ -1172,7 +1310,6 @@ impl Physics {
             let m = &mut b.meta[id];
             m.prepared = false;
             if m.held { continue; }
-            if m.world == workspace && !self.sleep.sleeping(id) { self.awake_parts += m.parts.len(); }
             let mut motion = if m.near {
                 let turn = if m.start_rot == b.rot[id] { Quat::IDENTITY } else { (b.rot[id] * m.start_rot.conjugate()).normalize() };
                 Motion { linear: b.velocity.linear[id], omega: b.velocity.spin[id], moved: b.pos[id] - m.start, single_position: None, turn,
@@ -1189,7 +1326,9 @@ impl Physics {
             } else { &b.parts[m.parts.clone()] };
             if below { self.fallen.parts.extend_from_slice(parts); }
             if m.invalid_rotation {
-                gravity::publish_invalid_rotation(state, &engine.reflection, &hooks, setup, parts, m.root, motion);
+                // In events/fall-assembly-root and fall-visual-members each follower kept
+                // its last finite pose and velocities through removal and reparenting.
+                gravity::publish_invalid_rotation(state, &engine.reflection, &hooks, setup, m.root, motion);
                 m.valid = false;
                 self.pending.add(m.root);
             } else {
@@ -1399,14 +1538,19 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
         if schedule.count > 0 { scene.advance(engine, &mut state, &setup, schedule); }
     }
     scene.reanchored.clear();
-    let departing = (!scene.fallen.parts.is_empty()).then(|| std::mem::take(&mut scene.fallen.parts));
-    let signals_pending = departing.is_some();
+    let fallen = (!scene.fallen.parts.is_empty()).then(|| std::mem::take(&mut scene.fallen.parts));
+    let spent = (!scene.events.spent.is_empty()).then(|| std::mem::take(&mut scene.events.spent));
+    let signals_pending = std::mem::take(&mut scene.events.deferred_touches) || fallen.is_some();
     state.physics = Some(scene);
-    if let Some(mut parts) = departing {
+    if let Some(mut spent) = spent {
+        for part in spent.drain(..) { let _ = events::sync_interest(engine, &mut state, part, events::InterestChange::Disconnect); }
+        state.physics.as_mut().expect("installed physics state").events.spent = spent;
+    }
+    if let Some(mut fallen) = fallen {
         drop(state);
-        fallen::remove_fallen(engine, &parts);
-        parts.clear();
-        engine.state.borrow_mut().physics.as_mut().expect("installed physics state").fallen.parts = parts;
+        fallen::remove_fallen(engine, &fallen);
+        fallen.clear();
+        engine.state.borrow_mut().physics.as_mut().expect("installed physics state").fallen.parts = fallen;
     }
     (skipped, signals_pending)
 }
@@ -1458,9 +1602,9 @@ mod tests {
         let mut make_box = |index, half, pos| {
             let part = InstanceId { index, generation: 1 };
             let body = bodies.add(world, &[part], gravity::Body { mass: 8.0, centre: pos, inertia: Mat3::IDENTITY }, false);
-            Collider { body, part, shape: Shape::Box { half }, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
+            Collider { body, part, serial: index, entered: 0, shape: Shape::Box { half }, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
                 pose: Pose { pos, rot: Mat3::IDENTITY }, part_index: 0, centre: Vec3::ZERO, half, group: 0, mask: 0,
-                material: Material::from_properties([0.0; 6]) }
+                collidable: true, can_touch: true, interested: false, material: Material::from_properties([0.0; 6]) }
         };
         let mut base = make_box(1, Vec3::new(2.5, 0.3, 2.5), Vec3::ZERO);
         let mut cargo = make_box(2, Vec3::splat(0.9), Vec3::new(0.1, 1.22, 0.0));
@@ -1644,6 +1788,7 @@ mod tests {
             local r, l = workspace.PhysicsVisuals.VisualRoot, workspace.PhysicsVisuals.VisualLimb
             assert(math.abs(r.AssemblyLinearVelocity.X - 12) < 0.0001)
             assert(math.abs(l.AssemblyLinearVelocity.X - 12) < 0.0001)
+            assert(workspace:GetNumAwakeParts() == 3)
             assert((r.Position - l.Position).Magnitude < 0.0001)
             r.Motor6D.Enabled = false
         "#);

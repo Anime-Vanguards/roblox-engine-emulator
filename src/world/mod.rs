@@ -827,3 +827,8 @@ pub(crate) fn placement(dom: &crate::dom::Dom, reflection: &super::Reflection, w
 pub fn terrain(engine: &Engine, workspace: InstanceId) -> Option<InstanceId> {
     crate::services::starting::terrain(engine, workspace)
 }
+
+/// Studio 0.747 events/explosion-terrain: a radius-8 crater in solid rock reduced
+/// occupancy from 216 to 180.15625. In events/explosion-crater the spherical cut
+/// matched FillBall(Air) on rock and preserved water. Terrain owns the voxel write.
+fn excavate_explosion_crater(_engine: &Engine, _terrain: InstanceId, _centre: glam::Vec3, _radius: f32) {}

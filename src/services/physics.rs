@@ -1104,6 +1104,19 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         // COLLISION_GROUP_PART, COLLISION_MASK_PART; the parts of a WorldModel with groups of its own were not measured)
         let (parts, grouped) = if matches!(world, Owner::Shared) { shared.parts_in(engine, pair) } else { (0, 0) };
         charge_on(&engine.state.borrow(), crate::cost::COLLISION_MASK_CALL + parts as f64 * crate::cost::COLLISION_GROUP_PART + grouped as f64 * crate::cost::COLLISION_MASK_PART);
+        if engine.options.physics && let Some(data_model) = engine.world.get() {
+            let mut state = engine.state.borrow_mut();
+            let State { dom, physics, .. } = &mut *state;
+            if let Some(scene) = physics {
+                scene.mask_written(if world == Owner::Shared { pair } else { 0 }, |root, part| {
+                    let owner = if root == data_model.workspace || dom.boolean(root, shared.use_workspace) == Some(true) {
+                        Owner::Shared
+                    } else { Owner::Model(root) };
+                    let group = dom.number(part, shared.group_id).unwrap_or(0.0);
+                    owner == world && (0.0..32.0).contains(&group) && pair & (1 << group as u32) != 0
+                });
+            }
+        }
         shared.changed(engine, world, false, outside);
         Ok(none())
     }));

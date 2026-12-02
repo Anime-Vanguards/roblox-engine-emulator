@@ -376,6 +376,7 @@ pub fn event_signal(state: &mut State, reflection: &Reflection, id: InstanceId, 
     let declaring = reflection.declaring_class(state.dom.at(id).class, name);
     let label = format!("{}.{}", reflection.class(declaring).name, reflection.name(name));
     let signal = state.signals.create_labelled(Str::from(reflection.name(name)), Str::from(label.as_str()));
+    if state.physics.is_some() { crate::world::physics::events::signal_created(state, id, name, signal); }
     state
         .dom
         .at_mut(id)
@@ -1509,6 +1510,8 @@ fn reparent(
     // (out of the old parent and under the new one, its home in the tree worked out once: dom.rs reparent; a client looks for the
     // child from the start of its old parent's list, in the order it keeps them in: cost.rs CHILD_SEARCHED)
     let unchanged_before = state.dom.structure_version == sv_at_walk;
+    let workspace_crossing = super::world::physics::events::workspace_crossing(state, reflection, &old_chain, &new_chain);
+    if workspace_crossing == Some(false) { super::world::physics::events::withdraw_tree(state, reflection, id, false); }
     let searched = state.dom.reparent(id, new_parent);
     let sv_after_reparent = state.dom.structure_version;
     if searched > 0 {
@@ -1609,6 +1612,7 @@ fn reparent(
     // Joints and parts entering a WorldRoot link up, and those leaving every world leave their parts' lists of active joints
     // (world::joints)
     super::world::joints::reparented(state, reflection, hooks, id, old_parent, new_parent);
+    if workspace_crossing == Some(true) { super::world::physics::events::withdraw_tree(state, reflection, id, true); }
     if !state.joints.grid_links.is_empty() || state.spatial.has_pending() {
         super::world::broadphase::settle(state, reflection);
     }

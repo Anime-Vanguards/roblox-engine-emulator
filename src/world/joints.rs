@@ -3806,6 +3806,7 @@ pub fn bulk_moves(state: &mut State, moving: bool) {
         state.joints.bulk += 1;
     } else {
         state.joints.bulk = state.joints.bulk.saturating_sub(1);
+        super::broadphase::finish_touch_placement(state);
     }
 }
 
@@ -5963,6 +5964,7 @@ pub fn end_batch(state: &mut State, reflection: &Reflection, hooks: &Hooks) {
     if work > 0.0 {
         state.sched.charge_priced(work);
     }
+    super::broadphase::finish_touch_placement(state);
 }
 
 /// Workspace:UnjoinFromOutsiders(objects): every active joint between a listed part and a part that is not listed leaves the

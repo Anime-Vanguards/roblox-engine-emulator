@@ -1847,7 +1847,8 @@ mod tests {
                 let floor_id = bodies.add(world, &[floor_part], Body { mass: 1.0, centre: Vec3::new(0.0, -0.5, 0.0), inertia: Mat3::IDENTITY }, true);
                 bodies.part_pose.push(Pose::IDENTITY);
                 bodies.shapes.push(Collider {
-                    body: floor_id, part: floor_part, shape: Shape::Box { half: Vec3::new(200.0, 0.5, 200.0) },
+                    body: floor_id, part: floor_part, serial: floor_part.index, entered: 0, collidable: true, can_touch: true, interested: false,
+                    shape: Shape::Box { half: Vec3::new(200.0, 0.5, 200.0) },
                     local: Pose::IDENTITY, from_body: Pose::IDENTITY, pose: Pose { pos: Vec3::new(0.0, -0.5, 0.0), rot: Mat3::IDENTITY },
                     part_index: 0, centre: Vec3::ZERO, half: Vec3::new(200.0, 0.5, 200.0), group: 1, mask: u32::MAX, material: mat,
                 });
@@ -1869,9 +1870,10 @@ mod tests {
                     let half = Vec3::splat(0.5);
                     let shape = if idx % 17 == 0 { Shape::Wedge { half } } else { Shape::Box { half } };
                     bodies.shapes.push(Collider {
-                        body: id, part, shape, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
+                        body: id, part, serial: part.index, entered: 0, collidable: idx != 0 && idx != 2, can_touch: true, interested: idx <= 2,
+                        shape, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
                         pose: Pose { pos, rot: Mat3::IDENTITY }, part_index: part_idx, centre: Vec3::ZERO, half,
-                        group: 1, mask: u32::MAX, material: mat,
+                        group: 1, mask: if idx == 0 { 0 } else { u32::MAX }, material: mat,
                     });
                     bodies.part_shapes.push(shape_idx..shape_idx + 1);
                     bodies.meta[id].shapes = shape_idx..shape_idx + 1;
@@ -1893,7 +1895,21 @@ mod tests {
                 let mut broad = Broad::default();
                 broad.topology(&bodies);
                 broad.sleeping_changed(&bodies, &mut sleep);
-                broad.find(&bodies, 1.0 / 60.0, MARGIN, Some(Vec3::NEG_Y * 196.2));
+                let sweep = |broad: &mut Broad, groups| broad.find(&bodies, 1.0 / 60.0, MARGIN, Some(Vec3::NEG_Y * 196.2), groups);
+                sweep(&mut broad, None);
+                assert!(broad.touch_pairs.is_empty());
+                let solid = broad.pairs.clone();
+                let waking = broad.wake.clone();
+                let indices = |pairs: &[super::super::broad::Pair]| pairs.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>();
+                sweep(&mut broad, Some(false));
+                let unrestricted = indices(&broad.touch_pairs);
+                assert!(unrestricted.contains(&(0, 1)) && unrestricted.contains(&(0, 2)) && unrestricted.contains(&(0, 3)));
+                sweep(&mut broad, Some(true));
+                let restricted = indices(&broad.touch_pairs);
+                assert!(!restricted.contains(&(0, 1)) && restricted.contains(&(0, 2)) && restricted.contains(&(0, 3)));
+                assert!(solid == broad.pairs && waking == broad.wake);
+                assert!(broad.pairs.contains(&super::super::broad::Pair(0, 2)));
+                assert!(!broad.pairs.iter().any(|p| p.0 == 1 || p.1 == 1 || p.0 == 3 || p.1 == 3));
                 assert!(broad.pairs.len() >= 1500);
                 assert!(!broad.wake.is_empty());
                 if threads == 1 {
@@ -1919,7 +1935,7 @@ mod tests {
                 let lin_bits: Vec<[u32; 3]> = bodies.velocity.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect();
                 let spin_bits: Vec<[u32; 3]> = bodies.velocity.spin.iter().map(|v| v.to_array().map(f32::to_bits)).collect();
                 let corr_bits: Vec<[u32; 3]> = bodies.correction.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect();
-                (pairs_bits, wake_bits, lin_bits, spin_bits, corr_bits)
+                (pairs_bits, unrestricted, restricted, wake_bits, lin_bits, spin_bits, corr_bits)
             })
         };
         let baseline = run(1);

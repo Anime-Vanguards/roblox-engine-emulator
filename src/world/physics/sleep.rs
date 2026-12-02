@@ -1,6 +1,6 @@
 use glam::Vec3;
 use crate::InstanceId;
-use super::{body::{Bodies, BodyId}, island::Islands};
+use super::{body::{Bodies, BodyId}, events::Events, island::Islands};
 
 // Creator Hub, Physics / Sleep system. Angular thresholds measure rim speed in studs/s.
 // Studio 0.747 sleep-speeds, a two-stud block on a frictionless plane: 0.32 stops, 0.329 keeps moving.
@@ -35,22 +35,22 @@ impl Sleep {
 
     pub fn sleeping(&self, id: BodyId) -> bool { self.group[id] != NONE }
 
-    pub fn wake(&mut self, bodies: &mut Bodies, id: BodyId) -> bool {
+    pub fn wake(&mut self, bodies: &mut Bodies, id: BodyId, events: &mut Events) -> bool {
         let root = self.group[id];
         bodies.meta[id].quiet = 0.0;
         if root == NONE { return false; }
-        self.release(bodies, root, false, None);
+        self.release(bodies, root, false, None, events);
         true
     }
 
-    pub fn recheck(&mut self, bodies: &mut Bodies, id: BodyId) -> bool {
+    pub fn recheck(&mut self, bodies: &mut Bodies, id: BodyId, events: &mut Events) -> bool {
         let group = self.group[id];
         if group == NONE { return false; }
-        self.release(bodies, group, true, None);
+        self.release(bodies, group, true, None, events);
         true
     }
 
-    pub fn gravity_changed(&mut self, bodies: &mut Bodies, world: InstanceId, first: usize) -> bool {
+    pub fn gravity_changed(&mut self, bodies: &mut Bodies, world: InstanceId, first: usize, events: &mut Events) -> bool {
         let mut changed = false;
         for root in 0..self.head.len() {
             if self.head[root] != NONE && bodies.meta[root].world == world {
@@ -59,14 +59,14 @@ impl Sleep {
                 // last half step shared a frame with a coarse one. Ordinary-clock server takes
                 // also used a finer wake grade. The role itself does not select it.
                 let change = super::rows::RateChange { tick: first.saturating_add(62), before: 2 };
-                self.release(bodies, root, true, Some(change));
+                self.release(bodies, root, true, Some(change), events);
                 changed = true;
             }
         }
         changed
     }
 
-    fn release(&mut self, bodies: &mut Bodies, root: BodyId, keep_quiet: bool, rate_change: Option<super::rows::RateChange>) {
+    fn release(&mut self, bodies: &mut Bodies, root: BodyId, keep_quiet: bool, rate_change: Option<super::rows::RateChange>, events: &mut Events) {
         let mut current = self.head[root];
         self.head[root] = NONE;
         while current != NONE {
@@ -76,6 +76,7 @@ impl Sleep {
             if !keep_quiet { bodies.meta[current].quiet = 0.0; }
             bodies.meta[current].prepared = false;
             bodies.activate(current);
+            events.woke(&bodies.parts[bodies.meta[current].parts.clone()]);
             self.changed.push(current);
             bodies.notice(current, super::rows::BodyChangeKind::Woke);
             current = self.next[current];

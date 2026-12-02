@@ -663,6 +663,9 @@ fn wait_signal(lua: &Lua, engine: &Engine, args: LuaMultiValue) -> Ret {
     super::refuse_unyieldable(&thread, super::NOT_YIELDABLE_WAIT)?;
     if let Some(id) = signal {
         refs::admit(engine, Hold::Wait, "Wait")?;
+        if flags & crate::signal::FLAG_TOUCH != 0 && engine.options.physics {
+            crate::world::physics::events::subscribe(engine, &mut state, id)?;
+        }
         // (an equipped Tool's Equipped resumes it at the next resumption point: services/tools.rs)
         if (flags & crate::signal::FLAG_EQUIPPED) != 0 && state.collection.tools.has_held() {
             if let Some(thread) = crate::services::tools::waiting_in_state(&mut state, &engine.reflection, id, thread) {
@@ -755,6 +758,9 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
         let name = signal.map_or_else(|| "signal".to_string(), |signal| state.signals.get(signal).name.to_str_lossy().into_owned());
         let verb = if parallel { "ConnectParallel" } else if once { "Once" } else { "Connect" };
         crate::boundary::record_named(crate::boundary::Kind::Event, "RBXScriptSignal", &format!("{verb}({name})"), crate::cost::CONNECT);
+    }
+    if let Some(id) = signal && flags & crate::signal::FLAG_TOUCH != 0 && engine.options.physics {
+        crate::world::physics::events::subscribe(engine, &mut state, id)?;
     }
     let connection = match signal {
         Some(signal) => state.signals.connect_with(signal, callback, once, parallel),
@@ -868,7 +874,10 @@ fn register_signals(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                     crate::boundary::enter(lua.state());
                     crate::boundary::record_named(crate::boundary::Kind::Event, "RBXScriptConnection", "Disconnect", crate::cost::DISCONNECT);
                 }
+                let touch = engine.options.physics.then(|| state.signals.connection(connection.0).map(|c| c.signal))
+                    .flatten().filter(|&signal| state.signals.flags(signal) & crate::signal::FLAG_TOUCH != 0);
                 state.signals.disconnect(connection.0);
+                if let Some(signal) = touch { crate::world::physics::events::disconnected(&engine, &mut state, signal); }
             }
         }
         Ok(())

@@ -7,6 +7,7 @@ use crate::world::gravity::{Body, Motion};
 pub type BodyId = usize;
 
 pub(super) struct Assembly {
+    pub(super) published_awake: usize,
     pub parts: Range<usize>,
     pub shapes: Range<usize>,
     pub world: InstanceId,
@@ -47,6 +48,16 @@ pub(super) struct Assembly {
 }
 
 impl Assembly {
+    /// Replace this assembly's contribution to Workspace:GetNumAwakeParts.
+    pub fn publish_awake(&mut self, total: &mut usize, count: usize) {
+        if self.published_awake != count {
+            *total = *total - self.published_awake + count;
+            self.published_awake = count;
+        }
+    }
+
+    /// Studio 0.747 events/awake-visual-members counts every welded follower, including massless visual parts.
+    pub fn member_count(&self) -> usize { self.parts.len() + self.visual_parts }
     pub fn clock(&self) -> super::rows::Clock {
         self.driven_rate.clock(super::rows::Clock { stride: self.stride, rate_change: self.rate_change })
     }
@@ -55,6 +66,8 @@ impl Assembly {
 pub(super) struct Collider {
     pub body: BodyId,
     pub part: InstanceId,
+    pub serial: u32,
+    pub entered: u64,
     pub shape: Shape,
     /// Origin and axes in the part's local frame. Convex pieces of a part have separate poses.
     pub local: Pose,
@@ -66,6 +79,9 @@ pub(super) struct Collider {
     pub half: Vec3,
     pub group: u32,
     pub mask: u32,
+    pub collidable: bool,
+    pub can_touch: bool,
+    pub interested: bool,
     pub material: Material,
 }
 
@@ -261,6 +277,7 @@ impl Bodies {
         let rate_change = previous.and_then(|m| m.rate_change);
         let early_half_step = previous.is_some_and(|m| m.early_half_step);
         put(&mut self.meta, id, Assembly {
+            published_awake: 0,
             root, mass: body.mass, valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
             first, anchored, refresh: true, prepared: false, near: false, pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, flight_end: 0, contact: false, constrained: false, held: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, radius: 0.0,
             flight_shape: super::FlightShape::Other, flight_drift: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO,
@@ -578,6 +595,11 @@ mod tests {
         let id = bodies.add(world, &[part], Body { mass: 1.0, centre: Vec3::new(1.0, 2.0, 3.0), inertia: Mat3::IDENTITY }, false);
         bodies.shapes.push(Collider {
             part,
+            serial: part.index,
+            entered: 0,
+            collidable: true,
+            can_touch: true,
+            interested: false,
             body: id,
             shape: Shape::Ball { r: 1.0 },
             local: Pose::IDENTITY,

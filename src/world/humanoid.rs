@@ -345,10 +345,13 @@ fn free(state: &mut State, reflection: &Reflection, names: &Names, part: Instanc
 /// Whether a ForceField protects the Humanoid from TakeDamage (module documentation).
 fn protected(state: &State, reflection: &Reflection, names: &Names, id: InstanceId) -> bool {
     let Some(field) = names.force_field else { return false };
-    let mut at = root_of(state, reflection, names, id);
+    field_protects(state, reflection, names.workspace, field, root_of(state, reflection, names, id))
+}
+
+pub(super) fn field_protects(state: &State, reflection: &Reflection, workspace: ClassId, field: ClassId, mut at: Option<InstanceId>) -> bool {
     while let Some(holder) = at {
         let instance = state.dom.at(holder);
-        if reflection.class(instance.class).is_a(names.workspace) {
+        if reflection.class(instance.class).is_a(workspace) {
             return false;
         }
         if state.dom.find_child_of_class(holder, field).is_some() {

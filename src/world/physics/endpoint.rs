@@ -151,7 +151,7 @@ impl Physics {
                 && self.bodies.inv_mass[next.body] > 0.0 && self.sleep.sleeping(next.body) {
                 // A new constraint can first acquire a hidden member while the carrier sleeps.
                 // Source activation observes this wake in the same step as the resolved binding.
-                self.sleep_changed |= self.sleep.wake(&mut self.bodies, next.body);
+                self.sleep_changed |= self.sleep.wake(&mut self.bodies, next.body, &mut self.events);
             }
             self.bodies.endpoints.bind(part, binding);
         }

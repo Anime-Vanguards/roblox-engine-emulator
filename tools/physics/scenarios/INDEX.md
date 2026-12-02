@@ -135,8 +135,13 @@
 | `events/fall-height` | Follow free, anchored and welded parts across the height plane, including their containing models and retained references. | `fallen`, `limits` |
 | `events/fall-visual-members` | Follow both welded members through a height crossing or invalid motion, then read their retained poses after reparenting. | `fallen`, `assembly` |
 | `events/filter-mask-contacts` | Follow sustained overlaps across used, unused and repeated mask writes on spinning or stationary singletons and welds. | `filters`, `touch`, `groups` |
+| `events/filter-restart-order` | Track six sustained overlaps across repeated group mask writes, then swap which bodies spin. | `filters`, `touch`, `groups`, `sleep` |
+| `events/filter-sleep-participants` | Identify which sleeping bodies wake after a mask write by anchoring each one and reading the awake count. | `filters`, `groups`, `awake`, `sleep` |
 | `events/filter-switch-causes` | Record both touch endpoints while a local NoCollisionConstraint and collision groups change on separate frames. | `filters`, `touch`, `constraint` |
 | `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
+| `events/invalid-first-step` | Read ancestry, retained motion and the target after a rocket starts at its target center, with and without contact. | `fallen`, `mover` |
+| `events/invalid-mass` | Read the parent, root and motion of singly and jointly invalid parts at creation, density changes and anchor release. | `fallen`, `sleep` |
+| `events/invalid-mass-motion` | Read each member’s retained rotation and velocities after invalidating still or spinning single parts and welded pairs. | `fallen` |
 | `events/invalid-publication` | Follow the pose, velocities and ancestry of a driven part through removal and reparenting. | `limits`, `removal` |
 | `events/invalid-writes` | Read the pose and velocities immediately after nonfinite assignments to free, anchored and corrected parts. | `limits`, `removal` |
 | `events/pair-filter` | Compare contact response and touch signals when collision groups or a NoCollisionConstraint change during contact. | `filters`, `touch` |
@@ -155,6 +160,7 @@
 | `events/touch-sleep` | Subscribe to a sleeping contact and move its floor while observing the events and awake count. | `touch`, `sleep` |
 | `events/touch-solids` | Read touching parts at the faces and corners of cylinders, balls and wedges. | `touch`, `geometry` |
 | `events/touch-teleport` | Move a sensor and body through contact and separation within and across simulation frames. | `touch`, `filters` |
+| `events/touch-weld-rebuild` | Observe both touch receivers and overlap queries while an active weld merges or splits a persistently overlapping part. | `touch`, `weld`, `filters` |
 | `filters/anchored-touch-tangency` | Query two anchored sensors at exact face contact and at 0.01 stud of overlap with one touch listener. | `filters`, `can-touch`, `query`, `tangency` |
 | `filters/disable-floor` | Turn off collision on the support after landing and trace the box through the floor. | `filters`, `can-collide`, `touch` |
 | `filters/enable-floor` | Enable a floor before contact and trace the moving box as the floor catches it. | `filters`, `can-collide`, `touch` |
