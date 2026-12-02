@@ -95,6 +95,31 @@ fn articulated_hidden_hinges_follow_their_own_fixed_support() {
 }
 
 #[test]
+fn articulated_new_hidden_hinge_wakes_its_sleeping_carrier() {
+    check(r#"
+        local anchor, carrier, joint, fixed, mobile = pair("HingeConstraint", true)
+        joint.Enabled = false
+        joint.Parent = workspace
+        anchor.CanTouch, anchor.CanQuery = false, false
+        local mark = Instance.new("Part")
+        mark.Size, mark.Massless = Vector3.one, true
+        mark.CanCollide, mark.CanTouch, mark.CanQuery = false, false, false
+        mark.CFrame, mark.Parent = carrier.CFrame + Vector3.xAxis, workspace
+        carrier.RootPriority = 127
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = carrier, mark, carrier
+        fixed.Position, mobile.Parent = Vector3.new(1, 0.25, 0), mark
+        step(70)
+        near((fixed.WorldPosition - mobile.WorldPosition).Magnitude, 0.25, 0.0001)
+        joint.Enabled = true
+        step(8)
+        assert(joint.Active)
+        near((fixed.WorldPosition - mobile.WorldPosition).Magnitude, 0, 0.001)
+        near(carrier.Position.Y, 40.25, 0.001)
+    "#);
+}
+
+#[test]
 fn articulated_hidden_welded_joint_uses_the_carriers_pose_after_sleep() {
     check(r#"
         local anchor, moving, joint, first, second = pair("HingeConstraint", true)
