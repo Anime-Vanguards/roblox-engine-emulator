@@ -19,10 +19,13 @@ use rustc_hash::FxHashMap;
 
 use super::{Behaviors, method, values};
 use crate::{
-    Engine, InstanceId, NameId,
-    instance as core,
+    ClassId, Engine, InstanceId, NameId,
+    dom::flags,
+    instance::{self as core, Member, WriteGate},
     lua::{
-        Flow, convert, instance::assign, instance::get, instance_value, none, raise_plain, typeof_value,
+        Flow, convert,
+        instance::{WritePlan, assign, get, script_set_property_planned, volume_for, write_flags, write_plan},
+        instance_value, none, raise_plain, typeof_value,
         types::LTweenInfo,
     },
     reflection::{EngineType, EnumItemId, Reflection, ScriptType},
@@ -228,12 +231,29 @@ enum NumberKind {
     Float,
 }
 
+#[derive(Clone, Copy)]
+struct FastWrite {
+    class: ClassId,
+    prop_id: u32,
+    plan: WritePlan,
+}
+
+enum StartVal {
+    Value(Value),
+    Lua(LuaValue),
+}
+
 struct Property {
     name: NameId,
+    /// Cached Luau string key for `name` (used by `capture` and slow `assign` fallback).
+    key: LuaValue,
     goal: LuaValue,
+    /// Rust `Value` form of `goal` for non-CFrame properties (eliminates `from_lua` per step).
+    goal_value: Option<Value>,
     kind: Kind,
     script_type_name: String,
     number: NumberKind,
+    fast_write: Option<FastWrite>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -246,8 +266,8 @@ struct TweenData {
     /// None: made with no instance (and so no goals), which plays without end ([`create`])
     target: Option<InstanceId>,
     properties: Vec<Property>,
-    style: String,
-    direction: String,
+    style: EaseStyle,
+    direction: EaseDirection,
     time: f64,
     delay: f64,
     repeat_count: f64,
@@ -256,7 +276,9 @@ struct TweenData {
     delay_elapsed: f64,
     elapsed: f64,
     iteration: f64,
-    start: Option<Vec<LuaValue>>,
+    start: Option<Vec<StartVal>>,
+    /// Index in `Tweens::active` while listed (`None` otherwise), making `unlist` and `Play` O(1).
+    active_pos: Option<usize>,
 }
 
 #[derive(Default)]
@@ -271,20 +293,25 @@ struct Tweens {
     /// Tweens a later Play() took their last property from: out of `active` at that Play(), cancelled at the next step's start in
     /// the order of those Play() calls if still playing, delayed or paused then (one played again in between is cancelled too)
     displaced: Vec<InstanceId>,
-    /// PlaybackState's items, read by id in the step
+    /// PlaybackState's items and Completed event name, cached by id at install
     states: States,
 }
 
 #[derive(Default, Clone, Copy)]
 struct States {
     name: Option<NameId>,
+    completed_event: Option<NameId>,
+    begin: Option<EnumItemId>,
     playing: Option<EnumItemId>,
     delayed: Option<EnumItemId>,
     paused: Option<EnumItemId>,
+    completed: Option<EnumItemId>,
+    cancelled: Option<EnumItemId>,
 }
 
 impl States {
     /// Whether `state` is one of `items` (a missing item matches nothing)
+    #[inline]
     fn is(state: Option<EnumItemId>, items: &[Option<EnumItemId>]) -> bool {
         state.is_some() && items.contains(&state)
     }
@@ -292,14 +319,10 @@ impl States {
 
 type Shared = Rc<RefCell<Tweens>>;
 
-fn lerp(_lua: &Lua, kind: Kind, number: NumberKind, a: &LuaValue, b: &LuaValue, t: f64) -> LuaResult<Value> {
-    let (va, vb) = (convert::from_lua(a), convert::from_lua(b));
-    Ok(match (kind, &va, &vb) {
-        (Kind::CFrame, _, _) => match a {
-            LuaValue::UserData(ud) => convert::from_lua(&ud.call_method::<LuaValue>("Lerp", (b.clone(), t))?),
-            _ => vb.clone(),
-        },
-        _ => lerp_value(kind, number, &va, &vb, t),
+fn lerp_cframe(a: &LuaValue, b: &LuaValue, t: f64) -> LuaResult<Value> {
+    Ok(match a {
+        LuaValue::UserData(ud) => convert::from_lua(&ud.call_method::<LuaValue>("Lerp", (b.clone(), t))?),
+        _ => convert::from_lua(b),
     })
 }
 
@@ -364,14 +387,9 @@ fn tween_of(args: &super::Args) -> Result<InstanceId, Flow> {
     args.instance(0).ok_or_else(|| Flow::Error(crate::ScriptError::plain("Expected ':' not '.' calling member function")))
 }
 
-fn state_name(engine: &Engine, tween: InstanceId) -> String {
-    let playback = engine.reflection.name_id("PlaybackState");
-    let item = playback.and_then(|p| engine.state.borrow().dom.raw_get(tween, p).and_then(Value::as_enum));
-    item.map_or_else(|| "Begin".to_string(), |item| engine.reflection.enum_item_info(item).name.to_string())
-}
-
-fn set_state(engine: &Engine, tween: InstanceId, name: &str) {
-    let (Some(playback), Some(item)) = (engine.reflection.name_id("PlaybackState"), engine.reflection.enum_item("PlaybackState", name)) else {
+#[inline]
+fn set_state_item(engine: &Engine, states: States, tween: InstanceId, item: Option<EnumItemId>) {
+    let (Some(playback), Some(item)) = (states.name, item) else {
         return;
     };
     let hooks = engine.hooks.borrow();
@@ -380,22 +398,32 @@ fn set_state(engine: &Engine, tween: InstanceId, name: &str) {
 }
 
 /// PlaybackState changes first, then Completed (both deferred events). A listed tween stays listed until a step reaches it.
-fn finish(engine: &Engine, tween: InstanceId, name: &str) {
-    set_state(engine, tween, name);
-    if let (Some(completed), Some(item)) = (engine.reflection.name_id("Completed"), engine.reflection.enum_item("PlaybackState", name)) {
+#[inline]
+fn finish_item(engine: &Engine, states: States, tween: InstanceId, item: Option<EnumItemId>) {
+    set_state_item(engine, states, tween, item);
+    if let (Some(completed), Some(item)) = (states.completed_event, item) {
         core::fire_event(&mut engine.state.borrow_mut(), tween, completed, vec![Value::EnumItem(item)]);
     }
 }
 
 /// The tween's PlaybackState item.
+#[inline]
 fn state_item(engine: &Engine, states: States, tween: InstanceId) -> Option<EnumItemId> {
     engine.state.borrow().dom.raw_get(tween, states.name?).and_then(Value::as_enum)
 }
 
-/// Takes a tween out of the step's list, the list's last taking its place (and lets it go); false if it was not listed.
+/// Takes a tween out of the step's list in O(1), the list's last taking its place (and lets it go); false if it was not listed.
 fn unlist(engine: &Engine, shared: &mut Tweens, tween: InstanceId) -> bool {
-    let Some(index) = shared.active.iter().position(|t| *t == tween) else { return false };
+    let Some(index) = shared.data.get_mut(&tween).and_then(|data| data.active_pos.take()) else {
+        return false;
+    };
+    debug_assert_eq!(shared.active.get(index).copied(), Some(tween));
     shared.active.swap_remove(index);
+    if let Some(&moved) = shared.active.get(index)
+        && let Some(moved_data) = shared.data.get_mut(&moved)
+    {
+        moved_data.active_pos = Some(index);
+    }
     engine.state.borrow_mut().dom.unpin(tween);
     true
 }
@@ -550,7 +578,28 @@ fn create(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, args: &super::Args) -
             ));
         }
         let number = number_kind(info);
-        properties.push(Property { name: info.name, goal, kind, script_type_name: info.script_type_name.to_string(), number });
+        let key_value = LuaValue::String(lua.create_string(reflection.name(info.name))?);
+        let goal_value = (kind != Kind::CFrame).then(|| convert::from_lua(&goal));
+        let fast_write = if kind != Kind::CFrame && engine.member_name(class, info.name) == info.name {
+            match engine.resolve_member(class, info.name) {
+                Member::Property { property: Some(prop_id), setter: false, write: WriteGate::Open, .. } if !info.read_only => {
+                    Some(FastWrite { class, prop_id, plan: write_plan(engine, class, info.name) })
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        properties.push(Property {
+            name: info.name,
+            key: key_value,
+            goal,
+            goal_value,
+            kind,
+            script_type_name: info.script_type_name.to_string(),
+            number,
+            fast_write,
+        });
     }
     // (a tween made on a part's place or motion reads it, as a script's read does: world/gravity.rs placed_read; measured for Velocity)
     if let Some(target) = target {
@@ -564,8 +613,8 @@ fn create(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, args: &super::Args) -
         TweenData {
             target,
             properties,
-            style: reflection.enum_item_info(info.easing_style).name.to_string(),
-            direction: reflection.enum_item_info(info.easing_direction).name.to_string(),
+            style: EaseStyle::from_name(&reflection.enum_item_info(info.easing_style).name),
+            direction: EaseDirection::from_name(&reflection.enum_item_info(info.easing_direction).name),
             time: f32r(info.time()),
             delay: f32r(info.delay()),
             repeat_count: info.repeats(),
@@ -575,6 +624,7 @@ fn create(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, args: &super::Args) -
             elapsed: 0.0,
             iteration: 0.0,
             start: None,
+            active_pos: None,
         }
     };
     let tween = {
@@ -602,20 +652,20 @@ fn create(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, args: &super::Args) -
 
 /// Captures the start values (read when the playing phase begins).
 fn capture(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId) -> LuaResult<()> {
-    let (target, entries): (Option<InstanceId>, Vec<(NameId, String, LuaValue)>) = {
+    let (target, entries): (Option<InstanceId>, Vec<(LuaValue, Kind, String, LuaValue)>) = {
         let shared = tweens.borrow();
         let data = &shared.data[&tween];
-        (data.target, data.properties.iter().map(|p| (p.name, p.script_type_name.clone(), p.goal.clone())).collect())
+        (data.target, data.properties.iter().map(|p| (p.key.clone(), p.kind, p.script_type_name.clone(), p.goal.clone())).collect())
     };
     let Some(target) = target else { return Ok(()) };
-    let mut start = Vec::new();
-    for (name, kind, goal) in entries {
-        let key = LuaValue::String(lua.create_string(engine.reflection.name(name))?);
+    let mut start = Vec::with_capacity(entries.len());
+    for (key, kind, type_name, goal) in entries {
         let value = match get(lua, engine, target, &key) {
-            Ok(value) if typeof_value(engine, &value) == kind => value,
+            Ok(value) if typeof_value(engine, &value) == type_name => value,
             _ => goal,
         };
-        start.push(value);
+        let stored = if kind == Kind::CFrame { StartVal::Lua(value) } else { StartVal::Value(convert::from_lua(&value)) };
+        start.push(stored);
     }
     tweens.borrow_mut().data.get_mut(&tween).unwrap().start = Some(start);
     Ok(())
@@ -626,44 +676,196 @@ enum End {
     Start,
 }
 
+#[inline]
+fn warn_flow(engine: &Engine, flow: Flow) {
+    match flow {
+        Flow::Error(error) => engine.warn(format!("Tween: {}", error.message)),
+        Flow::Fail(error) => engine.warn(format!("Tween: {}", crate::scheduler::error_message(&error))),
+        Flow::Yield => {}
+        Flow::Raised(value) => engine.warn(format!("Tween: {}", Flow::raised_text(&value))),
+    }
+}
+
+/// Applies `convert::coerce` + `volume_for` rules directly on a lerped Rust [`Value`] for plain
+/// non-CFrame, non-setter writable properties (100% bit-exact with `assign` -> `coerce` -> `script_set_property`).
+#[inline]
+fn coerce_fast(engine: &Engine, target: InstanceId, name: NameId, kind: Kind, fast: &FastWrite, mut value: Value) -> Result<Value, Flow> {
+    match (kind, &mut value) {
+        (Kind::Number, Value::Number(number)) => {
+            let info = engine.reflection.property(fast.prop_id);
+            let mut n = convert::number_for(engine, info, *number);
+            if let Some(refused) = convert::refused_number(engine, info, n) {
+                return Err(refused);
+            }
+            if fast.plan.flags & write_flags::VOLUME != 0 {
+                volume_for(engine, target, name, &mut n);
+            }
+            *number = n;
+            Ok(value)
+        }
+        (Kind::Vector2, Value::Vector2(v)) => {
+            let info = engine.reflection.property(fast.prop_id);
+            *v = convert::vector2_for(info, *v);
+            Ok(value)
+        }
+        (Kind::Vector3, Value::Vector3(v)) => {
+            let info = engine.reflection.property(fast.prop_id);
+            Ok(convert::vector3_for(engine, info, v.x, v.y, v.z))
+        }
+        _ => Ok(value),
+    }
+}
+
+/// Which properties of `data` are still owned by `tween` (inline bitmask for <= 64 properties, zero allocation).
+enum Owned {
+    Mask(u64),
+    List(Vec<usize>),
+}
+
+impl Owned {
+    fn collect(shared: &Tweens, tween: InstanceId, data: &TweenData) -> Self {
+        let len = data.properties.len();
+        if len <= 64 {
+            let mut mask = 0u64;
+            for (index, prop) in data.properties.iter().enumerate() {
+                if owns(shared, tween, data, prop.name) {
+                    mask |= 1u64 << index;
+                }
+            }
+            Owned::Mask(mask)
+        } else {
+            Owned::List((0..len).filter(|&i| owns(shared, tween, data, data.properties[i].name)).collect())
+        }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        match self {
+            Owned::Mask(mask) => *mask == 0,
+            Owned::List(list) => list.is_empty(),
+        }
+    }
+
+    #[inline]
+    fn for_each(&self, mut f: impl FnMut(usize)) {
+        match self {
+            Owned::Mask(mask) => {
+                let mut mask = *mask;
+                while mask != 0 {
+                    let index = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    f(index);
+                }
+            }
+            Owned::List(list) => {
+                for &index in list {
+                    f(index);
+                }
+            }
+        }
+    }
+}
+
 /// Writes the owned properties at `alpha`, or at the end of an iteration. Destroyed targets keep
 /// being written, like Studio's.
-fn write(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId, owned: &[usize], alpha: Option<f64>, end: Option<End>) -> LuaResult<()> {
-    let (target, eased, entries) = {
+fn write(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId, owned: &Owned, alpha: Option<f64>, end: Option<End>) -> LuaResult<()> {
+    // Fast path: when every owned property has a precomputed `FastWrite` and `target` matches its
+    // recorded class and is not a `BUNDLE_ROOT`, lerp + coerce + `script_set_property_planned`
+    // directly while borrowing `tweens` (zero heap allocations, zero Lua calls).
+    {
         let shared = tweens.borrow();
         let data = &shared.data[&tween];
+        let Some(target) = data.target else { return Ok(()) };
         let eased = match end {
             Some(End::Goal) => 1.0,
             Some(End::Start) => 0.0,
-            None => ease(alpha.unwrap_or(0.0), &data.style, &data.direction),
+            None => ease_fast(alpha.unwrap_or(0.0), data.style, data.direction),
         };
-        let start = data.start.clone().unwrap_or_default();
-        let entries: Vec<(NameId, Kind, NumberKind, LuaValue, LuaValue)> = owned
-            .iter()
-            .map(|&index| {
+        let (target_class, bundle_root) = {
+            let state = engine.state.borrow();
+            let inst = state.dom.at(target);
+            (inst.class, inst.has(flags::BUNDLE_ROOT))
+        };
+        let mut all_fast = !bundle_root;
+        if all_fast {
+            owned.for_each(|index| {
+                if !data.properties[index].fast_write.is_some_and(|fw| fw.class == target_class) {
+                    all_fast = false;
+                }
+            });
+        }
+        if all_fast {
+            let start = data.start.as_deref().unwrap_or(&[]);
+            owned.for_each(|index| {
                 let p = &data.properties[index];
-                (p.name, p.kind, p.number, start.get(index).cloned().unwrap_or(LuaValue::Nil), p.goal.clone())
-            })
-            .collect();
-        (data.target, eased, entries)
+                let fast = p.fast_write.expect("verified fast_write");
+                let goal = p.goal_value.as_ref().expect("non-CFrame goal_value");
+                let from = match start.get(index) {
+                    Some(StartVal::Value(v)) => v,
+                    _ => goal,
+                };
+                let lerped = lerp_value(p.kind, p.number, from, goal, eased);
+                match coerce_fast(engine, target, p.name, p.kind, &fast, lerped) {
+                    Ok(coerced) => {
+                        script_set_property_planned(engine, target, p.name, coerced, &fast.plan);
+                    }
+                    Err(flow) => warn_flow(engine, flow),
+                }
+            });
+            return Ok(());
+        }
+    }
+    // Slow path (CFrame, setter properties, aliases, or unrevealed BUNDLE_ROOT): drop `tweens`
+    // borrow before invoking `assign` with cached Lua key strings.
+    enum SlowEntry {
+        Rust(LuaValue, Kind, NumberKind, Value, Value),
+        CFrame(LuaValue, LuaValue, LuaValue),
+    }
+    let (target, eased, entries) = {
+        let shared = tweens.borrow();
+        let data = &shared.data[&tween];
+        let Some(target) = data.target else { return Ok(()) };
+        let eased = match end {
+            Some(End::Goal) => 1.0,
+            Some(End::Start) => 0.0,
+            None => ease_fast(alpha.unwrap_or(0.0), data.style, data.direction),
+        };
+        let start = data.start.as_deref().unwrap_or(&[]);
+        let mut entries = Vec::new();
+        owned.for_each(|index| {
+            let p = &data.properties[index];
+            if p.kind == Kind::CFrame {
+                let from = match start.get(index) {
+                    Some(StartVal::Lua(v)) => v.clone(),
+                    _ => LuaValue::Nil,
+                };
+                entries.push(SlowEntry::CFrame(p.key.clone(), from, p.goal.clone()));
+            } else {
+                let goal = p.goal_value.clone().unwrap_or_else(|| convert::from_lua(&p.goal));
+                let from = match start.get(index) {
+                    Some(StartVal::Value(v)) => v.clone(),
+                    _ => Value::Nil,
+                };
+                entries.push(SlowEntry::Rust(p.key.clone(), p.kind, p.number, from, goal));
+            }
+        });
+        (target, eased, entries)
     };
-    let Some(target) = target else { return Ok(()) };
-    for (name, kind, number, from, goal) in entries {
-        let value = lerp(lua, kind, number, &from, &goal, eased)?;
+    for entry in entries {
+        let (key, value) = match entry {
+            SlowEntry::Rust(key, kind, number, from, goal) => (key, lerp_value(kind, number, &from, &goal, eased)),
+            SlowEntry::CFrame(key, from, goal) => (key, lerp_cframe(&from, &goal, eased)?),
+        };
         let value = convert::to_lua(lua, engine, &value)?;
-        let key = LuaValue::String(lua.create_string(engine.reflection.name(name))?);
-        match assign(lua, engine, target, &key, &value) {
-            Ok(()) => {}
-            Err(Flow::Error(error)) => engine.warn(format!("Tween: {}", error.message)),
-            Err(Flow::Fail(error)) => engine.warn(format!("Tween: {}", crate::scheduler::error_message(&error))),
-            Err(Flow::Yield) => {}
-            Err(Flow::Raised(value)) => engine.warn(format!("Tween: {}", Flow::raised_text(&value))),
+        if let Err(flow) = assign(lua, engine, target, &key, &value) {
+            warn_flow(engine, flow);
         }
     }
     Ok(())
 }
 
-fn end_iteration(engine: &Engine, tweens: &Shared, tween: InstanceId) {
+/// Advances iteration count; returns whether the tween remains active (`Playing` or `Delayed`).
+fn end_iteration(engine: &Engine, states: States, tweens: &Shared, tween: InstanceId) -> bool {
     let (repeat, delayed) = {
         let mut shared = tweens.borrow_mut();
         let data = shared.data.get_mut(&tween).unwrap();
@@ -681,27 +883,30 @@ fn end_iteration(engine: &Engine, tweens: &Shared, tween: InstanceId) {
         (repeat, delayed)
     };
     if !repeat {
-        finish(engine, tween, "Completed");
-    } else if delayed {
-        set_state(engine, tween, "Delayed");
+        finish_item(engine, states, tween, states.completed);
+        false
+    } else {
+        if delayed {
+            set_state_item(engine, states, tween, states.delayed);
+        }
+        true
     }
 }
 
 /// One step of a playing or delayed tween (`delayed`: its PlaybackState reads Delayed).
-fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId, delayed: bool, delta: f64) -> LuaResult<()> {
-    let (owned, count) = {
+/// Returns whether the tween stays active in the step list.
+fn step_tween(lua: &Lua, engine: &Rc<Engine>, states: States, tweens: &Shared, tween: InstanceId, delayed: bool, delta: f64) -> LuaResult<bool> {
+    let (owned, count, in_delay, needs_start) = {
         let shared = tweens.borrow();
-        let Some(data) = shared.data.get(&tween) else { return Ok(()) };
-        let owned: Vec<usize> = (0..data.properties.len()).filter(|&i| owns(&shared, tween, data, data.properties[i].name)).collect();
-        (owned, data.properties.len())
+        let Some(data) = shared.data.get(&tween) else { return Ok(false) };
+        (Owned::collect(&shared, tween, data), data.properties.len(), data.phase == Some(TweenPhase::Delay), data.start.is_none())
     };
     if owned.is_empty() && count > 0 {
         // (not reached: Play() takes a tween's properties, and the Play() that takes another's last one unlists that one)
-        finish(engine, tween, "Cancelled");
-        return Ok(());
+        finish_item(engine, states, tween, states.cancelled);
+        return Ok(false);
     }
     // The delay's leftover time is dropped; this step writes nothing
-    let in_delay = tweens.borrow().data[&tween].phase == Some(TweenPhase::Delay);
     if in_delay {
         let (done, needs_start) = {
             let mut shared = tweens.borrow_mut();
@@ -719,12 +924,12 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
                 capture(lua, engine, tweens, tween)?;
             }
             if delayed {
-                set_state(engine, tween, "Playing");
+                set_state_item(engine, states, tween, states.playing);
             }
         }
-        return Ok(());
+        return Ok(true);
     }
-    if tweens.borrow().data[&tween].start.is_none() {
+    if needs_start {
         capture(lua, engine, tweens, tween)?;
     }
     let (elapsed, time, reverses) = {
@@ -737,7 +942,7 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
         // Time carries through the turn: the way back is the same curve traced backwards
         if time <= 0.0 || elapsed >= f32r(time * 2.0) {
             write(lua, engine, tweens, tween, &owned, None, Some(End::Start))?;
-            end_iteration(engine, tweens, tween);
+            return Ok(end_iteration(engine, states, tweens, tween));
         } else if elapsed >= time {
             write(lua, engine, tweens, tween, &owned, Some(f32r(2.0 - f32r(elapsed / time))), None)?;
         } else {
@@ -745,50 +950,52 @@ fn step_tween(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId
         }
     } else if time <= 0.0 || elapsed >= time {
         write(lua, engine, tweens, tween, &owned, None, Some(End::Goal))?;
-        end_iteration(engine, tweens, tween);
+        return Ok(end_iteration(engine, states, tweens, tween));
     } else {
         write(lua, engine, tweens, tween, &owned, Some(f32r(elapsed / time)), None)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Once per render frame (the Tween phase): every tween's elapsed time grows by the frame's dt.
 fn step_tweens(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, render_delta: f64) -> LuaResult<()> {
-    let states = {
+    let (states, has_displaced, mut index) = {
         let shared = tweens.borrow();
         if shared.displaced.is_empty() && shared.active.is_empty() {
             return Ok(());
         }
-        shared.states
+        (shared.states, !shared.displaced.is_empty(), shared.active.len())
     };
     let delta = f32r(render_delta);
-    if !tweens.borrow().displaced.is_empty() {
+    if has_displaced {
         let displaced = std::mem::take(&mut tweens.borrow_mut().displaced);
         for tween in displaced {
             if States::is(state_item(engine, states, tween), &[states.playing, states.delayed, states.paused]) {
-                finish(engine, tween, "Cancelled");
+                finish_item(engine, states, tween, states.cancelled);
             }
             engine.state.borrow_mut().dom.unpin(tween);
         }
+        index = tweens.borrow().active.len();
     }
     // From the list's end, a paused tween kept in its place; one reached that was cancelled since, or that completes in its step,
     // leaves the list there, the list's last (stepped already) taking its place
-    let mut index = tweens.borrow().active.len();
     while index >= 1 {
-        let len = tweens.borrow().active.len();
-        if index > len {
-            index = len;
-            continue;
-        }
-        let tween = tweens.borrow().active[index - 1];
-        index -= 1;
-        let state = state_item(engine, states, tween);
-        if States::is(state, &[states.playing, states.delayed]) {
-            step_tween(lua, engine, tweens, tween, state == states.delayed, delta)?;
-            if States::is(state_item(engine, states, tween), &[states.playing, states.delayed]) {
+        let tween = {
+            let shared = tweens.borrow();
+            let len = shared.active.len();
+            if index > len {
+                index = len;
                 continue;
             }
-        } else if States::is(state, &[states.paused]) {
+            index -= 1;
+            shared.active[index]
+        };
+        let state = state_item(engine, states, tween);
+        if state.is_some() && (state == states.playing || state == states.delayed) {
+            if step_tween(lua, engine, states, tweens, tween, state == states.delayed, delta)? {
+                continue;
+            }
+        } else if state.is_some() && state == states.paused {
             continue;
         }
         unlist(engine, &mut tweens.borrow_mut(), tween);
@@ -865,16 +1072,27 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         return;
     };
     let tweens: Shared = Rc::default();
-    {
+    let states = {
         let item = |name: &str| reflection.enum_item("PlaybackState", name);
-        tweens.borrow_mut().states = States { name: reflection.name_id("PlaybackState"), playing: item("Playing"), delayed: item("Delayed"), paused: item("Paused") };
-    }
+        States {
+            name: reflection.name_id("PlaybackState"),
+            completed_event: reflection.name_id("Completed"),
+            begin: item("Begin"),
+            playing: item("Playing"),
+            delayed: item("Delayed"),
+            paused: item("Paused"),
+            completed: item("Completed"),
+            cancelled: item("Cancelled"),
+        }
+    };
+    tweens.borrow_mut().states = states;
     let n = |name: &str| reflection.name_id(name);
     // A freed (unreachable, inactive) tween releases its target
     let shared = tweens.clone();
     engine.hooks.borrow_mut().instance_freed.push(Box::new(move |state, id| {
         let mut tweens = shared.borrow_mut();
         if let Some(data) = tweens.data.remove(&id) {
+            debug_assert!(data.active_pos.is_none());
             if let Some(target) = data.target {
                 state.dom.unpin(target);
             }
@@ -945,24 +1163,23 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         let shared = tweens.clone();
         behaviors.add_method(tween_class, name, method(move |_, engine, _, args| {
             let tween = tween_of(args)?;
-            if !shared.borrow().data.contains_key(&tween) {
-                return Ok(none());
-            }
-            let current = state_name(engine, tween);
-            if current == "Playing" || current == "Delayed" {
-                return Ok(none());
-            }
-            let resumed = current == "Paused";
-            if resumed {
-                set_state(engine, tween, "Playing");
-            }
             let (delay, loose) = {
                 let shared = shared.borrow();
-                let data = &shared.data[&tween];
+                let Some(data) = shared.data.get(&tween) else {
+                    return Ok(none());
+                };
                 (data.delay, data.target.is_none())
             };
-            if !resumed {
-                set_state(engine, tween, if current == "Begin" && delay > 0.0 { "Delayed" } else { "Playing" });
+            let current = state_item(engine, states, tween);
+            if current.is_some() && (current == states.playing || current == states.delayed) {
+                return Ok(none());
+            }
+            let resumed = current.is_some() && current == states.paused;
+            if resumed {
+                set_state_item(engine, states, tween, states.playing);
+            } else {
+                let is_begin = current.is_none() || current == states.begin;
+                set_state_item(engine, states, tween, if is_begin && delay > 0.0 { states.delayed } else { states.playing });
             }
             // (a tween of no instance plays without end: it is never stepped, measured, see create)
             if loose {
@@ -970,17 +1187,30 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             }
             let mut guard = shared.borrow_mut();
             let tweens = &mut *guard;
-            let data = tweens.data.get_mut(&tween).unwrap();
-            if !resumed {
-                data.phase = Some(if delay > 0.0 { TweenPhase::Delay } else { TweenPhase::Play });
-                data.delay_elapsed = 0.0;
-                data.elapsed = 0.0;
-                data.iteration = 0.0;
-                data.start = None;
-            }
-            let Some(target) = data.target else { return Ok(none()) };
-            let names: Vec<NameId> = data.properties.iter().map(|p| p.name).collect();
-            for name in names {
+            let mut inline_names = [0 as NameId; 8];
+            let mut heap_names = Vec::new();
+            let (target, prop_count) = {
+                let data = tweens.data.get_mut(&tween).unwrap();
+                if !resumed {
+                    data.phase = Some(if delay > 0.0 { TweenPhase::Delay } else { TweenPhase::Play });
+                    data.delay_elapsed = 0.0;
+                    data.elapsed = 0.0;
+                    data.iteration = 0.0;
+                    data.start = None;
+                }
+                let Some(target) = data.target else { return Ok(none()) };
+                let count = data.properties.len();
+                if count <= inline_names.len() {
+                    for (slot, prop) in inline_names.iter_mut().zip(data.properties.iter()) {
+                        *slot = prop.name;
+                    }
+                } else {
+                    heap_names.extend(data.properties.iter().map(|p| p.name));
+                }
+                (target, count)
+            };
+            let names: &[NameId] = if prop_count <= inline_names.len() { &inline_names[..prop_count] } else { &heap_names };
+            for &name in names {
                 let Some(previous) = tweens.owners.insert((target, name), tween) else { continue };
                 // A tween that loses its last property leaves the list now (one that keeps a property plays on in its place)
                 if previous == tween || tweens.data.get(&previous).is_none_or(|data| data.properties.iter().any(|p| owns(tweens, previous, data, p.name))) {
@@ -994,17 +1224,20 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             }
             // Last in the list (out of its place first); a listed tween stays alive without script references
             unlist(engine, tweens, tween);
+            let pos = tweens.active.len();
             tweens.active.push(tween);
+            tweens.data.get_mut(&tween).unwrap().active_pos = Some(pos);
             engine.state.borrow_mut().dom.pin(tween);
             Ok(none())
         }));
     }
     // Only a playing tween pauses (Pause during Delayed or Begin does nothing)
     if let Some(name) = n("Pause") {
-        behaviors.add_method(tween_class, name, method(|_, engine, _, args| {
+        behaviors.add_method(tween_class, name, method(move |_, engine, _, args| {
             let tween = tween_of(args)?;
-            if state_name(engine, tween) == "Playing" {
-                set_state(engine, tween, "Paused");
+            let current = state_item(engine, states, tween);
+            if current.is_some() && current == states.playing {
+                set_state_item(engine, states, tween, states.paused);
             }
             Ok(none())
         }));
@@ -1014,9 +1247,8 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     if let Some(name) = n("Cancel") {
         behaviors.add_method(tween_class, name, method(move |_, engine, _, args| {
             let tween = tween_of(args)?;
-            let current = state_name(engine, tween);
-            if matches!(current.as_str(), "Playing" | "Delayed" | "Paused") {
-                finish(engine, tween, "Cancelled");
+            if States::is(state_item(engine, states, tween), &[states.playing, states.delayed, states.paused]) {
+                finish_item(engine, states, tween, states.cancelled);
             }
             Ok(none())
         }));
@@ -1038,5 +1270,47 @@ mod tests {
         assert_eq!(ease(0.25, "Quad", "InOut"), 0.125);
         assert_eq!(round_half_away(-2.5), -3.0);
         assert_eq!(lerp_offset(0, 5, 0.5), 3);
+    }
+
+    #[test]
+    fn coerce_fast_matches_assign_bit_for_bit_on_float_edges() {
+        let engine = Engine::new(crate::Options::default()).expect("engine");
+        let lua = Lua::new();
+        crate::lua::start(&lua, &engine).expect("start");
+        let reflection = &engine.reflection;
+        let check_num = |class_name: &str, prop_name: &str, cases: &[f64]| {
+            let class = reflection.class_id(class_name).expect(class_name);
+            let name = reflection.name_id(prop_name).expect(prop_name);
+            let Member::Property { property: Some(prop_id), setter: false, write: WriteGate::Open, .. } = engine.resolve_member(class, name) else {
+                panic!("{class_name}.{prop_name} expected plain writable property");
+            };
+            let fast = FastWrite { class, prop_id, plan: write_plan(&engine, class, name) };
+            let key = LuaValue::String(lua.create_string(prop_name).expect("key"));
+            let (id_fast, id_plain) = {
+                let mut state = engine.state.borrow_mut();
+                (core::create(&mut state, reflection, class), core::create(&mut state, reflection, class))
+            };
+            for &x in cases {
+                let fast_res = coerce_fast(&engine, id_fast, name, Kind::Number, &fast, Value::Number(x)).map(|v| {
+                    script_set_property_planned(&engine, id_fast, name, v, &fast.plan);
+                });
+                let plain_res = assign(&lua, &engine, id_plain, &key, &LuaValue::Number(x));
+                assert_eq!(fast_res.is_ok(), plain_res.is_ok(), "{class_name}.{prop_name} ok mismatch on {x:?}");
+                if fast_res.is_ok() {
+                    let state = engine.state.borrow();
+                    let vf = state.dom.raw_get(id_fast, name).and_then(Value::as_number).unwrap_or(0.0);
+                    let vp = state.dom.raw_get(id_plain, name).and_then(Value::as_number).unwrap_or(0.0);
+                    let xb = x.to_bits();
+                    assert_eq!(vf.to_bits(), vp.to_bits(), "{class_name}.{prop_name} bits mismatch on {x:?} ({xb:#x}): fast={vf:?} plain={vp:?}");
+                }
+            }
+        };
+        let edges = [-0.0, 0.0, 1e-12, -1e-12, 0.5, -0.5, 2.5, -2.5, 10.0, 11.0, -1.0, f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e30, -1e30];
+        check_num("Sound", "Volume", &edges);
+        check_num("SoundGroup", "Volume", &edges);
+        check_num("NumberValue", "Value", &edges);
+        check_num("IntValue", "Value", &edges);
+        check_num("UIScale", "Scale", &edges);
+        check_num("UIAspectRatioConstraint", "AspectRatio", &edges);
     }
 }
