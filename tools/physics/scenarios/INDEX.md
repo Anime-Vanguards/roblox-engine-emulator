@@ -350,8 +350,10 @@
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
 | `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
+| `measure-constraints/rod-recovery` | Measure how fast free, unequal and anchored endpoints return to the rod length at creation and after a length change. | `measurement`, `rod`, `position` |
 | `measure-constraints/servo-and-stops` | Three position step sizes reverse under two force budgets. Signed launches strike rotated hinge and slider stops. | `measurement`, `servo`, `angle-limit`, `slide-limit` |
 | `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
+| `measure-constraints/small-sphere-spring` | Compare capped springs on centred and offset attachments with a free off-centre impulse on Ice spheres. | `measurement`, `spring`, `impulse` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
 | `measure-constraints/winch-cadence` | Track slack cables with reversed endpoints and different start times while a distant cube changes speed. | `measurement`, `rope`, `winch`, `stepping` |
