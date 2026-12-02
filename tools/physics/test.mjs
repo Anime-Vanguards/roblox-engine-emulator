@@ -618,6 +618,17 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 			assert.ok(fs.existsSync(path.join(scratch, "lost-sessions/1/session/native-result.json")));
 		}, path.join(root, "restart-cache"));
 		assert.equal(launches, 2);
+		const disconnected = path.join(root, "closed-stream");
+		let connections = 0;
+		await recoverTimeouts({ scratch: disconnected, takes: 2, timing: false }, [s], async manifest => {
+			if (++connections === 1) {
+				atomic(path.join(disconnected, s.name, "0.json"), JSON.stringify(raw));
+				throw Object.assign(new Error("The headless stream closed before a terminal result"), { transportLost: true });
+			}
+			assert.deepEqual(manifest.resumed, {});
+			assert.ok(fs.existsSync(path.join(disconnected, "lost-sessions/1", s.name, "0.json")));
+		}, path.join(root, "closed-cache"));
+		assert.equal(connections, 2);
 		const previousArchive = process.env.REE_PHYSICS_ARCHIVE;
 		try {
 			process.env.REE_PHYSICS_ARCHIVE = path.join(root, "physics-archive");
