@@ -31,10 +31,12 @@
 | `bounce/weights-floor-dominant` | Measure rebound speed with floor and body elasticity weights of 100 and 1. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-floor-zero` | Measure rebound speed with floor and body elasticity weights of 0 and 1. | `bounce`, `weights`, `custom-properties` |
 | `chaos/brick-panel` | A heavy ball hits a panel of 500 loose bricks. The count measures displacement across the whole wall. | `wall`, `impact`, `bricks`, `chaotic`, `perf` |
+| `chaos/crossing-streams` | Two belts direct 72 blocks across the same landing area from perpendicular directions. | `collision`, `conveyor`, `traffic`, `chaotic`, `perf` |
 | `chaos/funnel-pour` | Two hundred balls drain through four sloping funnel walls into a collection tray. | `funnel`, `particles`, `packing`, `chaotic`, `perf` |
 | `chaos/hundred-link-chain` | A chain of 100 hinged links falls from horizontal around its fixed support. | `hinge`, `chain`, `island`, `chaotic`, `perf` |
 | `chaos/mixed-stack` | A retracting base releases a tower of boxes, balls and cylinders onto a floor. | `tower`, `shapes`, `collapse`, `chaotic`, `perf` |
 | `chaos/settling-shelves` | Three staggered shelves withdraw in succession and drop 96 blocks into one stack. | `collapse`, `cascade`, `stack`, `chaotic`, `perf` |
+| `chaos/tilting-tray` | A servo tips a tray of eighty mixed parcels past its lip into a catch pan. | `tray`, `hinge`, `mixed-cargo`, `chaotic`, `perf` |
 | `chaos/welded-clusters` | Sixty three-part welded clusters drop in alternating orientations and settle together. | `weld`, `assemblies`, `pile`, `chaotic`, `perf` |
 | `characters/belt-boarding` | An R15 walker boards a crosswise conveyor, drifts sideways and walks off onto the landing. | `humanoid`, `conveyor`, `walk`, `r15`, `chaotic` |
 | `characters/box-jump` | An R6 walker jumps onto a raised box and lands on its top. | `humanoid`, `jump`, `ledge`, `r6` |
@@ -51,6 +53,7 @@
 | `characters/staircase` | An R15 walker climbs eight steps to a platform. | `humanoid`, `stairs`, `r15` |
 | `characters/tethered-prop-preview` | A local mannequin raises a tethered prop, opens its grip and drops the prop through a gate. The rope catches it above the floor. | `animation-constraint`, `weld`, `rope`, `accessory` |
 | `characters/tipping-seat` | A seated rider stays with the seat as a hinge tips it forward. | `humanoid`, `seat`, `hinge`, `r6`, `chaotic` |
+| `characters/trapdoor-belt` | A trapdoor opens under a standing R6 rider. The rider lands on a metal conveyor and travels with it without walking. | `humanoid`, `r6`, `freefall`, `conveyor`, `chaotic` |
 | `core-review/world-roots-client` | Trace gravity in Workspace and three WorldModel placements on the client, then move the viewport part into Workspace at frame 25. | `worldmodel`, `scope` |
 | `core-review/world-roots-server` | Trace gravity in Workspace and three WorldModel placements on the server, then move the viewport part into Workspace at frame 25. | `worldmodel`, `scope` |
 | `drop/ball-corner-high` | Drop a 28-stud ball beside the corner of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
@@ -206,6 +209,7 @@
 | `games/domino-spiral` | A tile tips its neighbour along a tightening spiral that passes its starting point. | `domino`, `curve`, `contact`, `chaotic` |
 | `games/drop-through-gates` | Two sliding gates release a token one floor at a time into the collector. | `gates`, `gravity`, `sequence` |
 | `games/knockback-ring` | A game Explosion scatters eight counters. A later impulse sends one counter over the scoring ring. | `explosion`, `impulse`, `arena`, `chaotic` |
+| `games/late-entry-bell` | An empty playfield gains a bell and two tokens during play. The falling ball rings the bell and releases the second token into a tray. | `idle`, `spawn`, `contact`, `release` |
 | `games/marble-switchback` | A marble rolls off an upper shelf, reverses on the middle shelf and reaches the catch tray. | `ramps`, `marble`, `transfer`, `chaotic` |
 | `games/mini-golf-bank` | A ball banks off a side rail and climbs an uphill green into a scoring zone. | `golf`, `bank`, `ramp`, `chaotic` |
 | `games/obstacle-lane` | Three walkers take a lane around two obstacles while rolling balls knock over props in the side aisle. | `humanoid`, `waypoints`, `props`, `rolling`, `chaotic` |
@@ -213,8 +217,10 @@
 | `games/platform-course` | A walker crosses a translating deck and a rotating platform to reach the finish pad. | `humanoid`, `obby`, `servo`, `rotor`, `chaotic` |
 | `games/pool-break` | The cue ball breaks a rack of fifteen balls on a table enclosed by four cushions. | `pool`, `impact`, `rail`, `chaotic` |
 | `games/putt-replay` | A local putting preview and a second ball play the same stroke from the same tee. Both fall into the cup. | `replay`, `impulse`, `rolling`, `contact` |
+| `games/selective-barrier` | A belt drives two crates into one barrier. A NoCollisionConstraint lets one crate reach the goal while the barrier holds its neighbour. | `conveyor`, `pair-filter`, `contact` |
 | `games/servo-flipper` | A servo flipper sweeps a ball across the table into a bumper. | `pinball`, `servo`, `contact`, `chaotic` |
 | `games/shuffleboard` | A sliding disc hits a stationary scoring disc and moves it across the scoring line. | `pucks`, `friction`, `impact`, `chaotic` |
+| `games/swing-gate-relay` | A rolling ball pushes a hinged gate aside and crosses the finish behind it. | `hinge`, `rolling`, `gate`, `contact`, `chaotic` |
 | `games/ten-pin-lane` | A rolling ball strikes a triangular rack of ten free pins. | `bowling`, `rolling`, `impact`, `chaotic` |
 | `games/tilt-board` | A falling weight tips a seesaw and lifts the ball off the other arm. | `balance`, `hinge`, `catch`, `chaotic` |
 | `games/tilt-switchback` | A local tilt puzzle reverses its board when the marble touches an end. The marble rolls back and touches the opposite end. | `servo`, `rolling`, `contact`, `feedback` |
@@ -257,11 +263,16 @@
 | `limits/wall-thin-extreme` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 1600 studs/s. | `limits`, `speed`, `thin-wall` |
 | `limits/wall-thin-fast` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 850 studs/s. | `limits`, `speed`, `thin-wall` |
 | `limits/wall-thin-slow` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 28 studs/s. | `limits`, `speed`, `thin-wall` |
+| `machines/animated-bin-loader` | A kinematic animation joint carries a welded parcel to a belt. Disabling the joint drops the parcel, and the belt feeds it into the receiving tray. | `animation-constraint`, `weld`, `conveyor`, `release` |
 | `machines/belt-to-bin` | An anchored belt carries six crates over its lip and into a lower bin. | `conveyor`, `friction`, `catch`, `chaotic` |
 | `machines/bridge-load-release` | Releasing both ropes at one end tips a loaded bridge, dropping four crates onto a lower floor. | `rope`, `bridge`, `cargo`, `chaotic` |
 | `machines/counterweight-scoop` | A counterweighted arm lifts its tray and releases a loose token above the pivot. | `hinge`, `counterweight`, `cargo`, `chaotic` |
 | `machines/drawbridge-crossing` | A servo lowers a raised bridge before a rolling ball crosses the gap to a landing. | `hinge`, `servo`, `bridge`, `chaotic` |
+| `machines/lift-and-transfer` | A servo raises a loaded platform. A horizontal impulse unloads the crate onto a shelf. | `prismatic`, `servo`, `conveyor`, `chaotic` |
 | `machines/marble-release-line` | A rolling marble topples a row of tiles. The last tile trips a latch that drops a weight onto a pad. | `marble`, `domino`, `latch`, `weight`, `chaotic` |
+| `machines/overhead-pickup` | A passing carriage couples to a crate on contact, carries it over a gap and releases it onto the receiving platform. | `prismatic`, `weld`, `contact`, `chaotic` |
+| `machines/pallet-wake-transfer` | Two welded pallets settle on separate shelves. Moving one shelf drops its pallet onto a belt while the other pallet stays parked. | `sleep`, `weld`, `conveyor`, `support`, `chaotic` |
+| `machines/parcel-dispatch` | A parcel passes a muted reader. A second reader transfers it to another belt, where its arrival releases a ticket into a tray. | `conveyor`, `touch`, `teleport`, `weld`, `release` |
 | `machines/part-fit-preview` | A local placement preview turns one bar to fit a slot. The turned bar reaches the tray while a broadside bar rests across a matching opening. | `alignment`, `release`, `clearance`, `contact` |
 | `machines/passenger-elevator` | A powered elevator raises a standing passenger and two free crates together. | `elevator`, `prismatic`, `humanoid`, `cargo`, `chaotic` |
 | `machines/pendulum-bricks` | A heavy suspended bob swings through a freestanding panel of 24 bricks. | `rope`, `pendulum`, `wall`, `chaotic` |
@@ -269,6 +280,9 @@
 | `machines/reciprocating-pusher` | A servo pusher transfers three parcels in successive strokes from a table to a lower tray. | `prismatic`, `pusher`, `contacts`, `chaotic` |
 | `machines/rotor-pendulum` | A motor turns a crank with a freely swinging bob attached to its outer tip. | `motor`, `rope`, `pendulum`, `chaotic` |
 | `machines/spring-marble-hop` | A torsion spring turns a released paddle and lifts a marble through an overhead scoring zone. | `torsion-spring`, `hinge`, `contact`, `chaotic` |
+| `machines/surface-motion-sorter` | Two parallel decks sort identical crates into different bins using surface velocity on one deck and scripted translation on the other. | `conveyor`, `kinematic`, `friction`, `catch`, `chaotic` |
+| `machines/toothed-wheels` | A driven eight-tooth wheel turns an unpowered neighbour through tooth contact. | `hinge`, `motor`, `gear`, `chaotic` |
+| `machines/two-stage-chute` | A high belt drops parcels onto a lower belt moving across it, which feeds a collector. | `conveyor`, `gravity`, `transfer`, `chaotic` |
 | `machines/winch-basket` | A shortening winch rope raises a basket with a loose block resting on its floor. | `rope`, `winch`, `cargo`, `chaotic` |
 | `measure-constraints/alignment` | Position and orientation drives step through changes in responsiveness, force or torque cap, target frame and reaction. | `measurement`, `align-position`, `align-orientation` |
 | `measure-constraints/alignment-gains` | Repeated position and orientation steps test discrete drive gains at eight responsiveness settings. | `measurement`, `alignment`, `gain` |
@@ -400,6 +414,8 @@
 | `stacking/tower-five` | Track the bottom and top of a 5-block tower as it settles. | `stacking`, `stack`, `rest` |
 | `stacking/tower-two` | Track the bottom and top of a 2-block tower as it settles. | `stacking`, `stack`, `rest` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
+| `vehicles/crawler-steps` | A ten-wheel crawler climbs a set of low steps and reaches the platform. | `vehicle`, `many-wheels`, `steps`, `chaotic` |
+| `vehicles/floating-axle-hauler` | Four motorized cylindrical axles allow slight lateral wheel travel as a hauler carries a parcel through a gate. | `cylindrical`, `motor`, `cargo`, `course`, `chaotic` |
 | `vehicles/four-wheel-jump` | Four motor wheels drive a chassis up a ramp, across a gap and onto the far pad. | `car`, `hinge`, `motor`, `ramp`, `chaotic` |
 | `vehicles/garage-rollers` | A local garage test lowers a driven tire onto two free rollers. Traction spins both rollers on their bearings. | `drive`, `hinge`, `prismatic`, `friction` |
 | `vehicles/glider-approach` | A glider with part fluid forces disabled descends under a constant lift force and lands on the runway. | `glider`, `vector-force`, `landing`, `chaotic` |
