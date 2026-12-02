@@ -717,6 +717,15 @@ pub(super) struct Body {
     pub inertia: Mat3,
 }
 
+/// Assembly order puts the root first. Only the root and non-Massless members can make
+/// the assembly's inertia unavailable through their saved partial mass record.
+pub(super) fn has_partial_mesh_mass(state: &State, setup: &Setup, assembly: &[InstanceId]) -> bool {
+    let contributors = assembly.iter().enumerate().filter_map(|(i, &part)| {
+        (i == 0 || !massless(state, setup, part)).then_some(part)
+    });
+    crate::meshes_collision::has_partial_mass(state, contributors)
+}
+
 /// The body of an assembly's parts (`assembly`, its root first: joints::assembly_parts), each counted as the assembly reads count
 /// it (a Massless part but the root weighs nothing), its centre worked out about the root as they work it out (joints::mass_centre).
 pub(super) fn body_of(state: &State, setup: &Setup, assembly: &[InstanceId]) -> Body {
@@ -1283,7 +1292,7 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
                     Some(root) if state.dom.boolean(root, setup.anchored) != Some(true) => {
                         let parts = joints::assembly_parts(&mut state, &engine.reflection, id);
                         let body = body_of(&state, &setup, &parts);
-                        if body.mass.is_nan() && crate::meshes_collision::has_partial_mass(&state, &parts) { None } else { Some(body.inertia) }
+                        if body.mass.is_nan() && has_partial_mesh_mass(&state, &setup, &parts) { None } else { Some(body.inertia) }
                     }
                     _ => None,
                 }

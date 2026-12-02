@@ -496,7 +496,7 @@ impl Physics {
             let parts = &b.parts[m.parts.clone()];
             // Both 0.747 takes kept a part with a partial mass record in place until its first
             // unanchored step. That step published a NaN position even with gravity and spin zero.
-            if b.inv_mass[id].is_nan() && crate::meshes_collision::has_partial_mass(state, parts) { motion.moved = Vec3::NAN; }
+            if b.inv_mass[id].is_nan() && gravity::has_partial_mesh_mass(state, setup, parts) { motion.moved = Vec3::NAN; }
             gravity::publish(state, &engine.reflection, &hooks, setup, parts, m.root, motion);
             m.first = false;
         }

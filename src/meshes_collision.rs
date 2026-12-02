@@ -375,10 +375,10 @@ pub(crate) fn mass(state: &State, part: InstanceId, size: Vec3, density: f32) ->
 
 /// Called after an assembly's mass calculation if it produced NaN. A partial saved record has
 /// no usable inertia for the acceleration/torque methods in the playing client.
-pub(crate) fn has_partial_mass(state: &State, parts: &[InstanceId]) -> bool {
+pub(crate) fn has_partial_mass(state: &State, parts: impl Iterator<Item = InstanceId>) -> bool {
     let Some(meshes) = &state.mesh_collision else { return false };
     let cached = meshes.parts.borrow();
-    parts.iter().filter_map(|part| cached.get(part.index as usize)?.as_ref()?.mass.get()?.as_ref())
+    parts.filter_map(|part| cached.get(part.index as usize)?.as_ref()?.mass.get()?.as_ref())
         .any(|mass| mass.moments.volume.is_nan())
 }
 

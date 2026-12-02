@@ -13067,3 +13067,41 @@ fn a_moving_assemblys_first_placed_read_in_a_frame_walks_its_path() {
         ),
     );
 }
+
+#[test]
+fn only_mass_contributors_can_supply_a_partial_mesh_record() {
+    use rbx_dom_weak::{InstanceBuilder, WeakDom, types::Vector3};
+
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    let size = Vector3::new(2.0, 2.0, 2.0);
+    let model = WeakDom::new(InstanceBuilder::new("DataModel")
+        .with_child(InstanceBuilder::new("Part").with_property("Size", size))
+        .with_child(InstanceBuilder::new("MeshPart").with_property("Size", size)
+            .with_property("InitialSize", size).with_property("UnscaledVolume", 9.0_f32)));
+    let ids = crate::project::convert_instances(&engine, &model, model.root().children(), Some(engine.world().workspace));
+    let (root, mesh) = (ids[0], ids[1]);
+    let setup = compile(&lua, &engine, r#"
+        local root, mesh = ...
+        root.RootPriority, mesh.RootPriority = 100, -100
+        root.CustomPhysicalProperties = PhysicalProperties.new(1, .5, 0)
+        assert(mesh.Mass ~= mesh.Mass)
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = root, mesh, root
+        return function(massless, split)
+            mesh.Massless = massless
+            if split then weld:Destroy() end
+            return mesh.AssemblyRootPart == mesh, mesh.AssemblyMass
+        end
+    "#).call::<LuaFunction>((engine_lua::instance_value(&lua, &engine, root).unwrap(),
+        engine_lua::instance_value(&lua, &engine, mesh).unwrap())).unwrap();
+    for (massless, split, contributes) in [(true, false, false), (false, false, true), (true, true, true)] {
+        let (is_root, mass) = setup.call::<(bool, f32)>((massless, split)).unwrap();
+        assert_eq!(is_root, split);
+        if contributes { assert!(mass.is_nan()); } else { assert_eq!(mass, 8.0); }
+        let mut state = engine.state.borrow_mut();
+        let assembly = super::joints::assembly_parts(&mut state, &engine.reflection, mesh);
+        assert_eq!(super::gravity::has_partial_mesh_mass(&state, state.gravity.setup.as_ref().unwrap(), &assembly), contributes);
+    }
+}
