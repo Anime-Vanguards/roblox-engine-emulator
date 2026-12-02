@@ -349,6 +349,7 @@
 | `movers/look-at-goal` | Read the look-at goal and orientation as the constraint’s frame, mode and parent change. | `movers`, `align-orientation`, `look-at` |
 | `movers/primary-axis-twist` | Measure free-axis spin with signed twist, different torque limits and a transverse kick. | `movers`, `align-orientation`, `twist` |
 | `movers/reaction-offsets` | Measure how offset attachments rotate both ends of a reacting alignment or line force. | `movers`, `align-position`, `line-force`, `reaction` |
+| `movers/rocket-contact-start` | Measure both cubes during a rocket launch with a touching, separated, anchored or collision-free target, at full and limited thrust. | `movers`, `rocket`, `contact`, `velocity` |
 | `movers/rocket-loaded-roll` | Measure axial torque, low-speed drag and the pose observed by the rocket’s target signal. | `movers`, `legacy`, `rocket`, `torque` |
 | `movers/rocket-signal-phase` | Record which listeners receive ReachedTarget when they connect or disconnect during PreSimulation, PostSimulation and Heartbeat. | `movers`, `legacy`, `rocket`, `events` |
 | `movers/rocket-terminal-step` | Start axial and diagonal RocketPropulsion bodies at speeds just above, at and below MaxSpeed. Record each pose and the ancestry events. | `movers`, `legacy`, `rocket`, `terminal-speed` |
