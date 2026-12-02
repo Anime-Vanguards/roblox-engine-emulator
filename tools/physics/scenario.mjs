@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -6,7 +7,8 @@ import { fileURLToPath } from "node:url";
 export const here = path.dirname(fileURLToPath(import.meta.url));
 export const studio = "0.747.0.7471481";
 export const digest = text => createHash("sha256").update(text).digest("hex");
-const source = file => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+const normalize = text => text.indexOf("\r") < 0 ? text : text.replace(/\r\n/g, "\n");
+const source = file => normalize(fs.readFileSync(file, "utf8"));
 const prelude = source(path.join(here, "prelude.luau"));
 export const preludeHash = digest(prelude);
 
@@ -24,6 +26,29 @@ export function cohortRanges(value, firstFrame, frames) {
 	});
 }
 
+function parseScenario(root, file, rawText) {
+	const text = normalize(rawText);
+	const name = path.relative(root, file).split(path.sep).join("/").slice(0, -5);
+	const header = text.match(/^(?:\s*--[^\n]*\n)*?\s*--\s*physics:\s*([^\n]*)/);
+	if (!header) throw new Error(`${name}: missing physics header`);
+	const options = Object.fromEntries(header[1].trim().split(/\s+/).map(word => {
+		const [key, value] = word.split("=");
+		return [key, value ?? true];
+	}));
+	const frames = Number(options.frames);
+	const perfFrom = Number(options["perf-from"] ?? 1);
+	const { context } = options;
+	if (!Number.isSafeInteger(frames) || frames < 1 || !["client", "server", "loopback"].includes(context))
+		throw new Error(`${name}: invalid frames or context`);
+	if (!Number.isSafeInteger(perfFrom) || perfFrom < 1 || perfFrom > frames) throw new Error(`${name}: invalid perf-from frame`);
+	const version = options["studio-version"] ?? "0.747";
+	if (version !== studio && !studio.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${studio}`);
+	const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
+	for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
+	const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);
+	return { name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text };
+}
+
 export function scenarios() {
 	const root = path.join(here, "scenarios");
 	const found = [];
@@ -32,30 +57,87 @@ export function scenarios() {
 			const file = path.join(dir, entry.name);
 			if (entry.isDirectory()) { visit(file); continue; }
 			if (!entry.name.endsWith(".luau")) continue;
-			const text = source(file);
-			const name = path.relative(root, file).split(path.sep).join("/").slice(0, -5);
-			const header = text.match(/^(?:\s*--[^\n]*\n)*?\s*--\s*physics:\s*([^\n]*)/);
-			if (!header) throw new Error(`${name}: missing physics header`);
-			const options = Object.fromEntries(header[1].trim().split(/\s+/).map(word => {
-				const [key, value] = word.split("=");
-				return [key, value ?? true];
-			}));
-			const frames = Number(options.frames);
-			const perfFrom = Number(options["perf-from"] ?? 1);
-			const { context } = options;
-			if (!Number.isSafeInteger(frames) || frames < 1 || !["client", "server", "loopback"].includes(context))
-				throw new Error(`${name}: invalid frames or context`);
-			if (!Number.isSafeInteger(perfFrom) || perfFrom < 1 || perfFrom > frames) throw new Error(`${name}: invalid perf-from frame`);
-			const version = options["studio-version"] ?? "0.747";
-			if (version !== studio && !studio.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${studio}`);
-			const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
-			for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
-			const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);
-			found.push({ name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text });
+			found.push(parseScenario(root, file, fs.readFileSync(file, "utf8")));
 		}
 	}
 	visit(root);
 	return found.sort((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
+async function listLuauFiles(dir) {
+	const entries = await fsp.readdir(dir, { withFileTypes: true });
+	const files = [], subdirs = [];
+	for (const entry of entries) {
+		const full = path.join(dir, entry.name);
+		if (entry.isDirectory()) subdirs.push(full);
+		else if (entry.name.endsWith(".luau")) files.push(full);
+	}
+	if (subdirs.length) {
+		const nested = await Promise.all(subdirs.map(listLuauFiles));
+		for (const list of nested) for (let i = 0; i < list.length; i++) files.push(list[i]);
+	}
+	return files;
+}
+
+async function readScenariosFiles(root, files, concurrency = 32) {
+	const out = new Array(files.length);
+	let next = 0;
+	const workers = Math.min(concurrency, files.length);
+	await Promise.all(Array.from({ length: workers }, async () => {
+		while (next < files.length) {
+			const i = next++;
+			const file = files[i];
+			const text = await fsp.readFile(file, "utf8");
+			out[i] = parseScenario(root, file, text);
+		}
+	}));
+	return out.sort((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
+export async function scenariosAsync() {
+	const root = path.join(here, "scenarios");
+	const files = await listLuauFiles(root);
+	return readScenariosFiles(root, files);
+}
+
+// Fast synchronous direct lookup for explicit scenario paths or group prefixes (e.g.
+// `seed/ball-drop` or `vehicles`), avoiding reading/hashing all ~500 scenario files and
+// avoiding libuv async threadpool overhead for 1-scenario / narrow runs.
+// Returns null if any requested name needs a full scan (e.g. basename shorthand or error check).
+export function scenariosDirect(names) {
+	if (!names.length) return null;
+	const root = path.join(here, "scenarios");
+	const seen = new Set();
+	const ordered = [];
+	function visitDir(dir, out) {
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+			const file = path.join(dir, entry.name);
+			if (entry.isDirectory()) visitDir(file, out);
+			else if (entry.name.endsWith(".luau")) out.push(parseScenario(root, file, fs.readFileSync(file, "utf8")));
+		}
+	}
+	for (const name of names) {
+		if (!name || name.startsWith("/") || name.endsWith("/") || name.includes("\\") || name.includes("..")) return null;
+		const rel = name.split("/").join(path.sep);
+		const filePath = path.join(root, rel + ".luau");
+		const dirPath = path.join(root, rel);
+		const hits = [];
+		try { hits.push(parseScenario(root, filePath, fs.readFileSync(filePath, "utf8"))); } catch {}
+		try { visitDir(dirPath, hits); } catch {}
+		if (!hits.length) return null;
+		hits.sort((a, b) => a.name.localeCompare(b.name, "en"));
+		for (const item of hits) {
+			if (!seen.has(item.name)) {
+				seen.add(item.name);
+				ordered.push(item);
+			}
+		}
+	}
+	return ordered;
+}
+
+export async function scenariosDirectAsync(names) {
+	return scenariosDirect(names);
 }
 
 function section(text, side) {

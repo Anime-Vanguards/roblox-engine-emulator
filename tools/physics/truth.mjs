@@ -1,13 +1,14 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 import { packColumns, unpackColumns } from "./columns.mjs";
 import { packRecords, unpackRecords } from "./records.mjs";
-import { archiveFormat, ArchiveUnavailable, atomic, descriptor, readArchived, repositoryTarget, storeArchived } from "./archive.mjs";
+import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, parseArchivedData, readArchived, repositoryTarget, storeArchived } from "./archive.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
-import { checkCadence, parseTrace } from "./trace.mjs";
+import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
 
 export const expected = path.join(here, "expected");
 export const budget = 20_000_000;
@@ -39,6 +40,33 @@ export function bytes(dir = expected) {
 		const file = path.join(dir, e.name);
 		return sum + (e.isDirectory() ? bytes(file) : fs.statSync(file).size);
 	}, 0);
+}
+
+export async function bytesAsync(dir = expected, concurrency = 32) {
+	const files = [];
+	async function collect(cur) {
+		let entries;
+		try { entries = await fsp.readdir(cur, { withFileTypes: true }); }
+		catch (e) { if (e.code === "ENOENT") return; throw e; }
+		const dirs = [];
+		for (const e of entries) {
+			const file = path.join(cur, e.name);
+			if (e.isDirectory()) dirs.push(file);
+			else files.push(file);
+		}
+		if (dirs.length) await Promise.all(dirs.map(collect));
+	}
+	await collect(dir);
+	let total = 0, next = 0;
+	const workers = Math.min(concurrency, files.length);
+	await Promise.all(Array.from({ length: workers }, async () => {
+		while (next < files.length) {
+			const i = next++;
+			const st = await fsp.stat(files[i]);
+			total += st.size;
+		}
+	}));
+	return total;
 }
 
 // Numeric columns stay readable in the fixture. A scalar repeats for the whole span;
@@ -209,22 +237,97 @@ export function expandFixture(raw) {
 	return truth;
 }
 
-export function readTruth(s, compact = false) {
-	const file = truthPath(s);
-	if (!fs.existsSync(file)) throw new Error("missing truth");
-	let truth = read(file);
+function finalizeTruth(s, rawTruth, archivedBuf, archivedFile, compact = false) {
+	let truth = rawTruth;
 	if (![format, 2, 3, archiveFormat].includes(truth.format)) throw new Error("Unsupported physics reference format. Update the runner.");
 	if (truth.studio !== studio || truth.scenarioHash !== s.hash || truth.preludeHash !== preludeHash)
 		throw new Error(`stale truth (captured Studio ${truth.studio}, scenario ${truth.scenarioHash?.slice(0, 12)}, prelude ${truth.preludeHash?.slice(0, 12)})`);
 	const location = truth.format === archiveFormat ? { storage: "local archive", coverage: "full", sha256: truth.sha256 } : { storage: "repository", coverage: "full" };
 	const manifest = truth.format === archiveFormat ? truth : null;
-	if (manifest) truth = readArchived(manifest);
+	if (manifest) {
+		if (archivedBuf !== undefined) {
+			if (archivedBuf === null) throw new ArchiveUnavailable(manifest);
+			truth = parseArchivedData(manifest, archivedBuf, archivedFile);
+		} else {
+			truth = readArchived(manifest);
+		}
+	}
 	if (!Array.isArray(truth.takes) || truth.takes.length < 2) throw new Error("incomplete truth");
 	const expanded = expandFixture(truth);
 	if (manifest?.updatedTiming) expanded.timingTakes = timingFromManifest(manifest).timingTakes;
 	if (compact && truth.format < 3 && truth.numericStorage !== "plain" && !truth.wireStorage) writeFixture(s, expanded);
 	locations.set(expanded, location);
 	return expanded;
+}
+
+export function readTruth(s, compact = false) {
+	const file = truthPath(s);
+	let text;
+	try { text = fs.readFileSync(file, "utf8"); }
+	catch (error) { if (error.code === "ENOENT") throw new Error("missing truth"); throw error; }
+	return finalizeTruth(s, JSON.parse(text), undefined, undefined, compact);
+}
+
+export async function prefetchTruths(items, concurrency = 32) {
+	const entries = new Map();
+	const archiveReqs = [];
+	let next = 0;
+	const workers = Math.min(concurrency, items.length);
+	await Promise.all(Array.from({ length: workers }, async () => {
+		while (next < items.length) {
+			const s = items[next++];
+			const file = truthPath(s);
+			try {
+				const text = await fsp.readFile(file, "utf8");
+				const parsed = JSON.parse(text);
+				const entry = { raw: parsed, archivedBuf: undefined, archivedFile: undefined, archivedErr: null };
+				entries.set(s.name, entry);
+				if (parsed.format === archiveFormat && parsed.studio === studio && parsed.scenarioHash === s.hash && parsed.preludeHash === preludeHash &&
+					typeof parsed.sha256 === "string" && /^[0-9a-f]{64}$/.test(parsed.sha256) &&
+					Number.isSafeInteger(parsed.bytes) && parsed.bytes >= 1 && Number.isSafeInteger(parsed.count) && parsed.count >= 2) {
+					archiveReqs.push({ entry, file: objectPath(parsed.sha256) });
+				}
+			} catch (error) {
+				if (error.code === "ENOENT") entries.set(s.name, { missing: true });
+				else entries.set(s.name, { readErr: error });
+			}
+		}
+	}));
+	if (archiveReqs.length) {
+		let aNext = 0;
+		const aWorkers = Math.min(concurrency, archiveReqs.length);
+		await Promise.all(Array.from({ length: aWorkers }, async () => {
+			while (aNext < archiveReqs.length) {
+				const req = archiveReqs[aNext++];
+				req.entry.archivedFile = req.file;
+				try {
+					req.entry.archivedBuf = await fsp.readFile(req.file);
+				} catch (error) {
+					if (error.code === "ENOENT") req.entry.archivedBuf = null;
+					else req.entry.archivedErr = error;
+				}
+			}
+		}));
+	}
+	return entries;
+}
+
+export function readPrefetchedTruth(s, prefetched) {
+	if (!prefetched) return readTruth(s);
+	const entry = prefetched.get(s.name);
+	if (!entry) return readTruth(s);
+	if (entry.missing) throw new Error("missing truth");
+	if (entry.readErr) throw entry.readErr;
+	if (entry.archivedErr) throw entry.archivedErr;
+	return finalizeTruth(s, entry.raw, entry.archivedBuf, entry.archivedFile, false);
+}
+
+export function readPrefetchedTimingTruth(s, prefetched) {
+	const entry = prefetched?.get(s.name);
+	if (entry && !entry.missing && !entry.readErr && entry.raw?.format === archiveFormat && entry.archivedBuf === null) {
+		return timingFromManifest(entry.raw);
+	}
+	return readTimingTruth(s);
 }
 
 function portableTiming(takes) {
@@ -248,19 +351,97 @@ export function readTimingTruth(s) {
 	}
 }
 
+function unpackIntoF64(column, n, f64, frameStart, colOffset) {
+	if (!Array.isArray(column)) {
+		let idx = frameStart * 13 + colOffset;
+		for (let i = 0; i < n; i++, idx += 13) f64[idx] = column;
+		return;
+	}
+	let written = 0;
+	let idx = frameStart * 13 + colOffset;
+	for (let c = 0; c < column.length; c++) {
+		const item = column[c];
+		if (Array.isArray(item)) {
+			const count = item[1];
+			if (!Number.isSafeInteger(count) || count < 1 || count > n - written) throw new Error("invalid repeated truth column");
+			const val = item[0];
+			for (let i = 0; i < count; i++, idx += 13) f64[idx] = val;
+			written += count;
+		} else {
+			if (written >= n) throw new Error("truth column length differs from its span");
+			f64[idx] = item;
+			idx += 13;
+			written++;
+		}
+	}
+	if (written !== n) throw new Error("truth column length differs from its span");
+}
+
 export function decode(s, truth, side) {
 	const byTrace = new Map();
+	const colCountTotal = truth.columns.length;
 	return truth.takes.map(take => {
 		const { trace, timing } = take[side];
 		if (!byTrace.has(trace)) {
 			const t = truth.traces[trace], items = new Map();
 			for (const [label, kind, start, spans] of t.items) {
+				if ((kind === "f" || kind === "h") && Number.isSafeInteger(start) && start >= 0 && start <= s.frames) {
+					const { item, backing } = createFastItem(kind, s.frames, start);
+					const state = backing.state;
+					let frame = start;
+					let fallback = false;
+					for (let si = 0; si < spans.length; si++) {
+						const span = spans[si];
+						const n = span[0];
+						if (!Number.isSafeInteger(n) || n < 1 || frame + n > s.frames + 1) throw new Error("invalid truth span");
+						const width = span.length - 1;
+						if (width === 0) {
+							state.fill(1, frame, frame + n);
+							frame += n;
+							backing.count += n;
+						} else if (kind === "f" && width === 13) {
+							const f64 = backing.f64;
+							for (let k = 0; k < 13; k++) {
+								const ci = span[k + 1];
+								if (!Number.isSafeInteger(ci) || ci < 0 || ci >= colCountTotal) throw new Error("invalid truth column index");
+								unpackIntoF64(truth.columns[ci], n, f64, frame, k);
+							}
+							state.fill(2, frame, frame + n);
+							frame += n;
+							backing.count += n;
+						} else if (kind === "h") {
+							const cols = new Array(width);
+							for (let k = 0; k < width; k++) {
+								const ci = span[k + 1];
+								if (!Number.isSafeInteger(ci) || ci < 0 || ci >= colCountTotal) throw new Error("invalid truth column index");
+								cols[k] = unpack(truth.columns[ci], n);
+							}
+							const hRows = backing.hRows;
+							for (let i = 0; i < n; i++) {
+								const row = new Array(width);
+								for (let k = 0; k < width; k++) row[k] = cols[k][i];
+								hRows[frame + i] = row;
+							}
+							state.fill(2, frame, frame + n);
+							frame += n;
+							backing.count += n;
+						} else {
+							fallback = true;
+							break;
+						}
+					}
+					if (!fallback) {
+						if (frame !== s.frames + 1) throw new Error("incomplete truth item");
+						items.set(label, item);
+						continue;
+					}
+				}
 				const rows = new Map();
 				let frame = start;
 				for (const [n, ...indices] of spans) {
 					if (!Number.isSafeInteger(n) || n < 1 || frame + n > s.frames + 1) throw new Error("invalid truth span");
 					const values = indices.map(i => {
-						if (!Number.isSafeInteger(i) || i < 0 || i >= truth.columns.length) throw new Error("invalid truth column index");
+						if (!Number.isSafeInteger(i) || i < 0 || i >= colCountTotal) throw new Error("invalid truth column index");
 						return unpack(truth.columns[i], n);
 					});
 					for (let i = 0; i < n; i++) rows.set(frame++, values.length ? values.map(col => col[i]) : null);

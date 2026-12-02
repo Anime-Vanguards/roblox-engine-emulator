@@ -20,7 +20,7 @@ export function atomic(file, data) {
 	fs.renameSync(temp, file);
 }
 
-function objectPath(key) {
+export function objectPath(key) {
 	if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("invalid full reference digest");
 	return path.join(archiveDirectory(), "objects", key.slice(0, 2), key + ".json");
 }
@@ -38,6 +38,17 @@ export function descriptor(truth, text) {
 		sha256: sha256(text), bytes: Buffer.byteLength(text) };
 }
 
+export function parseArchivedData(manifest, data, file) {
+	if (!Number.isSafeInteger(manifest.bytes) || manifest.bytes < 1 || !Number.isSafeInteger(manifest.count) || manifest.count < 2)
+		throw new Error("invalid full reference manifest");
+	const buf = Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+	if (buf.length !== manifest.bytes || sha256(buf) !== manifest.sha256) throw new Error("Corrupt full physics reference at " + file);
+	const full = JSON.parse(buf);
+	if (full.format !== 3 || full.scenarioHash !== manifest.scenarioHash || full.preludeHash !== manifest.preludeHash ||
+		full.studio !== manifest.studio || full.takes?.length !== manifest.count) throw new Error("Archived reference identity differs from its manifest");
+	return full;
+}
+
 export function readArchived(manifest) {
 	const file = objectPath(manifest.sha256);
 	if (!Number.isSafeInteger(manifest.bytes) || manifest.bytes < 1 || !Number.isSafeInteger(manifest.count) || manifest.count < 2)
@@ -45,11 +56,7 @@ export function readArchived(manifest) {
 	let data;
 	try { data = fs.readFileSync(file); }
 	catch (error) { if (error.code === "ENOENT") throw new ArchiveUnavailable(manifest); throw error; }
-	if (data.length !== manifest.bytes || sha256(data) !== manifest.sha256) throw new Error("Corrupt full physics reference at " + file);
-	const full = JSON.parse(data);
-	if (full.format !== 3 || full.scenarioHash !== manifest.scenarioHash || full.preludeHash !== manifest.preludeHash ||
-		full.studio !== manifest.studio || full.takes?.length !== manifest.count) throw new Error("Archived reference identity differs from its manifest");
-	return full;
+	return parseArchivedData(manifest, data, file);
 }
 
 export function storeArchived(manifest, text) {

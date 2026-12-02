@@ -147,17 +147,32 @@ function unpackSparse(entries, limit, accepts) {
 	return { idxs, vals, len: n };
 }
 
+const _unpackFloat = new Float32Array(1);
+const _unpackBits = new Uint32Array(_unpackFloat.buffer);
+
 export function unpackColumns(columns, encoded) {
 	const blob = brotliDecompressSync(Buffer.from(encoded, "base64"), { maxOutputLength: maxBytes });
 	const boundary = blob.indexOf(10);
 	if (boundary < 0) throw new Error("missing numeric truth header");
 	const [lengths, repeated, corrected, exceptional, predictors] = JSON.parse(blob.subarray(0, boundary).toString());
 	const planes = blob.subarray(boundary + 1), size = planes.length / 4;
-	if (!Array.isArray(lengths) || lengths.length !== columns.filter(c => c === null).length ||
-		!lengths.every(n => Number.isSafeInteger(n) && n >= 0) || lengths.reduce((n, k) => n + k, 0) !== size)
-		throw new Error("invalid compressed numeric truth columns");
-	if (predictors && (!Array.isArray(predictors) || predictors.length !== lengths.length || predictors.some(p => ![0,1,2].includes(p))))
-		throw new Error("invalid numeric column predictor");
+	let nullCount = 0;
+	for (let i = 0; i < columns.length; i++) if (columns[i] === null) nullCount++;
+	if (!Array.isArray(lengths) || lengths.length !== nullCount) throw new Error("invalid compressed numeric truth columns");
+	let totalLen = 0;
+	for (let i = 0; i < lengths.length; i++) {
+		const n = lengths[i];
+		if (!Number.isSafeInteger(n) || n < 0) throw new Error("invalid compressed numeric truth columns");
+		totalLen += n;
+	}
+	if (totalLen !== size) throw new Error("invalid compressed numeric truth columns");
+	if (predictors) {
+		if (!Array.isArray(predictors) || predictors.length !== lengths.length) throw new Error("invalid numeric column predictor");
+		for (let i = 0; i < predictors.length; i++) {
+			const p = predictors[i];
+			if (p !== 0 && p !== 1 && p !== 2) throw new Error("invalid numeric column predictor");
+		}
+	}
 	const rep = unpackSparse(repeated, size, n => Number.isSafeInteger(n) && n > 0);
 	const cor = unpackSparse(corrected, size, n => Number.isSafeInteger(n) && Math.abs(n) < 128);
 	const exc = unpackSparse(exceptional, size, Number.isFinite);
@@ -165,40 +180,87 @@ export function unpackColumns(columns, encoded) {
 	let rNext = rep.len ? rep.idxs[0] : -1;
 	let cNext = cor.len ? cor.idxs[0] : -1;
 	let eNext = exc.len ? exc.idxs[0] : -1;
-	const float = new Float32Array(1), bits = new Uint32Array(float.buffer);
+	const float = _unpackFloat, bits = _unpackBits;
 	let next = 0, index = 0;
 	const s2 = size * 2, s3 = size * 3;
-	return columns.map(column => {
-		if (column !== null) return column;
-		const mode = predictors?.[next], len = lengths[next++];
+	const out = new Array(columns.length);
+	for (let c = 0; c < columns.length; c++) {
+		const column = columns[c];
+		if (column !== null) { out[c] = column; continue; }
+		const mode = predictors ? predictors[next] : -1;
+		const len = lengths[next++];
 		const values = new Array(len);
+		const colEnd = index + len;
 		let previous = 0, delta = 0;
-		for (let i = 0; i < len; i++, index++) {
-			const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
-			const cur = mode === 0 ? (previous ^ change) >>> 0 :
-				(previous + (mode == null ? change : unzigzag(change)) + (mode === 2 ? delta : 0)) >>> 0;
-			delta = (cur - previous) >>> 0;
-			bits[0] = cur;
-			previous = cur;
-			let value;
-			if (index === eNext) {
-				value = exc.vals[ePos++];
-				eNext = ePos < exc.len ? exc.idxs[ePos] : -1;
-			} else if (index === cNext) {
-				const delta = cor.vals[cPos++];
-				cNext = cPos < cor.len ? cor.idxs[cPos] : -1;
-				value = roundPrec9(float[0], cur, delta);
+		const plain = (eNext < 0 || eNext >= colEnd) && (cNext < 0 || cNext >= colEnd) && (rNext < 0 || rNext >= colEnd);
+		if (plain) {
+			if (mode === 0) {
+				for (let i = 0; i < len; i++, index++) {
+					const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
+					const cur = (previous ^ change) >>> 0;
+					bits[0] = cur; previous = cur;
+					const value = roundPrec9(float[0], cur, 0);
+					if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
+					values[i] = value;
+				}
+			} else if (mode === 1) {
+				for (let i = 0; i < len; i++, index++) {
+					const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
+					const cur = (previous + ((change >>> 1) ^ -(change & 1))) >>> 0;
+					bits[0] = cur; previous = cur;
+					const value = roundPrec9(float[0], cur, 0);
+					if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
+					values[i] = value;
+				}
+			} else if (mode === 2) {
+				for (let i = 0; i < len; i++, index++) {
+					const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
+					const step = (((change >>> 1) ^ -(change & 1)) + delta) >>> 0;
+					const cur = (previous + step) >>> 0;
+					delta = step; bits[0] = cur; previous = cur;
+					const value = roundPrec9(float[0], cur, 0);
+					if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
+					values[i] = value;
+				}
 			} else {
-				value = roundPrec9(float[0], cur, 0);
+				for (let i = 0; i < len; i++, index++) {
+					const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
+					const cur = (previous + change) >>> 0;
+					bits[0] = cur; previous = cur;
+					const value = roundPrec9(float[0], cur, 0);
+					if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
+					values[i] = value;
+				}
 			}
-			if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
-			if (index === rNext) {
-				values[i] = [value, rep.vals[rPos++]];
-				rNext = rPos < rep.len ? rep.idxs[rPos] : -1;
-			} else {
-				values[i] = value;
+		} else {
+			for (let i = 0; i < len; i++, index++) {
+				const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
+				const cur = mode === 0 ? (previous ^ change) >>> 0 :
+					(previous + (mode < 0 ? change : unzigzag(change)) + (mode === 2 ? delta : 0)) >>> 0;
+				delta = (cur - previous) >>> 0;
+				bits[0] = cur;
+				previous = cur;
+				let value;
+				if (index === eNext) {
+					value = exc.vals[ePos++];
+					eNext = ePos < exc.len ? exc.idxs[ePos] : -1;
+				} else if (index === cNext) {
+					const cd = cor.vals[cPos++];
+					cNext = cPos < cor.len ? cor.idxs[cPos] : -1;
+					value = roundPrec9(float[0], cur, cd);
+				} else {
+					value = roundPrec9(float[0], cur, 0);
+				}
+				if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
+				if (index === rNext) {
+					values[i] = [value, rep.vals[rPos++]];
+					rNext = rPos < rep.len ? rep.idxs[rPos] : -1;
+				} else {
+					values[i] = value;
+				}
 			}
 		}
-		return values;
-	});
+		out[c] = values;
+	}
+	return out;
 }

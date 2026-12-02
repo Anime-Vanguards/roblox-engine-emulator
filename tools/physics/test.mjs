@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studio, preludeHash, cohortRanges } from "./scenario.mjs";
+import { studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
-import { decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
+import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
 import { measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
@@ -469,4 +469,37 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 	} finally {
 		if (path.dirname(fs.realpathSync(root)) === fs.realpathSync(os.tmpdir())) fs.rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test("chunked parseTrace, direct scenario lookup, and async byte sizing match synchronous paths", async () => {
+	const rawLines = [
+		"f0 cube 0 -0 1 0 0 0 1 1.5e-2 -2.25 0 0 0 0",
+		"f1 cube 1 0 -0 0 0 0 1 0 0 0 0 0 0",
+		"f2 cube gone",
+		"n1 note 42",
+		"e2 touch floor",
+		"PH-END 5",
+	];
+	const joined = parseTrace(rawLines.join("\n"), 2);
+	const chunked = parseTrace([rawLines.slice(0, 2).join("\n"), rawLines.slice(2).join("\n")], 2);
+	assert.deepStrictEqual([...chunked.items.get("cube").rows], [...joined.items.get("cube").rows]);
+	assert.deepStrictEqual(chunked.notes, joined.notes);
+	assert.deepStrictEqual(chunked.events, joined.events);
+	const prefixed = parseTrace([
+		"client> f0 ignore 0 0 0 0 0 0 1 0 0 0 0 0 0\n" + rawLines.slice(0, 3).map(l => "server> " + l).join("\n"),
+		rawLines.slice(3).map(l => "server> " + l).join("\n"),
+	], 2, 1, "server> ");
+	assert.deepStrictEqual([...prefixed.items.get("cube").rows], [...joined.items.get("cube").rows]);
+	assert.throws(() => parseTrace(["f0 cube 0 0 0 0 0 0 1 0 0 0 0 0 0 99", "PH-END 1"], 0), /invalid f sample/);
+	assert.throws(() => parseTrace(["f0 cube 0 0 0 0 0 0 0 0 0 0 0 0 0", "PH-END 1"], 0), /quaternion/);
+
+	const syncAll = scenarios();
+	const asyncAll = await scenariosAsync();
+	assert.deepStrictEqual(asyncAll, syncAll);
+	const directOne = await scenariosDirectAsync(["seed/ball-drop"]);
+	assert.deepStrictEqual(directOne, syncAll.filter(x => x.name === "seed/ball-drop"));
+	const directGroup = await scenariosDirectAsync(["seed"]);
+	assert.deepStrictEqual(directGroup, syncAll.filter(x => x.name.startsWith("seed/")));
+	assert.equal(await scenariosDirectAsync(["ball-drop"]), null);
+	assert.equal(await bytesAsync(), bytes());
 });

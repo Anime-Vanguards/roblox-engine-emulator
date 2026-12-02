@@ -144,6 +144,10 @@ function parseUintSlice(line, start, end) {
 // the exact plain-object prototype and keys while compare() stays allocation-free.
 const FAST_BACKING = new WeakMap();
 
+export function createFastItem(kind, frames, first) {
+	return makeFastItem(kind, frames, first);
+}
+
 function makeFastItem(kind, frames, first) {
 	const backing = {
 		kind,
@@ -252,6 +256,12 @@ function rowToArray(backing, f) {
 
 // Bit-for-bit Math.hypot(a,b,c) / Math.hypot(a,b,c,d) without V8's varargs array allocation.
 function hypot3(a, b, c) {
+	if (a === 0) {
+		if (b === 0) return c < 0 ? -c : c;
+		if (c === 0) return b < 0 ? -b : b;
+	} else if (b === 0 && c === 0) {
+		return a < 0 ? -a : a;
+	}
 	const x = a < 0 ? -a : a, y = b < 0 ? -b : b, z = c < 0 ? -c : c;
 	let max = x > y ? x : y;
 	if (z > max) max = z;
@@ -282,132 +292,206 @@ function hypot4(a, b, c, d) {
 	return Math.sqrt(pre) * max;
 }
 
-export function parseTrace(text, frames, perfFrom = 1) {
+export function parseTrace(input, frames, perfFrom = 1, linePrefix = null) {
 	const items = new Map(), backings = new Map(), events = new Map(), notes = new Map(), samples = [];
-	const labelCache = new Map();
+	const tagCache = new Map();
+	let lastRawTag = "", lastTagEntry = null;
 	let count = 0, end, timing;
-	const len = text.length;
-	let pos = 0;
-	while (pos <= len) {
-		let nl = text.indexOf("\n", pos);
-		if (nl < 0) nl = len;
-		const lineLen = nl - pos;
-		const c0 = lineLen > 0 ? text.charCodeAt(pos) : -1;
+	const chunks = Array.isArray(input) ? (input.length ? input : [""]) : [input];
+	const prefixLen = linePrefix ? linePrefix.length : 0;
+	for (let ci = 0; ci < chunks.length; ci++) {
+		const text = chunks[ci];
+		const len = text.length;
+		let pos = 0;
+		while (pos <= len) {
+			let nl = text.indexOf("\n", pos);
+			if (nl < 0) nl = len;
+			let lineStart = pos;
+			if (prefixLen > 0) {
+				if (nl - lineStart < prefixLen || !text.startsWith(linePrefix, lineStart)) {
+					pos = nl + 1;
+					continue;
+				}
+				lineStart += prefixLen;
+			}
+			const lineLen = nl - lineStart;
+			const c0 = lineLen > 0 ? text.charCodeAt(lineStart) : -1;
 
-		if (c0 === 80 && lineLen >= 7 && text.charCodeAt(pos + 1) === 72 && text.charCodeAt(pos + 2) === 45) {
-			const line = text.slice(pos, nl);
-			if (line.startsWith("PH-END ")) {
-				if (end !== undefined) throw new Error("invalid trace footer");
-				const parsedEnd = parseUintSlice(line, 7, line.length);
-				if (parsedEnd < 0) throw new Error("invalid trace footer");
-				end = parsedEnd;
-				pos = nl + 1;
-				continue;
+			if (c0 === 80 && lineLen >= 7 && text.charCodeAt(lineStart + 1) === 72 && text.charCodeAt(lineStart + 2) === 45) {
+				const line = text.slice(lineStart, nl);
+				if (line.startsWith("PH-END ")) {
+					if (end !== undefined) throw new Error("invalid trace footer");
+					const parsedEnd = parseUintSlice(line, 7, line.length);
+					if (parsedEnd < 0) throw new Error("invalid trace footer");
+					end = parsedEnd;
+					pos = nl + 1;
+					continue;
+				}
+				if (line.startsWith("PH-TIME ")) {
+					const fields = line.slice(8).split(" ").map(finite);
+					if (timing || fields.length !== 3 || fields[0] < 0 || !(fields[1] > 0) || fields[2] !== frames - perfFrom + 1) throw new Error("incomplete timing");
+					timing = { wall: fields[0], simulated: fields[1], frames: fields[2], from: perfFrom };
+					pos = nl + 1;
+					continue;
+				}
+				if (end !== undefined) throw new Error("trace data follows its footer");
+				count++;
+				if (line.startsWith("PH-PERF ")) {
+					const fields = line.slice(8).split(" ");
+					if (Number(fields[0]) !== samples.length + perfFrom || !(fields.length === 7 || (fields.length === 4 && fields[3] === "unavailable"))) throw new Error("invalid performance frame");
+					samples.push(fields.filter(x => x !== "unavailable").map(finite));
+					pos = nl + 1;
+					continue;
+				}
+				throw new Error(`invalid trace line: ${line.slice(0, 100)}`);
 			}
-			if (line.startsWith("PH-TIME ")) {
-				const fields = line.slice(8).split(" ").map(finite);
-				if (timing || fields.length !== 3 || fields[0] < 0 || !(fields[1] > 0) || fields[2] !== frames - perfFrom + 1) throw new Error("incomplete timing");
-				timing = { wall: fields[0], simulated: fields[1], frames: fields[2], from: perfFrom };
-				pos = nl + 1;
-				continue;
-			}
+
 			if (end !== undefined) throw new Error("trace data follows its footer");
 			count++;
-			if (line.startsWith("PH-PERF ")) {
-				const fields = line.slice(8).split(" ");
-				if (Number(fields[0]) !== samples.length + perfFrom || !(fields.length === 7 || (fields.length === 4 && fields[3] === "unavailable"))) throw new Error("invalid performance frame");
-				samples.push(fields.filter(x => x !== "unavailable").map(finite));
+
+			if (c0 !== 102 && c0 !== 104 && c0 !== 101 && c0 !== 110) {
+				throw new Error(`invalid trace line: ${text.slice(lineStart, Math.min(nl, lineStart + 100))}`);
+			}
+			const sp1 = text.indexOf(" ", lineStart + 1);
+			if (sp1 < 0 || sp1 >= nl || sp1 === lineStart + 1) {
+				throw new Error(`invalid trace line: ${text.slice(lineStart, Math.min(nl, lineStart + 100))}`);
+			}
+			const frame = parseUintSlice(text, lineStart + 1, sp1);
+			if (frame < 0) throw new Error(`invalid trace line: ${text.slice(lineStart, Math.min(nl, lineStart + 100))}`);
+			const sp2 = text.indexOf(" ", sp1 + 1);
+			if (sp2 < 0 || sp2 >= nl || sp2 === sp1 + 1) {
+				throw new Error(`invalid trace line: ${text.slice(lineStart, Math.min(nl, lineStart + 100))}`);
+			}
+			const tagStart = sp1 + 1;
+			const tagLen = sp2 - tagStart;
+			let tagEntry;
+			if (lastTagEntry !== null && tagLen === lastRawTag.length && text.startsWith(lastRawTag, tagStart)) {
+				tagEntry = lastTagEntry;
+			} else {
+				for (let i = tagStart; i < sp2; i++) {
+					if (text.charCodeAt(i) <= 32) throw new Error(`invalid trace line: ${text.slice(lineStart, Math.min(nl, lineStart + 100))}`);
+				}
+				const rawTag = text.slice(tagStart, sp2);
+				tagEntry = tagCache.get(rawTag);
+				if (tagEntry === undefined) {
+					const label = unescapeStr(rawTag);
+					tagEntry = { label, backing: backings.get(label) ?? null };
+					tagCache.set(rawTag, tagEntry);
+				}
+				lastRawTag = rawTag;
+				lastTagEntry = tagEntry;
+			}
+			const label = tagEntry.label;
+			if (frame > frames) throw new Error(`outside scenario: ${text.slice(lineStart, nl)}`);
+
+			const bodyStart = sp2 + 1;
+			if (c0 === 101 || c0 === 110) {
+				const value = unescapeStr(text.slice(bodyStart, nl));
+				const group = c0 === 101 ? events : notes;
+				let list = group.get(label);
+				if (!list) { list = []; group.set(label, list); }
+				list.push({ frame, value });
 				pos = nl + 1;
 				continue;
 			}
-			throw new Error(`invalid trace line: ${line.slice(0, 100)}`);
-		}
 
-		if (end !== undefined) throw new Error("trace data follows its footer");
-		count++;
-
-		if (c0 !== 102 && c0 !== 104 && c0 !== 101 && c0 !== 110) {
-			throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
-		}
-		const sp1 = text.indexOf(" ", pos + 1);
-		if (sp1 < 0 || sp1 >= nl || sp1 === pos + 1) {
-			throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
-		}
-		const frame = parseUintSlice(text, pos + 1, sp1);
-		if (frame < 0) throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
-		const sp2 = text.indexOf(" ", sp1 + 1);
-		if (sp2 < 0 || sp2 >= nl || sp2 === sp1 + 1) {
-			throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
-		}
-		for (let i = sp1 + 1; i < sp2; i++) {
-			if (text.charCodeAt(i) <= 32) throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
-		}
-		const rawTag = text.slice(sp1 + 1, sp2);
-		let label = labelCache.get(rawTag);
-		if (label === undefined) {
-			label = unescapeStr(rawTag);
-			labelCache.set(rawTag, label);
-		}
-		if (frame > frames) throw new Error(`outside scenario: ${text.slice(pos, nl)}`);
-
-		const bodyStart = sp2 + 1;
-		if (c0 === 101 || c0 === 110) {
-			const value = unescapeStr(text.slice(bodyStart, nl));
-			const group = c0 === 101 ? events : notes;
-			let list = group.get(label);
-			if (!list) { list = []; group.set(label, list); }
-			list.push({ frame, value });
-			pos = nl + 1;
-			continue;
-		}
-
-		const kind = c0 === 102 ? "f" : "h";
-		let backing = backings.get(label);
-		if (!backing) {
-			const created = makeFastItem(kind, frames, frame);
-			items.set(label, created.item);
-			backing = created.backing;
-			backings.set(label, backing);
-		} else {
-			if (backing.kind !== kind || backing.state[frame] !== 0) throw new Error(`duplicate or ambiguous ${label} at frame ${frame}`);
-			if (frame !== backing.first + backing.count) throw new Error(`missing or out-of-order frame for ${label}`);
-		}
-
-		const bodyLen = nl - bodyStart;
-		if (bodyLen === 4
-			&& text.charCodeAt(bodyStart) === 103
-			&& text.charCodeAt(bodyStart + 1) === 111
-			&& text.charCodeAt(bodyStart + 2) === 110
-			&& text.charCodeAt(bodyStart + 3) === 101) {
-			backing.state[frame] = 1;
-			backing.count++;
-		} else if (c0 === 102) {
-			const f64 = backing.f64;
-			const base = frame * 13;
-			let cur = bodyStart;
-			for (let k = 0; k < 12; k++) {
-				const sp = text.indexOf(" ", cur);
-				if (sp < 0 || sp >= nl) throw new Error(`invalid f sample for ${label} at frame ${frame}`);
-				f64[base + k] = parseFiniteSlice(text, cur, sp);
-				cur = sp + 1;
+			const kind = c0 === 102 ? "f" : "h";
+			let backing = tagEntry.backing;
+			if (backing === null) {
+				backing = backings.get(label) ?? null;
+				if (backing === null) {
+					const created = makeFastItem(kind, frames, frame);
+					items.set(label, created.item);
+					backing = created.backing;
+					backings.set(label, backing);
+				}
+				tagEntry.backing = backing;
+			} else {
+				if (backing.kind !== kind || backing.state[frame] !== 0) throw new Error(`duplicate or ambiguous ${label} at frame ${frame}`);
+				if (frame !== backing.first + backing.count) throw new Error(`missing or out-of-order frame for ${label}`);
 			}
-			const extraSp = text.indexOf(" ", cur);
-			if (extraSp >= 0 && extraSp < nl) throw new Error(`invalid f sample for ${label} at frame ${frame}`);
-			f64[base + 12] = parseFiniteSlice(text, cur, nl);
-			if (!(hypot4(f64[base + 3], f64[base + 4], f64[base + 5], f64[base + 6]) > 0.5)) throw new Error("invalid quaternion");
-			backing.state[frame] = 2;
-			backing.count++;
-		} else {
-			const fields = text.slice(bodyStart, nl).split(" ");
-			if (fields.length === 6 && (fields[5] === "true" || fields[5] === "false")) {
-				backing.hRows[frame] = [fields[0], fields[1], finite(fields[2]), finite(fields[3]), finite(fields[4]), fields[5]];
+
+			const bodyLen = nl - bodyStart;
+			if (bodyLen === 4
+				&& text.charCodeAt(bodyStart) === 103
+				&& text.charCodeAt(bodyStart + 1) === 111
+				&& text.charCodeAt(bodyStart + 2) === 110
+				&& text.charCodeAt(bodyStart + 3) === 101) {
+				backing.state[frame] = 1;
+				backing.count++;
+			} else if (c0 === 102) {
+				const f64 = backing.f64;
+				const base = frame * 13;
+				let cur = bodyStart;
+				for (let k = 0; k < 13; k++) {
+					if (cur >= nl) throw new Error(`invalid f sample for ${label} at frame ${frame}`);
+					let c = text.charCodeAt(cur);
+					if (c === 48 || c === 49) {
+						const nextPos = cur + 1;
+						if (k < 12) {
+							if (nextPos < nl && text.charCodeAt(nextPos) === 32) {
+								f64[base + k] = c - 48;
+								cur = nextPos + 1;
+								continue;
+							}
+						} else if (nextPos === nl) {
+							f64[base + 12] = c - 48;
+							cur = nextPos;
+							break;
+						}
+					}
+					const tokStart = cur;
+					let neg = false;
+					if (c === 45) { neg = true; cur++; }
+					else if (c === 43) { cur++; }
+					let val = 0, digits = 0, frac = 0, sawDot = false, slow = false;
+					while (cur < nl) {
+						c = text.charCodeAt(cur);
+						if (c === 32) break;
+						if (c >= 48 && c <= 57) {
+							val = val * 10 + (c - 48);
+							digits++;
+							if (sawDot) frac++;
+							cur++;
+						} else if (c === 46 && !sawDot) {
+							sawDot = true;
+							cur++;
+						} else {
+							slow = true;
+							while (cur < nl && text.charCodeAt(cur) !== 32) cur++;
+							break;
+						}
+					}
+					if (k < 12) {
+						if (cur >= nl) throw new Error(`invalid f sample for ${label} at frame ${frame}`);
+					} else if (cur < nl) {
+						throw new Error(`invalid f sample for ${label} at frame ${frame}`);
+					}
+					if (!slow && digits > 0 && digits <= 15 && frac <= 22) {
+						const res = frac === 0 ? val : val / POW10[frac];
+						f64[base + k] = neg ? -res : res;
+					} else {
+						f64[base + k] = parseFiniteSlice(text, tokStart, cur);
+					}
+					cur++;
+				}
+				const qx = f64[base + 3], qy = f64[base + 4], qz = f64[base + 5], qw = f64[base + 6];
+				const q2 = qx * qx + qy * qy + qz * qz + qw * qw;
+				if (!(q2 > 0.2500001 && Number.isFinite(q2)) && !(hypot4(qx, qy, qz, qw) > 0.5)) throw new Error("invalid quaternion");
 				backing.state[frame] = 2;
 				backing.count++;
 			} else {
-				throw new Error(`invalid h sample for ${label} at frame ${frame}`);
+				const fields = text.slice(bodyStart, nl).split(" ");
+				if (fields.length === 6 && (fields[5] === "true" || fields[5] === "false")) {
+					backing.hRows[frame] = [fields[0], fields[1], finite(fields[2]), finite(fields[3]), finite(fields[4]), fields[5]];
+					backing.state[frame] = 2;
+					backing.count++;
+				} else {
+					throw new Error(`invalid h sample for ${label} at frame ${frame}`);
+				}
 			}
+			pos = nl + 1;
 		}
-		pos = nl + 1;
 	}
 	if (count !== end) throw new Error(`incomplete trace: received ${count}, footer ${end ?? "absent"}`);
 	if ((timing && samples.length !== timing.frames) || (samples.length && !timing)) throw new Error("incomplete performance trace");
@@ -464,10 +548,7 @@ function dist3(ax, ay, az, bx, by, bz) {
 	return hypot3(dx, dy, dz);
 }
 
-function angle4(ax, ay, az, aw, bx, by, bz, bw) {
-	if (ax === bx && ay === by && az === bz && aw === bw) return 0;
-	const ma = hypot4(ax, ay, az, aw);
-	const mb = hypot4(bx, by, bz, bw);
+function angle4WithNorms(ax, ay, az, aw, ma, bx, by, bz, bw, mb) {
 	const sign = ax * bx + ay * by + az * bz + aw * bw < 0 ? -1 : 1;
 	const chord = hypot4(
 		ax / ma - sign * bx / mb,
@@ -476,6 +557,13 @@ function angle4(ax, ay, az, aw, bx, by, bz, bw) {
 		aw / ma - sign * bw / mb
 	);
 	return 4 * Math.asin(Math.min(1, chord / 2)) * 180 / Math.PI;
+}
+
+function angle4(ax, ay, az, aw, bx, by, bz, bw) {
+	if (ax === bx && ay === by && az === bz && aw === bw) return 0;
+	const ma = hypot4(ax, ay, az, aw);
+	const mb = hypot4(bx, by, bz, bw);
+	return angle4WithNorms(ax, ay, az, aw, ma, bx, by, bz, bw, mb);
 }
 
 const distanceArr = (a, b, i) => dist3(a[i], a[i + 1], a[i + 2], b[i], b[i + 1], b[i + 2]);
@@ -511,6 +599,7 @@ function quantity(actual, truth) {
 }
 
 function quantityScalar2(a, v0, v1) {
+	if (a === v0 && a === v1) return 0;
 	if (ulpNum(a, v0) && ulpNum(a, v1)) return 0;
 	const lo = v0 < v1 ? v0 : v1;
 	const hi = v0 > v1 ? v0 : v1;
@@ -730,7 +819,8 @@ export function compare(s, actual, takes, retry) {
 		if (chaotic && kind === "f") stat.trajectoryFirstFrame = null;
 		if (kind === "h") stat.moveDirection = { max: 0, final: null, spread: 0 };
 		items[label] = stat;
-		if (refsRaw.some(r => r && r.kind !== kind)) {
+		const kindMismatch = refsRaw.some(r => r && r.kind !== kind);
+		if (kindMismatch) {
 			stat.firstFrame = 0;
 			assess(2, 0, label, "trace kind", kind, refsRaw.map(r => r?.kind));
 		}
@@ -739,6 +829,29 @@ export function compare(s, actual, takes, retry) {
 		const refs = refsRaw.map(r => (r && r.kind === kind ? ensureBacking(r, frames) : null));
 
 		if (kind === "f") {
+			const reused = retry?.prevItems?.[label];
+			if (reused && !kindMismatch) {
+				stat.max = reused.max;
+				stat.final = reused.final;
+				stat.spread = reused.spread;
+				stat.componentExcess = reused.componentExcess;
+				stat.trajectoryFirstFrame = reused.firstFrame;
+				widen(max, stat.max);
+				if (stat.final) widen(final, stat.final);
+				widen(spread, stat.spread);
+				if (chaotic) {
+					const value = outcomesFast(a, frames);
+					const truth = refs.map(r => outcomesFast(r, frames));
+					stat.outcome = { ree: value, roblox: truth };
+					for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
+						const values = truth.map(t => t[name]);
+						const level = quantity(value[name], references(values));
+						if (level === 2) stat.firstFrame ??= frames;
+						assess(level, frames, label, name, value[name], values);
+					}
+				}
+				continue;
+			}
 			const aF64 = a ? a.f64 : null;
 			const aState = a ? a.state : null;
 			let maxPos = -1, maxRot = -1, maxLin = -1, maxAng = -1;
@@ -761,7 +874,17 @@ export function compare(s, actual, takes, retry) {
 					for (let k = 0; k < 13; k++) {
 						if (k === 3) { k = 6; continue; }
 						const av = aF64[b + k], v0 = r0F64[b + k], v1 = r1F64[b + k];
-						const fit = quantityScalar2(av, v0, v1);
+						if (av === v0 && av === v1) continue;
+						let fit;
+						if (v0 === v1) {
+							fit = ulpNum(av, v0) ? 0 : 2;
+						} else if (ulpNum(av, v0) && ulpNum(av, v1)) {
+							fit = 0;
+						} else {
+							const lo = v0 < v1 ? v0 : v1;
+							const hi = v0 > v1 ? v0 : v1;
+							fit = (av >= lo || ulpNum(av, lo)) && (av <= hi || ulpNum(av, hi)) ? 1 : 2;
+						}
 						if (fit === 2) {
 							const lo = v0 < v1 ? v0 : v1;
 							const hi = v0 > v1 ? v0 : v1;
@@ -779,10 +902,22 @@ export function compare(s, actual, takes, retry) {
 					const ax = aF64[b + 3], ay = aF64[b + 4], az = aF64[b + 5], aw = aF64[b + 6];
 					const r0x = r0F64[b + 3], r0y = r0F64[b + 4], r0z = r0F64[b + 5], r0w = r0F64[b + 6];
 					const r1x = r1F64[b + 3], r1y = r1F64[b + 4], r1z = r1F64[b + 5], r1w = r1F64[b + 6];
-					const ang0 = angle4(ax, ay, az, aw, r0x, r0y, r0z, r0w);
-					const ang1 = angle4(ax, ay, az, aw, r1x, r1y, r1z, r1w);
+					let ang0, ang1, rotSpread;
+					if (r0x === r1x && r0y === r1y && r0z === r1z && r0w === r1w) {
+						rotSpread = 0;
+						ang0 = angle4(ax, ay, az, aw, r0x, r0y, r0z, r0w);
+						ang1 = ang0;
+					} else {
+						const eq0 = ax === r0x && ay === r0y && az === r0z && aw === r0w;
+						const eq1 = ax === r1x && ay === r1y && az === r1z && aw === r1w;
+						const ma = (eq0 && eq1) ? 0 : hypot4(ax, ay, az, aw);
+						const m0 = hypot4(r0x, r0y, r0z, r0w);
+						const m1 = hypot4(r1x, r1y, r1z, r1w);
+						ang0 = eq0 ? 0 : angle4WithNorms(ax, ay, az, aw, ma, r0x, r0y, r0z, r0w, m0);
+						ang1 = eq1 ? 0 : angle4WithNorms(ax, ay, az, aw, ma, r1x, r1y, r1z, r1w, m1);
+						rotSpread = angle4WithNorms(r0x, r0y, r0z, r0w, m0, r1x, r1y, r1z, r1w, m1);
+					}
 					const worst = ang0 > ang1 ? ang0 : ang1;
-					const rotSpread = angle4(r0x, r0y, r0z, r0w, r1x, r1y, r1z, r1w);
 					if (worst > rotationEpsilon) {
 						const rfit = worst <= rotSpread + rotationEpsilon ? 1 : 2;
 						if (rfit > level) level = rfit;
@@ -1017,7 +1152,7 @@ export function compare(s, actual, takes, retry) {
 		}
 		if (trigger) {
 			distribution = rangeDistribution(trigger, takes.length);
-			if (!chaotic) return compare(s, actual, takes, { parts, distribution });
+			if (!chaotic) return compare(s, actual, takes, { parts, distribution, prevItems: items });
 		}
 	}
 	return { status: ["exact", "within-spread", "diverged"][grade], first, max, final, spread, items, events: totals, eventDetails, notes: observations,
