@@ -14,6 +14,12 @@ const group = "fuzz-work";
 const hash = text => createHash("sha256").update(text).digest("hex");
 export const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 export const write = (file, data) => atomic(file, JSON.stringify(data) + "\n");
+// Older receipts hashed the checkout bytes. Accept either Git line ending when reading them.
+export function fixtureHashes(text) {
+	const lf = text.replaceAll("\r\n", "\n");
+	return [hash(lf), hash(lf.replaceAll("\n", "\r\n"))];
+}
+
 const exists = fs.existsSync;
 const realRoot = fs.realpathSync(root);
 function localPath(file) {
@@ -159,12 +165,14 @@ export class Harness {
 				for (const [i, id] of ids.entries()) {
 					const row = lookup.get(selected[i]);
 					if (!row) throw new Error("Missing runner row for " + selected[i]);
+					// A clock or engine error can leave two valid native takes available for replay.
+					if (row.takes >= 2) {
+						const fixture = path.join(truthDir, names[i] + ".json");
+						const meta = read(fixture);
+						if (meta.scenarioHash !== id || meta.preludeHash !== preludeHash) throw new Error("Fixture belongs to another source");
+						fs.copyFileSync(fixture, path.join(this.out, "fixtures", id + ".json"));
+					} else if (row.status !== "error") throw new Error("Cannot rank a single Roblox take");
 					if (row.status === "error") { errors.set(id, row); continue; }
-					if (row.takes < 2) throw new Error("Cannot rank a single Roblox take");
-					const fixture = path.join(truthDir, names[i] + ".json");
-					const meta = read(fixture);
-					if (meta.scenarioHash !== id || meta.preludeHash !== preludeHash) throw new Error("Fixture belongs to another source");
-					fs.copyFileSync(fixture, path.join(this.out, "fixtures", id + ".json"));
 					write(path.join(this.dir, id + ".json"), row);
 					accepted++;
 				}
@@ -236,7 +244,7 @@ export class Harness {
 				const fixture = path.join(here, "expected", selected[i] + ".json");
 				const measured = paired && row?.takes >= 2 && row.status !== "error" && exists(fixture);
 				if (measured && reproduces(row, c.target)) { confirmed.push(row); continue; }
-				const measurement = measured ? { row, source: sceneId(c.scene), fixture: hash(fs.readFileSync(fixture)), cache: fresh } : null;
+				const measurement = measured ? { row, source: sceneId(c.scene), fixture: fixtureHashes(fs.readFileSync(fixture, "utf8"))[0], cache: fresh } : null;
 				restore(path.join(here, "scenarios", selected[i] + ".luau"));
 				restore(fixture);
 				rejected.push({ name: selected[i], reason: measured ? "fresh pair fell below the signed witness cutoff" : row?.error ?? "no fresh pair", measurement });

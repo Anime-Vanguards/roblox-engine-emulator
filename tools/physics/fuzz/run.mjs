@@ -7,7 +7,7 @@ import { generate } from "./generate.mjs";
 import { evidence, feedback, goalFor, mechanismOf, owner, rank, reproduces } from "./rank.mjs";
 import { limbNames, render } from "./render.mjs";
 import { minimize } from "./reduce.mjs";
-import { Harness, read, sceneId, withRunLock, write } from "./harness.mjs";
+import { Harness, fixtureHashes, read, sceneId, withRunLock, write } from "./harness.mjs";
 import { here, digest } from "../scenario.mjs";
 
 export const reductionVersion = digest(fs.readFileSync(new URL("./reduce.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
@@ -196,7 +196,7 @@ function promote(h, opt) {
 	const earlier = fs.existsSync(receipt) ? read(receipt).cases : [];
 	const verified = earlier.filter(c => {
 		const expected = path.join(here, "expected", c.name + ".json"), source = path.join(here, "scenarios", c.name + ".luau");
-		return fs.existsSync(expected) && fs.existsSync(source) && digest(fs.readFileSync(expected)) === c.fixture &&
+		return fs.existsSync(expected) && fs.existsSync(source) && fixtureHashes(fs.readFileSync(expected, "utf8")).includes(c.fixture) &&
 			digest(fs.readFileSync(source, "utf8").replace(/\r\n/g, "\n")) === c.id;
 	});
 	for (const c of verified) c.identity ??= identities.get(c.seed);
@@ -222,7 +222,7 @@ function promote(h, opt) {
 		rejected.push(...report.rejected);
 		for (const c of batch) {
 			const row = report.rows.find(r => r.name === "fuzz/" + c.name);
-			const fixture = row && digest(fs.readFileSync(path.join(here, "expected", row.name + ".json")));
+			const fixture = row && fixtureHashes(fs.readFileSync(path.join(here, "expected", row.name + ".json"), "utf8"))[0];
 			const sample = row ? { row, fixture, source: sceneId(c.scene), cache: report.confirmationCache }
 				: report.rejected.find(r => r.name === "fuzz/" + c.name)?.measurement;
 			reconsiderOrigins(origins.get(c.identity), sample);
@@ -272,11 +272,13 @@ function audit(h, opt) {
 			if (!row) throw new Error("Missing audit row for " + c.name);
 			const target = c.target ?? c.finding;
 			const measured = evidence(row).find(w => w.key === target.key);
-			const ref = path.join(here, "expected", c.name + ".json"), fixture = fs.existsSync(ref) ? digest(fs.readFileSync(ref)) : null;
+			const ref = path.join(here, "expected", c.name + ".json");
+			const hashes = fs.existsSync(ref) ? fixtureHashes(fs.readFileSync(ref, "utf8")) : [];
+			const fixture = hashes[0] ?? null;
 			const status = row.status === "error" || !fixture || read(ref).scenarioHash !== c.id ? "unmeasured" : reproduces(row, target) ? "open" :
 				row.status === "diverged" ? "different witness" : "passing";
 			const before = prior?.runnerVersion === h.info.runnerVersion && prior.cases.find(old =>
-				old.name === c.name && old.id === c.id && old.targetKey === target.key && old.fixture === fixture);
+				old.name === c.name && old.id === c.id && old.targetKey === target.key && hashes.includes(old.fixture));
 			const fixedBy = status === "passing" && before?.status === "open" ? revision :
 				status === "passing" && before?.status === "passing" ? before.fixedBy : null;
 			cases.push({ name: c.name, owner: c.owner, id: c.id, targetKey: target.key, fixture, status, fixedBy, error: row.error, measured });

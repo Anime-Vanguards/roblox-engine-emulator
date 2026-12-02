@@ -6,9 +6,19 @@ import { mechanisms } from "./mechanisms.mjs";
 import { render } from "./render.mjs";
 import { rank, goalFor, reproduces, feedback, owner } from "./rank.mjs";
 import { reductions, minimize } from "./reduce.mjs";
-import { Harness, sceneId, withRunLock } from "./harness.mjs";
+import { Harness, fixtureHashes, sceneId, withRunLock } from "./harness.mjs";
 import { originatingSeeds, reconsider, selectReductions } from "./run.mjs";
 import { compare, parseTrace } from "../trace.mjs";
+import { digest } from "../scenario.mjs";
+
+test("fixture receipts survive Git checkout line endings and reject changed references", () => {
+	const lf = '[1,2]\n', crlf = '[1,2]\r\n';
+	const hashes = fixtureHashes(lf);
+	assert.deepEqual(fixtureHashes(crlf), hashes);
+	assert.equal(hashes[0], digest(lf));
+	assert.ok(hashes.includes(digest(crlf)));
+	assert.ok(!hashes.includes(digest('[1,3]\n')));
+});
 
 test("overlapping replays cannot write to the same checkout or round", async () => {
 	await withRunLock(".", false, async () => {
