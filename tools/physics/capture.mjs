@@ -12,7 +12,7 @@ import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { collectBodyPages } from "./body-history.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
-import { birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
+import { birthMeasurement, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue } from "./birth.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
 const birthScript = ["body-history.luau", "birth-witness.luau"].map(file => fs.readFileSync(path.join(here, file), "utf8")).join("\n");
@@ -23,7 +23,8 @@ const remoteName = "__PhysicsCapture";
 // The same witness runs on a playing server and a locally created client assembly.
 const clockWitness = `local function clockWitness()
 	local rs = game:GetService("RunService")
-	rs.Heartbeat:Wait()
+	local _, gameTime = waitHeartbeat()
+	local startTime = gameTime
 	local body = Instance.new("Part")
 	body.Name = "__PhysicsClockWitness"
 	body.CanCollide = false
@@ -35,11 +36,12 @@ const clockWitness = `local function clockWitness()
 	for i = 1, 16 do
 		local dt = rs.PostSimulation:Wait()
 		local x, y, vy = body.Position.X, body.Position.Y, body.AssemblyLinearVelocity.Y
-		local beat = rs.Heartbeat:Wait()
-		frames[i] = { dt, beat, x, y, vy }
+		local beat
+		beat, gameTime = waitHeartbeat(gameTime)
+		frames[i] = { dt, beat, x, y, vy, gameTime }
 	end
 	body:Destroy()
-	return { gravity = workspace.Gravity, frames = frames }
+	return { gravity = workspace.Gravity, startTime = startTime, frames = frames }
 end`;
 
 // The native session remembers every tag. Its protocol allows up to 40 ASCII bytes.
@@ -63,11 +65,13 @@ return reply`;
 export function witnessSteps(result) {
 	const stats = { intervals: 0, fixed: 0, longest: 0, wrongDisplacement: 0 };
 	if (!result || !(result.gravity > 0) || result.frames?.length !== 16) return stats;
+	if (result.startTime !== undefined && (!Number.isFinite(result.startTime) ||
+		!result.frames.every((row, i) => Number.isFinite(row[5]) && row[5] > (i ? result.frames[i - 1][5] : result.startTime)))) return stats;
 	let run = 0;
 	for (const [i, [dt, beat, x, y, vy]] of result.frames.slice(3).entries()) {
 		const previous = result.frames[i + 2];
 		stats.intervals++;
-		const regular = [dt, beat, x, y, vy].every(Number.isFinite) && Math.abs(dt - 1 / 60) < 1e-6 && Math.abs(beat - 1 / 60) < 1e-6;
+		const regular = isFrameDelta(dt) && isFrameDelta(beat) && [x, y, vy].every(Number.isFinite);
 		const motion = Math.abs(x - previous[2] - 6 / 60) < 2e-6 && Math.abs(vy - previous[4] + result.gravity / 60) < 2e-4;
 		if (regular && motion) {
 			stats.fixed++;
@@ -119,8 +123,9 @@ export function seedClockComparison(frames, normal, fixed) {
 export async function selectClock(sim, clients, scratch, calibration) {
 	const evidence = { clock: "unselected", lockstep: true };
 	const seed = calibration && scenarios().find(s => s.name === "seed/spinning-cube");
-	const probe = () => Promise.all(Array.from({ length: clients }, (_, i) => sim.run(i + 1, clockWitness + "\nreturn clockWitness()", 30)));
-	const serverProbe = () => sim.run(1, clients ? serverCall("clock") : clockWitness + "\nreturn clockWitness()", 30);
+	const standalone = heartbeatWait + "\n" + clockWitness + "\nreturn clockWitness()";
+	const probe = () => Promise.all(Array.from({ length: clients }, (_, i) => sim.run(i + 1, standalone, 30)));
+	const serverProbe = () => sim.run(1, clients ? serverCall("clock") : standalone, 30);
 	try {
 		if (calibration) {
 			const before = cpuTimes();
@@ -195,7 +200,7 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 		if not on and sampleBodies then sampleBodies(frame) end
 		if not on and frame == frames then last = index end
 	end, if wantBirth then setup else nil)
-	if ok then rs.Heartbeat:Wait() end
+	if ok then waitHeartbeat() end
 	before:Disconnect()
 	after:Disconnect()
 	if release then release() end
@@ -550,7 +555,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 				let poor;
 				if (!timing) for (const [side, cadence] of Object.entries(result.cadence)) {
 					if (clock === "frame") {
-						const i = cadence.dt.findIndex(step => Math.abs(step - 1 / 60) > 1e-6);
+						const i = cadence.dt.findIndex(step => !isFrameDelta(step));
 						if (i >= 0) poor = { side, frame: i + 1, step: cadence.dt[i], elapsed: cadence.wall[i] };
 					} else if (cadence.slow) poor = { side, ...cadence.slow };
 					if (poor) break;

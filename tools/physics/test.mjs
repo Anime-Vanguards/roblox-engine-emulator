@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { digest, studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
+import { spawnSync } from "node:child_process";
+import { digest, here, studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
-import { birthMeasurement, creationInventory, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
+import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
 import { compareBirthPhases, effectivePhase } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
@@ -672,6 +673,48 @@ test("the spinning seed compares complete states at the same physical time on bo
 		[{ normalFrame: 3, fixedFrame: 3, fields: ["py"] }]);
 });
 
+test("the recorder skips repeated Heartbeats on each role's own game clock", t => {
+	const script = `local workspace, signal = {}, {}
+local game = {GetService = function() return {Heartbeat = signal} end}
+${heartbeatWait}
+local function check(events)
+	local index = 0
+	function signal:Wait()
+		index += 1
+		local event = events[index]
+		workspace.DistributedGameTime = event[1]
+		return event[2]
+	end
+	local previous
+	for i, dt in {0.0166667, 0.0166666, 0.0166667} do
+		local beat, now = waitHeartbeat(previous)
+		assert(beat == dt and now == i / 60)
+		previous = now
+	end
+	assert(index == #events)
+end
+check({{0, 0}, {1/60, .0166667}, {1/60, 0}, {1/60, .0166667}, {2/60, .0166666}, {3/60, .0166667}})
+check({{1/60, .0166667}, {2/60, .0166666}, {2/60, 0}, {3/60, .0166667}})`;
+	const exe = process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	let run;
+	if (fs.existsSync(exe)) {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-heartbeat-"));
+		const file = path.join(dir, "clock.luau");
+		try {
+			fs.writeFileSync(file, script);
+			run = spawnSync(exe, ["lune", file], { encoding: "utf8" });
+		} finally {
+			fs.rmSync(file, { force: true });
+			fs.rmdirSync(dir);
+		}
+	} else {
+		run = spawnSync("lune", ["run", "-"], { input: script, encoding: "utf8" });
+		if (run.error?.code === "ENOENT") return t.skip("set REE_BIN to a built ree or install Lune");
+	}
+	assert.ifError(run.error);
+	assert.equal(run.status, 0, run.stderr || run.stdout);
+});
+
 test("the frame clock checks Heartbeat, cumulative physics time and gravity substeps independently", () => {
 	function witness(substeps) {
 		const gravity = 196.2, frames = [];
@@ -691,6 +734,20 @@ test("the frame clock checks Heartbeat, cumulative physics time and gravity subs
 	assert.equal(witnessSteps(different).fixed, 13);
 	assert.equal(sameGravitySteps(normal, normal), true);
 	assert.equal(sameGravitySteps(normal, different), false);
+	const rounded = witness(4);
+	rounded.startTime = 20;
+	for (const [i, row] of rounded.frames.entries()) {
+		row[0] = i % 2 ? .0166667 : .0166666;
+		row[1] = i % 2 ? .0166666 : .0166667;
+		row.push(rounded.startTime + (i + 1) / 60);
+	}
+	assert.equal(witnessSteps(rounded).fixed, 13);
+	assert.ok(isFrameDelta(1/60 - 1e-6));
+	assert.ok(isFrameDelta(1/60 + 1e-6));
+	assert.ok(!isFrameDelta(1/60 - 1.01e-6));
+	assert.ok(!isFrameDelta(1/60 + 1.01e-6));
+	rounded.frames[8][5] = rounded.frames[7][5];
+	assert.equal(witnessSteps(rounded).fixed, 0);
 	different.frames[5][1] = 0.025;
 	assert.deepEqual(witnessSteps(different), { intervals: 13, fixed: 12, longest: 10, wrongDisplacement: 0 });
 });

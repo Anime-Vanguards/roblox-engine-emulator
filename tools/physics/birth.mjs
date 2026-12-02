@@ -1,3 +1,24 @@
+export function isFrameDelta(dt) {
+	return Number.isFinite(dt) && dt >= 1 / 60 - 1e-6 && dt <= 1 / 60 + 1e-6;
+}
+
+// A role can fire Heartbeat twice after one physics step. At a one-shot wait
+// there is no previous Heartbeat timestamp; the extra callback has dt zero.
+export const heartbeatWait = `local function waitHeartbeat(previousTime)
+	local heartbeat = game:GetService("RunService").Heartbeat
+	while true do
+		local dt = heartbeat:Wait()
+		local now = workspace.DistributedGameTime
+		if previousTime == nil then
+			if dt ~= 0 then return dt, now end
+		elseif now ~= previousTime then
+			assert(now > previousTime, "Heartbeat game time moved backwards")
+			return dt, now
+		end
+		previousTime = now
+	end
+end`;
+
 export function timeResidue(time) {
 	if ((typeof time !== "number" && (typeof time !== "string" || !time.trim())) ||
 		!(Number(time) >= 0) || !Number.isSafeInteger(Math.round(Number(time) * 240))) return null;
@@ -55,7 +76,7 @@ export function birthMeasurement(witness, horizontalClock = true) {
 	let reason;
 	if (witness.setupPosts !== 0) reason = "scenario yielded between creation and PH0";
 	else if (!(ph0.g > 0) || ph0.g !== witness.preGravity || ph0.g !== ph1.g) reason = "zero or changing gravity";
-	else if (witness.version === 1 && Math.abs(witness.dt - 1 / 60) > 1e-6) reason = "PH1 duration differs from 1/60 s";
+	else if (witness.version === 1 && !isFrameDelta(witness.dt)) reason = "PH1 duration differs from 1/60 s";
 	else if (Math.abs(ph0.v[0] - ph1.v[0]) > 0.00005 || Math.abs(ph0.v[2] - ph1.v[2]) > 0.00005)
 		reason = "horizontal velocity changed";
 	else if (Math.abs(verticalTicks - ticks) > 0.00005) reason = "gravity impulse differs from an integer fine step";
@@ -71,7 +92,7 @@ export function birthMeasurement(witness, horizontalClock = true) {
 		travelTicks >= 0 && travelTicks <= 7 && Math.abs(horizontalTicks - travelTicks) <= .00005 ? travelTicks : null;
 	return { witness: endpoints, verticalTicks, horizontalTicks, ...(horizontalBirthTicks === null ? {} : {horizontalBirthTicks}), ticks: reason ? null : ticks, ...(reason ? { reason } : {}),
 		...(phase == null ? {} : { worldPhase:phase, nominalBirthTicks:predicted,
-			nominalPredictionConfirmed: reason || Math.abs(witness.dt-1/60)>1e-6 ? null : ticks===predicted }) };
+			nominalPredictionConfirmed: reason || !isFrameDelta(witness.dt) ? null : ticks===predicted }) };
 }
 
 const ulp32 = value => value ? 2 ** (Math.floor(Math.log2(Math.abs(value))) - 23) : 2 ** -149;

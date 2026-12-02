@@ -3,6 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { heartbeatWait } from "./birth.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
 export const studio = "0.747.0.7471481";
@@ -152,12 +153,13 @@ function section(text, side) {
 
 // The same code runs at the same scheduler point in both engines. A session supplies a cleanup
 // callback so a loopback server can leave its scene intact until its client has sampled it.
-export const factory = `local makePhysics = (function()\n${prelude}\nend)()
+export const factory = `${heartbeatWait}
+local makePhysics = (function()\n${prelude}\nend)()
 local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario, onSetup)
 	local PH = makePhysics(frames, perf, write, if onSetup and not perf then 1 else firstTimedFrame, setPhase)
 	local previous = _G.PH
 	_G.PH = PH
-	game:GetService("RunService").Heartbeat:Wait()
+	waitHeartbeat()
 	local ok, problem = pcall(function()
 		local constructors = if onSetup then onSetup(PH) else nil
 		scenario(PH, constructors or Instance)
@@ -189,7 +191,7 @@ scenario(write, false, nil, function(PH)
 	witness, release, constructors = startBirthWitness(PH, ${s.frames}, ${Boolean(s.birthOnly)}, ${Number.isFinite(s.witnessHeight) ? s.witnessHeight : "nil"}, nil, ${Boolean(s.independentClock)})
 	return constructors
 end)
-game:GetService("RunService").Heartbeat:Wait()
+waitHeartbeat()
 release()
 local payload = game:GetService("HttpService"):JSONEncode(witness)
 for i = 1, #payload, 4096 do print("PH-STEP ${side} " .. string.sub(payload, i, i + 4095)) end`;

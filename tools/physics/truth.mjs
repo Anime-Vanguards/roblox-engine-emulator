@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
-import { birthMeasurement, creationInventory, stepMeasurement, timeResidue } from "./birth.mjs";
+import { birthMeasurement, creationInventory, isFrameDelta, stepMeasurement, timeResidue } from "./birth.mjs";
 
 export const expected = path.join(here, "expected");
 export const budget = 20_000_000;
@@ -114,7 +114,7 @@ function checkedSides(s, raw) {
 			if (raw.mode !== "trace" || !raw.clockId || Math.abs(birth.witness.dt - clock.dt[0]) > 1e-7)
 				throw new Error("Birth witness differs from the original motion clock.");
 		}
-		if (raw.mode === "trace" && (raw.clock === "frame" ? clock.dt.some(dt => Math.abs(dt - 1 / 60) > 1e-6) : clock.slow))
+		if (raw.mode === "trace" && (raw.clock === "frame" ? clock.dt.some(dt => !isFrameDelta(dt)) : clock.slow))
 			throw new Error("incomplete or slow shared PostSimulation cadence");
 		return [side, trace, clock];
 	});
@@ -467,7 +467,7 @@ function motionClock(s, truth, side, index, cache) {
 		if (!Number.isSafeInteger(dtColumn) || dtColumn < 0 || dtColumn >= truth.columns.length) throw new Error("invalid motion cadence column");
 		const dt = unpack(truth.columns[dtColumn], s.frames);
 		if (record.clock === "frame") {
-			if (dt.some(v => !Number.isFinite(v) || Math.abs(v - 1/60) > 1e-6)) throw new Error(s.name + ": frame clock conflicts with its recorded simulated steps. Recapture this scenario.");
+			if (!dt.every(isFrameDelta)) throw new Error(s.name + ": frame clock conflicts with its recorded simulated steps. Recapture this scenario.");
 			return { source: "verified frame clock", dt };
 		}
 		return { source: "PostSimulation", dt };
