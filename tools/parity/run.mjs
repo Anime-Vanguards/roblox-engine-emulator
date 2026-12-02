@@ -3,7 +3,7 @@
 // compared with what the same probe printed in a Roblox client (tools/parity/expected). README.md says how to read the
 // table and how to capture a new expected set after a Roblox update.
 //
-//   node tools/parity/run.mjs [probe ...] [--ree <exe>] [--diff] [--json <file>] [--write-known]
+//   node tools/parity/run.mjs [probe ...] [--ree <exe>] [--diff] [--json <file>] [--lines <file>] [--write-known]
 //   node tools/parity/run.mjs --no-batch [...]               # each probe in a `ree run` process of its own, instead of
 //                                                            # all of them as the jobs of one `ree run --batch`
 //   node tools/parity/run.mjs --capture [probe ...]          # run the probes in the real engine (REE_PARITY_CAPTURE)
@@ -535,6 +535,10 @@ function main() {
 		else if (arg === "--no-batch") options.batch = false;
 		else if (arg === "--diff") options.diff = true;
 		else if (arg === "--json") options.json = args[++index];
+		else if (arg === "--lines") {
+			options.lines = args[++index];
+			if (!options.lines) throw new Error("--lines needs an output file");
+		}
 		else if (arg === "--capture") options.capture = true;
 		else if (arg === "--write-known") options.writeKnown = true;
 		else if (arg === "--server") options.server = true;
@@ -626,6 +630,9 @@ function main() {
 		const knownFile = options.loopback ? KNOWN_LOOPBACK : options.server ? KNOWN_SERVER : KNOWN;
 		fs.writeFileSync(knownFile, JSON.stringify(sorted, null, "\t") + "\n");
 		console.log(`parity: wrote ${Object.values(next).reduce((sum, list) => sum + list.length, 0)} known differences to ${path.basename(knownFile)}`);
+	}
+	if (options.lines) {
+		fs.writeFileSync(options.lines, JSON.stringify(rows.map(row => [row.name, row.ran.lines, row.ran.errors])));
 	}
 	if (options.json) {
 		fs.writeFileSync(options.json, JSON.stringify(rows.map(row => ({ name: row.name, status: row.status, errors: row.ran.errors, total: row.result?.total, same: row.result?.same, known: row.result?.known, unknown: row.result?.unknown, extra: row.result?.extra })), null, "\t"));

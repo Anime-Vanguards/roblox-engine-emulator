@@ -12,6 +12,7 @@ node tools/parity/run.mjs ui_signals --rur <rur-dir>     # Run probes requiring 
 node tools/parity/run.mjs --server                       # Run server-side probes (expected/server, known-server.json)
 node tools/parity/run.mjs --loopback                     # Run paired client+server probes (expected/loopback, known-loopback.json)
 node tools/parity/run.mjs --no-batch                     # Run each probe in a `ree run` process of its own
+node tools/parity/run.mjs --lines actual.json             # Save every probe's lines and errors for a byte comparison
 
 # Re-capture expected outputs after a Roblox update
 REE_PARITY_CAPTURE="<command>" node tools/parity/run.mjs --capture [probe ...]
