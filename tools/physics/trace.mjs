@@ -1,10 +1,61 @@
 // Parse every transmitted record before comparing or publishing a take. The footer catches a
 // truncated transport even when the last surviving frame happens to contain a complete row.
-const number = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
-const unescape = str => str.replace(/%([a-f\d]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+// Dense Float64Array backing avoids per-frame array/Map allocations during compare() while
+// lazily materializing `.rows` Map on demand so callers and tests observe identical shapes.
+const numberRe = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
+const unescapeRe = /%([a-f\d]{2})/gi;
+const unescapeStr = str => (str.indexOf("%") < 0 ? str : str.replace(unescapeRe, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
+
+function isValidFiniteToken(s, start, end) {
+	if (start >= end) return false;
+	let i = start;
+	let c = s.charCodeAt(i);
+	if (c === 43 || c === 45) {
+		i++;
+		if (i >= end) return false;
+		c = s.charCodeAt(i);
+	}
+	let digits = 0;
+	while (i < end && c >= 48 && c <= 57) {
+		digits++;
+		i++;
+		c = i < end ? s.charCodeAt(i) : 0;
+	}
+	if (i < end && c === 46) {
+		i++;
+		c = i < end ? s.charCodeAt(i) : 0;
+		while (i < end && c >= 48 && c <= 57) {
+			digits++;
+			i++;
+			c = i < end ? s.charCodeAt(i) : 0;
+		}
+	}
+	if (digits === 0) return false;
+	if (i < end && (c === 101 || c === 69)) {
+		i++;
+		if (i >= end) return false;
+		c = s.charCodeAt(i);
+		if (c === 43 || c === 45) {
+			i++;
+			if (i >= end) return false;
+			c = s.charCodeAt(i);
+		}
+		let expDigits = 0;
+		while (i < end && c >= 48 && c <= 57) {
+			expDigits++;
+			i++;
+			c = i < end ? s.charCodeAt(i) : 0;
+		}
+		if (expDigits === 0) return false;
+	}
+	return i === end;
+}
+
 function finite(s) {
-	if (!number.test(s) || !Number.isFinite(Number(s))) throw new Error(`invalid finite number ${s}`);
-	return Number(s);
+	if (!isValidFiniteToken(s, 0, s.length)) throw new Error(`invalid finite number ${s}`);
+	const n = Number(s);
+	if (!Number.isFinite(n)) throw new Error(`invalid finite number ${s}`);
+	return n;
 }
 
 export function checkCadence(dt, wall, frames) {
@@ -31,166 +82,540 @@ export function frameCadence(text, frames) {
 	return checkCadence(dt, wall, frames);
 }
 
+// Exact powers of 10 in IEEE-754 float64 (5^k < 2^53 for k <= 22, so intVal / POW10[frac] is single-rounded bit-exact).
+const POW10 = [
+	1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+	1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+function parseFiniteSlice(line, start, end) {
+	if (start >= end) throw new Error(`invalid finite number ${line.slice(start, end)}`);
+	let i = start;
+	let c = line.charCodeAt(i);
+	let neg = false;
+	if (c === 45) { neg = true; i++; }
+	else if (c === 43) { i++; }
+	if (i >= end) throw new Error(`invalid finite number ${line.slice(start, end)}`);
+	let val = 0;
+	let digits = 0;
+	let frac = 0;
+	let sawDot = false;
+	while (i < end) {
+		c = line.charCodeAt(i);
+		if (c >= 48 && c <= 57) {
+			val = val * 10 + (c - 48);
+			digits++;
+			if (sawDot) frac++;
+			i++;
+		} else if (c === 46 && !sawDot) {
+			sawDot = true;
+			i++;
+		} else {
+			if (!isValidFiniteToken(line, start, end)) throw new Error(`invalid finite number ${line.slice(start, end)}`);
+			const n = Number(line.slice(start, end));
+			if (!Number.isFinite(n)) throw new Error(`invalid finite number ${line.slice(start, end)}`);
+			return n;
+		}
+	}
+	if (digits === 0) throw new Error(`invalid finite number ${line.slice(start, end)}`);
+	if (digits <= 15 && frac <= 22) {
+		const res = frac === 0 ? val : val / POW10[frac];
+		return neg ? -res : res;
+	}
+	const n = Number(line.slice(start, end));
+	if (!Number.isFinite(n)) throw new Error(`invalid finite number ${line.slice(start, end)}`);
+	return n;
+}
+
+function parseUintSlice(line, start, end) {
+	if (start >= end) return -1;
+	let v = 0;
+	for (let i = start; i < end; i++) {
+		const d = line.charCodeAt(i) - 48;
+		if (d < 0 || d > 9) return -1;
+		v = v * 10 + d;
+	}
+	return Number.isSafeInteger(v) ? v : -1;
+}
+
+// Dense typed-array backing keyed off plain { kind, rows } item objects so assert.deepEqual sees
+// the exact plain-object prototype and keys while compare() stays allocation-free.
+const FAST_BACKING = new WeakMap();
+
+function makeFastItem(kind, frames, first) {
+	const backing = {
+		kind,
+		frames,
+		first,
+		count: 0,
+		rowsCache: null,
+		f64: kind === "f" ? new Float64Array((frames + 1) * 13) : null,
+		state: new Uint8Array(frames + 1), // 0=absent, 1=gone(null), 2=present
+		hRows: kind === "f" ? null : new Array(frames + 1),
+	};
+	const item = { kind };
+	Object.defineProperty(item, "rows", {
+		enumerable: true,
+		configurable: true,
+		get() {
+			if (backing.rowsCache) return backing.rowsCache;
+			const map = new Map();
+			const { state, first: start, count, f64, hRows } = backing;
+			const end = start + count;
+			if (kind === "f") {
+				for (let f = start; f < end; f++) {
+					const st = state[f];
+					if (st === 1) map.set(f, null);
+					else if (st === 2) {
+						const b = f * 13;
+						map.set(f, [
+							f64[b], f64[b + 1], f64[b + 2], f64[b + 3], f64[b + 4], f64[b + 5], f64[b + 6],
+							f64[b + 7], f64[b + 8], f64[b + 9], f64[b + 10], f64[b + 11], f64[b + 12],
+						]);
+					}
+				}
+			} else {
+				for (let f = start; f < end; f++) {
+					const st = state[f];
+					if (st === 1) map.set(f, null);
+					else if (st === 2) map.set(f, hRows[f]);
+				}
+			}
+			backing.rowsCache = map;
+			return map;
+		},
+	});
+	FAST_BACKING.set(item, backing);
+	return { item, backing };
+}
+
+function ensureBacking(item, frames) {
+	if (!item) return null;
+	const existing = FAST_BACKING.get(item);
+	if (existing && existing.frames >= frames) return existing;
+	const rows = item.rows;
+	let first = frames + 1;
+	for (const f of rows.keys()) { if (f < first) first = f; }
+	if (first > frames) first = 0;
+	const backing = {
+		kind: item.kind,
+		frames,
+		first,
+		count: 0,
+		rowsCache: rows,
+		f64: item.kind === "f" ? new Float64Array((frames + 1) * 13) : null,
+		state: new Uint8Array(frames + 1),
+		hRows: item.kind === "f" ? null : new Array(frames + 1),
+	};
+	if (item.kind === "f") {
+		const f64 = backing.f64;
+		for (const [f, row] of rows) {
+			if (f < 0 || f > frames) continue;
+			if (row === null) {
+				backing.state[f] = 1;
+			} else {
+				const b = f * 13;
+				for (let k = 0; k < 13; k++) f64[b + k] = row[k];
+				backing.state[f] = 2;
+			}
+			backing.count++;
+		}
+	} else {
+		for (const [f, row] of rows) {
+			if (f < 0 || f > frames) continue;
+			if (row === null) backing.state[f] = 1;
+			else { backing.hRows[f] = row; backing.state[f] = 2; }
+			backing.count++;
+		}
+	}
+	FAST_BACKING.set(item, backing);
+	return backing;
+}
+
+function rowToArray(backing, f) {
+	if (!backing) return undefined;
+	const st = backing.state[f];
+	if (st === 0) return undefined;
+	if (st === 1) return null;
+	if (backing.kind === "f") {
+		const f64 = backing.f64;
+		const b = f * 13;
+		return [
+			f64[b], f64[b + 1], f64[b + 2], f64[b + 3], f64[b + 4], f64[b + 5], f64[b + 6],
+			f64[b + 7], f64[b + 8], f64[b + 9], f64[b + 10], f64[b + 11], f64[b + 12],
+		];
+	}
+	return backing.hRows[f];
+}
+
+// Bit-for-bit Math.hypot(a,b,c) / Math.hypot(a,b,c,d) without V8's varargs array allocation.
+function hypot3(a, b, c) {
+	const x = a < 0 ? -a : a, y = b < 0 ? -b : b, z = c < 0 ? -c : c;
+	let max = x > y ? x : y;
+	if (z > max) max = z;
+	if (max === 0) return 0;
+	if (!Number.isFinite(max)) return Math.hypot(a, b, c);
+	let sum = 0, comp = 0, n = x / max, summand = n * n - comp, pre = sum + summand;
+	comp = pre - sum - summand; sum = pre;
+	n = y / max; summand = n * n - comp; pre = sum + summand;
+	comp = pre - sum - summand; sum = pre;
+	n = z / max; summand = n * n - comp; pre = sum + summand;
+	return Math.sqrt(pre) * max;
+}
+
+function hypot4(a, b, c, d) {
+	const x = a < 0 ? -a : a, y = b < 0 ? -b : b, z = c < 0 ? -c : c, w = d < 0 ? -d : d;
+	let max = x > y ? x : y;
+	if (z > max) max = z;
+	if (w > max) max = w;
+	if (max === 0) return 0;
+	if (!Number.isFinite(max)) return Math.hypot(a, b, c, d);
+	let sum = 0, comp = 0, n = x / max, summand = n * n - comp, pre = sum + summand;
+	comp = pre - sum - summand; sum = pre;
+	n = y / max; summand = n * n - comp; pre = sum + summand;
+	comp = pre - sum - summand; sum = pre;
+	n = z / max; summand = n * n - comp; pre = sum + summand;
+	comp = pre - sum - summand; sum = pre;
+	n = w / max; summand = n * n - comp; pre = sum + summand;
+	return Math.sqrt(pre) * max;
+}
+
 export function parseTrace(text, frames, perfFrom = 1) {
-	const items = new Map(), events = new Map(), notes = new Map(), samples = [];
+	const items = new Map(), backings = new Map(), events = new Map(), notes = new Map(), samples = [];
+	const labelCache = new Map();
 	let count = 0, end, timing;
-	for (const line of text.split("\n")) {
-		if (line.startsWith("PH-END ")) {
-			if (end !== undefined || !/^PH-END \d+$/.test(line)) throw new Error("invalid trace footer");
-			end = Number(line.slice(7));
-			continue;
+	const len = text.length;
+	let pos = 0;
+	while (pos <= len) {
+		let nl = text.indexOf("\n", pos);
+		if (nl < 0) nl = len;
+		const lineLen = nl - pos;
+		const c0 = lineLen > 0 ? text.charCodeAt(pos) : -1;
+
+		if (c0 === 80 && lineLen >= 7 && text.charCodeAt(pos + 1) === 72 && text.charCodeAt(pos + 2) === 45) {
+			const line = text.slice(pos, nl);
+			if (line.startsWith("PH-END ")) {
+				if (end !== undefined) throw new Error("invalid trace footer");
+				const parsedEnd = parseUintSlice(line, 7, line.length);
+				if (parsedEnd < 0) throw new Error("invalid trace footer");
+				end = parsedEnd;
+				pos = nl + 1;
+				continue;
+			}
+			if (line.startsWith("PH-TIME ")) {
+				const fields = line.slice(8).split(" ").map(finite);
+				if (timing || fields.length !== 3 || fields[0] < 0 || !(fields[1] > 0) || fields[2] !== frames - perfFrom + 1) throw new Error("incomplete timing");
+				timing = { wall: fields[0], simulated: fields[1], frames: fields[2], from: perfFrom };
+				pos = nl + 1;
+				continue;
+			}
+			if (end !== undefined) throw new Error("trace data follows its footer");
+			count++;
+			if (line.startsWith("PH-PERF ")) {
+				const fields = line.slice(8).split(" ");
+				if (Number(fields[0]) !== samples.length + perfFrom || !(fields.length === 7 || (fields.length === 4 && fields[3] === "unavailable"))) throw new Error("invalid performance frame");
+				samples.push(fields.filter(x => x !== "unavailable").map(finite));
+				pos = nl + 1;
+				continue;
+			}
+			throw new Error(`invalid trace line: ${line.slice(0, 100)}`);
 		}
-		if (line.startsWith("PH-TIME ")) {
-			const fields = line.slice(8).split(" ").map(finite);
-			if (timing || fields.length !== 3 || fields[0] < 0 || !(fields[1] > 0) || fields[2] !== frames - perfFrom + 1) throw new Error("incomplete timing");
-			timing = { wall: fields[0], simulated: fields[1], frames: fields[2], from: perfFrom };
-			continue;
-		}
+
 		if (end !== undefined) throw new Error("trace data follows its footer");
 		count++;
-		if (line.startsWith("PH-PERF ")) {
-			const fields = line.slice(8).split(" ");
-			if (Number(fields[0]) !== samples.length + perfFrom || !(fields.length === 7 || (fields.length === 4 && fields[3] === "unavailable"))) throw new Error("invalid performance frame");
-			samples.push(fields.filter(x => x !== "unavailable").map(finite));
+
+		if (c0 !== 102 && c0 !== 104 && c0 !== 101 && c0 !== 110) {
+			throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
+		}
+		const sp1 = text.indexOf(" ", pos + 1);
+		if (sp1 < 0 || sp1 >= nl || sp1 === pos + 1) {
+			throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
+		}
+		const frame = parseUintSlice(text, pos + 1, sp1);
+		if (frame < 0) throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
+		const sp2 = text.indexOf(" ", sp1 + 1);
+		if (sp2 < 0 || sp2 >= nl || sp2 === sp1 + 1) {
+			throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
+		}
+		for (let i = sp1 + 1; i < sp2; i++) {
+			if (text.charCodeAt(i) <= 32) throw new Error(`invalid trace line: ${text.slice(pos, Math.min(nl, pos + 100))}`);
+		}
+		const rawTag = text.slice(sp1 + 1, sp2);
+		let label = labelCache.get(rawTag);
+		if (label === undefined) {
+			label = unescapeStr(rawTag);
+			labelCache.set(rawTag, label);
+		}
+		if (frame > frames) throw new Error(`outside scenario: ${text.slice(pos, nl)}`);
+
+		const bodyStart = sp2 + 1;
+		if (c0 === 101 || c0 === 110) {
+			const value = unescapeStr(text.slice(bodyStart, nl));
+			const group = c0 === 101 ? events : notes;
+			let list = group.get(label);
+			if (!list) { list = []; group.set(label, list); }
+			list.push({ frame, value });
+			pos = nl + 1;
 			continue;
 		}
-		const match = /^([fhen])(\d+) (\S+) (.*)$/.exec(line);
-		if (!match) throw new Error(`invalid trace line: ${line.slice(0, 100)}`);
-		const [, kind, index, tag, body] = match;
-		const label = unescape(tag), value = (kind === "e" || kind === "n") ? unescape(body) : body;
-		const frame = Number(index);
-		if (!Number.isSafeInteger(frame) || frame > frames) throw new Error(`outside scenario: ${line}`);
-		if (kind === "e" || kind === "n") {
-			const group = kind === "e" ? events : notes;
-			if (!group.has(label)) group.set(label, []);
-			group.get(label).push({ frame, value });
-			continue;
+
+		const kind = c0 === 102 ? "f" : "h";
+		let backing = backings.get(label);
+		if (!backing) {
+			const created = makeFastItem(kind, frames, frame);
+			items.set(label, created.item);
+			backing = created.backing;
+			backings.set(label, backing);
+		} else {
+			if (backing.kind !== kind || backing.state[frame] !== 0) throw new Error(`duplicate or ambiguous ${label} at frame ${frame}`);
+			if (frame !== backing.first + backing.count) throw new Error(`missing or out-of-order frame for ${label}`);
 		}
-		if (!items.has(label)) items.set(label, { kind, rows: new Map() });
-		const item = items.get(label);
-		if (item.kind !== kind || item.rows.has(frame)) throw new Error(`duplicate or ambiguous ${label} at frame ${frame}`);
-		if (item.rows.size && frame !== item.rows.keys().next().value + item.rows.size) throw new Error(`missing or out-of-order frame for ${label}`);
-		let row = null;
-		if (value !== "gone") {
-			const fields = value.split(" ");
-			if (kind === "f" && fields.length === 13) {
-				row = fields.map(finite);
-				if (!(Math.hypot(...row.slice(3, 7)) > 0.5)) throw new Error("invalid quaternion");
-			} else if (kind === "h" && fields.length === 6 && ["true", "false"].includes(fields[5])) {
-				row = [fields[0], fields[1], ...fields.slice(2, 5).map(finite), fields[5]];
-			} else throw new Error(`invalid ${kind} sample for ${label} at frame ${frame}`);
+
+		const bodyLen = nl - bodyStart;
+		if (bodyLen === 4
+			&& text.charCodeAt(bodyStart) === 103
+			&& text.charCodeAt(bodyStart + 1) === 111
+			&& text.charCodeAt(bodyStart + 2) === 110
+			&& text.charCodeAt(bodyStart + 3) === 101) {
+			backing.state[frame] = 1;
+			backing.count++;
+		} else if (c0 === 102) {
+			const f64 = backing.f64;
+			const base = frame * 13;
+			let cur = bodyStart;
+			for (let k = 0; k < 12; k++) {
+				const sp = text.indexOf(" ", cur);
+				if (sp < 0 || sp >= nl) throw new Error(`invalid f sample for ${label} at frame ${frame}`);
+				f64[base + k] = parseFiniteSlice(text, cur, sp);
+				cur = sp + 1;
+			}
+			const extraSp = text.indexOf(" ", cur);
+			if (extraSp >= 0 && extraSp < nl) throw new Error(`invalid f sample for ${label} at frame ${frame}`);
+			f64[base + 12] = parseFiniteSlice(text, cur, nl);
+			if (!(hypot4(f64[base + 3], f64[base + 4], f64[base + 5], f64[base + 6]) > 0.5)) throw new Error("invalid quaternion");
+			backing.state[frame] = 2;
+			backing.count++;
+		} else {
+			const fields = text.slice(bodyStart, nl).split(" ");
+			if (fields.length === 6 && (fields[5] === "true" || fields[5] === "false")) {
+				backing.hRows[frame] = [fields[0], fields[1], finite(fields[2]), finite(fields[3]), finite(fields[4]), fields[5]];
+				backing.state[frame] = 2;
+				backing.count++;
+			} else {
+				throw new Error(`invalid h sample for ${label} at frame ${frame}`);
+			}
 		}
-		item.rows.set(frame, row);
+		pos = nl + 1;
 	}
 	if (count !== end) throw new Error(`incomplete trace: received ${count}, footer ${end ?? "absent"}`);
 	if ((timing && samples.length !== timing.frames) || (samples.length && !timing)) throw new Error("incomplete performance trace");
-	for (const [label, { rows }] of items) {
-		// A trace may be registered by a frame action. Once registered it stays present, including "gone".
-		const first = rows.keys().next().value;
-		if (rows.size !== frames - first + 1) throw new Error(`missing samples for ${label}`);
+	for (const [label, backing] of backings) {
+		if (backing.count !== frames - backing.first + 1) throw new Error(`missing samples for ${label}`);
 	}
 	if (!items.size && !notes.size && !events.size) throw new Error("scenario emitted no observations");
 	return { items, events, notes, timing, samples };
 }
 
+// Bit-exact replacement for Math.max(2 ** -149, 2 ** (Math.floor(Math.log2(Math.abs(value))) - 23))
+// using IEEE-754 float64 exponent bits (zero transcendental calls).
+const MIN_EPS = 2 ** -149;
+const _f64Buf = new Float64Array(1);
+const _u32Buf = new Uint32Array(_f64Buf.buffer);
+function eps(value) {
+	const a = value < 0 ? -value : value;
+	if (a < 1.1754943508222875e-38) return MIN_EPS;
+	_f64Buf[0] = a;
+	const exp = ((_u32Buf[1] >>> 20) & 0x7ff) - 1023;
+	_u32Buf[0] = 0;
+	_u32Buf[1] = (exp - 23 + 1023) << 20;
+	return _f64Buf[0];
+}
+
+const F32_ULP_BOUND = 2 ** -23;
+
+function ulpNum(a, b) {
+	if (a === b) return true;
+	const d = a - b;
+	const ad = d < 0 ? -d : d;
+	const aa = a < 0 ? -a : a;
+	const ab = b < 0 ? -b : b;
+	const m = aa > ab ? aa : ab;
+	if (ad > m * F32_ULP_BOUND && ad > MIN_EPS) return false;
+	const ea = eps(a);
+	const eb = eps(b);
+	return ad <= (ea > eb ? ea : eb);
+}
+
+const ulp = (a, b) => typeof a === "number" && typeof b === "number" && ulpNum(a, b);
 const emptyErrors = () => ({ position: null, rotation: null, linear: null, angular: null });
 const keys = maps => new Set(maps.flatMap(m => [...m.keys()]));
-const eps = value => Math.max(2 ** -149, 2 ** (Math.floor(Math.log2(Math.abs(value))) - 23));
-const ulp = (a, b) => typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= Math.max(eps(a), eps(b));
-const distance = (a, b, i) => Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2]);
-function angle(a, b) {
-	if (a[3] === b[3] && a[4] === b[4] && a[5] === b[5] && a[6] === b[6]) return 0;
-	const ma = Math.hypot(a[3], a[4], a[5], a[6]);
-	const mb = Math.hypot(b[3], b[4], b[5], b[6]);
-	const sign = a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6] < 0 ? -1 : 1;
-	const chord = Math.hypot(a[3] / ma - sign * b[3] / mb, a[4] / ma - sign * b[4] / mb,
-		a[5] / ma - sign * b[5] / mb, a[6] / ma - sign * b[6] / mb);
+const rotationEpsilon = (2 ** -23) * 2 * 180 / Math.PI;
+
+export const quantities = {
+	f: "px py pz qx qy qz qw vx vy vz wx wy wz".split(" "),
+	h: ["state", "floor", "moveX", "moveY", "moveZ", "jump"],
+};
+
+function dist3(ax, ay, az, bx, by, bz) {
+	const dx = ax - bx, dy = ay - by, dz = az - bz;
+	if (dx === 0 && dy === 0 && dz === 0) return 0;
+	return hypot3(dx, dy, dz);
+}
+
+function angle4(ax, ay, az, aw, bx, by, bz, bw) {
+	if (ax === bx && ay === by && az === bz && aw === bw) return 0;
+	const ma = hypot4(ax, ay, az, aw);
+	const mb = hypot4(bx, by, bz, bw);
+	const sign = ax * bx + ay * by + az * bz + aw * bw < 0 ? -1 : 1;
+	const chord = hypot4(
+		ax / ma - sign * bx / mb,
+		ay / ma - sign * by / mb,
+		az / ma - sign * bz / mb,
+		aw / ma - sign * bw / mb
+	);
 	return 4 * Math.asin(Math.min(1, chord / 2)) * 180 / Math.PI;
 }
-function errors(a, b) {
-	return { position: distance(a, b, 0), rotation: angle(a, b), linear: distance(a, b, 7), angular: distance(a, b, 10) };
-}
+
+const distanceArr = (a, b, i) => dist3(a[i], a[i + 1], a[i + 2], b[i], b[i + 1], b[i + 2]);
+const angleArr = (a, b) => angle4(a[3], a[4], a[5], a[6], b[3], b[4], b[5], b[6]);
+
 function widen(target, value) {
-	for (const key of Object.keys(target)) {
-		if (value[key] != null) target[key] = Math.max(target[key] ?? 0, value[key]);
-	}
+	if (value.position != null && (target.position == null || value.position > target.position)) target.position = value.position;
+	if (value.rotation != null && (target.rotation == null || value.rotation > target.rotation)) target.rotation = value.rotation;
+	if (value.linear != null && (target.linear == null || value.linear > target.linear)) target.linear = value.linear;
+	if (value.angular != null && (target.angular == null || value.angular > target.angular)) target.angular = value.angular;
 	return target;
 }
 
 // 0 = identical within single-precision rounding, 1 = in the observed envelope, 2 = outside it.
 function quantity(actual, truth) {
-	if (truth.every(v => Object.is(actual, v) || actual === v || ulp(actual, v))) return 0;
-	if (typeof actual === "number" && truth.every(v => typeof v === "number")) {
-		const lo = Math.min(...truth), hi = Math.max(...truth);
-		return (actual >= lo || ulp(actual, lo)) && (actual <= hi || ulp(actual, hi)) ? 1 : 2;
+	let allClose = true;
+	for (let i = 0; i < truth.length; i++) {
+		const v = truth[i];
+		if (!(Object.is(actual, v) || actual === v || ulp(actual, v))) { allClose = false; break; }
+	}
+	if (allClose) return 0;
+	if (typeof actual === "number") {
+		let lo = Infinity, hi = -Infinity, allNum = true;
+		for (let i = 0; i < truth.length; i++) {
+			const v = truth[i];
+			if (typeof v !== "number") { allNum = false; break; }
+			if (v < lo) lo = v;
+			if (v > hi) hi = v;
+		}
+		if (allNum) return (actual >= lo || ulpNum(actual, lo)) && (actual <= hi || ulpNum(actual, hi)) ? 1 : 2;
 	}
 	return truth.includes(actual) ? 1 : 2;
 }
-const rotationEpsilon = (2 ** -23) * 2 * 180 / Math.PI;
-export const quantities = {
-	f: "px py pz qx qy qz qw vx vy vz wx wy wz".split(" "),
-	h: ["state", "floor", "moveX", "moveY", "moveZ", "jump"],
-};
-function rowFit(kind, actual, truth, outside, peaks, frame) {
+
+function quantityScalar2(a, v0, v1) {
+	if (ulpNum(a, v0) && ulpNum(a, v1)) return 0;
+	const lo = v0 < v1 ? v0 : v1;
+	const hi = v0 > v1 ? v0 : v1;
+	return (a >= lo || ulpNum(a, lo)) && (a <= hi || ulpNum(a, hi)) ? 1 : 2;
+}
+
+function quantityScalarN(a, refs, validIdx, validCount, offset) {
+	let allClose = true;
+	let lo = Infinity, hi = -Infinity;
+	for (let k = 0; k < validCount; k++) {
+		const v = refs[validIdx[k]].f64[offset];
+		if (v < lo) lo = v;
+		if (v > hi) hi = v;
+		if (allClose && !ulpNum(a, v)) allClose = false;
+	}
+	if (allClose) return 0;
+	return (a >= lo || ulpNum(a, lo)) && (a <= hi || ulpNum(a, hi)) ? 1 : 2;
+}
+
+function rowFitGeneric(kind, actual, truth, outside) {
 	const valid = truth.filter(Array.isArray);
 	if (!Array.isArray(actual) || !valid.length) {
 		const fit = quantity(actual == null ? actual : "present", truth.map(r => r == null ? r : "present"));
-		if (fit === 2) outside?.push("presence");
+		if (fit === 2 && outside) outside.push("presence");
 		return fit;
 	}
 	let grade = valid.length === truth.length ? 0 : 1;
 	for (let i = 0; i < actual.length; i++) {
 		if (kind === "f" && i >= 3 && i < 7) continue;
-		const values = valid.map(r => r[i]);
-		const fit = quantity(actual[i], values);
-		if (fit === 2) {
-			const component = quantities[kind][i];
-			outside?.push(component);
-			if (peaks && valid.length === truth.length) {
-				const lo = Math.min(...values), hi = Math.max(...values);
-				const excess = actual[i] - (actual[i] < lo ? lo : hi);
-				if (Math.abs(excess) > Math.abs(peaks[component]?.excess ?? 0))
-					peaks[component] = { frame, component, excess, ree: actual[i], roblox: values };
-			}
-		}
-		grade = Math.max(grade, fit);
+		const fit = quantity(actual[i], valid.map(r => r[i]));
+		if (fit === 2 && outside) outside.push(quantities[kind][i]);
+		if (fit > grade) grade = fit;
 	}
 	if (kind === "f") {
-		const worst = Math.max(...valid.map(r => angle(actual, r)));
+		let worst = 0;
+		for (let i = 0; i < valid.length; i++) {
+			const ang = angleArr(actual, valid[i]);
+			if (ang > worst) worst = ang;
+		}
 		if (worst > rotationEpsilon) {
 			let spread = 0;
-			for (let i = 1; i < valid.length; i++) for (let j = 0; j < i; j++) spread = Math.max(spread, angle(valid[i], valid[j]));
+			for (let i = 1; i < valid.length; i++) for (let j = 0; j < i; j++) {
+				const s = angleArr(valid[i], valid[j]);
+				if (s > spread) spread = s;
+			}
 			const fit = worst <= spread + rotationEpsilon ? 1 : 2;
-			if (fit === 2) outside?.push("rotation");
-			grade = Math.max(grade, fit);
+			if (fit === 2 && outside) outside.push("rotation");
+			if (fit > grade) grade = fit;
 		}
 	}
 	return grade;
 }
 
-function outcomes(rows, frames) {
-	const initial = [...rows.values()].find(Array.isArray);
-	const last = rows.get(frames);
-	if (!initial) return { present: false, moved: false };
-	let settled = frames + 1, moved = false;
-	const speedSquared = [0, 0, 0, 0], n = [0, 0, 0, 0];
-	for (const [f, row] of rows) {
-		if (!row) continue;
-		if (distance(initial, row, 0) > 0.01 || angle(initial, row) > 0.1) moved = true;
-		const speed = Math.hypot(...row.slice(7, 10)), spin = Math.hypot(...row.slice(10));
-		if (speed > 0.01 || spin > 0.01) settled = frames + 1;
-		else settled = Math.min(settled, f);
-		const bin = Math.min(3, Math.floor(f * 4 / (frames + 1)));
-		speedSquared[bin] += speed * speed;
-		n[bin]++;
+function outcomesFast(backing, frames) {
+	if (!backing) return { present: false, moved: false };
+	const f64 = backing.f64;
+	const state = backing.state;
+	const end = backing.first + backing.count;
+	let initF = -1;
+	for (let f = backing.first; f < end; f++) {
+		if (state[f] === 2) { initF = f; break; }
 	}
-	return { present: Boolean(last), ...(last ? { x: last[0], y: last[1], z: last[2] } : {}), moved,
-		settled: last && settled <= frames - 4 ? settled : null,
-		...Object.fromEntries(speedSquared.map((sum, i) => [`meanSpeedSquared${i + 1}`, sum / (n[i] || 1)])) };
+	if (initF < 0) return { present: false, moved: false };
+	const ib = initF * 13;
+	const ix = f64[ib], iy = f64[ib + 1], iz = f64[ib + 2];
+	const iqx = f64[ib + 3], iqy = f64[ib + 4], iqz = f64[ib + 5], iqw = f64[ib + 6];
+	let settled = frames + 1, moved = false;
+	let ss0 = 0, ss1 = 0, ss2 = 0, ss3 = 0;
+	let n0 = 0, n1 = 0, n2 = 0, n3 = 0;
+	for (let f = backing.first; f < end; f++) {
+		if (state[f] !== 2) continue;
+		const b = f * 13;
+		if (!moved) {
+			if (dist3(ix, iy, iz, f64[b], f64[b + 1], f64[b + 2]) > 0.01
+				|| angle4(iqx, iqy, iqz, iqw, f64[b + 3], f64[b + 4], f64[b + 5], f64[b + 6]) > 0.1) {
+				moved = true;
+			}
+		}
+		const vx = f64[b + 7], vy = f64[b + 8], vz = f64[b + 9];
+		const wx = f64[b + 10], wy = f64[b + 11], wz = f64[b + 12];
+		const speed = hypot3(vx, vy, vz);
+		const spin = hypot3(wx, wy, wz);
+		if (speed > 0.01 || spin > 0.01) settled = frames + 1;
+		else if (f < settled) settled = f;
+		const bin = Math.min(3, Math.floor(f * 4 / (frames + 1)));
+		const sq = speed * speed;
+		if (bin <= 0) { ss0 += sq; n0++; }
+		else if (bin === 1) { ss1 += sq; n1++; }
+		else if (bin === 2) { ss2 += sq; n2++; }
+		else { ss3 += sq; n3++; }
+	}
+	const hasLast = state[frames] === 2;
+	const lb = frames * 13;
+	return {
+		present: hasLast,
+		...(hasLast ? { x: f64[lb], y: f64[lb + 1], z: f64[lb + 2] } : {}),
+		moved,
+		settled: hasLast && settled <= frames - 4 ? settled : null,
+		meanSpeedSquared1: ss0 / (n0 || 1),
+		meanSpeedSquared2: ss1 / (n1 || 1),
+		meanSpeedSquared3: ss2 / (n2 || 1),
+		meanSpeedSquared4: ss3 / (n3 || 1),
+	};
 }
 
 function noteFit(value, values) {
-	const tokens = v => typeof v === "string" ? v.split(/\s+/).map(s => number.test(s) ? Number(s) : s) : [];
+	const tokens = v => typeof v === "string" ? v.split(/\s+/).map(s => numberRe.test(s) ? Number(s) : s) : [];
 	const fields = tokens(value), references = values.map(tokens);
 	const compatible = references.filter(r => r.length === fields.length);
 	if (!compatible.length) return 2;
@@ -200,9 +625,10 @@ function noteFit(value, values) {
 function eventGroups(sequence) {
 	const byPayload = new Map();
 	for (const event of sequence) {
-		const key = JSON.stringify(event.value.split(/\s+/).map(s => number.test(s) ? null : s));
-		if (!byPayload.has(key)) byPayload.set(key, []);
-		byPayload.get(key).push(event);
+		const key = JSON.stringify(event.value.split(/\s+/).map(s => numberRe.test(s) ? null : s));
+		let list = byPayload.get(key);
+		if (!list) { list = []; byPayload.set(key, list); }
+		list.push(event);
 	}
 	return byPayload;
 }
@@ -210,8 +636,9 @@ function eventGroups(sequence) {
 function notesByFrame(sequence) {
 	const byFrame = new Map();
 	for (const { frame, value } of sequence) {
-		if (!byFrame.has(frame)) byFrame.set(frame, []);
-		byFrame.get(frame).push(value);
+		let list = byFrame.get(frame);
+		if (!list) { list = []; byFrame.set(frame, list); }
+		list.push(value);
 	}
 	return byFrame;
 }
@@ -246,65 +673,268 @@ export function compare(s, actual, takes) {
 	const totals = { matched: 0, missing: 0, extra: 0 };
 	const max = emptyErrors(), final = emptyErrors(), spread = emptyErrors();
 	const chaotic = s.tags.has("chaotic");
+	const numTakes = takes.length;
+	const frames = s.frames;
+
 	function assess(level, frame, label, field, value, truth) {
-		grade = Math.max(grade, level);
-		if (level === 2 && (!first || frame < first.frame)) first = { frame, label, field, ree: value ?? null, roblox: truth.map(v => v ?? null) };
+		if (level > grade) grade = level;
+		if (level === 2 && (!first || frame < first.frame)) {
+			first = { frame, label, field, ree: value ?? null, roblox: truth.map(v => v ?? null) };
+		}
 	}
+
+	const validIdx = new Int32Array(numTakes);
+	const peakAbs = new Float64Array(13);
+	const peakVal = new Float64Array(13);
+	const peakFrame = new Int32Array(13);
+	const peakOrder = [];
+
 	for (const label of keys([actual.items, ...takes.map(t => t.items)])) {
-		const a = actual.items.get(label), refs = takes.map(t => t.items.get(label));
-		const kind = a?.kind || refs.find(Boolean).kind;
+		const aRaw = actual.items.get(label);
+		const refsRaw = takes.map(t => t.items.get(label));
+		const kind = aRaw?.kind || refsRaw.find(Boolean).kind;
 		const stat = { kind, firstFrame: null, max: emptyErrors(), final: null, spread: emptyErrors() };
 		if (kind === "f") stat.componentExcess = {};
 		if (chaotic && kind === "f") stat.trajectoryFirstFrame = null;
 		if (kind === "h") stat.moveDirection = { max: 0, final: null, spread: 0 };
 		items[label] = stat;
-		if (refs.some(r => r && r.kind !== kind)) {
+		if (refsRaw.some(r => r && r.kind !== kind)) {
 			stat.firstFrame = 0;
-			assess(2, 0, label, "trace kind", kind, refs.map(r => r?.kind));
+			assess(2, 0, label, "trace kind", kind, refsRaw.map(r => r?.kind));
 		}
-		for (let f = 0; f <= s.frames; f++) {
-			const row = a?.rows.get(f), truth = refs.map(ref => ref?.kind === kind ? ref.rows.get(f) : undefined);
-			const level = rowFit(kind, row, truth, undefined, stat.componentExcess, f);
-			if (level === 2) {
-				if (chaotic && kind === "f") stat.trajectoryFirstFrame ??= f;
-				else stat.firstFrame ??= f;
-			}
-			if (!chaotic || kind !== "f") {
-				const earliest = level === 2 && (!first || f < first.frame);
-				assess(level, f, label, kind === "f" ? "pose and velocities" : "humanoid", row, truth);
-				if (earliest) { first.outside = []; rowFit(kind, row, truth, first.outside); }
-			}
-			const values = truth.filter(Array.isArray);
-			if (kind === "h") {
-				for (let i = 1; i < values.length; i++) for (let j = 0; j < i; j++)
-					stat.moveDirection.spread = Math.max(stat.moveDirection.spread, distance(values[i], values[j], 2));
-				if (row && truth[0]) {
-					const err = distance(row, truth[0], 2);
-					stat.moveDirection.max = Math.max(stat.moveDirection.max, err);
-					if (f === s.frames) stat.moveDirection.final = err;
+
+		const a = ensureBacking(aRaw, frames);
+		const refs = refsRaw.map(r => (r && r.kind === kind ? ensureBacking(r, frames) : null));
+
+		if (kind === "f") {
+			const aF64 = a ? a.f64 : null;
+			const aState = a ? a.state : null;
+			let maxPos = -1, maxRot = -1, maxLin = -1, maxAng = -1;
+			let spPos = -1, spRot = -1, spLin = -1, spAng = -1;
+			const twoTakes = numTakes === 2;
+			const r0 = refs[0], r1 = twoTakes ? refs[1] : null;
+			const r0F64 = r0 ? r0.f64 : null, r0State = r0 ? r0.state : null;
+			const r1F64 = r1 ? r1.f64 : null, r1State = r1 ? r1.state : null;
+			peakAbs.fill(0);
+			peakFrame.fill(-1);
+			peakOrder.length = 0;
+
+			for (let f = 0; f <= frames; f++) {
+				const b = f * 13;
+				const aPres = aState ? aState[f] : 0;
+				let level;
+
+				if (twoTakes && aPres === 2 && r0State && r0State[f] === 2 && r1State && r1State[f] === 2) {
+					level = 0;
+					for (let k = 0; k < 13; k++) {
+						if (k === 3) { k = 6; continue; }
+						const av = aF64[b + k], v0 = r0F64[b + k], v1 = r1F64[b + k];
+						const fit = quantityScalar2(av, v0, v1);
+						if (fit === 2) {
+							const lo = v0 < v1 ? v0 : v1;
+							const hi = v0 > v1 ? v0 : v1;
+							const excess = av - (av < lo ? lo : hi);
+							const absEx = excess < 0 ? -excess : excess;
+							if (absEx > peakAbs[k]) {
+								if (peakFrame[k] < 0) peakOrder.push(k);
+								peakAbs[k] = absEx;
+								peakVal[k] = excess;
+								peakFrame[k] = f;
+							}
+						}
+						if (fit > level) level = fit;
+					}
+					const ax = aF64[b + 3], ay = aF64[b + 4], az = aF64[b + 5], aw = aF64[b + 6];
+					const r0x = r0F64[b + 3], r0y = r0F64[b + 4], r0z = r0F64[b + 5], r0w = r0F64[b + 6];
+					const r1x = r1F64[b + 3], r1y = r1F64[b + 4], r1z = r1F64[b + 5], r1w = r1F64[b + 6];
+					const ang0 = angle4(ax, ay, az, aw, r0x, r0y, r0z, r0w);
+					const ang1 = angle4(ax, ay, az, aw, r1x, r1y, r1z, r1w);
+					const worst = ang0 > ang1 ? ang0 : ang1;
+					const rotSpread = angle4(r0x, r0y, r0z, r0w, r1x, r1y, r1z, r1w);
+					if (worst > rotationEpsilon) {
+						const rfit = worst <= rotSpread + rotationEpsilon ? 1 : 2;
+						if (rfit > level) level = rfit;
+					}
+
+					const sPos = dist3(r0F64[b], r0F64[b + 1], r0F64[b + 2], r1F64[b], r1F64[b + 1], r1F64[b + 2]);
+					const sLin = dist3(r0F64[b + 7], r0F64[b + 8], r0F64[b + 9], r1F64[b + 7], r1F64[b + 8], r1F64[b + 9]);
+					const sAng = dist3(r0F64[b + 10], r0F64[b + 11], r0F64[b + 12], r1F64[b + 10], r1F64[b + 11], r1F64[b + 12]);
+					if (sPos > spPos) spPos = sPos;
+					if (rotSpread > spRot) spRot = rotSpread;
+					if (sLin > spLin) spLin = sLin;
+					if (sAng > spAng) spAng = sAng;
+
+					const ePos = dist3(aF64[b], aF64[b + 1], aF64[b + 2], r0F64[b], r0F64[b + 1], r0F64[b + 2]);
+					const eLin = dist3(aF64[b + 7], aF64[b + 8], aF64[b + 9], r0F64[b + 7], r0F64[b + 8], r0F64[b + 9]);
+					const eAng = dist3(aF64[b + 10], aF64[b + 11], aF64[b + 12], r0F64[b + 10], r0F64[b + 11], r0F64[b + 12]);
+					if (ePos > maxPos) maxPos = ePos;
+					if (ang0 > maxRot) maxRot = ang0;
+					if (eLin > maxLin) maxLin = eLin;
+					if (eAng > maxAng) maxAng = eAng;
+					if (f === frames) {
+						const fin = { position: ePos, rotation: ang0, linear: eLin, angular: eAng };
+						stat.final = fin;
+						widen(final, fin);
+					}
+				} else {
+					let validCount = 0;
+					for (let t = 0; t < numTakes; t++) {
+						const rt = refs[t];
+						if (rt && rt.state[f] === 2) validIdx[validCount++] = t;
+					}
+					if (aPres === 2 && validCount > 0) {
+						const allValid = validCount === numTakes;
+						level = allValid ? 0 : 1;
+						for (let k = 0; k < 13; k++) {
+							if (k === 3) { k = 6; continue; }
+							const av = aF64[b + k];
+							const fit = quantityScalarN(av, refs, validIdx, validCount, b + k);
+							if (fit === 2 && allValid) {
+								let lo = Infinity, hi = -Infinity;
+								for (let t = 0; t < numTakes; t++) {
+									const rv = refs[t].f64[b + k];
+									if (rv < lo) lo = rv;
+									if (rv > hi) hi = rv;
+								}
+								const excess = av - (av < lo ? lo : hi);
+								const absEx = excess < 0 ? -excess : excess;
+								if (absEx > peakAbs[k]) {
+									if (peakFrame[k] < 0) peakOrder.push(k);
+									peakAbs[k] = absEx;
+									peakVal[k] = excess;
+									peakFrame[k] = f;
+								}
+							}
+							if (fit > level) level = fit;
+						}
+						const ax = aF64[b + 3], ay = aF64[b + 4], az = aF64[b + 5], aw = aF64[b + 6];
+						let worst = 0;
+						for (let i = 0; i < validCount; i++) {
+							const rf = refs[validIdx[i]].f64;
+							const ang = angle4(ax, ay, az, aw, rf[b + 3], rf[b + 4], rf[b + 5], rf[b + 6]);
+							if (ang > worst) worst = ang;
+						}
+						let rotSpread = 0;
+						for (let i = 1; i < validCount; i++) {
+							const rfi = refs[validIdx[i]].f64;
+							for (let j = 0; j < i; j++) {
+								const rfj = refs[validIdx[j]].f64;
+								const sPos = dist3(rfi[b], rfi[b + 1], rfi[b + 2], rfj[b], rfj[b + 1], rfj[b + 2]);
+								const sRot = angle4(rfi[b + 3], rfi[b + 4], rfi[b + 5], rfi[b + 6], rfj[b + 3], rfj[b + 4], rfj[b + 5], rfj[b + 6]);
+								const sLin = dist3(rfi[b + 7], rfi[b + 8], rfi[b + 9], rfj[b + 7], rfj[b + 8], rfj[b + 9]);
+								const sAng = dist3(rfi[b + 10], rfi[b + 11], rfi[b + 12], rfj[b + 10], rfj[b + 11], rfj[b + 12]);
+								if (sRot > rotSpread) rotSpread = sRot;
+								if (sPos > spPos) spPos = sPos;
+								if (sRot > spRot) spRot = sRot;
+								if (sLin > spLin) spLin = sLin;
+								if (sAng > spAng) spAng = sAng;
+							}
+						}
+						if (worst > rotationEpsilon) {
+							const rfit = worst <= rotSpread + rotationEpsilon ? 1 : 2;
+							if (rfit > level) level = rfit;
+						}
+						if (r0State && r0State[f] === 2) {
+							const ePos = dist3(aF64[b], aF64[b + 1], aF64[b + 2], r0F64[b], r0F64[b + 1], r0F64[b + 2]);
+							const eRot = angle4(ax, ay, az, aw, r0F64[b + 3], r0F64[b + 4], r0F64[b + 5], r0F64[b + 6]);
+							const eLin = dist3(aF64[b + 7], aF64[b + 8], aF64[b + 9], r0F64[b + 7], r0F64[b + 8], r0F64[b + 9]);
+							const eAng = dist3(aF64[b + 10], aF64[b + 11], aF64[b + 12], r0F64[b + 10], r0F64[b + 11], r0F64[b + 12]);
+							if (ePos > maxPos) maxPos = ePos;
+							if (eRot > maxRot) maxRot = eRot;
+							if (eLin > maxLin) maxLin = eLin;
+							if (eAng > maxAng) maxAng = eAng;
+							if (f === frames) {
+								const fin = { position: ePos, rotation: eRot, linear: eLin, angular: eAng };
+								stat.final = fin;
+								widen(final, fin);
+							}
+						}
+					} else {
+						const row = rowToArray(a, f);
+						const truth = refs.map(r => rowToArray(r, f));
+						level = rowFitGeneric("f", row, truth);
+						if (validCount > 0) {
+							for (let i = 1; i < validCount; i++) {
+								const rfi = refs[validIdx[i]].f64;
+								for (let j = 0; j < i; j++) {
+									const rfj = refs[validIdx[j]].f64;
+									const sPos = dist3(rfi[b], rfi[b + 1], rfi[b + 2], rfj[b], rfj[b + 1], rfj[b + 2]);
+									const sRot = angle4(rfi[b + 3], rfi[b + 4], rfi[b + 5], rfi[b + 6], rfj[b + 3], rfj[b + 4], rfj[b + 5], rfj[b + 6]);
+									const sLin = dist3(rfi[b + 7], rfi[b + 8], rfi[b + 9], rfj[b + 7], rfj[b + 8], rfj[b + 9]);
+									const sAng = dist3(rfi[b + 10], rfi[b + 11], rfi[b + 12], rfj[b + 10], rfj[b + 11], rfj[b + 12]);
+									if (sPos > spPos) spPos = sPos;
+									if (sRot > spRot) spRot = sRot;
+									if (sLin > spLin) spLin = sLin;
+									if (sAng > spAng) spAng = sAng;
+								}
+							}
+						}
+					}
+				}
+
+				if (level === 2) {
+					if (chaotic) stat.trajectoryFirstFrame ??= f;
+					else stat.firstFrame ??= f;
+				}
+				if (!chaotic) {
+					if (level > grade) grade = level;
+					if (level === 2 && (!first || f < first.frame)) {
+						const row = rowToArray(a, f);
+						const truth = refs.map(r => rowToArray(r, f));
+						const outside = [];
+						rowFitGeneric("f", row, truth, outside);
+						first = { frame: f, label, field: "pose and velocities", ree: row ?? null, roblox: truth.map(v => v ?? null), outside };
+					}
 				}
 			}
-			if (kind !== "f" || !values.length) continue;
-			for (let i = 1; i < values.length; i++) for (let j = 0; j < i; j++) widen(stat.spread, errors(values[i], values[j]));
-			if (row && truth[0]) {
-				const err = errors(row, truth[0]);
-				widen(stat.max, err);
-				if (f === s.frames) { stat.final = err; widen(final, err); }
+
+			if (maxPos >= 0) { stat.max.position = maxPos; stat.max.rotation = maxRot; stat.max.linear = maxLin; stat.max.angular = maxAng; }
+			if (spPos >= 0) { stat.spread.position = spPos; stat.spread.rotation = spRot; stat.spread.linear = spLin; stat.spread.angular = spAng; }
+			for (let p = 0; p < peakOrder.length; p++) {
+				const k = peakOrder[p];
+				const pf = peakFrame[k];
+				const pb = pf * 13 + k;
+				const component = quantities.f[k];
+				const roblox = twoTakes ? [r0F64[pb], r1F64[pb]] : refs.map(r => r.f64[pb]);
+				stat.componentExcess[component] = { frame: pf, component, excess: peakVal[k], ree: aF64[pb], roblox };
 			}
-		}
-		widen(max, stat.max); widen(spread, stat.spread);
-		if (chaotic && kind === "f") {
-			const value = outcomes(a?.rows ?? new Map(), s.frames);
-			const truth = refs.map(r => outcomes(r?.kind === kind ? r.rows : new Map(), s.frames));
-			stat.outcome = { ree: value, roblox: truth };
-			for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
-				const values = truth.map(t => t[name]);
-				const level = quantity(value[name], values);
-				if (level === 2) stat.firstFrame ??= s.frames;
-				assess(level, s.frames, label, name, value[name], values);
+			widen(max, stat.max);
+			widen(spread, stat.spread);
+
+			if (chaotic) {
+				const value = outcomesFast(a, frames);
+				const truth = refs.map(r => outcomesFast(r, frames));
+				stat.outcome = { ree: value, roblox: truth };
+				for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
+					const values = truth.map(t => t[name]);
+					const level = quantity(value[name], values);
+					if (level === 2) stat.firstFrame ??= frames;
+					assess(level, frames, label, name, value[name], values);
+				}
+			}
+		} else {
+			for (let f = 0; f <= frames; f++) {
+				const row = rowToArray(a, f);
+				const truth = refs.map(r => rowToArray(r, f));
+				const level = rowFitGeneric("h", row, truth);
+				if (level === 2) stat.firstFrame ??= f;
+				const earliest = level === 2 && (!first || f < first.frame);
+				assess(level, f, label, "humanoid", row, truth);
+				if (earliest) { first.outside = []; rowFitGeneric("h", row, truth, first.outside); }
+				const values = truth.filter(Array.isArray);
+				for (let i = 1; i < values.length; i++) for (let j = 0; j < i; j++) {
+					const sp = distanceArr(values[i], values[j], 2);
+					if (sp > stat.moveDirection.spread) stat.moveDirection.spread = sp;
+				}
+				if (row && truth[0]) {
+					const err = distanceArr(row, truth[0], 2);
+					if (err > stat.moveDirection.max) stat.moveDirection.max = err;
+					if (f === frames) stat.moveDirection.final = err;
+				}
 			}
 		}
 	}
+
 	for (const label of keys([actual.notes, ...takes.map(t => t.notes)])) {
 		const maps = [actual, ...takes].map(t => notesByFrame(t.notes.get(label) ?? []));
 		for (const f of keys(maps)) {
@@ -321,25 +951,25 @@ export function compare(s, actual, takes) {
 	for (const label of keys([actual.events, ...takes.map(t => t.events)])) {
 		const groups = [actual, ...takes].map(t => eventGroups(t.events.get(label) ?? []));
 		for (const key of keys(groups)) {
-			const [events, ...referenceEvents] = groups.map(group => (group.get(key) ?? []).slice().sort((a,b) => a.frame - b.frame));
-			const frames = events.map(e => e.frame), refs = referenceEvents.map(list => list.map(e => e.frame));
-			const value = (referenceEvents.find(list => list.length)?.[0] ?? events[0]).value;
-			const pairs = align(frames, refs[0]);
+			const [evts, ...referenceEvents] = groups.map(group => (group.get(key) ?? []).slice().sort((a, b) => a.frame - b.frame));
+			const evFrames = evts.map(e => e.frame), refs = referenceEvents.map(list => list.map(e => e.frame));
+			const value = (referenceEvents.find(list => list.length)?.[0] ?? evts[0]).value;
+			const pairs = align(evFrames, refs[0]);
 			const used = new Set(pairs.map(([i]) => i)), usedRef = new Set(pairs.map(([, j]) => j));
-			const missing = refs[0].filter((_, j) => !usedRef.has(j)), extra = frames.filter((_, i) => !used.has(i));
+			const missing = refs[0].filter((_, j) => !usedRef.has(j)), extra = evFrames.filter((_, i) => !used.has(i));
 			totals.matched += pairs.length; totals.missing += missing.length; totals.extra += extra.length;
-			const byTake = refs.map(r => new Map(align(frames, r)));
-			const offsets = pairs.map(([i, j]) => frames[i] - refs[0][j]);
+			const byTake = refs.map(r => new Map(align(evFrames, r)));
+			const offsets = pairs.map(([i, j]) => evFrames[i] - refs[0][j]);
 			eventDetails.push({ label, value, offsets, missing, extra, roblox: refs });
-			const countGrade = quantity(frames.length, refs.map(r => r.length));
-			assess(countGrade, Math.min(missing[0] ?? Infinity, extra[0] ?? Infinity), label, "event count", frames.length, refs.map(r => r.length));
-			frames.forEach((f, i) => {
+			const countGrade = quantity(evFrames.length, refs.map(r => r.length));
+			assess(countGrade, Math.min(missing[0] ?? Infinity, extra[0] ?? Infinity), label, "event count", evFrames.length, refs.map(r => r.length));
+			evFrames.forEach((f, i) => {
 				const takeFrames = refs.map((r, k) => byTake[k].has(i) ? r[byTake[k].get(i)] : null);
 				const observed = takeFrames.filter(v => v !== null);
 				if (!observed.length) return;
 				if (!chaotic) assess(quantity(f, observed), Math.min(f, ...observed), label, "event frame", f, takeFrames);
 				const payloads = referenceEvents.map((list, k) => byTake[k].has(i) ? list[byTake[k].get(i)].value : null);
-				assess(noteFit(events[i].value, payloads.filter(v => v !== null)), f, label, "event payload", events[i].value, payloads);
+				assess(noteFit(evts[i].value, payloads.filter(v => v !== null)), f, label, "event payload", evts[i].value, payloads);
 			});
 		}
 	}

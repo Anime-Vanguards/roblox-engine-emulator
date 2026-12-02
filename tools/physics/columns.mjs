@@ -34,7 +34,7 @@ export function packColumns(source) {
 			if (!Number.isFinite(f)) float[0] = 0;
 			words.push((bits[0] - previous) >>> 0);
 			previous = bits[0];
-			const rounded = Number(f.toPrecision(9));
+			const rounded = roundPrec9(f, bits[0], 0);
 			if (rounded === value) continue;
 			// A quaternion is calculated in Luau before %.9g formatting. Carry its exact
 			// decimal residual when a bare float32 would change the recorded observation.
@@ -55,19 +55,68 @@ export function packColumns(source) {
 	return { columns, floatColumns: brotliCompressSync(Buffer.concat([header, planes]), codecOptions).toString("base64") };
 }
 
-function sparseMap(entries, limit, accepts) {
+// Exact powers of 10 in IEEE-754 float64 (5^k < 2^53 for 0 <= k <= 22), plus a 256-entry
+// table of floor(log10(2^(biased - 127))) for float32 exponents. Together they compute
+// Number(f32.toPrecision(9)) and decimal corrections in pure arithmetic with zero string
+// allocations for normal values, falling back to toPrecision/toExponential at ties/extremes.
+const POW10_POS = Array.from({ length: 23 }, (_, i) => Number("1e" + i));
+const LOG10_2 = Math.log10(2);
+const EXP_LO = new Int32Array(256);
+for (let b = 1; b < 255; b++) EXP_LO[b] = Math.floor((b - 127) * LOG10_2);
+
+function roundPrec9(f, u32, delta) {
+	if (f === 0 && delta === 0) return 0;
+	const neg = (u32 & 0x80000000) !== 0;
+	const ax = neg ? -f : f;
+	const biased = (u32 >>> 23) & 0xff;
+	if (biased > 0 && biased < 255) {
+		let exp10 = EXP_LO[biased];
+		if (exp10 >= -13 && exp10 <= 21) {
+			const nextExp = exp10 + 1;
+			const thresh = nextExp >= 0 ? POW10_POS[nextExp] : 1 / POW10_POS[-nextExp];
+			if (ax >= thresh) exp10 = nextExp;
+			const shift = 8 - exp10;
+			if (shift >= 0 && shift <= 22) {
+				const p = POW10_POS[shift];
+				const y = ax * p;
+				const r = Math.round(y);
+				const diff = y - r;
+				if (diff > -0.4999 && diff < 0.4999 && r < 1_000_000_000) {
+					return ((neg ? -r : r) + delta) / p;
+				}
+			} else if (shift < 0 && -shift <= 22) {
+				const p = POW10_POS[-shift];
+				const y = ax / p;
+				const r = Math.round(y);
+				const diff = y - r;
+				if (diff > -0.4999 && diff < 0.4999 && r < 1_000_000_000) {
+					return ((neg ? -r : r) + delta) * p;
+				}
+			}
+		}
+	}
+	if (delta === 0) return Number(f.toPrecision(9));
+	const [coefficient, exponent] = decimalParts(f);
+	return decimal(coefficient + delta, exponent);
+}
+
+function unpackSparse(entries, limit, accepts) {
 	if (!Array.isArray(entries)) throw new Error("invalid numeric truth metadata");
+	const n = entries.length;
+	const idxs = new Int32Array(n);
+	const vals = new Array(n);
 	let index = 0;
-	const map = new Map();
-	for (const entry of entries) {
+	for (let k = 0; k < n; k++) {
+		const entry = entries[k];
 		if (!Array.isArray(entry) || entry.length !== 2) throw new Error("invalid numeric truth entry");
-		const [step, value] = entry;
-		if (!Number.isSafeInteger(step) || step < 0 || (!step && map.size) || !accepts(value)) throw new Error("invalid numeric truth entry");
+		const step = entry[0], value = entry[1];
+		if (!Number.isSafeInteger(step) || step < 0 || (!step && k > 0) || !accepts(value)) throw new Error("invalid numeric truth entry");
 		index += step;
 		if (index >= limit) throw new Error("numeric truth entry outside its column");
-		map.set(index, value);
+		idxs[k] = index;
+		vals[k] = value;
 	}
-	return map;
+	return { idxs, vals, len: n };
 }
 
 export function unpackColumns(columns, encoded) {
@@ -79,27 +128,44 @@ export function unpackColumns(columns, encoded) {
 	if (!Array.isArray(lengths) || lengths.length !== columns.filter(c => c === null).length ||
 		!lengths.every(n => Number.isSafeInteger(n) && n >= 0) || lengths.reduce((n, k) => n + k, 0) !== size)
 		throw new Error("invalid compressed numeric truth columns");
-	const repeats = sparseMap(repeated, size, n => Number.isSafeInteger(n) && n > 0);
-	const corrections = sparseMap(corrected, size, n => Number.isSafeInteger(n) && Math.abs(n) < 128);
-	const exceptions = sparseMap(exceptional, size, Number.isFinite);
+	const rep = unpackSparse(repeated, size, n => Number.isSafeInteger(n) && n > 0);
+	const cor = unpackSparse(corrected, size, n => Number.isSafeInteger(n) && Math.abs(n) < 128);
+	const exc = unpackSparse(exceptional, size, Number.isFinite);
+	let rPos = 0, cPos = 0, ePos = 0;
+	let rNext = rep.len ? rep.idxs[0] : -1;
+	let cNext = cor.len ? cor.idxs[0] : -1;
+	let eNext = exc.len ? exc.idxs[0] : -1;
 	const float = new Float32Array(1), bits = new Uint32Array(float.buffer);
 	let next = 0, index = 0;
+	const s2 = size * 2, s3 = size * 3;
 	return columns.map(column => {
 		if (column !== null) return column;
-		const values = new Array(lengths[next++]);
+		const len = lengths[next++];
+		const values = new Array(len);
 		let previous = 0;
-		for (let i = 0; i < values.length; i++, index++) {
-			const change = planes[index] | planes[size + index] << 8 | planes[2 * size + index] << 16 | planes[3 * size + index] << 24;
-			bits[0] = previous + change;
-			previous = bits[0];
+		for (let i = 0; i < len; i++, index++) {
+			const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
+			const cur = (previous + change) >>> 0;
+			bits[0] = cur;
+			previous = cur;
 			let value;
-			if (exceptions.has(index)) value = exceptions.get(index);
-			else if (corrections.has(index)) {
-				const [coefficient, exponent] = decimalParts(float[0]);
-				value = decimal(coefficient + corrections.get(index), exponent);
-			} else value = Number(float[0].toPrecision(9));
+			if (index === eNext) {
+				value = exc.vals[ePos++];
+				eNext = ePos < exc.len ? exc.idxs[ePos] : -1;
+			} else if (index === cNext) {
+				const delta = cor.vals[cPos++];
+				cNext = cPos < cor.len ? cor.idxs[cPos] : -1;
+				value = roundPrec9(float[0], cur, delta);
+			} else {
+				value = roundPrec9(float[0], cur, 0);
+			}
 			if (!Number.isFinite(value)) throw new Error("invalid numeric truth value");
-			values[i] = repeats.has(index) ? [value, repeats.get(index)] : value;
+			if (index === rNext) {
+				values[i] = [value, rep.vals[rPos++]];
+				rNext = rPos < rep.len ? rep.idxs[rPos] : -1;
+			} else {
+				values[i] = value;
+			}
 		}
 		return values;
 	});

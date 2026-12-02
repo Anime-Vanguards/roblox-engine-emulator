@@ -149,8 +149,38 @@ function score(s, ran) {
 	}));
 	const events = Object.fromEntries(["matched", "missing", "extra"].map(k => [k, results.reduce((sum,r) => sum + r.events[k], 0)]));
 	const clocks = truth.takes.map(t => Object.fromEntries(Object.entries(t).map(([side, v]) => [side, { clock: v.clock ?? "normal", role: v.role ?? side }])));
-	return { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length, clocks,
-		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides };
+	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length, clocks,
+		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
+}
+
+// Stat-keyed cache for ree executable SHA-256 and --physics switch detection so repeated
+// `run`/`explain` calls skip re-hashing the ~50 MB binary and spawning a probe process.
+function inspectReeBinary(ree, needDigest) {
+	const cacheFile = path.join(os.tmpdir(), "ree-physics-bin-cache.json");
+	let st;
+	try { st = fs.statSync(ree); } catch (error) {
+		throw new Error(`Build ree with cargo build --release, or pass --ree <executable> (${error.code})`);
+	}
+	const key = `${ree}|${st.size}|${Math.trunc(st.mtimeMs)}`;
+	let cache = {};
+	try { cache = read(cacheFile) || {}; } catch {}
+	const hit = cache[key];
+	if (hit && typeof hit.active === "boolean" && (!needDigest || typeof hit.build === "string")) {
+		return { active: hit.active, build: needDigest ? hit.build : null };
+	}
+	const probe = spawnSync(ree, ["run", "--physics", "detect"], { encoding: "utf8", windowsHide: true });
+	if (probe.error) throw new Error(`Build ree with cargo build --release, or pass --ree <executable> (${probe.error.code})`);
+	const diagnostic = probe.stdout + probe.stderr;
+	const active = /--physics[^\n]*\bon\b[^\n]*\boff\b/i.test(diagnostic);
+	if (!active && !/(--harness.*required|unknown.*--physics)/i.test(diagnostic)) throw new Error("Cannot identify the ree physics switch: " + diagnostic.trim());
+	const build = needDigest ? (hit?.build ?? digest(fs.readFileSync(ree))) : (hit?.build ?? null);
+	try {
+		const entries = Object.entries(cache).slice(-16);
+		const next = Object.fromEntries(entries);
+		next[key] = { active, ...(build ? { build } : {}) };
+		atomic(cacheFile, JSON.stringify(next));
+	} catch {}
+	return { active, build: needDigest ? build : null };
 }
 
 export function regression(row, known, active, previouslyMatched = false) {
@@ -229,36 +259,31 @@ export function main(argv) {
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
 		}
 		const ree = path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
-		// Older launchers ignore unrecognized engine arguments. A launcher with the switch
-		// validates its value before checking for the harness, even if its help text predates it.
-		const probe = spawnSync(ree, ["run", "--physics", "detect"], { encoding: "utf8", windowsHide: true });
-		if (probe.error) throw new Error(`Build ree with cargo build --release, or pass --ree <executable> (${probe.error.code})`);
-		const diagnostic = probe.stdout + probe.stderr;
-		const active = /--physics[^\n]*\bon\b[^\n]*\boff\b/i.test(diagnostic);
-		if (!active && !/(--harness.*required|unknown.*--physics)/i.test(diagnostic)) throw new Error("Cannot identify the ree physics switch: " + diagnostic.trim());
+		const writeScoreboard = Boolean(opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json));
+		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
+		const { active, build } = inspectReeBinary(ree, !opts.ci && (needPrevious || Boolean(opts.json)));
 		process.env.REE_PHYSICS = "1";
 		const extra = active ? ["--physics", "on"] : [];
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(here, "scoreboard.json");
-		const previous = fs.existsSync(previousFile) ? read(previousFile) : null;
-		const build = opts.ci ? null : digest(fs.readFileSync(ree));
+		const previous = needPrevious && fs.existsSync(previousFile) ? read(previousFile) : null;
 		const saved = new Map((previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, r.perf]));
 		const rows = [];
-		// Cap the amount of JSON held by one process for large multi-body scenes.
-		for (let i = 0; i < items.length; i += 32) {
-			const batch = items.slice(i, i + 32);
+		// Batch up to 256 scenarios per ree invocation to pay reflection/module startup once while staying bounded.
+		for (let i = 0; i < items.length; i += 256) {
+			const batch = items.slice(i, i + 256);
 			const runs = runBatch(ree, batch.map(s => reeRun(s, scratch, extra)));
 			for (const [j, s] of batch.entries()) {
 				const missing = [...new Set(runs[j].messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
-				let row;
-				try { row = score(s, runs[j]); }
+				let row, truth = null;
+				try { ({ row, truth } = score(s, runs[j])); }
 				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message }; }
 				try {
 					const evidence = supplemental.get(s);
 					if (evidence && evidence.roles[s.context].length >= opts.takes) {
 						row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key: digest(JSON.stringify(evidence)) };
 					} else if (timed.has(s) || saved.get(s.name)) {
-						const truth = readTruth(s);
+						truth ??= readTruth(s);
 						const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => {
 							const { series, observations, ...total } = timing;
 							return [side, { timing: s.cohorts.length ? timing : total }];

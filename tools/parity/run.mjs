@@ -55,10 +55,19 @@ export function probeNames() {
 	return fs.readdirSync(PROBES).filter(name => name.endsWith(".luau")).map(name => name.slice(0, -5)).sort();
 }
 
+let _preludeCache = null;
+let _loopbackHelpersCache = null;
+function cachedPrelude() {
+	return (_preludeCache ??= fs.readFileSync(path.join(HERE, "prelude.luau"), "utf8"));
+}
+function cachedLoopbackHelpers() {
+	return (_loopbackHelpersCache ??= fs.readFileSync(path.join(HERE, "loopback.luau"), "utf8"));
+}
+
 // The text both engines run: the prelude, then the probe. Line numbers in error messages are made relative to the
 // prelude's first line (P.err), so the same probe gives the same text wherever it is wrapped.
 export function body(name) {
-	const prelude = fs.readFileSync(path.join(HERE, "prelude.luau"), "utf8");
+	const prelude = cachedPrelude();
 	const probe = fs.readFileSync(path.join(PROBES, `${name}.luau`), "utf8");
 	// a probe that fails prints one comparable line instead of ending the run differently in each engine
 	// (P.base is the line above the probe's first, so "@<n>:" in an error is the probe's own line n)
@@ -76,8 +85,8 @@ export function loopbackProbeNames() {
 // to the client, which prints both sides' (`server: ...`, then `client: ...`) with the engine's print. tests/parity.rs
 // builds the same text.
 export function loopbackText(name, side) {
-	const prelude = fs.readFileSync(path.join(HERE, "prelude.luau"), "utf8");
-	const helpers = fs.readFileSync(path.join(HERE, "loopback.luau"), "utf8");
+	const prelude = cachedPrelude();
+	const helpers = cachedLoopbackHelpers();
 	const lines = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8").replace(/\r\n/g, "\n").split("\n");
 	// (a probe of several clients, "clients=<n>": each side knows how many there are; loopback.luau)
 	const clients = loopbackClients(name);
@@ -290,8 +299,15 @@ function readSummary(summary) {
 	const errors = [];
 	const messages = [];
 	for (const entry of summary.output || []) {
-		if (entry.kind === "print" && entry.message !== "@done") lines.push(...String(entry.message).split("\n"));
-		else if (entry.kind !== "print") messages.push(`${entry.side ? `${entry.side} ` : ""}${entry.kind}: ${String(entry.message).split("\n")[0]}`);
+		if (entry.kind === "print" && entry.message !== "@done") {
+			const msg = String(entry.message);
+			if (msg.indexOf("\n") < 0) lines.push(msg);
+			else for (const part of msg.split("\n")) lines.push(part);
+		} else if (entry.kind !== "print") {
+			const msg = String(entry.message);
+			const nl = msg.indexOf("\n");
+			messages.push(`${entry.side ? `${entry.side} ` : ""}${entry.kind}: ${nl < 0 ? msg : msg.slice(0, nl)}`);
+		}
 	}
 	if (!summary.done) errors.push(`the probe did not finish (status ${summary.status}${summary.failure ? `: ${summary.failure}` : ""})`);
 	return { lines, messages, errors };
@@ -378,7 +394,11 @@ export function runBatch(ree, runs) {
 		let results = [];
 		if (!result.error && result.status === 0 && result.stdout) {
 			try {
-				results = JSON.parse(result.stdout.toString("utf8").trim().split("\n").at(-1)).results || [];
+				const raw = result.stdout.toString("utf8");
+				let end = raw.length;
+				while (end > 0 && raw.charCodeAt(end - 1) <= 32) end--;
+				const nl = raw.lastIndexOf("\n", end - 1);
+				results = JSON.parse(nl < 0 ? raw.slice(0, end) : raw.slice(nl + 1, end)).results || [];
 			} catch {
 				results = [];
 			}
