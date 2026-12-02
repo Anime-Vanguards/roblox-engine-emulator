@@ -418,10 +418,8 @@ impl Bodies {
     }
 
     fn inverse_inertia(inverse_mass: f32, inertia: Mat3) -> Mat3 {
-        let det = inertia.determinant();
-        if inverse_mass == 0.0 || !det.is_finite() || det.abs() <= 1e-12 { return Mat3::ZERO; }
-        let inverse = inertia.inverse();
-        if inverse.is_finite() { inverse } else { Mat3::ZERO }
+        if inverse_mass == 0.0 { return Mat3::ZERO; }
+        crate::world::gravity::finite_inverse_inertia(inertia).unwrap_or(Mat3::ZERO)
     }
 
     pub fn rotate(&mut self, id: BodyId, turn: Quat) {
@@ -485,6 +483,22 @@ mod tests {
         assert!(impulse.abs_diff_eq(Vec3::new(6.0, -6.0, 20.0), 0.00001));
         bodies.velocity.spin[id] = spin;
         assert_eq!(bodies.momentum(id), impulse);
+    }
+
+    #[test]
+    fn rigid_physics_small_sphere_keeps_finite_angular_response() {
+        // Studio 0.747 spring seed 173: the 0.2-stud Ice ball with an off-centre
+        // attachment reached -3817.39111 rad/s around Y at PH1 in both native takes.
+        let moment = 0.4 * 0.1_f32.powi(2) * (4.0 / 3.0 * std::f32::consts::PI * 0.1_f32.powi(3)) * 0.919;
+        for scale in [moment, 1e-18, 1.0, 1e18] {
+            let inertia = Mat3::from_diagonal(Vec3::splat(scale));
+            let inverse = Bodies::inverse_inertia(1.0, inertia);
+            assert!((inverse * (inertia * Vec3::Y)).abs_diff_eq(Vec3::Y, 2e-6));
+            assert_eq!(Bodies::inverse_inertia(0.0, inertia), Mat3::ZERO);
+        }
+        for inertia in [Mat3::ZERO, Mat3::from_diagonal(Vec3::new(moment, 0.0, moment)), Mat3::NAN] {
+            assert_eq!(Bodies::inverse_inertia(1.0, inertia), Mat3::ZERO);
+        }
     }
 
     #[test]

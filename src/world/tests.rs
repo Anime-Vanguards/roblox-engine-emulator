@@ -8111,6 +8111,32 @@ fn rigid_physics_drive_samples_precede_script_impulses_for_one_position_interval
 }
 
 #[test]
+fn rigid_physics_small_sphere_keeps_an_off_centre_impulse_in_free_flight() {
+    for physics in [false, true] {
+        check_with(Options { physics, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, &format!(r#"
+            workspace.Gravity = 0
+            local p = Instance.new("Part")
+            p.Shape, p.Size, p.Material = Enum.PartType.Ball, Vector3.one * 0.2, Enum.Material.Ice
+            p.CanCollide, p.Position, p.Parent = false, Vector3.new(0,20,0), workspace
+            local post = game:GetService("RunService").PostSimulation
+            post:Wait()
+            p:ApplyImpulseAtPosition(Vector3.xAxis * p.AssemblyMass * 12, p.Position + Vector3.zAxis * 0.1)
+            for _ = 1, 2 do
+                post:Wait()
+                assert(math.abs(p.AssemblyLinearVelocity.X - 12) < 0.001)
+                local spin = p.AssemblyAngularVelocity
+                if {physics} then
+                    -- r J / (2 m r² / 5) = 300 rad/s before free-flight damping.
+                    assert(math.abs(spin.Y - 300) < 1 and math.abs(spin.X) + math.abs(spin.Z) < 0.001, tostring(spin))
+                else
+                    assert(spin == Vector3.zero)
+                end
+            end
+        "#), 0.1);
+    }
+}
+
+#[test]
 fn rigid_physics_script_impulse_reaches_friction_on_the_first_frame() {
     check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
         local floor = Instance.new("Part")

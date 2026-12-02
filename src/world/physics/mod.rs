@@ -775,7 +775,7 @@ impl Physics {
                 let mut tick = first;
                 let end = schedule.first + schedule.count;
                 let mut previous_end = m.flight_end;
-                let result = gravity::flight_steps(input, body, g, single, &mut m.flight_drift, |velocity| {
+                let result = gravity::flight_steps::<true>(input, body, g, single, &mut m.flight_drift, |velocity| {
                     let stride = single_cube.map_or(clock.stride, |cut| cube_stride(velocity, cut));
                     let clock = rows::Clock { stride, ..clock };
                     while tick < end {
@@ -795,7 +795,7 @@ impl Physics {
                 m.flight_end = 0;
                 let intervals = clock.intervals(first, schedule.count - schedule.slice);
                 let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride as f32 / 240.0, count));
-                gravity::flight_steps(input, body, g, single, &mut gravity::FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
+                gravity::flight_steps::<true>(input, body, g, single, &mut gravity::FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
             };
             (m.predicted, b.velocity.linear[id], b.velocity.spin[id]) = prediction;
             if input.push != Vec3::ZERO || input.twist != Vec3::ZERO {

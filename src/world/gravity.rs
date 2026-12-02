@@ -809,6 +809,22 @@ pub(super) fn has_partial_mesh_mass(state: &State, setup: &Setup, assembly: &[In
     crate::meshes_collision::has_partial_mass(state, contributors)
 }
 
+/// A body's moment falls with the fifth power of its linear size. The paired
+/// 0.2-stud cylinder impulse at density 2.872 still produces finite spin.
+pub(super) fn finite_inverse_inertia(inertia: Mat3) -> Option<Mat3> {
+    let det = inertia.determinant();
+    if det.is_normal() && det > 0.0 {
+        let inverse = inertia.inverse();
+        if inverse.is_finite() { return Some(inverse); }
+    }
+    // The determinant can leave binary32's range while the inverse still fits.
+    let wide = inertia.as_dmat3();
+    let det = wide.determinant();
+    if !det.is_finite() || det <= 0.0 { return None; }
+    let inverse = wide.inverse().as_mat3();
+    inverse.is_finite().then_some(inverse)
+}
+
 /// The body of an assembly's parts (`assembly`, its root first: joints::assembly_parts), each counted as the assembly reads count
 /// it (a Massless part but the root weighs nothing), its centre worked out about the root as they work it out (joints::mass_centre).
 pub(super) fn body_of(state: &State, setup: &Setup, assembly: &[InstanceId]) -> Body {
@@ -1241,10 +1257,10 @@ pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 
 fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
     let steps = if input.first { 4 } else { 1 };
     let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
-    flight_steps(input, body, g, None, &mut FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
+    flight_steps::<false>(input, body, g, None, &mut FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
 }
 
-pub(super) fn flight_steps(input: Input, body: Option<Body>, g: Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
+pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, g: Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
     mut next: impl FnMut(Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let Input { mut linear, spin, push, twist, .. } = input;
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO;
@@ -1252,8 +1268,12 @@ pub(super) fn flight_steps(input: Input, body: Option<Body>, g: Vec3, part: Opti
         linear += push / body.mass;
     }
     // (an assembly with no inertia to turn, all of it Massless, does not spin)
-    let turning = body.as_ref().filter(|body| wants_spin && body.inertia.determinant().abs() > 1e-12);
-    let inverse = turning.map(|body| body.inertia.inverse()).unwrap_or(Mat3::ZERO);
+    let inverse = body.as_ref().filter(|_| wants_spin).and_then(|body| {
+        if RIGID { finite_inverse_inertia(body.inertia) }
+        else { (body.inertia.determinant().abs() > 1e-12).then(|| body.inertia.inverse()) }
+    });
+    let turning = body.as_ref().filter(|_| inverse.is_some());
+    let inverse = inverse.unwrap_or(Mat3::ZERO);
     let mut momentum = turning.map(|body| body.inertia * spin + twist).unwrap_or(Vec3::ZERO);
     let isotropic = part.is_some_and(|p| p.isotropic) && turning.is_some();
     let mut free_spin = spin;
