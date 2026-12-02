@@ -385,6 +385,7 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [State requests](measure-humanoid/state-requests.luau) | Every ordered pair of enum requests with the actual source and the next two observed states. |
 | [Climbing](measure-humanoid/climbing.luau) | Truss and rung capture, speed, ascent and release. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
+| [Turning cadence](measure-humanoid/yaw-cadence.luau) | Equal-speed ground turns from 90 to 180 degrees and known yaw velocity at a fixed heading. |
 | [Seats](measure-humanoid/seats.luau) | Seat and VehicleSeat touch, Sit, welds, jumping, disabling and tipping. |
 | [Platforms](measure-humanoid/platforms.luau) | Motion transfer and release on a moved, conveying or constraint-driven floor. |
 | [External forces](measure-humanoid/external-forces.luau) | Impulses, velocity writes and Explosion pressure while standing, walking or in PlatformStand. |
