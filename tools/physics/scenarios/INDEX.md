@@ -483,6 +483,31 @@
 | `vehicles/sprung-buggy` | Four guided spring-mounted wheels carry a buggy over four crosswise bumps. | `suspension`, `spring`, `bumps`, `chaotic` |
 | `vehicles/towed-trailer` | A powered chassis straightens a trailer that starts angled across the road. | `vehicle`, `trailer`, `hinge`, `chaotic` |
 
+## Minimized fuzz regressions
+
+| Scenario | What it checks |
+| --- | --- |
+| [fuzz/block-contact-40](fuzz/block-contact-40.luau) | A unit cube begins 0.05 studs inside a 2 × 1 × 1 floor under gravity 6. Trace the angular velocity after the first contact. |
+| [fuzz/touch-45](fuzz/touch-45.luau) | Two freely moving unit cubes start at the same center. Record the first touch callback and the separation. |
+| [fuzz/hinge-constraint-51](fuzz/hinge-constraint-51.luau) | Two free cubes start one stud apart with a hinge joining their centers. Measure the first position correction. |
+| [fuzz/ball-socket-constraint-52](fuzz/ball-socket-constraint-52.luau) | Two free cubes start one stud apart with a ball socket joining their centers. Measure the first position correction and rotation. |
+| [fuzz/universal-constraint-55](fuzz/universal-constraint-55.luau) | Two free cubes start one stud apart with a universal joint between their centers. Trace their first correction. |
+| [fuzz/rod-constraint-58](fuzz/rod-constraint-58.luau) | Two free cubes and both rod attachments start at the same center. Trace the cube as the rod separates the pair. |
+| [fuzz/plane-constraint-60](fuzz/plane-constraint-60.luau) | Join two free cubes one stud apart with a PlaneConstraint and trace translation and rotation. |
+| [fuzz/plane-61](fuzz/plane-61.luau) | Join two free cubes one stud apart using the Plane class and trace its first position correction. |
+| [fuzz/vector-force-64](fuzz/vector-force-64.luau) | Apply a force of 10 along positive Z to a unit cube and trace its first velocity. |
+| [fuzz/torque-65](fuzz/torque-65.luau) | Apply a torque of 6 about a unit cube’s Y axis and trace its rotation and spin. |
+| [fuzz/line-force-66](fuzz/line-force-66.luau) | Apply a line force of −1 between cubes one stud apart and trace their first X velocity. |
+| [fuzz/linear-velocity-67](fuzz/linear-velocity-67.luau) | Set a unit cube’s LinearVelocity target to +1 stud/s along X and trace its first speed and displacement. |
+| [fuzz/angular-velocity-68](fuzz/angular-velocity-68.luau) | Drive a unit cube toward +1 rad/s about Z with AngularVelocity and a torque limit of 4. |
+| [fuzz/body-thrust-72](fuzz/body-thrust-72.luau) | Apply a force of 1 along Z with BodyThrust at a Y offset of 0.9 studs and trace the cube’s spin. |
+| [fuzz/body-velocity-73](fuzz/body-velocity-73.luau) | Set a unit cube’s BodyVelocity target to −1 stud/s along Z and trace its first speed and displacement. |
+| [fuzz/body-angular-velocity-74](fuzz/body-angular-velocity-74.luau) | Set BodyAngularVelocity to −1 rad/s about a unit cube’s X axis and trace its first spin and rotation. |
+| [fuzz/body-position-75](fuzz/body-position-75.luau) | Attach a BodyPosition with its default target to a free unit cube at the origin and trace the vertical response. |
+| [fuzz/body-gyro-76](fuzz/body-gyro-76.luau) | Give BodyGyro a one-degree X rotation target on a free unit cube and trace its first angular velocity. |
+| [fuzz/rocket-propulsion-77](fuzz/rocket-propulsion-77.luau) | Activate RocketPropulsion on one free cube with a second cube one stud away as the target. |
+| [fuzz/block-contact-197](fuzz/block-contact-197.luau) | A unit cube starts at Y = 0.45 in a 1 × 1 × 2 floor under gravity 12. Trace rotation and velocity at first contact. |
+
 ## Contact measurements
 
 These probes use isolated geometry and sample each body's pose and velocities after simulation. Run the server cases without characters or assign their assemblies to the server. For the client comparison, run the same source against locally created parts. Select Adaptive or Fixed in the place before starting the stepping tests.
