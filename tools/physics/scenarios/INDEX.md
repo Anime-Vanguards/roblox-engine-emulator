@@ -370,18 +370,23 @@
 | `measure-constraints/winch-driven-clock` | Track three slack cables as a distant force accelerates and brakes a free cube. | `measurement`, `rope`, `winch`, `stepping` |
 | `movers/angular-velocity-limits` | Measure torque along three axes as the reference and the target angular velocity change. | `movers`, `angular-velocity`, `torque` |
 | `movers/attachment-axes` | Drive along authored line and plane directions in three reference frames, then rotate both attachments. | `movers`, `linear-velocity`, `attachments` |
+| `movers/gyro-startup-response` | Start BodyGyro on moving cubes at three physical rates and measure the response to signed goals, initial spin, gains and torque caps. | `movers`, `legacy`, `gains`, `stepping` |
 | `movers/legacy-angular-gains` | A BodyGyro changes goals and takes a spin impulse at nine gain settings. Three velocity drives respond to the same target changes. | `movers`, `legacy`, `gains`, `velocity` |
 | `movers/legacy-default-gains` | A BodyPosition moves and reverses a cube at default gains and at three lower damping values. | `movers`, `legacy`, `position`, `defaults` |
 | `movers/loaded-platform` | A velocity drive holds a platform against a diagonal load, takes a knockback impulse and switches to one-axis force limits. | `movers`, `linear-velocity`, `force`, `platform`, `knockback` |
 | `movers/look-at-goal` | Read the look-at goal and orientation as the constraint’s frame, mode and parent change. | `movers`, `align-orientation`, `look-at` |
 | `movers/primary-axis-twist` | Measure free-axis spin with signed twist, different torque limits and a transverse kick. | `movers`, `align-orientation`, `twist` |
 | `movers/reaction-offsets` | Measure how offset attachments rotate both ends of a reacting alignment or line force. | `movers`, `align-position`, `line-force`, `reaction` |
+| `movers/rigid-position-size` | Measure rigid alignment travel on cubes and rectangular blocks with different masses, goal directions and attachment modes. | `movers`, `align-position`, `rigid`, `stepping` |
+| `movers/rocket-contact-depth` | Launch along a box face at zero gap and adjacent floating-point separations while varying the incoming speed. | `movers`, `rocket`, `contact`, `velocity` |
 | `movers/rocket-contact-start` | Measure both cubes during a rocket launch with a touching, separated, anchored or collision-free target, at full and limited thrust. | `movers`, `rocket`, `contact`, `velocity` |
 | `movers/rocket-loaded-roll` | Measure axial torque, low-speed drag and the pose observed by the rocket’s target signal. | `movers`, `legacy`, `rocket`, `torque` |
 | `movers/rocket-signal-phase` | Record which listeners receive ReachedTarget when they connect or disconnect during PreSimulation, PostSimulation and Heartbeat. | `movers`, `legacy`, `rocket`, `events` |
 | `movers/rocket-terminal-step` | Start axial and diagonal RocketPropulsion bodies at speeds just above, at and below MaxSpeed. Record each pose and the ancestry events. | `movers`, `legacy`, `rocket`, `terminal-speed` |
 | `movers/rocket-zero-budgets` | Fire at rest or in motion with zero speed, zero thrust or a coincident target. Record the motion and target signals. | `movers`, `legacy`, `rocket`, `limits` |
 | `movers/torque-start` | Compare Torque startup on unit cubes with different collision flags, reference frames and application times. | `movers`, `torque`, `cadence` |
+| `movers/velocity-first-steps` | Measure the first four velocity-drive responses at signed speeds and finite force budgets, at birth and after activation. | `movers`, `velocity`, `legacy`, `startup` |
+| `movers/velocity-startup-cadence` | Enable velocity and position drives on moving bodies at 60, 120 and 240 Hz and compare their first responses. | `movers`, `velocity`, `legacy`, `stepping` |
 | `perf-baseline/blast-500` | Knock down two 250-brick walls with an explosion at frame 30. | `perf`, `explosions`, `chaotic` |
 | `perf-baseline/bowl-100` | Roll 100 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
