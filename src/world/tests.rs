@@ -1577,7 +1577,7 @@ fn check_running(mode: &str, source: &str, seconds: f64) {
 
 /// Runs `source` in an engine of `options` for `seconds` of frames; panics unless it finished cleanly.
 #[inline(never)]
-fn check_with(options: Options, source: &str, seconds: f64) {
+pub(super) fn check_with(options: Options, source: &str, seconds: f64) {
     check_with_phase(options, None, source, seconds);
 }
 

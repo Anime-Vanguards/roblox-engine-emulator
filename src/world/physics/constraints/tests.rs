@@ -1,0 +1,268 @@
+use crate::{Options, world::tests::check_with};
+
+fn check(source: &str) {
+    let setup = r#"
+        workspace.Gravity = 0
+        local post = game:GetService("RunService").PostSimulation
+        local function step(n) for _ = 1, n do post:Wait() end end
+        local function near(actual, wanted, tolerance)
+            assert(math.abs(actual - wanted) < tolerance, tostring(actual) .. " versus " .. tostring(wanted))
+        end
+        local function pair(kind, anchored, bframe)
+            local a, b = Instance.new("Part"), Instance.new("Part")
+            for _, p in {a, b} do
+                p.Size, p.CFrame, p.CanCollide = Vector3.new(2,2,2), CFrame.new(0,40,0), false
+                p.CustomPhysicalProperties = PhysicalProperties.new(1,0,0)
+                p.Parent = workspace
+            end
+            a.Anchored = anchored
+            local u, v = Instance.new("Attachment", a), Instance.new("Attachment", b)
+            v.CFrame = bframe or CFrame.identity
+            local joint = Instance.new(kind)
+            joint.Attachment0, joint.Attachment1, joint.Parent = u, v, b
+            return a, b, joint, u, v
+        end
+    "#;
+    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, &format!("{setup}\n{source}"), 4.0);
+}
+
+#[test]
+fn articulated_motors_share_momentum_and_respect_force_and_acceleration_caps() {
+    check(r#"
+        local h0, h1, h = pair("HingeConstraint", false)
+        h.ActuatorType, h.AngularVelocity, h.MotorMaxTorque = Enum.ActuatorType.Motor, 4, 16
+        local _, slide, s, rail = pair("PrismaticConstraint", true)
+        s.ActuatorType, s.Velocity, s.MotorMaxForce = Enum.ActuatorType.Motor, 8, 16
+        local _, spin, c = pair("CylindricalConstraint", true)
+        c.AngularActuatorType, c.AngularVelocity = Enum.ActuatorType.Motor, 4
+        c.MotorMaxTorque, c.MotorMaxAngularAcceleration = 10000, 1.5
+        assert(not h.Active and not s.Active and not c.Active)
+        step(15)
+        assert(h.Active and s.Active and c.Active)
+        near(slide.AssemblyLinearVelocity.X, 0.5, 0.04)
+        near(spin.AssemblyAngularVelocity.X, 0.375, 0.04)
+        near(h0.AssemblyAngularVelocity.X + h1.AssemblyAngularVelocity.X, 0, 0.0001)
+        step(50)
+        near(h1.AssemblyAngularVelocity.X, 2, 0.002)
+        near(h0.AssemblyAngularVelocity.X, -2, 0.002)
+        near(s.CurrentPosition, slide.Position.X, 0.0001)
+        rail.Position = Vector3.yAxis
+        step(3)
+        near(slide.Position.Y, 41, 0.001)
+        near(slide.AssemblyLinearVelocity.Y, 0, 0.0001)
+        s.Enabled = false
+        assert(not s.Active)
+        slide.AssemblyLinearVelocity = Vector3.yAxis * 6
+        step(4)
+        assert(slide.Position.Y > 41.25)
+        s.Enabled = true
+        assert(not s.Active)
+        step(4)
+        assert(s.Active)
+        near(slide.Position.Y, 41, 0.001)
+        local ok, err = pcall(function() h:GetDebugAppliedTorque(0) end)
+        assert(not ok and string.find(err, "Querying applied forces", 1, true))
+    "#);
+}
+
+#[test]
+fn articulated_locked_rows_retain_the_measured_gravity_residual() {
+    check(r#"
+        local _, roller = pair("HingeConstraint", true)
+        local _, pusher = pair("PrismaticConstraint", true)
+        workspace.Gravity = 196.2
+        step(5)
+        near(roller.AssemblyLinearVelocity.Y, -0.00003266, 0.000002)
+        near(pusher.AssemblyLinearVelocity.Y, -0.00003266, 0.000002)
+    "#);
+}
+
+#[test]
+fn articulated_nested_attachment_edits_move_the_joint_pivot() {
+    check(r#"
+        local support, block, joint, endpoint = pair("PrismaticConstraint", true)
+        local bone = Instance.new("Bone", support)
+        local other = Instance.new("Bone", support)
+        endpoint.Parent = bone
+        step(3)
+        assert(joint.Active)
+        bone.CFrame = CFrame.new(0, 0.5, 0)
+        step(3)
+        near(block.Position.Y, 40.5, 0.001)
+        bone.Transform = CFrame.new(0, 0.75, 0)
+        step(3)
+        near(block.Position.Y, 41.25, 0.001)
+        other.Transform = CFrame.new(0, 4, 0)
+        step(2)
+        near(block.Position.Y, 41.25, 0.001)
+        near(block.AssemblyLinearVelocity.Y, 0, 0.001)
+    "#);
+}
+
+#[test]
+fn articulated_active_follows_native_attachment_and_anchor_transitions() {
+    check(r#"
+        local _, block, joint, _, endpoint = pair("HingeConstraint", true)
+        assert(not joint.Active)
+        step(2)
+        assert(joint.Active)
+        joint.Enabled = false
+        assert(not joint.Active)
+        joint.Enabled = true
+        assert(not joint.Active)
+        step(2)
+        assert(joint.Active)
+        joint.Attachment1 = nil
+        assert(not joint.Active)
+        joint.Attachment1 = endpoint
+        assert(not joint.Active)
+        step(2)
+        assert(joint.Active)
+        block.Anchored = true
+        assert(not joint.Active)
+        block.Anchored = false
+        assert(not joint.Active)
+        step(2)
+        assert(joint.Active)
+    "#);
+}
+
+#[test]
+fn articulated_sockets_and_universal_joints_preserve_the_allowed_rotations() {
+    check(r#"
+        local _, blocked = pair("UniversalConstraint", true, CFrame.Angles(math.pi/2, 0, 0))
+        local _, free = pair("UniversalConstraint", true, CFrame.Angles(math.pi/2, 0, 0))
+        local _, parallel = pair("UniversalConstraint", true)
+        local _, twist, socket = pair("BallSocketConstraint", true)
+        local _, drag, brake = pair("BallSocketConstraint", true)
+        blocked.AssemblyAngularVelocity = 4 * Vector3.xAxis
+        free.AssemblyAngularVelocity = 4 * Vector3.yAxis
+        parallel.AssemblyAngularVelocity = Vector3.new(1, 2, 3)
+        twist.AssemblyAngularVelocity = 4 * Vector3.xAxis
+        drag.AssemblyAngularVelocity = 4 * Vector3.xAxis
+        socket.TwistLimitsEnabled, socket.TwistLowerAngle, socket.TwistUpperAngle = true, -15, 25
+        brake.MaxFrictionTorque = 8
+        step(2)
+        assert(parallel.CFrame.UpVector.X > 0.06)
+        step(13)
+        near(blocked.AssemblyAngularVelocity.Magnitude, 0, 0.001)
+        assert(free.AssemblyAngularVelocity.Y > 3.9)
+        assert(twist.AssemblyAngularVelocity.X > 3.9)
+        near(twist.AssemblyAngularVelocity.X - drag.AssemblyAngularVelocity.X, 0.375, 0.03)
+        socket.LimitsEnabled = true
+        step(30)
+        near(twist.AssemblyAngularVelocity.Magnitude, 0, 0.001)
+        local x = twist.CFrame:ToOrientation()
+        near(math.deg(x), 26, 1.1)
+    "#);
+}
+
+#[test]
+fn articulated_socket_twist_rebounds_about_the_moving_attachment_axis() {
+    check(r#"
+        local orientation = CFrame.Angles(0, 0, math.rad(35)) * CFrame.Angles(math.rad(-16), 0, 0)
+        local _, rotor, joint, _, moving = pair("BallSocketConstraint", true, orientation)
+        joint.LimitsEnabled, joint.UpperAngle = true, 75
+        joint.TwistLimitsEnabled, joint.TwistLowerAngle, joint.TwistUpperAngle = true, -15, 25
+        joint.Restitution = 0.5
+        local axis = moving.WorldAxis
+        rotor.AssemblyAngularVelocity = -4 * axis
+        step(2)
+        local spin = rotor.AssemblyAngularVelocity
+        near(spin:Dot(axis), 2, 0.03)
+        near(spin:Cross(axis).Magnitude, 0, 0.03)
+    "#);
+}
+
+#[test]
+fn articulated_servos_and_inclined_cylinders_use_the_attachment_frame() {
+    check(r#"
+        local _, b, c = pair("CylindricalConstraint", true)
+        c.InclinationAngle, c.AngularActuatorType, c.AngularVelocity, c.MotorMaxTorque = 30, Enum.ActuatorType.Motor, 4, 10000
+        c.ActuatorType, c.Velocity, c.MotorMaxForce = Enum.ActuatorType.Motor, 2, 10000
+        local _, slider, s = pair("PrismaticConstraint", true)
+        s.ActuatorType, s.TargetPosition, s.Speed, s.ServoMaxForce, s.LinearResponsiveness = Enum.ActuatorType.Servo, 3, 0.5, 10000, 45
+        local _, _, h = pair("HingeConstraint", true)
+        h.ActuatorType, h.TargetAngle, h.AngularSpeed, h.ServoMaxTorque = Enum.ActuatorType.Servo, 30, 5, 10000
+        step(45)
+        near(b.AssemblyAngularVelocity.X, math.sqrt(12), 0.005)
+        near(b.AssemblyAngularVelocity.Y, 2, 0.005)
+        near(b.AssemblyLinearVelocity.X, 2, 0.001)
+        near(c.CurrentPosition, b.Position.X, 0.0001)
+        near(h.CurrentAngle, 30, 0.03)
+        near(slider.AssemblyLinearVelocity.X, 0.5, 0.001)
+        near(s.CurrentPosition, 0.375, 0.02)
+        c.Enabled = false
+        assert(not c.Active)
+        local base = c.Attachment0.WorldCFrame * CFrame.Angles(0, 0, math.rad(30))
+        local y = c.Attachment1.WorldSecondaryAxis
+        near(c.CurrentAngle, math.deg(math.atan2(y:Dot(base.ZVector), y:Dot(base.YVector))), 0.0001)
+        c.Parent = nil
+        near(c.CurrentAngle, 0, 0.0001)
+        near(c.CurrentPosition, 0, 0.0001)
+        c.Parent = b
+        c.Attachment1 = nil
+        near(c.CurrentAngle, 0, 0.0001)
+    "#);
+}
+
+#[test]
+fn articulated_prismatic_motor_keeps_the_signed_rail_while_the_other_attachment_turns() {
+    check(r#"
+        local _, block, joint, first, second = pair("PrismaticConstraint", true)
+        first.CFrame = CFrame.Angles(0, 0, math.rad(25))
+        second.CFrame = first.CFrame * CFrame.Angles(0, math.pi, 0)
+        joint.ActuatorType, joint.Velocity, joint.MotorMaxForce = Enum.ActuatorType.Motor, -2, 100000
+        step(2)
+        near(block.AssemblyLinearVelocity:Dot(first.WorldAxis), -2, 0.001)
+        assert(first.WorldAxis:Dot(second.WorldAxis) < -0.5)
+        joint.Velocity = 2
+        step(30)
+        near(block.AssemblyLinearVelocity:Dot(first.WorldAxis), 2, 0.001)
+        assert(first.WorldAxis:Dot(second.WorldAxis) > 0.999)
+    "#);
+}
+
+#[test]
+fn articulated_stops_rebound_on_both_sides_of_a_rotated_axis() {
+    check(r#"
+        local checks = {}
+        for _, sign in {-1, 1} do
+            local _, rotor, hinge, a, b = pair("HingeConstraint", true)
+            local _, carriage, slider, c, d = pair("PrismaticConstraint", true)
+            a.CFrame = CFrame.Angles(0, 0, math.rad(30))
+            b.CFrame, c.CFrame, d.CFrame = a.CFrame, a.CFrame, a.CFrame
+            hinge.LimitsEnabled, hinge.LowerAngle, hinge.UpperAngle, hinge.Restitution = true, -15, 15, 0.5
+            slider.LimitsEnabled, slider.LowerLimit, slider.UpperLimit, slider.Restitution = true, -0.15, 0.15, 0.5
+            rotor.AssemblyAngularVelocity = a.WorldAxis * (4 * sign)
+            carriage.AssemblyLinearVelocity = a.WorldAxis * (2 * sign)
+            table.insert(checks, {rotor, carriage, a, sign})
+        end
+        step(8)
+        for _, t in checks do
+            near(t[1].AssemblyAngularVelocity:Dot(t[3].WorldAxis), -2 * t[4], 0.04)
+            near(t[2].AssemblyLinearVelocity:Dot(t[3].WorldAxis), -t[4], 0.001)
+        end
+    "#);
+}
+
+#[test]
+fn articulated_slider_stops_keep_the_measured_pose_tolerance() {
+    check(r#"
+        local cases = {}
+        for _, sign in {-1, 1} do
+            for _, overrun in {0.03333, 0.10} do
+                local _, body, joint = pair("PrismaticConstraint", true)
+                joint.LimitsEnabled, joint.LowerLimit, joint.UpperLimit = true, -1, 1
+                table.insert(cases, {body, joint, sign, overrun})
+            end
+        end
+        step(6)
+        for _, t in cases do t[1].CFrame += Vector3.xAxis * (t[3] * (1 + t[4])) end
+        step(15)
+        for _, t in cases do
+            near(t[2].CurrentPosition, t[3] * (1 + math.min(t[4], 0.05)), 0.00002)
+            near(t[1].AssemblyLinearVelocity.X, 0, 0.00001)
+        end
+    "#);
+}

@@ -2,6 +2,7 @@
 mod body;
 mod broad;
 pub mod collide;
+mod constraints;
 mod contact;
 mod endpoint;
 pub(crate) mod events;
@@ -309,6 +310,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
             Ok(crate::lua::values([mlua::Value::Number(n as f64)]))
         }));
     }
+    constraints::install(engine);
 }
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents.

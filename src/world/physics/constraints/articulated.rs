@@ -1,0 +1,449 @@
+use std::{cell::RefCell, rc::Rc};
+use glam::{Affine3A, Mat3};
+use rustc_hash::FxHashMap;
+use crate::{Engine, InstanceId, State, reflection::{ClassId, NameId}, value::Value, world::{self, frame, joints}};
+use super::super::{collide::Pose, rows::{self, BodyChange, BodyChangeKind, BodyId, Connection, Row, Source, Step}};
+use super::{Inputs, Keys, Pair, Rows, Warm, ball_socket::BallSocket, cylindrical::Cylindrical, hinge::Hinge,
+    prismatic::Prismatic, universal::Universal};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kind { Hinge, Socket, Slider, Cylinder, Universal }
+
+pub(super) const CLASSES: [(&str, Kind); 5] = [("HingeConstraint", Kind::Hinge), ("BallSocketConstraint", Kind::Socket),
+    ("PrismaticConstraint", Kind::Slider), ("CylindricalConstraint", Kind::Cylinder), ("UniversalConstraint", Kind::Universal)];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Settings { Hinge(Hinge), Socket(BallSocket), Slider(Prismatic), Cylinder(Cylindrical), Universal(Universal) }
+
+impl Kind {
+    fn read(self, input: &Inputs<'_>) -> Settings {
+        match self {
+            Self::Hinge => Settings::Hinge(Hinge::read(input)),
+            Self::Socket => Settings::Socket(BallSocket::read(input)),
+            Self::Slider => Settings::Slider(Prismatic::read(input)),
+            Self::Cylinder => Settings::Cylinder(Cylindrical::read(input)),
+            Self::Universal => Settings::Universal(Universal::read(input)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct End {
+    attachment: InstanceId,
+    part: InstanceId,
+    local: Pose,
+}
+
+impl PartialEq for End {
+    fn eq(&self, other: &Self) -> bool {
+        self.attachment == other.attachment && self.part == other.part && self.local.pos == other.local.pos && self.local.rot == other.local.rot
+    }
+}
+
+pub(super) fn pose(frame: Affine3A) -> Pose { Pose { pos: frame.translation.into(), rot: Mat3::from(frame.matrix3) } }
+
+fn attachment_part(state: &State, engine: &Engine, attachment: InstanceId) -> Option<InstanceId> {
+    let mut parent = state.dom.parent_of(attachment)?;
+    loop {
+        let class = state.dom.at(parent).class;
+        if engine.reflection.is_a(class, "BasePart") { return Some(parent); }
+        if engine.reflection.is_a(class, "WorldRoot") { return None; }
+        parent = state.dom.parent_of(parent)?;
+    }
+}
+
+impl Keys {
+    pub fn attachments(&self, state: &State, joint: InstanceId) -> Option<[InstanceId; 2]> {
+        let find = |name| match state.dom.raw_get(joint, name) {
+            Some(Value::Instance(id)) if state.dom.get(*id).is_some() => Some(*id),
+            _ => None,
+        };
+        Some([find(self.ends[0])?, find(self.ends[1])?])
+    }
+
+    fn endpoints(&self, state: &State, engine: &Engine, joint: InstanceId) -> Option<[End; 2]> {
+        if state.dom.boolean(joint, self.enabled) == Some(false) { return None; }
+        let world = joints::world_root(state, &engine.reflection, joint)?;
+        if !state.dom.is_descendant_of(world, engine.world().game) { return None; }
+        let endpoint = |attachment| {
+            let part = attachment_part(state, engine, attachment)?;
+            if joints::world_root(state, &engine.reflection, part) != Some(world) { return None; }
+            let local = if state.dom.parent_of(attachment) == Some(part) {
+                frame::affine_of(state.dom.raw_get(attachment, self.cframe))
+            } else {
+                world::world_cframe(state, engine, part).inverse() * world::world_cframe(state, engine, attachment)
+            };
+            Some(End { attachment, part, local: pose(local) })
+        };
+        let [a, b] = self.attachments(state, joint)?;
+        let ends = [endpoint(a)?, endpoint(b)?];
+        (ends[0].part != ends[1].part).then_some(ends)
+    }
+}
+
+struct Joint {
+    id: InstanceId,
+    ends: [End; 2],
+    settings: Settings,
+    active: bool,
+    warm: Warm,
+    bodies: [Option<BodyId>; 2],
+    running_slot: Option<usize>,
+    pending_bind: bool,
+}
+
+impl Joint {
+    fn check_active(&mut self, state: &mut State, engine: &Engine) -> bool {
+        // Studio 0.747 joint-coordinate-reads, two takes: disabling or clearing
+        // an end acts immediately. A new or restored connection first reports
+        // Active after physics has registered it. A sleeping connection persists.
+        if self.active {
+            let roots = self.ends.map(|end| joints::root_part(state, &engine.reflection, end.part));
+            self.active = matches!(roots, [Some(a), Some(b)] if a != b &&
+                !(joints::is_anchored(state, a) && joints::is_anchored(state, b)));
+        }
+        self.active
+    }
+
+    fn wake(&self, state: &mut State) {
+        for end in self.ends { rows::wake(state, end.part); }
+    }
+
+    fn emit(&mut self, step: &Step<'_>, output: &mut Vec<Row>, base: usize) {
+        self.warm.count = 0;
+        self.warm.start = output.len() - base;
+        let [Some(a), Some(b)] = self.bodies else { return };
+        let Some(pair) = Pair::new(step, [a, b], self.ends.map(|end| end.part), self.ends.map(|end| end.local)) else { return };
+        self.active = true;
+        let mut rows = Rows { output, warm: &mut self.warm };
+        match self.settings {
+            Settings::Hinge(j) => j.emit(&pair, &mut rows),
+            Settings::Socket(j) => j.emit(&pair, &mut rows),
+            Settings::Slider(j) => j.emit(&pair, &mut rows),
+            Settings::Cylinder(j) => j.emit(&pair, &mut rows),
+            Settings::Universal(j) => j.emit(&pair, &mut rows),
+        }
+        for row in &mut rows.output[base + rows.warm.start..] { row.mechanism = Some(self.id); }
+    }
+}
+
+// The editing hooks maintain the dense list used by the substep. The slot
+// lookup and hierarchy walks only run when the scene or its controls change.
+struct Registry {
+    keys: Rc<Keys>,
+    kinds: Vec<Option<Kind>>,
+    classes: Vec<(ClassId, Kind)>,
+    joints: Vec<Joint>,
+    index: FxHashMap<InstanceId, usize>,
+    pending: Vec<(InstanceId, Kind)>,
+    part_users: FxHashMap<InstanceId, Vec<InstanceId>>,
+    body_users: Vec<Vec<InstanceId>>,
+    awake: Vec<bool>,
+    binding: Vec<InstanceId>,
+    changed_users: Vec<InstanceId>,
+    running: Vec<usize>,
+    emitted: Vec<usize>,
+}
+
+impl Registry {
+    fn set_running(&mut self, slot: usize, running: bool) {
+        let at = &mut self.joints[slot].running_slot;
+        if running {
+            if at.is_none() {
+                *at = Some(self.running.len());
+                self.running.push(slot);
+            }
+        } else if let Some(i) = at.take() {
+            self.running.swap_remove(i);
+            if let Some(&moved) = self.running.get(i) { self.joints[moved].running_slot = Some(i); }
+        }
+    }
+
+    fn forget_ends(&mut self, slot: usize) {
+        let joint = &mut self.joints[slot];
+        for end in joint.ends {
+            if let Some(list) = self.part_users.get_mut(&end.part) {
+                list.retain(|&id| id != joint.id);
+                if list.is_empty() { self.part_users.remove(&end.part); }
+            }
+        }
+        for body in joint.bodies.into_iter().flatten() { self.body_users[body].retain(|&id| id != joint.id); }
+        joint.bodies = [None; 2];
+        self.set_running(slot, false);
+    }
+
+    fn mark(&mut self, id: InstanceId) {
+        if let Some(&slot) = self.index.get(&id) && !self.joints[slot].pending_bind {
+            self.joints[slot].pending_bind = true;
+            self.binding.push(id);
+        }
+    }
+
+    fn track_ends(&mut self, slot: usize) {
+        let joint = &self.joints[slot];
+        for end in joint.ends { self.part_users.entry(end.part).or_default().push(joint.id); }
+        self.mark(joint.id);
+    }
+
+    fn bind(&mut self, step: &Step<'_>) {
+        let mut pending = std::mem::take(&mut self.binding);
+        for id in pending.drain(..) {
+            let Some(&slot) = self.index.get(&id) else { continue };
+            let joint = &mut self.joints[slot];
+            joint.pending_bind = false;
+            let bodies = joint.ends.map(|e| step.body(e.part));
+            if bodies != joint.bodies {
+                for body in joint.bodies.into_iter().flatten() { self.body_users[body].retain(|&owner| owner != id); }
+                for body in bodies.into_iter().flatten() {
+                    if self.body_users.len() <= body { self.body_users.resize_with(body + 1, Vec::new); }
+                    self.body_users[body].push(id);
+                }
+                joint.bodies = bodies;
+                joint.warm = Warm::default();
+            }
+            let valid = matches!(bodies, [Some(a), Some(b)] if a != b &&
+                !(joints::is_anchored(step.state, step.root(a)) && joints::is_anchored(step.state, step.root(b))));
+            joint.active &= valid;
+            let running = valid && matches!(bodies, [Some(a), Some(b)] if
+                (self.awake.get(a) == Some(&true) || self.awake.get(b) == Some(&true) || step.awake(a) || step.awake(b)));
+            self.set_running(slot, running);
+        }
+        self.binding = pending;
+    }
+
+    fn bodies_changed(&mut self, step: &Step<'_>, changes: &[BodyChange]) {
+        if self.joints.is_empty() { self.awake.clear(); return; }
+        if !self.binding.is_empty() || changes.iter().any(|c| matches!(c.kind, BodyChangeKind::Added | BodyChangeKind::Changed)) {
+            for b in step.awake_bodies() {
+                if self.awake.len() <= b { self.awake.resize(b + 1, false); }
+                self.awake[b] = true;
+            }
+        }
+        let mut affected = std::mem::take(&mut self.changed_users);
+        for change in changes {
+            let b = change.body;
+            if self.awake.len() <= b { self.awake.resize(b + 1, false); }
+            match change.kind {
+                BodyChangeKind::Removed | BodyChangeKind::Slept => self.awake[b] = false,
+                BodyChangeKind::Woke => self.awake[b] = true,
+                BodyChangeKind::Added | BodyChangeKind::Changed => {
+                    self.awake[b] |= step.awake(b);
+                    for &part in step.parts(b) {
+                        if let Some(users) = self.part_users.get(&part) { affected.extend_from_slice(users); }
+                    }
+                }
+            }
+            if let Some(users) = self.body_users.get(b) { affected.extend_from_slice(users); }
+        }
+        for id in affected.drain(..) { self.mark(id); }
+        self.changed_users = affected;
+        self.bind(step);
+    }
+
+    fn remove(&mut self, state: &mut State, id: InstanceId) {
+        if let Some(slot) = self.index.remove(&id) {
+            self.joints[slot].wake(state);
+            self.forget_ends(slot);
+            self.joints.swap_remove(slot);
+            if let Some(other) = self.joints.get(slot) {
+                self.index.insert(other.id, slot);
+                if let Some(at) = other.running_slot { self.running[at] = slot; }
+            }
+        }
+    }
+
+    fn update(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
+        let Some(ends) = self.keys.endpoints(state, engine, id) else {
+            self.remove(state, id);
+            return;
+        };
+        let settings = kind.read(&Inputs { keys: &self.keys, state, id });
+        if let Some(&slot) = self.index.get(&id) {
+            let changed_ends = self.joints[slot].ends != ends;
+            if !changed_ends && self.joints[slot].settings == settings { return; }
+            self.joints[slot].wake(state);
+            if changed_ends { self.forget_ends(slot); }
+            let joint = &mut self.joints[slot];
+            if changed_ends { joint.warm = Warm::default(); }
+            if joint.ends.map(|e| (e.part, e.attachment)) != ends.map(|e| (e.part, e.attachment)) { joint.active = false; }
+            joint.ends = ends;
+            joint.settings = settings;
+            joint.wake(state);
+            if changed_ends { self.track_ends(slot); }
+        } else {
+            self.index.insert(id, self.joints.len());
+            let joint = Joint { id, ends, settings, active: false, warm: Warm::default(),
+                bodies: [None; 2], running_slot: None, pending_bind: false };
+            joint.wake(state);
+            self.joints.push(joint);
+            self.track_ends(self.joints.len() - 1);
+        }
+    }
+
+    fn update_all(&mut self, state: &mut State, engine: &Engine) {
+        let mut pending = std::mem::take(&mut self.pending);
+        for &(class, kind) in &self.classes {
+            if let Some(slots) = state.dom.tracked_slots(class) {
+                pending.extend(slots.iter().filter_map(|&slot| Some((state.dom.id_at_slot(slot)?, kind))));
+            }
+        }
+        for (id, kind) in pending.drain(..) { self.update(state, engine, id, kind); }
+        self.pending = pending;
+    }
+
+    fn moved_part(&self, state: &mut State, part: InstanceId) {
+        if self.joints.is_empty() || state.dom.home(part).is_none() { return; }
+        // Moving an anchored part, including a welded member, wakes the free
+        // endpoint. Only compare dense body indices from this one layout.
+        let body = state.physics.as_ref().and_then(|scene| scene.bodies.find(part));
+        let users = body.and_then(|id| self.body_users.get(id)).filter(|users| !users.is_empty()).or_else(|| self.part_users.get(&part));
+        if let Some(users) = users {
+            for id in users {
+                if let Some(&slot) = self.index.get(id) { self.joints[slot].wake(state); }
+            }
+        }
+    }
+
+    fn moved_attachment(&mut self, state: &mut State, engine: &Engine, attachment: InstanceId) {
+        let Some(part) = attachment_part(state, engine, attachment) else { return };
+        let Some(users) = self.part_users.get(&part) else { return };
+        let nested = !state.dom.at(attachment).children.is_empty();
+        let mut affected = std::mem::take(&mut self.changed_users);
+        for &owner in users {
+            let joint = &self.joints[self.index[&owner]];
+            if joint.ends.iter().any(|e| e.part == part && (e.attachment == attachment ||
+                nested && state.dom.get(e.attachment).is_some() && state.dom.is_descendant_of(e.attachment, attachment))) {
+                affected.push(owner);
+            }
+        }
+        for owner in affected.drain(..) {
+            if let Some(kind) = state.dom.get(owner).and_then(|i| self.kinds[i.class as usize]) { self.update(state, engine, owner, kind); }
+        }
+        self.changed_users = affected;
+    }
+
+    fn changed(&mut self, state: &mut State, engine: &Engine, id: InstanceId, name: NameId) {
+        let Some(instance) = state.dom.get(id) else { return };
+        let class = instance.class;
+        if let Some(kind) = self.kinds[class as usize] {
+            self.update(state, engine, id, kind);
+            return;
+        }
+        if self.joints.is_empty() { return; }
+        if name == self.keys.anchored && joints::is_anchored(state, id) {
+            let body = state.physics.as_ref().and_then(|scene| scene.bodies.find(id));
+            let users = body.and_then(|b| self.body_users.get(b)).filter(|u| !u.is_empty()).or_else(|| self.part_users.get(&id));
+            for owner in users.into_iter().flatten() {
+                if let Some(&slot) = self.index.get(owner) { self.joints[slot].check_active(state, engine); }
+            }
+        } else if name == self.keys.cframe || name == self.keys.transform {
+            if engine.reflection.is_a(class, "Attachment") {
+                self.moved_attachment(state, engine, id);
+            } else if name == self.keys.cframe && engine.reflection.is_a(class, "BasePart") {
+                self.moved_part(state, id);
+            }
+        }
+    }
+}
+
+struct Articulations(Rc<RefCell<Registry>>);
+
+impl Source for Articulations {
+    fn active(&self) -> bool {
+        let registry = self.0.borrow();
+        !registry.running.is_empty() || !registry.binding.is_empty()
+    }
+
+    fn bodies_changed(&mut self, step: &Step<'_>, changes: &[BodyChange]) { self.0.borrow_mut().bodies_changed(step, changes); }
+
+    fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+        let mut registry = self.0.borrow_mut();
+        registry.bind(step);
+        for &slot in &registry.running {
+            let joint = &registry.joints[slot];
+            if let [Some(a), Some(b)] = joint.bodies {
+                out.push(Connection { owner: joint.id, bodies: [a, b] });
+            }
+        }
+    }
+
+    fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
+        let base = rows.len();
+        let mut registry = self.0.borrow_mut();
+        registry.bind(step);
+        let Registry { running, joints, emitted, .. } = &mut *registry;
+        emitted.clear();
+        for &slot in running.iter() {
+            let joint = &mut joints[slot];
+            joint.emit(step, rows, base);
+            if joint.warm.count > 0 { emitted.push(slot); }
+        }
+    }
+
+    fn solved(&mut self, rows: &[Row]) {
+        if rows.is_empty() { return; }
+        let mut registry = self.0.borrow_mut();
+        let Registry { joints, emitted, .. } = &mut *registry;
+        for slot in emitted.drain(..) {
+            let joint = &mut joints[slot];
+            let warm = &mut joint.warm;
+            for (impulse, row) in warm.impulses.iter_mut().zip(&rows[warm.start..warm.start + warm.count]) { *impulse = row.impulse; }
+        }
+    }
+}
+
+pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
+    let reflection = &engine.reflection;
+    let classes: Vec<_> = CLASSES.iter().filter_map(|&(name, kind)| Some((reflection.class_id(name)?, kind))).collect();
+    let mut kinds = vec![None; reflection.classes.len()];
+    let mut state = engine.state.borrow_mut();
+    for &(class, kind) in &classes {
+        kinds[class as usize] = Some(kind);
+        state.dom.count_of_class(class);
+    }
+    let properties = keys.properties();
+    let registry = Rc::new(RefCell::new(Registry { keys, kinds, classes, joints: Vec::new(), index: FxHashMap::default(),
+        pending: Vec::new(), part_users: FxHashMap::default(), body_users: Vec::new(), awake: Vec::new(), binding: Vec::new(),
+        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new() }));
+    registry.borrow_mut().update_all(&mut state, engine);
+    drop(state);
+    if let Some(active) = reflection.name_id("Active") {
+        let mut behaviors = engine.behaviors.borrow_mut();
+        for &(class, _) in &registry.borrow().classes {
+            let registry = registry.clone();
+            behaviors.add_getter(class, active, crate::services::getter(move |_, engine, id| {
+                let mut registry = registry.borrow_mut();
+                let active = registry.index.get(&id).copied().is_some_and(|i| {
+                    registry.joints[i].check_active(&mut engine.state.borrow_mut(), engine)
+                });
+                Ok(mlua::Value::Boolean(active))
+            }));
+        }
+    }
+    rows::register(engine, Articulations(registry.clone()));
+    let mut hooks = engine.hooks.borrow_mut();
+    let weak = Rc::downgrade(engine);
+    let edits = registry.clone();
+    let watched = properties.clone();
+    hooks.add_property_hook_for(&properties, Box::new(move |state, id, name| {
+        if state.physics.is_some() && watched.binary_search(&name).is_ok() && let Some(engine) = weak.upgrade() {
+            edits.borrow_mut().changed(state, &engine, id, name);
+        }
+    }));
+    let weak = Rc::downgrade(engine);
+    let tree = registry.clone();
+    hooks.hierarchy_changed.push(Box::new(move |state, id, _, _| {
+        if state.physics.is_none() { return; }
+        let (Some(engine), Some(obj)) = (weak.upgrade(), state.dom.get(id)) else { return };
+        let mut registry = tree.borrow_mut();
+        if obj.children.is_empty() {
+            if let Some(kind) = registry.kinds[obj.class as usize] {
+                registry.update(state, &engine, id, kind);
+                return;
+            }
+            if !engine.reflection.is_a(obj.class, "Attachment") { return; }
+        }
+        registry.update_all(state, &engine);
+    }));
+    hooks.instance_freed.push(Box::new(move |state, id| { registry.borrow_mut().remove(state, id); }));
+}
