@@ -493,7 +493,7 @@
 | [fuzz/ball-socket-constraint-52](fuzz/ball-socket-constraint-52.luau) | Two free cubes start one stud apart with a ball socket joining their centers. Measure the first position correction and rotation. |
 | [fuzz/universal-constraint-55](fuzz/universal-constraint-55.luau) | Two free cubes start one stud apart with a universal joint between their centers. Trace their first correction. |
 | [fuzz/rod-constraint-58](fuzz/rod-constraint-58.luau) | Two free cubes and both rod attachments start at the same center. Trace the cube as the rod separates the pair. |
-| [fuzz/plane-constraint-60](fuzz/plane-constraint-60.luau) | Join two free cubes one stud apart with a PlaneConstraint and trace translation and rotation. |
+| [fuzz/plane-constraint-60](fuzz/plane-constraint-60.luau) | Join a free cube to an anchored cube one stud away with a PlaneConstraint and trace the free cube’s translation and rotation. |
 | [fuzz/plane-61](fuzz/plane-61.luau) | Join two free cubes one stud apart using the Plane class and trace its first position correction. |
 | [fuzz/vector-force-64](fuzz/vector-force-64.luau) | Apply a force of 10 along positive Z to a unit cube and trace its first velocity. |
 | [fuzz/torque-65](fuzz/torque-65.luau) | Apply a torque of 6 about a unit cube’s Y axis and trace its rotation and spin. |
