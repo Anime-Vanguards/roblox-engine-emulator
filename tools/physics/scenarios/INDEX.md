@@ -49,6 +49,7 @@
 | `characters/slope-summit` | An R6 walker moves up a continuous incline and stands on the summit. | `humanoid`, `slope`, `r6` |
 | `characters/socket-ragdoll` | Replacing the limb motors with sockets keeps a tumbling ragdoll connected over the stairs. | `humanoid`, `ball-socket`, `stairs`, `chaotic` |
 | `characters/staircase` | An R15 walker climbs eight steps to a platform. | `humanoid`, `stairs`, `r15` |
+| `characters/tethered-prop-preview` | A local mannequin raises a tethered prop, opens its grip and drops the prop through a gate. The rope catches it above the floor. | `animation-constraint`, `weld`, `rope`, `accessory` |
 | `characters/tipping-seat` | A seated rider stays with the seat as a hinge tips it forward. | `humanoid`, `seat`, `hinge`, `r6`, `chaotic` |
 | `core-review/world-roots-client` | Trace gravity in Workspace and three WorldModel placements on the client, then move the viewport part into Workspace at frame 25. | `worldmodel`, `scope` |
 | `core-review/world-roots-server` | Trace gravity in Workspace and three WorldModel placements on the server, then move the viewport part into Workspace at frame 25. | `worldmodel`, `scope` |
