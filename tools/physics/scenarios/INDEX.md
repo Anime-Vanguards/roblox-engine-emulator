@@ -336,6 +336,7 @@
 | `measure-constraints/client/chain-start-free` | Each link reports the same chain's start on the playing client. | `measurement`, `hinge`, `chain` |
 | `measure-constraints/control-edge-cases` | Taut winches reverse, ball sockets reach both twist stops, and legacy velocity drives step at low gain. | `measurement`, `winch`, `twist`, `legacy`, `step` |
 | `measure-constraints/driven-joints` | Hinge, prismatic and cylindrical joints run passive, motor and servo drives against limits and two payload masses. | `measurement`, `hinge`, `slider`, `cylinder` |
+| `measure-constraints/hidden-attachment-ends` | Paired hinges use queryable or fully hidden supports and welded followers through movement, disablement and reassignment. | `measurement`, `hinge`, `attachments`, `assembly` |
 | `measure-constraints/joint-axes` | Ball sockets, universal joints and plane constraints receive linear and angular launches on free and locked axes. | `measurement`, `ball-socket`, `universal`, `plane` |
 | `measure-constraints/joint-coordinate-reads` | Scripts read three joint coordinates immediately after editing their attachment frames, ancestry and enabled state. | `measurement`, `reads`, `hinge`, `prismatic`, `cylindrical` |
 | `measure-constraints/joint-membership` | Unequal-mass pairs record active state, joint-list order and assembly roots while their attachments change. | `measurement`, `attachments`, `assembly` |
