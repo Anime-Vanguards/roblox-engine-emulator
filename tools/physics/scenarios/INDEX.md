@@ -129,7 +129,9 @@
 | `events/explosion-range` | Test the enclosing-radius cutoff at three blast radii and read back assigned property limits. | `explosion`, `limits` |
 | `events/explosion-shapes` | Measure linear velocity and spin on blocks, a ball and a cylinder facing the blast along different axes. | `explosion` |
 | `events/explosion-terrain` | Read rock occupancy before and after each ExplosionType at zero and positive pressure. | `explosion`, `terrain` |
+| `events/fall-assembly-root` | Vary the root, mass distribution and weld order while the ends cross the height plane on different frames. | `fallen`, `assembly` |
 | `events/fall-height` | Follow free, anchored and welded parts across the height plane, including their containing models and retained references. | `fallen`, `limits` |
+| `events/fall-visual-members` | Follow both welded members through a height crossing or invalid motion, then read their retained poses after reparenting. | `fallen`, `assembly` |
 | `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
 | `events/invalid-publication` | Follow the pose, velocities and ancestry of a driven part through removal and reparenting. | `limits`, `removal` |
 | `events/invalid-writes` | Read the pose and velocities immediately after nonfinite assignments to free, anchored and corrected parts. | `limits`, `removal` |
