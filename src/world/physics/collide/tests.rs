@@ -131,6 +131,28 @@ fn slopes_are_the_measured_wedge_and_corner_wedge_planes() {
 }
 
 #[test]
+fn large_box_faces_preserve_incident_vertices_and_clip_at_the_boundary() {
+    let floor = block(120.0, 0.25, 120.0);
+    let box_shape = block(1.0, 1.0, 1.0);
+    let mut placed = Pose { pos: Vec3::new(0.0, 1.2, 0.0), rot: Mat3::from_rotation_y(0.37) };
+    let mut m = Manifold::default();
+    assert!(collide(&floor, &Pose::IDENTITY, &box_shape, &placed, 0.0, &mut m));
+    assert_eq!(m.len, 4);
+    let mut ids = [16 | 1 | 4, 16 | 1 | 32, 16 | 8 | 4, 16 | 8 | 32].map(|v| super::contacts::feature_id(2, v));
+    ids.sort_unstable();
+    assert_eq!(m.points.map(|p| p.id), ids);
+    for p in &m.points {
+        near(p.pos.y, 0.225);
+        near(p.depth, 0.05);
+    }
+    placed.pos.x = 119.8;
+    assert!(collide(&floor, &Pose::IDENTITY, &box_shape, &placed, 0.0, &mut m));
+    let points = &m.points[..usize::from(m.len)];
+    assert!(points.len() >= 2 && points.iter().all(|p| p.pos.x <= 120.0));
+    assert!(points.iter().any(|p| p.pos.x == 120.0));
+}
+
+#[test]
 fn rotated_embedded_boxes_use_the_measured_face_in_both_orders() {
     let common = Mat3::from_rotation_x(0.29) * Mat3::from_rotation_y(0.47) * Mat3::from_rotation_z(-0.18);
     let relative = Mat3::from_rotation_y(0.37);

@@ -39,11 +39,14 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
     let r = inv * pb.rot;
     let t = inv * (pb.pos - pa.pos);
     let abs = Mat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
+    let da = a + abs * b - t.abs();
+    let eps = (a.max_element() + b.max_element()) * 1e-6;
+    if da.min_element() < -margin - eps {
+        return Some(false);
+    }
     let rt = r.transpose();
     let ta = rt * t;
-    let da = a + abs * b - t.abs();
     let db = b + abs.transpose() * a - ta.abs();
-    let eps = (a.max_element() + b.max_element()) * 1e-6;
     let ia = minimum_face(da, t, a);
     let ib = minimum_face(db, ta, b);
     let (mut depth, mut axis) = if da[ia] <= db[ib] + eps { (da[ia], Axis::A(ia)) } else { (db[ib], Axis::B(ib)) };

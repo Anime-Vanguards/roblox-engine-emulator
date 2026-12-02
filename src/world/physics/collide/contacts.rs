@@ -202,6 +202,22 @@ impl Plane {
     }
 }
 
+/// A box completely inside the tangential extent of the reference face cannot cross any clipping edge.
+fn contains_projection(reference: Patch<'_>, incident: Patch<'_>, n: DVec3, eps: f64) -> bool {
+    let (Patch::Face(a, face), Patch::Face(b, _)) = (reference, incident) else { return false };
+    let (super::Shape::Box { half: ha }, super::Shape::Box { half: hb }) = (a.shape, b.shape) else { return false };
+    let axis = face / 2;
+    if a.rot.col(axis).cross(n).length_squared() > 1e-26 {
+        return false;
+    }
+    let delta = b.center - a.center;
+    let local = a.rot.transpose() * delta;
+    let radius = hb.as_dvec3().length() + 4.0 * eps + 4e-13 * delta.length();
+    let j = (axis + 1) % 3;
+    let k = (axis + 2) % 3;
+    local[j].abs() + radius < f64::from(ha[j]) && local[k].abs() + radius < f64::from(ha[k])
+}
+
 pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f64, eps: f64, out: &mut Manifold) -> bool {
     let u = n.any_orthonormal_vector();
     let plane = Plane { n, u, v: n.cross(u), eps };
@@ -211,6 +227,16 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
         let pb = plane.lift(q, b);
         candidates.add((pa + pb) * 0.5, n.dot(pa - pb), feature_id(ia, ib) ^ branch.wrapping_mul(0x27d4_eb2d));
     };
+    for (reference, incident, reverse) in [(a, b, false), (b, a, true)] {
+        if contains_projection(reference, incident, n, eps) {
+            let face = reference.base_id();
+            for i in 0..incident.len() {
+                let (point, id) = incident.vertex(i);
+                if reverse { emit(plane.flat(point), id, face, 0); } else { emit(plane.flat(point), face, id, 0); }
+            }
+            return candidates.write(n, origin, out);
+        }
+    }
     for (p, other, reverse) in [(a, b, false), (b, a, true)] {
         let mut submit = |q, id, branch| {
             if let Some(other_id) = plane.classify(other, q) {
