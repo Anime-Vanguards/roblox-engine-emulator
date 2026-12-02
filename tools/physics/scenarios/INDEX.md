@@ -39,6 +39,7 @@
 | `characters/belt-boarding` | An R15 walker boards a crosswise conveyor, drifts sideways and walks off onto the landing. | `humanoid`, `conveyor`, `walk`, `r15`, `chaotic` |
 | `characters/box-jump` | An R6 walker jumps onto a raised box and lands on its top. | `humanoid`, `jump`, `ledge`, `r6` |
 | `characters/cape-gust` | A local outfit preview applies a gust to a hinged cape on an R6 mannequin. Its hem reaches the measuring gate and swings back after the gust ends. | `cosmetic`, `hinge`, `vector-force`, `contact` |
+| `characters/crowd-crossing` | Two groups of 25 walkers converge from opposite sides and pass through the crossing. | `humanoid`, `crowd`, `contacts`, `r6`, `chaotic`, `perf` |
 | `characters/ferry-passenger` | A standing R6 passenger rides a prismatic ferry across a gap. | `humanoid`, `ferry`, `prismatic`, `r6` |
 | `characters/ledge-to-floor` | An R15 walker leaves a ledge, enters freefall and regains its footing on the lower floor. | `humanoid`, `fall`, `landing`, `r15` |
 | `characters/loose-limbs-stairs` | Killing a rig with BreakJointsOnDeath frees its limbs to tumble down steps. | `humanoid`, `death`, `joints`, `stairs`, `chaotic` |
