@@ -1,0 +1,165 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+defaults false false 0 0 0 60000  0 60000  true false 1 1
+play ok nil true 0
+  A.Changed IsPlaying
+stop ok nil false
+cancel false false
+  A.Changed IsPlaying
+asset parentless: ready false playing false len 0
+  A.Changed IsReady
+  A.Changed TimeLength
+  A.Changed AssetId
+  A.Changed Asset
+  A.Changed AudioContent
+parentless later: ready false playing false len 0
+parented: ready false playing false len 0
+  A.Changed Parent
+  A.Changed IsReady
+  A.Changed TimeLength
+loaded in frames 1..3 true
+loaded: ready true playing false len 0.3395918367346939
+play ok nil true 0
+  A.Changed IsPlaying
+advanced 5 frames in 0.06..0.11 true
+  A.Changed IsPlaying
+  A.Ended n=0
+ended within 14..26 frames of the play true
+after end: ready true playing false len 0.3395918367346939
+position after end 0
+  A.Changed IsPlaying
+  A.Changed IsPlaying
+stop keeps true true false
+play goes on true
+  A.Changed IsPlaying
+advanced from it true
+play while playing ok nil true
+  A.Changed IsPlaying
+  A.Changed TimePosition
+  A.Changed IsPlaying
+past the end 20 true
+  A.Changed TimePosition
+  A.Changed IsPlaying
+  A.Ended n=0
+ended frames after the write 1 0
+negative at rest -1
+  A.Changed TimePosition
+  A.Changed TimePosition
+  A.Changed IsReady
+  A.Changed TimeLength
+  A.Changed AssetId
+  A.Changed Asset
+  A.Changed AudioContent
+  A.Changed IsReady
+  A.Changed TimeLength
+long loaded in frames 1..4 true
+long: ready true playing false len 10
+  A.Changed TimePosition
+  A.Changed IsPlaying
+write while playing reads 5
+  A.Changed TimePosition
+on from the write true
+  A.Changed IsPlaying
+  A.Changed TimePosition
+  A.Changed PlaybackSpeed
+  A.Changed IsPlaying
+speed 2 ratio 2
+region play reads 0
+  A.Changed IsPlaying
+  A.Changed PlaybackSpeed
+  A.Changed TimePosition
+  A.Changed PlaybackRegion
+  A.Changed IsPlaying
+region next in 2..2.05 true
+  A.Changed IsPlaying
+  A.Ended n=0
+region ended in 55..66 frames true 0
+  A.Changed PlaybackRegion
+  A.Changed LoopRegion
+  A.Changed Looping
+  A.Changed TimePosition
+  A.Changed IsPlaying
+  A.Looped n=0
+looped into its region true true
+  A.Changed IsPlaying
+  A.Changed Looping
+  A.Changed LoopRegion
+limits -1 0 0
+limits 0 0 0
+limits 0.5 0.5 0.5
+limits 4 4 4
+limits 10 10 10
+limits 20 20 10
+limits 100 20 10
+limits inf 20 10
+limits nan 1 1
+time position nan keeps true
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed PlaybackSpeed
+  A.Changed Volume
+  A.Changed Parent
+names rbxasset://sounds/action_falling.ogg rbxasset://sounds/action_falling.ogg rbxasset://sounds/action_falling.ogg
+names rbxasset://sounds/action_jump.mp3 rbxasset://sounds/action_jump.mp3 rbxasset://sounds/action_jump.mp3
+names true true Enum.ContentSourceType.None
+empty asset: ready false playing false len 0
+  B.Changed IsReady
+  B.Changed TimeLength
+  B.Changed AssetId
+  B.Changed Asset
+  B.Changed AudioContent
+  B.Changed Parent
+  B.Changed IsReady
+  B.Changed TimeLength
+  B.Changed TimePosition
+  B.Changed IsPlaying
+asset changed while playing: ready false playing true len 0
+  B.Changed IsReady
+  B.Changed TimeLength
+  B.Changed AssetId
+  B.Changed Asset
+  B.Changed AudioContent
+  B.Changed IsReady
+  B.Changed TimeLength
+  B.Changed IsPlaying
+  B.Ended n=0
+asset changed later: ready true playing false len 0.3395918367346939
+  B.Changed Parent
+autoload off: ready false playing false len 0
+autoload off play: ready false playing true len 0
+autoload off later: ready true playing true len 0.3395918367346939
+parentless played: ready false playing true len 0
+parentless position 0
+in and moving true true
+played then out: ready false playing true len 0
+autoplay out: ready false playing false len 0
+autoplay in: ready false playing true len 0
+with a Sound holding it: ready true playing false len 10

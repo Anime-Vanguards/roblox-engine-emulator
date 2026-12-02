@@ -97,12 +97,12 @@ fn an_unemulated_method_answers_a_value_of_its_type() {
 		end
 		assert(table.concat(Values, ", ") == Expected, `{table.concat(Values, ", ")}, not {Expected}`)
 	end
-	local Humanoid, Fader, Terrain = Instance.new("Humanoid"), Instance.new("AudioFader"), workspace.Terrain
+	local Humanoid, Analyzer, Terrain = Instance.new("Humanoid"), Instance.new("AudioAnalyzer"), workspace.Terrain
 	Is("boolean false", Humanoid:HasStatus(Enum.Status.Poison))
 	Is("number 0", workspace:GetNumAwakeParts())
 	Is("string ", game:GetService("ModerationService"):CreateReviewableContentKey("x"))
-	Is("table 0", Fader:GetInputPins())
-	Is("table 0", Fader:GetConnectedWires("Input"))
+	Is("table 0", Analyzer:GetSpectrum())
+	Is("table 0", Instance.new("Part"):GetTouchingParts())
 	Is("EnumItem Enum.AccessoryType.Unknown", game:GetService("AvatarEditorService"):GetAccessoryType(Enum.AvatarAssetType.Hat))
 	Is("Vector3 0, 0, 0", Humanoid:GetMoveVelocity())
 	Is("Vector2 0, 0", Instance.new("ScrollingFrame"):GetScrollVelocity())
@@ -115,7 +115,7 @@ fn an_unemulated_method_answers_a_value_of_its_type() {
 	local First, Second = Terrain:CopyRegion(Region), Terrain:CopyRegion(Region)
 	assert(First.ClassName == "TerrainRegion" and First.Name == "TerrainRegion" and First.Parent == nil and First ~= Second)
 	First.Parent = workspace
-	assert(Fader:GetInputPins() ~= Fader:GetInputPins())
+	assert(Analyzer:GetSpectrum() ~= Analyzer:GetSpectrum())
 	-- a connection nothing fires
 	local Drag = Instance.new("DragDetector")
 	local One, Two = Drag:AddConstraintFunction(1, function() error("fired") end), Drag:AddConstraintFunction(1, function() end)
@@ -142,7 +142,7 @@ end
     let counts: std::collections::HashMap<&str, u64> =
         summary["unemulated"].as_array().unwrap().iter().map(|entry| (entry["member"].as_str().unwrap(), entry["count"].as_u64().unwrap())).collect();
     assert_eq!(counts.len(), 21, "{summary}");
-    assert_eq!((counts["AudioFader.GetInputPins"], counts["DragDetector.AddConstraintFunction"], counts["Terrain.CopyRegion"]), (3, 2, 2));
+    assert_eq!((counts["AudioAnalyzer.GetSpectrum"], counts["DragDetector.AddConstraintFunction"], counts["Terrain.CopyRegion"]), (3, 2, 2));
     assert_eq!(counts["AssetService.CreateTextureAsync"], 1);
 }
 
@@ -755,14 +755,15 @@ fn a_server_is_refused_a_clients_methods() {
 	game:BindToClose(function() end)
 	local Ok, Message = pcall(function() Player.HasVerifiedBadge = true end)
 	assert(not Ok and Message == "The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)", Message)
-	Instance.new("AudioPlayer"):Play()
+	local Played = Instance.new("AudioPlayer")
+	assert(Played:Play() == nil and Played.IsPlaying)
 end
 "##,
         &["--mode", "play", "--run-context", "server"],
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     let missing: Vec<String> = missing_lines(&summary).into_iter().map(|line| line.split(" is").next().unwrap().to_string()).collect();
-    assert_eq!(missing, ["AudioPlayer.Play"]);
+    assert!(missing.is_empty(), "{missing:?}");
     assert_eq!(other_lines(&summary), [""; 0]);
 }
 

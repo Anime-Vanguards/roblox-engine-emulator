@@ -13,6 +13,7 @@
 //! social mocks) are Luau (lua/services.luau). The UI Labs package is the Luau
 //! runtime's own file (runtime/engine/packages/ui-labs.luau, mounted by project.rs).
 
+pub mod audio;
 pub mod clock;
 pub mod encoding;
 pub mod input_actions;
@@ -1549,7 +1550,11 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             // The sound step: loads due, natural ends and loops, their events at a resumption point of their own before PreAnimation's
             // handlers (measured, a 0.747 headless client: Ended and DidLoop after the PreRender handlers, before PreAnimation's; a
             // server: after the last frame's PostSimulation handlers; world/sound.rs)
-            if crate::world::sound::due(engine) && crate::luau_profile::engine_step("sounds", || crate::world::sound::step(engine)) {
+            // (the audio graph's step beside it: what waited for it, AudioPlayers' loads and ends, where emitters and listeners are:
+            // services/audio.rs)
+            let sounds = crate::world::sound::due(engine) && crate::luau_profile::engine_step("sounds", || crate::world::sound::step(engine));
+            let audio = audio::due(engine) && crate::luau_profile::engine_step("audio", || audio::step(engine));
+            if sounds || audio {
                 let point = super::scheduler::resumption_point(engine);
                 super::scheduler::flush_deferred(lua, engine)?;
                 drop(point);

@@ -1,0 +1,183 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+src nil->A (tgt nil)
+  now W=false V=false src=A tgt=nil A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=false 0:W.Connected=false 0:W.SourceInstance=A
+  after W=false V=false A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+tgt nil->F (src nil)
+  now W=false V=false src=nil tgt=F A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=false 0:W.Connected=false 0:W.TargetInstance=F
+  after W=false V=false A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+src nil->A (tgt F): connects
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=true 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 0:W.SourceInstance=A
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+tgt nil->F (src A): connects
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=true 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 0:W.TargetInstance=F
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+src A->nil (tgt F): breaks
+  now W=false V=false src=nil tgt=F A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=false 0:W.Connected=false 0:W.SourceInstance=nil
+  after W=false V=false A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+tgt F->nil (src A): breaks
+  now W=false V=false src=A tgt=nil A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=false 0:W.Connected=false 0:W.TargetInstance=nil
+  after W=false V=false A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+src A->B (tgt F): moves
+  now W=true V=false src=B tgt=F A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=true 0:B.WC(true,Output,W,F) 0:F.WC(true,Input,W,B) 0:W.Connected=true 0:W.SourceInstance=B
+  after W=true V=false A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+tgt F->G (src A): moves
+  now W=true V=false src=A tgt=G A.Out[W] F.In[] F.Out[] G.In[W] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=true 0:A.WC(true,Output,W,G) 0:G.WC(true,Input,W,A) 0:W.Connected=true 0:W.TargetInstance=G
+  after W=true V=false A.Out[W] F.In[] F.Out[] G.In[W] O.In[]
+  read src nil
+src Part
+  now W=false V=false src=nil tgt=F A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  log 
+  after W=false V=false A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  read tgt nil
+tgt Part
+  now W=false V=false src=A tgt=nil A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+  log 
+  after W=false V=false A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+  read src nil
+src Part over A
+  now W=false V=false src=nil tgt=F A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=false 0:W.Connected=false 0:W.SourceInstance=nil
+  after W=false V=false A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+src O (no out pin), tgt F
+  now W=false V=false src=O tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=false 0:W.SourceInstance=O
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+tgt A (no in pin), src B
+  now W=false V=false src=B tgt=A A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=false 0:W.TargetInstance=A
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+src F->F loop
+  now W=false V=false src=F tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=false 0:W.SourceInstance=F
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+srcname bogus (connected)
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=false 0:W.SourceName=Bogus
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+srcname bogus (unconnected, tgt nil)
+  now W=false V=false src=A tgt=nil A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=false 0:W.Connected=false 0:W.SourceName=Bogus
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+tgtname bogus (connected)
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=false 0:W.TargetName=Bogus
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+tgtname back (fix)
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 0:W.TargetName=Input
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+same value written
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+srcname case
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Connected=false 0:W.SourceName=output
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+dup: V A->F after W
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:V.SourceInstance=A 0:V.TargetInstance=F 0:V.Parent=Box 1:V.Connected=false 1:V.Connected=false
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+fan: A->F and A->G
+  now W=true V=true src=A tgt=F A.Out[V,W] F.In[W] F.Out[] G.In[V] O.In[]
+  log 0:V.SourceInstance=A 0:V.TargetInstance=G 0:V.Connected=true 0:A.WC(true,Output,V,G) 0:G.WC(true,Input,V,A) 0:V.Connected=true 0:V.Parent=Box 1:V.Connected=true 1:V.Connected=true
+  after W=true V=true A.Out[V,W] F.In[W] F.Out[] G.In[V] O.In[]
+fan in: A->F and B->F
+  now W=true V=true src=A tgt=F A.Out[W] F.In[V,W] F.Out[] G.In[] O.In[]
+  log 0:V.SourceInstance=B 0:V.TargetInstance=F 0:V.Connected=true 0:B.WC(true,Output,V,F) 0:F.WC(true,Input,V,B) 0:V.Connected=true 0:V.Parent=Box 1:V.Connected=true 1:V.Connected=true
+  after W=true V=true A.Out[W] F.In[V,W] F.Out[] G.In[] O.In[]
+cycle F->G, G->F
+  now W=true V=false src=F tgt=G A.Out[] F.In[] F.Out[W] G.In[W] O.In[]
+  log 0:V.SourceInstance=G 0:V.TargetInstance=F 0:V.Parent=Box 1:V.Connected=false 1:V.Connected=false
+  after W=true V=false A.Out[] F.In[] F.Out[W] G.In[W] O.In[]
+wire enters DM (ends in)
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:W.Connected=true 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 0:W.Parent=Box
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+wire leaves DM
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Parent=nil 1:W.Connected=false
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+wire destroyed
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Parent=nil
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+wire into a parentless folder
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 0:F.WC(false,Input,W,A) 0:W.Parent=Folder 1:W.Connected=false
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+source leaves DM
+  now W=false V=false src=A tgt=F A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:A.WC(false,Output,W,F) 1:F.WC(false,Input,W,A)
+  after W=false V=false A.Out[] F.In[W] F.Out[] G.In[] O.In[]
+target leaves DM
+  now W=false V=false src=A tgt=F A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+  log 0:F.WC(false,Input,W,A) 1:A.WC(false,Output,W,F)
+  after W=false V=false A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+target destroyed
+  now W=false V=false src=A tgt=F A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+  log 0:F.WC(false,Input,W,A) 1:A.WC(false,Output,W,F)
+  after W=false V=false A.Out[W] F.In[] F.Out[] G.In[] O.In[]
+target leaves and returns
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:F.WC(false,Input,W,A) 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 1:A.WC(false,Output,W,F)
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+target leaves, returns next frame
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:F.WC(false,Input,W,A) 1:A.WC(false,Output,W,F) 1:A.WC(true,Output,W,F) 1:F.WC(true,Input,W,A)
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+target leaves, wire rewritten to G
+  now W=true V=false src=A tgt=G A.Out[W] F.In[] F.Out[] G.In[W] O.In[]
+  log 0:F.WC(false,Input,W,A) 1:A.WC(false,Output,W,F) 1:W.Connected=true 1:A.WC(true,Output,W,G) 1:G.WC(true,Input,W,A) 1:W.Connected=true 1:W.TargetInstance=G
+  after W=true V=false A.Out[W] F.In[] F.Out[] G.In[W] O.In[]
+  parentless folder false
+  parentless folder next false
+all in a parentless folder
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:W.SourceInstance=A 0:W.TargetInstance=F 0:W.Parent=Folder 1:W.Connected=false 1:W.Connected=false 1:W.Connected=true 1:A.WC(true,Output,W,F) 1:F.WC(true,Input,W,A) 1:W.Connected=true
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  services true
+ends in other services
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 0:W.SourceInstance=A 0:W.TargetInstance=F 0:W.Connected=true 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 0:W.Parent=Lighting 1:W.Connected=true 1:W.Connected=true
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+parentless wire, ends in DM
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.SourceInstance=A 0:W.TargetInstance=F 1:W.Connected=false 1:W.Connected=false
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+parentless wire, src write twice
+  now W=false V=false src=B tgt=nil A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.SourceInstance=B 0:W.SourceInstance=B 1:W.Connected=false 1:W.Connected=false
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+parentless wire, name write
+  now W=false V=false src=nil tgt=nil A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.SourceName=x 1:W.Connected=false
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  clone false true
+  clone in false
+wire clone of a connected wire
+  now W=true V=false src=A tgt=F A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  log 
+  after W=true V=false A.Out[W] F.In[W] F.Out[] G.In[] O.In[]
+  sub in true
+folder of ends+wire leaves DM
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.SourceInstance=A 0:W.TargetInstance=F 0:W.Parent=Folder 0:W.Connected=true 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 1:W.Connected=true 1:W.Connected=true 2:W.Connected=false
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+folder of ends+wire destroyed
+  now W=false V=false src=A tgt=F A.Out[] F.In[] F.Out[] G.In[] O.In[]
+  log 0:W.SourceInstance=A 0:W.TargetInstance=F 0:W.Parent=Folder 0:W.Connected=true 0:A.WC(true,Output,W,F) 0:F.WC(true,Input,W,A) 0:W.Connected=true 1:W.Connected=true 1:W.Connected=true 1:W.Parent=nil
+  after W=false V=false A.Out[] F.In[] F.Out[] G.In[] O.In[]
+analyzer tap and output
+  now W=true V=true src=A tgt=O A.Out[V,W] F.In[] F.Out[] G.In[] O.In[W]
+  log 0:V.SourceInstance=A 0:V.TargetInstance=X 0:V.Connected=true 0:A.WC(true,Output,V,X) 0:X.WC(true,Input,V,A) 0:V.Connected=true 0:V.Parent=Box 1:V.Connected=true 1:V.Connected=true
+  after W=true V=true A.Out[V,W] F.In[] F.Out[] G.In[] O.In[W]

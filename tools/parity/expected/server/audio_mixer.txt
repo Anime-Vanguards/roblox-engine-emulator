@@ -1,0 +1,11 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+type number seconds in 0..1e6 true
+moved in 15..20 of 20 frames true by whole blocks true
+moves within a frame true
+play ahead false AudioPlayer:Play(atTime) cannot be used on the server false
+stop ahead error AudioPlayer:Stop(atTime) cannot be used on the server
+play now ok nil true
+cancel false false
+  Changed IsPlaying true
+  Changed IsPlaying false

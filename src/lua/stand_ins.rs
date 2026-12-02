@@ -349,7 +349,8 @@ mod tests {
                 assert_eq!(typed, right, "{class}.{method} returns {engine_type}");
                 answered += usize::from(right != "nil");
             }
-            assert!(answered > 250, "{answered}");
+            // (the audio graph's 100-odd methods have behaviours since parity E15)
+            assert!(answered > 200, "{answered}");
         }
     }
 }

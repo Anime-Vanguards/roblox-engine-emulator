@@ -354,6 +354,8 @@ pub struct Sounds {
     sounds_dir: Option<PathBuf>,
     /// A client's characters with their Sounds (world/character_sounds.rs; none until a Character changes on a client)
     pub(crate) characters: Option<Box<super::character_sounds::Characters>>,
+    /// The audio graph: wires, AudioPlayers, emitters and listeners (services/audio.rs; made at install)
+    pub(crate) audio: Option<Box<crate::services::audio::Audio>>,
 }
 
 impl Default for Sounds {
@@ -380,6 +382,7 @@ impl Default for Sounds {
             getters: None,
             sounds_dir: None,
             characters: None,
+            audio: None,
         }
     }
 }
@@ -1338,7 +1341,7 @@ fn property_changed(engine: &Engine, state: &mut State, names: &Names, id: Insta
 
 /// The length of SoundId `uri`, read once an engine: an asset id's from the download cache, `<state dir>/sounds/<id>` (fetched
 /// into it as keyframes are, crate::animation::source::fetch: not `--offline` beyond the worker's own cache).
-fn length_of(engine: &Engine, uri: &Str) -> Result<f64, String> {
+pub(crate) fn length_of(engine: &Engine, uri: &Str) -> Result<f64, String> {
     let cache = {
         let mut state = engine.state.borrow_mut();
         if let Some(known) = state.sounds.lengths.get(uri) {
@@ -1366,6 +1369,16 @@ fn length_of(engine: &Engine, uri: &Str) -> Result<f64, String> {
     })();
     engine.state.borrow_mut().sounds.lengths.insert(uri.clone(), found.clone());
     found
+}
+
+/// Whether a Sound in the DataModel holds `uri` loaded now ([`Sounds::held`]): an AudioPlayer of it loads at once (services/audio.rs)
+pub(crate) fn held_loaded(state: &State, uri: &Str) -> bool {
+    state.sounds.held.contains_key(uri)
+}
+
+/// The length [`length_of`] read of `uri` before, if it read one
+pub(crate) fn known_length(state: &State, uri: &Str) -> Option<f64> {
+    state.sounds.lengths.get(uri).and_then(|found| found.as_ref().ok().copied())
 }
 
 /// Whether the frame's sound step has anything to look at (no Sound asked of: no step, not even its profiler mark, after the first
@@ -2063,6 +2076,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
             }
         }
     }));
+    drop(hooks);
+    // (the audio graph's AudioPlayers share these Sounds' asset lengths and loads: services/audio.rs)
+    crate::services::audio::install(engine);
 }
 
 /// A Sound's load as a read finds it: one nothing asked of before is looked at now: in the DataModel, it has been loaded since before

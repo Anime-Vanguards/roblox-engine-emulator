@@ -1,0 +1,19 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+type number seconds in 0..1e6 true
+moved in 15..20 of 20 frames true by whole blocks true
+moves within a frame true
+play ahead true 0 true
+id type number cancel it true false
+  Changed IsPlaying true
+played from the call true true
+stop ahead true true
+  Changed IsPlaying false
+stopped in 14..24 frames true cancel after false
+position kept true true
+stop far ahead true cancelled true false
+play past ok nil true
+stop past ok nil false
+another player counts on true true
+  Changed IsPlaying false
+  Changed IsPlaying false

@@ -1,0 +1,83 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+AudioAnalyzer in ok(1) {1=string:Input} out ok(1) {} same false
+AudioAnalyzer wires ok(1) {} ok(1) {} ok(1) {}
+AudioChannelMixer in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output} same false
+AudioChannelMixer wires ok(1) {} ok(1) {} ok(1) {}
+AudioChannelSplitter in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} same false
+AudioChannelSplitter wires ok(1) {} ok(1) {} ok(1) {}
+AudioChorus in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioChorus wires ok(1) {} ok(1) {} ok(1) {}
+AudioCompressor in ok(1) {1=string:Input,2=string:Sidechain} out ok(1) {1=string:Output} same false
+AudioCompressor wires ok(1) {} ok(1) {} ok(1) {}
+AudioDeviceInput in ok(1) {} out ok(1) {1=string:Output} same false
+AudioDeviceInput wires ok(1) {} ok(1) {} ok(1) {}
+AudioDeviceOutput in ok(1) {1=string:Input} out ok(1) {} same false
+AudioDeviceOutput wires ok(1) {} ok(1) {} ok(1) {}
+AudioDistortion in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioDistortion wires ok(1) {} ok(1) {} ok(1) {}
+AudioEcho in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioEcho wires ok(1) {} ok(1) {} ok(1) {}
+AudioEmitter in ok(1) {1=string:Input} out ok(1) {} same false
+AudioEmitter wires ok(1) {} ok(1) {} ok(1) {}
+AudioEqualizer in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioEqualizer wires ok(1) {} ok(1) {} ok(1) {}
+AudioFader in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioFader wires ok(1) {} ok(1) {} ok(1) {}
+AudioFilter in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioFilter wires ok(1) {} ok(1) {} ok(1) {}
+AudioFlanger in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioFlanger wires ok(1) {} ok(1) {} ok(1) {}
+AudioGate in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioGate wires ok(1) {} ok(1) {} ok(1) {}
+AudioLimiter in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioLimiter wires ok(1) {} ok(1) {} ok(1) {}
+AudioListener in ok(1) {} out ok(1) {1=string:Output} same false
+AudioListener wires ok(1) {} ok(1) {} ok(1) {}
+AudioPitchShifter in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioPitchShifter wires ok(1) {} ok(1) {} ok(1) {}
+AudioPlayer in ok(1) {} out ok(1) {1=string:Output} same false
+AudioPlayer wires ok(1) {} ok(1) {} ok(1) {}
+AudioRecorder in ok(1) {1=string:Input} out ok(1) {} same false
+AudioRecorder wires ok(1) {} ok(1) {} ok(1) {}
+AudioReverb in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioReverb wires ok(1) {} ok(1) {} ok(1) {}
+AudioSpeechToText in ok(1) {1=string:Input} out ok(1) {} same false
+AudioSpeechToText wires ok(1) {} ok(1) {} ok(1) {}
+AudioStreamReader in ok(1) {1=string:Input} out ok(1) {} same false
+AudioStreamReader wires ok(1) {} ok(1) {} ok(1) {}
+AudioStreamWriter in ok(1) {} out ok(1) {1=string:Output} same false
+AudioStreamWriter wires ok(1) {} ok(1) {} ok(1) {}
+AudioTextToSpeech in ok(1) {} out ok(1) {1=string:Output} same false
+AudioTextToSpeech wires ok(1) {} ok(1) {} ok(1) {}
+AudioTremolo in ok(1) {1=string:Input} out ok(1) {1=string:Output} same false
+AudioTremolo wires ok(1) {} ok(1) {} ok(1) {}
+AudioWindSynthesizer in ok(1) {} out ok(1) {1=string:Output} same false
+AudioWindSynthesizer wires ok(1) {} ok(1) {} ok(1) {}
+VideoDisplay in ok(1) {1=string:Input} out ok(1) {} same false
+VideoDisplay wires ok(1) {} ok(1) {} ok(1) {}
+VideoPlayer in ok(1) {} out ok(1) {1=string:Output} same false
+VideoPlayer wires ok(1) {} ok(1) {} ok(1) {}
+wires arg none error Argument 1 missing or nil
+wires arg nil error Argument 1 missing or nil
+wires arg number ok(1) {}
+wires arg empty ok(1) {}
+wires arg lower ok(1) {}
+wires arg table ok(1) {}
+wires arg instance ok(1) {}
+inputs extra ok(1) {1=string:Input}
+AudioChannelMixer Mono in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelMixer Stereo in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelMixer Quad in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelMixer Surround_5 in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelMixer Surround_5_1 in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelMixer Surround_7_1 in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelMixer Surround_7_1_4 in ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Input,5=string:Left,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight} out ok(1) {1=string:Output}
+AudioChannelSplitter Mono in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+AudioChannelSplitter Stereo in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+AudioChannelSplitter Quad in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+AudioChannelSplitter Surround_5 in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+AudioChannelSplitter Surround_5_1 in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+AudioChannelSplitter Surround_7_1 in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+AudioChannelSplitter Surround_7_1_4 in ok(1) {1=string:Input} out ok(1) {1=string:BackLeft,2=string:BackRight,3=string:Center,4=string:Left,5=string:Output,6=string:Right,7=string:Sub,8=string:SurroundLeft,9=string:SurroundRight,10=string:TopBackLeft,11=string:TopBackRight,12=string:TopLeft,13=string:TopRight}
+wire false nil nil Output Input
