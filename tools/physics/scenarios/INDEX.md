@@ -38,6 +38,7 @@
 | `chaos/welded-clusters` | Sixty three-part welded clusters drop in alternating orientations and settle together. | `weld`, `assemblies`, `pile`, `chaotic`, `perf` |
 | `characters/belt-boarding` | An R15 walker boards a crosswise conveyor, drifts sideways and walks off onto the landing. | `humanoid`, `conveyor`, `walk`, `r15`, `chaotic` |
 | `characters/box-jump` | An R6 walker jumps onto a raised box and lands on its top. | `humanoid`, `jump`, `ledge`, `r6` |
+| `characters/cape-gust` | A local outfit preview applies a gust to a hinged cape on an R6 mannequin. Its hem reaches the measuring gate and swings back after the gust ends. | `cosmetic`, `hinge`, `vector-force`, `contact` |
 | `characters/ferry-passenger` | A standing R6 passenger rides a prismatic ferry across a gap. | `humanoid`, `ferry`, `prismatic`, `r6` |
 | `characters/ledge-to-floor` | An R15 walker leaves a ledge, enters freefall and regains its footing on the lower floor. | `humanoid`, `fall`, `landing`, `r15` |
 | `characters/loose-limbs-stairs` | Killing a rig with BreakJointsOnDeath frees its limbs to tumble down steps. | `humanoid`, `death`, `joints`, `stairs`, `chaotic` |
@@ -181,10 +182,12 @@
 | `games/pendulum-cradle` | Four paired-rope bobs transfer a released swing to the far bob. | `rope`, `pendulum`, `impact`, `chaotic` |
 | `games/platform-course` | A walker crosses a translating deck and a rotating platform to reach the finish pad. | `humanoid`, `obby`, `servo`, `rotor`, `chaotic` |
 | `games/pool-break` | The cue ball breaks a rack of fifteen balls on a table enclosed by four cushions. | `pool`, `impact`, `rail`, `chaotic` |
+| `games/putt-replay` | A local putting preview and a second ball play the same stroke from the same tee. Both fall into the cup. | `replay`, `impulse`, `rolling`, `contact` |
 | `games/servo-flipper` | A servo flipper sweeps a ball across the table into a bumper. | `pinball`, `servo`, `contact`, `chaotic` |
 | `games/shuffleboard` | A sliding disc hits a stationary scoring disc and moves it across the scoring line. | `pucks`, `friction`, `impact`, `chaotic` |
 | `games/ten-pin-lane` | A rolling ball strikes a triangular rack of ten free pins. | `bowling`, `rolling`, `impact`, `chaotic` |
 | `games/tilt-board` | A falling weight tips a seesaw and lifts the ball off the other arm. | `balance`, `hinge`, `catch`, `chaotic` |
+| `games/tilt-switchback` | A local tilt puzzle reverses its board when the marble touches an end. The marble rolls back and touches the opposite end. | `servo`, `rolling`, `contact`, `feedback` |
 | `gravity/impulse-centre` | Measure linear and angular response to ApplyImpulse on a rectangular body. | `gravity`, `free-flight`, `impulse` |
 | `gravity/impulse-position-centre` | Measure linear and angular response to ApplyImpulseAtPosition on a rectangular body. | `gravity`, `free-flight`, `impulse` |
 | `gravity/quarter-gravity` | Trace a freely moving 0.2-stud-wide block under 49.05 studs/s² of gravity. | `gravity`, `free-flight` |
@@ -229,10 +232,12 @@
 | `machines/counterweight-scoop` | A counterweighted arm lifts its tray and releases a loose token above the pivot. | `hinge`, `counterweight`, `cargo`, `chaotic` |
 | `machines/drawbridge-crossing` | A servo lowers a raised bridge before a rolling ball crosses the gap to a landing. | `hinge`, `servo`, `bridge`, `chaotic` |
 | `machines/marble-release-line` | A rolling marble topples a row of tiles. The last tile trips a latch that drops a weight onto a pad. | `marble`, `domino`, `latch`, `weight`, `chaotic` |
+| `machines/part-fit-preview` | A local placement preview turns one bar to fit a slot. The turned bar reaches the tray while a broadside bar rests across a matching opening. | `alignment`, `release`, `clearance`, `contact` |
 | `machines/pendulum-bricks` | A heavy suspended bob swings through a freestanding panel of 24 bricks. | `rope`, `pendulum`, `wall`, `chaotic` |
 | `machines/pressure-platform` | Three crates load a guided spring scale. Removing the load lets the platform rebound. | `spring`, `prismatic`, `weight` |
 | `machines/reciprocating-pusher` | A servo pusher transfers three parcels in successive strokes from a table to a lower tray. | `prismatic`, `pusher`, `contacts`, `chaotic` |
 | `machines/rotor-pendulum` | A motor turns a crank with a freely swinging bob attached to its outer tip. | `motor`, `rope`, `pendulum`, `chaotic` |
+| `machines/spring-marble-hop` | A torsion spring turns a released paddle and lifts a marble through an overhead scoring zone. | `torsion-spring`, `hinge`, `contact`, `chaotic` |
 | `machines/winch-basket` | A shortening winch rope raises a basket with a loose block resting on its floor. | `rope`, `winch`, `cargo`, `chaotic` |
 | `measure-constraints/alignment` | Position and orientation drives step through changes in responsiveness, force or torque cap, target frame and reaction. | `measurement`, `align-position`, `align-orientation` |
 | `measure-constraints/alignment-gains` | Repeated position and orientation steps test discrete drive gains at eight responsiveness settings. | `measurement`, `alignment`, `gain` |
@@ -365,6 +370,7 @@
 | `stacking/tower-two` | Track the bottom and top of a 2-block tower as it settles. | `stacking`, `stack`, `rest` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
 | `vehicles/four-wheel-jump` | Four motor wheels drive a chassis up a ramp, across a gap and onto the far pad. | `car`, `hinge`, `motor`, `ramp`, `chaotic` |
+| `vehicles/garage-rollers` | A local garage test lowers a driven tire onto two free rollers. Traction spins both rollers on their bearings. | `drive`, `hinge`, `prismatic`, `friction` |
 | `vehicles/glider-approach` | A glider with part fluid forces disabled descends under a constant lift force and lands on the runway. | `glider`, `vector-force`, `landing`, `chaotic` |
 | `vehicles/guideway-shuttle` | A servo shuttle carries a load to its end stop and returns with it aboard. | `shuttle`, `prismatic`, `cargo`, `chaotic` |
 | `vehicles/ice-raft` | A welded raft with one loose parcel coasts over ice and through a timing gate. | `raft`, `ice`, `friction`, `cargo`, `chaotic` |
