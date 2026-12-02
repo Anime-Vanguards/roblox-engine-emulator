@@ -332,11 +332,17 @@
 | `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
+| `movers/angular-velocity-limits` | Measure torque along three axes as the reference and the target angular velocity change. | `movers`, `angular-velocity`, `torque` |
 | `movers/attachment-axes` | Drive along authored line and plane directions in three reference frames, then rotate both attachments. | `movers`, `linear-velocity`, `attachments` |
 | `movers/legacy-default-gains` | A BodyPosition moves and reverses a cube at default gains and at three lower damping values. | `movers`, `legacy`, `position`, `defaults` |
 | `movers/loaded-platform` | A velocity drive holds a platform against a diagonal load, takes a knockback impulse and switches to one-axis force limits. | `movers`, `linear-velocity`, `force`, `platform`, `knockback` |
+| `movers/look-at-goal` | Read the look-at goal and orientation as the constraint’s frame, mode and parent change. | `movers`, `align-orientation`, `look-at` |
+| `movers/primary-axis-twist` | Measure free-axis spin with signed twist, different torque limits and a transverse kick. | `movers`, `align-orientation`, `twist` |
+| `movers/reaction-offsets` | Measure how offset attachments rotate both ends of a reacting alignment or line force. | `movers`, `align-position`, `line-force`, `reaction` |
+| `movers/rocket-loaded-roll` | Measure axial torque, low-speed drag and the pose observed by the rocket’s target signal. | `movers`, `legacy`, `rocket`, `torque` |
 | `movers/rocket-terminal-step` | Start axial and diagonal RocketPropulsion bodies at speeds just above, at and below MaxSpeed. Record each pose and the ancestry events. | `movers`, `legacy`, `rocket`, `terminal-speed` |
 | `movers/rocket-zero-budgets` | Fire at rest or in motion with zero speed, zero thrust or a coincident target. Record the motion and target signals. | `movers`, `legacy`, `rocket`, `limits` |
+| `movers/torque-start` | Compare Torque startup on unit cubes with different collision flags, reference frames and application times. | `movers`, `torque`, `cadence` |
 | `perf-baseline/blast-500` | Knock down two 250-brick walls with an explosion at frame 30. | `perf`, `explosions`, `chaotic` |
 | `perf-baseline/bowl-100` | Roll 100 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
