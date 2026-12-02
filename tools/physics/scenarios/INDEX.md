@@ -2,6 +2,24 @@
 
 | Scenario | What it checks | Tags |
 | --- | --- | --- |
+| `chaos/brick-panel` | A heavy ball hits a panel of 500 loose bricks. The count measures displacement across the whole wall. | `wall`, `impact`, `bricks`, `chaotic`, `perf` |
+| `chaos/funnel-pour` | Two hundred balls drain through four sloping funnel walls into a collection tray. | `funnel`, `particles`, `packing`, `chaotic`, `perf` |
+| `chaos/hundred-link-chain` | A chain of 100 hinged links falls from horizontal around its fixed support. | `hinge`, `chain`, `island`, `chaotic`, `perf` |
+| `chaos/mixed-stack` | A retracting base releases a tower of boxes, balls and cylinders onto a floor. | `tower`, `shapes`, `collapse`, `chaotic`, `perf` |
+| `chaos/settling-shelves` | Three staggered shelves withdraw in succession and drop 96 blocks into one stack. | `collapse`, `cascade`, `stack`, `chaotic`, `perf` |
+| `chaos/welded-clusters` | Sixty three-part welded clusters drop in alternating orientations and settle together. | `weld`, `assemblies`, `pile`, `chaotic`, `perf` |
+| `characters/belt-boarding` | An R15 walker boards a crosswise conveyor, drifts sideways and walks off onto the landing. | `humanoid`, `conveyor`, `walk`, `r15`, `chaotic` |
+| `characters/box-jump` | An R6 walker jumps onto a raised box and lands on its top. | `humanoid`, `jump`, `ledge`, `r6` |
+| `characters/ferry-passenger` | A standing R6 passenger rides a prismatic ferry across a gap. | `humanoid`, `ferry`, `prismatic`, `r6` |
+| `characters/ledge-to-floor` | An R15 walker leaves a ledge, enters freefall and regains its footing on the lower floor. | `humanoid`, `fall`, `landing`, `r15` |
+| `characters/loose-limbs-stairs` | Killing a rig with BreakJointsOnDeath frees its limbs to tumble down steps. | `humanoid`, `death`, `joints`, `stairs`, `chaotic` |
+| `characters/pressure-push` | A game Explosion pushes a standing R15 rig sideways without breaking its joints. | `humanoid`, `explosion`, `recovery`, `r15`, `chaotic` |
+| `characters/r15-corner-walk` | A code-built R15 walker takes a right-angle route and stops at the second waypoint. | `humanoid`, `waypoints`, `r15` |
+| `characters/r6-corner-walk` | A code-built R6 walker takes a right-angle route and stops at the second waypoint. | `humanoid`, `waypoints`, `r6` |
+| `characters/slope-summit` | An R6 walker moves up a continuous incline and stands on the summit. | `humanoid`, `slope`, `r6` |
+| `characters/socket-ragdoll` | Replacing the limb motors with sockets keeps a tumbling ragdoll connected over the stairs. | `humanoid`, `ball-socket`, `stairs`, `chaotic` |
+| `characters/staircase` | An R15 walker climbs eight steps to a platform. | `humanoid`, `stairs`, `r15` |
+| `characters/tipping-seat` | A seated rider stays with the seat as a hinge tips it forward. | `humanoid`, `seat`, `hinge`, `r6`, `chaotic` |
 | `games/balancing-tray` | A servo shuttle brakes under a three-block tower. The upper block topples while the bottom rides in a pocket. | `prismatic`, `stack`, `braking`, `chaotic` |
 | `games/block-extraction` | A lateral blow ejects the centre block from an alternating eight-layer tower. | `stack`, `friction`, `impulse`, `chaotic` |
 | `games/domino-fork` | A wide tile splits an incoming row into two rows. Both ends tip. | `domino`, `branch`, `contact`, `chaotic` |
@@ -29,3 +47,12 @@
 | `machines/reciprocating-pusher` | A servo pusher transfers three parcels in successive strokes from a table to a lower tray. | `prismatic`, `pusher`, `contacts`, `chaotic` |
 | `machines/rotor-pendulum` | A motor turns a crank with a freely swinging bob attached to its outer tip. | `motor`, `rope`, `pendulum`, `chaotic` |
 | `machines/winch-basket` | A shortening winch rope raises a basket with a loose block resting on its floor. | `rope`, `winch`, `cargo`, `chaotic` |
+| `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
+| `vehicles/four-wheel-jump` | Four motor wheels drive a chassis up a ramp, across a gap and onto the far pad. | `car`, `hinge`, `motor`, `ramp`, `chaotic` |
+| `vehicles/glider-approach` | A glider with part fluid forces disabled descends under a constant lift force and lands on the runway. | `glider`, `vector-force`, `landing`, `chaotic` |
+| `vehicles/guideway-shuttle` | A servo shuttle carries a load to its end stop and returns with it aboard. | `shuttle`, `prismatic`, `cargo`, `chaotic` |
+| `vehicles/ice-raft` | A welded raft with one loose parcel coasts over ice and through a timing gate. | `raft`, `ice`, `friction`, `cargo`, `chaotic` |
+| `vehicles/linked-carts` | A powered lead vehicle pulls three sliding carts between track rails. | `train`, `rods`, `track`, `chaotic` |
+| `vehicles/rolling-drum-cart` | A two-drum cart rolls down a ramp on passive axle bearings and onto a level floor. | `cart`, `drums`, `bearings`, `chaotic` |
+| `vehicles/sprung-buggy` | Four guided spring-mounted wheels carry a buggy over four crosswise bumps. | `suspension`, `spring`, `bumps`, `chaotic` |
+| `vehicles/towed-trailer` | A powered chassis straightens a trailer that starts angled across the road. | `vehicle`, `trailer`, `hinge`, `chaotic` |
