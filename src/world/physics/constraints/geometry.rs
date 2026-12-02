@@ -167,7 +167,7 @@ impl Pair {
     }
 
     pub fn align_axis(&self, reference: Mat3, rows: &mut Rows<'_>) {
-        let (axis, angle) = cross_axis(reference.x_axis, self.frames[1].rot.x_axis, reference.y_axis);
+        let (axis, angle) = cross_axis(reference.x_axis, self.frames[1].rot.x_axis, 1e-6, || reference.y_axis);
         let turn = axis * angle;
         for normal in [reference.y_axis, reference.z_axis] {
             self.lock_angular(normal, turn.dot(normal), rows);
@@ -190,7 +190,7 @@ impl Pair {
         if maximum >= std::f32::consts::PI { return; }
         let a = self.frames[0].rot;
         let b = self.frames[1].rot;
-        let (axis, angle) = cross_axis(a.x_axis, b.x_axis, a.y_axis);
+        let (axis, angle) = cross_axis(a.x_axis, b.x_axis, 1e-6, || a.y_axis);
         if maximum == 0.0 {
             for normal in [a.y_axis, a.z_axis] {
                 let mut row = self.angular(normal);
@@ -206,10 +206,10 @@ impl Pair {
     }
 }
 
-pub(super) fn cross_axis(a: Vec3, b: Vec3, fallback: Vec3) -> (Vec3, f32) {
+pub(super) fn cross_axis(a: Vec3, b: Vec3, min_sine: f32, fallback: impl FnOnce() -> Vec3) -> (Vec3, f32) {
     let cross = a.cross(b);
     let sine = cross.length();
-    let axis = if sine > 1e-6 { cross / sine } else { fallback };
+    let axis = if sine > min_sine { cross / sine } else { fallback() };
     (axis, sine.atan2(a.dot(b)))
 }
 

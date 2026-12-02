@@ -241,6 +241,74 @@ fn articulated_sockets_and_universal_joints_preserve_the_allowed_rotations() {
 }
 
 #[test]
+fn articulated_parallel_universal_direction_survives_primary_and_slot_changes() {
+    check(r#"
+        local x, y, z = Vector3.xAxis, Vector3.yAxis, Vector3.zAxis
+        local arms = {}
+        for _, axes in {{x, y}, {-x, -y}, {y, -z}, {z, y},
+                {Vector3.new(1,2,3).Unit, Vector3.new(0,3,-2).Unit}} do
+            local direction, expected = axes[1], axes[2]
+            local basis = if math.abs(direction.X) < 0.8 then x else y
+            local primary = (basis - direction * direction:Dot(basis)).Unit
+            local function frame(turn)
+                local p = CFrame.fromAxisAngle(direction, turn):VectorToWorldSpace(primary)
+                return CFrame.fromMatrix(Vector3.zero, p, direction, p:Cross(direction))
+            end
+            for _, reversed in {false, true} do
+                local a, b, joint, u, v = pair("UniversalConstraint", not reversed)
+                u.CFrame, v.CFrame = frame(1.12), frame(-0.75)
+                if reversed then joint.Attachment0, joint.Attachment1, a, b = v, u, b, a end
+                table.insert(arms, {a, b, expected})
+            end
+        end
+        step(1)
+        for _, arm in arms do
+            local a, b, expected = arm[1], arm[2], arm[3]
+            local axis, angle = (b.CFrame.Rotation * a.CFrame.Rotation:Inverse()):ToAxisAngle()
+            assert(angle > 0.05 and axis:Dot(expected) > 0.99999)
+            near(a.AssemblyAngularVelocity.Magnitude + b.AssemblyAngularVelocity.Magnitude, 0, 0.00001)
+        end
+    "#);
+}
+
+#[test]
+fn articulated_universal_selects_a_world_reference_for_nearly_parallel_axes() {
+    check(r#"
+        local x, y, z = Vector3.xAxis, Vector3.yAxis, Vector3.zAxis
+        local arms = {}
+        local function add(n, offset, sign, reference)
+            local a, b, _, u, v = pair("UniversalConstraint", true)
+            local primary = (x - n*n:Dot(x)).Unit
+            primary = CFrame.fromAxisAngle(n, 1.12):VectorToWorldSpace(primary)
+            u.CFrame = CFrame.fromMatrix(Vector3.zero, primary, n)
+            v.CFrame = CFrame.fromAxisAngle(primary, offset) * CFrame.fromMatrix(Vector3.zero, primary, sign*n)
+            local expected = if reference == "Z" then z:Cross(n)
+                elseif reference == "X" then n:Cross(x)
+                else u.WorldSecondaryAxis:Cross(v.WorldSecondaryAxis)
+            table.insert(arms, {b, sign*expected.Unit})
+        end
+        for _, sign in {1, -1} do
+            local transverse = math.sqrt(1 - 0.58^2)
+            add(x*0.58 + Vector3.new(0,1,1).Unit*transverse, 0, sign, "Z")
+            add(x*0.58 + Vector3.new(0,1,3).Unit*transverse, 0, sign, "X")
+            add(Vector3.new(1,1,0).Unit, 0, sign, "Z")
+            add(Vector3.new(1,0,-1).Unit, 0, sign, "Z")
+            local n = Vector3.new(1,2,3).Unit
+            for _, turn in {-1, 1} do
+                add(n, turn*0.00009, sign, "X")
+                add(n, turn*0.00011, sign, "separation")
+            end
+        end
+        step(1)
+        for _, arm in arms do
+            local axis, angle = arm[1].CFrame.Rotation:ToAxisAngle()
+            assert(angle > 0.05 and axis:Dot(arm[2]) > 0.99999)
+            near(arm[1].AssemblyAngularVelocity.Magnitude, 0, 0.00001)
+        end
+    "#);
+}
+
+#[test]
 fn articulated_socket_twist_rebounds_about_the_moving_attachment_axis() {
     check(r#"
         local orientation = CFrame.Angles(0, 0, math.rad(35)) * CFrame.Angles(math.rad(-16), 0, 0)
