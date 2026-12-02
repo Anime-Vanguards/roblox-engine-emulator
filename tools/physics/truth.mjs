@@ -3,26 +3,24 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 import { packColumns, unpackColumns } from "./columns.mjs";
+import { packRecords, unpackRecords } from "./records.mjs";
+import { archiveFormat, ArchiveUnavailable, atomic, descriptor, readArchived, repositoryTarget, storeArchived } from "./archive.mjs";
+import { isDeepStrictEqual } from "node:util";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, parseTrace } from "./trace.mjs";
 
 export const expected = path.join(here, "expected");
 export const budget = 20_000_000;
 const format = 1;
-const compressionThreshold = 2048;
 export const truthPath = s => path.join(expected, s.name + ".json");
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+const locations = new WeakMap();
+export { atomic };
+export const referenceLocation = truth => locations.get(truth) ?? { storage: "repository", coverage: "full" };
 
 export function cacheDirectory() {
 	if (process.env.REE_PHYSICS_TRUTH_CACHE) return process.env.REE_PHYSICS_TRUTH_CACHE;
 	return null;
-}
-
-export function atomic(file, data) {
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	const temp = file + "." + randomUUID() + ".tmp";
-	fs.writeFileSync(temp, data, { flag: "wx" });
-	fs.renameSync(temp, file);
 }
 
 export function bytes(dir = expected) {
@@ -145,28 +143,34 @@ function mapTimings(truth, transform) {
 	return result;
 }
 
-// Labels, events, notes and categories stay readable. The 64 two-take games fixtures used
-// 6.95 MB before encoding numeric columns and about 2.21 MB with their exact decimals restored.
-export function serializeFixture(truth) {
-	const plain = JSON.stringify(truth) + "\n";
-	if (truth.numericStorage === "plain" || Buffer.byteLength(plain) < compressionThreshold) return plain;
-	const series = [];
-	const compact = mapTimings(truth, t => {
-		if (!Array.isArray(t.series)) return t;
-		const { series: rows, ...timing } = t;
-		const seriesIndex = series.push(rows) - 1;
-		return { ...timing, seriesIndex };
+export function serializeFullFixture(truth) {
+	const cols = packColumns(truth.columns, true);
+	const series = [], bySeries = new Map();
+	const result = mapTimings(truth, timing => {
+		if (!Array.isArray(timing.series)) return timing;
+		const { series: rows, ...rest } = timing;
+		const key = JSON.stringify(rows);
+		if (!bySeries.has(key)) { bySeries.set(key, series.length); series.push(rows); }
+		return { ...rest, seriesIndex: bySeries.get(key) };
 	});
-	if (series.length) compact.timingSeries = brotliCompressSync(Buffer.from(JSON.stringify(series)), {
-		params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
+	const { traces, ...metadata } = result;
+	const encoded = { ...metadata, format: 3, ...(cols ?? {}), ...(traces ? packRecords(traces) : {}) };
+	if (series.length) encoded.timingSeries = brotliCompressSync(Buffer.from(JSON.stringify(series)), {
+		params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
 	}).toString("base64");
-	const packed = packColumns(truth.columns);
-	if (!packed && !series.length) return plain;
-	const compressed = JSON.stringify({ ...compact, ...(packed ? { format: 2, ...packed } : {}) }) + "\n";
-	return Buffer.byteLength(compressed) < 0.9 * Buffer.byteLength(plain) ? compressed : plain;
+	return JSON.stringify(encoded) + "\n";
 }
+export const serializeFixture = serializeFullFixture;
 
 export function expandFixture(raw) {
+	if (raw.wireStorage === "decimal") {
+		const { wireStorage, ...data } = raw;
+		raw = data;
+	}
+	if (raw.format === 3) {
+		const { strings, records, ...remaining } = raw;
+		raw = { ...remaining, format: remaining.floatColumns ? 2 : 1, ...(records ? { traces: unpackRecords(strings, records) } : {}) };
+	}
 	if (Object.hasOwn(raw, "timingSeries")) {
 		const { timingSeries, ...stored } = raw;
 		const series = JSON.parse(brotliDecompressSync(Buffer.from(timingSeries, "base64"), { maxOutputLength: 256 * 1024 * 1024 }));
@@ -198,19 +202,40 @@ export function expandFixture(raw) {
 export function readTruth(s, compact = false) {
 	const file = truthPath(s);
 	if (!fs.existsSync(file)) throw new Error("missing truth");
-	const truth = read(file);
-	if (![format, 2].includes(truth.format) || truth.studio !== studio || truth.scenarioHash !== s.hash || truth.preludeHash !== preludeHash)
+	let truth = read(file);
+	if (![format, 2, 3, archiveFormat].includes(truth.format)) throw new Error("Unsupported physics reference format. Update the runner.");
+	if (truth.studio !== studio || truth.scenarioHash !== s.hash || truth.preludeHash !== preludeHash)
 		throw new Error(`stale truth (captured Studio ${truth.studio}, scenario ${truth.scenarioHash?.slice(0, 12)}, prelude ${truth.preludeHash?.slice(0, 12)})`);
+	const location = truth.format === archiveFormat ? { storage: "local archive", coverage: "full", sha256: truth.sha256 } : { storage: "repository", coverage: "full" };
+	const manifest = truth.format === archiveFormat ? truth : null;
+	if (manifest) truth = readArchived(manifest);
 	if (!Array.isArray(truth.takes) || truth.takes.length < 2) throw new Error("incomplete truth");
-	if (compact && truth.numericStorage !== "plain" && (truth.format !== 2 ||
-		[...truth.takes, ...(truth.timingTakes ?? [])].some(t => Object.values(t).some(v => Array.isArray(v.timing?.series))))) {
-		const size = fs.statSync(file).size;
-		if (size >= compressionThreshold) {
-			const text = serializeFixture(expandFixture(truth));
-			if (Buffer.byteLength(text) < size) atomic(file, text);
-		}
+	const expanded = expandFixture(truth);
+	if (manifest?.updatedTiming) expanded.timingTakes = timingFromManifest(manifest).timingTakes;
+	if (compact && truth.format < 3 && truth.numericStorage !== "plain" && !truth.wireStorage) writeFixture(s, expanded);
+	locations.set(expanded, location);
+	return expanded;
+}
+
+function portableTiming(takes) {
+	if (!takes.length) return undefined;
+	const data = JSON.parse(serializeFixture({ format: 1, columns: [], timingTakes: takes }));
+	return { data, sha256: digest(JSON.stringify(data)) };
+}
+
+function timingFromManifest(manifest) {
+	if (manifest.timing && digest(JSON.stringify(manifest.timing.data)) !== manifest.timing.sha256) throw new Error("Corrupt portable physics timings");
+	const timings = manifest.timing ? expandFixture(manifest.timing.data).timingTakes : [];
+	if (!Array.isArray(timings) || (manifest.updatedTiming && timings.length < 2)) throw new Error("invalid portable physics timings");
+	return { studio: manifest.studio, scenarioHash: manifest.scenarioHash, preludeHash: manifest.preludeHash, takes: [], timingTakes: timings };
+}
+
+export function readTimingTruth(s) {
+	try { return readTruth(s); }
+	catch (error) {
+		if (!(error instanceof ArchiveUnavailable)) throw error;
+		return timingFromManifest(read(truthPath(s)));
 	}
-	return expandFixture(truth);
 }
 
 export function decode(s, truth, side) {
@@ -241,11 +266,94 @@ export function decode(s, truth, side) {
 
 function publish(s, truth) {
 	let previous;
-	try { previous = readTruth(s); } catch { /* A successful capture can replace missing or stale truth. */ }
+	try { previous = readTruth(s); }
+	catch (error) {
+		if (error instanceof ArchiveUnavailable) {
+			const manifest = read(truthPath(s));
+			if (truth.captureMode === "timing") {
+				writeBudgeted(truthPath(s), JSON.stringify({ ...manifest, timing: portableTiming(timingTakes(truth)), updatedTiming: true }) + "\n");
+				return;
+			}
+			previous = timingFromManifest(manifest);
+		} else if (error.message !== "missing truth" && !error.message.startsWith("stale truth")) throw error;
+	}
 	if (previous && truth.captureMode === "timing") truth = { ...previous, timingTakes: timingTakes(truth) };
 	else if (previous && timingTakes(previous).length && !timingTakes(truth).length) truth.timingTakes = timingTakes(previous);
 	if (previous?.numericStorage === "plain") truth.numericStorage = "plain";
-	writeBudgeted(truthPath(s), serializeFixture(truth));
+	writeFixture(s, truth);
+}
+
+let protectedCache;
+function protectedNames() {
+	const paths = ["known.json", "scoreboard.json"].map(f => path.join(here, f));
+	const signature = paths.map(p => { const s = fs.statSync(p, { throwIfNoEntry: false }); return s && [s.size, s.mtimeMs]; }).join("|");
+	if (protectedCache?.signature === signature) return protectedCache.names;
+	const known = fs.existsSync(paths[0]) ? read(paths[0]).matched : [];
+	const rows = fs.existsSync(paths[1]) ? read(paths[1]).rows : [];
+	const names = new Set([...known, ...rows.filter(r => ["exact", "within-spread"].includes(r.status)).map(r => r.name)]);
+	protectedCache = { signature, names };
+	return names;
+}
+
+function prepareFixture(s, truth, decimal = false) {
+	const full = serializeFullFixture(truth);
+	if (!isDeepStrictEqual(expandFixture(JSON.parse(full)), truth)) throw new Error(s.name + ": lossless fixture verification failed");
+	const manifest = descriptor(truth, full);
+	storeArchived(manifest, full);
+	const timings = timingTakes(truth);
+	if (timings.length) manifest.timing = portableTiming(timings);
+	const inline = decimal ? JSON.stringify({ ...truth, wireStorage: "decimal" }) + "\n" :
+		truth.numericStorage === "plain" ? JSON.stringify(truth) + "\n" : full;
+	const external = JSON.stringify(manifest) + "\n";
+	return { s, inline, external, extra: Buffer.byteLength(inline) - Buffer.byteLength(external),
+		required: decimal || s.name.startsWith("seed/") || protectedNames().has(s.name), timed: timings.length > 0 };
+}
+
+function writeFixture(s, truth) {
+	const file = truthPath(s);
+	const prior = fs.existsSync(file) && read(file);
+	const entry = prepareFixture(s, truth, prior?.wireStorage === "decimal");
+	const remaining = repositoryTarget - bytes() + (prior ? fs.statSync(file).size : 0);
+	const inline = entry.required || ((entry.extra <= 12_000 || (prior && prior.format !== archiveFormat)) && Buffer.byteLength(entry.inline) <= remaining);
+	writeBudgeted(file, inline ? entry.inline : entry.external);
+}
+
+export function protectFixture(s) {
+	const file = truthPath(s);
+	if (!fs.existsSync(file) || read(file).format !== archiveFormat) return;
+	const entry = prepareFixture(s, readTruth(s));
+	writeBudgeted(file, entry.inline);
+}
+
+export function compactCorpus(items, decimalNames = new Set()) {
+	const before = bytes(), entries = [];
+	let projected = before;
+	for (const s of items) {
+		const file = truthPath(s);
+		if (!fs.existsSync(file)) continue;
+		const original = fs.readFileSync(file);
+		const decimal = decimalNames.has(s.name) || JSON.parse(original).wireStorage === "decimal";
+		const entry = prepareFixture(s, readTruth(s), decimal);
+		entries.push({ ...entry, original: digest(original), oldBytes: original.length });
+		projected += Buffer.byteLength(entry.external) - original.length;
+	}
+	const selected = new Set(), groups = new Set();
+	const smaller = [...entries].sort((a,b) => a.extra - b.extra || a.s.name.localeCompare(b.s.name, "en"));
+	function include(entry, required = false) {
+		if (selected.has(entry) || (!required && projected + entry.extra > repositoryTarget)) return;
+		selected.add(entry); projected += entry.extra; groups.add(entry.s.name.split("/")[0]);
+	}
+	for (const entry of smaller.filter(e => e.required)) include(entry, true);
+	for (const entry of smaller) if (!groups.has(entry.s.name.split("/")[0])) include(entry);
+	for (const entry of smaller.filter(e => e.timed)) include(entry);
+	for (const entry of smaller) include(entry);
+	if (projected > budget) throw new Error("Protected reference fixtures exceed the repository budget");
+	for (const entry of entries) if (digest(fs.readFileSync(truthPath(entry.s))) !== entry.original) throw new Error(entry.s.name + " changed during compaction. Run compact again.");
+	for (const entry of entries) entry.output = selected.has(entry) ? entry.inline : entry.external;
+	// Shrink first so an interrupted conversion never temporarily doubles the repository budget.
+	entries.sort((a,b) => (Buffer.byteLength(a.output) - a.oldBytes) - (Buffer.byteLength(b.output) - b.oldBytes));
+	for (const e of entries) if (digest(e.output) !== e.original) atomic(truthPath(e.s), e.output);
+	return { before, after: bytes(), bundled: selected.size, archived: entries.length - selected.size, total: entries.length };
 }
 
 export function writeBudgeted(file, text) {
@@ -328,6 +436,7 @@ export function restoreCapture(s, count, cache, timing = false, originalTimings)
 	if (!cache) return false;
 	const parent = path.join(cache, studio, s.hash, preludeHash);
 	if (!fs.existsSync(parent)) return false;
+	let matching = null;
 	for (const dir of fs.readdirSync(parent, { withFileTypes: true })) {
 		if (!dir.isDirectory()) continue;
 		const folder = path.join(parent, dir.name), marker = path.join(folder, "complete.json");
@@ -338,18 +447,23 @@ export function restoreCapture(s, count, cache, timing = false, originalTimings)
 		const truth = fixture(s, raws);
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
-		if (originalTimings && !originalTimings.every((t, i) => Object.entries(t).every(([side, { timing: saved }]) =>
-			["wall", "simulated", "frames", "from"].every(key => measured[i]?.[side]?.timing?.[key] === saved[key])))) continue;
+		if (originalTimings) {
+			if (!originalTimings.every((t, i) => Object.entries(t).every(([side, { timing: saved }]) =>
+				Object.entries(saved).every(([k,v]) => isDeepStrictEqual(measured[i]?.[side]?.timing?.[k],v))))) continue;
+			// A legacy aggregate cannot uniquely identify two different PH series.
+			if (matching && !isDeepStrictEqual(matching, measured)) return false;
+			matching = measured;
+			continue;
+		}
 		if (timing) truth.captureMode = "timing";
 		publish(s, truth);
 		return true;
 	}
-	return false;
+	return matching || false;
 }
 
 export function recordedTimings(s, truth, cache) {
 	const takes = timingTakes(truth);
-	if (takes.length && takes.some(t => Object.values(t).some(v => !v.timing.series)) && restoreCapture(s, takes.length, cache, true, takes))
-		return timingTakes(readTruth(s));
+	if (takes.length && takes.some(t => Object.values(t).some(v => !v.timing.series))) return restoreCapture(s, takes.length, cache, true, takes) || takes;
 	return takes;
 }

@@ -13,6 +13,7 @@ Each scenario builds the same scene in the ree emulator and in a playing Roblox 
 | `node tools/physics/run.mjs perf` | Scores the corpus, measures tagged scenarios and obtains any missing Roblox timings in one exclusive session. |
 | `node tools/physics/run.mjs perf vehicles measure-contact/tower-mass` | Times named scenes or groups regardless of tags. It reuses exclusive Studio timings from fixtures or the local cache and queues one exclusive session for the missing measurements. |
 | `node tools/physics/run.mjs capture --perf seed/ball-drop` | Refreshes the exclusive Roblox timing measurements for that scenario. |
+| `node tools/physics/run.mjs compact` | Verifies the complete references, archives them by SHA-256, and repacks the repository’s CI selection. |
 
 Build the default executable with `cargo build --release --locked`. The runner looks in `target/release/`. Use `--ree <path>` for another build. Scenario arguments accept a group, a full name or a unique basename. A full run writes `tools/physics/scoreboard.md` and `tools/physics/scoreboard.json`. A selection prints its result. Use `--json <file>` or `--out <directory>` to save a selection.
 
@@ -50,7 +51,15 @@ Capture sessions disable working-set trimming. Normal-clock clients use the simu
 
 The shared workstation has these tools installed. A package can identify its captures in the queue, for example with `REE_PHYSICS_QUEUE_WHO=phys-scenarios-games`. The runner builds the binary place from the empty XML source before opening Studio.
 
-The runner validates every take before replacing `tools/physics/expected/<group>/<name>.json`. A missing page, incomplete frame sequence or script error invalidates that take. Native failures other than an isolated job timeout invalidate the session. Each fixture identifies the Studio build, scenario and prelude. Changing either Luau file makes the fixture stale. Run `capture` to refresh it. Fixtures share repeated columns. Format 2 compresses float32 differences with Brotli and carries the corrections needed to reproduce each recorded decimal. Labels and event payloads remain readable. The combined budget is 20 MB. Set `REE_PHYSICS_TRUTH_CACHE` to retain raw records and per-frame intervals locally.
+The runner validates every take before replacing `tools/physics/expected/<group>/<name>.json`. A missing page, incomplete frame sequence or script error invalidates that take. Native failures other than an isolated job timeout invalidate the session. Each fixture identifies the Studio build, scenario and prelude. Changing either Luau file makes the fixture stale. Run `capture` to refresh it.
+
+Format 3 stores the float32 words of each column with an XOR, first-difference or second-difference predictor and Brotli quality 11. Decimal residuals preserve values originally calculated in Luau at higher precision. A string table keeps labels and textual observations visible. The packed records retain the original frame, order, multiplicity and spelling of numerical observations.
+
+The checkout includes complete references for every protected match, the five seeds and a selection of other scenarios. Larger references use a format 4 manifest that identifies the complete local object by SHA-256 and byte count. Both sources supply all frames and all takes for a scored scenario. Each score identifies its source. With the local archive missing, a clean checkout runs the scenario, reports its unavailable reference and checks the full bundled regression set. An unavailable reference can never earn a match. A new match is bundled before it enters the protected list. Use `--out <directory>` to save a report for an incomplete checkout.
+
+Set `REE_PHYSICS_ARCHIVE` to a shared archive root when moving between machines. The runner verifies files under `objects/<first two digest characters>/<sha256>.json`. Set `REE_PHYSICS_TRUTH_CACHE` for the separate raw take cache. `capture --pending` writes the current fixture format and `capture --resume <directory>` accepts held takes. `compact` aims below 5 MB for the repository selection while the 20 MB ceiling remains in force. Exclusive timings stay available to the named performance command.
+
+Use `compact --decimal group/name` when a fixture needs human-readable numbers in the repository. Later captures preserve that choice.
 
 The scoreboard lists errors and divergences first. Position and velocity errors are Euclidean distances from take 1. Linear velocity is in studs/s and angular velocity in rad/s. Rotation error is the shortest angle between orientations. The JSON includes each label’s first frame past tolerance, maximum and final errors, Roblox’s spread, and matched event offsets in frames. A positive offset means ree fired later. The row’s `missing` array lists the engine members ree reported as missing. You can read it even before the first capture.
 

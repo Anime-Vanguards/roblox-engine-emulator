@@ -17,14 +17,20 @@ function sparse() {
 	return { list, add(index, value) { list.push([index - previous, value]); previous = index; } };
 }
 
-export function packColumns(source) {
+const zigzag = value => ((value << 1) ^ (value >> 31)) >>> 0;
+const unzigzag = value => (value >>> 1) ^ -(value & 1);
+const bitCost = word => word ? 32 - Math.clz32(word) : 0;
+
+export function packColumns(source, compact = false) {
 	const columns = [], lengths = [], words = [];
+	const predictors = [];
 	const repeats = sparse(), corrections = sparse(), exceptions = sparse();
 	const float = new Float32Array(1), bits = new Uint32Array(float.buffer);
 	for (const column of source) {
 		if (!Array.isArray(column) || !column.every(numeric)) { columns.push(column); continue; }
 		columns.push(null);
 		lengths.push(column.length);
+		const start = words.length;
 		let previous = 0;
 		for (const entry of column) {
 			const index = words.length, value = Array.isArray(entry) ? entry[0] : entry;
@@ -47,12 +53,34 @@ export function packColumns(source) {
 			}
 			exceptions.add(index, value);
 		}
+		if (compact) {
+			// Compare previous-word XOR, signed first difference and signed second
+			// difference locally. The latter is often zero on constant-velocity runs.
+			const costs = [0, 0, 0];
+			let last = 0, delta = 0;
+			for (let i = start; i < words.length; i++) {
+				const step = words[i], cur = (last + step) >>> 0;
+				costs[0] += bitCost(cur ^ last);
+				costs[1] += bitCost(zigzag(step));
+				costs[2] += bitCost(zigzag(step - delta));
+				last = cur; delta = step;
+			}
+			const mode = costs.indexOf(Math.min(...costs));
+			predictors.push(mode);
+			last = 0; delta = 0;
+			for (let i = start; i < words.length; i++) {
+				const step = words[i], cur = (last + step) >>> 0;
+				words[i] = mode === 0 ? (cur ^ last) >>> 0 : zigzag(mode === 1 ? step : step - delta);
+				last = cur; delta = step;
+			}
+		}
 	}
 	if (!words.length) return null;
 	const size = words.length, planes = Buffer.allocUnsafe(size * 4);
 	for (let i = 0; i < size; i++) for (let b = 0; b < 4; b++) planes[b * size + i] = words[i] >>> (8 * b);
-	const header = Buffer.from(JSON.stringify([lengths, repeats.list, corrections.list, exceptions.list]) + "\n");
-	return { columns, floatColumns: brotliCompressSync(Buffer.concat([header, planes]), codecOptions).toString("base64") };
+	const header = Buffer.from(JSON.stringify([lengths, repeats.list, corrections.list, exceptions.list, ...(compact ? [predictors] : [])]) + "\n");
+	const options = compact ? { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } } : codecOptions;
+	return { columns, floatColumns: brotliCompressSync(Buffer.concat([header, planes]), options).toString("base64") };
 }
 
 // Exact powers of 10 in IEEE-754 float64 (5^k < 2^53 for 0 <= k <= 22), plus a 256-entry
@@ -123,11 +151,13 @@ export function unpackColumns(columns, encoded) {
 	const blob = brotliDecompressSync(Buffer.from(encoded, "base64"), { maxOutputLength: maxBytes });
 	const boundary = blob.indexOf(10);
 	if (boundary < 0) throw new Error("missing numeric truth header");
-	const [lengths, repeated, corrected, exceptional] = JSON.parse(blob.subarray(0, boundary).toString());
+	const [lengths, repeated, corrected, exceptional, predictors] = JSON.parse(blob.subarray(0, boundary).toString());
 	const planes = blob.subarray(boundary + 1), size = planes.length / 4;
 	if (!Array.isArray(lengths) || lengths.length !== columns.filter(c => c === null).length ||
 		!lengths.every(n => Number.isSafeInteger(n) && n >= 0) || lengths.reduce((n, k) => n + k, 0) !== size)
 		throw new Error("invalid compressed numeric truth columns");
+	if (predictors && (!Array.isArray(predictors) || predictors.length !== lengths.length || predictors.some(p => ![0,1,2].includes(p))))
+		throw new Error("invalid numeric column predictor");
 	const rep = unpackSparse(repeated, size, n => Number.isSafeInteger(n) && n > 0);
 	const cor = unpackSparse(corrected, size, n => Number.isSafeInteger(n) && Math.abs(n) < 128);
 	const exc = unpackSparse(exceptional, size, Number.isFinite);
@@ -140,12 +170,14 @@ export function unpackColumns(columns, encoded) {
 	const s2 = size * 2, s3 = size * 3;
 	return columns.map(column => {
 		if (column !== null) return column;
-		const len = lengths[next++];
+		const mode = predictors?.[next], len = lengths[next++];
 		const values = new Array(len);
-		let previous = 0;
+		let previous = 0, delta = 0;
 		for (let i = 0; i < len; i++, index++) {
 			const change = planes[index] | planes[size + index] << 8 | planes[s2 + index] << 16 | planes[s3 + index] << 24;
-			const cur = (previous + change) >>> 0;
+			const cur = mode === 0 ? (previous ^ change) >>> 0 :
+				(previous + (mode == null ? change : unzigzag(change)) + (mode === 2 ? delta : 0)) >>> 0;
+			delta = (cur - previous) >>> 0;
 			bits[0] = cur;
 			previous = cur;
 			let value;

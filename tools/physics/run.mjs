@@ -7,10 +7,11 @@ import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { here, scenarios, reeRun, studio, digest } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { atomic, budget, bytes, cacheDirectory, decode, keepAcceptedTakes, readTruth, recordedTimings, restoreCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { atomic, budget, bytes, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, protectFixture, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
-import { cohortEvidence, importCohorts } from "./cohorts.mjs";
+import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
 const passes = status => ["exact", "within-spread"].includes(status);
@@ -27,7 +28,7 @@ const guide = [
 function options(argv) {
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
-	if (["capture", "run", "score", "explain", "perf", "clock", "help"].includes(verb)) {
+	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "help"].includes(verb)) {
 		argv = argv.slice(1);
 		if (verb === "explain") {
 			if (!argv[0] || argv[0].startsWith("--")) throw new Error(`Choose a scenario, e.g. ${command} explain seed/ball-drop`);
@@ -39,7 +40,7 @@ function options(argv) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
-		if (["perf", "capture", "ci", "pending", "help"].includes(key)) opts[key] = true;
+		if (["perf", "capture", "ci", "pending", "help", "decimal"].includes(key)) opts[key] = true;
 		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
@@ -48,6 +49,7 @@ function options(argv) {
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
+	if (opts.decimal && (!opts.compact || !opts.names.length)) throw new Error("Use compact --decimal with the names of the fixtures to store as readable decimal JSON");
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
@@ -94,7 +96,7 @@ function capture(items, opts, scratch) {
 	let restored = 0;
 	if (opts.pending) items = items.filter(s => {
 		try {
-			const truth = readTruth(s, true);
+			const truth = opts.perf ? readTimingTruth(s) : readTruth(s, true);
 			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
 			if (takes.length >= opts.takes && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
@@ -153,7 +155,7 @@ function score(s, ran) {
 	}])));
 	const distributions = results.map(r => r.outcomeDistribution).filter(Boolean);
 	const target = Math.max(truth.takes.length, ...distributions.map(d => d.targetTakes));
-	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length, clocks,
+	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length, clocks, reference: referenceLocation(truth),
 		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
 			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
@@ -190,14 +192,15 @@ function inspectReeBinary(ree, needDigest) {
 }
 
 export function regression(row, known, active, previouslyMatched = false) {
-	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status);
+	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || Boolean(row.reference && row.reference.coverage !== "full");
+	if (row.reference?.coverage === "unavailable") return false;
 	if (Object.hasOwn(known.gaps, row.name)) return row.status === "error";
 	return active && row.status === "error" && row.error !== "missing truth";
 }
 
 export function updateKnown(known, previous, rows) {
 	const matched = new Set(known.matched);
-	for (const r of [...(previous?.rows ?? []), ...rows]) if (passes(r.status)) matched.add(r.name);
+	for (const r of [...(previous?.rows ?? []), ...rows]) if (passes(r.status) && (!r.reference || r.reference.coverage === "full")) matched.add(r.name);
 	const gaps = { ...known.gaps };
 	for (const r of rows) {
 		if (r.status !== "diverged" || !r.first) continue;
@@ -221,9 +224,15 @@ function outcomeCounts(row) {
 	}).join(" / ");
 }
 
+function referenceSummary(rows) {
+	const n = (storage, coverage) => rows.filter(r => r.reference?.storage === storage && r.reference.coverage === coverage).length;
+	return `Used ${n("repository","full")} full references from the repository and ${n("local archive","full")} from the local archive. ${n("local archive","unavailable")} archive objects unavailable.`;
+}
+
 function markdown(report) {
 	const { totals, engine } = report;
 	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors.`, "",
+		referenceSummary(report.rows), "",
 		"Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. A dash means no measurement. The time ratio divides ree milliseconds per simulated second by Roblox’s. A diverged scene can do different work on the two engines.", "",
 		"| Scenario | Status | Takes | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
@@ -276,6 +285,13 @@ export function main(argv) {
 			console.log("Next: " + command + " capture");
 			return;
 		}
+		if (opts.compact) {
+			const before = bytes();
+			for (const s of items) compactCohorts(s);
+			const r = opts.decimal ? compactCorpus(all, new Set(items.map(s => s.name))) : compactCorpus(items);
+			console.log(`${r.after} repository bytes (previously ${before}). ${r.bundled} full fixtures in the checkout, ${r.archived} full fixtures in the local archive.`);
+			console.log("Next: " + command + " run"); return;
+		}
 		if (opts.capture) { capture(items, opts, scratch); console.log("Next: " + command); return; }
 		const timed = new Set(opts.perf ? timingSelection(items, opts.names.length > 0) : []);
 		const supplemental = new Map([...timed].map(s => [s, cohortEvidence(s)]));
@@ -286,7 +302,7 @@ export function main(argv) {
 			const needsTiming = [...timed].filter(s => {
 				if ((supplemental.get(s)?.roles[s.context]?.length ?? 0) >= opts.takes) return false;
 				try {
-					const takes = recordedTimings(s, readTruth(s), cacheDirectory());
+					const takes = recordedTimings(s, readTimingTruth(s), cacheDirectory());
 					return takes.length < opts.takes || (s.cohorts.length && takes.some(t => Object.values(t).some(v => !v.timing?.series)));
 				} catch { return true; }
 			});
@@ -311,7 +327,8 @@ export function main(argv) {
 				const missing = [...new Set(runs[j].messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
 				let row, truth = null;
 				try { ({ row, truth } = score(s, runs[j])); }
-				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message }; }
+				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
+					...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
 				try {
 					const previousTiming = saved.get(s.name);
 					const evidence = supplemental.get(s) ?? (previousTiming?.coverage === "declared PH windows" ? cohortEvidence(s) : null);
@@ -320,7 +337,7 @@ export function main(argv) {
 						if (timed.has(s)) row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key };
 						else if (previousTiming?.key === key) row.perf = previousTiming;
 					} else if (timed.has(s) || saved.get(s.name)) {
-						truth ??= readTruth(s);
+						truth ??= readTimingTruth(s);
 						const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => {
 							const { series, observations, ...total } = timing;
 							return [side, { timing: s.cohorts.length ? timing : total }];
@@ -345,13 +362,18 @@ export function main(argv) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
 			console.log(`${timedRows.length} timed, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
 		} else console.log(`${rows.length} scenarios: ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
+		console.log(referenceSummary(rows));
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
-		if (opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json)) {
+		const incompleteProject = writeScoreboard && path.resolve(opts.out || here) === here && rows.some(r => r.reference?.coverage === "unavailable");
+		if (incompleteProject) console.error("The project scoreboard requires every archived reference. Use --out <directory> to save this checkout’s coverage.");
+		if (!incompleteProject && (opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json))) {
 			const out = path.resolve(opts.out || here);
 			if (out === here && !opts.names.length && !opts.explain && !opts.ci) {
 				const file = path.join(here, "known.json"), existing = read(file);
 				const next = updateKnown(existing, previous, rows);
+				const protectedSet = new Set(next.matched);
+				for (const s of items) if (protectedSet.has(s.name)) protectFixture(s);
 				if (JSON.stringify(next) !== JSON.stringify(existing)) atomic(file, JSON.stringify(next, null, 2) + "\n");
 			}
 			atomic(path.join(out, "scoreboard.md"), markdown(report));
@@ -373,7 +395,7 @@ export function main(argv) {
 			const missing = [...new Set([...known.matched, ...Object.keys(known.gaps), ...previouslyMatched])].filter(name => !all.some(s => s.name === name));
 			const failed = rows.filter(r => regression(r, known, active, previouslyMatched.has(r.name)));
 			if (failed.length || missing.length || bytes() > budget) throw new Error(`physics regression: ${[...failed.map(r => r.name), ...missing].join(", ")} (truth ${bytes()} bytes)`);
-		} else if (rows.some(r => r.status === "error" && !(opts.perf && r.error === "missing truth" && r.perf?.ratio != null)) || (opts.perf && timingErrors.length)) process.exitCode = 1;
+		} else if (rows.some(r => r.status === "error" && !(opts.perf && (r.error === "missing truth" || r.reference?.coverage === "unavailable") && r.perf?.ratio != null)) || (opts.perf && timingErrors.length)) process.exitCode = 1;
 		if (!opts.ci && worst) {
 			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? "") && !(opts.perf && r.perf?.ratio != null));
 			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : worst.first && !opts.explain ? " explain " + worst.name : " run";

@@ -8,6 +8,7 @@ import { regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
 import { attestStudio, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
+import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -328,6 +329,28 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 			assert.ok(fs.existsSync(path.join(scratch, "lost-sessions/1/session/native-result.json")));
 		}, path.join(root, "restart-cache"));
 		assert.equal(launches, 2);
+		const previousArchive = process.env.REE_PHYSICS_ARCHIVE;
+		try {
+			process.env.REE_PHYSICS_ARCHIVE = path.join(root, "physics-archive");
+			const distinct = { ...raw, sides: { server: lines(cube(3)) } };
+			const expected = fixture(s, [raw, distinct]), text = serializeFixture(expected), manifest = descriptor(expected, text);
+			assert.throws(() => readArchived(manifest), ArchiveUnavailable);
+			storeArchived(manifest, text);
+			assert.deepEqual(expandFixture(readArchived(manifest)), expected);
+			assert.notDeepEqual(expandFixture(readArchived(manifest)), fixture(s, [raw, raw]));
+			assert.throws(() => readArchived({ ...manifest, count: 3 }), /identity/);
+			assert.throws(() => readArchived({ ...manifest, scenarioHash: "another" }), /identity/);
+			const file = path.join(process.env.REE_PHYSICS_ARCHIVE, "objects", manifest.sha256.slice(0,2), manifest.sha256 + ".json");
+			atomic(file, text.slice(0,-1) + " ");
+			assert.throws(() => readArchived(manifest), /Corrupt/);
+			const unavailable = { name: s.name, status: "error", reference: { coverage: "unavailable" } };
+			assert.equal(regression(unavailable, { matched: [], gaps: { [s.name]: "known" } }, true), false);
+			assert.equal(regression(unavailable, { matched: [s.name], gaps: {} }, true), true);
+			assert.equal(regression({ ...unavailable, status: "exact" }, { matched: [s.name], gaps: {} }, true), true);
+		} finally {
+			if (previousArchive === undefined) delete process.env.REE_PHYSICS_ARCHIVE;
+			else process.env.REE_PHYSICS_ARCHIVE = previousArchive;
+		}
 	} finally {
 		if (path.dirname(fs.realpathSync(root)) === fs.realpathSync(os.tmpdir())) fs.rmSync(root, { recursive: true, force: true });
 	}

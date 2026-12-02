@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
+import { isDeepStrictEqual } from "node:util";
 import { attestedSession } from "./capture.mjs";
 import { digest, preludeHash, studio } from "./scenario.mjs";
 import { parseTrace } from "./trace.mjs";
@@ -8,10 +10,42 @@ import { expected, writeBudgeted } from "./truth.mjs";
 const filename = s => path.join(expected, s.name + ".timing.json");
 const read = f => JSON.parse(fs.readFileSync(f, "utf8"));
 
+function packEvidence(data) {
+	const samples = [];
+	const roles = Object.fromEntries(Object.entries(data.roles).map(([role, takes]) => [role, takes.map(t => {
+		const { series, ...identity } = t;
+		return { ...identity, seriesIndex: samples.push(series) - 1 };
+	})]));
+	const timingSeries = brotliCompressSync(Buffer.from(JSON.stringify(samples)), { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).toString("base64");
+	return { ...data, format: 2, roles, timingSeries };
+}
+
+function expandEvidence(stored) {
+	if (stored.format !== 2) return stored;
+	const { timingSeries, ...metadata } = stored;
+	const samples = JSON.parse(brotliDecompressSync(Buffer.from(timingSeries, "base64"), { maxOutputLength: 64 * 1024 * 1024 }));
+	let count = 0;
+	const roles = Object.fromEntries(Object.entries(metadata.roles).map(([role,takes]) => [role,takes.map(t => {
+		const { seriesIndex, ...identity } = t;
+		if (seriesIndex !== count++ || !Array.isArray(samples[seriesIndex])) throw new Error("invalid recorded cohort series");
+		return { ...identity, series: samples[seriesIndex] };
+	})]));
+	if (samples.length !== count) throw new Error("unused recorded cohort series");
+	return { ...metadata, format: 1, roles };
+}
+
+export function compactCohorts(s) {
+	const data = cohortEvidence(s);
+	if (!data) return;
+	const encoded = packEvidence(data);
+	if (!isDeepStrictEqual(expandEvidence(encoded), data)) throw new Error("cohort timing conversion changed a take");
+	writeBudgeted(filename(s), JSON.stringify(encoded) + "\n");
+}
+
 export function cohortEvidence(s) {
 	const file = filename(s);
 	if (!fs.existsSync(file)) return null;
-	const data = read(file);
+	const data = expandEvidence(read(file));
 	if (data.format !== 1 || data.studio !== studio || data.scenarioHash !== s.hash || data.scoringPreludeHash !== preludeHash)
 		throw new Error("stale cohort timing evidence for " + s.name);
 	if (!/^[0-9a-f]{64}$/.test(data.sourceHash) || !/^[0-9a-f]{64}$/.test(data.measurementPreludeHash) ||
@@ -87,7 +121,7 @@ export function importCohorts(s, manifestFile) {
 		result.roles[role] = takes;
 	}
 	if (!result.roles[s.context]) throw new Error("missing timing evidence for the scenario's role");
-	writeBudgeted(filename(s), JSON.stringify(result) + "\n");
+	writeBudgeted(filename(s), JSON.stringify(packEvidence(result)) + "\n");
 	return result;
 }
 
