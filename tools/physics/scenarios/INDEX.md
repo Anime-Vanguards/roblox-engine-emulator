@@ -60,6 +60,7 @@
 | `measure-constraints/pair-collision` | Two falling blocks measure a named pair’s collision filter as its constraint switches on and off. | `measurement`, `no-collision` |
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/servo-and-stops` | Three position step sizes reverse under two force budgets. Signed launches strike rotated hinge and slider stops. | `measurement`, `servo`, `angle-limit`, `slide-limit` |
+| `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
