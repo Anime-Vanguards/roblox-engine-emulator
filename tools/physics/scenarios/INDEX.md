@@ -373,6 +373,7 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [Standing dimensions](measure-humanoid/standing-dimensions.luau) | Independent left and right leg sizes, R15 root sizes and positive and zero HipHeight on wide floors. |
 | [Body height scaling](measure-humanoid/body-height-scale.luau) | Root, leg and HipHeight readbacks after a BodyHeightScale change with scaling enabled or disabled. |
 | [R15 attachment scaling](measure-humanoid/r15-scaling-layout.luau) | Derived HipHeight with varied shin geometry, root, hip and ankle attachments, and paired anatomical pivots. |
+| [R15 joint ownership](measure-humanoid/scaling-joint-owner.luau) | Same-callback scale getters and leg-chain clearance with Motor6Ds or AnimationConstraints parented to either joint endpoint. |
 | [Authored R15 scaling metadata](measure-humanoid/scaling-metadata.luau) | OriginalSize and OriginalPosition creation, persistence and live BodyHeightScale changes. |
 | [Floor footprint](measure-humanoid/floor-footprint.luau) | Edges, corners, rails, a thin sheet, a ball, a slope and another Humanoid. |
 | [Floor pad scan](measure-humanoid/floor-pad-scan.luau) | FloorMaterial and support over a small pad at 77 offsets for each rig type. |
