@@ -297,7 +297,7 @@
 | `limits/wall-thin-fast` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 850 studs/s. | `limits`, `speed`, `thin-wall` |
 | `limits/wall-thin-slow` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 28 studs/s. | `limits`, `speed`, `thin-wall` |
 | `machines/animated-bin-loader` | A kinematic animation joint carries a welded parcel to a belt. Disabling the joint drops the parcel, and the belt feeds it into the receiving tray. | `animation-constraint`, `weld`, `conveyor`, `release` |
-| `machines/belt-to-bin` | An anchored belt carries six crates over its lip and into a lower bin. | `conveyor`, `friction`, `catch`, `chaotic` |
+| `machines/belt-to-bin` | A belt drops six crates into a bin. Count the crates inside and those that touched its floor. | `conveyor`, `friction`, `catch`, `chaotic` |
 | `machines/bridge-load-release` | Releasing both ropes at one end tips a loaded bridge, dropping four crates onto a lower floor. | `rope`, `bridge`, `cargo`, `chaotic` |
 | `machines/counterweight-scoop` | A counterweighted arm lifts its tray and releases a loose token above the pivot. | `hinge`, `counterweight`, `cargo`, `chaotic` |
 | `machines/drawbridge-crossing` | A servo lowers a raised bridge before a rolling ball crosses the gap to a landing. | `hinge`, `servo`, `bridge`, `chaotic` |
