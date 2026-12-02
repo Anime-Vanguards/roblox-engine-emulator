@@ -172,7 +172,7 @@ export function caseFunction(s, side) {
 }
 
 export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, observeSteps = false) {
-	const span = s.replayDt?.reduce((total,dt)=>total+dt,1/60) ?? (s.frames+2)/60;
+	const span = s.replayDt?.reduce((total,dt)=>total+dt,(s.setupDt??[]).reduce((total,dt)=>total+dt,1/60)) ?? (s.frames+2)/60;
 	const seconds = Math.ceil(span*repeats) + 10;
 	const args = ["--roots", path.join(scratch, "empty"), "--seconds", String(seconds), "--run-context", s.context, ...extra];
 	function body(side) {

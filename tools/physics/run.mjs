@@ -14,6 +14,9 @@ import { parseTrace, compare, quantities } from "./trace.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, storedTiming, timingFlag } from "./timing-host.mjs";
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
+import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
+import { prepareTimeComparison } from "./time-alignment.mjs";
+import { setupDeltas, birthMeasurement, stepMeasurement } from "./birth.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
 const passes = status => ["exact", "within-spread"].includes(status);
@@ -44,7 +47,7 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing", "birth-ticks", "creation-residue"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -52,8 +55,21 @@ function options(argv) {
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
+	if (opts["birth-ticks"] != null && (opts.capture || opts.perf || opts.clock || opts.restore || opts.compact || opts.ci))
+		throw new Error("Use run or explain --birth-ticks N to select a native first-step count.");
+	const phase = opts["birth-ticks"] ?? (!opts.capture && !opts.perf && !opts.ci ? process.env.REE_PHYSICS_BIRTH_TICKS : null);
+	if (phase != null) {
+		if (!/^[0-7]$/.test(phase)) throw new Error("Choose a birth count from 0 through 7 fine steps.");
+		opts.birthTicks = Number(phase);
+		if (opts.out && path.resolve(opts.out) === here) throw new Error("Save a single-phase scoreboard in a separate --out directory.");
+	}
 	if (opts["birth-witness"] && (!opts.capture || opts.perf || opts.clock || opts["import-timing"]))
 		throw new Error("Use capture --birth-witness group/name for an instrumented motion recording.");
+	if (opts["creation-residue"] != null) {
+		if (!opts["birth-witness"] || !/^[0-3]$/.test(opts["creation-residue"]) || !opts.names.length || opts.pending || opts.resume)
+			throw new Error("Use capture group/name --birth-witness --creation-residue 0..3 for a fresh native phase control.");
+		opts.creationResidue=Number(opts["creation-residue"]);
+	}
 	if (opts["ree-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
 		throw new Error("Use perf --ree-only [group/name] with --json file to save the local PH timings.");
 	if (opts.restore && !opts.names.length) throw new Error("Choose the recordings to restore, e.g. node tools/physics/run.mjs restore seed/spinning-cube");
@@ -84,6 +100,8 @@ export function timingSelection(items, named) {
 }
 
 function capture(items, opts, scratch) {
+	if (opts.creationResidue != null && (!items.length || items.some(s=>s.context!==items[0].context || s.context==="loopback")))
+		throw new Error("Select one playing role for a targeted creation residue.");
 	if (opts["import-timing"]) {
 		if (items.length !== 1) throw new Error("Select the single scenario measured by the recording manifest");
 		const e = importCohorts(items[0], opts["import-timing"]);
@@ -117,7 +135,7 @@ function capture(items, opts, scratch) {
 	const resumed = {};
 	let accepted = 0;
 	items = items.filter(s => {
-		const n = resumeTakes(s, scratch, opts.takes, cache, mode, opts["birth-witness"]);
+		const n = opts.creationResidue == null ? resumeTakes(s, scratch, opts.takes, cache, mode, opts["birth-witness"]) : 0;
 		accepted += n;
 		if (n < opts.takes) { if (n) resumed[s.name] = n; return true; }
 		if (!opts.resume && mode === "trace" && s.context === "client" && read(path.join(scratch, s.name, "0.json")).clock !== "frame") {
@@ -130,7 +148,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: Boolean(opts["birth-witness"]), ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: Boolean(opts["birth-witness"]), creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -164,9 +182,13 @@ function readPhysicsSummary(summary) {
 	const chunks = [];
 	const errors = [];
 	const messages = [];
+	const packets = {};
 	for (const entry of summary.output || []) {
 		if (entry.kind === "print" && entry.message !== "@done") {
-			chunks.push(String(entry.message));
+			const message = String(entry.message);
+			const witness = /^PH-STEP (server|client) ([\s\S]*)$/.exec(message);
+			if (witness) (packets[witness[1]] ??= []).push(witness[2]);
+			else chunks.push(message);
 		} else if (entry.kind !== "print") {
 			const msg = String(entry.message);
 			const nl = msg.indexOf("\n");
@@ -174,15 +196,31 @@ function readPhysicsSummary(summary) {
 		}
 	}
 	if (!summary.done) errors.push(`the probe did not finish (status ${summary.status}${summary.failure ? `: ${summary.failure}` : ""})`);
-	return { chunks, messages, errors };
+	const witnesses = Object.fromEntries(Object.entries(packets).map(([role,parts]) => [role,JSON.parse(parts.join(""))]));
+	return { chunks, messages, errors, witnesses, physicsClock: summary.physicsClock, physicsClockBySide: summary.physicsClockBySide };
 }
 
 // Run all physics scenarios asynchronously through `ree run --batch -` in LPT order so
 // heavy scenarios start immediately and Node can prefetch truth/archive files in parallel.
 // Any job that does not complete cleanly in the batch falls back to `runBatch` (one-shot).
-async function runPhysicsBatchAsync(ree, items, scratch, extra) {
+export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTicks, observeSteps = false, worldPhase = null) {
 	if (!items.length) return [];
-	const runSpecs = items.map(s => reeRun(s, scratch, extra));
+	const runSpecs = items.map(s => {
+		if (!s.replayDt) return reeRun(s, scratch, extra, 1, false, observeSteps);
+		const moments=[1/60];
+		for (const delta of [...(s.setupDt ?? []), ...s.replayDt]) moments.push(moments.at(-1)+delta);
+		const file=path.join(scratch,"physical-times-"+digest(JSON.stringify(moments))+".json");
+		if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify(moments));
+		return reeRun(s,scratch,[...extra,"--frame-times",file],1,false,observeSteps);
+	});
+	const controlledEnv={...process.env};
+	if (worldPhase != null) {
+		delete controlledEnv.REE_PHYSICS_BIRTH_TICKS;
+		controlledEnv.REE_PHYSICS_WORLD_PHASE=String(worldPhase);
+	} else if (birthTicks != null) {
+		delete controlledEnv.REE_PHYSICS_WORLD_PHASE;
+		controlledEnv.REE_PHYSICS_BIRTH_TICKS=String(birthTicks);
+	}
 	const orderedIndices = items.map((_, idx) => idx);
 	if (items.length > 1) {
 		const weights = items.map(scenarioWeight);
@@ -218,9 +256,8 @@ async function runPhysicsBatchAsync(ree, items, scratch, extra) {
 			: Math.min(2_147_483_647, Math.max(30_000, waves * perJobMs + 30_000));
 		const payload = JSON.stringify({ workers, jobs });
 		// Avoid nested Rayon oversubscription when running multiple scenarios concurrently in one batch process.
-		const batchEnv = workers > 1 && !process.env.RAYON_NUM_THREADS
-			? { ...process.env, RAYON_NUM_THREADS: "1" }
-			: process.env;
+		const batchEnv = { ...controlledEnv };
+		if (workers > 1 && !batchEnv.RAYON_NUM_THREADS) batchEnv.RAYON_NUM_THREADS = "1";
 		const batchOut = await new Promise(resolve => {
 			const child = spawn(ree, ["run", "--batch", "-"], {
 				env: batchEnv,
@@ -272,8 +309,23 @@ async function runPhysicsBatchAsync(ree, items, scratch, extra) {
 	const missingIndices = [];
 	for (let i = 0; i < items.length; i++) if (!resultsByIdx[i]) missingIndices.push(i);
 	if (missingIndices.length) {
-		const fallback = runBatch(ree, missingIndices.map(i => runSpecs[i]));
-		for (let k = 0; k < missingIndices.length; k++) resultsByIdx[missingIndices[k]] = fallback[k];
+		if (birthTicks == null && worldPhase == null && !observeSteps) {
+			const fallback = runBatch(ree, missingIndices.map(i => runSpecs[i]));
+			for (let k = 0; k < missingIndices.length; k++) resultsByIdx[missingIndices[k]] = fallback[k];
+		} else {
+			for (const i of missingIndices) {
+				const run = runSpecs[i];
+				fs.writeFileSync(run.harness, run.text);
+				const one = spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
+					env: controlledEnv, encoding: "utf8", windowsHide: true,
+					timeout: 300_000, maxBuffer: 256 * 1024 * 1024,
+				});
+				try {
+					if (one.error || !SUMMARY_EXITS.includes(one.status)) throw one.error || new Error("ree exited " + one.status);
+					resultsByIdx[i] = readPhysicsSummary(JSON.parse(one.stdout.trim().split("\n").at(-1)));
+				} catch (error) { resultsByIdx[i] = { chunks: [], messages: [], errors: [error.message] }; }
+			}
+		}
 	}
 	return resultsByIdx;
 }
@@ -284,6 +336,27 @@ function timingSamplesKey(s, truth) {
 		return [side, { timing: s.cohorts.length ? timing : total }];
 	})));
 	return digest(JSON.stringify([truth.studio, truth.scenarioHash, truth.preludeHash, samples]));
+}
+
+function takeClocks(truth, decoded) {
+	return truth.takes.map((t,i) => Object.fromEntries(Object.entries(t).map(([side, v]) => {
+		const schedule=decoded[side][i].motionClock.dt?.map(Math.fround);
+		const clock={
+		clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { reason: v.clockReason } : {}),
+		...(v.birth ? { birth: v.birth } : {}),
+		...(v.creation ? { bodyCreations:{ allocations:v.creation.allocations, workspaceEntries:v.creation.workspaceEntries,
+			entryOnly:v.creation.entryOnly, residues:v.creation.residues } } : {}),
+		...(v.stepClock ? { physicalSteps: { held:v.stepClock.held, unknown:v.stepClock.unknown, rawSha256:v.stepClock.rawSha256 } } : {}),
+		};
+		if (v.birth && schedule) {
+			const setup=setupDeltas(v.birth.witness,v.creation?.table?.[1]);
+			clock.scheduleKey=digest(JSON.stringify([setup,schedule]));
+			clock.setupKnown=setup !== null;
+			Object.defineProperty(clock,"setupSchedule",{value:setup});
+			Object.defineProperty(clock,"schedule",{value:schedule});
+		}
+		return [side,clock];
+	})));
 }
 
 // Prefetch, decompress, and pre-decode expected/archived truths into dense Float64Array takes
@@ -300,9 +373,7 @@ async function prepareTruthsAsync(items, keepFullTruthSet) {
 			const sides = s.context === "loopback" ? ["server", "client"] : [s.context];
 			const decodedBySide = {};
 			for (const side of sides) decodedBySide[side] = decode(s, truth, side);
-			const clocks = truth.takes.map(t => Object.fromEntries(Object.entries(t).map(([side, v]) => [side, {
-				clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { reason: v.clockReason } : {}),
-			}])));
+			const clocks = takeClocks(truth,decodedBySide);
 			const keepFull = keepFullTruthSet.has(s);
 			const timingKey = !keepFull && timingTakes(truth).length ? timingSamplesKey(s, truth) : null;
 			prepared.set(s.name, {
@@ -321,7 +392,7 @@ async function prepareTruthsAsync(items, keepFullTruthSet) {
 	return { prefetched, prepared };
 }
 
-function score(s, ran, preparedEntry, prefetched) {
+function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	if (ran.errors.length) throw new Error([...ran.errors, ...ran.messages.filter(m => /error/i.test(m)).slice(0, 3)].join("\n"));
 	let decodedBySide, takesCount, clocks, reference, truth = null;
 	if (preparedEntry) {
@@ -332,16 +403,39 @@ function score(s, ran, preparedEntry, prefetched) {
 		decodedBySide = {};
 		for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) decodedBySide[side] = decode(s, truth, side);
 		takesCount = truth.takes.length;
-		clocks = truth.takes.map(t => Object.fromEntries(Object.entries(t).map(([side, v]) => [side, {
-			clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { reason: v.clockReason } : {}),
-		}])));
+		clocks = takeClocks(truth,decodedBySide);
 		reference = referenceLocation(truth);
 	}
 	const sides = {};
-	const sourceChunks = ran.chunks ?? ran.lines;
 	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
-		const actual = parseTrace(sourceChunks, s.frames, 1, s.context === "loopback" ? side + "> " : null);
-		sides[side] = compare(s, actual, decodedBySide[side]);
+		const takes = decodedBySide[side], roleClocks = clocks.map(t => t[side]);
+		const replay = group => replays?.get(group.key) ?? ran;
+		const actual = run => {
+			if (run.errors.length) throw new Error(run.errors.join("\n"));
+			const trace = parseTrace(run.chunks ?? run.lines, s.frames, 1, s.context === "loopback" ? side + "> " : null);
+			const witness = run.witnesses?.[side];
+			if (witness?.samples && roleClocks.some(c => c.physicalSteps)) {
+				const clock = stepMeasurement(witness,s.frames);
+				trace.motionClock = { source:"measured fine steps", ticks:clock.ticks, integrations:clock.integrations, dt:clock.dt, reasons:clock.reasons };
+			}
+			return trace;
+		};
+		sides[side] = compareBirthPhases(roleClocks, requestedPhase,
+			(ticks,group) => {
+				const run = replay(group);
+				if (run.errors.length) throw new Error(`Birth replay ${ticks} failed: ${run.errors.join(", ")}`);
+				const clock = run.physicsClockBySide?.[side] ?? run.physicsClock;
+				if (!clock || !run.witnesses?.[side]) return clock;
+				const witness=run.witnesses?.[side];
+				const measured=witness && birthMeasurement(witness);
+				const dt=witness?.samples && group.schedule && stepMeasurement(witness,s.frames).dt;
+				return { ...clock, measuredBirthTicks: measured?.ticks ?? null, measuredWorldPhase:measured?.worldPhase ?? null,
+					setupRecorded:group.setupSchedule != null,
+					scheduleConfirmed:Boolean(group.setupSchedule != null && witness?.setupPosts===group.setupSchedule.length && dt && dt.length===group.schedule.length && dt.every((v,i)=>Math.fround(v)===Math.fround(group.schedule[i]))) };
+			},
+			(ticks, indices, group) => compare(s, actual(replay(group)), indices.map(i => takes[i])),
+			() => compare(s, actual(ran), takes),
+			() => prepareTimeComparison(s.frames, actual(ran), takes).summary);
 	}
 	const results = Object.values(sides);
 	const status = results.some(r => r.status === "diverged") ? "diverged" : statuses.find(st => results.some(r => r.status === st));
@@ -354,8 +448,13 @@ function score(s, ran, preparedEntry, prefetched) {
 	const distributions = results.map(r => r.outcomeDistribution).filter(Boolean);
 	const target = Math.max(takesCount, ...distributions.map(d => d.targetTakes));
 	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: takesCount, clocks, reference,
+		bitExact:results.every(r=>r.status==="exact"&&r.precision?.bitExact),
+		maxUlp:Object.fromEntries(["position","rotation","linear","angular"].map(k=>{
+			const values=results.map(r=>r.precision?.maxUlp[k]).filter(Number.isFinite);
+			return [k,values.length?Math.max(...values):null];
+		})),
 		timeCoverage: results.every(r => r.alignment.coverage === "full") ? "full" : "partial",
-		...(status === "error" ? { error: "incomplete simulated-time coverage" } : {}),
+		...(status === "error" ? { error: results.find(r => r.error === "incomplete birth-phase coverage")?.error ?? "incomplete simulated-time coverage" } : {}),
 		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
 			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
@@ -393,7 +492,7 @@ function inspectReeBinary(ree, needDigest) {
 
 export function regression(row, known, active, previouslyMatched = false) {
 	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || row.timeCoverage === "partial" || Boolean(row.reference && row.reference.coverage !== "full");
-	if (row.error === "incomplete simulated-time coverage") return false;
+	if (row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") return false;
 	if (row.reference?.coverage === "unavailable") return false;
 	if (Object.hasOwn(known.gaps, row.name)) return row.status === "error";
 	return active && row.status === "error" && row.error !== "missing truth";
@@ -404,6 +503,10 @@ export function updateKnown(known, previous, rows) {
 	for (const r of [...(previous?.rows ?? []), ...rows]) if (passes(r.status) && r.timeCoverage !== "partial" && (!r.reference || r.reference.coverage === "full")) matched.add(r.name);
 	const gaps = { ...known.gaps };
 	for (const r of rows) {
+		if (r.error === "incomplete birth-phase coverage") {
+			gaps[r.name] = "A complete comparison needs matching verified body birth phases on both engines.";
+			continue;
+		}
 		if (r.error === "incomplete simulated-time coverage") {
 			gaps[r.name] = "The shared observations fit, but the simulated-time comparison is incomplete.";
 			continue;
@@ -441,17 +544,21 @@ function timeLabel(row) {
 		const a = result.alignment;
 		if (!a) return "frame index";
 		const coverage = a.coverage === "partial" ? `, partial (PH${a.lastGridFrame}/${a.requestedFrames})` : "";
-		return (row.context === "loopback" ? side + " " : "") + a.method + coverage;
+		const phase = result.birthPhase;
+		const counts = phase?.groups.filter(g => g.status || g.result).map(g => g.ticks) ?? [];
+		const birth = phase ? ", birth " + (counts.length ? counts.join("/") + " ticks" : "unverified") : "";
+		return (row.context === "loopback" ? side + " " : "") + a.method + coverage + birth;
 	}).join(" / ");
 }
 
 function scoreSummary(totals, rows) {
 	const missing = rows.filter(r => r.error === "missing truth").length;
 	const partial = rows.filter(r => r.error === "incomplete simulated-time coverage").length;
+	const phase = rows.filter(r => r.error === "incomplete birth-phase coverage").length;
 	const unavailable = rows.filter(r => r.reference?.coverage === "unavailable").length;
-	const other = totals.error - missing - partial - unavailable;
+	const other = totals.error - missing - partial - phase - unavailable;
 	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} incomplete time comparison${partial === 1 ? "" : "s"}` +
-		(unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
+		(phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
 }
 
 export function markdown(report) {
@@ -470,6 +577,7 @@ export function markdown(report) {
 	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
+		`${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"Each normal-clock take uses its own cumulative PostSimulation time. Position and velocity use linear interpolation and rotations use the shortest quaternion arc on ree’s 60 Hz grid. Final error and spread stop at the last shared sample. Verified frame clocks use their recorded samples directly. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
 		`Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. At ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
 		"| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
@@ -486,23 +594,31 @@ export function markdown(report) {
 
 function explain(r) {
 	if (r.sides) console.log("Alignment: " + timeLabel(r));
+	for (const [side, data] of Object.entries(r.sides ?? {})) {
+		const phase = data.birthPhase;
+		if (!phase) continue;
+		for (const group of phase.groups) console.log(`${side} birth ${group.ticks}: Studio takes ${group.takes.join(", ")}, ree ${group.effective?.birthTicks ?? "unknown"} (${group.effective?.source ?? "unreported"}), ${group.result?.status ?? group.status ?? group.reason}.`);
+		if (phase.unknown.length) console.log(`${side} unclassified takes: ${phase.unknown.map(t => t.take + " (" + t.reason + ")").join(", ")}.`);
+	}
 	if (r.sampling) console.log("Roblox outcomes: " + outcomeCounts(r));
 	if (!r.first) {
 		console.log(r.name, r.status, r.error ?? "");
 		if (r.error === "incomplete simulated-time coverage") console.log("The shared observations fit. A full motion comparison needs a capture that covers the complete interval.");
+		if (r.error === "incomplete birth-phase coverage") console.log("Use a ree release that reports physicsClock and select a measured count, or capture a qualified birth witness.");
 		return;
 	}
 	const d = r.first;
+	const takeNumber = i => d.nativeTakes?.[i] ?? i + 1;
 	console.log(`\n${r.name}, frame ${d.frame} (${d.side}), ${d.label}, ${d.field}`);
 	if (d.time) {
 		console.log(`${d.time.basis}, ${fmt(d.time.seconds)} s on ree`);
 		for (const [i, source] of (d.time.robloxSources ?? []).entries()) {
-			if (source?.sourceFrames) console.log(`  Roblox ${i+1}: PH ${source.sourceFrames.join("–")}, ${source.seconds.map(fmt).join("–")} s, weight ${fmt(source.weight)}`);
-			else if (source) console.log(`  Roblox ${i+1}: authored PH ${source.ph}, ${source.intervalSeconds?.map(fmt).join("–") ?? "unknown"} s`);
+			if (source?.sourceFrames) console.log(`  Roblox ${takeNumber(i)}: PH ${source.sourceFrames.join("–")}, ${source.seconds.map(fmt).join("–")} s, weight ${fmt(source.weight)}`);
+			else if (source) console.log(`  Roblox ${takeNumber(i)}: authored PH ${source.ph}, ${source.intervalSeconds?.map(fmt).join("–") ?? "unknown"} s`);
 		}
 	}
 	if (d.outside?.length) console.log("Outside tolerance: " + d.outside.join(", "));
-	const headers = ["quantity", "ree", ...d.roblox.map((_, i) => "Roblox " + (i + 1))];
+	const headers = ["quantity", "ree", ...d.roblox.map((_, i) => "Roblox " + takeNumber(i))];
 	console.log(headers.join("\t"));
 	if (d.field === "pose and velocities" || d.field === "humanoid") {
 		const fields = quantities[d.field === "humanoid" ? "h" : "f"];
@@ -594,7 +710,7 @@ export async function main(argv) {
 			});
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
 		}
-		const writeScoreboard = Boolean(opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json));
+		const writeScoreboard = Boolean(opts.out || (opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
 		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
 		const { active, build } = inspectReeBinary(ree, !opts.ci && (needPrevious || Boolean(opts.json)));
 		process.env.REE_PHYSICS = "1";
@@ -602,7 +718,7 @@ export async function main(argv) {
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(here, "scoreboard.json");
 		const [runs, previous, truthPrep, expectedBytes] = await Promise.all([
-			runPhysicsBatchAsync(ree, items, scratch, extra),
+			runPhysicsBatchAsync(ree, items, scratch, extra, opts.birthTicks),
 			needPrevious
 				? fsp.readFile(previousFile, "utf8").then(JSON.parse).catch(err => (err.code === "ENOENT" ? null : Promise.reject(err)))
 				: Promise.resolve(null),
@@ -610,14 +726,17 @@ export async function main(argv) {
 			opts.ci ? bytesAsync() : Promise.resolve(null),
 		]);
 		const { prefetched, prepared } = truthPrep;
+		const replays = await replayBirthPhases(items, runs, prepared, opts.birthTicks,
+			(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase));
 		const saved = new Map((previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
 		const rows = [];
 		for (let j = 0; j < items.length; j++) {
 			const s = items[j];
-			const missing = [...new Set(runs[j].messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
+			const messages = [runs[j], ...(replays.get(s)?.values() ?? [])].flatMap(run => run.messages);
+			const missing = [...new Set(messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
 			const prepEntry = prepared.get(s.name);
 			let row, truth = null;
-			try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched)); }
+			try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks)); }
 			catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
 				...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
 			try {
@@ -644,7 +763,8 @@ export async function main(argv) {
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
-		const report = { studio, engine: active ? "physics on" : "legacy free flight", build, totals, rows };
+		const report = { studio, engine: active ? "physics on" : "legacy free flight", build,
+			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
 		const worst = rows.find(r => r.status === "diverged") ?? rows[0];
 		const timedRows = rows.filter(r => r.perf && !r.perf.error);
 		if (opts.perf && opts.names.length && timedRows.length) {
@@ -657,7 +777,7 @@ export async function main(argv) {
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
 		const incompleteProject = writeScoreboard && path.resolve(opts.out || here) === here && rows.some(r => r.reference?.coverage === "unavailable");
 		if (incompleteProject) console.error("The project scoreboard requires every archived reference. Use --out <directory> to save this checkout’s coverage.");
-		if (!incompleteProject && (opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json))) {
+		if (!incompleteProject && writeScoreboard) {
 			const out = path.resolve(opts.out || here);
 			if (out === here && !opts.names.length && !opts.explain && !opts.ci) {
 				const file = path.join(here, "known.json"), existing = read(file);

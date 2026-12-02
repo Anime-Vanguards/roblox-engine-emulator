@@ -3,7 +3,9 @@ import test from "node:test";
 import { studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
-import { birthMeasurement, creationInventory, stepMeasurement, timeResidue } from "./birth.mjs";
+import { birthMeasurement, creationInventory, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
+import { compareBirthPhases, effectivePhase } from "./birth-comparison.mjs";
+import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
@@ -19,6 +21,33 @@ import path from "node:path";
 import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
+
+test("the free witness distinguishes fine, half and coarse integrations at equal callback deltas", () => {
+	const schedules = [[1,1,1,1], [4], [], [2,2], [1,4]];
+	let x=0, y=12, vy=0, tick=0;
+	const at=()=>({p:[x,y,3],v:[15,vy,0],g:240,distributedGameTime:String(tick/240)});
+	const initial=at(), samples=[];
+	let first;
+	for (const steps of schedules) {
+		for (const stride of steps) { vy-=stride; y+=vy*stride/240; x+=stride/16;tick+=stride; }
+		first??=at();
+		samples.push([x,Math.fround(y),3,15,vy,0,240,240,Math.fround(1/60),tick/240,1].join(","));
+	}
+	const w={version:2,sampleFormat:2,signal:"Heartbeat",sceneDgt:"0",born:initial,ph0:initial,ph1:first,
+		preGravity:240,setupPosts:0,dt:Math.fround(1/60),samples:samples.join(" ")};
+	const measured=stepMeasurement(w,5);
+	assert.deepEqual(measured.ticks,[4,4,0,4,5]);
+	assert.deepEqual(measured.integrations.map(v=>[v.count,v.fine,v.half,v.coarse]),[[4,4,0,0],[1,0,0,1],[0,0,0,0],[2,0,2,0],[2,1,0,1]]);
+	assert.deepEqual(measured.held,[3]);assert.deepEqual(measured.unknown,[]);
+	assert.ok(Math.abs(measured.sumSquared[0]-4)<.002);assert.ok(Math.abs(measured.sumSquared[1]-16)<.002);
+	assert.equal(birthMeasurement(w).nominalPredictionConfirmed,true);
+	assert.equal(timeResidue("19.587500000000002"),1);
+	assert.equal(timeResidue(""),null);
+	assert.deepEqual(creationInventory({strings:["Part"],times:["0.0125"],rows:[[1,1,0,1,1,1],[1,3,0,1,1,1]]},5).residues,[3]);
+	const bad=[...samples];bad[2]=bad[2].replace(/,1$/,",0");
+	assert.deepEqual(stepMeasurement({...w,samples:bad.join(" ")},5).unknown,[3]);
+	assert.throws(()=>stepMeasurement(w,5,Array(5).fill(.025)),/different PH/);
+});
 
 test("the birth witness assigns only a measured, nominal first gravity interval", () => {
 	const at = (x, vy, g = 96) => ({ p: [x, 1024, 16384], v: [15, vy, 0], g });
@@ -36,12 +65,60 @@ test("the birth witness assigns only a measured, nominal first gravity interval"
 	}
 	assert.throws(() => birthMeasurement(null), /Incomplete physics birth witness/);
 });
+
+test("each ree birth phase uses only the native takes measured in that phase", () => {
+	const at = (x, vy) => ({ p: [x, 1024, 16384], v: [15, vy, 0], g: 96 });
+	function native(ticks, sessionId) {
+		const witness = {version:1, signal:"Heartbeat", born:at(0,0), setupPosts:0, ph0:at(0,0),
+			ph1:at(ticks / 16,-ticks * 96 / 240), preGravity:96, dt:1/60 };
+		return {birth:{...birthMeasurement(witness), clockId:"test-clock", sessionId}};
+	}
+	const clocks = [native(5,"a"), native(7,"b"), native(5,"c")];
+	const aligned = { coverage: "full", method:"verified 60 Hz", lastGridFrame:2 };
+	const group = (ticks, indices) => {
+		assert.deepEqual(indices, ticks === 5 ? [0,2] : [1]);
+		const quantities = {position:ticks,linear:0,angular:0,rotation:0};
+		return { status:ticks === 7 ? "diverged" : "exact", first:ticks === 7 ? {frame:1} : null,
+			max:quantities,final:quantities,spread:quantities,alignment:aligned,events:{matched:1,missing:0,extra:0} };
+	};
+	const clock = n => ({method:"Adaptive",source:"override",birthTicks:n});
+	const noCrossPhase = () => assert.fail("cross-phase comparison");
+	const compare = (native, requested, effective) => compareBirthPhases(native, requested, effective, group, noCrossPhase, () => aligned);
+	const full = compare(clocks,null,clock);
+	assert.equal(full.status,"diverged"); assert.equal(full.max.position,7); assert.equal(full.first.birthTicks,7);
+	assert.deepEqual(full.first.nativeTakes,[2]); assert.equal(full.events.matched,2);
+	assert.deepEqual(full.birthPhase.groups.map(g=>g.sessions),[["a","c"],["b"]]);
+	const selected=compare(clocks,5,clock);
+	assert.equal(selected.status,"exact");assert.equal(selected.birthPhase.groups[0].status,"exact");assert.deepEqual(selected.birthPhase.excluded,[7]);
+	assert.equal(compare(clocks,6,clock).error,"incomplete birth-phase coverage");
+	assert.equal(compare(clocks,null,()=>null).first,null);
+	assert.equal(compare([clocks[0],{},clocks[2]],null,clock).error,"incomplete birth-phase coverage");
+	assert.equal(compare(clocks,5,()=>({method:"Adaptive",source:"default",birthTicks:5})).max.position,null);
+	assert.ok(effectivePhase({method:"Fixed",source:"fixed",birthTicks:4},4));
+	assert.ok(!effectivePhase({method:"Fixed",source:"fixed",birthTicks:4},6));
+});
 const row = (frame, x = 0, sign = 1) => `f${frame} cube ${x} 0 0 0 0 0 ${sign} 0 0 0 0 0 0`;
 const lines = values => [...values, "PH-END " + values.length].join("\n");
 const trace = (values, frames = 2) => parseTrace(lines(values), frames);
 const cube = x => [row(0), row(1, x), row(2, x)];
 
 const clocked = (observation, dt) => ({ ...observation, motionClock: dt ? { source: "PostSimulation", dt } : { source: "verified frame clock" } });
+
+test("physical holds must match and unknown or missing witnesses cannot inherit callback time", () => {
+	const scene={...s,frames:4}, base=trace([0,1,2,3,4].map(f=>row(f)),4);
+	const physical=ticks=>({...base,motionClock:{source:"measured fine steps",ticks,dt:Array(4).fill(1/60)}});
+	const a=physical([5,4,0,4]), b=physical([4,4,4,4]);
+	const same=compare(scene,a,[a,a]);
+	assert.equal(same.status,"exact");assert.equal(same.alignment.commonSeconds,13/240);
+	assert.deepEqual(same.alignment.takes[0].physical.heldFrames,[3]);
+	const lost=compare(scene,b,[a,a]);
+	assert.equal(lost.alignment.coverage,"partial");assert.equal(lost.alignment.lastGridFrame,2);
+	assert.equal(lost.alignment.takes[0].physical.assessedThroughPH,2);
+	const bad=compare(scene,b,[physical([4,null,4,4])]);
+	assert.equal(bad.alignment.lastGridFrame,1);assert.deepEqual(bad.alignment.takes[0].physical.unknownFrames,[2]);
+	assert.equal(compare(scene,base,[a]).alignment.lastGridFrame,0);
+	assert.equal(compare(scene,b,[a,clocked(base,Array(4).fill(1/60))]).alignment.lastGridFrame,0);
+});
 
 test("normal motion and between-take spread share the ree clock; exact samples keep their values", () => {
 	const scene = { ...s, frames: 4 };
@@ -749,4 +826,43 @@ test("a rejected motion clock stops before the scene and records its native repl
 	assert.equal(new Set(requests).size, 2);
 	assert.deepEqual(saved.map(e => e.clock), ["unselected", "unselected"]);
 	assert.deepEqual(saved.map(e => e.reply), requests.map(tag => "BAD\t" + tag));
+});
+
+test("repeatable traces use binary32 spacing and physical absolute floors", () => {
+	const u = spacing(16);
+	assert.ok(close32(16, 16 + 8 * u));
+	assert.ok(!close32(16, 16 + 9 * u));
+	assert.ok(close32(5.99725437, 5.99725485));
+	assert.ok(close32(0, 2.13e-13));
+	assert.ok(!close32(0, 1.1e-6));
+	const quarter = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+	assert.equal(rotationExcess(8 * spacing(90), quarter, 0, quarter, 0), 0);
+	assert.ok(rotationExcess(9 * spacing(90), quarter, 0, quarter, 0) > 0);
+	const identity = [0,0,0,1];
+	assert.equal(rotationExcess(1e-5, identity, 0, identity, 0), 0);
+	assert.ok(rotationExcess(1.1e-5, identity, 0, identity, 0) > 0);
+	const raw = [0, 1, 2].map(i => row(i, 0));
+	const negative = trace(raw.map(line => line.replace("cube 0 ", "cube -0 ")));
+	const native = trace(raw);
+	const result = compare(s, negative, [native, native]);
+	assert.equal(result.status, "exact");
+	assert.equal(result.precision.bitExact, false);
+	assert.equal(result.precision.maxUlp.position, 0);
+	assert.equal(compare(s, native, [native, native]).precision.bitExact, true);
+});
+
+test("a measured DGT selects a replay even when the solver's observed impulse differs", () => {
+	const native = {worldPhase: 1};
+	const ree = {phaseVersion: 2, worldPhase: 1, phaseSource: "override", measuredWorldPhase: 1,
+		measuredBirthTicks: 5, scheduleConfirmed: true};
+	assert.ok(effectivePhase(ree, 7, native));
+	assert.ok(!effectivePhase({...ree, measuredWorldPhase: 3}, 7, native));
+	assert.ok(!effectivePhase({...ree, scheduleConfirmed: false}, 7, native));
+});
+
+test("setup yields replay the measured durations and require every intervening callback", () => {
+	const witness = {setupPosts: 2, sceneDgt: "1", ph0: {distributedGameTime: String(1+8/240)}};
+	assert.deepEqual(setupDeltas(witness, [1, 1+3/240, 1+8/240]), [Math.fround(3/240), Math.fround(5/240)]);
+	assert.equal(setupDeltas(witness, [1]), null);
+	assert.deepEqual(setupDeltas({setupPosts: 0}), []);
 });

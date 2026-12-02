@@ -4,6 +4,21 @@ export function timeResidue(time) {
 	return Math.round(Number(time) * 240) % 4;
 }
 
+
+// A scene can yield while creating its bodies. When every pre-PH0 callback has
+// a creation timestamp, consecutive DGT readings recover the original intervals.
+export function setupDeltas(witness, creationTimes = []) {
+	const count = witness.setupPosts;
+	if (count === 0) return [];
+	if (!Number.isSafeInteger(count) || count < 0) return null;
+	const origin = Number(witness.sceneDgt), end = Number(witness.ph0?.distributedGameTime);
+	if (!Number.isFinite(origin) || !Number.isFinite(end) || end <= origin) return null;
+	const moments = [...new Set([origin, ...creationTimes.map(Number), end])]
+		.filter(t => t >= origin && t <= end).sort((a,b) => a-b);
+	if (moments.length !== count + 1) return null;
+	return moments.slice(1).map((t, i) => Math.fround(t - moments[i]));
+}
+
 export function creationInventory(raw, frames) {
 	if (!raw) return null;
 	const { strings, times, rows } = raw;

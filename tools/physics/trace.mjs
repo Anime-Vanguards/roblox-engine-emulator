@@ -1,3 +1,4 @@
+import { close32, rotationExcess, precisionOnGrid } from "./precision.mjs";
 import { endpointDistribution, rangeDistribution } from "./outcome-distribution.mjs";
 import { eventTimeGrade, possibleBoundaryPairs, prepareTimeComparison } from "./time-alignment.mjs";
 
@@ -503,40 +504,10 @@ export function parseTrace(input, frames, perfFrom = 1, linePrefix = null) {
 	return { items, events, notes, timing, samples };
 }
 
-// Bit-exact replacement for Math.max(2 ** -149, 2 ** (Math.floor(Math.log2(Math.abs(value))) - 23))
-// using IEEE-754 float64 exponent bits (zero transcendental calls).
-const MIN_EPS = 2 ** -149;
-const _f64Buf = new Float64Array(1);
-const _u32Buf = new Uint32Array(_f64Buf.buffer);
-function eps(value) {
-	const a = value < 0 ? -value : value;
-	if (a < 1.1754943508222875e-38) return MIN_EPS;
-	_f64Buf[0] = a;
-	const exp = ((_u32Buf[1] >>> 20) & 0x7ff) - 1023;
-	_u32Buf[0] = 0;
-	_u32Buf[1] = (exp - 23 + 1023) << 20;
-	return _f64Buf[0];
-}
-
-const F32_ULP_BOUND = 2 ** -23;
-
-function ulpNum(a, b) {
-	if (a === b) return true;
-	const d = a - b;
-	const ad = d < 0 ? -d : d;
-	const aa = a < 0 ? -a : a;
-	const ab = b < 0 ? -b : b;
-	const m = aa > ab ? aa : ab;
-	if (ad > m * F32_ULP_BOUND && ad > MIN_EPS) return false;
-	const ea = eps(a);
-	const eb = eps(b);
-	return ad <= (ea > eb ? ea : eb);
-}
-
+const ulpNum = close32;
 const ulp = (a, b) => typeof a === "number" && typeof b === "number" && ulpNum(a, b);
 const emptyErrors = () => ({ position: null, rotation: null, linear: null, angular: null });
 const keys = maps => new Set(maps.flatMap(m => [...m.keys()]));
-const rotationEpsilon = (2 ** -23) * 2 * 180 / Math.PI;
 
 export const quantities = {
 	f: "px py pz qx qy qz qw vx vy vz wx wy wz".split(" "),
@@ -561,6 +532,8 @@ function angle4WithNorms(ax, ay, az, aw, ma, bx, by, bz, bw, mb) {
 }
 
 function angle4(ax, ay, az, aw, bx, by, bz, bw) {
+	ax=Math.fround(ax); ay=Math.fround(ay); az=Math.fround(az); aw=Math.fround(aw);
+	bx=Math.fround(bx); by=Math.fround(by); bz=Math.fround(bz); bw=Math.fround(bw);
 	if (ax === bx && ay === by && az === bz && aw === bw) return 0;
 	const ma = hypot4(ax, ay, az, aw);
 	const mb = hypot4(bx, by, bz, bw);
@@ -638,15 +611,15 @@ function rowFitGeneric(kind, actual, truth, outside) {
 		let worst = 0;
 		for (let i = 0; i < valid.length; i++) {
 			const ang = angleArr(actual, valid[i]);
-			if (ang > worst) worst = ang;
+			worst = Math.max(worst,rotationExcess(ang,actual,3,valid[i],3));
 		}
-		if (worst > rotationEpsilon) {
+		if (worst > 0) {
 			let spread = 0;
 			for (let i = 1; i < valid.length; i++) for (let j = 0; j < i; j++) {
 				const s = angleArr(valid[i], valid[j]);
 				if (s > spread) spread = s;
 			}
-			const fit = worst <= spread + rotationEpsilon ? 1 : 2;
+			const fit = worst <= spread ? 1 : 2;
 			if (fit === 2 && outside) outside.push("rotation");
 			if (fit > grade) grade = fit;
 		}
@@ -794,10 +767,16 @@ function endpointParts(traces, frames) {
 }
 
 export function compare(s, actual, takes) {
-	if (!takes.some(t => t.motionClock)) return compareOnGrid(s, actual, takes);
+	if (!takes.some(t => t.motionClock)) {
+		const result=compareOnGrid(s,actual,takes);
+		result.precision=precisionOnGrid(actual,takes,s.frames,angleArr);
+		return result;
+	}
 	const aligned = prepareTimeComparison(s.frames, actual, takes);
 	const result = compareOnGrid({ ...s, frames: aligned.frames }, aligned.actual, aligned.takes);
 	result.alignment = aligned.summary;
+	result.precision=precisionOnGrid(aligned.actual,aligned.takes,aligned.frames,angleArr);
+	if (aligned.summary.coverage!=="full") result.precision.bitExact=false;
 	if (result.first) result.first.time = aligned.describe(result.first);
 	if (aligned.summary.coverage === "partial" && result.status !== "diverged") {
 		result.assessedStatus = result.status;
@@ -935,26 +914,11 @@ function compareOnGrid(s, actual, takes, retry) {
 					const ax = aF64[b + 3], ay = aF64[b + 4], az = aF64[b + 5], aw = aF64[b + 6];
 					const r0x = r0F64[b + 3], r0y = r0F64[b + 4], r0z = r0F64[b + 5], r0w = r0F64[b + 6];
 					const r1x = r1F64[b + 3], r1y = r1F64[b + 4], r1z = r1F64[b + 5], r1w = r1F64[b + 6];
-					let ang0, ang1, rotSpread;
-					if (r0x === r1x && r0y === r1y && r0z === r1z && r0w === r1w) {
-						rotSpread = 0;
-						ang0 = angle4(ax, ay, az, aw, r0x, r0y, r0z, r0w);
-						ang1 = ang0;
-					} else {
-						const eq0 = ax === r0x && ay === r0y && az === r0z && aw === r0w;
-						const eq1 = ax === r1x && ay === r1y && az === r1z && aw === r1w;
-						const ma = (eq0 && eq1) ? 0 : hypot4(ax, ay, az, aw);
-						const m0 = hypot4(r0x, r0y, r0z, r0w);
-						const m1 = hypot4(r1x, r1y, r1z, r1w);
-						ang0 = eq0 ? 0 : angle4WithNorms(ax, ay, az, aw, ma, r0x, r0y, r0z, r0w, m0);
-						ang1 = eq1 ? 0 : angle4WithNorms(ax, ay, az, aw, ma, r1x, r1y, r1z, r1w, m1);
-						rotSpread = angle4WithNorms(r0x, r0y, r0z, r0w, m0, r1x, r1y, r1z, r1w, m1);
-					}
-					const worst = ang0 > ang1 ? ang0 : ang1;
-					if (worst > rotationEpsilon) {
-						const rfit = worst <= rotSpread + rotationEpsilon ? 1 : 2;
-						if (rfit > level) level = rfit;
-					}
+					const ang0=angle4(ax,ay,az,aw,r0x,r0y,r0z,r0w);
+					const rotSpread=angle4(r0x,r0y,r0z,r0w,r1x,r1y,r1z,r1w);
+					const ang1=rotSpread===0?ang0:angle4(ax,ay,az,aw,r1x,r1y,r1z,r1w);
+					const worst=Math.max(rotationExcess(ang0,aF64,b+3,r0F64,b+3),rotationExcess(ang1,aF64,b+3,r1F64,b+3));
+					if(worst>0)level=Math.max(level,worst<=rotSpread?1:2);
 
 					const sPos = dist3(r0F64[b], r0F64[b + 1], r0F64[b + 2], r1F64[b], r1F64[b + 1], r1F64[b + 2]);
 					const sLin = dist3(r0F64[b + 7], r0F64[b + 8], r0F64[b + 9], r1F64[b + 7], r1F64[b + 8], r1F64[b + 9]);
@@ -1012,7 +976,7 @@ function compareOnGrid(s, actual, takes, retry) {
 						for (let i = 0; i < validCount; i++) {
 							const rf = refs[validIdx[i]].f64;
 							const ang = angle4(ax, ay, az, aw, rf[b + 3], rf[b + 4], rf[b + 5], rf[b + 6]);
-							if (ang > worst) worst = ang;
+							worst=Math.max(worst,rotationExcess(ang,aF64,b+3,rf,b+3));
 						}
 						let rotSpread = 0;
 						for (let i = 1; i < validCount; i++) {
@@ -1030,8 +994,8 @@ function compareOnGrid(s, actual, takes, retry) {
 								if (sAng > spAng) spAng = sAng;
 							}
 						}
-						if (worst > rotationEpsilon) {
-							const rfit = worst <= rotSpread + rotationEpsilon ? 1 : 2;
+						if (worst > 0) {
+							const rfit = worst <= rotSpread ? 1 : 2;
 							if (rfit > level) level = rfit;
 						}
 						if (r0State && r0State[f] === 2) {

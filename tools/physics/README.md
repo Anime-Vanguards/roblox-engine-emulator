@@ -4,6 +4,10 @@ Each scenario builds the same scene in ree and in a playing Roblox client or ser
 
 The motion witness records full-precision DistributedGameTime at scene creation, PH0 and PH1, then at every PostSimulation. It timestamps each scripted PH.part or Instance.new body and records Workspace entry separately, including cloned descendants. Each raw role retains 17-digit position, velocity, gravity and callback dt through the final PH. The X displacement and gravity impulse measure fine-equivalent elapsed time. Vertical displacement distinguishes one 1/60 integration from four 1/240 integrations when its precision permits. Held and unresolved frames are explicit. The extra live part can affect whole-world awake counts. Use ordinary capture for uninstrumented counts and exclusive timing.
 
+Since December 2, 2026, an exact trajectory can differ by up to eight binary32 ULPs at the larger magnitude. Absolute floors are 1e-6 stud for position, 1e-6 stud/s for linear velocity, 1e-6 rad/s for spin and 1e-5° for orientation. The report counts bit-exact results separately and gives maximum ULP differences by quantity. Chaotic scenarios use their observed outcomes.
+
+When a take records the scene’s DistributedGameTime, `run` and `explain` use its creation residue and full callback schedule on a phase-aware ree release. Each result identifies the native takes, effective ree clock, and first differing quantity. Earlier captures with a measured birth count can use `--birth-ticks 4` through `7` on a count-aware release.
+
 ## Commands
 
 | Command | Result |

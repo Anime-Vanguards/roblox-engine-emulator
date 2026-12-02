@@ -11,7 +11,7 @@ import { here, studio, preludeHash, digest, factory, caseFunction, scenarios } f
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
-import { birthMeasurement, stepMeasurement } from "./birth.mjs";
+import { birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
 const birthScript = fs.readFileSync(path.join(here, "birth-witness.luau"), "utf8");
@@ -444,7 +444,7 @@ async function capture(file) {
 	await recoverTimeouts(manifest, items, attempt => captureSession(attempt, items));
 }
 
-async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness }, items) {
+async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
 	if (!exe) throw new Error("Set REE_PHYSICS_SIM to the simulator executable and retry capture");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studio + " executable and retry capture");
@@ -492,6 +492,22 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
 	const serverReason = "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
 	let sharedTicks = false;
+	const activations = [];
+	async function selectResidue() {
+		if (creationResidue == null) return;
+		if (!sharedTicks) throw new Error("A targeted creation residue needs an acknowledged native frame clock.");
+		for (let attempt=0;attempt<24;attempt++) {
+			const dgt=await sim.run(1,'return string.format("%.17g", workspace.DistributedGameTime)',15);
+			activations.push({ dgt, residue:timeResidue(dgt) });
+			if (timeResidue(dgt)===creationResidue) return;
+			const wall=await sim.run(1,requestScale(1),15);
+			if (!String(wall).startsWith("DONE\t")) throw new Error("Wall-clock restart was not acknowledged.");
+			await new Promise(resolve=>setTimeout(resolve,25+attempt*13));
+			const fixed=await sim.run(1,requestScale(-1),15);
+			if (!String(fixed).startsWith("DONE\t")) throw new Error("Frame-clock restart was not acknowledged.");
+		}
+		throw new Error("The native clock did not reach creation residue "+creationResidue+". Retry the short control in a fresh shared session.");
+	}
 	async function record(s, n, clock, initial) {
 		try {
 			const destination = path.join(scratch, s.name, n + ".json");
@@ -499,7 +515,12 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 			const rejected = [];
 			let raw;
 			for (let attempt = 1; attempt <= 4; attempt++) {
+				await selectResidue();
 				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly);
+				if (creationResidue != null && timeResidue(result.birth?.[s.context]?.sceneDgt)!==creationResidue) {
+					if (attempt===4) throw new Error("Native scene creation missed the requested residue on all four attempts.");
+					continue;
+				}
 				let poor;
 				if (!timing) for (const [side, cadence] of Object.entries(result.cadence)) {
 					if (clock === "frame") {
@@ -602,6 +623,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 		}
 		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent });
 		if (native.clockChecks) evidence.checks = native.clockChecks;
+		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
 		atomic(file, JSON.stringify(evidence));
 		if (cache) atomic(path.join(cache, studio, "clock", clockId + ".json"), JSON.stringify(evidence));
 	}
