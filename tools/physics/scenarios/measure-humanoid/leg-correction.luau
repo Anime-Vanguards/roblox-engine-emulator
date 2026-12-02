@@ -1,4 +1,4 @@
--- physics: frames=15 context=server tags=humanoid,scaling,attachments studio-version=0.747
+-- physics: frames=32 context=server tags=humanoid,scaling,attachments studio-version=0.747
 local V = Vector3.new
 local cases = {}
 
@@ -102,13 +102,21 @@ local function read(t, phase)
 	end
 end
 
+local rs = game:GetService("RunService")
 build("motor-all", false, "all", "Right")
+rs.Heartbeat:Wait()
 build("motor-root-right", false, "root-right", "Right")
+rs.Heartbeat:Wait()
 build("motor-none", false, "none", "Right")
+rs.Heartbeat:Wait()
 build("constraint-all", true, "all", "Right")
+rs.Heartbeat:Wait()
 build("motor-left-long", false, "all", "Left")
+rs.Heartbeat:Wait()
 build("motor-equal", false, "all", nil)
+rs.Heartbeat:Wait()
 build("motor-stored", false, "all", "Right")
+rs.Heartbeat:Wait()
 for _, t in cases do
 	local m = t.model
 	t.parts = { t.root, m.LowerTorso }
@@ -133,9 +141,11 @@ for _, t in cases do
 		end
 	end
 	read(t, "created")
+	rs.Heartbeat:Wait()
 end
-PH.at(3, function()
-	for _, t in cases do
+for i, t in cases do
+	local first = 3 + i - 1
+	PH.at(first, function()
 		local v = Instance.new("NumberValue")
 		v.Name, v.Value = "BodyHeightScale", 1
 		t.value = v
@@ -146,15 +156,14 @@ PH.at(3, function()
 			scale.Name, scale.Value, scale.Parent = name, 1, t.h
 		end
 		read(t, "all-scales")
-	end
-end)
-for _, target in { { 6, 0.75, "short" }, { 9, 1.5, "tall" }, { 12, 1, "restored" } } do
-	PH.at(target[1], function()
-		for _, t in cases do
-			t.value.Value = target[2]
-			read(t, target[3])
-		end
 	end)
+	for j, target in { { 0.75, "short" }, { 1.5, "tall" }, { 1, "restored" } } do
+		PH.at(first + 6 * j, function()
+			t.value.Value = target[1]
+			read(t, target[2])
+		end)
+	end
+	PH.at(first + 20, function() read(t, "settled") end)
 end
-PH.at(14, function() for _, t in cases do read(t, "settled") end end)
-PH.run(15)
+for _ = 1, 10 do rs.Heartbeat:Wait() end
+PH.run(32)
