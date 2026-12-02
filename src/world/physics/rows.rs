@@ -369,6 +369,9 @@ pub struct Row {
     pub compliance: f32,
     pub jacobian: [Jacobian; 2],
     pub target: f32,
+    /// Optional target in the independent pose solve, in studs/s or radians/s.
+    pub position_target: Option<f32>,
+    pub(crate) pivot_start: bool,
     pub min_impulse: f32,
     pub max_impulse: f32,
     pub impulse: f32,
@@ -382,13 +385,22 @@ impl Row {
 
     /// Constrain one body against the inertial world, including a pure torque row.
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
-        Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0 }
+        Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
+            position_target: None, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0 }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
-            Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0 }
+            Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, pivot_start: false,
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0 }
+    }
+
+    /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.
+    pub fn pivot(bodies: [BodyId; 2], offsets: [Vec3; 2]) -> [Self; 3] {
+        let mut rows = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| Self::point(bodies, offsets, axis, 0.0, [f32::NEG_INFINITY, f32::INFINITY]));
+        rows[0].pivot_start = true;
+        rows
     }
 }
 
@@ -540,15 +552,23 @@ pub(super) struct Sources {
     initial: Vec<BodyChange>,
     ends: Vec<usize>,
     pub rows: Vec<Row>,
+    pub point_starts: Vec<usize>,
     pub connections: Vec<Connection>,
     pub invalid_rotations: RefCell<Vec<BodyId>>,
 }
 
 impl Sources {
+    pub fn clear_rows(&mut self) {
+        self.rows.clear();
+        self.point_starts.clear();
+    }
+
     pub fn notify(&mut self, state: &State, bodies: &mut Bodies, schedule: Schedule) {
+        if bodies.changes.iter().any(|e| matches!(e.kind, BodyChangeKind::Removed | BodyChangeKind::Changed)) {
+            self.clear_rows();
+        }
         let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0 };
         if !bodies.changes.is_empty() {
-            if bodies.changes.iter().any(|e| matches!(e.kind, BodyChangeKind::Removed | BodyChangeKind::Changed)) { self.rows.clear(); }
             for source in &mut self.list[..self.initialized] { source.bodies_changed(&step, &bodies.changes); }
         }
         if self.initialized < self.list.len() {
@@ -581,7 +601,7 @@ impl Sources {
             .fold(0, |mask, id| mask | bodies.meta[id].clock().emission_mask(frame))
     }
     pub fn emit(&mut self, state: &State, bodies: &Bodies, schedule: Schedule) {
-        self.rows.clear();
+        self.clear_rows();
         self.ends.clear();
         let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0 };
         for source in &mut self.list {

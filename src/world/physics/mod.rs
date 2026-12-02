@@ -6,12 +6,14 @@ mod contact;
 mod endpoint;
 pub(crate) mod events;
 mod island;
+mod ldl;
 mod parallel;
 mod rate;
 pub mod rows;
 mod sleep;
 mod solver;
 mod fallen;
+mod stiffness;
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -940,7 +942,12 @@ impl Physics {
     fn row_endpoints(&mut self) -> bool {
         let b = &mut self.bodies;
         let mut woke = false;
-        for [a, c] in self.sources.connections.iter().map(|c| c.bodies).chain(self.sources.rows.iter().map(|r| r.bodies)) {
+        self.sources.point_starts.clear();
+        let rows = self.sources.rows.iter().enumerate().map(|(index, row)| {
+            if row.pivot_start { self.sources.point_starts.push(index); }
+            row.bodies
+        });
+        for [a, c] in self.sources.connections.iter().map(|c| c.bodies).chain(rows) {
             if !b.live(a) || !b.live(c) { continue; }
             if b.meta[a].world != b.meta[c].world || b.meta[a].held || b.meta[c].held { continue; }
             if !b.meta[a].prepared && !b.meta[c].prepared { continue; }
@@ -1154,7 +1161,7 @@ impl Physics {
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule };
         self.prepare(state, setup, frame);
         self.sources.notify(state, &mut self.bodies, schedule);
-        self.sources.rows.clear();
+        self.sources.clear_rows();
         self.sources.connect(state, &self.bodies, schedule);
         let parallel_step = parallel::begin_step();
         self.gather(state, setup, frame, false);
@@ -1189,7 +1196,7 @@ impl Physics {
                 }
                 let driven = substep != 0 && self.driven_starts(schedule);
                 let emit = driven || emit_mask & (1 << (tick.index & 3)) != 0;
-                if substep != 0 && !emit { self.sources.rows.clear(); }
+                if substep != 0 && !emit { self.sources.clear_rows(); }
                 if substep != 0 && (emit || escaped) {
                     let already_awake = self.bodies.awake.len();
                     if escaped { self.gather(state, setup, remaining, true); }
@@ -1237,7 +1244,7 @@ impl Physics {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
                     self.events.sample(b, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, sample, Some(tick));
                 }
-                self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, tick);
+                self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, &self.sources.point_starts, tick);
                 if emit || substep == 0 { self.sources.solved(); }
                 for i in 0..b.awake.len() {
                     let id = b.awake[i];

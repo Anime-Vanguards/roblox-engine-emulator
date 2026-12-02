@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 use glam::{Mat3, Vec3};
+use super::ldl::{Direct, SymbolPool};
 use super::{Substep, body::{Bodies, Velocities}, broad::Pair, collide::{Manifold, Shape, collide}, contact::{Cache, Contacts, Impulse}, island::Islands, parallel, rows::{Jacobian, Row}};
 
 // The contact shell and PGS sweep count are solver parameters. Separated points enforce a non-crossing velocity.
@@ -50,16 +51,21 @@ fn softened_mass(mass: f32, fraction: f32) -> (f32, f32) {
     } else { (mass, 0.0) }
 }
 
-pub(super) struct Equation {
-    row: Row,
-    response: [Jacobian; 2],
+pub(super) struct ExternalEquation {
+    pub(super) row: Row,
+    pub(super) response: [Jacobian; 2],
     mass: f32,
     flags: u8,
-    softness: f32,
+    pub(super) softness: f32,
+    pub(super) mobile: [bool; 2],
+    pub(super) root: crate::InstanceId,
+    pub(super) dt: f32,
+    pub(super) position_impulse: f32,
 }
 
-impl Equation {
-    pub fn new(row: Row, bodies: &Bodies) -> Self {
+impl ExternalEquation {
+    pub(super) fn new(mut row: Row, bodies: &Bodies, dt: f32) -> Self {
+        row.position_target = row.position_target.filter(|target| target.is_finite());
         let [a, b] = row.bodies;
         let dyn_a = bodies.inv_mass[a] != 0.0;
         let dyn_b = bodies.inv_mass[b] != 0.0 && a != b;
@@ -92,21 +98,21 @@ impl Equation {
         } else if bodies.velocity.linear[b] == Vec3::ZERO && bodies.velocity.spin[b] == Vec3::ZERO {
             flags |= ZERO_B;
         }
-        Self { row, response, mass: if denominator > 0.0 { denominator.recip() } else { 0.0 }, softness: 0.0, flags }
-    }
-
-    fn external(row: Row, bodies: &Bodies) -> Self {
-        let mut equation = Self::new(row, bodies);
-        equation.soften(row.compliance);
-        equation
-    }
-
-    fn soften(&mut self, fraction: f32) {
-        (self.mass, self.softness) = softened_mass(self.mass, fraction);
+        let mass = if denominator > 0.0 { denominator.recip() } else { 0.0 };
+        let (mass, softness) = softened_mass(mass, row.compliance);
+        let mobile = row.bodies.map(|id| bodies.inv_mass[id] > 0.0);
+        let [first, second] = row.bodies.map(|id| bodies.meta[id].root);
+        let root = match mobile { [true, true] => first.min(second), [false, true] => second, _ => first };
+        Self { row, response, mass, flags, softness, mobile, root, dt, position_impulse: 0.0 }
     }
 
     #[inline]
-    fn speed(&self, velocity: &Velocities) -> f32 {
+    pub(super) fn bilateral(&self) -> bool {
+        self.mass > 0.0 && self.row.min_impulse == f32::NEG_INFINITY && self.row.max_impulse == f32::INFINITY
+    }
+
+    #[inline]
+    pub(super) fn speed(&self, velocity: &Velocities) -> f32 {
         let [a, b] = self.row.bodies;
         let [ja, jb] = &self.row.jacobian;
         match self.flags & (ZERO_A | ZERO_B) {
@@ -118,7 +124,7 @@ impl Equation {
     }
 
     #[inline]
-    fn apply(&self, delta: f32, velocity: &mut Velocities) {
+    pub(super) fn apply(&self, delta: f32, velocity: &mut Velocities) {
         if delta == 0.0 || self.mass == 0.0 { return; }
         let [a, b] = self.row.bodies;
         let [ra, rb] = &self.response;
@@ -152,6 +158,17 @@ impl Equation {
     #[inline]
     pub fn solve(&mut self, velocity: &mut Velocities) -> (bool, bool) {
         self.set(self.trial(velocity).clamp(self.row.min_impulse, self.row.max_impulse), velocity)
+    }
+
+    fn solve_position(&mut self, correction: &mut Velocities) -> bool {
+        let Some(target) = self.row.position_target.filter(|_| self.mass > 0.0) else { return false };
+        let residual = target - self.speed(correction) - self.softness * self.position_impulse;
+        let next = (self.position_impulse + residual * self.mass).clamp(self.row.min_impulse, self.row.max_impulse);
+        let delta = next - self.position_impulse;
+        if !delta.is_finite() { return false; }
+        self.position_impulse = next;
+        self.apply(delta, correction);
+        delta != 0.0
     }
 }
 
@@ -794,7 +811,8 @@ struct SingleEq {
 struct Equations {
     rows: Vec<ContactRow>,
     pos_rows: Vec<u32>,
-    external: Vec<(usize, Equation)>,
+    external: Vec<(usize, ExternalEquation)>,
+    direct: Direct,
     gates: Vec<RowGate>,
     pos_gates: Vec<PosGate>,
     body_ver: Vec<u32>,
@@ -828,6 +846,8 @@ pub(super) struct Solver {
     body_stamp: Vec<u32>,
     stamp: u32,
     single_eqs: Vec<SingleEq>,
+    symbols: SymbolPool,
+    stiffness: super::stiffness::PointStiffness,
 }
 
 #[inline]
@@ -999,10 +1019,11 @@ fn collide_pair(
 }
 
 impl Solver {
-    pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], tick: Substep) {
-        if contacts.current.is_empty() && !rows.is_empty() && self.solve_uncoupled_external(bodies, rows, tick) {
+    pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], point_starts: &[usize], tick: Substep) {
+        if point_starts.is_empty() && contacts.current.is_empty() && !rows.is_empty() && self.solve_uncoupled_external(bodies, rows, tick) {
             return;
         }
+        self.stiffness.apply(bodies, rows, point_starts, tick);
         self.equations.rows.clear();
         self.equations.pos_rows.clear();
         self.equations.external.clear();
@@ -1015,7 +1036,7 @@ impl Solver {
                 row.impulse = 0.0;
                 continue;
             }
-            if tick.pair(bodies, [a, b]).is_none() { continue; }
+            let Some((_, dt)) = tick.pair(bodies, [a, b]) else { continue };
             bodies.meta[a].constrained = true;
             bodies.meta[b].constrained = true;
             if bodies.inv_mass[a] > 0.0 && bodies.inv_mass[b] > 0.0 { islands.join(a, b); }
@@ -1024,7 +1045,7 @@ impl Solver {
                 let [first, second] = constraint.jacobian;
                 constraint.jacobian = [Jacobian { linear: first.linear + second.linear, angular: first.angular + second.angular }, Jacobian::default()];
             }
-            self.equations.external.push((index, Equation::external(constraint, bodies)));
+            self.equations.external.push((index, ExternalEquation::new(constraint, bodies, dt)));
         }
         if !self.narrowphase_parallel(bodies, contacts, islands, tick) {
             let mut manifold = Manifold::default();
@@ -1037,9 +1058,13 @@ impl Solver {
                 }
             }
         }
-        if self.parallel.solve(bodies, islands, &mut self.equations, contacts, rows) { return; }
-        self.equations.solve(&mut bodies.velocity, &mut bodies.correction);
-        self.equations.save(contacts, rows);
+        if !self.parallel.solve(bodies, islands, &mut self.equations, contacts, rows, &mut self.symbols) {
+            self.equations.acquire_symbols(&mut self.symbols);
+            self.equations.solve(&mut bodies.velocity, &mut bodies.correction);
+            self.equations.release_symbols(&mut self.symbols);
+            self.equations.save(contacts, rows);
+        }
+        if !point_starts.is_empty() { self.stiffness.restore_inertia(bodies); }
     }
 
     #[inline(never)]
@@ -1160,6 +1185,7 @@ impl Solver {
         for row in rows.iter() {
             let [a, b] = row.bodies;
             if !row.valid() || row.compliance != 0.0 || !bodies.live(a) || !bodies.live(b) { return false; }
+            if row.position_target.is_some() || (row.min_impulse == f32::NEG_INFINITY && row.max_impulse == f32::INFINITY) { return false; }
             if tick.pair(bodies, [a, b]).is_none() { return false; }
             if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
                 || !bodies.meta[a].prepared && !bodies.meta[b].prepared
@@ -1377,7 +1403,35 @@ impl Solver {
     }
 }
 
+/// The last sweep leaves equality rows to the direct block. A change to a joint's
+/// velocity or pose correction also invalidates contact gates at its dynamic ends.
+fn sweep_external<const POSE: bool>(rows: &mut [(usize, ExternalEquation)], velocity: &mut Velocities,
+    last: bool, mut versions: Option<(&mut [u32], &mut u32)>) -> bool {
+    let mut changed = false;
+    for (_, equation) in rows {
+        if last && equation.bilateral() { continue; }
+        let (updated, wrote) = if POSE {
+            let wrote = equation.solve_position(velocity);
+            (wrote, wrote)
+        } else { equation.solve(velocity) };
+        changed |= updated;
+        if wrote && let Some((bodies, version)) = &mut versions {
+            for (id, flag) in equation.row.bodies.into_iter().zip([DYN_A, DYN_B]) {
+                if equation.flags & flag != 0 {
+                    **version += 1;
+                    bodies[id] = **version;
+                }
+            }
+        }
+    }
+    changed
+}
+
 impl Equations {
+    fn acquire_symbols(&mut self, pool: &mut SymbolPool) { self.direct.acquire(pool, &self.external); }
+
+    fn release_symbols(&mut self, pool: &mut SymbolPool) { self.direct.release(pool); }
+
     fn save(&self, contacts: &mut Contacts, rows: &mut [Row]) {
         for (index, equation) in &self.external { rows[*index].impulse = equation.row.impulse; }
         for row in &self.rows {
@@ -1394,6 +1448,7 @@ impl Equations {
     }
 
     fn solve(&mut self, velocity: &mut Velocities, correction: &mut Velocities) {
+        self.direct.factor(&self.external);
         for (_, equation) in &self.external { equation.apply(equation.row.impulse, velocity); }
         for row in &self.rows { row.apply_warm(velocity); }
         let use_row_gate = self.rows.len() >= ROW_GATE_THRESHOLD;
@@ -1410,9 +1465,8 @@ impl Equations {
             }
         }
         if !use_row_gate {
-            for _ in 0..SWEEPS {
-                let mut changed = false;
-                for (_, equation) in &mut self.external { changed |= equation.solve(velocity).0; }
+            for sweep in 0..SWEEPS {
+                let mut changed = sweep_external::<false>(&mut self.external, velocity, sweep + 1 == SWEEPS, None);
                 for row in &mut self.rows {
                     changed |= row.solve(velocity).0;
                 }
@@ -1422,16 +1476,7 @@ impl Equations {
             let body_ver = &mut self.body_ver;
             let ver = &mut self.ver_counter;
             // Sweep 0: evaluate every row and record compact 16-byte gates for already-converged rows.
-            let mut changed = false;
-            for (_, equation) in &mut self.external {
-                let (c, wrote) = equation.solve(velocity);
-                changed |= c;
-                if wrote {
-                    let [a, b] = equation.row.bodies;
-                    if equation.flags & DYN_A != 0 { *ver += 1; body_ver[a] = *ver; }
-                    if equation.flags & DYN_B != 0 { *ver += 1; body_ver[b] = *ver; }
-                }
-            }
+            let mut changed = sweep_external::<false>(&mut self.external, velocity, false, Some((body_ver, ver)));
             self.gates.clear();
             self.gates.reserve(self.rows.len());
             for row in &mut self.rows {
@@ -1450,17 +1495,8 @@ impl Equations {
                 self.gates.push(RowGate { a, b, va, vb });
             }
             if changed {
-                for _ in 1..SWEEPS {
-                    let mut sweep_changed = false;
-                    for (_, equation) in &mut self.external {
-                        let (c, wrote) = equation.solve(velocity);
-                        sweep_changed |= c;
-                        if wrote {
-                            let [a, b] = equation.row.bodies;
-                            if equation.flags & DYN_A != 0 { *ver += 1; body_ver[a] = *ver; }
-                            if equation.flags & DYN_B != 0 { *ver += 1; body_ver[b] = *ver; }
-                        }
-                    }
+                for sweep in 1..SWEEPS {
+                    let mut sweep_changed = sweep_external::<false>(&mut self.external, velocity, sweep + 1 == SWEEPS, Some((body_ver, ver)));
                     for (idx, gate) in self.gates.iter_mut().enumerate() {
                         let a = gate.a as usize;
                         let b = gate.b as usize;
@@ -1485,11 +1521,12 @@ impl Equations {
                 }
             }
         }
+        self.direct.solve(&mut self.external, velocity, false);
         // Split position impulses never contribute to published velocities or restitution.
-        if !self.pos_rows.is_empty() {
+        if !self.pos_rows.is_empty() || self.external.iter().any(|(_, equation)| equation.row.position_target.is_some()) {
             if !use_pos_gate {
-                for _ in 0..POSITION_SWEEPS {
-                    let mut changed = false;
+                for sweep in 0..POSITION_SWEEPS {
+                    let mut changed = sweep_external::<true>(&mut self.external, correction, sweep + 1 == POSITION_SWEEPS, None);
                     for &idx in &self.pos_rows {
                         let row = &mut self.rows[idx as usize];
                         let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.correction_mass).max(0.0);
@@ -1507,7 +1544,7 @@ impl Equations {
                 let ver = &mut self.ver_counter;
                 self.pos_gates.clear();
                 self.pos_gates.reserve(self.pos_rows.len());
-                let mut changed = false;
+                let mut changed = sweep_external::<true>(&mut self.external, correction, false, Some((body_ver, ver)));
                 for &idx in &self.pos_rows {
                     let row = &mut self.rows[idx as usize];
                     let [a, b] = row.bodies;
@@ -1531,8 +1568,8 @@ impl Equations {
                     self.pos_gates.push(PosGate { row: idx, a, b, va, vb });
                 }
                 if changed {
-                    for _ in 1..POSITION_SWEEPS {
-                        let mut sweep_changed = false;
+                    for sweep in 1..POSITION_SWEEPS {
+                        let mut sweep_changed = sweep_external::<true>(&mut self.external, correction, sweep + 1 == POSITION_SWEEPS, Some((body_ver, ver)));
                         for gate in &mut self.pos_gates {
                             let a = gate.a as usize;
                             let b = gate.b as usize;
@@ -1562,6 +1599,8 @@ impl Equations {
                 }
             }
         }
+        self.direct.solve(&mut self.external, correction, true);
+        self.direct.finish_pose(&self.external, velocity, correction);
     }
 }
 
@@ -1646,12 +1685,20 @@ struct Parallel {
     last_batches: usize,
 }
 
+// A direct pass visits each equality in forward and backward substitution.
+// Count those traversals for each solve alongside the projected sweeps.
+const fn external_work(bilateral: bool, pose: bool) -> usize {
+    let substitutions = 2 * bilateral as usize * (1 + pose as usize);
+    parallel::SOLVER_EXT_ROW_WORK + POSITION_SWEEPS * pose as usize + substitutions
+}
+
 impl Parallel {
     #[inline(never)]
-    fn solve(&mut self, bodies: &mut Bodies, islands: &mut Islands, equations: &mut Equations, contacts: &mut Contacts, rows: &mut [Row]) -> bool {
+    fn solve(&mut self, bodies: &mut Bodies, islands: &mut Islands, equations: &mut Equations, contacts: &mut Contacts, rows: &mut [Row],
+        symbols: &mut SymbolPool) -> bool {
         self.last_batches = 0;
         let upper_work = equations.rows.len() * (parallel::SOLVER_CONTACT_ROW_WORK + parallel::SOLVER_CONTACT_BIAS_WORK)
-            + equations.external.len() * parallel::SOLVER_EXT_ROW_WORK;
+            + equations.external.len() * external_work(true, true);
         if upper_work < parallel::SOLVER_MIN_TOTAL_WORK { return false; }
         let max_workers = parallel::active_workers();
         if max_workers < 2 { return false; }
@@ -1672,8 +1719,9 @@ impl Parallel {
         for (_, equation) in &equations.external {
             let id = root(equation.row.bodies);
             if self.work[id] == 0 { self.roots.push(id); }
-            self.work[id] += parallel::SOLVER_EXT_ROW_WORK;
-            total_work += parallel::SOLVER_EXT_ROW_WORK;
+            let work = external_work(equation.bilateral(), equation.row.position_target.is_some());
+            self.work[id] += work;
+            total_work += work;
             if self.work[id] > largest_work { largest_work = self.work[id]; }
         }
         let plan = parallel::plan_solver(total_work, largest_work, self.roots.len(), max_workers);
@@ -1712,12 +1760,15 @@ impl Parallel {
             let batch = self.assigned[root(entry.1.row.bodies)];
             batches[batch].equations.external.push(entry);
         }
+        // Lease each mechanism on the caller before workers remap body indices.
+        for batch in &mut *batches { batch.equations.acquire_symbols(symbols); }
         let bodies_ref: &Bodies = bodies;
         parallel::par_for_each_mut(batches, plan.workers, |_, batch| {
             batch.gather(bodies_ref);
             batch.equations.solve(&mut batch.velocity, &mut batch.correction);
         });
         for batch in batches {
+            batch.equations.release_symbols(symbols);
             batch.scatter(bodies);
             batch.equations.save(contacts, rows);
         }
@@ -1731,6 +1782,27 @@ mod tests {
     use super::*;
     use crate::{InstanceId, world::{gravity::Body, physics::{body::Collider, broad::Broad, collide::{Pose, Shape}, contact::Material, sleep::Sleep}}};
     use glam::Mat3;
+
+    #[test]
+    fn articulated_split_skips_unrepresentable_impulses_and_keeps_finite_caps() {
+        let world = InstanceId { index: 0, generation: 1 };
+        let part = InstanceId { index: 1, generation: 1 };
+        let mut bodies = Bodies::default();
+        bodies.add(world, &[part], Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY }, false);
+        let mut row = Row::single(0, Jacobian { linear: Vec3::X, ..Jacobian::default() }, 0.0,
+            [f32::NEG_INFINITY, f32::INFINITY]);
+        row.position_target = Some(f32::MAX);
+        let mut equation = ExternalEquation::new(row, &bodies, 1.0 / 60.0);
+        assert!(!equation.solve_position(&mut bodies.correction));
+        assert_eq!(bodies.correction.linear[0], Vec3::ZERO);
+        assert_eq!(bodies.correction.spin[0], Vec3::ZERO);
+        assert_eq!(equation.position_impulse, 0.0);
+
+        equation.row.max_impulse = 2.0;
+        assert!(equation.solve_position(&mut bodies.correction));
+        assert_eq!(bodies.correction.linear[0], Vec3::X * 0.25);
+        assert_eq!(bodies.velocity.linear[0], Vec3::ZERO);
+    }
 
     #[test]
     fn rigid_physics_normal_response_matches_the_measured_gravity_residual() {
@@ -1753,6 +1825,7 @@ mod tests {
             pool.install(|| {
                 let mut bodies = Bodies::default();
                 let mut rows = Vec::new();
+                let mut point_starts = Vec::new();
                 let world = InstanceId { index: 0, generation: 1 };
                 for i in 0..=row_count {
                     let part = InstanceId { index: i as u32 + 1, generation: 1 };
@@ -1763,13 +1836,22 @@ mod tests {
                     let mut row = Row::point([a, i], [Vec3::Y, Vec3::Z], Vec3::X, 2.0, [-100.0, 100.0]);
                     row.impulse = i as f32 * 0.001;
                     rows.push(row);
+                    if i % 127 == 0 {
+                        point_starts.push(rows.len());
+                        for (mut pin, speed) in Row::pivot([a, i], [Vec3::Y, Vec3::Z]).into_iter().zip([3.0, -2.0, 1.0]) {
+                            pin.mechanism = Some(part);
+                            pin.position_target = Some(speed);
+                            rows.push(pin);
+                        }
+                    }
                 }
                 bodies.velocity.linear[0] = Vec3::X * 7.0;
                 let mut islands = Islands::default();
                 islands.begin(bodies.pos.len(), &bodies.awake);
                 let mut solver = Solver::default();
-                solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
+                solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, &point_starts, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
                 assert_eq!(bodies.velocity.linear[0], Vec3::X * 7.0);
+                assert_ne!(bodies.correction.linear[127], Vec3::ZERO);
                 if threads == 1 {
                     assert_eq!(solver.parallel.last_batches, 0);
                 } else {
@@ -1778,6 +1860,8 @@ mod tests {
                 (
                     bodies.velocity.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect::<Vec<_>>(),
                     bodies.velocity.spin.iter().map(|v| v.to_array().map(f32::to_bits)).collect::<Vec<_>>(),
+                    bodies.correction.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect::<Vec<_>>(),
+                    bodies.correction.spin.iter().map(|v| v.to_array().map(f32::to_bits)).collect::<Vec<_>>(),
                     rows.iter().map(|r| r.impulse.to_bits()).collect::<Vec<_>>(),
                 )
             })
@@ -1808,7 +1892,7 @@ mod tests {
             let mut islands = Islands::default();
             islands.begin(bodies.pos.len(), &bodies.awake);
             let mut solver = Solver::default();
-            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
+            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, &[], Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
             assert_eq!(solver.parallel.last_batches, 0);
 
             // Skewed islands: one 7,000-row chain (84k >= 80k total) + 12 tiny 1-row islands -> off-critical work too small -> serial.
@@ -1828,7 +1912,7 @@ mod tests {
             }
             let mut islands = Islands::default();
             islands.begin(bodies.pos.len(), &bodies.awake);
-            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
+            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, &[], Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
             assert_eq!(solver.parallel.last_batches, 0);
         });
     }
@@ -1923,7 +2007,7 @@ mod tests {
                 let mut islands = Islands::default();
                 islands.begin(bodies.pos.len(), &bodies.awake);
                 let mut solver = Solver::default();
-                solver.step(&mut bodies, &mut contacts, &mut islands, &mut [], Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::NEG_Y * 196.2 });
+                solver.step(&mut bodies, &mut contacts, &mut islands, &mut [], &[], Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::NEG_Y * 196.2 });
                 if threads == 1 {
                     assert_eq!(solver.narrow.last_chunks, 0);
                 } else {
@@ -1986,7 +2070,7 @@ mod tests {
             let mut islands = Islands::default();
             islands.begin(fast_bodies.pos.len(), &fast_bodies.awake);
             let mut solver = Solver::default();
-            solver.step(&mut fast_bodies, &mut Contacts::default(), &mut islands, &mut fast_rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
+            solver.step(&mut fast_bodies, &mut Contacts::default(), &mut islands, &mut fast_rows, &[], Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
 
             // Reference: full 12-sweep serial PGS through Equations without the fast path
             let mut eqs = Equations::default();
@@ -1997,7 +2081,7 @@ mod tests {
                     let [first, second] = constraint.jacobian;
                     constraint.jacobian = [Jacobian { linear: first.linear + second.linear, angular: first.angular + second.angular }, Jacobian::default()];
                 }
-                eqs.external.push((index, Equation::new(constraint, &ref_bodies)));
+                eqs.external.push((index, ExternalEquation::new(constraint, &ref_bodies, 1.0 / 240.0)));
             }
             for (_, eq) in &eqs.external { eq.apply(eq.row.impulse, &mut ref_bodies.velocity); }
             for _ in 0..SWEEPS {
@@ -2081,7 +2165,8 @@ mod tests {
             // Add an external constraint coupling body 0 and body 6 to test external -> contact wake.
             let mut ext = Row::point([0, 6], [Vec3::ZERO, Vec3::Y], Vec3::X, 1.0, [-10.0, 10.0]);
             ext.impulse = 0.25;
-            eqs.external.push((0, Equation::new(ext, &bodies)));
+            ext.position_target = Some(2.5);
+            eqs.external.push((0, ExternalEquation::new(ext, &bodies, 1.0 / 240.0)));
             (bodies, eqs)
         };
 
@@ -2098,6 +2183,7 @@ mod tests {
             for row in &mut ref_eqs.rows { row.solve(&mut ref_bodies.velocity); }
         }
         for _ in 0..POSITION_SWEEPS {
+            for (_, eq) in &mut ref_eqs.external { eq.solve_position(&mut ref_bodies.correction); }
             for &idx in &ref_eqs.pos_rows {
                 let row = &mut ref_eqs.rows[idx as usize];
                 let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, &ref_bodies.correction)) * row.correction_mass).max(0.0);
