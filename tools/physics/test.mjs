@@ -356,6 +356,12 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 		assert.throws(() => fixture(s, [tampered, tampered]), /slow shared/);
 		const timeout = { success: false, sessionId: "lost", server: { nativeStatus: null }, clients: [{ nativeStatus: 623 }] };
 		assert.ok(nativeJobTimeout(timeout));
+		const clean = { nativeStatus: 64, exitCode: 0 }, expired = { nativeStatus: 623, exitCode: 1 };
+		assert.ok(nativeJobTimeout({ ...timeout, server: clean, clients: [expired] }));
+		assert.ok(nativeJobTimeout({ ...timeout, server: expired, clients: [clean] }));
+		assert.equal(nativeJobTimeout({ ...timeout, server: clean, clients: [clean] }), false);
+		assert.equal(nativeJobTimeout({ ...timeout, server: { nativeStatus: 64, exitCode: 1 }, clients: [expired] }), false);
+		assert.equal(nativeJobTimeout({ ...timeout, server: { nativeStatus: 64 }, clients: [expired] }), false);
 		assert.equal(nativeJobTimeout({ ...timeout, server: { nativeStatus: 627 } }), false);
 		assert.equal(nativeJobTimeout({ ...timeout, clients: [{ nativeStatus: null }] }), false);
 		const scratch = path.join(root, "restart");

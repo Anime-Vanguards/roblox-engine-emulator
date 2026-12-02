@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { cacheDirectory, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
-// A job's wall timeout recycles the client. A following server can exit with no status.
+// After a job timeout, a companion can shut down cleanly (64, exit 0) or have no final status.
 export function nativeJobTimeout(native) {
 	if (native?.success !== false || !Array.isArray(native.clients)) return false;
-	const statuses = [native.server, ...native.clients].filter(Boolean).map(r => r.nativeStatus);
-	return statuses.includes(623) && statuses.every(n => n == null || n === 0 || n === 623);
+	const roles = [native.server, ...native.clients].filter(Boolean);
+	return roles.some(role => role.nativeStatus === 623) && roles.every(({ nativeStatus, exitCode }) =>
+		nativeStatus == null || nativeStatus === 0 || nativeStatus === 623 || (nativeStatus === 64 && exitCode === 0));
 }
 
 export async function recoverTimeouts(manifest, items, run, cache = cacheDirectory()) {
