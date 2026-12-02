@@ -10,7 +10,7 @@ import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
-import { measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
+import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
 import { attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
@@ -299,6 +299,23 @@ test("ree timings use one worker and retain observed ratios when host load preve
 	assert.equal(timingFlag(busy), "High host load (75% CPU)");
 	assert.equal(timingHost([sample(null)]).status, "unrecorded");
 	assert.equal(timingHost([sample(15, "unknown")]).status, "unrecorded");
+	// On a reserved core the core decides, whatever the host load.
+	const onLane = quiet => ({ host: { ...sample(100).host, clock: { ghz: 4.5, referenceGhz: 5, scale: 0.9 }, lane: { reserved: true, quiet, run: "24",
+		runInterruptPct: quiet ? 0.1 : 3.2, siblingBusyPct: 0.4, coreGhz: { run: 4.5 } } } });
+	// 100 ms at 4.5 GHz is the work of 90 ms at the 5 GHz reference clock.
+	const restated = atReferenceClock({ wall: { server: 100 }, series: [[1, 1000, 1 / 60]] }, onLane(true).host);
+	assert.ok(Math.abs(restated.wall.server - 90) < 1e-9);
+	assert.deepEqual(restated.series, [[1, 900, 1 / 60]]);
+	assert.equal(atReferenceClock({ wall: { server: 100 }, series: [] }, sample(20).host).wall.server, 100);
+	assert.deepEqual(timingHost([onLane(true)]).lane.clockGhz, [4.5, 4.5]);
+	assert.equal(timingHost([{ host: { ...onLane(true).host, clock: undefined } }]).status, "unrecorded");
+	assert.equal(qualifyTiming({ ratio: 0.5 }, timingHost([onLane(true), onLane(true)])).ratio, 0.5);
+	const laneBusy = qualifyTiming({ ratio: 0.5 }, timingHost([onLane(true), onLane(false)]));
+	assert.equal(laneBusy.ratio, null);
+	assert.equal(timingFlag(laneBusy), "Reserved core not quiet (3.2% interrupts, 0.4% other work on its sibling)");
+	assert.equal(timingHost([onLane(true), sample(100)]).status, "heavy-load");
+	const loose = { host: { ...sample(100).host, lane: { reserved: false, quiet: true } } };
+	assert.equal(timingFlag(qualifyTiming({ ratio: 1 }, timingHost([loose]))), "High host load (100% CPU, timing lane not reserved)");
 	const old = storedTiming({ ratio: 51, bySide: { client: { ratio: 51, cohorts: [{ ratio: 63 }] } } });
 	assert.equal(old.ratio, null);
 	assert.equal(old.bySide.client.cohorts[0].observedRatio, 63);

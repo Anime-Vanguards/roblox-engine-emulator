@@ -1,8 +1,39 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 export const heavyCpuPercent = 75;
+
+// A core's clock falls as the rest of the machine gets busier, and the same work takes that much longer. A lane reports
+// the clock its core held during the run (coreGhz.run), and those times are restated at this one clock.
+export const referenceClockGhz = Number(process.env.REE_PHYSICS_CLOCK_GHZ) > 0 ? Number(process.env.REE_PHYSICS_CLOCK_GHZ) : 5;
+
+// A timing window as it would read at the reference clock. `host.clock.scale` turns it back into the measured time.
+export function atReferenceClock(window, host) {
+	const scale = host?.clock?.scale;
+	if (!(scale > 0)) return { ...window, host };
+	return { ...window, host, wall: Object.fromEntries(Object.entries(window.wall).map(([side, ms]) => [side, ms * scale])),
+		series: window.series.map(([frame, ns, dt]) => [frame, Math.round(ns * scale), dt]) };
+}
+
+// A timing lane runs one command on a core that no other work is scheduled on and reports how quiet the core was:
+// `<launcher> lane --quiet --report <file> -- <command...>`. REE_PHYSICS_LANE names the launcher; "off" times without one.
+let laneLauncher, laneSequence = 0;
+function timingLaneLauncher() {
+	if (laneLauncher !== undefined) return laneLauncher;
+	let launcher = process.env.REE_PHYSICS_LANE;
+	laneLauncher = null;
+	// A launcher without the lane command exits non-zero here.
+	if (launcher && launcher !== "off" && spawnSync(launcher, ["lane"], { windowsHide: true, timeout: 10_000 }).status === 0) laneLauncher = launcher;
+	return laneLauncher;
+}
+
+export function timingLaneNotice() {
+	return timingLaneLauncher()
+		? `Timing each ree run on the timing lane (one core, kept clear of other work), stated at a ${referenceClockGhz} GHz clock; a ratio needs that core reserved and quiet, whatever the host load.`
+		: `Timing without a reserved core; a ratio needs host CPU under ${heavyCpuPercent}%.`;
+}
 
 function schedulerSnapshot() {
 	let statusFile = process.env.REE_PHYSICS_HOST_STATUS;
@@ -28,17 +59,40 @@ function cpuSnapshot() {
 }
 
 // Scope the worker setting to this synchronous timing launch. Parity and Studio inherit their original environment.
+// `run` gets a function that puts a command on the timing lane: spawnSync(...lane(ree, args), options).
 export function measureRee(run) {
 	const previous = process.env.RAYON_NUM_THREADS;
-	const schedulerStart = schedulerSnapshot(), start = cpuSnapshot(), startedAt = Date.now();
+	const launcher = timingLaneLauncher();
 	process.env.RAYON_NUM_THREADS = "1";
 	try {
-		const value = run();
-		const end = cpuSnapshot(), ticks = end.total - start.total, idle = end.idle - start.idle;
-		const cpuBusyPercent = ticks > 0 && idle >= 0 && idle <= ticks ? 100 * (1 - idle / ticks) : null;
-		const host = { workers: 1, cpuBusyPercent, schedulerStart, schedulerEnd: schedulerSnapshot(),
-			startedAt, durationMs: Date.now() - startedAt };
-		return { value, host };
+		for (let retries = 0; ; retries++) {
+			const report = path.join(os.tmpdir(), `ree-timing-lane-${process.pid}-${laneSequence++}.json`);
+			let onLane = false;
+			const lane = (command, args) => {
+				if (!launcher) return [command, args];
+				onLane = true;
+				// REE_PHYSICS_LANE_ARGS adds the launcher's own options, such as one that also clears the core's cache neighbours.
+				const extra = String(process.env.REE_PHYSICS_LANE_ARGS || "").split(/\s+/).filter(Boolean);
+				return [launcher, ["lane", "--quiet", "--report", report, ...extra, "--", command, ...args]];
+			};
+			const schedulerStart = schedulerSnapshot(), start = cpuSnapshot(), startedAt = Date.now();
+			const value = run(lane);
+			const end = cpuSnapshot(), ticks = end.total - start.total, idle = end.idle - start.idle;
+			const cpuBusyPercent = ticks > 0 && idle >= 0 && idle <= ticks ? 100 * (1 - idle / ticks) : null;
+			const host = { workers: 1, cpuBusyPercent, schedulerStart, schedulerEnd: schedulerSnapshot(),
+				startedAt, durationMs: Date.now() - startedAt };
+			if (onLane) {
+				try { host.lane = JSON.parse(fs.readFileSync(report, "utf8")); } catch { host.lane = { reserved: false, quiet: false, note: "no lane report" }; }
+				fs.rmSync(report, { force: true });
+				if (retries) host.lane.retries = retries;
+				const ghz = host.lane.coreGhz?.run;
+				if (ghz > 0) host.clock = { ghz, referenceGhz: referenceClockGhz, scale: ghz / referenceClockGhz };
+				// Other work reached the reserved core during this run, or the lane could not read its clock: time it again,
+				// twice at most.
+				if (host.lane.reserved && (!host.lane.quiet || !host.clock) && retries < 2) continue;
+			}
+			return { value, host };
+		}
 	} finally {
 		if (previous === undefined) delete process.env.RAYON_NUM_THREADS;
 		else process.env.RAYON_NUM_THREADS = previous;
@@ -52,10 +106,17 @@ export function timingHost(samples) {
 	const schedulerKnown = runs.every(r => r?.schedulerStart?.mode && r?.schedulerEnd?.mode) && !schedulerModes.includes("unknown");
 	const workers = runs.length && runs.every(r => r?.workers === 1) ? 1 : null;
 	const cpuBusyRange = loads.length ? [Math.min(...loads), Math.max(...loads)] : null;
+	// Runs on a reserved core are judged by that core: quiet there is comparable at any host load.
+	const lanes = runs.map(r => r?.lane), reserved = runs.length > 0 && lanes.every(l => l?.reserved);
 	let status = "comparable";
-	if (cpuBusyRange && cpuBusyRange[1] >= heavyCpuPercent) status = "heavy-load";
+	if (reserved) status = !workers || !runs.every(r => r.clock) ? "unrecorded" : lanes.every(l => l.quiet) ? "comparable" : "lane-busy";
+	else if (cpuBusyRange && cpuBusyRange[1] >= heavyCpuPercent) status = "heavy-load";
 	else if (!workers || loads.length !== runs.length || !schedulerKnown) status = "unrecorded";
-	return { status, workers, cpuBusyRange, schedulerModes, heavyCpuPercent };
+	const lane = reserved ? { cpus: lanes[0].run ?? lanes[0].cpus, interruptPercent: Math.max(...lanes.map(l => l.runInterruptPct ?? 0)), siblingPercent: Math.max(...lanes.map(l => l.siblingBusyPct ?? 0)),
+		clockGhz: [Math.min(...lanes.map(l => l.coreGhz?.run ?? NaN)), Math.max(...lanes.map(l => l.coreGhz?.run ?? NaN))], referenceClockGhz } : undefined;
+	// A lane that was not reserved (no scheduler cleared it) pins the run and falls back to the host-load rule.
+	const unreserved = !reserved && lanes.some(l => l);
+	return { status, workers, cpuBusyRange, schedulerModes, heavyCpuPercent, ...(lane ? { lane } : {}), ...(unreserved ? { laneUnreserved: true } : {}) };
 }
 
 export function qualifyTiming(metric, host) {
@@ -76,7 +137,8 @@ export function storedTiming(perf) {
 
 export function timingFlag(perf) {
 	if (!perf || perf.error) return null;
-	if (perf.host?.status === "heavy-load") return `High host load (${Math.round(perf.host.cpuBusyRange[1])}% CPU)`;
+	if (perf.host?.status === "lane-busy") return `Reserved core not quiet (${perf.host.lane.interruptPercent.toFixed(1)}% interrupts, ${perf.host.lane.siblingPercent.toFixed(1)}% other work on its sibling)`;
+	if (perf.host?.status === "heavy-load") return `High host load (${Math.round(perf.host.cpuBusyRange[1])}% CPU${perf.host.laneUnreserved ? ", timing lane not reserved" : ""})`;
 	if (perf.host?.status !== "comparable") return "Host conditions unavailable";
 	return null;
 }

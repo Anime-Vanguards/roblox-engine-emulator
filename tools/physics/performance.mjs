@@ -6,7 +6,7 @@ import { reeRun } from "./scenario.mjs";
 import { timingTakes } from "./truth.mjs";
 import { parseTrace } from "./trace.mjs";
 import { windowRate } from "./cohorts.mjs";
-import { measureRee, qualifyTiming, timingHost } from "./timing-host.mjs";
+import { atReferenceClock, measureRee, qualifyTiming, timingHost } from "./timing-host.mjs";
 
 export function median(values) {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -52,17 +52,17 @@ export function timingWindow(s, summary, side = s.context, clock = summary.physi
 function nativeSample(s, ree, scratch, extra) {
 	const run = reeRun(s, scratch, extra, 1, "timing");
 	fs.writeFileSync(run.harness, run.text);
-	const { value: result, host } = measureRee(() => spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
+	const { value: result, host } = measureRee(lane => spawnSync(...lane(ree, ["run", "--harness", run.harness, ...run.args]), {
 		env: { ...process.env, REE_PHYSICS_TIMING: "1" }, encoding: "utf8", windowsHide: true,
 		timeout: 300_000, maxBuffer: 128 * 1024 * 1024,
 	}));
 	if (result.error || result.status !== 0) throw result.error || new Error("ree timing failed: " + result.stderr.slice(-500));
 	const summary = JSON.parse(result.stdout.trim().split("\n").at(-1));
 	if (!summary.done) throw new Error("ree timing run did not finish");
-	if (s.context !== "loopback") return summary.physicsTiming ? { ...timingWindow(s, summary), host } : null;
+	if (s.context !== "loopback") return summary.physicsTiming ? atReferenceClock(timingWindow(s, summary), host) : null;
 	// start_loopback returns the client's emulator. Older CORE summaries expose only its clock.
 	const clocks = summary.physicsTimingBySide ?? (summary.physicsTiming ? { client: summary.physicsTiming } : {});
-	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, { ...timingWindow(s, summary, side, clock), host }]));
+	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, atReferenceClock(timingWindow(s, summary, side, clock), host)]));
 }
 
 function nativeSamplesBySide(s, ree, scratch, extra) {
