@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studio, preludeHash } from "./scenario.mjs";
-import { parseTrace, compare } from "./trace.mjs";
-import { decode, expandFixture, fixture, serializeFixture } from "./truth.mjs";
-import { regression } from "./run.mjs";
+import { parseTrace, compare, frameCadence } from "./trace.mjs";
+import { decode, expandFixture, fixture, serializeFixture, timingTakes } from "./truth.mjs";
+import { regression, timingSelection } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
-import { frameCadence } from "./capture.mjs";
+import { witnessSteps, sameGravitySteps } from "./capture.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
 const row = (frame, x = 0, sign = 1) => `f${frame} cube ${x} 0 0 0 0 0 ${sign} 0 0 0 0 0 0`;
@@ -107,6 +111,19 @@ test("CI protects earlier matches and rejects a failed capture of a known gap", 
 });
 
 test("the native timing window excludes setup and settling, and counts skipped steps", () => {
+	const tagged = { ...s, tags: new Set(["perf"]) };
+	assert.deepEqual(timingSelection([s, tagged], true), [s, tagged]);
+	assert.deepEqual(timingSelection([s, tagged], false), [tagged]);
+	const untimed = { hash: s.hash, preludeHash, studio, sides: { server: lines(cube(0)) } };
+	assert.equal(timingTakes(fixture(s, [untimed, untimed])).length, 0);
+	const timed = { ...untimed, mode: "timing", clock: "normal", roles: { server: "server" },
+		cadence: { server: { dt: [0.016,0.017], wall: [0,0.020] } }, sides: { server: lines([
+			...cube(0), "PH-PERF 1 0.001 0.016 unavailable", "PH-PERF 2 0.002 0.017 unavailable",
+		]) + "\nPH-TIME 0.003 0.033 2" } };
+	const kept = timingTakes(fixture(s, [timed, timed]));
+	assert.equal(kept.length, 2);
+	assert.equal(kept[0].server.clock, "normal");
+	assert.equal(kept[0].server.timing.simulated, 0.033);
 	const scene = { ...s, frames: 4, perfFrom: 3 };
 	const summary = { fps: 60, output: [
 		{ kind: "print", message: "PH-FRAME 3", time: 24 / 60 }, { kind: "print", message: "PH-FRAME 4", time: 25 / 60 },
@@ -130,4 +147,53 @@ test("shared captures keep every PostSimulation delta and identify a slow take",
 	assert.equal(frameCadence("0.0166666675,0.051", 1).slow.frame, 1);
 	assert.throws(() => frameCadence("0.016,0.016", 2), /deltas/);
 	assert.throws(() => frameCadence("nan,0.016", 1), /invalid/);
+	assert.throws(() => frameCadence("0.016,", 1), /invalid/);
+});
+
+test("the frame clock checks Heartbeat, cumulative physics time and gravity substeps independently", () => {
+	function witness(substeps) {
+		const gravity = 196.2, frames = [];
+		let x = 0, y = 100, vy = 3;
+		for (let i = 0; i < 16; i++) {
+			for (let tick = 0; tick < substeps; tick++) {
+				vy -= gravity / (60 * substeps);
+				x += 6 / (60 * substeps);
+				y += vy / (60 * substeps);
+			}
+			frames.push([1/60, 1/60, Math.fround(x), Math.fround(y), Math.fround(vy)]);
+		}
+		return { gravity, frames };
+	}
+	const normal = witness(4), different = witness(1);
+	assert.equal(witnessSteps(normal).fixed, 13);
+	assert.equal(witnessSteps(different).fixed, 13);
+	assert.equal(sameGravitySteps(normal, normal), true);
+	assert.equal(sameGravitySteps(normal, different), false);
+	different.frames[5][1] = 0.025;
+	assert.deepEqual(witnessSteps(different), { intervals: 13, fixed: 12, longest: 10, wrongDisplacement: 0 });
+});
+
+test("accepted takes from independent healthy sessions resume without mixing modes or reusing one take twice", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-pair-"));
+	try {
+		const cache = path.join(root, "cache"), job = path.join(root, "job"), next = path.join(root, "next");
+		const raw = { hash: s.hash, preludeHash, studio, mode: "trace", sides: { server: lines(cube(0)) },
+			cadence: { server: { dt: [1/60,1/60], wall: [0,1/60], slow: null } } };
+		atomic(path.join(job, s.name, "1.json"), JSON.stringify(raw));
+		keepAcceptedTakes(s, job, 2, cache, "trace", "first-session");
+		keepAcceptedTakes(s, job, 2, cache, "trace", "first-session");
+		assert.equal(resumeTakes(s, next, 2, cache, "trace"), 1);
+		assert.equal(resumeTakes(s, next, 2, cache, "timing"), 0);
+		keepAcceptedTakes(s, job, 2, cache, "trace", "second-session");
+		assert.equal(resumeTakes(s, next, 2, cache, "trace"), 2);
+		const left = JSON.parse(fs.readFileSync(path.join(next, s.name, "0.json")));
+		const right = JSON.parse(fs.readFileSync(path.join(next, s.name, "1.json")));
+		assert.notEqual(left.takeId, right.takeId);
+		assert.equal(fixture(s, [left, right]).takes.length, 2);
+		assert.throws(() => fixture(s, [left, { ...right, clock: "frame" }]), /same Studio clock/);
+		const tampered = { ...raw, cadence: { server: { dt: [0.040,1/60], wall: [0,1/60], slow: null } } };
+		assert.throws(() => fixture(s, [tampered, tampered]), /slow shared/);
+	} finally {
+		if (path.dirname(fs.realpathSync(root)) === fs.realpathSync(os.tmpdir())) fs.rmSync(root, { recursive: true, force: true });
+	}
 });

@@ -6,8 +6,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { here, scenarios, reeRun, studio, digest } from "./scenario.mjs";
-import { throughQueue } from "./capture.mjs";
-import { atomic, budget, bytes, cacheDirectory, decode, readTruth, restoreCapture, saveCaptures, timingTakes } from "./truth.mjs";
+import { attestedSession, throughQueue } from "./capture.mjs";
+import { atomic, budget, bytes, cacheDirectory, decode, keepAcceptedTakes, readTruth, restoreCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { performance as timePhysics } from "./performance.mjs";
 
@@ -26,7 +26,7 @@ const guide = [
 function options(argv) {
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
-	if (["capture", "run", "score", "explain", "perf", "help"].includes(verb)) {
+	if (["capture", "run", "score", "explain", "perf", "clock", "help"].includes(verb)) {
 		argv = argv.slice(1);
 		if (verb === "explain") {
 			if (!argv[0] || argv[0].startsWith("--")) throw new Error(`Choose a scenario, e.g. ${command} explain seed/ball-drop`);
@@ -39,7 +39,7 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "resume"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -47,7 +47,8 @@ function options(argv) {
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
-	if (verb === "capture" && !opts.names.length) opts.pending = true;
+	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
+	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
 	return opts;
 }
 
@@ -66,9 +67,22 @@ function selected(all, names) {
 	return [...set];
 }
 
+export function timingSelection(items, named) {
+	return named ? items : items.filter(s => s.tags.has("perf"));
+}
+
 function capture(items, opts, scratch) {
 	const cache = cacheDirectory();
-	if (opts.perf) items = items.filter(s => s.tags.has("perf"));
+	if (opts.perf) items = timingSelection(items, opts.names.length > 0);
+	const mode = opts.perf ? "timing" : "trace";
+	if (opts.resume) {
+		if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to recover individual takes");
+		const folder = path.resolve(opts.resume), native = attestedSession(folder);
+		const manifest = read(path.join(folder, "capture.json")), errorFile = path.join(folder, "capture-errors.json");
+		const errors = fs.existsSync(errorFile) ? read(errorFile) : null;
+		items = items.filter(s => manifest.names.includes(s.name) && (!errors || Object.hasOwn(errors, s.name)));
+		for (const s of items) keepAcceptedTakes(s, folder, manifest.takes, cache, mode, native.sessionId, true);
+	}
 	let restored = 0;
 	if (opts.pending) items = items.filter(s => {
 		try {
@@ -80,9 +94,23 @@ function capture(items, opts, scratch) {
 		return false;
 	});
 	if (restored) console.log(`Restored ${restored} measured scenarios from the local truth cache.`);
+	const resumed = {};
+	let accepted = 0;
+	items = items.filter(s => {
+		const n = resumeTakes(s, scratch, opts.takes, cache, mode);
+		accepted += n;
+		if (n < opts.takes) { if (n) resumed[s.name] = n; return true; }
+		if (!opts.resume && mode === "trace" && s.context === "client" && read(path.join(scratch, s.name, "0.json")).clock !== "frame") {
+			resumed[s.name] = n;
+			return true;
+		}
+		saveCaptures(s, scratch, opts.takes, cache);
+		return false;
+	});
+	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, workers: opts.workers, scratch, timing: Boolean(opts.perf), ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -111,7 +139,8 @@ function score(s, ran) {
 		return [k, values.length ? Math.max(...values) : null];
 	}));
 	const events = Object.fromEntries(["matched", "missing", "extra"].map(k => [k, results.reduce((sum,r) => sum + r.events[k], 0)]));
-	return { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length,
+	const clocks = truth.takes.map(t => Object.fromEntries(Object.entries(t).map(([side, v]) => [side, { clock: v.clock ?? "normal", role: v.role ?? side }])));
+	return { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length, clocks,
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides };
 }
 
@@ -162,10 +191,22 @@ export function main(argv) {
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-"));
 	let keep = false;
 	try {
+		if (opts.clock) {
+			const manifest = path.join(scratch, "capture.json");
+			atomic(manifest, JSON.stringify({ names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
+			throughQueue(manifest, true);
+			const evidence = read(path.join(scratch, "clock.json"));
+			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(evidence) + "\n");
+			console.log(`Studio ${studio}: ${evidence.clock}, host ${fmt(evidence.idlePercent)}% idle before launch. ${evidence.reason || "Client and server reproduced the normal free-flight substeps."}`);
+			for (const [role, r] of Object.entries(evidence.roles ?? {}))
+				console.log(`${role}: ${r.fixed}/${r.intervals} fixed intervals, ${r.wrongDisplacement} incorrect displacements at 1/60 s`);
+			console.log("Next: " + command + " capture");
+			return;
+		}
 		if (opts.capture) { capture(items, opts, scratch); console.log("Next: " + command); return; }
-		if (opts.perf) {
-			const needsTiming = items.filter(s => {
-				if (!s.tags.has("perf")) return false;
+		const timed = new Set(opts.perf ? timingSelection(items, opts.names.length > 0) : []);
+		if (timed.size) {
+			const needsTiming = [...timed].filter(s => {
 				try { return timingTakes(readTruth(s)).length < opts.takes; } catch { return true; }
 			});
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
@@ -194,10 +235,11 @@ export function main(argv) {
 				const missing = [...new Set(runs[j].messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
 				try {
 					const row = score(s, runs[j]);
-					if (s.tags.has("perf") && (opts.perf || saved.get(s.name))) {
+					if (timed.has(s) || saved.get(s.name)) {
 						const truth = readTruth(s);
-						const key = digest(JSON.stringify([truth.studio, truth.scenarioHash, truth.preludeHash, timingTakes(truth)]));
-						if (opts.perf) {
+						const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => [side, { timing }])));
+						const key = digest(JSON.stringify([truth.studio, truth.scenarioHash, truth.preludeHash, samples]));
+						if (timed.has(s)) {
 							try { row.perf = { ...timePhysics(s, truth, ree, scratch, extra), key }; }
 							catch (error) { row.perf = { error: error.message, key }; }
 						}
@@ -238,7 +280,7 @@ export function main(argv) {
 			console.log("Next: " + command + next);
 		}
 	} catch (error) {
-		if (opts.capture || (opts.perf && fs.existsSync(path.join(scratch, "capture.json")))) {
+		if (opts.capture || opts.clock || (opts.perf && fs.existsSync(path.join(scratch, "capture.json")))) {
 			keep = true;
 			throw new Error(`${error.message}\nCapture diagnostics: ${scratch}`);
 		}

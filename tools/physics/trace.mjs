@@ -7,6 +7,30 @@ function finite(s) {
 	return Number(s);
 }
 
+export function checkCadence(dt, wall, frames) {
+	if (!Array.isArray(dt) || !Array.isArray(wall) || dt.length !== frames || wall.length !== frames)
+		throw new Error(`expected ${frames} PostSimulation deltas and elapsed intervals`);
+	let slow = null;
+	for (const [i, step] of dt.entries()) {
+		const elapsed = wall[i];
+		if (!Number.isFinite(step) || step <= 0 || !Number.isFinite(elapsed) || elapsed < 0 || (i > 0 && elapsed === 0))
+			throw new Error(`invalid PostSimulation cadence at frame ${i + 1}`);
+		if (!slow && (step > 1 / 30 + 1e-7 || elapsed > 0.0500001)) slow = { frame: i + 1, step, elapsed };
+	}
+	return { dt, wall, slow };
+}
+
+export function frameCadence(text, frames) {
+	const dt = [], wall = [];
+	for (const pair of typeof text === "string" && text.length ? text.split(" ") : []) {
+		const values = pair.split(",");
+		if (values.length !== 2) throw new Error("invalid PostSimulation cadence record");
+		dt.push(finite(values[0]));
+		wall.push(finite(values[1]));
+	}
+	return checkCadence(dt, wall, frames);
+}
+
 export function parseTrace(text, frames, perfFrom = 1) {
 	const items = new Map(), events = new Map(), notes = new Map(), samples = [];
 	let count = 0, end, timing;

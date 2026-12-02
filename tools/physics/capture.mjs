@@ -5,11 +5,146 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import os from "node:os";
 import { here, studio, preludeHash, factory, caseFunction, scenarios } from "./scenario.mjs";
+import { frameCadence } from "./trace.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
 const literal = JSON.stringify;
 const remoteName = "__PhysicsCapture";
+
+// A translating, falling body measures how much physics ran inside each reported frame.
+// The same witness runs on a playing server and a locally created client assembly.
+const clockWitness = `local function clockWitness()
+	local rs = game:GetService("RunService")
+	rs.Heartbeat:Wait()
+	local body = Instance.new("Part")
+	body.Name = "__PhysicsClockWitness"
+	body.CanCollide = false
+	body.Position = Vector3.new(0, 100, 0)
+	body.Parent = workspace
+	if rs:IsServer() then body:SetNetworkOwner(nil) end
+	body.AssemblyLinearVelocity = Vector3.new(6, 3, 0)
+	local frames = {}
+	for i = 1, 16 do
+		local dt = rs.PostSimulation:Wait()
+		local x, y, vy = body.Position.X, body.Position.Y, body.AssemblyLinearVelocity.Y
+		local beat = rs.Heartbeat:Wait()
+		frames[i] = { dt, beat, x, y, vy }
+	end
+	body:Destroy()
+	return { gravity = workspace.Gravity, frames = frames }
+end`;
+
+function requestScale(value) {
+	return `local root = game:FindFirstChild("__RobloxSimCapture")
+if not root then
+	root = Instance.new("Folder")
+	root.Name = "__RobloxSimCapture"
+	root.Parent = game
+end
+local request = Instance.new("Folder")
+request.Name = "SCALE\\tphysics-clock\\t${value}"
+request.Parent = root
+while string.sub(request.Name, 1, 6) == "SCALE\\t" do task.wait() end
+local reply = request.Name
+request:Destroy()
+return reply`;
+}
+
+export function witnessSteps(result) {
+	const stats = { intervals: 0, fixed: 0, longest: 0, wrongDisplacement: 0 };
+	if (!result || !(result.gravity > 0) || result.frames?.length !== 16) return stats;
+	let run = 0;
+	for (const [i, [dt, beat, x, y, vy]] of result.frames.slice(3).entries()) {
+		const previous = result.frames[i + 2];
+		stats.intervals++;
+		const regular = [dt, beat, x, y, vy].every(Number.isFinite) && Math.abs(dt - 1 / 60) < 1e-6 && Math.abs(beat - 1 / 60) < 1e-6;
+		const motion = Math.abs(x - previous[2] - 6 / 60) < 2e-6 && Math.abs(vy - previous[4] + result.gravity / 60) < 2e-4;
+		if (regular && motion) {
+			stats.fixed++;
+			stats.longest = Math.max(stats.longest, ++run);
+		} else {
+			run = 0;
+			if (regular) stats.wrongDisplacement++;
+		}
+	}
+	return stats;
+}
+
+// Subtract free translation from each Y increment. For equal changes in velocity this
+// distinguishes four short gravity integrations from one long integration.
+export function gravityOffsets(result) {
+	const drops = [];
+	for (let i = 3; i < (result?.frames?.length ?? 0); i++) {
+		const [, , x, y, vy] = result.frames[i], previous = result.frames[i - 1];
+		if (Math.abs(x - previous[2] - 6 / 60) < 2e-6 && Math.abs(vy - previous[4] + result.gravity / 60) < 2e-4)
+			drops.push(y - previous[3] - previous[4] / 60);
+	}
+	return drops;
+}
+
+export function sameGravitySteps(normal, fixed) {
+	const control = gravityOffsets(normal), actual = gravityOffsets(fixed);
+	// Four float32 ULPs at a height of 100 studs cover subtraction of two rounded poses.
+	return control.length >= 3 && actual.length >= 3 &&
+		actual.every(step => control.some(reference => Math.abs(reference - step) <= 0.000031));
+}
+
+async function selectClock(sim, clients, scratch, calibration) {
+	const evidence = { clock: "normal-fallback" };
+	const seed = calibration && scenarios().find(s => s.name === "seed/spinning-cube");
+	const probe = () => Promise.all(Array.from({ length: clients }, (_, i) => sim.run(i + 1, clockWitness + "\nreturn clockWitness()", 30)));
+	let requested = false;
+	try {
+		if (calibration) {
+			evidence.normalClients = await probe();
+			evidence.normalServer = await sim.run(1, serverCall("clock"), 30);
+			if (seed) evidence.seed = { name: seed.name, hash: seed.hash, normal: await take(sim, 1, seed, false) };
+		}
+		requested = true;
+		evidence.reply = await sim.run(1, requestScale(-1), 15);
+		if (!String(evidence.reply).startsWith("DONE\t")) throw new Error("SCALE returned " + evidence.reply);
+		evidence.clients = await probe();
+		if (calibration) evidence.server = await sim.run(1, serverCall("clock"), 30);
+		if (seed) evidence.seed.frame = await take(sim, 1, seed, false);
+		const normal = calibration ? [...evidence.normalClients, evidence.normalServer] : [];
+		evidence.roles = {};
+		for (const [i, role] of [...evidence.clients, ...(evidence.server ? [evidence.server] : [])].entries()) {
+			const name = i < clients ? "client " + (i + 1) : "server";
+			const stats = witnessSteps(role);
+			evidence.roles[name] = stats;
+			if (stats.longest < 3 || stats.wrongDisplacement)
+				stats.problem = name + " did not reproduce three consecutive 60 Hz physical intervals or reported a wrong displacement for 1/60 s";
+			if (calibration) stats.sameGravitySteps = sameGravitySteps(normal[i], role);
+			if (calibration && !stats.sameGravitySteps)
+				stats.problem ??= name + " free-flight substeps differ from the normal-clock control or the control lacked three 1/60 s physics intervals";
+			if (stats.problem && i === 0) throw new Error(stats.problem);
+			if (stats.problem) evidence.reason = stats.problem;
+		}
+		evidence.clock = "frame";
+	} catch (error) {
+		evidence.reason = error.message;
+		if (requested && !String(evidence.reply).startsWith("BAD\t")) {
+			// A timed-out job may already have changed the clock. Only reuse a confirmed normal session.
+			try {
+				evidence.restore = await sim.run(1, requestScale(1), 18);
+				if (!String(evidence.restore).startsWith("DONE\t")) evidence.restart = true;
+			} catch (restoreError) {
+				evidence.restoreError = restoreError.message;
+				evidence.restart = true;
+			}
+		}
+		console.error("Using the normal Studio clock with the slow-frame check: " + evidence.reason);
+	}
+	fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify(evidence));
+	return evidence;
+}
+
+function cpuTimes() {
+	return os.cpus().reduce((sum, { times }) => [sum[0] + times.idle, sum[1] + Object.values(times).reduce((a,b) => a + b, 0)], [0,0]);
+}
 
 // The quantum accumulated by PostSimulation and elapsed host time are separate measurements.
 // The PH callback identifies its last frame even if the scenario yields during setup or teardown.
@@ -42,9 +177,10 @@ const observe = `local function observeCase(scenario, write, timed, frames)
 end`;
 
 function serverScript(items, timing) {
-	const entries = items.filter(s => s.context !== "client").map(s => `cases[${literal(s.name)}] = { ${caseFunction(s, "server")}, ${timing && s.tags.has("perf")}, ${s.frames} }`);
+	const entries = items.filter(s => s.context !== "client").map(s => `cases[${literal(s.name)}] = { ${caseFunction(s, "server")}, ${timing}, ${s.frames} }`);
 	return `${factory}
 ${observe}
+${clockWitness}
 ${cleanup}
 local cases = {}
 ${entries.join("\n")}
@@ -52,6 +188,7 @@ local active = nil
 local remote = Instance.new("RemoteFunction")
 remote.Name = "${remoteName}"
 remote.OnServerInvoke = function(player, action, arg)
+	if action == "clock" then return clockWitness() end
 	if action == "begin" then
 		assert(not active, "previous server case still active")
 		local scenario = assert(cases[arg], "unknown case")
@@ -90,7 +227,7 @@ local clean = sceneCleanup()
 local chunks = {}
 shared.__PhysicsChunks = chunks
 local scenario = ${caseFunction(s, "client")}
-local ok, result = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing && s.tags.has("perf")}, ${s.frames})
+local ok, result = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames})
 clean()
 if not ok then error(result, 0) end
 return { count = #chunks, studio = version(), cadence = result, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;
@@ -151,26 +288,10 @@ function session(exe, args) {
 	};
 }
 
-export function frameCadence(text, frames) {
-	const rows = typeof text === "string" ? text.split(" ") : [];
-	if (rows.length !== frames) throw new Error(`expected ${frames} PostSimulation deltas, got ${rows.length}`);
-	const dt = [], wall = [];
-	let slow = null;
-	for (const [i, pair] of rows.entries()) {
-		const values = pair.split(",").map(Number);
-		const [step, elapsed] = values;
-		if (values.length !== 2 || !(step > 0) || !Number.isFinite(step) || !Number.isFinite(elapsed) || elapsed < 0 || (i > 0 && elapsed === 0))
-			throw new Error(`invalid PostSimulation cadence at frame ${i + 1}`);
-		dt.push(step); wall.push(elapsed);
-		if (!slow && (step > 1 / 30 + 1e-7 || elapsed > 0.0500001)) slow = { frame: i + 1, step, elapsed };
-	}
-	return { dt, wall, slow };
-}
-
 async function take(sim, client, s, timing) {
 	const records = {}, cadence = {};
 	const hasServer = s.context !== "client";
-	const seconds = s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
+	const seconds = timing || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
 	if (hasServer) await sim.run(client, serverCall("begin", s.name));
 	try {
 		for (const side of s.context === "loopback" ? ["client", "server"] : [s.context]) {
@@ -211,6 +332,15 @@ function attestStudio(exe) {
 	if (read.status !== 0 || actual !== studio) throw new Error(`Selected Studio is ${actual || "unidentified"}; select the simulator copy of ${studio}`);
 }
 
+export function attestedSession(scratch, selectedExe) {
+	const native = JSON.parse(fs.readFileSync(path.join(scratch, "session", "native-result.json"), "utf8"));
+	const actual = String(native.studioVersion).split(/\s*[,\.]\s*/).join(".");
+	if (!native.success || !native.sessionId || actual !== studio || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
+		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studio}`);
+	if (!selectedExe) attestStudio(native.studioExe);
+	return native;
+}
+
 export function throughQueue(manifest, timingSensitive) {
 	const queue = process.env.REE_PHYSICS_QUEUE || ancestorFile(dir => {
 		const folder = path.join(dir, ".tools");
@@ -224,7 +354,7 @@ export function throughQueue(manifest, timingSensitive) {
 }
 
 async function capture(file) {
-	const { names, takes, scratch, workers, ree: requestedRee, timing: requestedTiming } = JSON.parse(fs.readFileSync(file, "utf8"));
+	const { names, takes, resumed = {}, scratch, ree: requestedRee, timing: requestedTiming, calibration } = JSON.parse(fs.readFileSync(file, "utf8"));
 	// Manifests already queued by older launchers used exclusive slots for tagged timing.
 	const timing = requestedTiming ?? (process.env.AV_SESSION_SHARED !== "1");
 	const wanted = new Set(names);
@@ -244,32 +374,56 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const ree = requestedRee || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
 	const converted = spawnSync(ree, ["lune", converter, path.join(here, "empty.rbxlx"), place], { encoding: "utf8", windowsHide: true });
 	if (converted.status !== 0 || !fs.existsSync(place)) throw new Error("Building the empty place failed: " + (converted.error?.message || converted.stderr || converted.stdout));
-	const clients = Math.max(1, Math.min(4, workers, items.filter(s => s.context === "client" && !s.tags.has("perf")).length * takes));
-	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), "--launch-delay-ms", "500",
-		"--server-script", server, "--session-dir", path.join(scratch, "session")]);
+	// On the shared Studio 0.747 clock a follower combined as many as four leader frames.
+	const clients = 1;
+	const needsFrameClock = !timing && (calibration || items.some(s => s.context === "client"));
+	let idlePercent = null;
+	if (calibration) {
+		const before = cpuTimes();
+		await new Promise(resolve => setTimeout(resolve, 1500));
+		const after = cpuTimes();
+		idlePercent = 100 * (after[0] - before[0]) / (after[1] - before[1]);
+	}
+	const clockId = randomUUID();
+	const sessionDir = path.join(scratch, "session");
+	function launch(useFrameClock) {
+		const clockArgs = useFrameClock
+			? ["--role-env", "ROBLOX_SIM_TIME_SCALE=1", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE=physics-" + clockId]
+			: ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="];
+		return session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), "--launch-delay-ms", "500",
+			...clockArgs, "--server-script", server, "--session-dir", sessionDir]);
+	}
+	let sim = launch(needsFrameClock);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
-	async function record(s, n, client) {
+	async function record(s, n, clock) {
 		try {
 			const destination = path.join(scratch, s.name, n + ".json");
 			fs.mkdirSync(path.dirname(destination), { recursive: true });
 			const rejected = [];
 			let raw;
 			for (let attempt = 1; attempt <= 4; attempt++) {
-				const result = await take(sim, client, s, timing);
-				const poor = Object.entries(result.cadence).find(([, clock]) => clock.slow);
-				if (timing || !poor) { raw = result; break; }
-				const [side, { slow }] = poor;
-				rejected.push({ attempt, side, ...slow });
-				const reason = `${side} frame ${slow.frame}, dt ${slow.step.toFixed(5)} s, wall ${slow.elapsed.toFixed(5)} s`;
+				const result = await take(sim, 1, s, timing);
+				let poor;
+				if (!timing) for (const [side, cadence] of Object.entries(result.cadence)) {
+					if (clock === "frame") {
+						const i = cadence.dt.findIndex(step => Math.abs(step - 1 / 60) > 1e-6);
+						if (i >= 0) poor = { side, frame: i + 1, step: cadence.dt[i], elapsed: cadence.wall[i] };
+					} else if (cadence.slow) poor = { side, ...cadence.slow };
+					if (poor) break;
+				}
+				if (!poor) { raw = result; break; }
+				rejected.push({ attempt, ...poor });
+				const reason = `${poor.side} frame ${poor.frame}, dt ${poor.step.toFixed(5)} s, ${clock === "frame" ? "game" : "wall"} ${poor.elapsed.toFixed(5)} s`;
 				fs.writeFileSync(destination + ".rejected-" + attempt, JSON.stringify(result.cadence));
-				if (attempt === 4) throw new Error(`four slow takes (${reason}). Retry capture when the host has capacity.`);
+				if (attempt === 4) throw new Error(`four rejected takes on the ${clock} clock (${reason}). Retry the capture to reuse accepted takes.`);
 				console.error(`Dropped ${s.name} take ${n + 1} (${reason}), retrying.`);
 			}
-			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, mode: timing ? "timing" : "trace", rejected, ...raw }));
+			const roles = Object.fromEntries(Object.keys(raw.sides).map(side => [side, clock === "frame" && side === "client" ? "leading-client" : side]));
+			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, mode: timing ? "timing" : "trace", clock, roles, ...(timing ? {} : { clockId }), rejected, ...raw }));
 			completed++;
 			if (Date.now() - lastProgress >= 30_000) {
-				console.error(`Captured ${completed}/${items.length * takes} takes, latest ${s.name}.`);
+				console.error(`Captured ${completed} new takes, latest ${s.name}.`);
 				lastProgress = Date.now();
 			}
 		} catch (error) {
@@ -279,15 +433,42 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	try {
 		await sim.ready;
-		const jobs = Array.from({ length: takes }, (_, n) => items.map(s => ({ s, n }))).flat();
-		const independent = jobs.filter(({ s }) => s.context === "client" && !s.tags.has("perf"));
-		await Promise.all(Array.from({ length: clients }, async (_, i) => {
-			while (independent.length) {
-				const { s, n } = independent.shift();
-				await record(s, n, i + 1);
+		let clientClock = timing ? "normal" : "normal-fallback";
+		if (needsFrameClock) {
+			const evidence = await selectClock(sim, clients, scratch, calibration);
+			clientClock = evidence.clock;
+			if (evidence.restart) {
+				try { await sim.close(); } catch { /* The failed clock session supplied no takes. */ }
+				fs.renameSync(sessionDir, path.join(scratch, "clock-session"));
+				sim = launch(false);
+				await sim.ready;
 			}
-		}));
-		for (const { s, n } of jobs.filter(({ s }) => s.context !== "client" || s.tags.has("perf"))) await record(s, n, 1);
+		} else if (!timing) {
+			fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify({ clock: "normal-fallback", reason: "Server and loopback roles use the native normal clock until synchronized stepping is available." }));
+		}
+		for (const s of items) {
+			const n = resumed[s.name] ?? 0;
+			if (!n) continue;
+			const folder = path.join(scratch, s.name);
+			const first = JSON.parse(fs.readFileSync(path.join(folder, "0.json")));
+			if ((first.clock === "frame") === (s.context === "client" && clientClock === "frame")) continue;
+			for (let i = 0; i < n; i++) fs.renameSync(path.join(folder, i + ".json"), path.join(folder, i + ".other-clock.json"));
+			resumed[s.name] = 0;
+		}
+		const jobs = Array.from({ length: takes }, (_, n) => items.filter(s => n >= (resumed[s.name] ?? 0)).map(s => ({ s, n }))).flat();
+		for (const { s, n } of jobs.filter(({ s }) => s.context === "client")) await record(s, n, clientClock);
+		const serverJobs = jobs.filter(({ s }) => s.context !== "client");
+		let normalReady = true;
+		if (serverJobs.length && clientClock === "frame") {
+			try {
+				const reply = await sim.run(1, requestScale(1), 18);
+				if (!String(reply).startsWith("DONE\t")) throw new Error(String(reply));
+			} catch (error) {
+				normalReady = false;
+				for (const { s } of serverJobs) errors[s.name] = "Could not restore the normal server clock. Retry the server group. " + error.message;
+			}
+		}
+		if (normalReady) for (const { s, n } of serverJobs) await record(s, n, timing ? "normal" : "normal-fallback");
 	} finally {
 		try { await sim.close(); }
 		catch (error) {
@@ -300,10 +481,30 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	// version() returns "?" in some playing clients and servers. The supervisor reads the
 	// executable's version resource and reports native health independently of the Luau job.
-	const native = JSON.parse(fs.readFileSync(path.join(scratch, "session", "native-result.json"), "utf8"));
-	const actual = String(native.studioVersion).split(/\s*[,\.]\s*/).join(".");
-	if (!native.success || actual !== studio || fs.realpathSync(native.studioExe) !== fs.realpathSync(studioExe))
-		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studio}`);
+	const native = attestedSession(scratch, studioExe);
+	if (!timing) {
+		const { cacheDirectory, atomic } = await import("./truth.mjs");
+		const cache = cacheDirectory();
+		const file = path.join(scratch, "clock.json");
+		const evidence = JSON.parse(fs.readFileSync(file, "utf8"));
+		if (calibration) {
+			const trial = spawnSync(exe, ["session", place, "--studio", studioExe, "--clients", "0", "--session-dir", path.join(scratch, "server-only")],
+				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
+			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
+		}
+		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent });
+		atomic(file, JSON.stringify(evidence));
+		if (cache) atomic(path.join(cache, studio, "clock", clockId + ".json"), JSON.stringify(evidence));
+	}
+	if (Object.keys(errors).length) {
+		const { cacheDirectory, keepAcceptedTakes } = await import("./truth.mjs");
+		for (const s of items.filter(item => errors[item.name])) {
+			try {
+				const n = keepAcceptedTakes(s, scratch, takes, cacheDirectory(), timing ? "timing" : "trace", native.sessionId);
+				if (n) errors[s.name] += `; retained ${n}/${takes} attested takes for the next capture`;
+			} catch (error) { errors[s.name] += "; partial capture: " + error.message; }
+		}
+	}
 	fs.writeFileSync(path.join(scratch, "capture-errors.json"), JSON.stringify(errors));
 }
 

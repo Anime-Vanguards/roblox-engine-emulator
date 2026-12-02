@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { packColumns, unpackColumns } from "./columns.mjs";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
-import { parseTrace } from "./trace.mjs";
+import { checkCadence, parseTrace } from "./trace.mjs";
 
 export const expected = path.join(here, "expected");
 export const budget = 20_000_000;
@@ -60,8 +60,26 @@ function unpack(column, n) {
 	return result;
 }
 
+function checkedSides(s, raw) {
+	if (raw.studio !== studio || raw.hash !== s.hash || raw.preludeHash !== preludeHash) throw new Error("capture and checkout keys differ");
+	if ((raw.clock && !["frame", "normal", "normal-fallback"].includes(raw.clock)) ||
+		(raw.mode && !["trace", "timing"].includes(raw.mode)) || (raw.mode === "timing" && raw.clock && raw.clock !== "normal"))
+		throw new Error("invalid capture clock or timing mode");
+	const sides = s.context === "loopback" ? ["server", "client"] : [s.context];
+	return sides.map(side => {
+		const trace = parseTrace(raw.sides[side], s.frames, s.perfFrom);
+		if ((raw.mode === "timing" || (!raw.mode && s.tags.has("perf"))) && !trace.timing) throw new Error("missing exclusive performance sample");
+		const samples = raw.cadence?.[side];
+		const clock = raw.mode || samples ? checkCadence(samples?.dt, samples?.wall, s.frames) : null;
+		if (raw.mode === "trace" && (raw.clock === "frame" ? clock.dt.some(dt => Math.abs(dt - 1 / 60) > 1e-6) : clock.slow))
+			throw new Error("incomplete or slow shared PostSimulation cadence");
+		return [side, trace, clock];
+	});
+}
+
 export function fixture(s, captures) {
 	if (captures.length < 2) throw new Error("at least two takes are required");
+	if (new Set(captures.map(raw => raw.clock === "frame")).size > 1) throw new Error("a truth pair must use the same Studio clock");
 	const columns = [], byColumn = new Map(), traces = [], byTrace = new Map();
 	function column(values) {
 		const c = pack(values);
@@ -87,14 +105,7 @@ export function fixture(s, captures) {
 		return byTrace.get(key);
 	}
 	const takes = captures.map(raw => {
-		if (raw.studio !== studio || raw.hash !== s.hash || raw.preludeHash !== preludeHash) throw new Error("capture and checkout keys differ");
-		const sides = s.context === "loopback" ? ["server", "client"] : [s.context];
-		return Object.fromEntries(sides.map(side => {
-			const t = parseTrace(raw.sides[side], s.frames, s.perfFrom);
-			if (s.tags.has("perf") && raw.mode !== "trace" && !t.timing) throw new Error("missing exclusive performance sample");
-			const clock = raw.cadence?.[side];
-			if (raw.mode && (!clock || clock.dt.length !== s.frames || clock.wall.length !== s.frames || (raw.mode === "trace" && clock.slow)))
-				throw new Error("incomplete or slow shared PostSimulation cadence");
+		return Object.fromEntries(checkedSides(s, raw).map(([side, t, clock]) => {
 			const timing = t.timing && { ...t.timing };
 			if (timing && t.samples.every(row => row.length === 7)) {
 				const avg = i => t.samples.reduce((sum, row) => sum + row[i], 0) / t.samples.length;
@@ -102,7 +113,9 @@ export function fixture(s, captures) {
 				Object.assign(timing, { statsStep: avg(3), contacts: avg(4), moving: avg(5), minMoving: Math.min(...moving), maxMoving: Math.max(...moving), fps: avg(6) });
 			}
 			return [side, { trace: encode(t), ...(timing ? { timing } : {}),
-				...(clock ? { cadence: { dtColumn: column(clock.dt), maxDt: Math.max(...clock.dt), maxWall: Math.max(...clock.wall) } } : {}) }];
+				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
+				...(clock ? { cadence: { dtColumn: column(clock.dt), maxDt: Math.max(...clock.dt),
+					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
 		}));
 	});
 	return { format, studio, scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
@@ -111,7 +124,7 @@ export function fixture(s, captures) {
 export function timingTakes(truth) {
 	if (truth.timingTakes) return truth.timingTakes;
 	if (truth.captureMode === "trace" || !truth.takes.every(t => Object.values(t).every(v => v.timing))) return [];
-	return truth.takes.map(take => Object.fromEntries(Object.entries(take).map(([side, { timing }]) => [side, { timing }])));
+	return truth.takes.map(take => Object.fromEntries(Object.entries(take).map(([side, v]) => [side, { timing: v.timing, clock: v.clock ?? "normal", role: v.role ?? side }])));
 }
 
 const numericColumn = column => Array.isArray(column) && column.every(v =>
@@ -199,6 +212,51 @@ function publish(s, truth) {
 	atomic(file, text);
 }
 
+const pendingDirectory = (cache, s, mode) => path.join(cache, studio, s.hash, preludeHash, "pending", mode);
+
+// Called only after a healthy native shutdown attested the entire session. A paired
+// play take contains both sides from that session; never combine sides across sessions.
+export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, recovering = false) {
+	if (!cache || !sessionId) return 0;
+	const pending = pendingDirectory(cache, s, mode);
+	let saved = 0;
+	for (let n = 0; n < count; n++) {
+		const file = path.join(scratch, s.name, n + ".json");
+		if (!fs.existsSync(file)) continue;
+		const raw = read(file);
+		if (raw.mode !== mode) continue;
+		if (recovering && (raw.studio !== studio || raw.hash !== s.hash || raw.preludeHash !== preludeHash)) {
+			console.error(`Stale take for ${s.name} in ${scratch}; capturing the current source.`);
+			continue;
+		}
+		checkedSides(s, raw);
+		raw.takeId ??= digest(JSON.stringify([sessionId, s.name, n]));
+		if (!/^[0-9a-f]{64}$/.test(raw.takeId)) throw new Error("invalid take identity");
+		const target = path.join(pending, raw.takeId + ".json");
+		if (!fs.existsSync(target)) atomic(target, JSON.stringify(raw));
+		saved++;
+	}
+	return saved;
+}
+
+export function resumeTakes(s, scratch, count, cache, mode) {
+	if (!cache) return 0;
+	const pending = pendingDirectory(cache, s, mode);
+	if (!fs.existsSync(pending)) return 0;
+	const byClock = { frame: [], normal: [] };
+	for (const name of fs.readdirSync(pending).sort()) {
+		if (!/^[0-9a-f]{64}\.json$/.test(name) || fs.existsSync(path.join(pending, name + ".used"))) continue;
+		const raw = read(path.join(pending, name));
+		if (raw.mode !== mode || raw.takeId + ".json" !== name) throw new Error("cached take identity differs");
+		checkedSides(s, raw);
+		byClock[raw.clock === "frame" ? "frame" : "normal"].push(raw);
+	}
+	const group = byClock.frame.length >= byClock.normal.length ? byClock.frame : byClock.normal;
+	const chosen = group.slice(0, count);
+	for (const [n, raw] of chosen.entries()) atomic(path.join(scratch, s.name, n + ".json"), JSON.stringify(raw));
+	return chosen.length;
+}
+
 export function saveCaptures(s, dir, count, cache) {
 	const raws = Array.from({ length: count }, (_, i) => read(path.join(dir, s.name, i + ".json")));
 	const truth = fixture(s, raws);
@@ -208,6 +266,11 @@ export function saveCaptures(s, dir, count, cache) {
 		atomic(path.join(folder, "complete.json"), JSON.stringify({ count, mode: raws[0].mode ?? "legacy-exclusive" }));
 	}
 	publish(s, truth);
+	if (cache) for (const raw of raws) {
+		if (!raw.takeId) continue;
+		const file = path.join(pendingDirectory(cache, s, raw.mode), raw.takeId + ".json");
+		if (fs.existsSync(file)) atomic(file + ".used", "paired\n");
+	}
 }
 
 export function restoreCapture(s, count, cache, timing = false) {
@@ -221,7 +284,10 @@ export function restoreCapture(s, count, cache, timing = false) {
 		const info = read(marker);
 		if (info.count < count || (timing && info.mode === "trace")) continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
-		publish(s, fixture(s, raws));
+		const truth = fixture(s, raws);
+		if (timing && timingTakes(truth).length < count) continue;
+		if (timing) truth.captureMode = "timing";
+		publish(s, truth);
 		return true;
 	}
 	return false;
