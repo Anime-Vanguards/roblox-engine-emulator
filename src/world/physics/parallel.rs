@@ -66,16 +66,20 @@ const ECO_MAIN_JOIN_SPIN_NS: u64 = 20_000;
 // Win32 syscalls on every 60 Hz frame of tiny scenes.
 const BUDGET_REFRESH_FRAMES: u32 = 64;
 
-// Adaptive EcoQoS / contention guard: if joining in-flight workers stalls (either exceeding half of
-// main's own work or hitting an absolute OS-preemption tail stall beyond any single balanced chunk),
-// halve the active worker cap and back off exponentially (`base << level`, up to 8x) before probing.
-const STALL_WAIT_NS: u64 = 1_000_000;
-const ECO_STALL_WAIT_NS: u64 = 350_000;
-const HARD_STALL_WAIT_NS: u64 = 2_500_000;
-const ECO_HARD_STALL_WAIT_NS: u64 = 1_000_000;
-const THROTTLE_COOLDOWN_FRAMES: u32 = 16;
-const ECO_THROTTLE_COOLDOWN_FRAMES: u32 = 32;
-const MAX_BACKOFF_SHIFT: u32 = 3;
+// Adaptive EcoQoS / contention guard: track net join-wait debt (`wait_ns - est_saved_ns`) across
+// dispatches so isolated OS quantum preemptions on busy machines do not pin the pool serial, while
+// sustained contention or hard OS/EcoQoS freezes halve the active worker cap promptly and recover
+// smoothly back to the active budget.
+const MIN_STALL_WAIT_NS: u64 = 500_000;
+const ECO_MIN_STALL_WAIT_NS: u64 = 250_000;
+const HARD_STALL_WAIT_NS: u64 = 10_000_000;
+const ECO_HARD_STALL_WAIT_NS: u64 = 3_000_000;
+const STALL_DEBT_LIMIT_US: u32 = 10_000;
+const ECO_STALL_DEBT_LIMIT_US: u32 = 3_000;
+const CLEAN_RECOVERY_DISPATCHES: u32 = 16;
+const THROTTLE_COOLDOWN_FRAMES: u32 = 8;
+const ECO_THROTTLE_COOLDOWN_FRAMES: u32 = 16;
+const MAX_BACKOFF_SHIFT: u32 = 2;
 
 // `state` bit layout: bit 0 = OPEN, bits 1..EPOCH_SHIFT = in_flight, bits EPOCH_SHIFT.. = epoch.
 #[cfg(target_pointer_width = "64")]
@@ -211,10 +215,15 @@ fn host_cpu_budget() -> (usize, bool) {
     (std::thread::available_parallelism().map_or(1, |n| n.get()).max(1), false)
 }
 
+fn parse_env_threads(raw: &str) -> Option<usize> {
+    // Match Rayon's `RAYON_NUM_THREADS=0` semantics ("choose automatically").
+    raw.trim().parse::<usize>().ok().filter(|&n| n > 0)
+}
+
 /// Cached `RAYON_NUM_THREADS` override (process env does not change during a run).
 fn env_num_threads() -> Option<usize> {
     static ENV_THREADS: OnceLock<Option<usize>> = OnceLock::new();
-    *ENV_THREADS.get_or_init(|| std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok()))
+    *ENV_THREADS.get_or_init(|| std::env::var("RAYON_NUM_THREADS").ok().as_deref().and_then(parse_env_threads))
 }
 
 /// Effective worker limit and OS-throttling state for the calling thread.
@@ -276,6 +285,7 @@ struct StepTls {
     max_workers: Cell<usize>,
     eco: Cell<bool>,
     holds_pool: Cell<bool>,
+    in_dispatch: Cell<bool>,
     refresh_countdown: Cell<u32>,
 }
 
@@ -287,6 +297,7 @@ thread_local! {
             max_workers: Cell::new(1),
             eco: Cell::new(false),
             holds_pool: Cell::new(false),
+            in_dispatch: Cell::new(false),
             refresh_countdown: Cell::new(0),
         }
     };
@@ -300,12 +311,13 @@ pub(super) fn step_id() -> u64 {
 /// RAII frame guard spanning the substep loop of `Physics::advance`.
 /// Zero-cost on small frames (never touches globals or atomics unless a stage actually dispatches).
 /// Dropping before publication immediately clears `keep_warm` so workers park with 0% CPU.
+/// `!Send` / `!Sync` so the lease is always released on the acquiring thread, even on out-of-order drops.
 pub(super) struct StepGuard {
-    outer: bool,
+    _not_send: std::marker::PhantomData<*const ()>,
 }
 
 pub(super) fn begin_step() -> StepGuard {
-    let outer = STEP_TLS.with(|tls| {
+    STEP_TLS.with(|tls| {
         let depth = tls.depth.get();
         tls.depth.set(depth + 1);
         if depth == 0 {
@@ -331,22 +343,19 @@ pub(super) fn begin_step() -> StepGuard {
             tls.holds_pool.set(false);
             if let Some(pool) = POOL.get() {
                 pool.eco_mode.store(eco, Ordering::Relaxed);
-                pool.tick_cooldown();
+                pool.tick_cooldown(workers);
             }
-            true
-        } else {
-            false
         }
     });
-    StepGuard { outer }
+    StepGuard { _not_send: std::marker::PhantomData }
 }
 
 impl Drop for StepGuard {
     fn drop(&mut self) {
         STEP_TLS.with(|tls| {
-            let depth = tls.depth.get();
-            tls.depth.set(depth.saturating_sub(1));
-            if self.outer && tls.holds_pool.replace(false) && let Some(pool) = POOL.get() {
+            let new_depth = tls.depth.get().saturating_sub(1);
+            tls.depth.set(new_depth);
+            if new_depth == 0 && tls.holds_pool.replace(false) && let Some(pool) = POOL.get() {
                 pool.release();
             }
         });
@@ -355,15 +364,17 @@ impl Drop for StepGuard {
 
 /// Run `f(index)` for every `index` in `0..task_count`, using up to `requested_workers` threads
 /// (including the calling thread). Falls back cleanly to serial execution when `task_count < 2`,
-/// `requested_workers < 2`, or another thread already holds the pool lease.
+/// `requested_workers < 2`, the calling thread is already inside a dispatch, or another thread
+/// already holds the pool lease.
 pub(super) fn dispatch(task_count: usize, requested_workers: usize, f: impl Fn(usize) + Sync) {
-    if task_count < 2 || requested_workers < 2 {
+    if task_count < 2 || requested_workers < 2 || STEP_TLS.with(|tls| tls.in_dispatch.get()) {
         for idx in 0..task_count {
             f(idx);
         }
         return;
     }
-    let limit = requested_workers.min(max_workers()).min(task_count).min(MAX_WORKERS);
+    let budget = max_workers().min(MAX_WORKERS);
+    let limit = requested_workers.min(budget).min(task_count);
     if limit < 2 {
         for idx in 0..task_count {
             f(idx);
@@ -415,13 +426,16 @@ pub(super) fn dispatch(task_count: usize, requested_workers: usize, f: impl Fn(u
         limit.min(pool.throttle_cap.load(Ordering::Relaxed).max(1))
     };
     if workers < 2 {
+        if !in_step && !in_test_pool {
+            pool.tick_cooldown(budget);
+        }
         for idx in 0..task_count {
             f(idx);
         }
         return;
     }
 
-    pool.run_scoped(task_count, workers, in_test_pool, &f);
+    pool.run_scoped(task_count, workers, budget, in_test_pool, &f);
 }
 
 struct SyncMutPtr<T>(*mut T);
@@ -497,6 +511,8 @@ struct PhysicsPool {
     throttle_cap: AtomicUsize,
     cooldown_frames: AtomicU32,
     backoff_level: AtomicU32,
+    stall_debt_us: AtomicU32,
+    clean_dispatches: AtomicU32,
     epoch: AtomicUsize,
     spawn_lock: Mutex<()>,
     main_waiting: AtomicBool,
@@ -508,9 +524,9 @@ struct PhysicsPool {
 
 // Safety: `PhysicsPool` is only ever stored in a `static OnceLock` (never moved after worker
 // threads spawn), and `job.desc` is only mutated by the single thread holding `busy == true`
-// while `state` has `OPEN == 0 && in_flight == 0`. Workers only read `job.desc` after an
-// `Acquire` CAS increments `in_flight` while `OPEN == 1`, and finish reading before decrementing
-// `in_flight`.
+// while not already inside `run_scoped` and with `state` observed to have `OPEN == 0 && in_flight == 0`.
+// Workers only read `job.desc` after an `Acquire` CAS increments `in_flight` while `OPEN == 1`,
+// and finish reading before decrementing `in_flight`.
 unsafe impl Send for PhysicsPool {}
 unsafe impl Sync for PhysicsPool {}
 
@@ -531,6 +547,8 @@ impl PhysicsPool {
             throttle_cap: AtomicUsize::new(MAX_WORKERS),
             cooldown_frames: AtomicU32::new(0),
             backoff_level: AtomicU32::new(0),
+            stall_debt_us: AtomicU32::new(0),
+            clean_dispatches: AtomicU32::new(0),
             epoch: AtomicUsize::new(0),
             spawn_lock: Mutex::new(()),
             main_waiting: AtomicBool::new(false),
@@ -551,9 +569,18 @@ impl PhysicsPool {
         }
     }
 
-    fn tick_cooldown(&self) {
+    fn tick_cooldown(&self, budget: usize) {
         let cur = self.throttle_cap.load(Ordering::Relaxed);
         if cur >= MAX_WORKERS {
+            return;
+        }
+        let target = budget.clamp(1, MAX_WORKERS);
+        if cur >= target {
+            self.throttle_cap.store(MAX_WORKERS, Ordering::Relaxed);
+            self.cooldown_frames.store(0, Ordering::Relaxed);
+            self.backoff_level.store(0, Ordering::Relaxed);
+            self.stall_debt_us.store(0, Ordering::Relaxed);
+            self.clean_dispatches.store(0, Ordering::Relaxed);
             return;
         }
         let rem = self.cooldown_frames.load(Ordering::Relaxed);
@@ -566,12 +593,94 @@ impl PhysicsPool {
             } else {
                 THROTTLE_COOLDOWN_FRAMES
             };
-            self.throttle_cap.store(next, Ordering::Relaxed);
-            if next >= MAX_WORKERS {
+            if next >= target {
+                self.throttle_cap.store(MAX_WORKERS, Ordering::Relaxed);
                 self.cooldown_frames.store(0, Ordering::Relaxed);
                 self.backoff_level.store(0, Ordering::Relaxed);
+                self.stall_debt_us.store(0, Ordering::Relaxed);
+                self.clean_dispatches.store(0, Ordering::Relaxed);
             } else {
+                self.throttle_cap.store(next, Ordering::Relaxed);
                 self.cooldown_frames.store(cooldown, Ordering::Relaxed);
+            }
+        }
+    }
+
+    fn record_dispatch_timing(
+        &self,
+        work_ns: u64,
+        wait_ns: u64,
+        task_count: usize,
+        main_tasks: usize,
+        workers: usize,
+        budget: usize,
+    ) {
+        let helper_tasks = task_count.saturating_sub(main_tasks);
+        if helper_tasks == 0 {
+            return;
+        }
+        let max_mult = workers.saturating_sub(1).min(3) as u64;
+        let est_saved_ns = if main_tasks > 0 {
+            work_ns.saturating_mul(helper_tasks as u64) / (main_tasks as u64)
+        } else {
+            work_ns
+        };
+        let saved_ns = est_saved_ns.min(work_ns.saturating_mul(max_mult));
+        let eco = self.eco_mode.load(Ordering::Relaxed);
+        let min_stall_ns = if eco { ECO_MIN_STALL_WAIT_NS } else { MIN_STALL_WAIT_NS };
+        let hard_stall_ns = if eco { ECO_HARD_STALL_WAIT_NS } else { HARD_STALL_WAIT_NS };
+        let debt_limit_us = if eco { ECO_STALL_DEBT_LIMIT_US } else { STALL_DEBT_LIMIT_US };
+
+        let hard_stall = wait_ns > hard_stall_ns;
+        if hard_stall || (wait_ns > saved_ns && wait_ns > min_stall_ns) {
+            let loss_ns = if hard_stall {
+                wait_ns.saturating_sub(saved_ns.min(hard_stall_ns / 2))
+            } else {
+                wait_ns - saved_ns
+            };
+            let loss_us = (loss_ns / 1_000).max(1).min(u32::MAX as u64) as u32;
+            let debt = self.stall_debt_us.load(Ordering::Relaxed).saturating_add(loss_us);
+            self.clean_dispatches.store(0, Ordering::Relaxed);
+            if debt >= debt_limit_us {
+                let reduced = (workers / 2).max(1);
+                let cur_backoff = self.backoff_level.load(Ordering::Relaxed);
+                let shift = cur_backoff.min(MAX_BACKOFF_SHIFT);
+                self.backoff_level.store(cur_backoff.saturating_add(1).min(MAX_BACKOFF_SHIFT), Ordering::Relaxed);
+                let base = if eco { ECO_THROTTLE_COOLDOWN_FRAMES } else { THROTTLE_COOLDOWN_FRAMES };
+                let cooldown = base << shift;
+                self.throttle_cap.store(reduced, Ordering::Relaxed);
+                self.cooldown_frames.store(cooldown, Ordering::Relaxed);
+                self.stall_debt_us.store(0, Ordering::Relaxed);
+            } else {
+                self.stall_debt_us.store(debt, Ordering::Relaxed);
+            }
+        } else if wait_ns <= saved_ns {
+            let gain_us = (((saved_ns - wait_ns) / 1_000).max(1)).min(u32::MAX as u64) as u32;
+            let cur_debt = self.stall_debt_us.load(Ordering::Relaxed);
+            if cur_debt != 0 {
+                self.stall_debt_us.store(cur_debt.saturating_sub(gain_us), Ordering::Relaxed);
+            }
+            let clean = self.clean_dispatches.load(Ordering::Relaxed).saturating_add(1);
+            if clean >= CLEAN_RECOVERY_DISPATCHES {
+                self.clean_dispatches.store(0, Ordering::Relaxed);
+                let cur_backoff = self.backoff_level.load(Ordering::Relaxed);
+                if cur_backoff > 0 {
+                    self.backoff_level.store(cur_backoff - 1, Ordering::Relaxed);
+                }
+                let cap = self.throttle_cap.load(Ordering::Relaxed);
+                if cap < MAX_WORKERS {
+                    let target = budget.clamp(1, MAX_WORKERS);
+                    let next = cap + 1;
+                    if next >= target {
+                        self.throttle_cap.store(MAX_WORKERS, Ordering::Relaxed);
+                        self.cooldown_frames.store(0, Ordering::Relaxed);
+                        self.backoff_level.store(0, Ordering::Relaxed);
+                    } else {
+                        self.throttle_cap.store(next, Ordering::Relaxed);
+                    }
+                }
+            } else {
+                self.clean_dispatches.store(clean, Ordering::Relaxed);
             }
         }
     }
@@ -623,12 +732,41 @@ impl PhysicsPool {
         }
     }
 
-    fn run_scoped<F: Fn(usize) + Sync>(&self, task_count: usize, workers: usize, in_test_pool: bool, f: &F) {
+    fn run_scoped<F: Fn(usize) + Sync>(
+        &self,
+        task_count: usize,
+        workers: usize,
+        budget: usize,
+        in_test_pool: bool,
+        f: &F,
+    ) {
         fn trampoline<F: Fn(usize) + Sync>(data: *const (), idx: usize) {
             // Safety: `data` points to `f: &F` on the calling thread's stack, which remains valid
             // until `WaitGuard::drop` observes `in_flight == 0` with `Acquire` ordering.
             let closure = unsafe { &*(data as *const F) };
             closure(idx);
+        }
+
+        // Guard against re-entrant dispatch on the lease-holding thread (normal return or unwind).
+        // Declared before `WaitGuard` so `WaitGuard` joins all helpers before `in_dispatch` clears.
+        struct InDispatchGuard;
+        impl Drop for InDispatchGuard {
+            fn drop(&mut self) {
+                STEP_TLS.with(|tls| tls.in_dispatch.set(false));
+            }
+        }
+        let _in_dispatch = STEP_TLS.with(|tls| {
+            if tls.in_dispatch.replace(true) {
+                None
+            } else {
+                Some(InDispatchGuard)
+            }
+        });
+        if _in_dispatch.is_none() {
+            for idx in 0..task_count {
+                f(idx);
+            }
+            return;
         }
 
         let helpers = workers.saturating_sub(1).min(MAX_HELPERS);
@@ -641,7 +779,13 @@ impl PhysicsPool {
             return;
         }
 
-        debug_assert_eq!(self.hot.state.load(Ordering::Acquire) & (OPEN_BIT | IN_FLIGHT_MASK), 0);
+        // Runtime enforcement of the `job.desc` exclusivity invariant in all build profiles.
+        if self.hot.state.load(Ordering::Acquire) & (OPEN_BIT | IN_FLIGHT_MASK) != 0 {
+            for idx in 0..task_count {
+                f(idx);
+            }
+            return;
+        }
 
         let next_epoch = {
             let mut e = (self.epoch.load(Ordering::Relaxed) + 1) & EPOCH_MASK;
@@ -656,7 +800,9 @@ impl PhysicsPool {
         if self.has_panic.swap(false, Ordering::Acquire) {
             *self.panic_slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
-        // Safety: no worker can read `job.desc` while `OPEN == 0 && in_flight == 0`.
+        // Safety: caller holds the exclusive pool lease, `_in_dispatch` rules out re-entry on this
+        // thread, and the `Acquire` check above verified `OPEN == 0 && in_flight == 0` so no helper
+        // can read `job.desc`.
         unsafe {
             *self.job.desc.get() = JobDescriptor {
                 func: trampoline::<F>,
@@ -676,6 +822,10 @@ impl PhysicsPool {
             pool: &'a PhysicsPool,
             t_start: Option<Instant>,
             workers: usize,
+            budget: usize,
+            task_count: usize,
+            main_tasks: usize,
+            completed: bool,
         }
 
         impl Drop for WaitGuard<'_> {
@@ -717,25 +867,30 @@ impl PhysicsPool {
                         }
                     }
                 }
-                if let (Some(t0), Some(t1)) = (self.t_start, t_main_done) {
+                if self.completed && let (Some(t0), Some(t1)) = (self.t_start, t_main_done) {
                     let wait_ns = t1.elapsed().as_nanos() as u64;
                     let work_ns = t1.saturating_duration_since(t0).as_nanos() as u64;
-                    let eco = self.pool.eco_mode.load(Ordering::Relaxed);
-                    let stall_limit = if eco { ECO_STALL_WAIT_NS } else { STALL_WAIT_NS };
-                    let hard_stall_limit = if eco { ECO_HARD_STALL_WAIT_NS } else { HARD_STALL_WAIT_NS };
-                    if wait_ns > stall_limit && (wait_ns.saturating_mul(2) > work_ns || wait_ns > hard_stall_limit) {
-                        let reduced = (self.workers / 2).max(1);
-                        let shift = self.pool.backoff_level.fetch_add(1, Ordering::Relaxed).min(MAX_BACKOFF_SHIFT);
-                        let base = if eco { ECO_THROTTLE_COOLDOWN_FRAMES } else { THROTTLE_COOLDOWN_FRAMES };
-                        let cooldown = base << shift;
-                        self.pool.throttle_cap.store(reduced, Ordering::Relaxed);
-                        self.pool.cooldown_frames.store(cooldown, Ordering::Relaxed);
-                    }
+                    self.pool.record_dispatch_timing(
+                        work_ns,
+                        wait_ns,
+                        self.task_count,
+                        self.main_tasks,
+                        self.workers,
+                        self.budget,
+                    );
                 }
             }
         }
 
-        let guard = WaitGuard { pool: self, t_start, workers };
+        let mut guard = WaitGuard {
+            pool: self,
+            t_start,
+            workers,
+            budget,
+            task_count,
+            main_tasks: 0,
+            completed: false,
+        };
         self.wake_helpers(available_helpers);
 
         // Calling thread claims task 0 first (critical-path batch in solver) and helps finish all
@@ -748,9 +903,11 @@ impl PhysicsPool {
             if idx >= task_count {
                 break;
             }
+            guard.main_tasks += 1;
             f(idx);
         }
 
+        guard.completed = true;
         drop(guard);
 
         if self.has_panic.swap(false, Ordering::Acquire) {
@@ -762,6 +919,10 @@ impl PhysicsPool {
     }
 
     fn worker_loop(&self, id: usize) {
+        // Pool helper threads never acquire the pool lease; marking `in_dispatch` permanently
+        // makes any nested `dispatch` inside a helper closure fall back to serial immediately
+        // without OS budget queries or pool lock traffic.
+        STEP_TLS.with(|tls| tls.in_dispatch.set(true));
         let mut last_epoch = 0usize;
         let bit = 1u32 << id;
         let wake = &self.wakes[id];
@@ -1005,5 +1166,167 @@ mod tests {
             par_for_each_mut(&mut after, 4, |idx, slot| *slot = (idx as u32) * 2);
             assert_eq!(after, [0, 2, 4, 6, 8, 10, 12, 14]);
         });
+    }
+
+    #[test]
+    fn nested_reentrant_dispatch_on_lease_holder_falls_back_to_serial() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        pool.install(|| {
+            let caller = std::thread::current().id();
+            for round in 0..32usize {
+                let _step = begin_step();
+                // Warm helpers so they actively compete during the outer dispatch.
+                let mut warm = [0u32; 16];
+                par_for_each_mut(&mut warm, 4, |idx, slot| *slot = idx as u32);
+
+                let outer_hits: Vec<AtomicUsize> = (0..32).map(|_| AtomicUsize::new(0)).collect();
+                let mut outer_cells = vec![0u64; 32];
+                let inner_ran = AtomicUsize::new(0);
+                let nested_once = AtomicBool::new(false);
+
+                par_for_each_mut(&mut outer_cells, 4, |idx, cell| {
+                    outer_hits[idx].fetch_add(1, Ordering::SeqCst);
+                    *cell = (idx as u64 + 1) * (round as u64 + 1);
+                    for _ in 0..200 {
+                        std::hint::spin_loop();
+                    }
+                    if std::thread::current().id() == caller && !nested_once.swap(true, Ordering::SeqCst) {
+                        // Nested `dispatch` on the lease-holding thread must run serially.
+                        dispatch(8, 4, |_| {
+                            assert_eq!(std::thread::current().id(), caller);
+                            inner_ran.fetch_add(1, Ordering::SeqCst);
+                        });
+                        // Nested `begin_step` + `par_for_each_mut` must also run serially.
+                        let _nested_step = begin_step();
+                        let mut inner_buf = [0u32; 8];
+                        par_for_each_mut(&mut inner_buf, 4, |i, slot| {
+                            assert_eq!(std::thread::current().id(), caller);
+                            *slot = (i as u32) + 10;
+                        });
+                        assert_eq!(inner_buf, [10, 11, 12, 13, 14, 15, 16, 17]);
+                    }
+                });
+
+                assert!(inner_ran.load(Ordering::SeqCst) <= 8);
+                for (idx, hit) in outer_hits.iter().enumerate() {
+                    assert_eq!(hit.load(Ordering::SeqCst), 1, "outer index {idx} ran wrong count");
+                    assert_eq!(outer_cells[idx], (idx as u64 + 1) * (round as u64 + 1));
+                }
+            }
+
+            // A panic inside a nested dispatch unwinds cleanly and leaves `in_dispatch` cleared.
+            let _step = begin_step();
+            let tripped = catch_unwind(AssertUnwindSafe(|| {
+                dispatch(16, 4, |idx| {
+                    if idx == 0 {
+                        dispatch(4, 4, |inner| {
+                            if inner == 2 {
+                                panic!("nested panic");
+                            }
+                        });
+                    }
+                });
+            }));
+            assert!(tripped.is_err());
+            let mut after = [0u32; 8];
+            par_for_each_mut(&mut after, 4, |idx, slot| *slot = (idx as u32) + 1);
+            assert_eq!(after, [1, 2, 3, 4, 5, 6, 7, 8]);
+        });
+    }
+
+    #[test]
+    fn out_of_order_step_guard_drop_releases_pool_lease() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        pool.install(|| {
+            let outer = begin_step();
+            let inner = begin_step();
+            drop(outer);
+            assert_eq!(STEP_TLS.with(|tls| tls.depth.get()), 1);
+
+            // Wait until this thread acquires the process-wide pool lease while `depth == 1`
+            // (other unit tests may run concurrently under default `cargo test`).
+            let mut vals = [0u32; 16];
+            for _ in 0..10_000 {
+                par_for_each_mut(&mut vals, 4, |idx, slot| *slot = idx as u32 + 1);
+                if STEP_TLS.with(|tls| tls.holds_pool.get()) {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            assert_eq!(vals[15], 16);
+            assert!(STEP_TLS.with(|tls| tls.holds_pool.get()), "expected this thread to hold the pool lease");
+
+            drop(inner);
+            assert_eq!(STEP_TLS.with(|tls| (tls.depth.get(), tls.holds_pool.get())), (0, false));
+
+            // If `drop(inner)` had leaked `busy`, no thread could ever acquire the lease again.
+            let p = POOL.get().unwrap();
+            let mut reacquired = false;
+            for _ in 0..10_000 {
+                if p.try_acquire(false, false) {
+                    p.release();
+                    reacquired = true;
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            assert!(reacquired, "pool lease leaked after out-of-order drop");
+        });
+    }
+
+    #[test]
+    fn env_num_threads_zero_means_automatic() {
+        assert_eq!(parse_env_threads("0"), None);
+        assert_eq!(parse_env_threads(" 0 "), None);
+        assert_eq!(parse_env_threads(""), None);
+        assert_eq!(parse_env_threads("abc"), None);
+        assert_eq!(parse_env_threads("1"), Some(1));
+        assert_eq!(parse_env_threads("4"), Some(4));
+    }
+
+    #[test]
+    fn stall_debt_ignores_isolated_blips_throttles_sustained_stalls_and_recovers_at_budget() {
+        let pool = PhysicsPool::new();
+        // Isolated 5 ms OS preemption on a dispatch saving 2 ms (net loss 3 ms < 12 ms limit):
+        // must not throttle, and clean dispatches drain the debt back to 0.
+        pool.record_dispatch_timing(400_000, 5_000_000, 16, 2, 8, 8);
+        assert_eq!(pool.throttle_cap.load(Ordering::Relaxed), MAX_WORKERS);
+        assert!(pool.stall_debt_us.load(Ordering::Relaxed) > 0);
+        for _ in 0..4 {
+            pool.record_dispatch_timing(400_000, 100_000, 16, 2, 8, 8);
+        }
+        assert_eq!(pool.stall_debt_us.load(Ordering::Relaxed), 0);
+
+        // Sustained net stall (>= 12 ms net wasted wait): halves 8 -> 4 with 8-frame cooldown.
+        pool.record_dispatch_timing(500_000, 16_000_000, 16, 2, 8, 8);
+        assert_eq!(pool.throttle_cap.load(Ordering::Relaxed), 4);
+        assert_eq!(pool.cooldown_frames.load(Ordering::Relaxed), THROTTLE_COOLDOWN_FRAMES);
+        assert_eq!(pool.backoff_level.load(Ordering::Relaxed), 1);
+
+        // Cooldown recovery reaches active budget (8, NOT MAX_WORKERS=16) and resets backoff to 0.
+        for _ in 0..(THROTTLE_COOLDOWN_FRAMES * 4) {
+            pool.tick_cooldown(8);
+        }
+        assert_eq!(pool.throttle_cap.load(Ordering::Relaxed), MAX_WORKERS);
+        assert_eq!(pool.backoff_level.load(Ordering::Relaxed), 0);
+
+        // Hard OS freeze (18 ms wait even when `work_ns` was also preempted to 10 ms) must still
+        // halve workers promptly rather than being masked by an inflated `saved_ns`.
+        pool.eco_mode.store(false, Ordering::Relaxed);
+        pool.record_dispatch_timing(10_000_000, 18_000_000, 16, 2, 8, 8);
+        assert_eq!(pool.throttle_cap.load(Ordering::Relaxed), 4);
+
+        // EcoQoS mode reacts rapidly to a 5 ms stall (> 3 ms debt limit) and recovers at budget 4.
+        pool.throttle_cap.store(MAX_WORKERS, Ordering::Relaxed);
+        pool.backoff_level.store(0, Ordering::Relaxed);
+        pool.stall_debt_us.store(0, Ordering::Relaxed);
+        pool.eco_mode.store(true, Ordering::Relaxed);
+        pool.record_dispatch_timing(400_000, 5_000_000, 8, 2, 4, 4);
+        assert_eq!(pool.throttle_cap.load(Ordering::Relaxed), 2);
+        for _ in 0..(CLEAN_RECOVERY_DISPATCHES * 2) {
+            pool.record_dispatch_timing(400_000, 50_000, 8, 2, 2, 4);
+        }
+        assert_eq!(pool.throttle_cap.load(Ordering::Relaxed), MAX_WORKERS);
+        assert_eq!(pool.backoff_level.load(Ordering::Relaxed), 0);
     }
 }
