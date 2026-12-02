@@ -14,6 +14,7 @@ Each scenario builds the same scene in the ree emulator and in a playing Roblox 
 | `node tools/physics/run.mjs perf vehicles measure-contact/tower-mass` | Times named scenes or groups regardless of tags. It reuses exclusive Studio timings from fixtures or the local cache and queues one exclusive session for the missing measurements. |
 | `node tools/physics/run.mjs capture --perf seed/ball-drop` | Refreshes the exclusive Roblox timing measurements for that scenario. |
 | `node tools/physics/run.mjs compact` | Verifies the complete references, archives them by SHA-256, and repacks the repository’s CI selection. |
+| `node tools/physics/run.mjs restore group/name` | Rebuilds a fixture from its original raw cache. Existing takes must match every observation, event and cadence value. This can recover signed zeros from older fixtures without starting Studio. |
 
 Build the default executable with `cargo build --release --locked`. The runner looks in `target/release/`. Use `--ree <path>` for another build. Scenario arguments accept a group, a full name or a unique basename. A full run writes `tools/physics/scoreboard.md` and `tools/physics/scoreboard.json`. A selection prints its result. Use `--json <file>` or `--out <directory>` to save a selection.
 

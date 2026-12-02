@@ -442,11 +442,10 @@ export function saveCaptures(s, dir, count, cache) {
 	}
 }
 
-export function restoreCapture(s, count, cache, timing = false, originalTimings) {
-	if (!cache) return false;
+function* cachedCaptures(s, count, cache, timing) {
+	if (!cache) return;
 	const parent = path.join(cache, studio, s.hash, preludeHash);
-	if (!fs.existsSync(parent)) return false;
-	let matching = null;
+	if (!fs.existsSync(parent)) return;
 	for (const dir of fs.readdirSync(parent, { withFileTypes: true })) {
 		if (!dir.isDirectory()) continue;
 		const folder = path.join(parent, dir.name), marker = path.join(folder, "complete.json");
@@ -454,7 +453,13 @@ export function restoreCapture(s, count, cache, timing = false, originalTimings)
 		const info = read(marker);
 		if (info.count < count || (timing && info.mode === "trace")) continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
-		const truth = fixture(s, raws);
+		yield fixture(s, raws);
+	}
+}
+
+export function restoreCapture(s, count, cache, timing = false, originalTimings) {
+	let matching = null;
+	for (const truth of cachedCaptures(s, count, cache, timing)) {
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
 		if (originalTimings) {
@@ -470,6 +475,60 @@ export function restoreCapture(s, count, cache, timing = false, originalTimings)
 		return true;
 	}
 	return matching || false;
+}
+
+// Column indices may change when a formerly shared +0/-0 column splits. Compare
+// the observations at their original frames, including each take's cadence and role.
+function motionObservations(s, truth) {
+	const roles = s.context === "loopback" ? ["server", "client"] : [s.context];
+	return [truth.captureMode ?? null, ...roles.map(side => decode(s, truth, side).map((trace, i) => {
+		const { trace: index, cadence, ...metadata } = truth.takes[i][side];
+		metadata.clock ??= "normal";
+		metadata.role ??= side;
+		if (cadence) {
+			const { dtColumn, ...limits } = cadence;
+			metadata.cadence = { ...limits, dt: unpack(truth.columns[dtColumn], s.frames) };
+		}
+		const items = [...trace.items].map(([label, item]) => [label, item.kind, [...item.rows]]);
+		return [metadata, items, [...trace.notes], [...trace.events]];
+	}))];
+}
+
+export function matchingRecording(s, prior, candidates) {
+	const original = motionObservations(s, prior);
+	// Older fixture writers emitted both signs of zero as JSON 0.
+	const unsigned = observations => JSON.parse(JSON.stringify(observations));
+	const expected = unsigned(original);
+	let matched, measured;
+	for (const candidate of candidates) {
+		const observations = motionObservations(s, candidate);
+		if (!isDeepStrictEqual(expected, unsigned(observations))) continue;
+		if (matched && !isDeepStrictEqual(measured, observations))
+			throw new Error(s.name + ": more than one raw recording matches the stored values with different zero signs. Select the original recording cache.");
+		matched = candidate;
+		measured = observations;
+	}
+	if (!matched) throw new Error(s.name + ": no raw take set matches the stored roles, frames, events and cadence. Set REE_PHYSICS_TRUTH_CACHE to the original recording cache.");
+	return isDeepStrictEqual(measured, original) ? null : matched;
+}
+
+export function restoreStoredCapture(s, cache, count) {
+	let prior;
+	try { prior = readTruth(s); }
+	catch (error) {
+		if (error.message !== "missing truth") throw error;
+		if (restoreCapture(s, count, cache)) return true;
+		throw new Error(s.name + ": no complete recording in REE_PHYSICS_TRUTH_CACHE for this source and Studio version");
+	}
+	const matched = matchingRecording(s, prior, cachedCaptures(s, prior.takes.length, cache, false));
+	if (!matched) return false;
+	const takes = prior.takes.map((take, i) => Object.fromEntries(Object.entries(take).map(([side, old]) => {
+		const measured = matched.takes[i][side];
+		return [side, { ...old, trace: measured.trace,
+			...(old.cadence ? { cadence: { ...old.cadence, dtColumn: measured.cadence.dtColumn } } : {}) }];
+	})));
+	writeFixture(s, { ...prior, columns: matched.columns, traces: matched.traces, takes });
+	return true;
 }
 
 export function recordedTimings(s, truth, cache) {

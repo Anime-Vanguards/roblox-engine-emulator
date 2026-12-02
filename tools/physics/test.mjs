@@ -3,7 +3,7 @@ import test from "node:test";
 import { studio, preludeHash, cohortRanges } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
-import { decode, expandFixture, fixture, serializeFixture, timingTakes } from "./truth.mjs";
+import { decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
 import { attestStudio, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
@@ -46,6 +46,22 @@ test("the version reader identifies the selected executable and rejects a differ
 	assert.match(nodeVersion, /^\d+\.\d+\.\d+/);
 	assert.notEqual(nodeVersion, studio);
 	assert.throws(() => attestStudio(process.execPath), error => error.message.includes(nodeVersion));
+});
+
+test("restoring signed zeros requires the original take order, event payloads and role", () => {
+	const raw = (x, note = "0") => ({ studio, hash: s.hash, preludeHash,
+		sides: { server: lines([...cube(x), "n1 value " + note, "e1 touched " + note]) } });
+	const prior = fixture(s, [raw(0), raw(2)]);
+	const signed = fixture(s, [raw("-0"), raw(2)]);
+	assert.equal(matchingRecording(s, prior, [signed]), signed);
+	const legacy = structuredClone(prior);
+	for (const take of legacy.takes) { delete take.server.clock; delete take.server.role; }
+	assert.equal(matchingRecording(s, legacy, [signed]), signed);
+	assert.equal(matchingRecording(s, signed, [signed]), null);
+	assert.throws(() => matchingRecording(s, prior, [prior, signed]), /more than one raw/);
+	for (const raws of [[raw(2), raw(0)], [raw(1), raw(2)], [raw(0, "-0"), raw(2)],
+		[{ ...raw(0), roles: { server: "another role" } }, raw(2)]])
+		assert.throws(() => matchingRecording(s, prior, [fixture(s, raws)]), /no raw take set/);
 });
 
 test("complete frames, finite values and a counted footer are required", () => {

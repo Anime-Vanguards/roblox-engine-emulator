@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { here, scenarios, reeRun, studio, digest } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { atomic, budget, bytes, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, protectFixture, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { atomic, budget, bytes, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, protectFixture, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
@@ -28,7 +28,7 @@ const guide = [
 function options(argv) {
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
-	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "help"].includes(verb)) {
+	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "help"].includes(verb)) {
 		argv = argv.slice(1);
 		if (verb === "explain") {
 			if (!argv[0] || argv[0].startsWith("--")) throw new Error(`Choose a scenario, e.g. ${command} explain seed/ball-drop`);
@@ -49,6 +49,7 @@ function options(argv) {
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
+	if (opts.restore && !opts.names.length) throw new Error("Choose the recordings to restore, e.g. node tools/physics/run.mjs restore seed/spinning-cube");
 	if (opts.decimal && (!opts.compact || !opts.names.length)) throw new Error("Use compact --decimal with the names of the fixtures to store as readable decimal JSON");
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
@@ -269,6 +270,12 @@ export function main(argv) {
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-"));
 	let keep = false;
 	try {
+		if (opts.restore) {
+			let changed = 0;
+			for (const s of items) if (restoreStoredCapture(s, cacheDirectory(), opts.takes)) changed++;
+			console.log(`Restored ${changed} of ${items.length} recordings from the raw cache. ${items.length - changed} already retained every measured value.`);
+			console.log("Next: " + command + " run"); return;
+		}
 		if (opts.clock) {
 			const manifest = path.join(scratch, "capture.json");
 			atomic(manifest, JSON.stringify({ names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
