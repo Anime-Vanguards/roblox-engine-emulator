@@ -420,6 +420,10 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [Climbing](measure-humanoid/climbing.luau) | Truss and rung capture, speed, ascent and release. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
 | [Client speed callbacks](measure-humanoid/client/speed-events.luau) | Running and Climbing speed payloads, change thresholds and delivery phase on a client-owned rig. |
+| [Fine turn thresholds](measure-humanoid/yaw-switch.luau) | Signed quarter-degree yaw sweep, staggered changes of heading and overlapping large turns on the server. |
+| [Client fine turn thresholds](measure-humanoid/client/yaw-switch.luau) | Signed turn threshold and duration at the fixed client cadence. |
+| [Running state-boundary speeds](measure-humanoid/speed-boundaries.luau) | Ordered speed and state signals when entering and leaving jumping, climbing, seated and physics states. |
+| [Client state-boundary speeds](measure-humanoid/client/speed-boundaries.luau) | Running and Climbing speed signals at the same state transitions on the client. |
 | [Turning cadence](measure-humanoid/yaw-cadence.luau) | Equal-speed ground turns from 90 to 180 degrees and known yaw velocity at a fixed heading. |
 | [Client turning cadence](measure-humanoid/client/yaw-cadence.luau) | Fixed-client angle and spin sweep with the same inputs as the server. |
 | [Seats](measure-humanoid/seats.luau) | Seat and VehicleSeat touch, Sit, welds, jumping, disabling and tipping. |
