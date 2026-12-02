@@ -41,6 +41,8 @@ const clockWitness = `local function clockWitness()
 	return { gravity = workspace.Gravity, frames = frames }
 end`;
 
+// The native session remembers every tag. Its protocol allows up to 40 ASCII bytes.
+let clockRequestIndex = 0;
 function requestScale(value) {
 	return `local root = game:FindFirstChild("__RobloxSimCapture")
 if not root then
@@ -49,7 +51,7 @@ if not root then
 	root.Parent = game
 end
 local request = Instance.new("Folder")
-request.Name = "SCALE\\tphysics-clock-${randomUUID()}\\t${value}"
+request.Name = "SCALE\\tph-${++clockRequestIndex}\\t${value}"
 request.Parent = root
 while string.sub(request.Name, 1, 6) == "SCALE\\t" do task.wait() end
 local reply = request.Name
@@ -113,12 +115,11 @@ export function seedClockComparison(frames, normal, fixed) {
 	return { distinctTimes: common.size, sameFrame, differences };
 }
 
-async function selectClock(sim, clients, scratch, calibration, lockstep) {
-	const evidence = { clock: "normal-fallback", ...(lockstep ? { lockstep: true } : {}) };
+export async function selectClock(sim, clients, scratch, calibration) {
+	const evidence = { clock: "unselected", lockstep: true };
 	const seed = calibration && scenarios().find(s => s.name === "seed/spinning-cube");
 	const probe = () => Promise.all(Array.from({ length: clients }, (_, i) => sim.run(i + 1, clockWitness + "\nreturn clockWitness()", 30)));
 	const serverProbe = () => sim.run(1, clients ? serverCall("clock") : clockWitness + "\nreturn clockWitness()", 30);
-	let requested = false;
 	try {
 		if (calibration) {
 			const before = cpuTimes();
@@ -127,12 +128,11 @@ async function selectClock(sim, clients, scratch, calibration, lockstep) {
 			if (seed) evidence.seed = { name: seed.name, hash: seed.hash, normal: await take(sim, 1, seed, false) };
 			evidence.normalIdlePercent = percentIdle(before);
 		}
-		requested = true;
 		evidence.reply = await sim.run(1, requestScale(-1), 15);
 		if (!String(evidence.reply).startsWith("DONE\t")) throw new Error("SCALE returned " + evidence.reply);
 		const fixedStart = calibration && cpuTimes();
 		evidence.clients = await probe();
-		if (calibration || lockstep) evidence.server = await serverProbe();
+		evidence.server = await serverProbe();
 		if (seed) {
 			evidence.seed.frame = await take(sim, 1, seed, false);
 			evidence.seed.comparison = seedClockComparison(seed.frames, evidence.seed.normal, evidence.seed.frame);
@@ -144,30 +144,19 @@ async function selectClock(sim, clients, scratch, calibration, lockstep) {
 			const name = i < clients ? "client " + (i + 1) : "server";
 			const stats = witnessSteps(role);
 			evidence.roles[name] = stats;
-			if (lockstep ? stats.fixed !== 13 : stats.longest < 3 || stats.wrongDisplacement)
+			if (stats.fixed !== 13 || stats.wrongDisplacement)
 				stats.problem = name + " reproduced " + stats.fixed + "/" + stats.intervals + " fixed physical intervals, with " + stats.wrongDisplacement + " incorrect displacements";
 			if (calibration) stats.sameGravitySteps = sameGravitySteps(normal[i], role);
 			if (calibration && !stats.sameGravitySteps)
 				stats.problem ??= name + " free-flight substeps differ from the normal-clock control or the control lacked three 1/60 s physics intervals";
-			if (stats.problem && (i === 0 || lockstep)) throw new Error(stats.problem);
-			if (stats.problem) evidence.reason = stats.problem;
+			if (stats.problem) throw new Error(stats.problem);
 		}
 		evidence.clock = "frame";
 	} catch (error) {
 		if (error.sessionLost) throw error;
-		evidence.reason = error.message;
-		if (requested && !String(evidence.reply).startsWith("BAD\t")) {
-			// A timed-out job may already have changed the clock. Only reuse a confirmed normal session.
-			try {
-				evidence.restore = await sim.run(1, requestScale(1), 18);
-				if (!String(evidence.restore).startsWith("DONE\t")) evidence.restart = true;
-			} catch (restoreError) {
-				if (restoreError.sessionLost) throw restoreError;
-				evidence.restoreError = restoreError.message;
-				evidence.restart = true;
-			}
-		}
-		console.error("Using the normal Studio clock with the slow-frame check: " + evidence.reason);
+		evidence.reason = String(error.message).replace(/\s+/g, " ").trim();
+		fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify(evidence));
+		throw new Error("Frame clock rejected: " + evidence.reason + ". Check the simulator supports --frame-clock on every role, then retry capture.");
 	}
 	fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify(evidence));
 	return evidence;
@@ -474,9 +463,12 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	// On the shared Studio 0.747 clock a follower combined as many as four leader frames.
 	const help = !timing && spawnSync(exe, ["session", "--help"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
 	const lockstep = Boolean(help && help.status === 0 && /(?:^|\s)--frame-clock(?:\s|$)/m.test(help.stdout + help.stderr));
-	let serverOnly = lockstep && !calibration && items.length > 0 && items.every(s => s.context === "server");
-	let clients = serverOnly ? 0 : 1;
-	const needsFrameClock = !timing && (lockstep || calibration || items.some(s => s.context === "client"));
+	if (!timing && !lockstep) {
+		const detail = help?.error?.message || help?.stderr?.trim() || "session --help did not advertise --frame-clock";
+		throw new Error("Frame clock unavailable: " + detail.replace(/\s+/g," ").slice(0,180) + ". Set REE_PHYSICS_SIM to a simulator with --frame-clock, then retry capture.");
+	}
+	const serverOnly = !timing && !calibration && items.length > 0 && items.every(s => s.context === "server");
+	const clients = serverOnly ? 0 : 1;
 	let idlePercent = null;
 	if (calibration) {
 		// The exclusive queue drains compiler jobs before this point. Let their pages and
@@ -492,19 +484,13 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	const clockId = randomUUID();
 	const sessionDir = path.join(scratch, "session");
-	function launch(useFrameClock) {
-		const clockArgs = useFrameClock && lockstep ? ["--frame-clock"] : useFrameClock
-			? ["--role-env", "ROBLOX_SIM_TIME_SCALE=1", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE=physics-" + clockId]
-			: ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="];
-		return session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
-			"--trim-every-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration);
-	}
-	let sim = launch(needsFrameClock);
+	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
+	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
+		"--trim-every-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
-	let clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
-	let serverReason = lockstep ? "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals." :
-		"The simulator did not advertise --frame-clock. This server or loopback trace uses the normal clock.";
+	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
+	const serverReason = "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
 	let sharedTicks = false;
 	async function record(s, n, clock, initial) {
 		try {
@@ -546,28 +532,15 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	try {
 		await sim.ready;
-		let clientClock = timing ? "normal" : "normal-fallback";
-		if (needsFrameClock) {
-			const evidence = await selectClock(sim, clients, scratch, calibration, lockstep);
-			clientClock = evidence.clock;
-			if (clientClock !== "frame") clientReason = evidence.reason;
-			sharedTicks = lockstep && clientClock === "frame";
-			if (lockstep && !sharedTicks) serverReason = evidence.reason;
+		const clientClock = timing ? "normal" : "frame";
+		if (!timing) {
+			const evidence = await selectClock(sim, clients, scratch, calibration);
+			sharedTicks = true;
 			if (calibration && clientClock === "frame" && evidence.seed?.frame) {
 				const seed = scenarios().find(s => s.name === evidence.seed.name);
 				await record(seed, 0, "frame", evidence.seed.frame);
 				await record(seed, 1, "frame");
 			}
-			if (evidence.restart) {
-				try { await sim.close(); } catch { /* The failed clock session supplied no takes. */ }
-				fs.renameSync(sessionDir, path.join(scratch, "clock-session"));
-				serverOnly = false;
-				clients = 1;
-				sim = launch(false);
-				await sim.ready;
-			}
-		} else if (!timing) {
-			fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify({ clock: "normal-fallback", requested: false, reason: serverReason }));
 		}
 		for (const s of items) {
 			const n = resumed[s.name] ?? 0;
@@ -581,17 +554,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 		const jobs = Array.from({ length: takes }, (_, n) => items.filter(s => n >= (resumed[s.name] ?? 0)).map(s => ({ s, n }))).flat();
 		for (const { s, n } of jobs.filter(({ s }) => s.context === "client")) await record(s, n, clientClock);
 		const serverJobs = jobs.filter(({ s }) => s.context !== "client");
-		let normalReady = true;
-		if (serverJobs.length && clientClock === "frame" && !sharedTicks) {
-			try {
-				const reply = await sim.run(1, requestScale(1), 18);
-				if (!String(reply).startsWith("DONE\t")) throw new Error(String(reply));
-			} catch (error) {
-				normalReady = false;
-				for (const { s } of serverJobs) errors[s.name] = "Could not restore the normal server clock. Retry the server group. " + error.message;
-			}
-		}
-		if (normalReady) for (const { s, n } of serverJobs) await record(s, n, sharedTicks ? "frame" : timing ? "normal" : "normal-fallback");
+		for (const { s, n } of serverJobs) await record(s, n, clientClock);
 		if (sharedTicks) {
 			const reply = await sim.run(1, requestScale(1), 18);
 			if (!String(reply).startsWith("DONE\t")) throw new Error("The shared clock did not acknowledge the end of the recording.");

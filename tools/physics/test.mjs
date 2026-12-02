@@ -9,7 +9,7 @@ import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, s
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
 import { measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
-import { attestStudio, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
+import { attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
@@ -731,4 +731,22 @@ test("physical holds must match and unknown or missing witnesses cannot inherit 
 	assert.equal(bad.alignment.lastGridFrame,1);assert.deepEqual(bad.alignment.takes[0].physical.unknownFrames,[2]);
 	assert.equal(compare(scene,base,[a]).alignment.lastGridFrame,0);
 	assert.equal(compare(scene,b,[a,clocked(base,Array(4).fill(1/60))]).alignment.lastGridFrame,0);
+});
+
+test("a rejected motion clock stops before the scene and records its native reply", async t => {
+	const saved = [];
+	const requests = [];
+	t.mock.method(fs, "writeFileSync", (_path, value) => saved.push(JSON.parse(value)));
+	const sim = { async run(_role, program) {
+		const tag = /request\.Name = "SCALE\\t([\w-]+)\\t-1"/.exec(program)?.[1];
+		assert.ok(tag && tag.length <= 40);
+		requests.push(tag);
+		return "BAD\t" + tag;
+	} };
+	for (let i = 0; i < 2; i++) {
+		await assert.rejects(selectClock(sim, 0, "unused", false), /Frame clock rejected: SCALE returned BAD .*retry capture/);
+	}
+	assert.equal(new Set(requests).size, 2);
+	assert.deepEqual(saved.map(e => e.clock), ["unselected", "unselected"]);
+	assert.deepEqual(saved.map(e => e.reply), requests.map(tag => "BAD\t" + tag));
 });
