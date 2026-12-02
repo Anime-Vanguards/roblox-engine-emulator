@@ -78,7 +78,7 @@ These probes use isolated geometry and sample each body's pose and velocities af
 
 | Scenario in `measure-contact/` | Measurement |
 | --- | --- |
-| `step-flight`, `step-birth`, `step-stall` | Substep size across collidable bodies, first frame, rest, sliding and frame stalls |
+| `step-flight`, `step-birth`, `step-reversal`, `step-stall` | Substep size across collidable bodies, first frame, rising and falling speed bands, rest, sliding and frame stalls |
 | `drop-shapes` | Drop, rebound and final clearance of four shapes at four sizes |
 | `rebound-grid`, `rebound-height`, `rebound-threshold`, `rebound-cutoff` | Normal speed ratio, apex and low-speed response |
 | `slide-grid`, `incline`, `rolling-spin` | Sliding and breakaway friction, directional response, rolling and spin |
