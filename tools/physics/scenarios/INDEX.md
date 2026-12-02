@@ -372,6 +372,7 @@
 | `measure-constraints/spring-stop-clock` | Two moving endpoints expose the physical intervals on an open spring and at its lower and upper stops. | `measurement`, `spring`, `limits`, `cadence` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
 | `measure-constraints/torsion-stop-prefix` | Apply a rotating force at the body centre to measure the first angular corrections at a torsion stop. | `measurement`, `torsion`, `limits` |
+| `measure-constraints/torsion-stop-release` | Widen or disable a torsion stop at different ages and use the body's forward travel and fall to measure its step rate. | `measurement`, `torsion`, `limits`, `cadence` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
 | `measure-constraints/winch-cadence` | Track slack cables with reversed endpoints and different start times while a distant cube changes speed. | `measurement`, `rope`, `winch`, `stepping` |
 | `measure-constraints/winch-driven-clock` | Track three slack cables as a distant force accelerates and brakes a free cube. | `measurement`, `rope`, `winch`, `stepping` |
