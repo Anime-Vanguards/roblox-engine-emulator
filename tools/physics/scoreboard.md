@@ -1,14 +1,14 @@
 # Physics scoreboard
 
-642 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `affca18afea3`). 3 exact, 0 within spread, 483 diverged, 0 missing captures, 4 incomplete time comparisons, 152 incomplete birth-phase comparisons, 0 other errors.
+655 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `affca18afea3`). 3 exact, 0 within spread, 490 diverged, 0 missing captures, 4 incomplete time comparisons, 158 incomplete birth-phase comparisons, 0 other errors.
 
-The largest position error among divergent scenes was 1809 studs in `measure-humanoid/state-transitions`. Of 50 comparable single-worker timings, 7 exceeded one third of Roblox’s time. The highest ratio was 3.19× in `perf/dominoes-500`. High host load affected 23 of the timed scenarios.
+The largest position error among divergent scenes was 1809 studs in `measure-humanoid/state-transitions`. Of 50 comparable single-worker timings, 7 exceeded one third of Roblox’s time. The highest ratio was 3.19× in `perf/dominoes-500`. High host load affected 24 of the timed scenarios.
 
-Used 341 full references from the repository and 301 from the local archive. 0 archive objects unavailable.
+Used 343 full references from the repository and 312 from the local archive. 0 archive objects unavailable.
 
 2 scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.
 
-Each normal-clock take uses its own cumulative PostSimulation time. Position and velocity use linear interpolation and rotations use the shortest quaternion arc on ree’s 60 Hz grid. Final error and spread stop at the last shared sample. Verified frame clocks use their recorded samples directly. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.
+When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.
 
 Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at 75% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.
 
@@ -118,6 +118,12 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | machines/two-stage-chute | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | machines/winch-basket | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/220), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-constraints/body-position-startup | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/12), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/client/articulation-boundary | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/96), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/client/articulation-cadence | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/96), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/hidden-attachment-ends | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/64), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/joint-pair-contact | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/56), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/joint-pair-free-axes | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/48), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
+| measure-constraints/joint-welded-contact | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (horizontal displacement), partial (PH0/46), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-contact/client/free-spin-40 | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/40), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-contact/supported-restitution | error (incomplete birth-phase coverage) | 2 (archive) | server PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/102), birth unverified / client PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/102), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | measure-humanoid/climb-attach-range | error (incomplete birth-phase coverage) | 2 (archive) | PH0 only (physical clock unavailable) (gravity and translation), partial (PH0/698), birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
@@ -186,10 +192,12 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | drop/cornerwedge-scale-corner | diverged | 2 | simulated time, partial (PH142/142) | 6 | 485.5 / 482.9 | 179.4 | 460.3 / 58.15 | 68.76 | 0 / 15 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture drop/cornerwedge-scale-corner --takes 21` |
 | perf-baseline/movers-grouped | diverged | 3 | simulated time | 120 | 396.7 / 396.7 | 52.77 | 393.4 / 14.68 | 7.876 | 0 / 0 / 0 | High host load (100% CPU) | 1 of 3 outcome 1, 2 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/movers-grouped --takes 21` |
 | perf-baseline/client/movers-grouped | diverged | 3 | simulated time, partial (PH119/120) | 1 | 390.2 / 390.2 | 53.27 | 389.3 / 14.59 | 1.45 | 0 / 0 / 0 | 0.01187 | — |
+| measure-constraints/chain-mass-ratio | diverged | 2 (archive) | simulated time, partial (PH119/120) | 1 | 389.6 / 389.6 | 17.19 | 389.1 / 5.828 | 0.1256 | 0 / 0 / 0 | High host load (100% CPU) | — |
 | chaos/brick-panel | diverged | 2 (archive) | simulated time, partial (PH250/250) | 53 | 337.2 / 337.2 | 179.9 | 352 / 46.98 | 16.06 | 0 / 173 / 0 | High host load (76% CPU) | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/brick-panel --takes 21` |
 | measure-contact/client/sleep-joints | diverged | 2 (archive) | verified 60 Hz | 3 | 303.3 / 303.3 | 0.00001757 | 343.3 / 0.00001837 | 0 | 209 / 0 / 0 | — | — |
 | measure-contact/sleep-joints | diverged | 2 (archive) | simulated time, partial (PH209/210) | 3 | 297.5 / 297.5 | 0.00001757 | 340.1 / 0.00001837 | 0.000003098 | 209 / 0 / 0 | — | — |
 | measure-humanoid/freefall-contact-scale | diverged | 2 (archive) | verified 60 Hz | 1 | 282.8 / — | 3.369 | 340.2 / 4.616 | 0 | 341 / 0 / 0 | — | — |
+| measure-constraints/pivot-loads | diverged | 2 (archive) | simulated time, partial (PH96/96) | 1 | 254.2 / 254.2 | 17.11 | 313.9 / 5.904 | 0.2236 | 0 / 0 / 0 | — | — |
 | measure-humanoid/death-ragdoll | diverged | 2 (archive) | simulated time | 33 | 250.1 / 250.1 | 179.9 | 310.7 / 45.59 | 4.436 | 159 / 2 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/death-ragdoll --takes 21` |
 | filters/no-collision-enabled | diverged | 2 | simulated time | 1 | 229.9 / 229.9 | 0.004397 | 303.3 / 0.0007988 | 0.9878 | 0 / 0 / 0 | — | — |
 | measure-humanoid/climbing | diverged | 2 (archive) | simulated time | 42 | 217.9 / 217.9 | 180 | 288.8 / 21.67 | 5.973 | 244 / 132 / 1 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/climbing --takes 21` |
@@ -319,6 +327,9 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-contact/rebound-height | diverged | 2 (archive) | simulated time | 1 | 4.256 / 4.256 | 0 | 223 / 0 | 1.527 | 0 / 0 / 0 | — | — |
 | perf-baseline/client/blast-500 | diverged | 3 | simulated time | 150 | 4.047 / 4.047 | 119.3 | 19.6 / 14.06 | 4.025 | 0 / 0 / 0 | High host load (86% CPU) | 2 of 3 outcome 1, 1 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/blast-500 --takes 21` |
 | shapes/cornerwedge-on-ball | diverged | 2 | simulated time | 1 | 4.008 / 2.884 | 167.2 | 62.9 / 38.98 | 0.1163 | 0 / 0 / 0 | — | — |
+| measure-constraints/chain-start-free | diverged | 2 (archive) | simulated time | 1 | 4 / 4 | 27.51 | 38.44 / 4.982 | 0.01517 | 0 / 0 / 0 | — | — |
+| measure-constraints/client/chain-start-free | diverged | 2 (archive) | verified 60 Hz | 1 | 4 / 4 | 27.52 | 38.45 / 5.018 | 0 | 0 / 0 / 0 | — | — |
+| measure-constraints/chain-start-collidable | diverged | 2 (archive) | simulated time | 1 | 4 / 4 | 27.53 | 38.44 / 4.804 | 0.02913 | 0 / 0 / 0 | — | — |
 | chaos/settling-shelves | diverged | 2 | simulated time, partial (PH230/230) | 3 | 3.964 / 3.942 | 120.7 | 75.47 / 33.58 | 6.819 | 0 / 41 / 0 | 0.2124 | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/settling-shelves --takes 21` |
 | assemblies/reroot-priority | diverged | 2 | simulated time, partial (PH84/85) | 1 | 3.714 / 3.431 | 2.809 | 3.863 / 0.001874 | 1.936 | 0 / 0 / 0 | — | — |
 | measure-humanoid/client/death-collision | diverged | 2 (archive) | verified 60 Hz | 0 | 3.542 / 3.542 | 18.9 | 26.16 / 0.8532 | 0 | 279 / 122 / 0 | — | — |
@@ -628,7 +639,9 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | events/touch-query | diverged | 2 (archive) | simulated time, partial (PH4/5) | 0 | 0 / 0 | 0 | 0 / 0 | 0 | 0 / 0 / 0 | — | — |
 | events/touch-solids | diverged | 2 (archive) | simulated time, partial (PH2/3) | 0 | 0 / 0 | 0 | 0 / 0 | 0 | 0 / 0 / 0 | — | — |
 | machines/torsion-paddle | diverged | 2 (archive) | simulated time | 1 | 0 / 0 | 176.5 | 0 / 8.596 | 0 | 0 / 0 / 0 | — | — |
+| measure-constraints/articulation-frames | diverged | 2 | simulated time | 1 | 0 / 0 | 177.6 | 0 / 7.211 | 0 | 0 / 0 / 0 | — | — |
 | measure-constraints/attachment-reads | diverged | 2 (archive) | simulated time, partial (PH11/12) | 0 | 0 / 0 | 0 | 0 / 0 | 0 | 0 / 0 / 0 | — | — |
+| measure-constraints/joint-coordinate-reads | diverged | 2 | simulated time, partial (PH7/8) | 1 | 0 / 0 | 0 | 0 / 0 | 0 | 0 / 0 / 0 | — | — |
 | measure-humanoid/awake-welded-members | diverged | 2 (archive) | verified 60 Hz | 1 | — / — | — | — / — | — | 724 / 0 / 0 | — | — |
 | measure-humanoid/client/awake-welded-members | diverged | 2 (archive) | verified 60 Hz | 1 | — / — | — | — / — | — | 724 / 0 / 0 | — | — |
 | measure-humanoid/client/collision-mask-phases | diverged | 2 (archive) | verified 60 Hz | 1 | — / — | — | — / — | — | 72 / 0 / 0 | — | — |
