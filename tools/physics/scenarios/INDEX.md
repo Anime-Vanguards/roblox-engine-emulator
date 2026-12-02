@@ -365,6 +365,9 @@
 | `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
 | `measure-constraints/small-sphere-spring` | Compare capped springs on centred and offset attachments with a free off-centre impulse on Ice spheres. | `measurement`, `spring`, `impulse` |
 | `measure-constraints/spring-rate-boundary` | Measure when a resting spring changes step rate as stiffness, damping and both endpoint masses vary. | `measurement`, `spring`, `cadence` |
+| `measure-constraints/spring-rate-brackets` | Compare the step rate at fixed stiffness and damping values across unequal endpoint masses. | `measurement`, `spring`, `cadence` |
+| `measure-constraints/spring-rate-search` | Bisect stiffness and damping on fresh spring pairs and record the fall used to classify each step. | `measurement`, `spring`, `cadence` |
+| `measure-constraints/spring-rate-transition` | Cross adjacent stiffness and damping settings on free and anchored springs with different force caps and attachment offsets. | `measurement`, `spring`, `cadence` |
 | `measure-constraints/spring-stiffness-clock` | Two falling Ice spheres reveal the spring's step lengths as diameter, stiffness, damping and force cap vary. | `measurement`, `spring`, `cadence` |
 | `measure-constraints/spring-stop-clock` | Two moving endpoints expose the physical intervals on an open spring and at its lower and upper stops. | `measurement`, `spring`, `limits`, `cadence` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
