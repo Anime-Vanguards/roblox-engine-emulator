@@ -94,3 +94,4 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | Scenario | What it measures |
 | --- | --- |
 | [Standing height](measure-humanoid/standing-height.luau) | R6 and R15 clearance over a flat floor as HipHeight, root height, leg length and AutomaticScalingEnabled change. |
+| [Walking cost](measure-humanoid/walking-cost.luau) | Step time and workload witnesses for 0, 1, 10, 50 and 200 independent R6 walkers. |
