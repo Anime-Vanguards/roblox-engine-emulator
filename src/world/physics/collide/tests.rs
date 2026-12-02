@@ -42,6 +42,28 @@ fn resting_boxes_keep_four_feature_ids_while_sliding() {
 }
 
 #[test]
+fn embedded_boxes_follow_the_observed_exit_faces() {
+    let mut m = Manifold::default();
+    let slab = block(4.0, 12.0, 12.0);
+    let b = block(1.0, 1.0, 1.0);
+    for (dx, n) in [(0.0, Vec3::NEG_X), (0.1, Vec3::X), (-0.1, Vec3::NEG_X), (1.0, Vec3::X), (-1.0, Vec3::NEG_X)] {
+        assert!(collide(&slab, &Pose::IDENTITY, &b, &pose(Vec3::X * dx), 0.0, &mut m));
+        assert_eq!(m.normal, n);
+        assert_eq!(m.len, 4);
+        for p in &m.points {
+            near(p.depth, 5.0 - dx.abs());
+        }
+    }
+    let slab = block(8.0, 24.0, 8.0);
+    let b = block(2.0, 2.0, 2.0);
+    assert!(collide(&slab, &pose(Vec3::new(108.0, -24.0, 20.0)), &b, &pose(Vec3::new(108.0, -18.0, 20.0)), 0.0, &mut m));
+    assert_eq!(m.normal, Vec3::NEG_Z);
+    for p in &m.points {
+        near(p.depth, 10.0);
+    }
+}
+
+#[test]
 fn tilted_face_and_crossed_edges() {
     let thin = block(2.0, 0.2, 0.2);
     let pa = pose(Vec3::ZERO);

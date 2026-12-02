@@ -254,8 +254,9 @@ pub(super) fn boxes(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &m
     if dist2 > margin * margin {
         return false;
     }
-    let axis = gaps.max_position();
-    let signs = delta.signum();
+    // Studio 0.747 measure-contact/overlap: a centered box exits at -X, and an X/Z tie exits at -Z.
+    let axis = if gaps.z >= gaps.x.max(gaps.y) { 2 } else if gaps.y >= gaps.x { 1 } else { 0 };
+    let signs = Vec3::select(delta.cmpgt(Vec3::ZERO), Vec3::ONE, Vec3::NEG_ONE);
     let n = if dist2 > 0.0 { sep * signs / dist2.sqrt() } else { Vec3::AXES[axis] * signs[axis] };
     let depth = if dist2 > 0.0 { -dist2.sqrt() } else { -gaps[axis] };
     let mut fixed = sep.cmpgt(Vec3::ZERO).bitmask() | (1 << axis);
