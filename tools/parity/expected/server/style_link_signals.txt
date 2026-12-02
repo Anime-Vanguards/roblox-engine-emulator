@@ -1,0 +1,21 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+same link, a sheet alike | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+same link, a sheet with another Rotation | A.spc=1 A.BackgroundTransparency=0 A.Rotation=1 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 20 B lo 3
+same link, back to S1 | A.spc=1 A.BackgroundTransparency=0 A.Rotation=1 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+another link in A, a sheet alike | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+that link gone | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+another link in A, the same sheet | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+that link's sheet set alike | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+that link destroyed | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+A moved under another link, a sheet alike | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+A moved back | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+another link in A, another Rotation | A.spc=1 A.BackgroundTransparency=0 A.Rotation=1 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 20 B lo 3
+that link gone again | A.spc=1 A.BackgroundTransparency=0 A.Rotation=1 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+the link's sheet removed | A.spc=1 A.BackgroundTransparency=1 A.Rotation=1 A.Size=1 A.ZIndex=1 B.spc=1 B.LayoutOrder=1 B.Size=1 | A rot 0 B lo 0
+the link's sheet set | A.spc=1 A.BackgroundTransparency=1 A.Rotation=1 A.Size=1 A.ZIndex=1 B.spc=1 B.LayoutOrder=1 B.Size=1 | A rot 10 B lo 3
+a rule's same values set | A.spc=1 A.BackgroundTransparency=0 A.Rotation=0 A.Size=0 A.ZIndex=0 B.spc=1 B.LayoutOrder=0 B.Size=0 | A rot 10 B lo 3
+transition the link's sheet changed start,moving,moving,moving | then end
+transition a link of its own start,moving,moving,moving | then end
+transition that link gone start,moving,moving,moving | then end
+transition moved under another link start,moving,moving,moving | then end

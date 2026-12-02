@@ -2555,8 +2555,10 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
                 let state = engine.state.borrow();
                 (crate::styles::get_styled_at(&state, &engine.reflection, &engine.hooks.borrow(), id, name.as_bytes(), &selector), crate::styles::reached(&state, id))
             };
+            // (a pseudo-instance's selector costs a client more than blank text: cost.rs GET_STYLED_PSEUDO)
             if reached {
-                charge_work(engine, crate::cost::GET_STYLED_REACHED);
+                let blank = selector.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'));
+                charge_work(engine, if blank { crate::cost::GET_STYLED_BLANK } else { crate::cost::GET_STYLED_PSEUDO });
             }
             return match read {
                 Ok(Some(value)) => Ok(values([convert::to_lua(lua, engine, &value)?])),

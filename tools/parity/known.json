@@ -1643,20 +1643,8 @@
 	],
 	"style_edit_places": [
 		{
-			"line": "ReplicatedStorage color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 0",
-			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\")"
-		},
-		{
-			"line": "out of the DataModel color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query false signals 0",
-			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\")"
-		},
-		{
 			"line": "moved out of the DataModel color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 3",
-			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\"); and a StyleQuery moved out of the DataModel keeps the IsActive it had in the client, where ree sets it false"
-		},
-		{
-			"line": "moved into ReplicatedStorage color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 3",
-			"why": "GetStyled of a pseudo-instance on an instance no link reaches (in ReplicatedStorage or out of the DataModel): the client raises \"Instance has no active styles, cannot resolve selector\", ree the message for a reached instance without that pseudo-instance (\"Selector segment ... not found\")"
+			"why": "a StyleQuery moved out of the DataModel keeps the IsActive it had in the client, where ree sets it false"
 		}
 	],
 	"description_scales": [
@@ -1705,6 +1693,62 @@
 		{
 			"line": "step walktopoint the same ",
 			"why": "a WalkToPoint written the point it already holds leaves MoveDirection none in a client (as a new point and MoveTo do); ree's write that changes nothing reaches no hook of the Humanoid's, and a setter for it doubled a WalkToPoint write's cost: open as WALKTOPOINT-SAME-MOVEDIRECTION"
+		}
+	],
+	"style_api_edges": [
+		{
+			"line": "value Ray | SetProperty true  keeps Ray warned [] | SetProperties true  keys Y,Z Y Ray warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value Vector2int16 | SetProperty true  keeps Vector2int16 warned [] | SetProperties true  keys Y,Z Y Vector2int16 warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value Vector3int16 | SetProperty true  keeps Vector3int16 warned [] | SetProperties true  keys Y,Z Y Vector3int16 warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value Region3 | SetProperty true  keeps Region3 warned [] | SetProperties true  keys Y,Z Y Region3 warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value PhysicalProperties | SetProperty true  keeps PhysicalProperties warned [] | SetProperties true  keys Y,Z Y PhysicalProperties warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value buffer | SetProperty true  keeps buffer warned [] | SetProperties true  keys Y,Z Y buffer warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value TweenInfo | SetProperty true  keeps TweenInfo warned [] | SetProperties true  keys Y,Z Y TweenInfo warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value Faces | SetProperty true  keeps Faces warned [] | SetProperties true  keys Y,Z Y Faces warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "value Axes | SetProperty true  keeps Axes warned [] | SetProperties true  keys Y,Z Y Axes warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		},
+		{
+			"line": "condition Ray true  | MinSize Ray warned []",
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+		}
+	],
+	"style_pseudo_edges": [
+		{
+			"line": "strokes on Frame #B 5, #C 7 | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B ok 5 | ::UIStroke#C ok 7",
+			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where ree keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
+		},
+		{
+			"line": "strokes on Frame #B 5, #C 7, unnamed 3 | ::UIStroke ok 3 | ::UIStroke#B ok 5 | ::UIStroke#C ok 7",
+			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where ree keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
+		},
+		{
+			"line": "strokes on Frame unnamed 3 { #B 9 } | ::UIStroke ok 3 | ::UIStroke#B ok 9 | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)",
+			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where ree keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
 		}
 	]
 }

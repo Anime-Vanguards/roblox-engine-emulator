@@ -1,0 +1,165 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+fresh ScrollingFrame SelectionGroup styled true | own true modified false | GetStyled true
+fresh ScrollingFrame SelectionGroup styled false | own true modified false | GetStyled true
+fresh CanvasGroup ClipsDescendants styled true | own true modified false | GetStyled true
+fresh CanvasGroup ClipsDescendants styled false | own true modified false | GetStyled true
+fresh UITableLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+fresh UITableLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+fresh ScrollingFrame ClipsDescendants styled true | own true modified false | GetStyled true
+fresh ScrollingFrame ClipsDescendants styled false | own true modified false | GetStyled false
+fresh Frame SelectionGroup styled true | own false modified false | GetStyled true
+fresh Frame SelectionGroup styled false | own false modified false | GetStyled false
+fresh Frame ClipsDescendants styled true | own false modified false | GetStyled true
+fresh Frame ClipsDescendants styled false | own false modified false | GetStyled false
+fresh CanvasGroup SelectionGroup styled true | own false modified false | GetStyled true
+fresh CanvasGroup SelectionGroup styled false | own false modified false | GetStyled false
+fresh UIListLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Horizontal
+fresh UIListLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+fresh UIGridLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Horizontal
+fresh UIGridLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Vertical
+fresh UIPageLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Horizontal
+fresh UIPageLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Vertical
+fresh TextBox SelectionGroup styled true | own false modified false | GetStyled true
+fresh TextBox SelectionGroup styled false | own false modified false | GetStyled false
+fresh ImageButton SelectionGroup styled true | own false modified false | GetStyled true
+fresh ImageButton SelectionGroup styled false | own false modified false | GetStyled false
+fresh ViewportFrame ClipsDescendants styled true | own false modified false | GetStyled true
+fresh ViewportFrame ClipsDescendants styled false | own false modified false | GetStyled false
+reset ScrollingFrame SelectionGroup styled true | own true modified false | GetStyled true
+reset ScrollingFrame SelectionGroup styled false | own true modified false | GetStyled true
+reset CanvasGroup ClipsDescendants styled true | own true modified false | GetStyled true
+reset CanvasGroup ClipsDescendants styled false | own true modified false | GetStyled true
+reset UITableLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+reset UITableLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+reset ScrollingFrame ClipsDescendants styled true | own true modified false | GetStyled true
+reset ScrollingFrame ClipsDescendants styled false | own true modified false | GetStyled false
+reset Frame SelectionGroup styled true | own false modified false | GetStyled true
+reset Frame SelectionGroup styled false | own false modified false | GetStyled false
+reset Frame ClipsDescendants styled true | own false modified false | GetStyled true
+reset Frame ClipsDescendants styled false | own false modified false | GetStyled false
+reset CanvasGroup SelectionGroup styled true | own false modified false | GetStyled true
+reset CanvasGroup SelectionGroup styled false | own false modified false | GetStyled false
+reset UIListLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Horizontal
+reset UIListLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+reset UIGridLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Horizontal
+reset UIGridLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Vertical
+reset UIPageLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Horizontal
+reset UIPageLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Vertical
+reset TextBox SelectionGroup styled true | own false modified false | GetStyled true
+reset TextBox SelectionGroup styled false | own false modified false | GetStyled false
+reset ImageButton SelectionGroup styled true | own false modified false | GetStyled true
+reset ImageButton SelectionGroup styled false | own false modified false | GetStyled false
+reset ViewportFrame ClipsDescendants styled true | own false modified false | GetStyled true
+reset ViewportFrame ClipsDescendants styled false | own false modified false | GetStyled false
+rewritten ScrollingFrame SelectionGroup styled true | own true modified false | GetStyled true
+rewritten ScrollingFrame SelectionGroup styled false | own true modified false | GetStyled true
+rewritten CanvasGroup ClipsDescendants styled true | own true modified false | GetStyled true
+rewritten CanvasGroup ClipsDescendants styled false | own true modified false | GetStyled true
+rewritten UITableLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+rewritten UITableLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+rewritten ScrollingFrame ClipsDescendants styled true | own true modified false | GetStyled true
+rewritten ScrollingFrame ClipsDescendants styled false | own true modified false | GetStyled false
+rewritten Frame SelectionGroup styled true | own false modified false | GetStyled true
+rewritten Frame SelectionGroup styled false | own false modified false | GetStyled false
+rewritten Frame ClipsDescendants styled true | own false modified false | GetStyled true
+rewritten Frame ClipsDescendants styled false | own false modified false | GetStyled false
+rewritten CanvasGroup SelectionGroup styled true | own false modified false | GetStyled true
+rewritten CanvasGroup SelectionGroup styled false | own false modified false | GetStyled false
+rewritten UIListLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Horizontal
+rewritten UIListLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Vertical modified false | GetStyled Enum.FillDirection.Vertical
+rewritten UIGridLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Horizontal
+rewritten UIGridLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Vertical
+rewritten UIPageLayout FillDirection styled Enum.FillDirection.Horizontal | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Horizontal
+rewritten UIPageLayout FillDirection styled Enum.FillDirection.Vertical | own Enum.FillDirection.Horizontal modified false | GetStyled Enum.FillDirection.Vertical
+rewritten TextBox SelectionGroup styled true | own false modified false | GetStyled true
+rewritten TextBox SelectionGroup styled false | own false modified false | GetStyled false
+rewritten ImageButton SelectionGroup styled true | own false modified false | GetStyled true
+rewritten ImageButton SelectionGroup styled false | own false modified false | GetStyled false
+rewritten ViewportFrame ClipsDescendants styled true | own false modified false | GetStyled true
+rewritten ViewportFrame ClipsDescendants styled false | own false modified false | GetStyled false
+clone ScrollingFrame SelectionGroup own true modified false | original modified false
+clone CanvasGroup ClipsDescendants own true modified false | original modified false
+clone UITableLayout FillDirection own Enum.FillDirection.Vertical modified false | original modified false
+clone ScrollingFrame ClipsDescendants own true modified false | original modified false
+clone Frame SelectionGroup own false modified false | original modified false
+clone Frame ClipsDescendants own false modified false | original modified false
+clone CanvasGroup SelectionGroup own false modified false | original modified false
+clone UIListLayout FillDirection own Enum.FillDirection.Vertical modified false | original modified false
+clone UIGridLayout FillDirection own Enum.FillDirection.Horizontal modified false | original modified false
+clone UIPageLayout FillDirection own Enum.FillDirection.Horizontal modified false | original modified false
+clone TextBox SelectionGroup own false modified false | original modified false
+clone ImageButton SelectionGroup own false modified false | original modified false
+clone ViewportFrame ClipsDescendants own false modified false | original modified false
+pseudo UITableLayout styled Enum.FillDirection.Horizontal | GetStyled error GetStyled: Selector segment 'UITableLayout' not found (pseudo-instance does not exist)
+pseudo UITableLayout styled Enum.FillDirection.Vertical | GetStyled error GetStyled: Selector segment 'UITableLayout' not found (pseudo-instance does not exist)
+pseudo UIListLayout styled Enum.FillDirection.Horizontal | GetStyled ok Enum.FillDirection.Horizontal
+pseudo UIGridLayout styled Enum.FillDirection.Vertical | GetStyled ok Enum.FillDirection.Vertical
+fresh modified AdGui 
+fresh modified BillboardGui 
+fresh modified CanvasGroup 
+fresh modified Frame 
+fresh modified GuiMain 
+fresh modified ImageButton 
+fresh modified ImageLabel 
+fresh modified InputActionLabel 
+fresh modified Path2D 
+fresh modified ScreenGui 
+fresh modified ScrollingFrame 
+fresh modified SurfaceGui 
+fresh modified TextBox 
+fresh modified TextButton 
+fresh modified TextChannelWindow 
+fresh modified TextLabel 
+fresh modified UIAspectRatioConstraint 
+fresh modified UIBlur 
+fresh modified UICorner 
+fresh modified UIFlexItem 
+fresh modified UIGradient 
+fresh modified UIGridLayout 
+fresh modified UIListLayout 
+fresh modified UIPadding 
+fresh modified UIPageLayout 
+fresh modified UIScale 
+fresh modified UIShadow 
+fresh modified UISizeConstraint 
+fresh modified UIStroke 
+fresh modified UITableLayout 
+fresh modified UITextSizeConstraint 
+fresh modified VideoDisplay 
+fresh modified VideoFrame 
+fresh modified ViewportFrame 
+second value not styled AdGui 
+second value not styled BillboardGui 
+second value not styled CanvasGroup BorderSizePixel(1 for 0.5),ClipsDescendants(true for false),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled Frame BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled GuiMain 
+second value not styled ImageButton BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled ImageLabel BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled InputActionLabel BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled Path2D ZIndex(1 for 0.5)
+second value not styled ScreenGui 
+second value not styled ScrollingFrame BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionGroup(true for false),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled SurfaceGui 
+second value not styled TextBox BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled TextButton BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled TextChannelWindow BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled TextLabel BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled UIAspectRatioConstraint 
+second value not styled UIBlur 
+second value not styled UICorner 
+second value not styled UIFlexItem 
+second value not styled UIGradient 
+second value not styled UIGridLayout FillDirectionMaxCells(1 for 0.5)
+second value not styled UIListLayout 
+second value not styled UIPadding 
+second value not styled UIPageLayout 
+second value not styled UIScale 
+second value not styled UIShadow 
+second value not styled UISizeConstraint 
+second value not styled UIStroke ZIndex(1 for 0.5)
+second value not styled UITableLayout FillDirection(Enum.FillDirection.Vertical for Enum.FillDirection.Horizontal)
+second value not styled UITextSizeConstraint MaxTextSize(100 for 102),MinTextSize(1 for 0.5)
+second value not styled VideoDisplay BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled VideoFrame BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)
+second value not styled ViewportFrame BorderSizePixel(1 for 0.5),LayoutOrder(1 for 0.5),SelectionOrder(1 for 0.5),ZIndex(1 for 0.5)

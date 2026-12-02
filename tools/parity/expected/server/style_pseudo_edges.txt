@@ -1,0 +1,194 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+only a pseudo-instance [::UICorner] error [] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [  ::UICorner] error [] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [> ::UICorner] error [Expected a selector part, but found nothing.] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [>> ::UICorner] error [Expected a selector part, but found nothing.] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [::UICorner, #A::UIStroke] error [] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [#A, ::UICorner] error [] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [::UICorner::UIStroke] error [Pseudo-element `::UIStroke` is not a valid child of `::UICorner`.] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+only a pseudo-instance [::Frame] error [Class Frame is not allowed as a pseudo-selector] Gui error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | A error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | K error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | T error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+pseudo text [#A::UICorner#B] error [Class `UICorner` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `UICorner` does not support named pseudo-elements
+pseudo text [#A::UICorner #B] error [Class `UICorner` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `UICorner` does not support named pseudo-elements
+pseudo text [#A::UICorner#UICorner] error [Class `UICorner` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `UICorner` does not support named pseudo-elements
+pseudo text [#A::UIPadding#UIPadding] error [Class `UIPadding` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `UIPadding` does not support named pseudo-elements
+pseudo text [#A::UICorner[Name=x]] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UICorner .T] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UICorner.T] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UICorner:Hover] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UICorner :Hover] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UICorner@Q] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UICorner > Frame] error [Pseudo-element `::UICorner` cannot contain children (>).] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Pseudo-element `::UICorner` cannot contain children (>).
+pseudo text [::UICorner#B] error [Class `UICorner` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `UICorner` does not support named pseudo-elements
+pseudo text [#A::Nope#B] error [Class `Nope` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `Nope` does not support named pseudo-elements
+pseudo text [#A::Frame#B] error [Class `Frame` does not support named pseudo-elements] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Class `Frame` does not support named pseudo-elements
+pseudo text [#A::UIStroke#B.T] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+pseudo text [#A::UIStroke #B] error [] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')
+pseudo text [#A::UIStroke[Thickness=1]] error [Expected class to follow `::`] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | GetStyled error GetStyled: Invalid selector: Expected class to follow `::`
+nested [#A::UICorner] { #B } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { #UICorner } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { UICorner } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { UIStroke } errors [] [Merging two incompatible class filters] | corner ok 0, 4 | stroke ok 5 | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { Frame } errors [] [Merging two incompatible class filters] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { #A } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { .T } errors [] [Pseudo-element `::UICorner` cannot contain tags (.T).] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { :Hover } errors [] [Pseudo-element `::UICorner` cannot contain states (:).] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { @Q } errors [] [Pseudo-element `::UICorner` cannot contain queries (@Q).] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { > #B } errors [] [Pseudo-element `::UICorner` cannot contain children (>).] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { >> Frame } errors [] [Pseudo-element `::UICorner` cannot contain descendants (>>).] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { ::UIStroke } errors [] [Pseudo-element `::UIStroke` is not a valid child of `::UICorner`.] | corner ok 0, 4 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { [Name=x] } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { #A#B } errors [] [Matching more than one name on the same element is impossible] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { #B, #C } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A::UICorner] { UICorner#B } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 0 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A] { [Name=x] } errors [] [] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 8 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A] { [CornerRadius=x] } errors [] [] | corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 8 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+nested [#A] { ::UICorner } errors [] [] | corner ok 0, 8 | stroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | rotation 4 | K corner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+named UICorner error [Class `UICorner` does not support named pseudo-elements] | ::UICorner error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist) | ::UICorner#B error GetStyled: Invalid selector: Class `UICorner` does not support named pseudo-elements
+named UIStroke error [] | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B error GetStyled(): Property Name does not support styling
+named UIPadding error [Class `UIPadding` does not support named pseudo-elements] | ::UIPadding error GetStyled: Selector segment 'UIPadding' not found (pseudo-instance does not exist) | ::UIPadding#B error GetStyled: Invalid selector: Class `UIPadding` does not support named pseudo-elements
+named UIGradient error [Class `UIGradient` does not support named pseudo-elements] | ::UIGradient error GetStyled: Selector segment 'UIGradient' not found (pseudo-instance does not exist) | ::UIGradient#B error GetStyled: Invalid selector: Class `UIGradient` does not support named pseudo-elements
+named UIAspectRatioConstraint error [Class `UIAspectRatioConstraint` does not support named pseudo-elements] | ::UIAspectRatioConstraint error GetStyled: Selector segment 'UIAspectRatioConstraint' not found (pseudo-instance does not exist) | ::UIAspectRatioConstraint#B error GetStyled: Invalid selector: Class `UIAspectRatioConstraint` does not support named pseudo-elements
+named UISizeConstraint error [Class `UISizeConstraint` does not support named pseudo-elements] | ::UISizeConstraint error GetStyled: Selector segment 'UISizeConstraint' not found (pseudo-instance does not exist) | ::UISizeConstraint#B error GetStyled: Invalid selector: Class `UISizeConstraint` does not support named pseudo-elements
+named UITextSizeConstraint error [Class `UITextSizeConstraint` does not support named pseudo-elements] | ::UITextSizeConstraint error GetStyled: Selector segment 'UITextSizeConstraint' not found (pseudo-instance does not exist) | ::UITextSizeConstraint#B error GetStyled: Invalid selector: Class `UITextSizeConstraint` does not support named pseudo-elements
+named UIListLayout error [Class `UIListLayout` does not support named pseudo-elements] | ::UIListLayout error GetStyled: Selector segment 'UIListLayout' not found (pseudo-instance does not exist) | ::UIListLayout#B error GetStyled: Invalid selector: Class `UIListLayout` does not support named pseudo-elements
+named UIGridLayout error [Class `UIGridLayout` does not support named pseudo-elements] | ::UIGridLayout error GetStyled: Selector segment 'UIGridLayout' not found (pseudo-instance does not exist) | ::UIGridLayout#B error GetStyled: Invalid selector: Class `UIGridLayout` does not support named pseudo-elements
+named UIScale error [Class `UIScale` does not support named pseudo-elements] | ::UIScale error GetStyled: Selector segment 'UIScale' not found (pseudo-instance does not exist) | ::UIScale#B error GetStyled: Invalid selector: Class `UIScale` does not support named pseudo-elements
+named UIFlexItem error [Class `UIFlexItem` does not support named pseudo-elements] | ::UIFlexItem error GetStyled: Selector segment 'UIFlexItem' not found (pseudo-instance does not exist) | ::UIFlexItem#B error GetStyled: Invalid selector: Class `UIFlexItem` does not support named pseudo-elements
+named UIPageLayout error [Class `UIPageLayout` does not support named pseudo-elements] | ::UIPageLayout error GetStyled: Selector segment 'UIPageLayout' not found (pseudo-instance does not exist) | ::UIPageLayout#B error GetStyled: Invalid selector: Class `UIPageLayout` does not support named pseudo-elements
+named UITableLayout error [Class `UITableLayout` does not support named pseudo-elements] | ::UITableLayout error GetStyled: Selector segment 'UITableLayout' not found (pseudo-instance does not exist) | ::UITableLayout#B error GetStyled: Invalid selector: Class `UITableLayout` does not support named pseudo-elements
+named UIShadow error [] | ::UIShadow error GetStyled: Selector segment 'UIShadow' not found (pseudo-instance does not exist) | ::UIShadow#B error GetStyled: Selector segment 'UIShadow#B' not found (pseudo-instance does not exist)
+strokes on Frame #B 5 | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B ok 5 | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+strokes on Frame #B 5, #C 7 | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B ok 5 | ::UIStroke#C ok 7
+strokes on Frame #B 5, #C 7, unnamed 3 | ::UIStroke ok 3 | ::UIStroke#B ok 5 | ::UIStroke#C ok 7
+strokes on Frame unnamed 3 | ::UIStroke ok 3 | ::UIStroke#B error GetStyled: Selector segment 'UIStroke#B' not found (pseudo-instance does not exist) | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+strokes on Frame unnamed 3 { #B 9 } | ::UIStroke ok 3 | ::UIStroke#B ok 9 | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+strokes on TextLabel #B 5 | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B ok 5 | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+strokes on TextLabel #B 5, #C 7 | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B error GetStyled: Selector segment 'UIStroke#B' not found (pseudo-instance does not exist) | ::UIStroke#C ok 7
+strokes on TextLabel #B 5, #C 7, unnamed 3 | ::UIStroke ok 3 | ::UIStroke#B error GetStyled: Selector segment 'UIStroke#B' not found (pseudo-instance does not exist) | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+strokes on TextLabel unnamed 3 | ::UIStroke ok 3 | ::UIStroke#B error GetStyled: Selector segment 'UIStroke#B' not found (pseudo-instance does not exist) | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+strokes on TextLabel unnamed 3 { #B 9 } | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B ok 9 | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)
+pseudo made for ScreenGui | missing UICorner,UIStroke,UIGradient,UITextSizeConstraint,UIFlexItem,UITableLayout,UIShadow
+pseudo made for SurfaceGui | missing UICorner,UIStroke,UIGradient,UITextSizeConstraint,UIFlexItem,UITableLayout,UIShadow
+pseudo made for Frame | missing UITextSizeConstraint,UITableLayout
+pseudo made for TextLabel | missing UITableLayout,UIShadow
+pseudo made for TextButton | missing UITableLayout,UIShadow
+pseudo made for TextBox | missing UITableLayout,UIShadow
+pseudo made for ImageLabel | missing UITextSizeConstraint,UITableLayout
+pseudo made for ImageButton | missing UITextSizeConstraint,UITableLayout
+pseudo made for ScrollingFrame | missing UITextSizeConstraint,UITableLayout
+pseudo made for CanvasGroup | missing UITextSizeConstraint,UITableLayout
+pseudo made for ViewportFrame | missing UITextSizeConstraint,UITableLayout
+pseudo made for VideoFrame | missing UITextSizeConstraint,UITableLayout
+blank Name | A [ ] error GetStyled(): Property Name does not support styling | A no selector ok A | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property Name does not support styling
+blank Parent | A [ ] error GetStyled(): Property Parent does not support styling | A no selector ok nil | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property Parent does not support styling
+blank ClassName | A [ ] error GetStyled(): Property ClassName does not support styling | A no selector ok Frame | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property ClassName does not support styling
+blank Archivable | A [ ] error GetStyled(): Property Archivable does not support styling | A no selector ok true | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property Archivable does not support styling
+blank AbsoluteSize | A [ ] error GetStyled(): Property AbsoluteSize does not support styling | A no selector ok 0, 0 | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property AbsoluteSize does not support styling
+blank GuiState | A [ ] error GetStyled(): Property GuiState does not support styling | A no selector ok Enum.GuiState.Idle | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property GuiState does not support styling
+blank Draggable | A [ ] error GetStyled(): Property Draggable does not support styling | A no selector ok false | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property Draggable does not support styling
+blank SelectionBehaviorUp | A [ ] error GetStyled(): Property SelectionBehaviorUp does not support styling | A no selector ok Enum.SelectionBehavior.Escape | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled(): Property SelectionBehaviorUp does not support styling
+blank BackgroundTransparency | A [ ] ok 0 | A no selector ok 0 | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] ok 0
+blank Text | A [ ] error GetStyled: Property 'Text' not found on class 'Frame' | A no selector error GetStyled(): No such property named `Text` | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] ok Label
+blank Nope | A [ ] error GetStyled: Property 'Nope' not found on class 'Frame' | A no selector error GetStyled(): No such property named `Nope` | away [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' ' | T [ ] error GetStyled: Property 'Nope' not found on class 'TextLabel'
+pseudo name CornerRadius | A ::UICorner ok 0, 8
+pseudo name Name | A ::UICorner error GetStyled(): Property Name does not support styling
+pseudo name Parent | A ::UICorner error GetStyled(): Property Parent does not support styling
+pseudo name Nope | A ::UICorner error GetStyled: Property 'Nope' not found on class 'UICorner'
+pseudo name    | A ::UICorner error GetStyled: Property '  ' not found on class 'UICorner'
+reach away Frame [] error GetStyled(): Selectors are not supported on class Frame
+reach away Frame [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' '
+reach away Frame [::UICorner] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner'
+reach away Frame [::Frame] error GetStyled: Instance has no active styles, cannot resolve selector '::Frame'
+reach away Frame [::Nope] error GetStyled: Instance has no active styles, cannot resolve selector '::Nope'
+reach away Frame [#A] error GetStyled: Instance has no active styles, cannot resolve selector '#A'
+reach away Frame [::UICorner, ::UIStroke] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner, ::UIStroke'
+reach away UICorner [] error GetStyled(): Selectors are not supported on class UICorner
+reach away UICorner [ ] error GetStyled(): Selectors are not supported on class UICorner
+reach away UICorner [::UICorner] error GetStyled(): Selectors are not supported on class UICorner
+reach away UICorner [::Frame] error GetStyled(): Selectors are not supported on class UICorner
+reach away UICorner [::Nope] error GetStyled(): Selectors are not supported on class UICorner
+reach away UICorner [#A] error GetStyled(): Selectors are not supported on class UICorner
+reach away UICorner [::UICorner, ::UIStroke] error GetStyled(): Selectors are not supported on class UICorner
+reach Folder in reach [] error GetStyled(): Selectors are not supported on class Folder
+reach Folder in reach [ ] error GetStyled(): Selectors are not supported on class Folder
+reach Folder in reach [::UICorner] error GetStyled(): Selectors are not supported on class Folder
+reach Folder in reach [::Frame] error GetStyled(): Selectors are not supported on class Folder
+reach Folder in reach [::Nope] error GetStyled(): Selectors are not supported on class Folder
+reach Folder in reach [#A] error GetStyled(): Selectors are not supported on class Folder
+reach Folder in reach [::UICorner, ::UIStroke] error GetStyled(): Selectors are not supported on class Folder
+reach UICorner in reach [] error GetStyled(): Selectors are not supported on class UICorner
+reach UICorner in reach [ ] error GetStyled(): Selectors are not supported on class UICorner
+reach UICorner in reach [::UICorner] error GetStyled(): Selectors are not supported on class UICorner
+reach UICorner in reach [::Frame] error GetStyled(): Selectors are not supported on class UICorner
+reach UICorner in reach [::Nope] error GetStyled(): Selectors are not supported on class UICorner
+reach UICorner in reach [#A] error GetStyled(): Selectors are not supported on class UICorner
+reach UICorner in reach [::UICorner, ::UIStroke] error GetStyled(): Selectors are not supported on class UICorner
+reach Frame under no link [] error GetStyled(): Selectors are not supported on class Frame
+reach Frame under no link [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' '
+reach Frame under no link [::UICorner] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner'
+reach Frame under no link [::Frame] error GetStyled: Instance has no active styles, cannot resolve selector '::Frame'
+reach Frame under no link [::Nope] error GetStyled: Instance has no active styles, cannot resolve selector '::Nope'
+reach Frame under no link [#A] error GetStyled: Instance has no active styles, cannot resolve selector '#A'
+reach Frame under no link [::UICorner, ::UIStroke] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner, ::UIStroke'
+reach Frame under a sheetless link [] error GetStyled(): Selectors are not supported on class Frame
+reach Frame under a sheetless link [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' '
+reach Frame under a sheetless link [::UICorner] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner'
+reach Frame under a sheetless link [::Frame] error GetStyled: Instance has no active styles, cannot resolve selector '::Frame'
+reach Frame under a sheetless link [::Nope] error GetStyled: Instance has no active styles, cannot resolve selector '::Nope'
+reach Frame under a sheetless link [#A] error GetStyled: Instance has no active styles, cannot resolve selector '#A'
+reach Frame under a sheetless link [::UICorner, ::UIStroke] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner, ::UIStroke'
+reach Frame under a link to a sheet out of the DataModel [] error GetStyled(): Selectors are not supported on class Frame
+reach Frame under a link to a sheet out of the DataModel [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' '
+reach Frame under a link to a sheet out of the DataModel [::UICorner] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner'
+reach Frame under a link to a sheet out of the DataModel [::Frame] error GetStyled: Instance has no active styles, cannot resolve selector '::Frame'
+reach Frame under a link to a sheet out of the DataModel [::Nope] error GetStyled: Instance has no active styles, cannot resolve selector '::Nope'
+reach Frame under a link to a sheet out of the DataModel [#A] error GetStyled: Instance has no active styles, cannot resolve selector '#A'
+reach Frame under a link to a sheet out of the DataModel [::UICorner, ::UIStroke] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner, ::UIStroke'
+reach Frame in ReplicatedStorage [] error GetStyled(): Selectors are not supported on class Frame
+reach Frame in ReplicatedStorage [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' '
+reach Frame in ReplicatedStorage [::UICorner] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner'
+reach Frame in ReplicatedStorage [::Frame] error GetStyled: Instance has no active styles, cannot resolve selector '::Frame'
+reach Frame in ReplicatedStorage [::Nope] error GetStyled: Instance has no active styles, cannot resolve selector '::Nope'
+reach Frame in ReplicatedStorage [#A] error GetStyled: Instance has no active styles, cannot resolve selector '#A'
+reach Frame in ReplicatedStorage [::UICorner, ::UIStroke] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner, ::UIStroke'
+reach Frame that entered reach since [] error GetStyled(): Selectors are not supported on class Frame
+reach Frame that entered reach since [ ] error GetStyled: Instance has no active styles, cannot resolve selector ' '
+reach Frame that entered reach since [::UICorner] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner'
+reach Frame that entered reach since [::Frame] error GetStyled: Instance has no active styles, cannot resolve selector '::Frame'
+reach Frame that entered reach since [::Nope] error GetStyled: Instance has no active styles, cannot resolve selector '::Nope'
+reach Frame that entered reach since [#A] error GetStyled: Instance has no active styles, cannot resolve selector '#A'
+reach Frame that entered reach since [::UICorner, ::UIStroke] error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner, ::UIStroke'
+reach K, in reach from the start [] error GetStyled(): Selectors are not supported on class Frame
+reach K, in reach from the start [ ] ok 0
+reach K, in reach from the start [::UICorner] error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+reach K, in reach from the start [::Frame] error GetStyled: Unsupported pseudo-instance class 'Frame'
+reach K, in reach from the start [::Nope] error GetStyled: Unknown pseudo-instance class 'Nope'
+reach K, in reach from the start [#A] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')
+reach K, in reach from the start [::UICorner, ::UIStroke] error GetStyled: Invalid selector: Trailing characters after parsed selector
+reach the ScreenGui [] error GetStyled(): Selectors are not supported on class ScreenGui
+reach the ScreenGui [ ] ok true
+reach the ScreenGui [::UICorner] error GetStyled: Selector segment 'UICorner' not found (pseudo-instance does not exist)
+reach the ScreenGui [::Frame] error GetStyled: Unsupported pseudo-instance class 'Frame'
+reach the ScreenGui [::Nope] error GetStyled: Unknown pseudo-instance class 'Nope'
+reach the ScreenGui [#A] error GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')
+reach the ScreenGui [::UICorner, ::UIStroke] error GetStyled: Invalid selector: Trailing characters after parsed selector
+reach the sheet [] error GetStyled(): Selectors are not supported on class StyleSheet
+reach the sheet [ ] error GetStyled(): Selectors are not supported on class StyleSheet
+reach the sheet [::UICorner] error GetStyled(): Selectors are not supported on class StyleSheet
+reach the sheet [::Frame] error GetStyled(): Selectors are not supported on class StyleSheet
+reach the sheet [::Nope] error GetStyled(): Selectors are not supported on class StyleSheet
+reach the sheet [#A] error GetStyled(): Selectors are not supported on class StyleSheet
+reach the sheet [::UICorner, ::UIStroke] error GetStyled(): Selectors are not supported on class StyleSheet
+active an empty sheet | AG active | F1 active | Kid active
+active a Frame added under a rule that matches nothing | F2 none
+active the rule gone | AG active | F1 active | Kid active | F2 active
+active a Frame added to the empty sheet's reach | F3 none
+active a rule matching F3 | F3 active
+active entered | M active | U none | W none | Holder none | Inside none
+active U tagged, W renamed M | U active | M active
+active unmatched again | U active | W active
+active that rule gone | Holder active | Inside active
+active Holder out and back in a frame | Holder active
+active the link's sheet removed | AG none | F1 none | F3 none
+active the link's sheet set back | AG active | F1 active | F3 active

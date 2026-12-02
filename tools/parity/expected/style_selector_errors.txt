@@ -1,0 +1,104 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+links at the start 0
+made ReplicatedStorage [Selector was invalid, but no error message was generated.]
+made PlayerGui [Selector was invalid, but no error message was generated.]
+made away []
+made alone []
+made nested parent [Selector was invalid, but no error message was generated.]
+made nested child [Ancestor StyleRule has invalid selector.]
+at the write ReplicatedStorage=[Selector was invalid, but no error message was generated.] PlayerGui=[Selector was invalid, but no error message was generated.] away=[] alone=[] nested parent=[Selector was invalid, but no error message was generated.] nested child=[Ancestor StyleRule has invalid selector.]
+no link, a frame later ReplicatedStorage [Matching more than one class on the same element is impossible]
+no link, a frame later PlayerGui [Matching more than one class on the same element is impossible]
+no link, a frame later away []
+no link, a frame later alone []
+no link, a frame later nested parent [Matching more than one class on the same element is impossible]
+no link, a frame later nested child [Matching more than one name on the same element is impossible]
+no link, frames later ReplicatedStorage [Matching more than one class on the same element is impossible] | events 0
+no link, frames later PlayerGui [Matching more than one class on the same element is impossible] | events 0
+no link, frames later away [] | events 0
+no link, frames later alone [] | events 0
+no link, frames later nested parent [Matching more than one class on the same element is impossible] | events 0
+no link, frames later nested child [Matching more than one name on the same element is impossible] | events 0
+at the write ReplicatedStorage=[Matching more than one class on the same element is impossible] PlayerGui=[Matching more than one class on the same element is impossible] away=[] alone=[] nested parent=[Matching more than one class on the same element is impossible] nested child=[Matching more than one name on the same element is impossible]
+no link, a syntax error ReplicatedStorage [Expected a selector part, but found nothing.] | events 1
+no link, a syntax error PlayerGui [Expected a selector part, but found nothing.] | events 1
+no link, a syntax error away [] | events 0
+no link, a syntax error alone [] | events 0
+no link, a syntax error nested parent [Expected a selector part, but found nothing.] | events 1
+no link, a syntax error nested child [Ancestor StyleRule has invalid selector.] | events 1
+at the write ReplicatedStorage=[Expected a selector part, but found nothing.] PlayerGui=[Expected a selector part, but found nothing.] away=[] alone=[] nested parent=[Expected a selector part, but found nothing.] nested child=[Ancestor StyleRule has invalid selector.]
+no link, fixed ReplicatedStorage [] | events 1
+no link, fixed PlayerGui [] | events 1
+no link, fixed away [] | events 0
+no link, fixed alone [] | events 0
+no link, fixed nested parent [] | events 1
+no link, fixed nested child [] | events 1
+at the write ReplicatedStorage=[] PlayerGui=[] away=[] alone=[] nested parent=[] nested child=[]
+a link out of the DataModel ReplicatedStorage [No class named `Nope` exists] | events 1
+a link out of the DataModel PlayerGui [No class named `Nope` exists] | events 1
+a link out of the DataModel away [] | events 0
+a link out of the DataModel alone [] | events 0
+a link out of the DataModel nested parent [No class named `Nope` exists] | events 1
+a link out of the DataModel nested child [Unknown state `Nope`] | events 1
+a sheetless link in the DataModel ReplicatedStorage [No class named `Nope` exists] | events 0
+a sheetless link in the DataModel PlayerGui [No class named `Nope` exists] | events 0
+a sheetless link in the DataModel away [] | events 0
+a sheetless link in the DataModel alone [] | events 0
+a sheetless link in the DataModel nested parent [No class named `Nope` exists] | events 0
+a sheetless link in the DataModel nested child [Unknown state `Nope`] | events 0
+at the write ReplicatedStorage=[No class named `Nope` exists] PlayerGui=[No class named `Nope` exists] away=[] alone=[] nested parent=[No class named `Nope` exists] nested child=[Unknown state `Nope`]
+a sheetless link in the DataModel, written ReplicatedStorage [Matching more than one class on the same element is impossible] | events 1
+a sheetless link in the DataModel, written PlayerGui [Matching more than one class on the same element is impossible] | events 1
+a sheetless link in the DataModel, written away [] | events 0
+a sheetless link in the DataModel, written alone [] | events 0
+a sheetless link in the DataModel, written nested parent [Matching more than one class on the same element is impossible] | events 1
+a sheetless link in the DataModel, written nested child [Matching more than one name on the same element is impossible] | events 1
+a link with the PlayerGui sheet ReplicatedStorage [Matching more than one class on the same element is impossible] | events 0
+a link with the PlayerGui sheet PlayerGui [Matching more than one class on the same element is impossible] | events 0
+a link with the PlayerGui sheet away [] | events 0
+a link with the PlayerGui sheet alone [] | events 0
+a link with the PlayerGui sheet nested parent [Matching more than one class on the same element is impossible] | events 0
+a link with the PlayerGui sheet nested child [Matching more than one name on the same element is impossible] | events 0
+at the write ReplicatedStorage=[Matching more than one class on the same element is impossible] PlayerGui=[Matching more than one class on the same element is impossible] away=[] alone=[] nested parent=[Matching more than one class on the same element is impossible] nested child=[Matching more than one name on the same element is impossible]
+a link, a frame later ReplicatedStorage [Matching more than one name on the same element is impossible]
+a link, a frame later PlayerGui [Matching more than one name on the same element is impossible]
+a link, a frame later away []
+a link, a frame later alone []
+a link, a frame later nested parent [Matching more than one name on the same element is impossible]
+a link, a frame later nested child [Merging two incompatible name filters]
+a link, frames later ReplicatedStorage [Matching more than one name on the same element is impossible] | events 0
+a link, frames later PlayerGui [Matching more than one name on the same element is impossible] | events 0
+a link, frames later away [] | events 0
+a link, frames later alone [] | events 0
+a link, frames later nested parent [Matching more than one name on the same element is impossible] | events 0
+a link, frames later nested child [Merging two incompatible name filters] | events 0
+at the write ReplicatedStorage=[Matching more than one name on the same element is impossible] PlayerGui=[Matching more than one name on the same element is impossible] away=[] alone=[] nested parent=[Matching more than one name on the same element is impossible] nested child=[Merging two incompatible name filters]
+the link destroyed, fixed ReplicatedStorage [] | events 1
+the link destroyed, fixed PlayerGui [] | events 1
+the link destroyed, fixed away [] | events 0
+the link destroyed, fixed alone [] | events 0
+the link destroyed, fixed nested parent [] | events 1
+the link destroyed, fixed nested child [] | events 1
+at the write ReplicatedStorage=[] PlayerGui=[] away=[] alone=[] nested parent=[] nested child=[]
+the link destroyed, errors ReplicatedStorage [Matching more than one name on the same element is impossible] | events 1
+the link destroyed, errors PlayerGui [Matching more than one name on the same element is impossible] | events 1
+the link destroyed, errors away [] | events 0
+the link destroyed, errors alone [] | events 0
+the link destroyed, errors nested parent [Matching more than one name on the same element is impossible] | events 1
+the link destroyed, errors nested child [Class Frame is not allowed as a pseudo-selector] | events 1
+edges written out of the DataModel, no parent [] events 0
+edges entered the DataModel [Matching more than one class on the same element is impossible] events 1
+edges another text, the same error [Matching more than one class on the same element is impossible] events 0
+edges the same text again [Matching more than one class on the same element is impossible] events 0
+edges written while its sheet is out of the DataModel [Matching more than one class on the same element is impossible] events 0
+edges its sheet back in the DataModel [Matching more than one name on the same element is impossible] events 1
+edges a nested rule added parent [Matching more than one name on the same element is impossible] events 0 | child [Merging two incompatible name filters] events 1
+edges the parent fixed parent [] events 1 | child [] events 1
+edges the parent broken parent [Expected a selector part, but found nothing.] events 1 | child [Ancestor StyleRule has invalid selector.] events 1
+edges the child broken too parent [Expected a selector part, but found nothing.] events 0 | child [Ancestor StyleRule has invalid selector.] events 0
+edges a merge against the child's own error parent [Matching more than one name on the same element is impossible] events 1 | child [Merging two incompatible name filters] events 1
+edges a rule in a Folder, no sheet [] events 0
+edges a rule in the Workspace [] events 0
+edges a rule in a StyleLink [] events 0
+edges a Folder holding it moved into the sheet [Matching more than one name on the same element is impossible] events 1

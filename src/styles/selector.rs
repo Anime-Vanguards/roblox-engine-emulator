@@ -1,8 +1,8 @@
 //! A StyleRule's Selector: its parse, a nested rule's composition with its ancestors', SelectorError, and matching an instance.
 //!
 //! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_selectors.luau,
-//! style_nesting.luau, style_reach.luau, twice on each side; the client's own parse trees at identity 8 beside them,
-//! docs/engine.md "Styles"):
+//! style_nesting.luau, style_reach.luau, style_pseudo_edges.luau, style_selector_errors.luau, twice on each side; the client's
+//! own parse trees at identity 8 beside them, docs/engine.md "Styles"):
 //!
 //! - A selector is groups separated by `,`; a group is segments joined by `>` (a child) or `>>` (a descendant), and `::Class`
 //!   ends one with a pseudo-instance. Whitespace between and around parts is ignored and is no combinator: `#A Frame` is
@@ -12,9 +12,16 @@
 //! - A part whose meaning is wrong (an unknown class or state, a second class or name on one element, a pseudo class that is not
 //!   allowed) is dropped with its error and the rest still applies; a group left empty matches nothing. A syntax error leaves
 //!   the rule matching nothing. SelectorError is the first error found either way.
+//! - After `::Class` only a name may follow, and only for UIStroke and UIShadow ([`PSEUDO_NAMED`]); another class's name is
+//!   ``Class `UICorner` does not support named pseudo-elements`` and a tag, a state, a query or a comparator ``Expected class to
+//!   follow `::` ``, syntax errors both (with spaces between too), before the class's own error.
 //! - A nested rule's group that starts with no combinator merges into its parent's last segment (tags, states and queries
-//!   unite; a class or name that differs from the parent's is an error and the child's wins); one that starts with `>`, `>>` or
-//!   `::` continues the chain. Groups multiply, the child's outer. An ancestor whose selector has a syntax error disables it.
+//!   unite; a class or name that differs from the parent's is an error and the child's wins; into a pseudo segment a tag, a
+//!   state or a query is a syntax error, ``Pseudo-element `::UICorner` cannot contain tags (.T).``, and a name counts only for
+//!   a class that takes one); one that starts with `>`, `>>` or `::` continues the chain. A nested rule of only comparators
+//!   (`[Name=x]`) merges nothing and applies, where a rule of its own reads INVALID. Groups multiply, the child's outer. Its
+//!   SelectorError: an ancestor's syntax error first (``Ancestor StyleRule has invalid selector.``, whatever its own), then its
+//!   own syntax error, then a merge's error, then its own meaning error.
 //! - A group's first segment is relative to the link's parent (the scope root): with no combinator or `>>` it is the root or
 //!   any descendant of it, with `>` the root or a child of it. No segment matches above the root.
 
@@ -32,12 +39,18 @@ const COMPARATOR: &str = "Unrecognized property comparator";
 const MERGE_CLASSES: &str = "Merging two incompatible class filters";
 const MERGE_NAMES: &str = "Merging two incompatible name filters";
 pub(crate) const ANCESTOR_INVALID: &str = "Ancestor StyleRule has invalid selector.";
+/// A tag, a state, a query or a comparator after a pseudo-instance's class
+const PSEUDO_PART: &str = "Expected class to follow `::`";
 
 /// The classes a `::Class` segment may name (another class is an error that drops the segment)
 pub(crate) const PSEUDO_CLASSES: [&str; 14] = [
     "UICorner", "UIStroke", "UIPadding", "UIGradient", "UIAspectRatioConstraint", "UISizeConstraint", "UITextSizeConstraint", "UIListLayout",
     "UIGridLayout", "UIScale", "UIFlexItem", "UIPageLayout", "UITableLayout", "UIShadow",
 ];
+
+/// The pseudo classes a `::Class#Name` may name (one an element's last matching rule names is read by `GetStyled(p, "::Class#Name")`;
+/// another class's name is an error, and a name a nested rule merges into one is ignored)
+pub(crate) const PSEUDO_NAMED: [&str; 2] = ["UIStroke", "UIShadow"];
 
 /// The GuiStates a `:State` part names, as bits of [`Segment::states`] (the enum's values: Idle 0, Hover 1, Press 2,
 /// NonInteractable 3)
@@ -103,6 +116,9 @@ pub(crate) struct Selector {
     pub error: Option<String>,
     /// No syntax error: the groups apply
     pub valid: bool,
+    /// A group's element is only property comparators (`[Name=x]`): invalid as a rule's own selector, valid nested, merging
+    /// nothing into its parent's element (`groups` holds it then)
+    pub nested_only: bool,
 }
 
 struct Parser<'a> {
@@ -110,6 +126,8 @@ struct Parser<'a> {
     text: &'a [u8],
     at: usize,
     error: Option<String>,
+    /// A segment of only property comparators was read (see [`Selector::nested_only`])
+    bare: bool,
 }
 
 fn ident_byte(byte: u8) -> bool {
@@ -207,9 +225,9 @@ impl Parser<'_> {
         let mut emptied = false;
         loop {
             self.skip_space();
-            let (segment, dropped) = self.segment(combinator, explicit)?;
+            let (segment, dropped, bare) = self.segment(combinator, explicit)?;
             if !dropped {
-                emptied |= segment.is_empty();
+                emptied |= segment.is_empty() && !bare;
                 segments.push(segment);
             }
             self.skip_space();
@@ -224,26 +242,14 @@ impl Parser<'_> {
         Ok((!emptied && !segments.is_empty()).then_some(Group { segments }))
     }
 
-    /// A segment, and whether a pseudo segment was dropped whole (an unknown or refused class after `::`)
-    fn segment(&mut self, combinator: Combinator, explicit: bool) -> Result<(Segment, bool), String> {
-        let mut segment = Segment::new(combinator, explicit);
-        let mut dropped = false;
+    /// A segment, whether a pseudo segment was dropped whole (an unknown or refused class after `::`), and whether it is only
+    /// property comparators at a group's start (a nested rule's, merging nothing: [`Selector::nested_only`])
+    fn segment(&mut self, combinator: Combinator, explicit: bool) -> Result<(Segment, bool, bool), String> {
         if combinator == Combinator::Pseudo {
-            let Some(name) = self.ident().map(<[u8]>::to_vec) else { return Err(EXPECTED_PART.into()) };
-            let text = String::from_utf8_lossy(&name).into_owned();
-            match self.reflection.class_id(&text) {
-                None => {
-                    self.note(format!("No class named `{text}` exists"));
-                    dropped = true;
-                }
-                Some(_) if !PSEUDO_CLASSES.contains(&text.as_str()) => {
-                    self.note(format!("Class {text} is not allowed as a pseudo-selector"));
-                    dropped = true;
-                }
-                Some(class) => segment.class = Some(class),
-            }
+            return self.pseudo_segment(explicit);
         }
-        let (mut parts, mut comparators) = (usize::from(combinator == Combinator::Pseudo), 0usize);
+        let mut segment = Segment::new(combinator, explicit);
+        let (mut parts, mut comparators) = (0usize, 0usize);
         loop {
             let before = self.at;
             self.skip_space();
@@ -309,9 +315,55 @@ impl Parser<'_> {
             }
         }
         if parts == 0 {
+            // (a nested rule's `[Name=x]` merges into its parent's element, measured: style_pseudo_edges.luau)
+            if comparators > 0 && !explicit {
+                self.bare = true;
+                return Ok((segment, false, true));
+            }
             return Err(if comparators == 0 { EXPECTED_PART } else { INVALID }.into());
         }
-        Ok((segment, dropped))
+        Ok((segment, false, false))
+    }
+
+    /// A `::Class` segment: the class, then a name for a class that takes one ([`PSEUDO_NAMED`]); a name on another class, or a
+    /// tag, a state, a query or a comparator, is a syntax error, and these come before the class's own error (measured,
+    /// style_pseudo_edges.luau: `::Nope#B` reads ``Class `Nope` does not support named pseudo-elements``)
+    fn pseudo_segment(&mut self, explicit: bool) -> Result<(Segment, bool, bool), String> {
+        let mut segment = Segment::new(Combinator::Pseudo, explicit);
+        let Some(name) = self.ident().map(<[u8]>::to_vec) else { return Err(EXPECTED_PART.into()) };
+        let text = String::from_utf8_lossy(&name).into_owned();
+        let (class, problem) = match self.reflection.class_id(&text) {
+            None => (None, Some(format!("No class named `{text}` exists"))),
+            Some(_) if !PSEUDO_CLASSES.contains(&text.as_str()) => (None, Some(format!("Class {text} is not allowed as a pseudo-selector"))),
+            Some(class) => (Some(class), None),
+        };
+        loop {
+            let before = self.at;
+            self.skip_space();
+            match self.peek() {
+                Some(b'#') if PSEUDO_NAMED.contains(&text.as_str()) && class.is_some() => {
+                    self.at += 1;
+                    let Some(name) = self.ident() else { return Err("Expected ident to follow `#`".into()) };
+                    if segment.name.is_some() {
+                        self.note(TWO_NAMES.into());
+                    } else {
+                        segment.name = Some(Str::new(name));
+                    }
+                }
+                Some(b'#') => return Err(format!("Class `{text}` does not support named pseudo-elements")),
+                Some(b'.' | b'@' | b'[') => return Err(PSEUDO_PART.into()),
+                Some(b':') if self.peek_at(1) != Some(b':') => return Err(PSEUDO_PART.into()),
+                _ => {
+                    self.at = before;
+                    break;
+                }
+            }
+        }
+        if let Some(problem) = problem {
+            self.note(problem);
+        }
+        segment.class = class;
+        Ok((segment, class.is_none(), false))
     }
 
     /// A property comparator after its `[`: `[Name=value]` (a `$` before the name allowed), parsed and ignored
@@ -375,25 +427,31 @@ fn check_pseudo(reflection: &Reflection, groups: &[Group]) -> Option<String> {
 
 /// A selector as a rule's own Selector text gives it
 pub(crate) fn parse(reflection: &Reflection, text: &[u8]) -> Selector {
-    let mut parser = Parser { reflection, text, at: 0, error: None };
+    let mut parser = Parser { reflection, text, at: 0, error: None, bare: false };
     match parser.selector() {
         Ok(groups) => match check_pseudo(reflection, &groups) {
-            Some(message) => Selector { groups: Vec::new(), error: Some(parser.error.unwrap_or(message)), valid: false },
-            None => Selector { groups, error: parser.error, valid: true },
+            Some(message) => Selector { groups: Vec::new(), error: Some(parser.error.unwrap_or(message)), valid: false, nested_only: false },
+            // (a rule of its own matches nothing with it: `[Name=A]`, style_selectors.luau)
+            None if parser.bare => Selector { groups, error: Some(parser.error.unwrap_or_else(|| INVALID.into())), valid: false, nested_only: true },
+            None => Selector { groups, error: parser.error, valid: true, nested_only: false },
         },
-        Err(message) => Selector { groups: Vec::new(), error: Some(parser.error.unwrap_or(message)), valid: false },
+        Err(message) => Selector { groups: Vec::new(), error: Some(parser.error.unwrap_or(message)), valid: false, nested_only: false },
     }
 }
 
 /// A nested rule's selector: its own (`child`) composed with its parent rule's composed one (`parent`)
 pub(crate) fn compose(reflection: &Reflection, parent: &Selector, child: &Selector) -> Selector {
-    if !child.valid {
+    // (an ancestor's syntax error first, the rule's own after it, then a merge's error before the rule's own meaning error:
+    // measured, style_selector_errors.luau, a child of its own syntax error and one of `#Q#R` merged into `#A`)
+    if !parent.valid {
+        return Selector { groups: Vec::new(), error: Some(ANCESTOR_INVALID.into()), valid: false, nested_only: false };
+    }
+    if !child.valid && !child.nested_only {
         return child.clone();
     }
-    if !parent.valid {
-        return Selector { groups: Vec::new(), error: Some(child.error.clone().unwrap_or_else(|| ANCESTOR_INVALID.into())), valid: false };
-    }
-    let mut error = child.error.clone();
+    // (a nested `[Name=x]`'s INVALID is its own parse's alone: nested it is no error)
+    let own_error = if child.nested_only && child.error.as_deref() == Some(INVALID) { None } else { child.error.clone() };
+    let mut error: Option<String> = None;
     let mut note = |message: String| {
         if error.is_none() {
             error = Some(message);
@@ -456,13 +514,14 @@ pub(crate) fn compose(reflection: &Reflection, parent: &Selector, child: &Select
             groups.push(Group { segments });
         }
     }
+    let error = error.or(own_error);
     if syntax.is_some() {
-        return Selector { groups: Vec::new(), error, valid: false };
+        return Selector { groups: Vec::new(), error, valid: false, nested_only: false };
     }
     if let Some(message) = check_pseudo(reflection, &groups) {
-        return Selector { groups: Vec::new(), error: Some(error.unwrap_or(message)), valid: false };
+        return Selector { groups: Vec::new(), error: Some(error.unwrap_or(message)), valid: false, nested_only: false };
     }
-    Selector { groups, error, valid: true }
+    Selector { groups, error, valid: true, nested_only: false }
 }
 
 /// What matching reads of an element beside the dom: its GuiState

@@ -18,7 +18,8 @@
 //! - A rule ending `::Class` gives the instances it matches a pseudo-instance of that class ([`pseudo`], [`Pseudo`]); a StyleQuery
 //!   child of a GuiBase2d is active while its conditions hold for the parent's size and the device ([`query`]); a styled value
 //!   that changes moves over a matching rule's transition ([`transition`]).
-//! - A run with no StyleLink and no StyleQuery runs no pass: each hook costs one branch and a frame two counts.
+//! - A run with no StyleLink and no StyleQuery styles nothing: each hook costs one branch and a frame two counts (a rule's Selector
+//!   write or move runs a pass that sets its SelectorError alone).
 
 mod cast;
 mod codec;
@@ -110,6 +111,8 @@ pub struct Styles {
     moves: u64,
     /// Rules SetStyleRules left out of their base's list though they stayed its children (until they move)
     stray: FxHashSet<InstanceId>,
+    /// The base an InsertStyleRule or SetStyleRules call is changing: its StyleRulesChanged waits for the call's one ([`lists`])
+    quiet: Option<InstanceId>,
     /// The styled properties of each class
     pub(crate) styled: Option<Rc<cast::Styled>>,
     /// The pass's changes, store and caches
@@ -127,6 +130,7 @@ impl Default for Styles {
             entered: FxHashMap::default(),
             moves: 0,
             stray: FxHashSet::default(),
+            quiet: None,
             styled: None,
             pass: resolve::Pass::default(),
             queries: query::Queries::default(),
@@ -260,6 +264,7 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             }
         }));
         hooks.add_property_hook_for(&[priority], Box::new(lists::priority_changed));
+        hooks.add_property_hook_for(&[selector], Box::new(selector_written));
         hooks.add_styles_live_property_hook(
             &[priority, name, selector, properties, style_sheet, interactable, gui_state, conditions],
             Box::new(property_changed_live),
@@ -271,7 +276,7 @@ pub(crate) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
 }
 
 /// The StyleSheet a rule, a Folder of one or a sheet's derive is in (walking up past rules and Folders); a sheet is its own
-fn top_sheet(state: &State, names: &Names, mut at: Option<InstanceId>) -> Option<InstanceId> {
+pub(super) fn top_sheet(state: &State, names: &Names, mut at: Option<InstanceId>) -> Option<InstanceId> {
     while let Some(here) = at {
         let instance = state.dom.get(here)?;
         if instance.class == names.sheet {
@@ -288,6 +293,25 @@ fn top_sheet(state: &State, names: &Names, mut at: Option<InstanceId>) -> Option
 /// Combined hierarchy hook: list order and what a move changes for the pass.
 fn hierarchy_changed(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
     lists::moved(state, id, old, new);
+    // (a sheet out of the DataModel that moved, or whose ancestor did, may have come in: the rules a pass left are checked again)
+    if !state.styles.pass.away_sheets.is_empty() && !state.dom.at(id).children.is_empty() {
+        let dom = &state.dom;
+        let pass = &mut state.styles.pass;
+        let carried = pass.away_sheets.iter().any(|&sheet| {
+            let mut at = Some(sheet);
+            while let Some(here) = at {
+                if here == id {
+                    return true;
+                }
+                at = dom.get(here).and_then(|instance| instance.parent);
+            }
+            false
+        });
+        if carried {
+            pass.away_sheets.clear();
+            pass.selectors.extend(pass.selectors_away.drain());
+        }
+    }
     if state.styles.any_live() {
         moved(state, id, old, new);
     }
@@ -424,12 +448,18 @@ fn property_changed_live(state: &mut State, id: InstanceId, name: NameId) {
         let class = state.dom.at(id).class;
         if class == names.rule || class == names.derive {
             let sheet = top_sheet(state, &names, Some(id));
-            let pass = &mut state.styles.pass;
-            pass.sheets.extend(sheet);
-            if name == names.selector {
-                pass.selectors.insert(id);
-            }
+            state.styles.pass.sheets.extend(sheet);
         }
+    }
+}
+
+/// A rule's Selector written: the next pass sets its SelectorError and its nested rules', whether or not a StyleLink exists
+/// (measured: tools/parity/probes/style_selector_errors.luau, a rule in a sheet in ReplicatedStorage with no link anywhere)
+fn selector_written(state: &mut State, id: InstanceId, _name: NameId) {
+    if let Some(names) = state.styles.names
+        && state.dom.at(id).class == names.rule
+    {
+        state.styles.pass.selectors.insert(id);
     }
 }
 
@@ -605,12 +635,17 @@ pub(crate) fn get_styled_at(state: &State, reflection: &Reflection, hooks: &Hook
         return Err(format!("GetStyled(): Selectors are not supported on class {}", reflection.class(state.dom.at(id).class).name));
     };
     let class = state.dom.at(id).class;
-    let target = pseudo::target(reflection, class, reflection.class(class).is_a(names.gui_base), selector)?;
-    let read = match target {
+    let entry = state.styles.pass.store.get(&id);
+    let target = pseudo::target(reflection, class, reflection.class(class).is_a(names.gui_base), entry.is_some_and(|entry| entry.active), selector)?;
+    let read = match &target {
         pseudo::Target::Own => class,
-        pseudo::Target::Pseudo(of) => {
-            if state.styles.pass.store.get(&id).is_none_or(|entry| entry.pseudo(of).is_none()) {
-                return Err(format!("GetStyled: Selector segment '{}' not found (pseudo-instance does not exist)", reflection.class(of).name));
+        &pseudo::Target::Pseudo(of, ref name) => {
+            if entry.and_then(|entry| entry.pseudo(of)).is_none_or(|held| held.name != *name) {
+                let shown = match name {
+                    Some(name) => format!("{}#{name}", reflection.class(of).name),
+                    None => reflection.class(of).name.to_string(),
+                };
+                return Err(format!("GetStyled: Selector segment '{shown}' not found (pseudo-instance does not exist)"));
             }
             of
         }
@@ -625,7 +660,7 @@ pub(crate) fn get_styled_at(state: &State, reflection: &Reflection, hooks: &Hook
     };
     match target {
         pseudo::Target::Own => Ok(get_styled(state, reflection, hooks, id, property).flatten()),
-        pseudo::Target::Pseudo(of) => {
+        pseudo::Target::Pseudo(of, _) => {
             let held = state.styles.pass.store.get(&id).and_then(|entry| entry.pseudo(of)).and_then(|pseudo| pseudo.get(view(&names, of, target_name.name)));
             let value = held.or_else(|| state.dom.defaults.get(of, view(&names, of, target_name.name))).cloned();
             Ok(match target_name.legacy {

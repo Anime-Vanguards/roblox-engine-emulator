@@ -1175,6 +1175,12 @@ pub const CALL: f64 = 0.058e-6;
 /// styles costs what it did).
 pub const GET_STYLED_REACHED: f64 = 0.20e-6 - CALL;
 pub const GET_STYLED_UNSTYLED_NAME: f64 = 0.105e-6 - CALL;
+/// GetStyled(name, selector) on an instance with active styles, beyond [`CALL`]: blank text (the instance's own) 1.43 times a styled
+/// GetStyled, a pseudo-instance's `::Class` 3.4 times (four headless 0.747 client sessions, 25 interleaved rounds of 10,000 calls a
+/// case, medians of each session's ratio: blank 1.41-1.65, `::UICorner` 2.99-4.06; the sessions ran on a loaded PC, 0.36-0.48 us
+/// for a styled GetStyled against ST0's 0.20, so the ratios price it on ST0's 0.20)
+pub const GET_STYLED_BLANK: f64 = 0.29e-6 - CALL;
+pub const GET_STYLED_PSEUDO: f64 = 0.68e-6 - CALL;
 /// AddTag or RemoveTag of an instance a StyleLink reaches, beyond the call: an add and a remove 2.49-2.51 us there against 1.49-1.83 on
 /// an instance no link reaches (the same sessions), half each
 pub const TAG_STYLED: f64 = 0.4e-6;

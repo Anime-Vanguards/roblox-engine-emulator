@@ -214,7 +214,7 @@ fn a_model_files_style_instances_read_as_a_client_reads_them() {
     );
     assert_eq!(
         printed[2],
-        "BackgroundTransparency=TweenInfo:Time:0.25 DelayTime:0.5 RepeatCount:2 Reverses:True EasingDirection:In EasingStyle:Linear Time:0.3 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad "
+        "BackgroundTransparency=TweenInfo:Time:0.25 DelayTime:0.5 RepeatCount:2 Reverses:True EasingDirection:In EasingStyle:Linear Time:0.3 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad *=TweenInfo:Time:0.3 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad"
     );
     assert_eq!(
         printed[3],
@@ -226,8 +226,9 @@ fn a_model_files_style_instances_read_as_a_client_reads_them() {
 }
 
 /// The rule lists: Priority then entry; a Folder in the sheet passes its rules through and brings them in with it; a rule under a
-/// link is in no list; StyleRulesChanged fires once for each rule in or out and for a listed rule's new Priority; SetStyleRules'
-/// rules that were in the list stay children out of it; SetDerives makes new derives.
+/// link is in no list; StyleRulesChanged fires once for each rule in or out and for a listed rule's new Priority, and once for a
+/// SetStyleRules call that moved rules; SetStyleRules' rules that were in the list stay children out of it; SetDerives makes new
+/// derives.
 #[test]
 fn rule_lists_follow_priority_entry_and_folders() {
     let output = run(
@@ -289,7 +290,7 @@ fn rule_lists_follow_priority_entry_and_folders() {
             "print: B into the folder C/0,D/0,B/0,A/2",
             "print: folder out A/2 10",
             "print: under a link A/2",
-            "print: set F/1 children 3 2",
+            "print: set F/1 children 3 1",
             "print: nested  1",
             "print: derives Base,Base StyleDerive/0,StyleDerive/1 5",
         ]
@@ -322,7 +323,7 @@ fn rule_values_transitions_and_conditions_are_kept_as_given() {
         Rule:SetPropertyTransitions({ Rotation = TweenInfo.new(2), Size = "x" })
         local Names = {}
         for K in Rule:GetPropertyTransitions() do table.insert(Names, K) end
-        print(table.concat(Names, ","), Rule:GetDefaultPropertyTransition().Time)
+        print(table.concat(Names, ","), Rule:GetDefaultPropertyTransition())
         local Q = Instance.new("StyleQuery")
         Q:SetCondition("MinSize", Vector2.new(1, 2))
         Q:SetCondition("Nope", 1)
@@ -341,7 +342,8 @@ fn rule_values_transitions_and_conditions_are_kept_as_given() {
             "warn: Type `Ray` is not supported as a StyleRule property value",
             "print: Bright red $Token nil nil",
             "print: 1",
-            "print: Rotation 1",
+            "print: Rotation nil",
+            "warn: Type `Instance` is not supported as a StyleQuery condition value",
             "print: 1, 2 nil nil",
         ]
     );
@@ -354,7 +356,8 @@ fn rule_values_transitions_and_conditions_are_kept_as_given() {
     assert_eq!(bytes.as_bytes(), codec::encode_table(reflection, &super::properties(&state, reflection, rule)));
     assert_eq!(super::properties(&state, reflection, rule).len(), 1);
     let transitions = super::transitions(&state, rule);
-    assert_eq!(transitions.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>(), ["*", "Rotation"]);
+    // (SetPropertyTransitions replaced the default too)
+    assert_eq!(transitions.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>(), ["Rotation"]);
     assert_eq!(super::conditions(&state, reflection, query).len(), 1);
 }
 
@@ -371,8 +374,9 @@ fn named(engine: &Engine, name: &str) -> crate::InstanceId {
     state.dom.descendants(engine.world().game).into_iter().find(|&node| &*state.dom.at(node).name.to_str_lossy() == name).unwrap()
 }
 
-/// A run with no StyleLink notes nothing for a pass and runs none: renames, tags, moves and a rule's writes leave the pass's sets
-/// empty and the store too (the cost goal: a run without styles pays a branch a hook and a count a frame).
+/// A run with no StyleLink notes nothing for a pass and styles nothing: renames, tags, moves and a rule's writes leave the pass's
+/// sets empty and the store too (the cost goal: a run without styles pays a branch a hook and a count a frame); a rule's Selector
+/// and moves are noted for its SelectorError alone, which a client sets with no link anywhere.
 #[test]
 fn a_run_with_no_link_runs_no_pass() {
     let (lua, engine) = start_play();
@@ -393,16 +397,19 @@ fn a_run_with_no_link_runs_no_pass() {
         Rule.Selector = "Frame"
         Rule:SetProperty("BackgroundTransparency", 0.5)
         Rule.Parent = Sheet
+        local Bad = Instance.new("StyleRule")
+        Bad.Selector = "Frame Frame"
+        Bad.Parent = Sheet
         Sheet.Parent = workspace
         task.wait()
-        print(F:GetStyled("BackgroundTransparency"), Rule.SelectorError)
+        print(F:GetStyled("BackgroundTransparency"), Rule.SelectorError, Bad.SelectorError)
         "#,
         0.5,
     );
-    assert_eq!(output, ["print: 0 "]);
+    assert_eq!(output, ["print: 0  Matching more than one class on the same element is impossible"]);
     let state = engine.state.borrow();
     let pass = &state.styles.pass;
-    assert!(!pass.live && pass.calm() && pass.store.is_empty() && pass.cascades.is_empty() && pass.rules.is_empty());
+    assert!(!pass.live && pass.calm() && pass.store.is_empty() && pass.cascades.is_empty());
     // (the styles' property hook is a keyed one: a write of another property calls nothing of it)
     let hooks = engine.hooks.borrow();
     for name in ["Priority", "Name", "Selector", "PropertiesSerialize", "StyleSheet", "Interactable", "GuiState"] {

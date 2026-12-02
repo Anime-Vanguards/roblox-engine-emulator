@@ -1,0 +1,66 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-02
+no derive | A 0 | GetDerives 0
+a derive in a Folder | A 0 | GetDerives 0
+a derive two Folders down | A 0 | GetDerives 0
+the derive in the sheet | A 0.25 | GetDerives 1
+the derive back in the Folder | A 0 | GetDerives 0
+the derive in the sheet beside the Folder | A 0.25 | GetDerives 1
+no derive again | A 0 | GetDerives 0
+transitions with a default *,BackgroundTransparency | default TweenInfo(0.30000001192092896) | * TweenInfo(0.30000001192092896)
+SetPropertyTransitions without * Size | default nil
+SetPropertyTransitions with * *,Rotation | default TweenInfo(0.40000000596046448)
+SetPropertyTransition * *,Rotation | default TweenInfo(0.60000002384185791) | * TweenInfo(0.60000002384185791)
+SetPropertyTransition * nil Rotation | default nil
+SetPropertyTransitions {}  | default nil
+value function | SetProperty true  keeps number warned [Type `Function` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `Function` is not supported as a StyleRule property value]
+value thread | SetProperty true  keeps nil warned [] | SetProperties true  keys Z Y nil warned []
+value userdata | SetProperty true  keeps nil warned [] | SetProperties true  keys Z Y nil warned []
+value Enum | SetProperty true  keeps nil warned [] | SetProperties true  keys Z Y nil warned []
+value Enums | SetProperty true  keeps nil warned [] | SetProperties true  keys Z Y nil warned []
+value RBXScriptSignal | SetProperty true  keeps number warned [Type `EventInstance` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `EventInstance` is not supported as a StyleRule property value]
+value DateTime | SetProperty true  keeps number warned [Type `DateTime` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `DateTime` is not supported as a StyleRule property value]
+value Instance | SetProperty true  keeps number warned [Type `Instance` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `Instance` is not supported as a StyleRule property value]
+value table | SetProperty true  keeps number warned [Type `Array` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `Array` is not supported as a StyleRule property value]
+value dict | SetProperty true  keeps number warned [Type `Dictionary` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `Dictionary` is not supported as a StyleRule property value]
+value empty | SetProperty true  keeps number warned [Type `Array` is not supported as a StyleRule property value] | SetProperties true  keys Z Y nil warned [Type `Array` is not supported as a StyleRule property value]
+value CFrame | SetProperty true  keeps CFrame warned [] | SetProperties true  keys Y,Z Y CFrame warned []
+value BrickColor | SetProperty true  keeps BrickColor warned [] | SetProperties true  keys Y,Z Y BrickColor warned []
+value Font | SetProperty true  keeps Font warned [] | SetProperties true  keys Y,Z Y Font warned []
+value Rect | SetProperty true  keeps Rect warned [] | SetProperties true  keys Y,Z Y Rect warned []
+value NumberRange | SetProperty true  keeps NumberRange warned [] | SetProperties true  keys Y,Z Y NumberRange warned []
+value Ray | SetProperty true  keeps Ray warned [] | SetProperties true  keys Y,Z Y Ray warned []
+value Vector2int16 | SetProperty true  keeps Vector2int16 warned [] | SetProperties true  keys Y,Z Y Vector2int16 warned []
+value Vector3int16 | SetProperty true  keeps Vector3int16 warned [] | SetProperties true  keys Y,Z Y Vector3int16 warned []
+value Region3 | SetProperty true  keeps Region3 warned [] | SetProperties true  keys Y,Z Y Region3 warned []
+value PhysicalProperties | SetProperty true  keeps PhysicalProperties warned [] | SetProperties true  keys Y,Z Y PhysicalProperties warned []
+value buffer | SetProperty true  keeps buffer warned [] | SetProperties true  keys Y,Z Y buffer warned []
+value TweenInfo | SetProperty true  keeps TweenInfo warned [] | SetProperties true  keys Y,Z Y TweenInfo warned []
+value Faces | SetProperty true  keeps Faces warned [] | SetProperties true  keys Y,Z Y Faces warned []
+value Axes | SetProperty true  keeps Axes warned [] | SetProperties true  keys Y,Z Y Axes warned []
+Content string rbxassetid://5 | in GetProperties string warned []
+Content.none string rbxassetid://5 warned [Only Content with type Uri is supported as a StyleRule property value]
+Content.none in SetProperties Other warned [Only Content with type Uri is supported as a StyleRule property value]
+condition Instance true  | MinSize Vector2 warned [Type `Instance` is not supported as a StyleQuery condition value]
+condition table true  | MinSize Vector2 warned [Type `Array` is not supported as a StyleQuery condition value]
+condition function true  | MinSize Vector2 warned [Type `Function` is not supported as a StyleQuery condition value]
+condition thread true  | MinSize nil warned []
+condition Enum true  | MinSize nil warned []
+condition DateTime true  | MinSize Vector2 warned [Type `DateTime` is not supported as a StyleQuery condition value]
+condition Ray true  | MinSize Ray warned []
+conditions with an Instance true  | keys MaxSize warned [Type `Instance` is not supported as a StyleQuery condition value]
+rules set two new rules | from  | fired 1 other 0 | list R1=0,R2=1 | other O1=0 warned []
+rules set the same two | from R1=0,R2=1 | fired 0 other 0 | list  | other O1=0 warned []
+rules set them swapped (stray children, new Priorities) | from  | fired 1 other 0 | list  | other O1=0 warned []
+rules set two new again | from  | fired 1 other 0 | list R3=0,Stray=1 | other O1=0 warned []
+rules set a rule of another sheet | from R3=0,Stray=1 | fired 1 other 1 | list O1=0 | other  warned [Unparenting existing styles in SetStyles().]
+rules set none | from O1=0 | fired 1 other 0 | list  | other  warned [Unparenting existing styles in SetStyles().]
+rules set three, then one of them, in one frame | from  | fired 2 other 0 | list  | other  warned [Unparenting existing styles in SetStyles().]
+rules set an unlisted child, its Priority as it is | from  | fired 0 other 0 | list  | other  warned []
+rules insert a stray child with another Priority, then set a new rule | from  | fired 2 other 0 | list R3=0 | other  warned []
+rules a listed rule's Priority | from R3=0 | fired 1 other 0 | list R3=9 | other  warned []
+rules a listed rule's Priority written the same | from R3=9 | fired 0 other 0 | list R3=9 | other  warned []
+rules insert a new rule | from R3=9 | fired 1 other 0 | list R4=2,R3=9 | other  warned []
+rules insert it again, the same Priority | from R4=2,R3=9 | fired 0 other 0 | list R4=2,R3=9 | other  warned []
+rules insert it again, another Priority | from R4=2,R3=9 | fired 1 other 0 | list R4=3,R3=9 | other  warned []
+rules insert a stray child, its Priority as it is | from R4=3,R3=9 | fired 0 other 0 | list R4=3,R3=9 | other  warned []

@@ -9,7 +9,10 @@
 //!   goes last among its Priority, a rename changes nothing ([`rules_of`]). A rule entered with the tree it came in (a model file,
 //!   a clone) ranks there in the tree's order.
 //! - StyleRulesChanged fires, deferred, once for each rule that enters or leaves the list, and for a change of a listed rule's
-//!   Priority (InsertStyleRule of a rule that is a child already, measured by count: five such inserts fired five times).
+//!   Priority. InsertStyleRule and SetStyleRules fire it once a call, when the call moved a rule or changed one's Priority, and not
+//!   at all when they changed neither (style_api_edges.luau: a new rule's insert, a listed or stray child's insert with another
+//!   Priority, one with the same, SetStyleRules of new rules, of the rules listed already, of stray children given new
+//!   Priorities, of the same; ST1's five inserts of a listed rule with five Priorities fired five times).
 //! - InsertStyleRule(rule, n) sets the rule's Priority to n (nil: 0) and parents it to the sheet or rule; anything but a StyleRule
 //!   raises `InsertStyleRule(): Expected StyleRule, got nil`.
 //! - SetStyleRules(list) empties the list, warns `Unparenting existing styles in SetStyles().` when a rule of the list is not in the
@@ -18,10 +21,10 @@
 //!   stays out of it (it enters a list only by moving): the list after `{N1, N3}` from `{N1, N2}` is N3 alone, and after `{A8, A8}`
 //!   from `{A8}` it is empty. An entry that is no StyleRule raises `Expected StyleRule at index <i>, got <nil|ClassName>` (from 0)
 //!   before anything changes.
-//! - A StyleSheet's derives are its StyleDerives, ordered as rules are; GetDerives gives their sheets. SetDerives(list) destroys
-//!   them and makes one StyleDerive (named StyleDerive) for each sheet given, its index as Priority; an entry that is no StyleSheet
-//!   raises `Expected StyleSheet at index <i>, got <nil|ClassName>`. Not measured: a StyleDerive in a Folder (here it counts, as a
-//!   rule does).
+//! - A StyleSheet's derives are its StyleDerive children, ordered as rules are; GetDerives gives their sheets. One in a Folder in
+//!   the sheet is none of them, as GetDerives and the cascade read it (style_api_edges.luau, one or two Folders down). SetDerives(list)
+//!   destroys them and makes one StyleDerive (named StyleDerive) for each sheet given, its index as Priority; an entry that is no
+//!   StyleSheet raises `Expected StyleSheet at index <i>, got <nil|ClassName>`.
 
 use std::rc::Rc;
 
@@ -50,13 +53,13 @@ pub(crate) fn base_of(state: &State, names: &Names, mut parent: Option<InstanceI
 }
 
 /// The instances of `class` (rules or derives) in `base`'s list, in the tree's order, each with when it entered the list: the latest
-/// move of it and of the Folders between it and the base
+/// move of it and of the Folders between it and the base (a rule's list reaches through Folders, a sheet's derives do not)
 fn listed(state: &State, class: ClassId, base: InstanceId) -> Vec<(InstanceId, u64)> {
     fn walk(state: &State, names: &Names, class: ClassId, at: InstanceId, entered: u64, out: &mut Vec<(InstanceId, u64)>) {
         let styles = &state.styles;
         for &child in state.dom.at(at).children.iter() {
             let kind = state.dom.at(child).class;
-            if kind != class && kind != names.folder {
+            if kind != class && (kind != names.folder || class == names.derive) {
                 continue;
             }
             let entry = styles.entered.get(&child).map_or(entered, |&moved| moved.max(entered));
@@ -111,11 +114,26 @@ fn stamp(state: &mut State, id: InstanceId) {
     styles.entered.insert(id, styles.moves);
 }
 
-/// StyleRulesChanged on `base`'s list, if there is one
+/// StyleRulesChanged on `base`'s list, if there is one (an InsertStyleRule or SetStyleRules call changing it fires its own once)
 fn list_changed(state: &mut State, names: &Names, base: Option<InstanceId>) {
-    if let Some(base) = base {
+    if let Some(base) = base
+        && state.styles.quiet != Some(base)
+    {
         core::fire_event(state, base, names.rules_changed, Vec::new());
     }
+}
+
+/// Runs a list call's changes to `base` with its StyleRulesChanged held, then fires it once if `changed` (the call moved a rule or
+/// changed one's Priority)
+fn one_change(engine: &Engine, names: &Names, base: InstanceId, changed: bool, call: impl FnOnce() -> Result<(), Flow>) -> Result<(), Flow> {
+    let held = engine.state.borrow_mut().styles.quiet.replace(base);
+    let done = call();
+    let mut state = engine.state.borrow_mut();
+    state.styles.quiet = held;
+    if changed && done.is_ok() {
+        list_changed(&mut state, names, Some(base));
+    }
+    done
 }
 
 /// The hierarchy hook: a rule or a derive that moved entered a list now (or left one); a Folder that moved into or out of a sheet or
@@ -126,6 +144,8 @@ pub(super) fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, 
     let class = state.dom.at(id).class;
     if class == names.rule {
         stamp(state, id);
+        // (its SelectorError is set at the next pass if it is in the DataModel, link or none: resolve.rs selector_errors)
+        state.styles.pass.selectors.insert(id);
         let stray = state.styles.stray.remove(&id);
         let from = if stray { None } else { base_of(state, &names, old) };
         let to = base_of(state, &names, new);
@@ -142,9 +162,10 @@ pub(super) fn moved(state: &mut State, id: InstanceId, old: Option<InstanceId>, 
             return;
         }
         stamp(state, id);
-        // (the rules below it, through Folders: each left one list and entered another)
-        let moved = listed(state, names.rule, id).len();
-        for _ in 0..moved {
+        // (the rules below it, through Folders: each left one list and entered another, its SelectorError checked again)
+        let rules = listed(state, names.rule, id);
+        state.styles.pass.selectors.extend(rules.iter().map(|&(rule, _)| rule));
+        for _ in 0..rules.len() {
             list_changed(state, &names, from);
             list_changed(state, &names, to);
         }
@@ -228,34 +249,43 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
     add(base, "InsertStyleRule", method(move |lua, engine, id, args: &Args| {
         let Ok(rule) = of_class(engine, args.get(1), names.rule) else { return raise("InsertStyleRule(): Expected StyleRule, got nil") };
         let priority = int_arg(lua, args.get(2))?;
-        set_property(engine, rule, names.priority, Value::Number(priority as f64));
-        set_parent(engine, rule, Some(id))?;
+        let changed = {
+            let state = engine.state.borrow();
+            state.dom.at(rule).parent != Some(id) || self::priority(&state, &names, rule) != priority as f64
+        };
+        one_change(engine, &names, id, changed, || {
+            set_property(engine, rule, names.priority, Value::Number(priority as f64));
+            set_parent(engine, rule, Some(id))
+        })?;
         Ok(none())
     }));
 
     add(base, "SetStyleRules", method(move |_, engine, id, args: &Args| {
         let given = entries(engine, args.get(1), names.rule, "StyleRule")?;
         // (the list is emptied: each rule in it is out of it, whether it stays a child or goes)
-        let old = {
+        let (old, moved_in) = {
             let mut state = engine.state.borrow_mut();
             let old = rules_of(&state, id);
             for &rule in &old {
                 state.styles.stray.insert(rule);
-                list_changed(&mut state, &names, Some(id));
             }
-            old
+            let moved_in = given.iter().enumerate().any(|(index, &rule)| state.dom.at(rule).parent != Some(id) || self::priority(&state, &names, rule) != index as f64);
+            (old, moved_in)
         };
         let going: Vec<InstanceId> = old.iter().copied().filter(|rule| !given.contains(rule)).collect();
         if !going.is_empty() {
             engine.output("warn", "Unparenting existing styles in SetStyles().", None);
         }
-        for rule in going {
-            set_parent(engine, rule, None)?;
-        }
-        for (index, &rule) in given.iter().enumerate() {
-            set_property(engine, rule, names.priority, Value::Number(index as f64));
-            set_parent(engine, rule, Some(id))?;
-        }
+        one_change(engine, &names, id, moved_in || !going.is_empty(), || {
+            for rule in going {
+                set_parent(engine, rule, None)?;
+            }
+            for (index, &rule) in given.iter().enumerate() {
+                set_property(engine, rule, names.priority, Value::Number(index as f64));
+                set_parent(engine, rule, Some(id))?;
+            }
+            Ok(())
+        })?;
         Ok(none())
     }));
 

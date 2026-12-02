@@ -2,27 +2,34 @@
 //! that hold them ([`super::codec`]).
 //!
 //! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_values.luau,
-//! style_transitions.luau, style_queries.luau, twice on each side):
+//! style_transitions.luau, style_queries.luau, style_api_edges.luau, twice on each side):
 //!
 //! - SetProperty(name, value) keeps any name (a number's as its text, `""` too) and any value it can hold, as given: nothing is
-//!   cast or checked against the instance it will style (that is the style pass's). nil removes the entry. An Instance or a table
-//!   is dropped with the warning ``Type `Instance` is not supported as a StyleRule property value`` (`` `Array` `` for a table).
-//!   SetProperties(t) replaces the whole table likewise. GetProperty gives the value (nil for a name it has not), GetProperties a
-//!   new table each call.
+//!   cast or checked against the instance it will style (that is the style pass's). nil removes the entry. A value it cannot hold
+//!   is dropped with the warning ``Type `Instance` is not supported as a StyleRule property value`` (`` `Array` `` or
+//!   `` `Dictionary` `` for a table, `` `Function` ``, `` `DateTime` ``, `` `EventInstance` `` for a signal); a thread, a plain
+//!   userdata, an Enum or the Enums reads as nil (the entry goes, no warning); a Content keeps its URI (read back as that
+//!   string), and one with no URI (`Content.none`) is dropped with ``Only Content with type Uri is supported as a StyleRule
+//!   property value``. A dropped value leaves the entry it names as it was. SetProperties(t) replaces the whole table likewise. GetProperty gives the value (nil for a name it
+//!   has not), GetProperties a new table each call.
 //! - SetPropertyTransition(name, info) keeps a TweenInfo for any name; nil removes it, and any other value (a number, a table, a
-//!   string) is ignored. SetPropertyTransitions(t) replaces the table, keeping only the TweenInfos. SetDefaultPropertyTransition
-//!   keeps one for every property (the blob's `*` entry) likewise. Not measured: whether GetPropertyTransitions lists the default
-//!   and SetPropertyTransitions drops it (here: neither).
+//!   string) is ignored. SetDefaultPropertyTransition and SetPropertyTransition("*", info) keep the one for every property (the
+//!   blob's `*` entry), which GetPropertyTransitions lists under `*`. SetPropertyTransitions(t) replaces the whole table, keeping
+//!   only the TweenInfos: the default goes unless `t` has a `*`.
 //! - A query's conditions are its seven: MinSize, MaxSize, AspectRatioRange, PreferredInput, PreferredTextSize,
 //!   ReducedMotionEnabled, ViewportDisplaySize (case as written). SetCondition keeps any value it can hold for one of them (5 and
-//!   "x" for MinSize: the query ignores what it cannot compare) and nil removes it; a name not among them is not kept
-//!   (GetCondition and GetConditions give nothing for it). SetConditions(t) replaces the table, GetConditions gives a new one.
+//!   "x" for MinSize: the query ignores what it cannot compare) and nil removes it; a value it cannot hold is dropped with the
+//!   rule's warnings in a query's words (``Type `Instance` is not supported as a StyleQuery condition value``), the condition
+//!   keeping what it held. A name not among them is not kept (GetCondition and GetConditions give nothing for it).
+//!   SetConditions(t) replaces the table, warning for each value it drops; GetConditions gives a new one.
 //!
 //! The argument errors are the client's checks of the reflected parameters (lua/arguments.rs): `Argument 1 missing or nil`,
 //! `Unable to cast double to Dictionary`, `Unable to cast Array to Dictionary`, `Invalid table key type used`.
 //!
-//! Not measured: types other than an Instance or a table that the blob cannot hold (a Ray, a Vector2int16): here dropped with the
-//! same warning, named by typeof; a Content keeps its URI and reads back as that string, as the blob holds it.
+//! Not matched (STYLE-VALUE-TYPES): a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces,
+//! Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) without a warning; their bytes in the blob are not
+//! measured, so here they are dropped with the warning above, named by typeof. Not measured: a condition's Content with no URI
+//! (here the rule's warning in a query's words).
 
 use std::rc::Rc;
 
@@ -108,23 +115,56 @@ fn put<T>(table: &mut Vec<(Str, T)>, name: &[u8], value: Option<T>) -> bool {
     }
 }
 
-/// A value as a rule keeps it, or the type the warning names for one it cannot hold
-fn kept(engine: &Engine, value: &LuaValue) -> Result<Value, String> {
+/// Why a value is not kept, as the warning says it
+enum Refused {
+    /// ``Type `<kind>` is not supported as a ...``
+    Type(String),
+    /// A Content that is no URI (`Content.none`)
+    Content,
+    /// Read as nil, so it removes the entry, with no warning: a thread, a plain userdata, an Enum, the Enums
+    Nil,
+}
+
+/// A value as a rule or a condition keeps it, or why not
+fn kept(engine: &Engine, value: &LuaValue) -> Result<Value, Refused> {
     match value {
-        // (Roblox names a table an Array, as SetAttribute's error does: measured for {}; a table with string keys here a Dictionary)
-        LuaValue::Table(table) if table.raw_len() > 0 || table.is_empty() => Err("Array".into()),
-        LuaValue::Table(_) => Err("Dictionary".into()),
-        LuaValue::Function(_) => Err("Function".into()),
+        // (Roblox names a table an Array, as SetAttribute's error does: measured for {}; a table with string keys a Dictionary)
+        LuaValue::Table(table) if table.raw_len() > 0 || table.is_empty() => Err(Refused::Type("Array".into())),
+        LuaValue::Table(_) => Err(Refused::Type("Dictionary".into())),
+        LuaValue::Function(_) => Err(Refused::Type("Function".into())),
+        LuaValue::Thread(_) | LuaValue::LightUserData(_) => Err(Refused::Nil),
         _ => {
             let held = convert::from_lua(value);
-            if codec::holds(&held) { Ok(held) } else { Err(typeof_value(engine, value)) }
+            if let Value::Content(content) = &held
+                && content.uri().is_none()
+            {
+                return Err(Refused::Content);
+            }
+            if codec::holds(&held) {
+                return Ok(held);
+            }
+            match typeof_value(engine, value).as_str() {
+                "userdata" | "Enum" | "Enums" => Err(Refused::Nil),
+                // (a signal is named as the engine's type for it)
+                "RBXScriptSignal" => Err(Refused::Type("EventInstance".into())),
+                other => Err(Refused::Type(other.into())),
+            }
         }
     }
 }
 
-fn warn_dropped(engine: &Engine, kind: &str) {
-    engine.output("warn", format!("Type `{kind}` is not supported as a StyleRule property value"), None);
+/// The warning for a value a rule (`what` "StyleRule property") or a query ("StyleQuery condition") does not keep
+fn warn_dropped(engine: &Engine, refused: Refused, what: &str) {
+    let text = match refused {
+        Refused::Type(kind) => format!("Type `{kind}` is not supported as a {what} value"),
+        Refused::Content => format!("Only Content with type Uri is supported as a {what} value"),
+        Refused::Nil => return,
+    };
+    engine.output("warn", text, None);
 }
+
+const RULE_VALUE: &str = "StyleRule property";
+const CONDITION_VALUE: &str = "StyleQuery condition";
 
 /// A table argument's entries by name, as the methods that take one read them: a name is a string or a number's text (the
 /// argument check took no other key)
@@ -227,8 +267,9 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
             LuaValue::Nil => None,
             value => match kept(engine, value) {
                 Ok(value) => Some(Held::Value(value)),
-                Err(kind) => {
-                    warn_dropped(engine, &kind);
+                Err(Refused::Nil) => None,
+                Err(refused) => {
+                    warn_dropped(engine, refused, RULE_VALUE);
                     return Ok(none());
                 }
             },
@@ -248,7 +289,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
                 Ok(value) => {
                     put(&mut table, &name, Some(Held::Value(value)));
                 }
-                Err(kind) => warn_dropped(engine, &kind),
+                Err(refused) => warn_dropped(engine, refused, RULE_VALUE),
             }
         }
         store_table(engine, id, names.properties, &table);
@@ -258,11 +299,10 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
 
     // Transitions
     add(rule, "GetPropertyTransitions", method(|lua, engine, id, _| {
+        // (the default too, under `*`: measured, tools/parity/probes/style_api_edges.luau)
         let out = lua.create_table()?;
         for (name, transition) in transitions(&engine.state.borrow(), id) {
-            if name.as_bytes() != DEFAULT_TRANSITION {
-                out.raw_set(lua.create_string(name.as_bytes())?, tween_info(lua, engine, &transition)?)?;
-            }
+            out.raw_set(lua.create_string(name.as_bytes())?, tween_info(lua, engine, &transition)?)?;
         }
         Ok(values([LuaValue::Table(out)]))
     }));
@@ -297,8 +337,8 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
         Ok(none())
     }));
     add(rule, "SetPropertyTransitions", method(move |lua, engine, id, args| {
-        // (the default stays: it is set on its own)
-        let mut table: Transitions = transitions(&engine.state.borrow(), id).into_iter().filter(|(name, _)| name.as_bytes() == DEFAULT_TRANSITION).collect();
+        // (the whole table, the default too: a `*` entry sets it, none drops it; measured, style_api_edges.luau)
+        let mut table: Transitions = Vec::new();
         for (name, value) in pairs(lua, engine, args.get(1))? {
             if let Some(transition) = transition_of(engine, &value) {
                 put(&mut table, &name, Some(transition));
@@ -333,7 +373,11 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
             LuaValue::Nil => None,
             value => match kept(engine, value) {
                 Ok(value) => Some(Held::Value(value)),
-                Err(_) => return Ok(none()),
+                Err(Refused::Nil) => None,
+                Err(refused) => {
+                    warn_dropped(engine, refused, CONDITION_VALUE);
+                    return Ok(none());
+                }
             },
         };
         let mut table = conditions(&engine.state.borrow(), &engine.reflection, id);
@@ -345,8 +389,14 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, names: &Na
     add(query, "SetConditions", method(move |lua, engine, id, args| {
         let mut table: Table = Vec::new();
         for (name, value) in pairs(lua, engine, args.get(1))? {
-            if let (true, Ok(value)) = (known(&name), kept(engine, &value)) {
-                put(&mut table, &name, Some(Held::Value(value)));
+            if !known(&name) {
+                continue;
+            }
+            match kept(engine, &value) {
+                Ok(value) => {
+                    put(&mut table, &name, Some(Held::Value(value)));
+                }
+                Err(refused) => warn_dropped(engine, refused, CONDITION_VALUE),
             }
         }
         store_table(engine, id, names.conditions, &table);
