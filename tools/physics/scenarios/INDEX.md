@@ -350,7 +350,10 @@
 | `measure-constraints/loaded-winch` | Compare cable take-up on an empty pan, a pan carrying loose cargo and the same cargo welded to its pan. | `measurement`, `rope`, `winch`, `contact` |
 | `measure-constraints/pair-collision` | Two falling blocks measure a named pair’s collision filter as its constraint switches on and off. | `measurement`, `no-collision` |
 | `measure-constraints/pivot-loads` | Short and long hanging chains record load, drift and velocity at three positions before and after the support moves. | `measurement`, `hinge`, `mass-ratio` |
+| `measure-constraints/pivot-mass-response` | Unequal-mass hinges, sockets and universal joints recover a two-stud gap or share an axial launch in both attachment orders. | `measurement`, `hinge`, `ball-socket`, `universal`, `mass-ratio` |
+| `measure-constraints/pivot-offset-response` | Offset attachments on free cubes and tall boxes show how a pivot divides a two-stud gap between translation and rotation. | `measurement`, `hinge`, `ball-socket`, `universal`, `mass-ratio`, `attachments` |
 | `measure-constraints/pivot-startup-stride` | Two free bodies fall and translate while a hinge, socket or universal joint closes an initial gap. | `measurement`, `hinge`, `ball-socket`, `universal`, `cadence` |
+| `measure-constraints/pivot-startup-threshold` | Equal-mass pivots begin with signed gaps between 0.125 and 0.205 stud alongside a freely moving timing witness. | `measurement`, `hinge`, `ball-socket`, `universal`, `cadence` |
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
 | `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
