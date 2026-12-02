@@ -549,6 +549,12 @@
 | [fuzz/body-gyro-76](fuzz/body-gyro-76.luau) | Give BodyGyro a one-degree X rotation target on a free unit cube and trace its first angular velocity. |
 | [fuzz/rocket-propulsion-77](fuzz/rocket-propulsion-77.luau) | Activate RocketPropulsion on one free cube with a second cube one stud away as the target. |
 | [fuzz/block-contact-197](fuzz/block-contact-197.luau) | A unit cube starts at Y = 0.45 in a 1 × 1 × 2 floor under gravity 12. Trace rotation and velocity at first contact. |
+| [fuzz/body-velocity-212](fuzz/body-velocity-212.luau) | Set BodyVelocity to +1 stud/s along X on a free unit cube. Measure its first X position. |
+| [fuzz/body-position-214](fuzz/body-position-214.luau) | Set the BodyPosition target to (−3, 0, 8) on a free unit cube and trace the first X velocity. |
+| [fuzz/universal-constraint-279](fuzz/universal-constraint-279.luau) | Place two free unit cubes two studs apart. Join their centers with a universal constraint and trace the first X correction. |
+| [fuzz/plane-constraint-294](fuzz/plane-constraint-294.luau) | Start two free unit cubes at the same center, with collision enabled and a default PlaneConstraint. Trace their first separation at creation residue two. |
+| [fuzz/linear-velocity-317](fuzz/linear-velocity-317.luau) | Give a free unit cube an upward LinearVelocity target of 3 studs/s and measure its first vertical displacement. |
+| [fuzz/body-gyro-350](fuzz/body-gyro-350.luau) | Set BodyGyro’s rotation target to 5 degrees about X and 45 degrees about Y with P = 12. Trace the free cube’s first X spin. |
 
 ## Contact measurements
 
