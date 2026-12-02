@@ -6,7 +6,8 @@ import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { decode, expandFixture, fixture, serializeFixture, timingTakes } from "./truth.mjs";
 import { regression, timingSelection } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
-import { witnessSteps, sameGravitySteps } from "./capture.mjs";
+import { attestStudio, witnessSteps, sameGravitySteps } from "./capture.mjs";
+import { readPeFileVersion } from "./pe-version.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +18,15 @@ const row = (frame, x = 0, sign = 1) => `f${frame} cube ${x} 0 0 0 0 0 ${sign} 0
 const lines = values => [...values, "PH-END " + values.length].join("\n");
 const trace = (values, frames = 2) => parseTrace(lines(values), frames);
 const cube = x => [row(0), row(1, x), row(2, x)];
+
+test("the version reader identifies the selected executable and rejects a different build", () => {
+	assert.equal(readPeFileVersion(import.meta.filename), null);
+	if (process.platform !== "win32") return;
+	const nodeVersion = readPeFileVersion(process.execPath);
+	assert.match(nodeVersion, /^\d+\.\d+\.\d+/);
+	assert.notEqual(nodeVersion, studio);
+	assert.throws(() => attestStudio(process.execPath), error => error.message.includes(nodeVersion));
+});
 
 test("complete frames, finite values and a counted footer are required", () => {
 	assert.throws(() => parseTrace(row(0), 2), /footer/);

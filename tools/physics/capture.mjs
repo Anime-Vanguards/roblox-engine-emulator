@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { here, studio, preludeHash, factory, caseFunction, scenarios } from "./scenario.mjs";
 import { frameCadence } from "./trace.mjs";
+import { readPeFileVersion } from "./pe-version.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
 const literal = JSON.stringify;
@@ -322,14 +323,29 @@ function ancestorFile(make) {
 	}
 }
 
-function attestStudio(exe) {
-	if (process.platform !== "win32") return;
+export function attestStudio(exe) {
+	const embedded = readPeFileVersion(exe);
+	if (embedded) {
+		if (embedded !== studio) throw new Error(`Selected Studio is ${embedded}; select the simulator copy of ${studio}`);
+		return;
+	}
+	if (process.platform !== "win32") throw new Error(`Cannot read the Studio version resource in ${exe}. Select the simulator executable for ${studio}.`);
 	const command = "[Diagnostics.FileVersionInfo]::GetVersionInfo($env:REE_PHYSICS_CHECK_STUDIO).FileVersion";
-	const read = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
-		env: { ...process.env, REE_PHYSICS_CHECK_STUDIO: path.resolve(exe) }, windowsHide: true, encoding: "utf8", timeout: 15_000,
-	});
-	const actual = (read.stdout || "").trim().split(/\s*[,\.]\s*/).join(".");
-	if (read.status !== 0 || actual !== studio) throw new Error(`Selected Studio is ${actual || "unidentified"}; select the simulator copy of ${studio}`);
+	const failures = [];
+	for (const timeout of [20_000, 60_000]) {
+		const read = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+			env: { ...process.env, REE_PHYSICS_CHECK_STUDIO: path.resolve(exe) }, windowsHide: true, encoding: "utf8", timeout,
+		});
+		const actual = (read.stdout || "").trim().split(/\s*[,\.]\s*/).join(".");
+		if (read.status === 0 && actual) {
+			if (actual !== studio) throw new Error(`Selected Studio is ${actual}; select the simulator copy of ${studio}`);
+			return;
+		}
+		const detail = read.error?.code || read.stderr?.trim() || (read.status === 0 ? "empty FileVersion" : "exit " + read.status);
+		failures.push(`${timeout / 1000}s: ${detail}`);
+		if (read.error?.code !== "ETIMEDOUT" && (read.status !== 0 || actual)) break;
+	}
+	throw new Error(`Could not read the Studio FileVersion in ${exe} (${failures.join(", ")}). Check the selected executable and retry capture.`);
 }
 
 export function attestedSession(scratch, selectedExe, report = path.join(scratch, "session", "native-result.json")) {
