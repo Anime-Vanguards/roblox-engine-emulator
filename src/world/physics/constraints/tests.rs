@@ -358,6 +358,33 @@ fn articulated_servos_and_inclined_cylinders_use_the_attachment_frame() {
 }
 
 #[test]
+fn articulated_prismatic_recovers_one_angle_in_either_attachment_order() {
+    check(r#"
+        local arms = {}
+        for _, axis in {Vector3.zAxis, Vector3.new(2,-3,4).Unit, Vector3.one.Unit} do
+            for _, swap in {false, true} do
+                local a, b, joint, first, second = pair("PrismaticConstraint", true)
+                b.CFrame = a.CFrame * CFrame.fromAxisAngle(axis, math.rad(120))
+                if swap then joint.Attachment0, joint.Attachment1 = second, first end
+                table.insert(arms, {a, b, axis})
+            end
+        end
+        step(1)
+        local firstTurn
+        for _, arm in arms do
+            local a, b, axis = table.unpack(arm)
+            local direction, remaining = a.CFrame:ToObjectSpace(b.CFrame):ToAxisAngle()
+            local turn = 120 - math.deg(remaining)
+            near(direction:Dot(axis), 1, 0.00001)
+            assert(turn > 11.8 and turn < 21)
+            near(turn, firstTurn or turn, 0.0001)
+            near(b.AssemblyAngularVelocity.Magnitude, 0, 0.00001)
+            firstTurn = turn
+        end
+    "#);
+}
+
+#[test]
 fn articulated_prismatic_motor_keeps_the_signed_rail_while_the_other_attachment_turns() {
     check(r#"
         local _, block, joint, first, second = pair("PrismaticConstraint", true)

@@ -178,9 +178,16 @@ impl Pair {
         let reference = self.frames[0].rot;
         let mut delta = Quat::from_mat3(&(self.frames[1].rot * reference.transpose())).normalize();
         if delta.w < 0.0 { delta = -delta; }
-        let turn = delta.to_scaled_axis();
+        // Studio 0.747 skew-joint-recovery: axial and oblique 120° errors
+        // both turned 20.88746° at r1, then 11.98254° on four fine steps.
+        // The 8° control retained 0.181724° at the first callback and
+        // 0.054645° after the next coarse step. Physical spin stayed zero.
+        let (axis, angle) = delta.to_axis_angle();
+        let cap = 3.0_f32.to_radians() * self.ticks as f32;
+        let travel = if angle > cap { cap.sin() } else { 0.7 * angle.sin() };
+        let speed = -axis * (travel * (1.0 + JOINT_COMPLIANCE) / (1.001 * self.dt));
         for normal in [reference.x_axis, reference.y_axis, reference.z_axis] {
-            self.lock_angular(normal, turn.dot(normal), rows);
+            rows.lock(self.angular(normal), speed.dot(normal));
         }
     }
 
