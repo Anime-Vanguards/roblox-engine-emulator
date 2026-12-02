@@ -32,13 +32,18 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
         let (d, n) = if matches!(axis, Axis::Edge) && backward < forward { (backward, -n) } else { (forward, n) };
         let tie = if matches!(axis, Axis::Edge) && !matches!(best.2, Axis::Edge) { scale * 4e-8 } else { eps };
         // The 0.05-stud box-ties controls take this high-aspect path. A centered face on B points back towards A.
-        let diff = (d - best.0).abs();
-        let centered_box_tie = diff <= (2.0 * f64::from(f32::EPSILON) * d.abs()).max(scale * 2e-13)
-            && boxes.is_some_and(|(left, right)| match (axis, best.2) {
+        let centered_box_tie = boxes.is_some_and(|(left, right)| {
+            let diff = (d - best.0).abs();
+            let roundoff = (2.0 * f64::from(f32::EPSILON) * d.abs()).max(scale * 2e-13);
+            if diff > roundoff || n.dot(b.center) != 0.0 || best.1.dot(b.center) != 0.0 {
+                return false;
+            }
+            match (axis, best.2) {
                 (Axis::A(i), Axis::A(j)) => i > j && (left[i / 2] == left[j / 2] || diff <= scale * 2e-13),
                 (Axis::B(i), Axis::B(j)) => (i ^ 1) > (j ^ 1) && (right[i / 2] == right[j / 2] || diff <= scale * 2e-13),
                 _ => false,
-            }) && n.dot(b.center) == 0.0 && best.1.dot(b.center) == 0.0;
+            }
+        });
         if d < best.0 - tie || (d < -eps && best.0 >= -eps) || centered_box_tie {
             best = (d, n, axis);
         }

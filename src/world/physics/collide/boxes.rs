@@ -1,6 +1,6 @@
 use super::contacts::feature_id;
 use super::{ContactPoint, Manifold, Pose, Shape};
-use glam::{Mat3, Vec2, Vec3};
+use glam::{Mat3, Vec2, Vec3, Vec3A, Vec3Swizzles};
 
 #[derive(Clone, Copy)]
 enum Axis {
@@ -56,33 +56,41 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
     if depth <= eps {
         return None;
     }
+    // Each lane tests one A edge against the same B edge. Resolve improving axes in their original order.
+    let av = Vec3A::from(a);
+    let offset = Vec3A::from(t);
+    let (a1, a2) = (av.yzx(), av.zxy());
+    let (t1, t2) = (offset.yzx(), offset.zxy());
     for j in 0..3 {
-        let c = r.col(j);
+        let c = Vec3A::from(r.col(j));
+        let (c1, c2) = (c.yzx(), c.zxy());
         let k = (j + 1) % 3;
         let l = (j + 2) % 3;
-        let rb = abs.col(l) * b[k] + abs.col(k) * b[l];
-        for i in 0..3 {
-            let k = (i + 1) % 3;
-            let l = (i + 2) % 3;
-            let len2 = c[k] * c[k] + c[l] * c[l];
-            if len2 <= 1e-12 {
+        let rb = Vec3A::from(abs.col(l) * b[k] + abs.col(k) * b[l]);
+        let length2 = c1 * c1 + c2 * c2;
+        let raw = a1 * c2.abs() + a2 * c1.abs() + rb - (t2 * c1 - t1 * c2).abs();
+        let limit = depth - eps;
+        let active = length2.cmpgt(Vec3A::splat(1e-12));
+        let mut candidates = (active & (raw.cmple(Vec3A::splat(eps)) | (raw * raw).cmplt(length2 * (limit * limit)))).bitmask();
+        while candidates != 0 {
+            let i = candidates.trailing_zeros() as usize;
+            candidates &= candidates - 1;
+            let (raw, len2) = (raw[i], length2[i]);
+            let current = depth - eps;
+            if raw > eps && raw * raw >= current * current * len2 {
                 continue;
             }
-            let ra = a[k] * c[l].abs() + a[l] * c[k].abs();
-            let dist = (t[l] * c[k] - t[k] * c[l]).abs();
-            let raw = ra + rb[i] - dist;
-            if raw < 0.0 && raw < -margin * len2.sqrt() - eps {
+            let length = len2.sqrt();
+            if raw < 0.0 && raw < -margin * length - eps {
                 return Some(false);
             }
-            if raw <= eps || raw * raw < (depth - eps) * (depth - eps) * len2 {
-                let d = raw / len2.sqrt();
-                if d <= eps {
-                    return None;
-                }
-                if d < depth - eps {
-                    depth = d;
-                    axis = Axis::Edge(i, j);
-                }
+            let d = raw / length;
+            if d <= eps {
+                return None;
+            }
+            if d < depth - eps {
+                depth = d;
+                axis = Axis::Edge(i, j);
             }
         }
     }
