@@ -438,6 +438,8 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [Client upright response](measure-humanoid/client/upright-response.luau) | Client pitch, roll and planar velocity in the free and supported posture controls. |
 | [Death collision properties](measure-humanoid/death-collision.luau) | Per-part collision flags and filtered physical contacts at death, in Ragdoll, and after Humanoid removal or an explicit write. |
 | [Client death collision properties](measure-humanoid/client/death-collision.luau) | Client-local per-part contact and property changes on R6 and R15. |
+| [Collision mask phases](measure-humanoid/client/collision-mask-phases.luau) | Walking, natural Ragdoll recovery and death with callback-phase reads of body parts, extra parts and accessory handles. |
+| [Diagonal upright response](measure-humanoid/client/upright-diagonal.luau) | Rotation about mixed axes on ordinary and cubic assemblies, with attached and released truss controls. |
 | [Authored R15 scaling metadata](measure-humanoid/scaling-metadata.luau) | OriginalSize and OriginalPosition creation, persistence and live BodyHeightScale changes. |
 | [Floor footprint](measure-humanoid/floor-footprint.luau) | Edges, corners, rails, a thin sheet, a ball, a slope and another Humanoid. |
 | [Floor pad scan](measure-humanoid/floor-pad-scan.luau) | FloorMaterial and support over a small pad at 77 offsets for each rig type. |
