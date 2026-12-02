@@ -7,7 +7,7 @@ import { generate } from "./generate.mjs";
 import { evidence, feedback, goalFor, mechanismOf, owner, rank, reproduces } from "./rank.mjs";
 import { limbNames, render } from "./render.mjs";
 import { minimize } from "./reduce.mjs";
-import { Harness, fixtureHashes, read, sceneId, withRunLock, write } from "./harness.mjs";
+import { Harness, fixtureHashes, observedCreationResidue, read, sceneId, withRunLock, write } from "./harness.mjs";
 import { here, digest } from "../scenario.mjs";
 
 export const reductionVersion = digest(fs.readFileSync(new URL("./reduce.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
@@ -15,7 +15,7 @@ export const reductionVersion = digest(fs.readFileSync(new URL("./reduce.mjs", i
 const help = `node tools/physics/fuzz/run.mjs <round|minimize|promote|audit> --out <round directory> --ree <executable>
   generate  --seed <uint32> [--out <recorded round> | --weights <previous ranked.json>]
   round     --seed <first uint32> --count <number> [--weights <previous ranked.json>] [--recorded-only]
-  minimize  [--limit <number of divergent seeds>] [--first <seed to reduce first>]
+  minimize  [--limit <number of divergent seeds>] [--first <seed to reduce first>] [--recorded-only]
   promote   [--limit <number of distinct minimized scripts>]
   audit     --revision <commit used for the executable>          Recheck the named regressions
   --raw <shared truth cache>   Reuse validated Studio takes across rounds and builds
@@ -30,7 +30,7 @@ function options(args) {
 	for (let i = 0; i < argv.length; i++) {
 		const k = argv[i];
 		if (k === "--allow-legacy") { opt.allowLegacy = true; continue; }
-		if (k === "--recorded-only" && command === "round") { opt.recordedOnly = true; continue; }
+		if (k === "--recorded-only" && (command === "round" || command === "minimize")) { opt.recordedOnly = true; continue; }
 		if (k === "--first" && command !== "minimize") throw new Error("--first selects a seed for minimize");
 		if (!["--seed", "--count", "--batch", "--limit", "--first", "--out", "--ree", "--raw", "--weights", "--revision"].includes(k) ||
 			!argv[i + 1] || argv[i + 1].startsWith("--")) throw new Error("Invalid option " + k);
@@ -122,15 +122,23 @@ function started(h, opt) {
 		const file = path.join(dir, r.name + ".json");
 		const scene = generate(r.seed, recipe.weights, recipe.version);
 		if (sceneId(scene) !== r.id) throw new Error("Generator changed since seed " + r.seed + " was measured");
-		if (fs.existsSync(file)) {
-			const saved = read(file);
-			if (saved.original !== r.id) throw new Error("Reduction checkpoint has a different original for " + r.name);
-			if (saved.reductionVersion !== reductionVersion) Object.assign(saved, { reductionVersion, done: false, pending: null });
-			return saved;
-		}
-		const row = h.measure([scene])[0], target = goalFor(row);
+		const saved = fs.existsSync(file) ? read(file) : null;
+		if (saved && saved.original !== r.id) throw new Error("Reduction checkpoint has a different original for " + r.name);
+		if (saved?.reductionVersion === reductionVersion) return saved;
+		const row = h.measure([scene], true)[0], target = goalFor(row);
 		if (!target) throw new Error("Missing difference witness for " + r.name);
-		return { seed: r.seed, kind: r.kind, original: r.id, reductionVersion, scene, target, row, steps: 0, trials: 0, done: false };
+		const creationResidue = observedCreationResidue(row, target.side);
+		if (saved) {
+			if ((saved.creationResidue ?? null) === creationResidue) {
+				Object.assign(saved, { reductionVersion, creationResidue, done: false, pending: null });
+				return saved;
+			}
+			// Old searches could reject an edit on a different native phase. Retain the checkpoint
+			// and replay from the original, including edits that previously fell below the cutoff.
+			const prior = path.join(dir, "previous", saved.reductionVersion ?? "unversioned", r.name + ".json");
+			if (!fs.existsSync(prior)) write(prior, saved);
+		}
+		return { seed: r.seed, kind: r.kind, original: r.id, reductionVersion, creationResidue, scene, target, row, steps: 0, trials: 0, done: false };
 	});
 	return { dir, cases, recipe };
 }
@@ -146,7 +154,7 @@ async function shrink(h, opt) {
 		}
 	};
 	checkpoint();
-	await minimize(cases, scenes => h.measure(scenes), checkpoint, h.batch);
+	await minimize(cases, (scenes, phase) => h.measure(scenes, opt.recordedOnly, phase), checkpoint, h.batch);
 	const done = cases.filter(c => c.done).length;
 	const unstable = cases.filter(c => c.unstableOriginal).length;
 	console.log(`${done}/${cases.length} seeds reached a one-step minimum for the recorded witness.`);
@@ -163,6 +171,7 @@ export function originatingSeeds(cases, row) {
 export function reconsider(c, original, originalRow, measurement) {
 	const row = measurement?.row;
 	if (!row || row.status === "error" || !(row.takes >= 2) || reproduces(row, c.target)) return false;
+	if (c.creationResidue != null && observedCreationResidue(row, c.target.side) !== c.creationResidue) return false;
 	if (sceneId(original) !== c.original || !reproduces(originalRow, c.target)) throw new Error("Could not recover the original signed witness for seed " + c.seed);
 	const failed = sceneId(c.scene);
 	c.rejectedSources ??= {};
@@ -178,15 +187,16 @@ function promote(h, opt) {
 	const { dir, recipe } = started(h, { ...opt, limit: 1 });
 	const results = fs.readdirSync(dir).filter(f => /^seed-\d+\.json$/.test(f)).map(f => read(path.join(dir, f)))
 		.filter(c => c.done && c.reductionVersion === reductionVersion);
-	const origins = new Map(), identities = new Map(), cases = [];
+	const origins = new Map(), cases = [];
+	const keyFor = c => c.creationResidue == null ? c.identity : [c.identity, c.target.side, c.creationResidue].join("/");
 	const bySize = (a, b) => a.scene.parts.length - b.scene.parts.length || a.scene.frames - b.scene.frames || a.seed - b.seed;
 	for (const c of diverse(results.sort(bySize), c => mechanismOf(c.scene))) {
 		// Different seed families can reduce to the same physics. Ignore the diagnostic family tag when deduplicating.
 		const identity = digest(render({ ...c.scene, kind: "reduced" }));
-		identities.set(c.seed, identity);
-		const related = origins.get(identity);
+		const key = keyFor({ ...c, identity });
+		const related = origins.get(key);
 		if (related) { related.push(c); continue; }
-		origins.set(identity, [c]);
+		origins.set(key, [c]);
 		const mechanism = mechanismOf(c.scene);
 		const name = mechanism.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase() + "-" + c.seed;
 		cases.push({ ...c, name, identity });
@@ -199,14 +209,33 @@ function promote(h, opt) {
 		return fs.existsSync(expected) && fs.existsSync(source) && fixtureHashes(fs.readFileSync(expected, "utf8")).includes(c.fixture) &&
 			digest(fs.readFileSync(source, "utf8").replace(/\r\n/g, "\n")) === c.id;
 	});
-	for (const c of verified) c.identity ??= identities.get(c.seed);
-	const already = new Set(verified.map(c => c.identity)), rejected = [];
+	const legacy = verified.filter(c => !Object.hasOwn(c, "creationResidue"));
+	if (legacy.length) {
+		const report = h.scoreNamed(legacy.map(c => c.name), "confirmed-phases");
+		for (const c of legacy) {
+			const row = report.rows.find(r => r.name === c.name);
+			if (!row || row.status === "error") throw new Error("Cannot verify the original confirmation for " + c.name);
+			c.creationResidue = observedCreationResidue(row, c.target.side);
+			if (!c.identity) {
+				const source = fs.readFileSync(path.join(here, "scenarios", c.name + ".luau"), "utf8").replace(/\r\n/g, "\n");
+				c.identity = digest(source.replace(/^(-- physics:[^\n]*? tags=fuzz,)[^, ]+/, "$1reduced"));
+			}
+		}
+	}
+	const already = new Set(verified.map(keyFor)), rejected = [];
 	const checkpoint = () => {
 		const catalog = { ...h.info, reductionVersion, cases: verified, rejected };
 		write(receipt, catalog);
 		write(path.join(h.campaign, "regressions.json"), catalog);
 	};
-	const pending = cases.filter(c => !already.has(c.identity));
+	const pending = cases.filter(c => !already.has(keyFor(c)));
+	for (const c of pending) {
+		const file = path.join(here, "expected", "fuzz", c.name + ".json");
+		if (fs.existsSync(file)) {
+			const phase = c.creationResidue == null ? "mixed" : "r" + c.creationResidue;
+			c.name += "-" + phase + "-" + sceneId(c.scene).slice(0, 8);
+		}
+	}
 	const reconsiderOrigins = (group, sample) => {
 		if (!sample) return;
 		for (const origin of group) {
@@ -225,26 +254,26 @@ function promote(h, opt) {
 			const fixture = row && fixtureHashes(fs.readFileSync(path.join(here, "expected", row.name + ".json"), "utf8"))[0];
 			const sample = row ? { row, fixture, source: sceneId(c.scene), cache: report.confirmationCache }
 				: report.rejected.find(r => r.name === "fuzz/" + c.name)?.measurement;
-			reconsiderOrigins(origins.get(c.identity), sample);
+			reconsiderOrigins(origins.get(keyFor(c)), sample);
 			if (!row) continue;
 			verified.push({ name: row.name, seed: c.seed, kind: c.kind, id: sceneId(c.scene), identity: c.identity, owner: owner(c.scene, c.target),
 				mechanism: mechanismOf(c.scene), parts: c.scene.parts.length + (c.scene.walker ? 2 + (c.scene.walker.limbs ?? limbNames).length : 0),
 				frames: c.scene.frames, steps: c.steps, trials: c.trials, takes: row.takes,
-				fixture, confirmationCache: report.confirmationCache,
+				fixture, confirmationCache: report.confirmationCache, creationResidue: c.creationResidue ?? null,
 				target: c.target, finding: evidence(row).find(f => f.key === c.target.key) });
 		}
 		checkpoint();
 	}
 	// Several seeds can reduce to the same script and expose different symptoms. Check each
 	// original witness on the named fixture, including seeds reduced after it was published.
-	const unsummarized = verified.filter(v => (origins.get(v.identity) ?? []).some(c => !v.origins?.some(o => o.seed === c.seed)));
+	const unsummarized = verified.filter(v => (origins.get(keyFor(v)) ?? []).some(c => !v.origins?.some(o => o.seed === c.seed)));
 	for (let i = 0; i < unsummarized.length; i += h.batch) {
 		const batch = unsummarized.slice(i, i + h.batch);
 		const report = h.scoreNamed(batch.map(v => v.name), "origins");
 		for (const v of batch) {
 			const row = report.rows.find(r => r.name === v.name);
 			if (!row || row.status === "error") throw new Error("Cannot verify originating seeds for " + v.name);
-			const related = origins.get(v.identity);
+			const related = origins.get(keyFor(v));
 			v.origins = originatingSeeds(related, row);
 			reconsiderOrigins(related, { row, fixture: v.fixture, source: v.id, cache: v.confirmationCache });
 		}

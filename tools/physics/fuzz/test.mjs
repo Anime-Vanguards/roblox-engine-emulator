@@ -273,6 +273,25 @@ test("a gravity-dependent witness reduces to a smaller nonzero acceleration", as
 	assert.ok(state.done);
 });
 
+test("reduction edits stay with their original creation residue and observing role", async () => {
+	const original = comparison(4, [0, 0]), matched = comparison(0, [0, 0]);
+	const inputs = [[0, "server"], [2, "server"], [2, "client"], [null, "client"]];
+	const cases = inputs.map(([residue, side], seed) => ({
+		scene: { seed, kind: "flight", context: side, frames: 1, gravity: 2, links: [],
+			parts: [{ id: "body", shape: "Block", size: [1, 1, 1], pos: [0, 0, 0], angles: [0, 0, 0], trace: true }] },
+		target: { ...goalFor(original), side }, creationResidue: residue, row: original, trials: 0, steps: 0,
+	}));
+	const measured = new Set();
+	await minimize(cases, (scenes, phase) => scenes.map(s => {
+		const [residue, side] = inputs[s.seed];
+		assert.deepEqual(phase, residue == null ? null : { side, residue });
+		measured.add(s.seed);
+		return matched;
+	}), () => {}, 8);
+	assert.equal(measured.size, cases.length);
+	assert.ok(cases.every(c => c.done && c.steps === 0));
+});
+
 test("shorter edit lists leave their remaining capture slots to other seeds", async () => {
 	const row = comparison(4, [0, 0]), target = goalFor(row);
 	const cases = [60, 54].map(seed => ({ scene: generate(seed, {}, 1), row, target, trials: 0, steps: 0 }));

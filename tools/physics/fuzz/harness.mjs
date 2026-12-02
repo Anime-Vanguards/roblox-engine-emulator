@@ -140,14 +140,34 @@ export class Harness {
 		this.info = info;
 		return info;
 	}
-	measure(scenes, recordedOnly = false) {
-		return this.measureSources(scenes.map(render), recordedOnly);
+	measure(scenes, recordedOnly = false, phase = null) {
+		return this.measureSources(scenes.map(render), recordedOnly, phase);
 	}
-	measureSources(sources, recordedOnly = false) {
+	measureSources(sources, recordedOnly = false, phase = null) {
 		if (!this.info) this.identify();
+		if (phase && (!["client", "server"].includes(phase.side) || ![0, 1, 2, 3].includes(phase.residue))) throw new Error("Invalid reduction clock");
+		const key = phase ? path.join("by-creation", phase.side, String(phase.residue)) : "";
+		const scores = path.join(this.dir, key), fixtures = path.join(this.out, "fixtures", key);
+		const options = phase ? { ...this, raw: path.join(this.raw, key) } : this;
+		for (const dir of [scores, fixtures, options.raw]) fs.mkdirSync(dir, { recursive: true });
 		const wanted = new Map(sources.map(source => [hash(source), source]));
-		const pending = [...wanted.keys()].filter(id => !exists(path.join(this.dir, id + ".json")));
-		const errors = new Map();
+		if (phase) {
+			// A new executable can reuse native pairs from the ordinary round. Score those in
+			// their original raw cache first so the harness can recover older clock witnesses.
+			const unscored = [...wanted.keys()].filter(id => !exists(path.join(scores, id + ".json")) &&
+				!exists(path.join(this.dir, id + ".json")) && !exists(path.join(fixtures, id + ".json")) &&
+				exists(path.join(this.out, "fixtures", id + ".json")));
+			if (unscored.length) this.measureSources(unscored.map(id => wanted.get(id)), true);
+		}
+		const rows = new Map(), pending = [];
+		for (const id of wanted.keys()) {
+			const scoped = path.join(scores, id + ".json"), original = path.join(this.dir, id + ".json");
+			const cached = exists(scoped) ? read(scoped) : phase && exists(original) ? read(original) : null;
+			if (cached && (!phase || observedCreationResidue(cached, phase.side) === phase.residue)) rows.set(id, cached);
+			else if (phase && recordedOnly && !exists(path.join(fixtures, id + ".json")))
+				rows.set(id, { status: "error", takes: 0, error: "no recorded pair at the requested creation phase" });
+			else pending.push(id);
+		}
 		for (let start = 0; start < pending.length; start += this.batch) {
 			const ids = pending.slice(start, start + this.batch);
 			staged((sourceDir, truthDir) => {
@@ -156,18 +176,19 @@ export class Harness {
 					const source = wanted.get(id);
 					atomic(path.join(sourceDir, names[i] + ".luau"), source);
 					atomic(path.join(this.out, "inputs", id + ".luau"), source);
-					const archived = path.join(this.out, "fixtures", id + ".json");
+					const archived = path.join(fixtures, id + ".json");
 					if (exists(archived)) fs.copyFileSync(archived, path.join(truthDir, names[i] + ".json"));
 				}
 				const selected = names.map(name => group + "/" + name);
 				const missing = recordedOnly ? [] : scenariosDirect(selected).filter(s => {
-					if (!exists(path.join(this.out, "fixtures", s.hash + ".json"))) return true;
+					if (!exists(path.join(fixtures, s.hash + ".json"))) return true;
 					try { return readTruth(s, true).takes.length < 2; }
 					catch { return true; }
 				}).map(s => s.name);
-				const code = missing.length ? call(["capture", ...missing, "--birth-witness", "--takes", "2", "--workers", "1", "--pending"], this, true) : 0;
-				const reportFile = path.join(this.dir, "batch-" + randomUUID() + ".json");
-				call([...selected, "--json", reportFile], this, true);
+				const clock = phase ? ["--creation-residue", String(phase.residue)] : ["--pending"];
+				const code = missing.length ? call(["capture", ...missing, "--birth-witness", "--takes", "2", "--workers", "1", ...clock], options, true) : 0;
+				const reportFile = path.join(scores, "batch-" + randomUUID() + ".json");
+				call([...selected, "--json", reportFile], options, true);
 				const report = read(reportFile);
 				if (report.engine !== this.info.engine || report.build !== this.info.build) throw new Error("Engine changed during round");
 				const lookup = new Map(report.rows.map(row => [row.name, row]));
@@ -175,26 +196,28 @@ export class Harness {
 				for (const [i, id] of ids.entries()) {
 					const row = lookup.get(selected[i]);
 					if (!row) throw new Error("Missing runner row for " + selected[i]);
+					if (phase && observedCreationResidue(row, phase.side) !== phase.residue) {
+						rows.set(id, { ...row, status: "error", error: row.error ?? "requested creation phase was not observed" });
+						continue;
+					}
+					rows.set(id, row);
 					// A clock or engine error can leave two valid native takes available for replay.
 					if (row.takes >= 2) {
 						const fixture = path.join(truthDir, names[i] + ".json");
 						const meta = read(fixture);
 						if (meta.scenarioHash !== id || meta.preludeHash !== preludeHash) throw new Error("Fixture belongs to another source");
-						fs.copyFileSync(fixture, path.join(this.out, "fixtures", id + ".json"));
+						fs.copyFileSync(fixture, path.join(fixtures, id + ".json"));
 					} else if (row.status !== "error") throw new Error("Cannot rank a single Roblox take");
-					if (row.status === "error") { errors.set(id, row); continue; }
-					write(path.join(this.dir, id + ".json"), row);
+					if (row.status === "error") continue;
+					write(path.join(scores, id + ".json"), row);
 					accepted++;
 				}
 				// Stop a reduction campaign if Studio is unavailable; saved successful batches remain reusable.
-				if (!accepted && code && [...errors.values()].every(r => /^(missing|stale) truth/.test(r.error ?? "")))
+				if (!accepted && code && ids.every(id => /^(missing|stale) truth/.test(rows.get(id)?.error ?? "")))
 					throw new Error("Capture supplied no accepted pairs in this batch. See the capture diagnostics and retry the same round.");
 			});
 		}
-		return sources.map(source => {
-			const id = hash(source);
-			return errors.get(id) ?? read(path.join(this.dir, id + ".json"));
-		});
+		return sources.map(source => rows.get(hash(source)));
 	}
 	scoreNamed(names, file, raw = this.raw) {
 		this.identify();

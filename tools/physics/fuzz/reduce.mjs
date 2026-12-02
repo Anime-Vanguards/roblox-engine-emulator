@@ -171,18 +171,21 @@ function* candidates(c) {
 }
 
 export async function minimize(cases, measure, save, width = 24) {
-	const active = cases.filter(c => !c.done && !c.unstableOriginal).map(c => ({ c, iter: candidates(c), unknown: false }));
+	let active = cases.filter(c => !c.done && !c.unstableOriginal).map(c => ({ c, iter: candidates(c), unknown: false }));
 	while (active.length) {
 		const requests = [];
-		// A short search can leave room for more edits from other seeds in the same Studio session.
-		const queue = active.slice(0, width);
+		const { creationResidue, target } = active[0].c;
+		const phase = creationResidue == null ? null : { side: target.side, residue: creationResidue };
+		// Fill the shared session with edits that can use the same role's creation clock.
+		const batch = active.filter(({ c }) => phase ? c.creationResidue === phase.residue && c.target.side === phase.side : c.creationResidue == null).slice(0, width);
+		const queue = [...batch];
 		for (let i = 0; i < queue.length && requests.length < width; i++) {
 			const job = queue[i], next = job.iter.next();
 			if (next.done) { job.exhausted = true; continue; }
 			requests.push({ job, scene: next.value });
 			queue.push(job);
 		}
-		const measured = requests.length ? await measure(requests.map(r => r.scene)) : [];
+		const measured = requests.length ? await measure(requests.map(r => r.scene), phase) : [];
 		if (measured.length !== requests.length) throw new Error("Reduction batch lost a result");
 		const accepted = new Set();
 		for (const [i, { job, scene }] of requests.entries()) {
@@ -196,12 +199,12 @@ export async function minimize(cases, measure, save, width = 24) {
 			job.exhausted = false; job.unknown = false;
 			accepted.add(job);
 		}
-		for (const job of [...active]) if (job.exhausted) {
+		for (const job of batch) if (job.exhausted) {
 			job.c.done = !job.unknown;
 			job.c.pending = job.unknown ? "unmeasured reduction" : null;
-			active.splice(active.indexOf(job), 1);
 		}
-		if (active.length > width) active.push(...active.splice(0, width));
+		const served = new Set(batch);
+		active = active.filter(job => !served.has(job)).concat(batch.filter(job => !job.exhausted));
 		await save(cases);
 	}
 	return cases;
