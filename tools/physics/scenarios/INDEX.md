@@ -433,6 +433,7 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [R15 joint ownership](measure-humanoid/scaling-joint-owner.luau) | Same-callback scale getters and leg-chain clearance with Motor6Ds or AnimationConstraints parented to either joint endpoint. |
 | [R15 leg correction](measure-humanoid/leg-correction.luau) | Joint attachments, stored originals and segment sizes during live scaling of asymmetric R15 legs. |
 | [Client R15 leg correction](measure-humanoid/client/leg-correction.luau) | Client measurements of the same leg attachments and their stored positions. |
+| [R15 hip levels and foot attachments](measure-humanoid/client/hip-levels.luau) | Left-only joint chains, unequal hip pivots and auxiliary attachment scaling on both feet. |
 | [Upright response](measure-humanoid/upright-response.luau) | R6 and R15 pitch and roll after an imposed tilt, spin or calibrated angular impulse, with floor and wall contacts. |
 | [Client upright response](measure-humanoid/client/upright-response.luau) | Client pitch, roll and planar velocity in the free and supported posture controls. |
 | [Death collision properties](measure-humanoid/death-collision.luau) | Per-part collision flags and filtered physical contacts at death, in Ragdoll, and after Humanoid removal or an explicit write. |
