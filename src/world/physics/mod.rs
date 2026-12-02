@@ -435,6 +435,8 @@ impl Physics {
             "wallNs": steps.iter().map(|s| s.wall_ns).sum::<u64>(), "frames": steps }))
     }
 
+    pub(crate) fn pivot_holds_apart(&self, a: InstanceId, b: InstanceId) -> bool { self.broad.pivots.contains(a, b) }
+
     pub(crate) fn mask_written(&mut self, groups: u32, affects: impl Fn(InstanceId, InstanceId) -> bool) {
         self.written_groups |= groups;
         self.broad.wake.clear();
@@ -674,6 +676,7 @@ impl Physics {
             self.contacts.finish_edits();
         }
         for (a, b) in self.broad.pivots.drain_changes() {
+            self.events.pivot_changed(a, b);
             for part in [a, b] {
                 if let Some(id) = self.bodies.find(part) && self.sleep.sleeping(id) {
                     self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
@@ -1363,7 +1366,7 @@ impl Physics {
         self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
         if !self.events.changed_parts.is_empty() {
             self.broad.changed_touches(&self.bodies, &self.sleep, &self.events.changed_parts, self.events.touch_groups(state, workspace));
-            self.events.sample(&self.bodies, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, events::TouchSample::Start, None);
+            self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None);
             self.events.changed_parts.clear();
         }
         if self.bodies.awake.is_empty() {
@@ -1467,7 +1470,7 @@ impl Physics {
                 }
                 if !self.broad.touch_pairs.is_empty() {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
-                    self.events.sample(b, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, sample, Some(tick));
+                    self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick));
                 }
                 if next_generation {
                     self.nextgen.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, tick);
@@ -1547,7 +1550,7 @@ impl Physics {
             b.place_shapes(id);
         }
         if !self.broad.touch_pairs.is_empty() {
-            self.events.sample(b, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, events::TouchSample::Published, None);
+            self.events.sample(b, &self.broad, state.sched.frame, events::TouchSample::Published, None);
         }
         for id in self.sources.invalid_rotations.get_mut().drain(..) {
             b.meta[id].invalid_rotation = true;

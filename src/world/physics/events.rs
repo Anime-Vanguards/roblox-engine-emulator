@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use glam::Vec3;
 use rustc_hash::{FxHashMap, FxHashSet};
 use crate::{ClassId, Engine, InstanceId, NameId, Reflection, State, instance, signal::SignalId, value::Value, world::joints};
-use super::{Substep, body::Bodies, broad::Pair, collide::{self, Manifold}, sleep::Sleep};
+use super::{Substep, body::Bodies, broad::{Broad, Pair}, collide::{self, Manifold}, sleep::Sleep};
 
 type PartPair = (InstanceId, InstanceId);
 
@@ -98,6 +98,16 @@ impl Events {
         }
     }
 
+    pub fn pivot_changed(&mut self, a: InstanceId, b: InstanceId) {
+        if let Some(part) = [a, b].into_iter().find(|p| self.interested.contains(p)) {
+            self.changed_parts.push(part);
+            if let Some(edge) = self.touches.find([a, b]) && !self.touches.edges[edge].scheduled {
+                self.touches.edges[edge].scheduled = true;
+                self.touches.check.push(edge);
+            }
+        }
+    }
+
     fn reset_part(&mut self, part: InstanceId) {
         self.touches.check_part(part, false);
         if let Some(links) = self.touches.adjacent.get(part.index as usize) {
@@ -170,16 +180,18 @@ impl Events {
         }
     }
 
-    pub fn sample(&mut self, bodies: &Bodies, candidates: &[Pair], exclusions: &Exclusions, frame: u64, sample: TouchSample, tick: Option<Substep>) {
+    pub fn sample(&mut self, bodies: &Bodies, broad: &Broad, frame: u64, sample: TouchSample, tick: Option<Substep>) {
         let mut manifold = Manifold::default();
         let parts = |p: &Pair| p.touch_order(bodies).map(|s| s.part);
-        for pieces in candidates.chunk_by(|x, y| parts(x) == parts(y)) {
+        for pieces in broad.touch_pairs.chunk_by(|x, y| parts(x) == parts(y)) {
             let first = pieces[0];
             let (a, b) = (&bodies.shapes[first.0], &bodies.shapes[first.1]);
             let [first_part, second_part] = parts(&first);
+            // Studio 0.747 joint-welded-contact: direct pivots preserve geometric overlap but suppress the signal.
+            if broad.pivots.contains(first_part, second_part) { continue; }
             let can_report = a.can_touch && b.can_touch;
             if !can_report && self.touches.find([first_part, second_part]).is_none() { continue; }
-            let sensor = !a.collidable || !b.collidable || !a.allows(b) || exclusions.contains(first_part, second_part);
+            let sensor = !a.collidable || !b.collidable || !a.allows(b) || broad.exclusions.contains(first_part, second_part);
             // Studio 0.747 welded glider: the 60 Hz body already overlaps on fine ticks
             // 313–315, but the first Touched and contact solve both use tick 316.
             if !sensor && tick.is_some_and(|t| t.pair(bodies, [a.body, b.body]).is_none()) { continue; }
@@ -888,16 +900,16 @@ mod tests {
                 collidable: true, can_touch: true, interested: true, material: Material::from_properties([1.0; 6]) });
         }
         let mut events = Events::new(&Reflection::shared().unwrap());
-        let exclusions = Exclusions::default();
+        let mut broad = Broad::default();
         let tick = |index| Some(Substep { index, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
-        let pair = [Pair(0, 1)];
-        events.sample(&bodies, &pair, &exclusions, 78, TouchSample::Start, tick(312));
+        broad.touch_pairs.push(Pair(0, 1));
+        events.sample(&bodies, &broad, 78, TouchSample::Start, tick(312));
         bodies.shapes[1].pose.pos.y = 0.75;
-        for fine in 313..316 { events.sample(&bodies, &pair, &exclusions, 78, TouchSample::Step, tick(fine)); }
-        events.sample(&bodies, &pair, &exclusions, 78, TouchSample::Published, None);
+        for fine in 313..316 { events.sample(&bodies, &broad, 78, TouchSample::Step, tick(fine)); }
+        events.sample(&bodies, &broad, 78, TouchSample::Published, None);
         events.touches.finish(78, |_| true);
         assert!(events.touches.transitions.is_empty());
-        events.sample(&bodies, &pair, &exclusions, 79, TouchSample::Start, tick(316));
+        events.sample(&bodies, &broad, 79, TouchSample::Start, tick(316));
         assert_eq!(events.touches.transitions, [(true, (part(1), part(2)), BOTH_ENDS)]);
     }
 
@@ -931,6 +943,23 @@ mod tests {
         touches.observe(pair, 10, false, true, TouchSample::Published);
         touches.finish(10, |_| true);
         assert_eq!(touches.transitions, [(true, pair, BOTH_ENDS)]);
+    }
+
+    #[test]
+    fn changing_a_pivot_rechecks_only_its_resting_touch_pair() {
+        let part = |index| InstanceId { index, generation: 1 };
+        let (base, pivot, neighbour) = (part(1), part(2), part(3));
+        let mut events = Events::new(&Reflection::shared().unwrap());
+        events.interested.insert(base);
+        events.touches.observe((base, pivot), 1, true, true, TouchSample::Start);
+        events.touches.observe((base, neighbour), 1, true, true, TouchSample::Start);
+        events.touches.finish(1, |_| false);
+        events.touches.transitions.clear();
+        // On re-enable the direct pivot drops out of signal sampling; its other neighbour stays asleep.
+        events.pivot_changed(pivot, base);
+        events.touches.finish(2, |_| false);
+        assert_eq!(events.touches.transitions, [(false, (base, pivot), BOTH_ENDS)]);
+        assert_eq!(events.changed_parts, [base]);
     }
 
     #[test]

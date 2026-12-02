@@ -797,7 +797,8 @@ fn can_collide_with(engine: &Engine, id: InstanceId, other: InstanceId) -> Resul
     if joints::root_part(&mut state, reflection, id) == joints::root_part(&mut state, reflection, other) {
         return Ok(false);
     }
-    if held_apart(&mut state, reflection, id, other) {
+    // A public pivot endpoint edit changes CanCollideWith in the same callback.
+    if state.physics.as_ref().is_some_and(|scene| scene.pivot_holds_apart(id, other)) || held_apart(&mut state, reflection, id, other) {
         return Ok(false);
     }
     let name = match state.dom.raw_get(id, group) {
