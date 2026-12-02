@@ -6,7 +6,7 @@ import { mechanisms } from "./mechanisms.mjs";
 import { render } from "./render.mjs";
 import { rank, goalFor, reproduces, feedback, owner } from "./rank.mjs";
 import { reductions, minimize } from "./reduce.mjs";
-import { Harness, fixtureHashes, sceneId, withRunLock } from "./harness.mjs";
+import { Harness, fixtureHashes, observedCreationResidue, sceneId, withRunLock } from "./harness.mjs";
 import { originatingSeeds, reconsider, selectReductions } from "./run.mjs";
 import { compare, parseTrace } from "../trace.mjs";
 import { digest } from "../scenario.mjs";
@@ -99,6 +99,18 @@ test("a recorded version-one seed keeps its source hash while new scenes use the
 	assert.match(render(generate(0, {}, 1)), /body\.motion/);
 	assert.doesNotMatch(render(generate(0)), /body\.motion/);
 	assert.throws(() => generate(0, {}, 3));
+});
+
+test("fresh confirmation requests the creation residue observed on every search take", () => {
+	const group = (worldPhase, takes) => ({ worldPhase, takes, effective: { scheduleConfirmed: true, measuredWorldPhase: worldPhase } });
+	const row = (groups, coverage = "full") => ({ takes: 2, sides: { server: { birthPhase: { groups, coverage } } } });
+	assert.equal(observedCreationResidue(row([group(2, [1, 2])]), "server"), 2);
+	assert.equal(observedCreationResidue(row([group(0, [1]), group(0, [2])]), "server"), 0);
+	assert.equal(observedCreationResidue(row([group(2, [1]), group(1, [2])]), "server"), null);
+	assert.equal(observedCreationResidue(row([group(2, [1])]), "server"), null);
+	assert.equal(observedCreationResidue(row([group(2, [1, 2])], "partial"), "server"), null);
+	assert.equal(observedCreationResidue(row([{ worldPhase: 2, takes: [1, 2] }]), "server"), null);
+	assert.equal(observedCreationResidue(row([group(2, [1, 2])]), "client"), null);
 });
 
 test("an independent pair below the cutoff reopens the search and keeps the failed edit out", async () => {

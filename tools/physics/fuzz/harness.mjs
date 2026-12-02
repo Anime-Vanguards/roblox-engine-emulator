@@ -20,6 +20,16 @@ export function fixtureHashes(text) {
 	return [hash(lf), hash(lf.replaceAll("\n", "\r\n"))];
 }
 
+export function observedCreationResidue(row, side) {
+	const phase = row?.sides?.[side]?.birthPhase;
+	if (phase?.coverage !== "full" || !phase.groups?.length) return null;
+	const residue = phase.groups[0].worldPhase;
+	if (![0, 1, 2, 3].includes(residue) || phase.groups.some(g => g.worldPhase !== residue ||
+		!g.effective?.scheduleConfirmed || g.effective.measuredWorldPhase !== residue)) return null;
+	const takes = new Set(phase.groups.flatMap(g => g.takes));
+	return row.takes >= 2 && takes.size === row.takes ? residue : null;
+}
+
 const exists = fs.existsSync;
 const realRoot = fs.realpathSync(root);
 function localPath(file) {
@@ -186,11 +196,11 @@ export class Harness {
 			return errors.get(id) ?? read(path.join(this.dir, id + ".json"));
 		});
 	}
-	scoreNamed(names, file) {
+	scoreNamed(names, file, raw = this.raw) {
 		this.identify();
 		if (!names.length || !names.every(name => /^fuzz\/[a-z0-9-]+$/.test(name))) throw new Error("Choose named FUZZ regressions");
 		const result = path.join(this.dir, file + "-" + randomUUID() + ".json");
-		call([...names, "--json", result], this, true);
+		call([...names, "--json", result], { ...this, raw }, true);
 		const report = read(result);
 		if (report.engine !== this.info.engine || report.build !== this.info.build) throw new Error("Score used a different executable");
 		return report;
@@ -199,6 +209,7 @@ export class Harness {
 		if (!entries.length) return [];
 		this.identify();
 		const selected = [];
+		const batches = new Map();
 		const previous = new Map();
 		for (const e of entries) {
 			if (!/^[a-z0-9-]+$/.test(e.name)) throw new Error("Invalid regression name");
@@ -208,6 +219,11 @@ export class Harness {
 			const fixture = localPath(path.join(here, "expected", name + ".json"));
 			for (const f of [file, fixture]) previous.set(f, exists(f) ? fs.readFileSync(f) : null);
 			selected.push(name);
+			const residue = observedCreationResidue(e.row, e.target.side);
+			// A server-only batch can target the server's own clock directly.
+			const key = residue == null ? "" : e.scene.context + "/" + residue;
+			if (!batches.has(key)) batches.set(key, { residue, names: [] });
+			batches.get(key).names.push(name);
 		}
 		const restored = new Set();
 		let quarantine;
@@ -231,8 +247,11 @@ export class Harness {
 			// A new cache also prevents the harness from resuming individual takes from the reduction.
 			const fresh = path.join(this.out, "confirmations", randomUUID());
 			fs.mkdirSync(fresh, { recursive: true });
-			call(["capture", ...selected, "--birth-witness", "--takes", "2", "--workers", "1"], { ...this, raw: fresh }, true);
-			const report = this.scoreNamed(selected, "regressions");
+			for (const { residue, names } of batches.values()) {
+				const clock = residue == null ? [] : ["--creation-residue", String(residue)];
+				call(["capture", ...names, "--birth-witness", ...clock, "--takes", "2", "--workers", "1"], { ...this, raw: fresh }, true);
+			}
+			const report = this.scoreNamed(selected, "regressions", fresh);
 			const confirmed = [], rejected = [];
 			for (const [i, c] of entries.entries()) {
 				const row = report.rows.find(r => r.name === selected[i]);
@@ -242,12 +261,15 @@ export class Harness {
 					return d.isDirectory() && exists(receipt) && read(receipt).count >= 2;
 				});
 				const fixture = path.join(here, "expected", selected[i] + ".json");
-				const measured = paired && row?.takes >= 2 && row.status !== "error" && exists(fixture);
+				const requested = observedCreationResidue(c.row, c.target.side);
+				const phaseMatches = requested == null || observedCreationResidue(row, c.target.side) === requested;
+				const measured = paired && row?.takes >= 2 && row.status !== "error" && exists(fixture) && phaseMatches;
 				if (measured && reproduces(row, c.target)) { confirmed.push(row); continue; }
 				const measurement = measured ? { row, source: sceneId(c.scene), fixture: fixtureHashes(fs.readFileSync(fixture, "utf8"))[0], cache: fresh } : null;
 				restore(path.join(here, "scenarios", selected[i] + ".luau"));
 				restore(fixture);
-				rejected.push({ name: selected[i], reason: measured ? "fresh pair fell below the signed witness cutoff" : row?.error ?? "no fresh pair", measurement });
+				rejected.push({ name: selected[i], reason: measured ? "fresh pair fell below the signed witness cutoff" :
+					row?.error ?? (paired && !phaseMatches ? "creation phase of the fresh pair is unverified" : "no fresh pair"), measurement });
 			}
 			return { ...report, rows: confirmed, rejected, confirmationCache: fresh };
 		} catch (error) {
