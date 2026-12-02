@@ -5,6 +5,7 @@
 | `assemblies/anchor-moving-tip` | Anchor the tip of a falling assembly and trace the motion of its former root. | `assemblies`, `weld`, `mutation` |
 | `assemblies/break-weld-in-flight` | Break a spinning weld during free fall and trace the two independent bodies. | `assemblies`, `weld`, `mutation` |
 | `assemblies/compound-weld` | Drop a stepped Weld compound onto a floor and track both ends through impact. | `assemblies`, `impact`, `weld` |
+| `assemblies/compound-weldconstraint` | Drop a stepped WeldConstraint compound onto a floor and track both ends through impact. | `assemblies`, `impact`, `weld` |
 | `assemblies/pivot-falling-model` | Move and turn a falling model with PivotTo and check the welded tip's local offset. | `assemblies`, `pivot`, `weld` |
 | `assemblies/release-anchored-tip` | Release an anchored tip and trace both pieces through the first free frames. | `assemblies`, `weld`, `mutation` |
 | `assemblies/reroot-priority` | Raise the tip's root priority during flight and check which part owns the assembly. | `assemblies`, `weld`, `mutation` |
@@ -18,6 +19,7 @@
 | `bounce/custom-elastic` | Drop a ball on a plate with custom elasticity 1 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
 | `bounce/custom-inelastic` | Drop a ball on a plate with custom elasticity 0 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
 | `bounce/custom-partial` | Drop a ball on a plate with custom elasticity 0.35 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
+| `bounce/first-impact-and-rest` | Compare the first rebound of two balls that finish at the same resting height. | `bounce`, `restitution`, `settling` |
 | `bounce/low-speed-cutoff` | Approach a unit-elastic floor at five low normal speeds and trace which balls rebound. | `bounce`, `threshold`, `restitution` |
 | `bounce/materials-foil` | Measure the first rebound for Foil, Metal, Grass, LeafyGrass, Sand, Fabric, Snow, Mud, Ground, Asphalt balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/materials-leather` | Measure the first rebound for Leather, Plaster, Rubber balls on matching surfaces. | `bounce`, `material`, `restitution` |
@@ -26,6 +28,7 @@
 | `bounce/materials-salt` | Measure the first rebound for Salt, Ice, Glacier, Glass, ForceField, Cardboard, Carpet, CeramicTiles, ClayRoofTiles, RoofShingles balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/one-stud-boundary` | Compare speeds immediately below and above 1 stud/s at two elasticities on the same simulation clock. | `bounce`, `threshold`, `restitution` |
 | `bounce/weights-body-dominant` | Measure rebound speed with floor and body elasticity weights of 1 and 100. | `bounce`, `weights`, `custom-properties` |
+| `bounce/weights-body-zero` | Measure rebound speed with floor and body elasticity weights of 1 and 0. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-both-zero` | Measure rebound speed with floor and body elasticity weights of 0 and 0. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-equal` | Measure rebound speed with floor and body elasticity weights of 1 and 1. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-floor-dominant` | Measure rebound speed with floor and body elasticity weights of 100 and 1. | `bounce`, `weights`, `custom-properties` |
@@ -67,6 +70,8 @@
 | `drop/ball-scale-face` | Drop 0.2- and 200-stud balls at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
 | `drop/block-corner-high` | Drop a block from 55 studs onto a plate with its corner facing down. | `drop`, `contact`, `block` |
 | `drop/block-corner-low` | Drop a block from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `block` |
+| `drop/block-edge-high` | Drop a block from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `block` |
+| `drop/block-edge-low` | Drop a block from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `block` |
 | `drop/block-flat-high` | Drop a block from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `block` |
 | `drop/block-flat-low` | Drop a block from low clearance onto a plate in its default orientation. | `drop`, `contact`, `block` |
 | `drop/block-scale-corner` | Drop 0.2- and 200-stud blocks at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `block`, `chaotic` |
@@ -83,6 +88,7 @@
 | `drop/cornerwedge-scale-face` | Drop 0.2- and 200-stud cornerwedges at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cornerwedge` |
 | `drop/cylinder-corner-high` | Drop a tilted cylinder from 55 studs and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
 | `drop/cylinder-corner-low` | Drop a tilted cylinder from low clearance and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
+| `drop/cylinder-edge-high` | Drop a tilted cylinder from 55 studs and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
 | `drop/cylinder-edge-low` | Drop a tilted cylinder from low clearance and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
 | `drop/cylinder-flat-high` | Drop a cylinder from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `cylinder` |
 | `drop/cylinder-flat-low` | Drop a cylinder from low clearance onto a plate in its default orientation. | `drop`, `contact`, `cylinder` |
@@ -99,9 +105,16 @@
 | `drop/truss-flat-low` | Drop a truss from low clearance onto a plate in its default orientation. | `drop`, `contact`, `truss` |
 | `drop/truss-scale-corner` | Drop 2- and 200-stud-tall trusses at the plate corner, from both 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `truss`, `chaotic` |
 | `drop/truss-scale-edge` | Drop 2- and 200-stud-tall trusses at the plate edge, from both 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `truss`, `chaotic` |
+| `drop/truss-scale-face` | Drop 2- and 200-stud-tall trusses at the plate face, from both 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `truss` |
+| `drop/wedge-corner-high` | Drop a wedge from 55 studs onto a plate with its corner facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-corner-low` | Drop a wedge from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-edge-high` | Drop a wedge from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-edge-low` | Drop a wedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
+| `drop/wedge-flat-high` | Drop a wedge from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `wedge` |
+| `drop/wedge-flat-low` | Drop a wedge from low clearance onto a plate in its default orientation. | `drop`, `contact`, `wedge` |
+| `drop/wedge-scale-corner` | Drop 0.2- and 200-stud wedges at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `wedge`, `chaotic` |
+| `drop/wedge-scale-edge` | Drop 0.2- and 200-stud wedges at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `wedge`, `chaotic` |
+| `drop/wedge-scale-face` | Drop 0.2- and 200-stud wedges at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `wedge` |
 | `events/explosion-assemblies` | Measure the first linear and angular velocity changes when a blast reaches one or both members of a welded pair. | `explosion`, `assemblies` |
 | `events/explosion-bounds` | Report the part order and centre distances for a radius-10 blast at the faces and corners of boxes. | `explosion` |
 | `events/explosion-contact-shapes` | Compare the blast’s hit distances at curved corners, wedge faces and exact tangency. | `explosion`, `touch`, `geometry` |
@@ -136,6 +149,7 @@
 | `events/touch-sleep` | Subscribe to a sleeping contact and move its floor while observing the events and awake count. | `touch`, `sleep` |
 | `events/touch-solids` | Read touching parts at the faces and corners of cylinders, balls and wedges. | `touch`, `geometry` |
 | `events/touch-teleport` | Move a sensor and body through contact and separation within and across simulation frames. | `touch`, `filters` |
+| `filters/anchored-touch-tangency` | Query two anchored sensors at exact face contact and at 0.01 stud of overlap with one touch listener. | `filters`, `can-touch`, `query`, `tangency` |
 | `filters/disable-floor` | Turn off collision on the support after landing and trace the box through the floor. | `filters`, `can-collide`, `touch` |
 | `filters/enable-floor` | Enable a floor before contact and trace the moving box as the floor catches it. | `filters`, `can-collide`, `touch` |
 | `filters/exclusion-neighbour` | Exclude a floor for one falling box while the same floor catches a neighbouring box. | `filters`, `constraint`, `pair-filter` |
@@ -153,6 +167,7 @@
 | `friction/diagonal-slide` | Launch three identical sliders at equal speed along X, Z and the diagonal and compare tangential velocity loss. | `friction`, `tangent` |
 | `friction/ramp-threshold-high` | Bracket the angle at which a resting box starts to slide with friction 0.85. | `friction`, `static-friction`, `ramp` |
 | `friction/ramp-threshold-low` | Bracket the angle at which a resting box starts to slide with friction 0.16. | `friction`, `static-friction`, `ramp` |
+| `friction/ramp-threshold-medium` | Bracket the angle at which a resting box starts to slide with friction 0.45. | `friction`, `static-friction`, `ramp` |
 | `friction/side-push-concrete` | Push a resting box sideways on Concrete and track how far it travels. | `friction`, `impulse`, `slide` |
 | `friction/side-push-ice` | Push a resting box sideways on Ice and track how far it travels. | `friction`, `impulse`, `slide` |
 | `friction/slide-asphalt` | Launch Asphalt at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
@@ -166,6 +181,7 @@
 | `friction/slide-concrete` | Launch Concrete at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-corrodedmetal` | Launch CorrodedMetal at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-crackedlava` | Launch CrackedLava at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-diamondplate` | Launch DiamondPlate at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-fabric` | Launch Fabric at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-foil` | Launch Foil at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-forcefield` | Launch ForceField at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
@@ -177,7 +193,9 @@
 | `friction/slide-ice` | Launch Ice at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-leafygrass` | Launch LeafyGrass at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-leather` | Launch Leather at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-limestone` | Launch Limestone at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-marble` | Launch Marble at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-metal` | Launch Metal at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-mud` | Launch Mud at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-neon` | Launch Neon at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-pavement` | Launch Pavement at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
@@ -189,6 +207,7 @@
 | `friction/slide-rubber` | Launch Rubber at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-salt` | Launch Salt at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-sand` | Launch Sand at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-sandstone` | Launch Sandstone at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-slate` | Launch Slate at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-smoothplastic` | Launch SmoothPlastic at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
 | `friction/slide-snow` | Launch Snow at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
@@ -198,6 +217,8 @@
 | `friction/spinning-top-rough` | Trace the loss of spin of an upright cylinder on a surface with friction 0.85. | `friction`, `spin` |
 | `friction/spinning-top-slick` | Trace the loss of spin of an upright cylinder on a surface with friction 0.02. | `friction`, `spin` |
 | `friction/weights-body-dominant` | Measure deceleration with floor and body friction weights of 1 and 100. | `friction`, `weights`, `custom-properties` |
+| `friction/weights-body-zero` | Measure deceleration with floor and body friction weights of 1 and 0. | `friction`, `weights`, `custom-properties` |
+| `friction/weights-both-zero` | Measure deceleration with floor and body friction weights of 0 and 0. | `friction`, `weights`, `custom-properties` |
 | `friction/weights-equal` | Measure deceleration with floor and body friction weights of 1 and 1. | `friction`, `weights`, `custom-properties` |
 | `friction/weights-floor-dominant` | Measure deceleration with floor and body friction weights of 100 and 1. | `friction`, `weights`, `custom-properties` |
 | `friction/weights-floor-zero` | Measure deceleration with floor and body friction weights of 0 and 1. | `friction`, `weights`, `custom-properties` |
@@ -225,8 +246,15 @@
 | `games/ten-pin-lane` | A rolling ball strikes a triangular rack of ten free pins. | `bowling`, `rolling`, `impact`, `chaotic` |
 | `games/tilt-board` | A falling weight tips a seesaw and lifts the ball off the other arm. | `balance`, `hinge`, `catch`, `chaotic` |
 | `games/tilt-switchback` | A local tilt puzzle reverses its board when the marble touches an end. The marble rolls back and touches the opposite end. | `servo`, `rolling`, `contact`, `feedback` |
+| `gravity/collidable-flight-control` | Fall through empty space beside an identical noncolliding block and record their separation under the same clock. | `gravity`, `free-flight`, `contact-control` |
+| `gravity/default-flight` | Trace a freely moving 2-stud-wide block under 196.2 studs/s² of gravity. | `gravity`, `free-flight` |
+| `gravity/gravity-increased-midflight` | Change gravity to 350 during a fall and record the change in acceleration. | `gravity`, `free-flight`, `property` |
+| `gravity/gravity-off-midflight` | Change gravity to 0 during a fall and record the change in acceleration. | `gravity`, `free-flight`, `property` |
+| `gravity/high-gravity` | Trace a freely moving 4-stud-wide block under 400 studs/s² of gravity. | `gravity`, `free-flight` |
+| `gravity/impulse-angular` | Measure linear and angular response to ApplyAngularImpulse on a rectangular body. | `gravity`, `free-flight`, `impulse` |
 | `gravity/impulse-centre` | Measure linear and angular response to ApplyImpulse on a rectangular body. | `gravity`, `free-flight`, `impulse` |
 | `gravity/impulse-position-centre` | Measure linear and angular response to ApplyImpulseAtPosition on a rectangular body. | `gravity`, `free-flight`, `impulse` |
+| `gravity/impulse-position-offset` | Measure linear and angular response to ApplyImpulseAtPosition at an offset. | `gravity`, `free-flight`, `impulse` |
 | `gravity/quarter-gravity` | Trace a freely moving 0.2-stud-wide block under 49.05 studs/s² of gravity. | `gravity`, `free-flight` |
 | `gravity/shared-clock-sizes` | Drop four collidable cubes on one clock and compare the per-frame displacement at equal launch velocity. | `gravity`, `free-flight`, `stepping` |
 | `gravity/spin-oblique` | Trace the angular velocity and orientation of a freely spinning rectangular part. | `gravity`, `free-flight`, `velocity` |
@@ -405,14 +433,26 @@
 | `shapes/wedge-on-wedge` | Compare a wedge set down on an anchored wedge with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge` |
 | `sleep/cosmetic-and-density-writes` | Compare a colour write and a density write on the same sleeping box, sampling before and after each physics step. | `sleep`, `property`, `awake-count` |
 | `sleep/drift-threshold-pair` | Give two frictionless boxes speeds just below and above the measured sleep boundary and trace which keeps moving. | `sleep`, `threshold` |
+| `sleep/gravity-from-zero` | Turn gravity on under a sleeping unsupported cube, then write a velocity and compare when the cube starts to fall. | `sleep`, `gravity`, `awake-count` |
 | `sleep/remove-support` | Move a floor out from under a sleeping box and record the first unsupported frames. | `sleep`, `anchored` |
 | `sleep/rest` | Drop a box and record the awake count as motion dies away. | `sleep`, `awake-count` |
 | `sleep/wake-gravity` | Change gravity under a resting box and record whether it wakes. | `sleep`, `awake-count` |
+| `sleep/wake-property` | Enlarge a sleeping box into the floor and check its height, center position and awake count after the write. | `sleep`, `awake-count` |
+| `sleep/wake-touch` | Send a moving block into a sleeping box and record its contacts and awake count. | `sleep`, `awake-count` |
+| `sleep/wake-velocity` | Write horizontal velocity to a settled box and record when it wakes and sleeps again. | `sleep`, `awake-count` |
+| `sleep/welded-awake-count` | Move one welded pair in zero gravity and compare the reported awake count with the two traced parts. | `sleep`, `awake-count`, `weld` |
+| `stacking/heavy-on-light` | Drop a block of density 100 on an equal-volume block of density 0.1. | `stacking`, `mass-ratio`, `stack`, `chaotic` |
+| `stacking/light-on-heavy` | Drop a block of density 0.1 on an equal-volume block of density 100. | `stacking`, `mass-ratio`, `stack` |
+| `stacking/moderate-ratio` | Drop a block of density 10 on an equal-volume block of density 1. | `stacking`, `mass-ratio`, `stack` |
+| `stacking/offset-eight` | Track the bottom and top of a 8-block overhanging stack as it topples. | `stacking`, `stack`, `topple`, `chaotic` |
 | `stacking/offset-three` | Track the bottom and top of a 3-block overhanging stack as it topples. | `stacking`, `stack`, `topple`, `chaotic` |
 | `stacking/pyramid-five` | Let five staggered rows settle and trace each row's outside block and the peak. | `stacking`, `pyramid`, `rest` |
 | `stacking/settled-tower-side-impulse` | Strike the top of a settled six-block stack sideways and measure which layers leave their starting positions. | `stacking`, `stack`, `impulse`, `topple`, `chaotic` |
+| `stacking/tapered-thirty` | Place thirty wide slabs in a tapered tower and check whether each slab stays above the one supporting it. | `stacking`, `stack`, `rest`, `mass-ratio` |
 | `stacking/ten-cube-drift` | Stack ten cubes face to face and compare the drift and loss of height at their bottom, middle and top. | `stacking`, `stack`, `rest`, `topple`, `chaotic` |
 | `stacking/tower-five` | Track the bottom and top of a 5-block tower as it settles. | `stacking`, `stack`, `rest` |
+| `stacking/tower-thirty` | Measure loss of support in a narrow 30-block tower without an initial side push. | `stacking`, `stack`, `rest`, `chaotic` |
+| `stacking/tower-twelve` | Check whether a 12-block tower keeps its supports as the contact gaps compress. | `stacking`, `stack`, `rest` |
 | `stacking/tower-two` | Track the bottom and top of a 2-block tower as it settles. | `stacking`, `stack`, `rest` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
 | `vehicles/crawler-steps` | A ten-wheel crawler climbs a set of low steps and reaches the platform. | `vehicle`, `many-wheels`, `steps`, `chaotic` |
