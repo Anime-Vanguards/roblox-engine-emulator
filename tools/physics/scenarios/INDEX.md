@@ -462,6 +462,7 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [Client oblique wall contact](measure-humanoid/client/wall-oblique.luau) | Identical wall, friction and rotation controls measured on the client. |
 | [Awake parts of a standing R6](measure-humanoid/awake-state-machine.luau) | Frame and immediate awake counts as the state machine, Humanoid parent and anchored root change. |
 | [Client awake parts of a standing R6](measure-humanoid/client/awake-state-machine.luau) | The same lifecycle transitions on a client-built rig. |
+| [Slope seam samples](measure-humanoid/slope-seam-samples.luau) | Cross a flat-to-ramp seam with fixed body yaw, different torso and root dimensions, diagonal input and transverse conveyors. |
 | [Slopes and steps](measure-humanoid/slopes-steps.luau) | Uphill angle limits, individual steps, staircases and departure from a ledge. |
 | [Rig comparison](measure-humanoid/rig-comparison.luau) | Locally simulated R6 and R15 locomotion with matched clearance, mass and inputs. |
 | [Jump arc](measure-humanoid/jump-arc.luau) | Power and height sweeps, moving and repeated jumps, air input and a sloped takeoff. |
