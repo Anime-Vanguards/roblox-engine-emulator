@@ -377,10 +377,42 @@ function unpackIntoF64(column, n, f64, frameStart, colOffset) {
 	if (written !== n) throw new Error("truth column length differs from its span");
 }
 
+// Older timing captures stored the frame series beside the original per-take aggregate.
+// A later exclusive measurement can occupy the same slot. Match the recording before
+// using its simulated clock for this motion.
+function originalSeries(record, truth, side, index) {
+	const timing = record.timing;
+	if (!timing || timing.series) return timing?.series;
+	const matches = (truth.timingTakes ?? []).map(t => t[side]).filter(v => v?.timing?.series &&
+		(v.role ?? side) === (record.role ?? side) && (v.clock ?? "normal") === (record.clock ?? "normal") &&
+		Object.entries(timing).every(([k, value]) => isDeepStrictEqual(v.timing[k], value)));
+	const saved = truth.timingTakes?.[index]?.[side];
+	if (matches.includes(saved) && matches.every(v => isDeepStrictEqual(v.timing.series, saved.timing.series))) return saved.timing.series;
+}
+
+function motionClock(s, truth, side, index) {
+	const record = truth.takes[index][side];
+	if (record.cadence) {
+		const { dtColumn } = record.cadence;
+		if (!Number.isSafeInteger(dtColumn) || dtColumn < 0 || dtColumn >= truth.columns.length) throw new Error("invalid motion cadence column");
+		const dt = unpack(truth.columns[dtColumn], s.frames);
+		if (record.clock === "frame") {
+			if (dt.some(v => !Number.isFinite(v) || Math.abs(v - 1/60) > 1e-6)) throw new Error(s.name + ": frame clock conflicts with its recorded simulated steps. Recapture this scenario.");
+			return { source: "verified frame clock" };
+		}
+		return { source: "PostSimulation", dt };
+	}
+	if (record.clock === "frame") return { source: "verified frame clock" };
+	const series = originalSeries(record, truth, side, index);
+	if (series?.length === s.frames && series.every((row, i) => row[0] === i + 1))
+		return { source: record.timing.series ? "motion timing" : "matched motion timing", dt: series.map(row => row[2]) };
+	return { source: "unavailable" };
+}
+
 export function decode(s, truth, side) {
 	const byTrace = new Map();
 	const colCountTotal = truth.columns.length;
-	return truth.takes.map(take => {
+	return truth.takes.map((take, index) => {
 		const { trace, timing } = take[side];
 		if (!byTrace.has(trace)) {
 			const t = truth.traces[trace], items = new Map();
@@ -451,7 +483,7 @@ export function decode(s, truth, side) {
 			}
 			byTrace.set(trace, { items, notes: new Map(t.notes), events: new Map(t.events) });
 		}
-		return { ...byTrace.get(trace), timing };
+		return { ...byTrace.get(trace), timing, motionClock: motionClock(s, truth, side, index) };
 	});
 }
 
@@ -481,7 +513,7 @@ function protectedNames() {
 	if (protectedCache?.signature === signature) return protectedCache.names;
 	const known = fs.existsSync(paths[0]) ? read(paths[0]).matched : [];
 	const rows = fs.existsSync(paths[1]) ? read(paths[1]).rows : [];
-	const names = new Set([...known, ...rows.filter(r => ["exact", "within-spread"].includes(r.status)).map(r => r.name)]);
+	const names = new Set([...known, ...rows.filter(r => ["exact", "within-spread"].includes(r.status) && r.timeCoverage !== "partial").map(r => r.name)]);
 	protectedCache = { signature, names };
 	return names;
 }
@@ -666,10 +698,8 @@ function motionObservations(s, truth) {
 		const { trace: index, cadence, ...metadata } = truth.takes[i][side];
 		metadata.clock ??= "normal";
 		metadata.role ??= side;
-		const timing = metadata.timing, saved = truth.timingTakes?.[i]?.[side]?.timing;
-		// Earlier records kept their per-frame series beside the embedded aggregate.
-		if (timing && !timing.series && saved?.series && Object.entries(timing).every(([k,v]) => isDeepStrictEqual(v, saved[k])))
-			metadata.timing = { ...timing, series: saved.series };
+		const series = originalSeries(truth.takes[i][side], truth, side, i);
+		if (metadata.timing && !metadata.timing.series && series) metadata.timing = { ...metadata.timing, series };
 		if (cadence) {
 			const { dtColumn, ...limits } = cadence;
 			metadata.cadence = { ...limits, dt: unpack(truth.columns[dtColumn], s.frames) };

@@ -3,6 +3,7 @@ import test from "node:test";
 import { studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
+import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
@@ -21,6 +22,161 @@ const row = (frame, x = 0, sign = 1) => `f${frame} cube ${x} 0 0 0 0 0 ${sign} 0
 const lines = values => [...values, "PH-END " + values.length].join("\n");
 const trace = (values, frames = 2) => parseTrace(lines(values), frames);
 const cube = x => [row(0), row(1, x), row(2, x)];
+
+const clocked = (observation, dt) => ({ ...observation, motionClock: dt ? { source: "PostSimulation", dt } : { source: "verified frame clock" } });
+
+test("normal motion and between-take spread share the ree clock; exact samples keep their values", () => {
+	const scene = { ...s, frames: 4 };
+	const sample = xs => trace(xs.map((x, i) => row(i, x)), 4);
+	const actual = sample([0,1,2,3,4]);
+	const takes = [[0,1.25,2,3,4], [0,0.75,2,3,4]].map(xs =>
+		clocked(sample(xs), xs.slice(1).map((x,i) => Math.fround((x-xs[i])/60))));
+	const result = compare(scene, actual, takes);
+	assert.equal(result.status, "exact");
+	assert.equal(result.spread.position, 0);
+	assert.equal(result.max.position, 0);
+	assert.equal(result.alignment.takes[0].interpolatedSamples, 1);
+	assert.equal(result.alignment.coverage, "full");
+	const failure = compare(scene, sample([0,1,7,3,4]), takes);
+	assert.equal(failure.first.frame, 2);
+	assert.deepEqual(failure.first.time.robloxSources[0].sourceFrames, [2,2]);
+	const fixed = compare(scene, actual, [clocked(actual), clocked(actual)]);
+	assert.equal(fixed.alignment.method, "verified 60 Hz");
+	assert.equal(fixed.alignment.takes[0].interpolatedSamples, 0);
+	assert.deepEqual(fixed.items, compare(scene, actual, [actual, actual]).items);
+});
+
+test("rotation crosses 180 degrees on the short arc and direct knots preserve their sign bits", () => {
+	const scene = { ...s, frames: 2 };
+	const shape = (degrees, scale) => {
+		const a = degrees * Math.PI / 360;
+		return [0,0,0, 0,Math.sin(a)*scale,0,Math.cos(a)*scale, 0,0,0,0,0,0];
+	};
+	const rows = new Map([[0,shape(179,2)], [1,shape(181,-3)], [2,shape(183,1)]]);
+	rows.get(1)[0] = -0;
+	const tr = { items: new Map([["cube",{ kind: "f", rows }]]), notes: new Map(), events: new Map() };
+	const p = prepareTimeComparison(scene.frames, tr, [clocked(tr,[1/30,1/60])]);
+	const sampled = p.takes[0].items.get("cube").rows;
+	assert.ok(Math.abs(sampled.get(1)[4] - 1) < 1e-14);
+	assert.ok(Math.abs(sampled.get(1)[6]) < 1e-14);
+	assert.strictEqual(sampled.get(2), rows.get(1));
+	assert.equal(Object.is(sampled.get(2)[0], -0), true);
+	const rotating = angles => ({ ...tr, items: new Map([["cube",{ kind:"f", rows:new Map(angles.map((a,i)=>[i,shape(a,1)])) }]]) });
+	const smallArc = clocked(rotating([0,3.6,4.8]),[1.5/60,0.5/60]);
+	assert.equal(compare(scene,rotating([0,2.4,4.8]),[smallArc,smallArc]).status,"exact");
+});
+
+test("the first reconstructed ballistic discrepancy identifies both native samples", () => {
+	const pose=t=>-196.2*t*t/2;
+	const actual=trace([0,1,2].map((f)=>row(f,pose(f/60))));
+	const coarse=clocked(trace([0,2,3].map((f,i)=>row(i,pose(f/60)))),[1/30,1/60]);
+	const result=compare(s,actual,[coarse,coarse]);
+	assert.equal(result.first.frame,1);
+	assert.ok(Math.abs(result.max.position-0.02725)<1e-12);
+	assert.deepEqual(result.first.time.robloxSources[0],{sourceFrames:[0,1],seconds:[0,1/30],weight:0.5});
+});
+
+test("clock quantization preserves direct impulse knots, measured irregular deltas and a short final interval", () => {
+	const empty = { items: new Map(), notes: new Map(), events: new Map() };
+	const dt = Array(420).fill(0.0166666675);
+	dt[1] = 0.0125000011;
+	dt[2] = Math.fround(5 / 240);
+	const aligned = prepareTimeComparison(420, empty, [clocked(empty, dt)]);
+	assert.equal(aligned.summary.commonSeconds, 7);
+	assert.equal(aligned.summary.takes[0].interpolatedSamples, 1);
+	dt[419] = 3 / 240;
+	const short = prepareTimeComparison(420, empty, [clocked(empty, dt)]);
+	assert.equal(short.frames, 419);
+	assert.equal(short.summary.takes[0].durationSeconds, 419.75 / 60);
+	const irregular = prepareTimeComparison(2, empty, [clocked(empty,[0.017,0.016])]);
+	assert.equal(irregular.summary.takes[0].durationSeconds, 0.033);
+});
+
+test("partial support excludes later movement, roots and discrete events and cannot certify a match", () => {
+	const scene = { ...s, frames: 4, tags: new Set(["chaotic"]) };
+	const lines = [0,1,2,3,4].map(f => row(f, f > 2 ? 10 : 0));
+	const actual = trace([...lines, "f3 late gone", "f4 late gone", "e4 touch floor"], 4);
+	const ref = clocked(trace([0,1,2,3,4].map(f => row(f)),4), Array(4).fill(1/120));
+	const result = compare(scene, actual, [ref,ref]);
+	assert.equal(result.alignment.lastGridFrame, 2);
+	assert.equal(result.alignment.ree.tailEvents, 1);
+	assert.equal(result.items.cube.outcome.ree.moved, false);
+	assert.equal(result.items.late, undefined);
+	assert.deepEqual(result.alignment.ree.unassessedItems, ["late"]);
+	assert.equal(result.status, "error");
+	assert.equal(result.assessedStatus, "exact");
+	const unavailable = { ...ref, motionClock: { source: "unavailable" } };
+	assert.equal(compare(scene,actual,[unavailable,unavailable]).alignment.lastGridFrame, 0);
+	const control = trace(["n0 parts 0"],4);
+	assert.equal(compare(scene,control,[clocked(control,Array(4).fill(1/120))]).status, "exact");
+	const pastMidpoint = clocked(trace([row(0), "f1 cube gone", "f2 cube gone", "f3 cube gone", "f4 cube gone"],4), Array(4).fill(1/30));
+	const transition = prepareTimeComparison(4, actual, [pastMidpoint]);
+	assert.equal(transition.summary.takes[0].uncertainLifecycleSamples, 1);
+	assert.equal(transition.takes[0].items.get("cube").rows.get(2), null);
+});
+
+test("event intervals preserve multiplicity and offsets while notes retain their authored PH", () => {
+	const scene = { ...s, frames: 4 };
+	const a = trace(["e1 touch floor","e3 touch floor","n1 action yes"],4);
+	const b = trace(["e1 touch floor","e2 touch floor","n1 action yes"],4);
+	const ref = clocked(b,[1/30,1/60,1/60,1/60]);
+	const result = compare(scene,a,[ref,ref]);
+	assert.equal(result.status,"within-spread");
+	assert.equal(result.events.matched,2);
+	assert.deepEqual(result.eventDetails[0].offsetSeconds[0],[-2/60,1/60]);
+	assert.deepEqual(result.notes,[]);
+	const adjacent = clocked(trace(["e2 touch floor"],4), Array(4).fill(1/60));
+	const missed = compare(scene,trace(["e1 touch floor"],4),[adjacent,adjacent]);
+	assert.equal(missed.first.field,"event interval (seconds)");
+	const omitted = compare(scene,trace(["e3 touch floor","n2 action yes"],4),[ref,ref]);
+	assert.equal(omitted.events.missing,1);
+	const crossing = clocked(trace(["e2 touch floor"],4),[3/60,2/60,1/60,1/60]);
+	const boundary = compare(scene,trace(["e4 touch floor"],4),[crossing,crossing]);
+	assert.equal(boundary.events.extra,0);
+	assert.equal(boundary.alignment.takes[0].boundaryEvents,1);
+	const disjoint = compare(scene,trace(["e1 touch floor"],4),[crossing,crossing]);
+	assert.equal(disjoint.events.extra,1);
+	assert.deepEqual(disjoint.eventDetails[0].extra,[1]);
+	assert.equal(disjoint.status,"diverged");
+	const late = compare(scene,trace(["e4 touch floor"],4),[clocked(trace(["e1 touch floor"],4),Array(4).fill(1/60))]);
+	assert.equal(late.first.frame,1);
+	assert.deepEqual(late.first.sourceFrames,{ree:4,roblox:[1]});
+	const repeated = clocked(trace(["e1 touch floor","e3 touch floor"],4),[0.75,0.75,2,1.5].map(t=>t/60));
+	const best = compare(scene,trace(["e2 touch floor"],4),[repeated,repeated]);
+	assert.deepEqual(best.eventDetails[0].missing,[0.75]);
+	assert.ok(best.eventDetails[0].offsetSeconds[0][0] <= 0 && best.eventDetails[0].offsetSeconds[0][1] >= 0);
+});
+
+test("untimed checkpoints and late registrations remain diagnostics until the clock is known", () => {
+	const scene={...s,frames:4}, a=trace(["n0 ok 1","n4 end 8","f4 thing gone"],4);
+	const ref={...trace(["n0 ok 1","n4 end 2","h4 thing gone"],4),motionClock:{source:"unavailable"}};
+	const result=compare(scene,a,[ref,ref]);
+	assert.equal(result.status,"error");
+	assert.equal(result.first,null);
+	assert.equal(result.notes[0].scope,"authored checkpoint outside shared time");
+	assert.deepEqual(result.alignment.unassessedNoteFrames,[4]);
+});
+
+test("legacy motion uses only a complete series tied to its own role, clock and original aggregate", () => {
+	const record = { trace:0, timing:{ from:1, wall:12, simulated:9 } };
+	const timed = { role:"server", clock:"normal", timing:{ ...record.timing, series:[[1,10,1/60],[2,11,1/60]] } };
+	const truth = { columns:[], traces:[{items:[],events:[],notes:[]}], takes:[{server:record}], timingTakes:[{server:timed}] };
+	assert.equal(decode(s,truth,"server")[0].motionClock.source, "matched motion timing");
+	for (const changed of [{role:"client"}, {clock:"frame"}, {timing:{...timed.timing,wall:13}}, {timing:{...timed.timing,series:[[2,11,1/60]]}}]) {
+		assert.equal(decode(s,{...truth,timingTakes:[{server:{...timed,...changed}}]},"server")[0].motionClock.source, "unavailable");
+	}
+	const ambiguous = { ...timed, timing:{...timed.timing,series:[[1,10,1/30],[2,11,1/30]]} };
+	assert.equal(decode(s,{...truth,timingTakes:[{server:timed},{server:ambiguous}]},"server")[0].motionClock.source, "unavailable");
+	assert.throws(() => decode(s,{...truth,columns:[1/30],takes:[{server:{...record,clock:"frame",cadence:{dtColumn:0}}}]},"server"),/conflicts/);
+});
+
+test("short-lived bodies between two ree samples cannot certify a match", () => {
+	const scene={...s,frames:4}, actual=trace([1,2,3,4].map(f=>"f"+f+" cube gone"),4);
+	const native=clocked(trace([row(1),"f2 cube gone","f3 cube gone","f4 cube gone"],4),[0.25,0.25,0.5,3].map(f=>f/60));
+	const result=compare(scene,actual,[native,native]);
+	assert.equal(result.status,"error");
+	assert.deepEqual(result.alignment.takes[0].unsampledRuns,[["cube",1,1,"present"]]);
+});
 
 test("ree timings use one worker and retain observed ratios when host load prevents comparison", () => {
 	const previous = process.env.RAYON_NUM_THREADS;

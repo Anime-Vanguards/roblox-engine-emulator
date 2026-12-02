@@ -38,12 +38,23 @@ export function rangeDistribution(trigger, count) {
 // The tower's authored observations report the top and base on the same PH frame.
 // Relative height distinguishes an upright stack from a collapsed stack as a whole.
 function towerFeature(parts, traces) {
-	const heights = traces.map(t => {
-		const top = t.notes.get("top-height")?.at(-1), base = t.notes.get("base-height")?.at(-1);
+	let heights = traces.map(t => {
+		const notes = t.outcomeNotes ?? t.notes;
+		const top = notes.get("top-height")?.at(-1), base = notes.get("base-height")?.at(-1);
 		return top && base && top.frame === base.frame ? Number(top.value) - Number(base.value) : null;
 	});
 	const starts = parts.flatMap(p => p.rows[1]?.start ? [p.rows[1].start[1]] : []);
 	if (starts.length < 2) return null;
+	// A scheduled height note can fall beyond the shared clock. For an authored
+	// tower with unique top and bottom bodies, read their poses at the common end.
+	if (traces.every(t => t.outcomeNotes && t.notes.has("top-height") && t.notes.has("base-height"))) {
+		const top = parts.filter(p => p.rows[1]?.start?.[1] === Math.max(...starts));
+		const base = parts.filter(p => p.rows[1]?.start?.[1] === Math.min(...starts));
+		if (top.length === 1 && base.length === 1) heights = traces.map((_, i) => {
+			const a = top[0].rows[i]?.end, b = base[0].rows[i]?.end;
+			return a && b ? a[1] - b[1] : null;
+		});
+	}
 	const initial = Math.max(...starts) - Math.min(...starts);
 	const values = heights.slice(1);
 	if (initial < 4 || !values.every(Number.isFinite) || Math.min(...values) > initial * 0.25 || Math.max(...values) < initial * 0.75) return null;

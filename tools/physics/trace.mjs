@@ -1,4 +1,5 @@
 import { endpointDistribution, rangeDistribution } from "./outcome-distribution.mjs";
+import { eventTimeGrade, possibleBoundaryPairs, prepareTimeComparison } from "./time-alignment.mjs";
 
 // Parse every transmitted record before comparing or publishing a take. The footer catches a
 // truncated transport even when the last surviving frame happens to contain a complete row.
@@ -657,7 +658,7 @@ function outcomesFast(backing, frames) {
 	if (!backing) return { present: false, moved: false };
 	const f64 = backing.f64;
 	const state = backing.state;
-	const end = backing.first + backing.count;
+	const end = Math.min(frames + 1, backing.first + backing.count);
 	let initF = -1;
 	for (let f = backing.first; f < end; f++) {
 		if (state[f] === 2) { initF = f; break; }
@@ -736,20 +737,33 @@ function notesByFrame(sequence) {
 
 // For an extra or omitted firing, align repeated identical payloads by their closest frame in order.
 // Dynamic programming skips only on the longer side, so it always pairs the maximum possible count.
-function align(a, b) {
+function align(a, b, intervals = false) {
 	if (a.length === b.length) return a.map((_, i) => [i, i]);
-	if (a.length > b.length) return align(b, a).map(([i, j]) => [j, i]);
+	if (a.length > b.length) return align(b, a, intervals).map(([i, j]) => [j, i]);
 	const slack = b.length - a.length;
 	const choices = new Uint8Array(a.length * (slack + 1));
 	let next = new Float64Array(slack + 1);
+	let nextTouches = new Uint32Array(slack + 1), nextOffset = new Float64Array(slack + 1);
 	for (let i = a.length - 1; i >= 0; i--) {
 		const current = new Float64Array(slack + 1);
+		const touches = new Uint32Array(slack + 1), offsets = new Float64Array(slack + 1);
 		for (let d = slack; d >= 0; d--) {
-			const pair = Math.abs(a[i] - b[i + d]) + next[d];
-			if (d < slack && current[d + 1] < pair) { current[d] = current[d + 1]; choices[i * (slack + 1) + d] = 1; }
-			else current[d] = pair;
+			const x = a[i], y = b[i+d];
+			const gap = intervals ? Math.max(x.bounds[0], y.bounds[0]) - Math.min(x.bounds[1], y.bounds[1]) : Math.abs(x-y);
+			const pair = Math.max(0, gap) + next[d];
+			// A shared boundary alone cannot establish simultaneous events. For
+			// equally feasible pairings prefer the closest observed end times.
+			const touch = nextTouches[d] + Number(intervals && gap === 0 && (x.bounds[0] !== y.bounds[0] || x.bounds[1] !== y.bounds[1]));
+			const offset = nextOffset[d] + (intervals ? Math.abs(x.frame-y.frame) : 0);
+			const skip = d < slack && (current[d+1] < pair || current[d+1] === pair &&
+				(touches[d+1] < touch || touches[d+1] === touch && offsets[d+1] < offset));
+			if (skip) {
+				current[d] = current[d+1]; touches[d] = touches[d+1]; offsets[d] = offsets[d+1];
+				choices[i * (slack + 1) + d] = 1;
+			} else { current[d] = pair; touches[d] = touch; offsets[d] = offset; }
 		}
 		next = current;
+		nextTouches = touches; nextOffset = offsets;
 	}
 	let skipped = 0;
 	return a.map((_, i) => {
@@ -768,7 +782,8 @@ function endpointParts(traces, frames) {
 			const b = ensureBacking(item, frames);
 			let first = b.first;
 			while (first <= frames && b.state[first] !== 2) first++;
-			const start = first <= frames ? rowToArray(b, first) : null, end = rowToArray(b, frames);
+			const start = first <= frames ? rowToArray(b, first) : null;
+			const end = item.uncertain?.has(frames) ? undefined : rowToArray(b, frames);
 			const resting = start && end && Math.hypot(...end.slice(7,10)) <= 0.01 && Math.hypot(...end.slice(10)) <= 0.01;
 			return { start, end, restAngle: resting ? angle4(...start.slice(3,7), ...end.slice(3,7)) : null };
 		});
@@ -778,7 +793,21 @@ function endpointParts(traces, frames) {
 	return parts;
 }
 
-export function compare(s, actual, takes, retry) {
+export function compare(s, actual, takes) {
+	if (!takes.some(t => t.motionClock)) return compareOnGrid(s, actual, takes);
+	const aligned = prepareTimeComparison(s.frames, actual, takes);
+	const result = compareOnGrid({ ...s, frames: aligned.frames }, aligned.actual, aligned.takes);
+	result.alignment = aligned.summary;
+	if (result.first) result.first.time = aligned.describe(result.first);
+	if (aligned.summary.coverage === "partial" && result.status !== "diverged") {
+		result.assessedStatus = result.status;
+		result.status = "error";
+		result.error = "incomplete simulated-time coverage";
+	}
+	return result;
+}
+
+function compareOnGrid(s, actual, takes, retry) {
 	let grade = 0, first = null;
 	const items = Object.create(null), observations = [], eventDetails = [];
 	const totals = { matched: 0, missing: 0, extra: 0 };
@@ -821,16 +850,19 @@ export function compare(s, actual, takes, retry) {
 		items[label] = stat;
 		const kindMismatch = refsRaw.some(r => r && r.kind !== kind);
 		if (kindMismatch) {
-			stat.firstFrame = 0;
-			assess(2, 0, label, "trace kind", kind, refsRaw.map(r => r?.kind));
+			const present = [aRaw, ...refsRaw].filter(Boolean);
+			const start = group => Math.min(...group.map(r => r.rows.keys().next().value ?? Infinity));
+			const ph = Math.max(start(present.filter(r => r.kind === kind)), start(present.filter(r => r.kind !== kind)));
+			if (ph <= frames) { stat.firstFrame = ph; assess(2, ph, label, "trace kind", kind, refsRaw.map(r => r?.kind)); }
 		}
 
 		const a = ensureBacking(aRaw, frames);
 		const refs = refsRaw.map(r => (r && r.kind === kind ? ensureBacking(r, frames) : null));
+		const transitions = refsRaw.map(r => r?.uncertain).filter(Boolean);
 
 		if (kind === "f") {
 			const reused = retry?.prevItems?.[label];
-			if (reused && !kindMismatch) {
+			if (reused && !kindMismatch && !transitions.length) {
 				stat.max = reused.max;
 				stat.final = reused.final;
 				stat.spread = reused.spread;
@@ -865,6 +897,7 @@ export function compare(s, actual, takes, retry) {
 			peakOrder.length = 0;
 
 			for (let f = 0; f <= frames; f++) {
+				if (transitions.some(points => points.has(f))) continue;
 				const b = f * 13;
 				const aPres = aState ? aState[f] : 0;
 				let level;
@@ -1073,6 +1106,10 @@ export function compare(s, actual, takes, retry) {
 				const truth = refs.map(r => outcomesFast(r, frames));
 				stat.outcome = { ree: value, roblox: truth };
 				for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
+					if (transitions.length && (!["present","x","y","z"].includes(name) || transitions.some(points => points.has(frames)))) {
+						(stat.outcome.unassessed ??= []).push(name);
+						continue;
+					}
 					const values = truth.map(t => t[name]);
 					const level = quantity(value[name], references(values));
 					if (level === 2) stat.firstFrame ??= frames;
@@ -1081,6 +1118,7 @@ export function compare(s, actual, takes, retry) {
 			}
 		} else {
 			for (let f = 0; f <= frames; f++) {
+				if (transitions.some(points => points.has(f))) continue;
 				const row = rowToArray(a, f);
 				const truth = refs.map(r => rowToArray(r, f));
 				const scoped = distribution ? references(truth) : truth;
@@ -1109,6 +1147,11 @@ export function compare(s, actual, takes, retry) {
 		const maps = [actual, ...takes].map(t => notesByFrame(t.notes.get(label) ?? []));
 		for (const f of keys(maps)) {
 			const [here, ...refs] = maps.map(m => m.get(f) ?? []);
+			if (actual.unassessedNotes?.has(f)) {
+				if (quantity(here.length, refs.map(r => r.length)) === 2 || here.some((v,i) => noteFit(v, refs.map(r => r[i]).filter(v => v != null)) === 2))
+					observations.push({ frame: f, label, scope: "authored checkpoint outside shared time", ree: here, roblox: refs });
+				continue;
+			}
 			assess(quantity(here.length, references(refs).map(r => r.length)), f, label, "note count", here.length, refs.map(r => r.length));
 			for (const [i, value] of here.entries()) {
 				const values = refs.map(r => r[i] ?? null);
@@ -1121,23 +1164,58 @@ export function compare(s, actual, takes, retry) {
 	for (const label of keys([actual.events, ...takes.map(t => t.events)])) {
 		const groups = [actual, ...takes].map(t => eventGroups(t.events.get(label) ?? []));
 		for (const key of keys(groups)) {
-			const [evts, ...referenceEvents] = groups.map(group => (group.get(key) ?? []).slice().sort((a, b) => a.frame - b.frame));
+			const lists = groups.map(group => (group.get(key) ?? []).slice().sort((a, b) => a.frame - b.frame));
+			const crossing = lists.map(list => list.filter(e => e.crossing).length);
+			const [evts, ...referenceEvents] = lists.map(list => list.filter(e => !e.crossing));
 			const evFrames = evts.map(e => e.frame), refs = referenceEvents.map(list => list.map(e => e.frame));
-			const value = (referenceEvents.find(list => list.length)?.[0] ?? evts[0]).value;
-			const pairs = align(evFrames, refs[0]);
-			const used = new Set(pairs.map(([i]) => i)), usedRef = new Set(pairs.map(([, j]) => j));
-			const missing = refs[0].filter((_, j) => !usedRef.has(j)), extra = evFrames.filter((_, i) => !used.has(i));
-			totals.matched += pairs.length; totals.missing += missing.length; totals.extra += extra.length;
-			const byTake = refs.map(r => new Map(align(evFrames, r)));
+			const value = lists.find(list => list.length)[0].value;
+			const paired = refs.map((r, k) => evts[0]?.bounds ? align(evts, referenceEvents[k], true) : align(evFrames, r)), pairs = paired[0];
+			const balance = paired.map((matches, k) => {
+				const used = new Set(matches.map(([i]) => i)), usedRef = new Set(matches.map(([,j]) => j));
+				const absent = referenceEvents[k].map((_, j) => j).filter(j => !usedRef.has(j));
+				const excess = evts.map((_, i) => i).filter(i => !used.has(i));
+				const fits = (a,b) => noteFit(a,[b]) < 2;
+				const maybeMissing = possibleBoundaryPairs(absent, lists[0].filter(e => e.crossing), matches.at(-1)?.[1] ?? -1, referenceEvents[k], fits);
+				const maybeExtra = possibleBoundaryPairs(excess, lists[k+1].filter(e => e.crossing), matches.at(-1)?.[0] ?? -1, evts, fits);
+				const countDifference = evts.length - referenceEvents[k].length;
+				return { missing: absent.filter(j => !maybeMissing.has(j)).map(j => refs[k][j]),
+					extra: excess.filter(i => !maybeExtra.has(i)).map(i => evFrames[i]),
+					possible: [countDifference - maybeExtra.size, countDifference + maybeMissing.size] };
+			});
+			const { missing, extra } = balance[0];
+			totals.matched += pairs.length;
+			totals.missing += missing.length;
+			totals.extra += extra.length;
+			const byTake = paired.map(matches => new Map(matches));
 			const offsets = pairs.map(([i, j]) => evFrames[i] - refs[0][j]);
-			eventDetails.push({ label, value, offsets, missing, extra, roblox: refs });
-			const countGrade = quantity(evFrames.length, references(refs).map(r => r.length));
-			assess(countGrade, Math.min(missing[0] ?? frames, extra[0] ?? frames), label, "event count", evFrames.length, refs.map(r => r.length));
+			const detail = { label, value, offsets, missing, extra, roblox: refs };
+			if (lists.some(list => list.some(e => e.bounds))) {
+				detail.sourceFrames = lists.map(list => list.map(e => e.nativeFrame));
+				detail.offsetSeconds = pairs.map(([i, j]) => [(evts[i].bounds[0] - referenceEvents[0][j].bounds[1]) / 60,
+					(evts[i].bounds[1] - referenceEvents[0][j].bounds[0]) / 60]);
+				if (crossing.some(Boolean)) detail.boundaryCounts = crossing;
+			}
+			eventDetails.push(detail);
+			let countGrade = quantity(evFrames.length, references(refs).map(r => r.length));
+			if (crossing.some(Boolean)) {
+				const lo = Math.min(...references(balance.map(b => b.possible[0])));
+				const hi = Math.max(...references(balance.map(b => b.possible[1])));
+				countGrade = lo > 0 || hi < 0 ? 2 : 1;
+			}
+			assess(countGrade, Math.ceil(Math.min(missing[0] ?? frames, extra[0] ?? frames)), label, "event count", evFrames.length, refs.map(r => r.length));
 			evFrames.forEach((f, i) => {
 				const takeFrames = refs.map((r, k) => byTake[k].has(i) ? r[byTake[k].get(i)] : null);
 				const observed = takeFrames.filter(v => v !== null);
 				if (!observed.length) return;
-				if (!chaotic) assess(quantity(f, observed), Math.min(f, ...observed), label, "event frame", f, takeFrames);
+				if (!chaotic && evts[i].bounds) {
+					const windows = referenceEvents.map((list, k) => byTake[k].has(i) ? list[byTake[k].get(i)].bounds : null);
+					const level = eventTimeGrade(evts[i].bounds, windows.filter(Boolean));
+					const frame = Math.ceil(Math.min(f, Math.max(...observed)));
+					const earliest = level === 2 && (!first || frame < first.frame);
+					assess(level, frame, label, "event interval (seconds)", evts[i].bounds.map(t => t / 60), windows.map(w => w?.map(t => t / 60)));
+					if (earliest) first.sourceFrames = { ree: evts[i].nativeFrame,
+						roblox: referenceEvents.map((list, k) => list[byTake[k].get(i)]?.nativeFrame ?? null) };
+				} else if (!chaotic) assess(quantity(f, observed), Math.min(f, ...observed), label, "event frame", f, takeFrames);
 				const payloads = referenceEvents.map((list, k) => byTake[k].has(i) ? list[byTake[k].get(i)].value : null);
 				assess(noteFit(evts[i].value, references(payloads).filter(v => v !== null)), f, label, "event payload", evts[i].value, payloads);
 			});
@@ -1152,7 +1230,7 @@ export function compare(s, actual, takes, retry) {
 		}
 		if (trigger) {
 			distribution = rangeDistribution(trigger, takes.length);
-			if (!chaotic) return compare(s, actual, takes, { parts, distribution, prevItems: items });
+			if (!chaotic) return compareOnGrid(s, actual, takes, { parts, distribution, prevItems: items });
 		}
 	}
 	return { status: ["exact", "within-spread", "diverged"][grade], first, max, final, spread, items, events: totals, eventDetails, notes: observations,

@@ -334,7 +334,7 @@ function score(s, ran, preparedEntry, prefetched) {
 		sides[side] = compare(s, actual, decodedBySide[side]);
 	}
 	const results = Object.values(sides);
-	const status = statuses.find(st => results.some(r => r.status === st));
+	const status = results.some(r => r.status === "diverged") ? "diverged" : statuses.find(st => results.some(r => r.status === st));
 	const first = Object.entries(sides).filter(([, r]) => r.first).map(([side, r]) => ({ side, ...r.first })).sort((a,b) => a.frame - b.frame)[0] ?? null;
 	const aggregate = field => Object.fromEntries(Object.keys(results[0][field]).map(k => {
 		const values = results.map(r => r[field][k]).filter(Number.isFinite);
@@ -344,6 +344,8 @@ function score(s, ran, preparedEntry, prefetched) {
 	const distributions = results.map(r => r.outcomeDistribution).filter(Boolean);
 	const target = Math.max(takesCount, ...distributions.map(d => d.targetTakes));
 	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: takesCount, clocks, reference,
+		timeCoverage: results.every(r => r.alignment.coverage === "full") ? "full" : "partial",
+		...(status === "error" ? { error: "incomplete simulated-time coverage" } : {}),
 		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
 			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
@@ -380,7 +382,8 @@ function inspectReeBinary(ree, needDigest) {
 }
 
 export function regression(row, known, active, previouslyMatched = false) {
-	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || Boolean(row.reference && row.reference.coverage !== "full");
+	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || row.timeCoverage === "partial" || Boolean(row.reference && row.reference.coverage !== "full");
+	if (row.error === "incomplete simulated-time coverage") return false;
 	if (row.reference?.coverage === "unavailable") return false;
 	if (Object.hasOwn(known.gaps, row.name)) return row.status === "error";
 	return active && row.status === "error" && row.error !== "missing truth";
@@ -388,9 +391,13 @@ export function regression(row, known, active, previouslyMatched = false) {
 
 export function updateKnown(known, previous, rows) {
 	const matched = new Set(known.matched);
-	for (const r of [...(previous?.rows ?? []), ...rows]) if (passes(r.status) && (!r.reference || r.reference.coverage === "full")) matched.add(r.name);
+	for (const r of [...(previous?.rows ?? []), ...rows]) if (passes(r.status) && r.timeCoverage !== "partial" && (!r.reference || r.reference.coverage === "full")) matched.add(r.name);
 	const gaps = { ...known.gaps };
 	for (const r of rows) {
+		if (r.error === "incomplete simulated-time coverage") {
+			gaps[r.name] = "The shared observations fit, but the simulated-time comparison is incomplete.";
+			continue;
+		}
 		if (r.status !== "diverged" || !r.first) continue;
 		const f = r.first;
 		gaps[r.name] = `${f.side} ${f.label} differs at frame ${f.frame} (${f.field}).`;
@@ -419,9 +426,26 @@ function referenceSummary(rows) {
 	return `Used ${n("repository","full")} full references from the repository and ${n("local archive","full")} from the local archive. ${n("local archive","unavailable")} archive objects unavailable.`;
 }
 
+function timeLabel(row) {
+	return Object.entries(row.sides ?? {}).map(([side, result]) => {
+		const a = result.alignment;
+		if (!a) return "frame index";
+		const coverage = a.coverage === "partial" ? `, partial (PH${a.lastGridFrame}/${a.requestedFrames})` : "";
+		return (row.context === "loopback" ? side + " " : "") + a.method + coverage;
+	}).join(" / ");
+}
+
+function scoreSummary(totals, rows) {
+	const missing = rows.filter(r => r.error === "missing truth").length;
+	const partial = rows.filter(r => r.error === "incomplete simulated-time coverage").length;
+	const unavailable = rows.filter(r => r.reference?.coverage === "unavailable").length;
+	const other = totals.error - missing - partial - unavailable;
+	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} incomplete time comparison${partial === 1 ? "" : "s"}` +
+		(unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
+}
+
 export function markdown(report) {
 	const { totals, engine } = report;
-	const missing = report.rows.filter(r => r.error === "missing truth").length;
 	const largest = report.rows.find(r => r.status === "diverged" && Number.isFinite(r.max?.position));
 	const timings = report.rows.filter(r => Number.isFinite(r.perf?.ratio) && !timingFlag(r.perf));
 	const heavy = report.rows.filter(r => r.perf?.host?.status === "heavy-load").length;
@@ -433,27 +457,40 @@ export function markdown(report) {
 		heavy && `High host load affected ${heavy} of the timed scenarios.`,
 		unknown && `Host conditions were unavailable for ${unknown} of the timed scenarios.`,
 	].filter(Boolean).join(" ");
-	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors${missing ? " (" + missing + " missing captures)" : ""}.`, "",
+	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
+		"Each normal-clock take uses its own cumulative PostSimulation time. Position and velocity use linear interpolation and rotations use the shortest quaternion arc on ree’s 60 Hz grid. Final error and spread stop at the last shared sample. Verified frame clocks use their recorded samples directly. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
 		`Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. At ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
-		"| Scenario | Status | Takes | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
-		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
+		"| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
+		"| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
 		const detail = r.error ? ` (${r.error.replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
 		const events = r.events;
 		const takes = r.takes == null ? "—" : String(r.takes) + (r.reference?.storage === "local archive" ? " (archive)" : "");
 		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. `" + r.sampling.command + "`" : "") : "—";
-		out.push(`| ${r.name} | ${r.status}${detail} | ${takes} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
+		out.push(`| ${r.name} | ${r.status}${detail} | ${takes} | ${timeLabel(r) || "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
 	}
 	return out.join("\n") + "\n";
 }
 
 function explain(r) {
+	if (r.sides) console.log("Alignment: " + timeLabel(r));
 	if (r.sampling) console.log("Roblox outcomes: " + outcomeCounts(r));
-	if (!r.first) { console.log(r.name, r.status, r.error ?? ""); return; }
+	if (!r.first) {
+		console.log(r.name, r.status, r.error ?? "");
+		if (r.error === "incomplete simulated-time coverage") console.log("The shared observations fit. A full motion comparison needs a capture that covers the complete interval.");
+		return;
+	}
 	const d = r.first;
 	console.log(`\n${r.name}, frame ${d.frame} (${d.side}), ${d.label}, ${d.field}`);
+	if (d.time) {
+		console.log(`${d.time.basis}, ${fmt(d.time.seconds)} s on ree`);
+		for (const [i, source] of (d.time.robloxSources ?? []).entries()) {
+			if (source?.sourceFrames) console.log(`  Roblox ${i+1}: PH ${source.sourceFrames.join("–")}, ${source.seconds.map(fmt).join("–")} s, weight ${fmt(source.weight)}`);
+			else if (source) console.log(`  Roblox ${i+1}: authored PH ${source.ph}, ${source.intervalSeconds?.map(fmt).join("–") ?? "unknown"} s`);
+		}
+	}
 	if (d.outside?.length) console.log("Outside tolerance: " + d.outside.join(", "));
 	const headers = ["quantity", "ree", ...d.roblox.map((_, i) => "Roblox " + (i + 1))];
 	console.log(headers.join("\t"));
@@ -584,7 +621,7 @@ export async function main(argv) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
 			const flagged = timedRows.filter(r => timingFlag(r.perf)).length;
 			console.log(`${timedRows.length} timed with one ree worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
-		} else console.log(`${rows.length} scenarios: ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
+		} else console.log(`${rows.length} scenarios: ${scoreSummary(totals, rows)}. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
 		console.log(referenceSummary(rows));
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
@@ -614,7 +651,7 @@ export async function main(argv) {
 		if (!argv.length) console.log("\n" + guide);
 		if (opts.ci) {
 			const known = read(path.join(here, "known.json"));
-			const previouslyMatched = new Set((previous?.rows ?? []).filter(r => passes(r.status)).map(r => r.name));
+			const previouslyMatched = new Set((previous?.rows ?? []).filter(r => passes(r.status) && r.timeCoverage !== "partial").map(r => r.name));
 			const missing = [...new Set([...known.matched, ...Object.keys(known.gaps), ...previouslyMatched])].filter(name => !all.some(s => s.name === name));
 			const failed = rows.filter(r => regression(r, known, active, previouslyMatched.has(r.name)));
 			const totalBytes = expectedBytes ?? bytes();
@@ -622,7 +659,8 @@ export async function main(argv) {
 		} else if (rows.some(r => r.status === "error" && !(opts.perf && (r.error === "missing truth" || r.reference?.coverage === "unavailable") && measuredTiming(r.perf))) || (opts.perf && timingErrors.length)) process.exitCode = 1;
 		if (!opts.ci && worst) {
 			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? "") && !(opts.perf && measuredTiming(r.perf)));
-			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : worst.first && !opts.explain ? " explain " + worst.name : " run";
+			const unclocked = rows.find(r => r.error === "incomplete simulated-time coverage" && Object.values(r.sides).some(v => v.alignment.takes.some(t => t.source === "unavailable")));
+			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : unclocked ? " capture " + unclocked.name + " --takes 2" : worst.first && !opts.explain ? " explain " + worst.name : " run";
 			console.log("Next: " + (opts.explain && rows[0].sampling?.needsMoreTakes ? rows[0].sampling.command : command + next));
 		}
 	} catch (error) {
