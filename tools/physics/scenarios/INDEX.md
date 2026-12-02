@@ -400,7 +400,7 @@
 
 These probes use isolated geometry and sample each body's pose and velocities after simulation. Run the server cases without characters or assign their assemblies to the server. For the client comparison, run the same source against locally created parts. Select Adaptive or Fixed in the place before starting the stepping tests.
 
-The `client/` cases create the same geometry on the playing client. Run `node tools/physics/run.mjs measure-contact/client` to compare them with the captured client motion.
+Each of the 24 probes also runs on the playing client from `measure-contact/client/`, including the tower and containment pose matrix. Run `node tools/physics/run.mjs measure-contact/client` to compare the client trajectories with Studio.
 
 | Scenario in `measure-contact/` | Measurement |
 | --- | --- |
