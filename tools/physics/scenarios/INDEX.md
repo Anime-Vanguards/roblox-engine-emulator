@@ -320,6 +320,7 @@
 | `measure-constraints/animation-joint` | A dynamic animation joint and its kinematic control track translation and rotation with adjustable strengths and caps. | `measurement`, `animation`, `assembly` |
 | `measure-constraints/applied-forces` | Constant and inverse-square forces and torques drive centred and offset attachments in three reference frames. | `measurement`, `vector-force`, `torque`, `line-force` |
 | `measure-constraints/axis-and-defaults` | Fresh torsion springs, rotated slider frames and a running winch expose default torque, axis alignment and live length. | `measurement`, `defaults`, `joint-frame`, `winch` |
+| `measure-constraints/body-position-startup` | A transverse force measures each cube’s physical steps as BodyPosition force, gain, speed, size and mass vary. | `measurement`, `legacy`, `body-position`, `stepping` |
 | `measure-constraints/control-edge-cases` | Taut winches reverse, ball sockets reach both twist stops, and legacy velocity drives step at low gain. | `measurement`, `winch`, `twist`, `legacy`, `step` |
 | `measure-constraints/driven-joints` | Hinge, prismatic and cylindrical joints run passive, motor and servo drives against limits and two payload masses. | `measurement`, `hinge`, `slider`, `cylinder` |
 | `measure-constraints/joint-axes` | Ball sockets, universal joints and plane constraints receive linear and angular launches on free and locked axes. | `measurement`, `ball-socket`, `universal`, `plane` |
