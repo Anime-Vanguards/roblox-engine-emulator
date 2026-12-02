@@ -16,6 +16,12 @@ pub(super) fn flat_patch(a: Placed<'_>, b: Placed<'_>, n: DVec3, depth: f64, mar
     if a.normal(fa).cross(n).length_squared() > 0.0001 || b.normal(fb).cross(n).length_squared() > 0.0001 {
         return false;
     }
+    // Keep the winning edge when two boxes touch only at the corners of their nearly parallel faces.
+    // A broad resting face supports the projected center of at least one of the boxes.
+    if depth > 0.0 && matches!(a.shape, Shape::Box { .. }) && matches!(b.shape, Shape::Box { .. })
+        && !a.on_face(fa, b.center, n) && !b.on_face(fb, a.center, -n) {
+        return false;
+    }
     let eps = (a.radius() + b.radius()) * 2e-11;
     if !contacts::clip(Patch::Face(a, fa), Patch::Face(b, fb), n, origin, margin, eps, out) { return false; }
     let deepest = out.points[..usize::from(out.len)].iter().map(|p| f64::from(p.depth)).fold(f64::NEG_INFINITY, f64::max);

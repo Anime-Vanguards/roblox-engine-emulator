@@ -589,6 +589,23 @@ fn turned_flat_bricks_keep_four_points_through_tilt_and_margin() {
 }
 
 #[test]
+fn nearly_flat_boxes_keep_the_winning_edge_at_an_unsupported_corner() {
+    // At the first changed pair in pile-100, the two outer corners overlap without either face supporting the opposite center.
+    let cube = block(1.0, 1.0, 1.0);
+    let lower = Pose { pos: Vec3::ZERO, rot: Mat3::from_rotation_x(3e-6) * Mat3::from_rotation_z(-3e-6) };
+    for (offset, count) in [(Vec3::new(-1.68, 1.95, 1.68), 1), (Vec3::Y * 1.95, 4)] {
+        let upper = Pose { pos: offset, rot: Mat3::from_rotation_y(-1f32.to_radians()) };
+        for (a, b, sign) in [(&lower, &upper, 1.0), (&upper, &lower, -1.0)] {
+            let mut out = Manifold::default();
+            assert!(collide(&cube, a, &cube, b, 0.0, &mut out));
+            assert_eq!(out.len, count);
+            assert!(out.normal.y * sign > 0.99999);
+            for p in &out.points[..usize::from(out.len)] { near(p.depth, 0.05); }
+        }
+    }
+}
+
+#[test]
 fn sheets_edge_on_floor_wedge_and_other_sheet_have_finite_witnesses() {
     let hull = Arc::new(
         Hull::from_points(&[Vec3::new(-1., 0., -1.), Vec3::new(1., 0., -1.), Vec3::new(1., 0., 1.), Vec3::new(-1., 0., 1.)]).unwrap(),

@@ -482,7 +482,7 @@ impl<'a> Placed<'a> {
         (d, best.1, (p - best.1).normalize_or(normal), best.2)
     }
 
-    fn on_face(&self, i: usize, p: DVec3, n: DVec3) -> bool {
+    pub(super) fn on_face(&self, i: usize, p: DVec3, n: DVec3) -> bool {
         let indices = self.indices(i);
         (0..indices.len()).all(|j| {
             let a = self.vertex(indices[j]);
