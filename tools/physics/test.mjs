@@ -9,6 +9,7 @@ import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
+import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
 import { attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
@@ -21,6 +22,34 @@ import path from "node:path";
 import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
+
+test("score distributions use strict cutoffs, measured first PHs and the same recorded inputs", () => {
+	const peaks = [0,.001,.01,.1,1,1];
+	const rows = peaks.map((position,i) => ({
+		name:"test/"+i, source:"s"+i, fixture:"f", cohort:"published", packages:["CORE","COLLIDE"],
+		status:i===0?"exact":"diverged", first:i===0?null:{frame:[0,0,60,61,62,70][i]}, max:{position}
+	}));
+	rows.push({name:"test/missing",status:"error",max:{position:0},first:{frame:0},packages:["CORE"]});
+	rows.push({name:"test/no-pose",status:"diverged",max:{position:null},first:{frame:63},packages:["CORE"]});
+	const prior = rows.slice(0,6).map(row=>({...row, max:{position:.05}, first:{frame:60}}));
+	prior[3].source = "different scene";
+	prior[4].fixture = "different take";
+	prior[5].roles = {server:{method:"physical",coverage:"partial",throughPH:10}};
+	const report = scoreDistributions(rows,{source:"01234567",rows:prior});
+	const all = report.groups.find(g=>g.kind==="total");
+	assert.deepEqual(all.under,[1,2,3,4]);
+	assert.equal(all.measuredPeaks,6);
+	assert.equal(all.medianPeak,.055);
+	assert.equal(all.firstDivergences,6);
+	assert.equal(all.medianFirstPH,61.5);
+	assert.equal(all.afterPH60,4);
+	assert.equal(all.afterPH60Share,4/6);
+	assert.equal(all.comparison.matchedCases,3);
+	assert.deepEqual(all.comparison.delta.under,[1,2,0,0]);
+	assert.equal(report.groups.find(g=>g.name==="COLLIDE").cases,6);
+	assert.deepEqual(report.largest.slice(0,2).map(r=>r.name),["test/4","test/5"]);
+	assert.equal(report.largest.length,6);
+});
 
 test("the free witness distinguishes fine, half and coarse integrations at equal callback deltas", () => {
 	const schedules = [[1,1,1,1], [4], [], [2,2], [1,4]];

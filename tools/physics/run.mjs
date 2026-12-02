@@ -18,6 +18,7 @@ import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
 import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { setupDeltas, birthMeasurement, stepMeasurement } from "./birth.mjs";
+import { distributionMarkdown, latestDiagnostic, scoreDistributions } from "./score-distribution.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
 const passes = status => ["exact", "within-spread"].includes(status);
@@ -587,6 +588,7 @@ export function markdown(report) {
 	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
+		...(report.distributions ? distributionMarkdown(report.distributions) : []),
 		`${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
 		`Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
@@ -777,12 +779,15 @@ export async function main(argv) {
 					else if (previousTiming?.key === key) row.perf = previousTiming;
 				}
 			} catch (err) { row.perf = { error: err.message }; }
-			rows.push({ ...row, missing });
+			const ref = prefetched.get(s.name);
+			rows.push({ ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
+				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) });
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
 		const report = { studio, engine: active ? "physics on" : "legacy free flight", build,
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
+		if (writeScoreboard || opts.json) report.distributions = scoreDistributions(rows,latestDiagnostic());
 		const worst = rows.find(r => r.status === "diverged") ?? rows[0];
 		const timedRows = rows.filter(r => r.perf && !r.perf.error);
 		if (opts.perf && opts.names.length && timedRows.length) {

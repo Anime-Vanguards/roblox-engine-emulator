@@ -306,7 +306,9 @@ export async function prefetchTruths(items, concurrency = 32) {
 			try {
 				const text = await fsp.readFile(file, "utf8");
 				const parsed = JSON.parse(text);
-				const entry = { raw: parsed, archivedBuf: undefined, archivedFile: undefined, archivedErr: null };
+				const hash = digest(text);
+				const entry = { raw: parsed, hash, hashLF: text.includes("\r") ? digest(text.replace(/\r\n/g,"\n")) : hash,
+					archivedBuf: undefined, archivedFile: undefined, archivedErr: null };
 				entries.set(s.name, entry);
 				if (parsed.format === archiveFormat && parsed.studio === studio && parsed.scenarioHash === s.hash && parsed.preludeHash === preludeHash &&
 					typeof parsed.sha256 === "string" && /^[0-9a-f]{64}$/.test(parsed.sha256) &&

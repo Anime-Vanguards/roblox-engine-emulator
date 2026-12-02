@@ -14,6 +14,30 @@ The comparison replays each measured creation residue and callback history on it
 
 The exact tolerance uses eight binary32 ULPs at the larger magnitude, with absolute floors of 0.000001 stud, stud/s or rad/s and 0.00001° of rotation. The scorer compares final outcomes for chaotic scenes.
 
+## Error distribution
+
+Peak position counts are cumulative and use strict cutoffs in studs. The PH median and late share use cases with a measured first divergence. Partial traces contribute their observed peaks. Parentheses show changes against 921f74bd on identical sources, references and measured time grids. Package scopes can overlap.
+
+| Corpus or package | Measured peaks | <0.001 | <0.01 | <0.1 | <1 | Median peak (studs) | First PH measured | Median first PH | First after PH60 | Paired cases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All scenarios | 829 (-1) | 112 (0) | 140 (-1) | 228 (-4) | 567 (+15) | 0.3932 (-0.01815) | 826 (-13) | 1 (0) | 8.354% (+0.01058 pp) | 892 |
+| Corpus · FUZZ originals | 200 (0) | 48 (0) | 54 (0) | 93 (+1) | 165 (0) | 0.1304 (-0.006774) | 181 (-2) | 1 (0) | 0% (0 pp) | 199 |
+| Corpus · mounted mesh | 18 (0) | 9 (+3) | 9 (0) | 9 (0) | 13 (+4) | 0.2934 (-1.546) | 35 (-4) | 2 (0) | 0% (0 pp) | 39 |
+| Corpus · published | 611 (-1) | 55 (-3) | 77 (-1) | 126 (-5) | 389 (+11) | 0.4828 (-0.0471) | 610 (-7) | 2 (0) | 11.31% (-0.03359 pp) | 654 |
+| COLLIDE | 278 (0) | 11 (0) | 21 (0) | 30 (-5) | 162 (+4) | 0.8148 (-0.1175) | 277 (0) | 1 (0) | 7.942% (-0.722 pp) | 278 |
+| CONSTRAINTS-A | 127 (-1) | 11 (-2) | 11 (-2) | 24 (-2) | 86 (+1) | 0.4612 (-0.06644) | 127 (-1) | 3 (0) | 11.81% (-0.689 pp) | 130 |
+| CONSTRAINTS-B | 96 (0) | 20 (0) | 20 (0) | 29 (0) | 71 (+1) | 0.3623 (-0.008608) | 85 (-2) | 1 (0) | 3.529% (+0.08114 pp) | 100 |
+| CORE | 120 (0) | 12 (0) | 20 (-1) | 32 (-2) | 69 (-1) | 0.6292 (-0.05718) | 116 (0) | 1 (0) | 8.621% (0 pp) | 120 |
+| EVENTS | 179 (-1) | 33 (-1) | 43 (-2) | 62 (-2) | 119 (+1) | 0.3427 (-0.01979) | 163 (-5) | 6 (+1) | 10.43% (-0.2848 pp) | 191 |
+| FUZZ | 4 (0) | 1 (-1) | 3 (0) | 3 (0) | 4 (0) | 0.004982 (+0.001863) | 4 (0) | 1 (0) | 0% (0 pp) | 4 |
+| HARNESS | 1 (0) | 0 (0) | 0 (0) | 0 (0) | 1 (0) | 0.3092 (+0.000002559) | 1 (0) | 2 (0) | 0% (0 pp) | 1 |
+| HUMANOID | 84 (0) | 2 (0) | 2 (0) | 30 (+2) | 55 (+7) | 0.377 (-0.09494) | 102 (-1) | 3 (0) | 5.882% (+0.05824 pp) | 110 |
+| MESH-COLLISION | 18 (0) | 9 (+3) | 9 (0) | 9 (0) | 13 (+4) | 0.2934 (-1.546) | 35 (-4) | 2 (0) | 0% (0 pp) | 39 |
+| MOVERS | 126 (-1) | 35 (-1) | 40 (+1) | 61 (+2) | 108 (0) | 0.1001 (-0.002398) | 119 (-2) | 1 (0) | 2.521% (+0.04237 pp) | 131 |
+| PERF-BASELINE | 33 (0) | 2 (0) | 3 (0) | 3 (0) | 22 (0) | 0.4726 (0) | 33 (0) | 120 (0) | 60.61% (0 pp) | 35 |
+
+**Largest observed position errors**  `mesh-measured/landing-scale` (MESH-COLLISION, 747.5 studs) · `stacking/heavy-on-light` (COLLIDE, 593.7 studs) · `chaos/brick-panel` (EVENTS, 528.9 studs) · `measure-humanoid/state-transitions` (HUMANOID, 509.1 studs) · `drop/small-cylinder-settling` (COLLIDE, 497.7 studs) · `drop/cornerwedge-scale-edge` (COLLIDE / EVENTS, 496.8 studs) · `drop/cylinder-scale-corner` (COLLIDE / EVENTS, 496.7 studs) · `drop/cylinder-scale-edge` (COLLIDE / EVENTS, 496 studs) · `drop/wedge-scale-corner` (COLLIDE / EVENTS, 494.8 studs) · `drop/wedge-scale-edge` (COLLIDE / EVENTS, 494.8 studs).
+
 ## Changes against V2
 
 Entered tolerance (12) — `events/explosion-contact-shapes`, `events/explosion-filters`, `events/explosion-lifetime`, `events/invalid-writes`, `fuzz-work/case-60`, `fuzz-work/case-61`, `measure-humanoid/client/hip-levels`, `mesh-measured/center-threshold`, `mesh-measured/partial-immediate`, `mesh-measured/server-apply`, `mesh-measured/volume-center`, `movers/rocket-signal-phase`.
