@@ -2,6 +2,8 @@ Run `node tools/physics/run.mjs` from the ree checkout to score the physics scen
 
 Each scenario builds the same scene in ree and in a playing Roblox client or server. A *take* is one Roblox recording. The runner compares ree’s poses, velocities and events with at least two takes per captured scenario. The scoreboard tells you which recordings came from the checkout and which came from the shared archive.
 
+The birth witness runs in the scene’s initial Heartbeat continuation. It qualifies a count from 4 to 7 when gravity is positive and stable, PH1 spans 1/60 s and the vertical impulse is within 0.00005 of an integer fine step. Zero gravity, a setup yield and non-nominal intervals leave the count unknown. The native samples stay available in each case. The temporary part can affect whole-world counts during PH0 and PH1. Use ordinary capture for controls that observe those counts or for exclusive timings.
+
 ## Commands
 
 | Command | Result |
@@ -14,6 +16,7 @@ Each scenario builds the same scene in ree and in a playing Roblox client or ser
 | `node tools/physics/run.mjs perf vehicles measure-contact/tower-mass` | Times named scenes or groups regardless of tags. It reuses exclusive Studio timings from fixtures or the local cache and queues one exclusive session for the missing measurements. |
 | `node tools/physics/run.mjs perf --ree-only group/name --json local.json` | Measures three one-worker ree runs locally. The JSON includes each role’s PH frame, wall time in nanoseconds, simulated delta and host conditions. This command uses only the ree executable and scenario source. |
 | `node tools/physics/run.mjs capture --perf seed/ball-drop` | Refreshes the exclusive Roblox timing measurements for that scenario. |
+| `node tools/physics/run.mjs capture --birth-witness group/name` | Adds a free cube during scene creation and removes it at PH1. Each motion take retains its clock, role, native session, endpoint states and inferred number of 1/240-second birth steps. |
 | `node tools/physics/run.mjs compact` | Verifies the complete references, archives them by SHA-256, and repacks the repository’s CI selection. |
 | `node tools/physics/run.mjs restore group/name` | Rebuilds a fixture from its original raw cache. Existing takes must match every observation, event and cadence value. This can recover signed zeros from older fixtures without starting Studio. |
 

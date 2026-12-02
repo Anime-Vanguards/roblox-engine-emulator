@@ -9,6 +9,7 @@ import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, pars
 import { isDeepStrictEqual } from "node:util";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
+import { birthMeasurement } from "./birth.mjs";
 
 export const expected = path.join(here, "expected");
 export const budget = 20_000_000;
@@ -107,6 +108,11 @@ function checkedSides(s, raw) {
 		if ((raw.mode === "timing" || (!raw.mode && s.tags.has("perf"))) && !trace.timing) throw new Error("missing exclusive performance sample");
 		const samples = raw.cadence?.[side];
 		const clock = raw.mode || samples ? checkCadence(samples?.dt, samples?.wall, s.frames) : null;
+		if (raw.birth) {
+			const birth = birthMeasurement(raw.birth[side]);
+			if (raw.mode !== "trace" || !raw.clockId || Math.abs(birth.witness.dt - clock.dt[0]) > 1e-7)
+				throw new Error("Birth witness differs from the original motion clock.");
+		}
 		if (raw.mode === "trace" && (raw.clock === "frame" ? clock.dt.some(dt => Math.abs(dt - 1 / 60) > 1e-6) : clock.slow))
 			throw new Error("incomplete or slow shared PostSimulation cadence");
 		return [side, trace, clock];
@@ -152,6 +158,7 @@ export function fixture(s, captures) {
 			}
 			return [side, { trace: encode(t), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
+				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side]), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
 				...(raw.clockReason ? { clockReason: raw.clockReason } : {}),
 				...(clock ? { cadence: { dtColumn: column(clock.dt), maxDt: Math.max(...clock.dt),
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
@@ -612,6 +619,7 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 			if (!recovering) throw error;
 			console.error(`Skipping incomplete take ${n + 1} of ${s.name}: ${error.message}`); continue;
 		}
+		if (raw.birth && !raw.nativeSession && !raw.takeId) raw.nativeSession = sessionId;
 		raw.takeId ??= digest(JSON.stringify([sessionId, s.name, n]));
 		if (!/^[0-9a-f]{64}$/.test(raw.takeId)) throw new Error("invalid take identity");
 		const target = path.join(pending, raw.takeId + ".json");
@@ -621,7 +629,7 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 	return saved;
 }
 
-export function resumeTakes(s, scratch, count, cache, mode) {
+export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false) {
 	if (!cache) return 0;
 	const pending = pendingDirectory(cache, s, mode);
 	if (!fs.existsSync(pending)) return 0;
@@ -629,6 +637,7 @@ export function resumeTakes(s, scratch, count, cache, mode) {
 	for (const name of fs.readdirSync(pending).sort()) {
 		if (!/^[0-9a-f]{64}\.json$/.test(name) || fs.existsSync(path.join(pending, name + ".used"))) continue;
 		const raw = read(path.join(pending, name));
+		if (requireBirth && (!raw.birth || !raw.nativeSession)) continue;
 		if (raw.mode !== mode || raw.takeId + ".json" !== name) throw new Error("cached take identity differs");
 		checkedSides(s, raw);
 		byClock[raw.clock === "frame" ? "frame" : "normal"].push(raw);
@@ -641,6 +650,12 @@ export function resumeTakes(s, scratch, count, cache, mode) {
 
 export function saveCaptures(s, dir, count, cache) {
 	const raws = Array.from({ length: count }, (_, i) => read(path.join(dir, s.name, i + ".json")));
+	for (const raw of raws) {
+		if (!raw.birth || raw.nativeSession) continue;
+		const native = read(path.join(dir, "session", "native-result.json"));
+		if (raw.takeId || !native.success || !native.sessionId) throw new Error("The birth witness lacks an attested native session.");
+		raw.nativeSession = native.sessionId;
+	}
 	const truth = fixture(s, raws);
 	if (cache) {
 		const folder = path.join(cache, studio, s.hash, preludeHash, randomUUID());
@@ -670,9 +685,10 @@ function* cachedCaptures(s, count, cache, timing) {
 	}
 }
 
-export function restoreCapture(s, count, cache, timing = false, originalTimings) {
+export function restoreCapture(s, count, cache, timing = false, originalTimings, requireBirth = false) {
 	let matching = null;
 	for (const truth of cachedCaptures(s, count, cache, timing)) {
+		if (requireBirth && !truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId))) continue;
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
 		if (originalTimings) {

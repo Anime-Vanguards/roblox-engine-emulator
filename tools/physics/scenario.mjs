@@ -152,19 +152,22 @@ function section(text, side) {
 // The same code runs at the same scheduler point in both engines. A session supplies a cleanup
 // callback so a loopback server can leave its scene intact until its client has sampled it.
 export const factory = `local makePhysics = (function()\n${prelude}\nend)()
-local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario)
+local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario, onSetup)
 	local PH = makePhysics(frames, perf, write, firstTimedFrame, setPhase)
 	local previous = _G.PH
 	_G.PH = PH
 	game:GetService("RunService").Heartbeat:Wait()
-	local ok, problem = pcall(scenario, PH)
+	local ok, problem = pcall(function()
+		if onSetup then onSetup(PH) end
+		scenario(PH)
+	end)
 	PH.close()
 	_G.PH = previous
 	if not ok then error(problem, 0) end
 	PH.flush()
 end`;
 export function caseFunction(s, side) {
-	return `function(write, perf, setPhase)\nrunCase(${s.frames}, perf, write, ${s.perfFrom ?? 1}, setPhase, function(PH)\n${section(s.text, side)}\nend)\nend`;
+	return `function(write, perf, setPhase, onSetup)\nrunCase(${s.frames}, perf, write, ${s.perfFrom ?? 1}, setPhase, function(PH)\n${section(s.text, side)}\nend, onSetup)\nend`;
 }
 
 export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false) {

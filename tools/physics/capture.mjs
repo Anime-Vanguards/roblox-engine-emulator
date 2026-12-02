@@ -11,8 +11,10 @@ import { here, studio, preludeHash, factory, caseFunction, scenarios } from "./s
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
+import { birthMeasurement } from "./birth.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
+const birthScript = fs.readFileSync(path.join(here, "birth-witness.luau"), "utf8");
 const literal = JSON.stringify;
 const remoteName = "__PhysicsCapture";
 
@@ -181,7 +183,8 @@ function percentIdle(before) {
 
 // The quantum accumulated by PostSimulation and elapsed host time are separate measurements.
 // The PH callback identifies its last frame even if the scenario yields during setup or teardown.
-const observe = `local function observeCase(scenario, write, timed, frames)
+const observe = `${birthScript}
+local function observeCase(scenario, write, timed, frames, wantBirth)
 	local rs = game:GetService("RunService")
 	local index, last, previous = 0, nil, nil
 	local dt, wall = {}, {}
@@ -192,12 +195,17 @@ const observe = `local function observeCase(scenario, write, timed, frames)
 		wall[index] = if previous then now - previous else 0
 		previous = now
 	end)
+	local birth, release
+	local function setup(PH)
+		birth, release = startBirthWitness(PH)
+	end
 	local ok, problem = pcall(scenario, write, timed, function(on, frame)
 		if not on and frame == frames then last = index end
-	end)
+	end, if wantBirth then setup else nil)
 	if ok then rs.Heartbeat:Wait() end
 	before:Disconnect()
 	after:Disconnect()
+	if release then release() end
 	if not ok then error(problem, 0) end
 	assert(last and last >= frames, "missing final capture clock")
 	local pairs = table.create(frames)
@@ -206,10 +214,10 @@ const observe = `local function observeCase(scenario, write, timed, frames)
 		assert(dt[i] and wall[i], "missing PostSimulation clock")
 		pairs[f] = string.format("%.9g,%.9g", dt[i], wall[i])
 	end
-	return table.concat(pairs, " ")
+	return table.concat(pairs, " "), birth
 end`;
 
-function serverScript(items, timing) {
+function serverScript(items, timing, wantBirth) {
 	const entries = items.filter(s => s.context !== "client").map(s => `cases[${literal(s.name)}] = { ${caseFunction(s, "server")}, ${timing}, ${s.frames} }`);
 	return `${factory}
 ${observe}
@@ -228,8 +236,8 @@ remote.OnServerInvoke = function(player, action, arg)
 		local record = { chunks = {}, cleanup = sceneCleanup(), player = player }
 		active = record
 		task.spawn(function()
-			local ok, result = pcall(observeCase, scenario[1], function(chunk) table.insert(record.chunks, chunk) end, scenario[2], scenario[3])
-			if ok then record.cadence = result else record.error = tostring(result) end
+			local ok, result, birth = pcall(observeCase, scenario[1], function(chunk) table.insert(record.chunks, chunk) end, scenario[2], scenario[3], ${Boolean(wantBirth)})
+			if ok then record.cadence, record.birth = result, birth else record.error = tostring(result) end
 			record.done = true
 		end)
 		return true
@@ -238,7 +246,7 @@ remote.OnServerInvoke = function(player, action, arg)
 	assert(record.player == player)
 	if action == "finish" then
 		while not record.done do task.wait() end
-		return { count = #record.chunks, problem = record.error, studio = version(), cadence = record.cadence,
+		return { count = #record.chunks, problem = record.error, studio = version(), cadence = record.cadence, birth = record.birth,
 			head = table.concat(record.chunks, "\\n", 1, math.min(12, #record.chunks)) }
 	elseif action == "page" then
 		return table.concat(record.chunks, "\\n", arg, math.min(arg + 11, #record.chunks))
@@ -252,7 +260,7 @@ end
 remote.Parent = game:GetService("ReplicatedStorage")`;
 }
 
-function clientJob(s, timing) {
+function clientJob(s, timing, wantBirth) {
 	return `${factory}
 ${observe}
 ${cleanup}
@@ -260,10 +268,10 @@ local clean = sceneCleanup()
 local chunks = {}
 shared.__PhysicsChunks = chunks
 local scenario = ${caseFunction(s, "client")}
-local ok, result = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames})
+local ok, result, birth = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames}, ${Boolean(wantBirth)})
 clean()
 if not ok then error(result, 0) end
-return { count = #chunks, studio = version(), cadence = result, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;
+return { count = #chunks, studio = version(), cadence = result, birth = birth, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;
 }
 
 const serverCall = (action, arg) => `return game:GetService("ReplicatedStorage"):WaitForChild("${remoteName}", 20):InvokeServer("${action}", ${arg == null ? "nil" : literal(arg)})`;
@@ -323,18 +331,23 @@ function session(exe, args, shared) {
 	};
 }
 
-async function take(sim, client, s, timing) {
-	const records = {}, cadence = {};
+async function take(sim, client, s, timing, wantBirth = false) {
+	const records = {}, cadence = {}, birth = {};
 	const hasServer = s.context !== "client";
 	const seconds = timing || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
 	if (hasServer) await sim.run(client, serverCall("begin", s.name));
 	try {
 		for (const side of s.context === "loopback" ? ["client", "server"] : [s.context]) {
-			const info = await sim.run(client, side === "server" ? serverCall("finish") : clientJob(s, timing), seconds);
+			const info = await sim.run(client, side === "server" ? serverCall("finish") : clientJob(s, timing, wantBirth), seconds);
 			if (!info || (info.studio !== "?" && info.studio !== studio) || info.problem || !Number.isSafeInteger(info.count) || info.count < 1)
 				throw new Error(`invalid ${side} capture (version ${info?.studio}, pages ${info?.count}): ${info?.problem || "check the running build and PH.run()"}`);
 			if (typeof info.head !== "string") throw new Error("missing first trace page");
 			cadence[side] = frameCadence(info.cadence, s.frames);
+			if (wantBirth) {
+				birthMeasurement(info.birth);
+				if (Math.abs(info.birth.dt - cadence[side].dt[0]) > 1e-7) throw new Error("Birth witness and PH1 have different PostSimulation deltas.");
+				birth[side] = info.birth;
+			}
 			const chunks = [info.head];
 			for (let i = 13; i <= info.count; i += 12) {
 				const chunk = await sim.run(client, side === "server" ? serverCall("page", i) : page(i));
@@ -343,7 +356,7 @@ async function take(sim, client, s, timing) {
 			}
 			records[side] = chunks.join("\n");
 		}
-		return { sides: records, cadence };
+		return { sides: records, cadence, ...(wantBirth ? { birth } : {}) };
 	} finally {
 		if (hasServer) await sim.run(client, serverCall("close"));
 	}
@@ -412,13 +425,13 @@ async function capture(file) {
 	await recoverTimeouts(manifest, items, attempt => captureSession(attempt, items));
 }
 
-async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration }, items) {
+async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
 	if (!exe) throw new Error("Set REE_PHYSICS_SIM to the simulator executable and retry capture");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studio + " executable and retry capture");
 	attestStudio(studioExe);
 	const server = path.join(scratch, "server.luau");
-	fs.writeFileSync(server, serverScript(items, timing));
+	fs.writeFileSync(server, serverScript(items, timing, birthWitness));
 	const place = path.join(scratch, "empty.rbxl");
 	const converter = path.join(scratch, "make-place.luau");
 	fs.writeFileSync(converter, `local fs = require("@lune/fs")
@@ -465,7 +478,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 			const rejected = [];
 			let raw;
 			for (let attempt = 1; attempt <= 4; attempt++) {
-				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing);
+				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness);
 				let poor;
 				if (!timing) for (const [side, cadence] of Object.entries(result.cadence)) {
 					if (clock === "frame") {

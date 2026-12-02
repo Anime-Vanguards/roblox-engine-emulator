@@ -32,7 +32,7 @@ export async function recoverTimeouts(manifest, items, run, cache = cacheDirecto
 			}
 			const resumed = {};
 			for (const s of items) {
-				const count = resumeTakes(s, scratch, takes, local, mode);
+				const count = resumeTakes(s, scratch, takes, local, mode, manifest.birthWitness);
 				if (count) resumed[s.name] = count;
 			}
 			const total = Object.values(resumed).reduce((a, n) => a + n, 0);

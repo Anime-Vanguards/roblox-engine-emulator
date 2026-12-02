@@ -43,7 +43,7 @@ function options(argv) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
-		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only"].includes(key)) opts[key] = true;
+		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness"].includes(key)) opts[key] = true;
 		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
@@ -52,6 +52,8 @@ function options(argv) {
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
+	if (opts["birth-witness"] && (!opts.capture || opts.perf || opts.clock || opts["import-timing"]))
+		throw new Error("Use capture --birth-witness group/name for an instrumented motion recording.");
 	if (opts["ree-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
 		throw new Error("Use perf --ree-only [group/name] with --json file to save the local PH timings.");
 	if (opts.restore && !opts.names.length) throw new Error("Choose the recordings to restore, e.g. node tools/physics/run.mjs restore seed/spinning-cube");
@@ -104,9 +106,10 @@ function capture(items, opts, scratch) {
 		try {
 			const truth = opts.perf ? readTimingTruth(s) : readTruth(s, true);
 			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
-			if (takes.length >= opts.takes && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
+			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId));
+			if (takes.length >= opts.takes && hasBirth && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
-		if (!restoreCapture(s, opts.takes, cache, opts.perf)) return true;
+		if (!restoreCapture(s, opts.takes, cache, opts.perf, undefined, opts["birth-witness"])) return true;
 		restored++;
 		return false;
 	});
@@ -114,7 +117,7 @@ function capture(items, opts, scratch) {
 	const resumed = {};
 	let accepted = 0;
 	items = items.filter(s => {
-		const n = resumeTakes(s, scratch, opts.takes, cache, mode);
+		const n = resumeTakes(s, scratch, opts.takes, cache, mode, opts["birth-witness"]);
 		accepted += n;
 		if (n < opts.takes) { if (n) resumed[s.name] = n; return true; }
 		if (!opts.resume && mode === "trace" && s.context === "client" && read(path.join(scratch, s.name, "0.json")).clock !== "frame") {
@@ -127,7 +130,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: Boolean(opts["birth-witness"]), ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {

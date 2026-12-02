@@ -3,6 +3,7 @@ import test from "node:test";
 import { studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
+import { birthMeasurement } from "./birth.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
@@ -18,6 +19,23 @@ import path from "node:path";
 import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
+
+test("the birth witness assigns only a measured, nominal first gravity interval", () => {
+	const at = (x, vy, g = 96) => ({ p: [x, 1024, 16384], v: [15, vy, 0], g });
+	for (const n of [4, 5, 6, 7]) {
+		const witness = { version: 1, signal: "Heartbeat", born: at(0, 0), setupPosts: 0,
+			ph0: at(0, 0), ph1: at(n / 16, -n * 96 / 240), preGravity: 96, dt: Math.fround(1 / 60) };
+		const measured = birthMeasurement(witness);
+		assert.equal(measured.ticks, n);
+		assert.equal(measured.horizontalTicks, n);
+		assert.equal(birthMeasurement({ ...witness, ph0: at(0, 0, 0) }).ticks, null);
+		assert.equal(birthMeasurement({ ...witness, ph1: at(n / 16, -n * 96 / 240, 32) }).ticks, null);
+		assert.equal(birthMeasurement({ ...witness, setupPosts: 1 }).ticks, null);
+		assert.equal(birthMeasurement({ ...witness, dt: 1 / 120 }).ticks, null);
+		assert.equal(birthMeasurement({ ...witness, ph1: at(n / 16, -n * 96 / 240 - .001) }).ticks, null);
+	}
+	assert.throws(() => birthMeasurement(null), /Incomplete physics birth witness/);
+});
 const row = (frame, x = 0, sign = 1) => `f${frame} cube ${x} 0 0 0 0 0 ${sign} 0 0 0 0 0 0`;
 const lines = values => [...values, "PH-END " + values.length].join("\n");
 const trace = (values, frames = 2) => parseTrace(lines(values), frames);
