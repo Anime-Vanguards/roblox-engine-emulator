@@ -908,10 +908,15 @@ fn write_touch(state: &State, id: InstanceId, name: NameId, property: &str, chan
 /// A CFrame a script writes to a part's CFrame or a joint's C0 / C1, as a client stores it: its rotation orthonormalized once it
 /// is off by more than the client lets pass (world::frame::stored_rotation). Other values, and CFrames written elsewhere (a
 /// model's WorldPivot keeps a scaled rotation, measured), pass as they are.
-fn cframe_as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value) -> Value {
+fn cframe_as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value, physics_part: bool) -> Value {
     use rbx_dom_weak::types::Variant;
     let Value::Dom(variant) = &value else { return value };
     let Variant::CFrame(cframe) = &**variant else { return value };
+    // Studio 0.747 events/invalid-writes: a single nonfinite position or rotation entry
+    // stores this identity pose immediately. The usual fallen-part check runs at the step.
+    if physics_part && !crate::world::frame::to_affine(cframe).is_finite() {
+        return crate::world::frame::cframe_value(&glam::Affine3A::from_translation(glam::Vec3::new(0.0, -1_000_000.0, 0.0)));
+    }
     let class = engine.state.borrow().dom.at(id).class;
     // (a Camera refuses a CFrame that is not finite or has a rotation entry of 1.2 or more: the write keeps what it holds, world/camera.rs)
     if name == crate::world::cframe_name(engine) && engine.reflection.is_a(class, "Camera") && !crate::world::camera::takes_cframe(cframe) {
@@ -1036,7 +1041,8 @@ pub(crate) mod write_flags {
     /// A Sound's or a SoundGroup's Volume: held to 0..10 before the store ([`volume_for`](super::volume_for); handled inline by
     /// `raw.rs` `Write::Volume` and the slow `script_set_property` entry so `script_set_property_planned` skips `PRE_STORE`)
     pub const VOLUME: u16 = 1 << 14;
-    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT;
+    pub const ASSEMBLY_VELOCITY: u16 = 1 << 15;
+    pub const PRE_STORE: u16 = CFRAME | SIZE_PART | HUMANOID_HEALTH | TEXT_LOCALIZED | PLAYER_CHARACTER | SOUND_SCRIPT | ASSEMBLY_VELOCITY;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1066,6 +1072,9 @@ pub(crate) fn write_plan(engine: &Engine, class: ClassId, name: NameId) -> Write
     let mut flags = 0u16;
     if is_part {
         flags |= wf::IS_PART;
+        if engine.options.physics && matches!(property, "AssemblyLinearVelocity" | "AssemblyAngularVelocity") {
+            flags |= wf::ASSEMBLY_VELOCITY;
+        }
     }
     if is_camera {
         flags |= wf::IS_CAMERA;
@@ -1195,7 +1204,11 @@ fn script_set_property_pre_store(engine: &Engine, id: InstanceId, name: NameId, 
     let mut character = false;
     let mut sound = None;
     if flags & wf::CFRAME != 0 {
-        value = cframe_as_stored(engine, id, name, value);
+        value = cframe_as_stored(engine, id, name, value, engine.options.physics && flags & wf::IS_PART != 0);
+    }
+    // Both events/invalid-writes takes kept all three components of the previous velocity.
+    if flags & wf::ASSEMBLY_VELOCITY != 0 && crate::world::frame::vector_of(&value).is_some_and(|v| !v.is_finite()) {
+        return false;
     }
     if flags & wf::SIZE_PART != 0 {
         value = size_as_stored(engine, id, name, value);

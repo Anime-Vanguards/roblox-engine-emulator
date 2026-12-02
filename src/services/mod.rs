@@ -1596,14 +1596,20 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             crate::luau_profile::engine_step("joints", || crate::world::joints::step_transforms(engine));
             // (the legacy motors turn toward their DesiredAngle: world/joints.rs step_motors)
             crate::luau_profile::engine_step("joints", || crate::world::joints::step_motors(engine));
-            crate::luau_profile::engine_step("physics", || {
+            let physics_signals = crate::luau_profile::engine_step("physics", || {
                 if engine.options.physics {
-                    crate::world::physics::step(engine, delta);
+                    crate::world::physics::step(engine, delta)
                 } else {
                     crate::world::gravity::step(engine, delta);
+                    false
                 }
             });
             crate::world::broadphase::index_parts(engine);
+            // Both events/removal-phase takes ran ancestry callbacks before PostSimulation.
+            if physics_signals {
+                super::scheduler::flush_deferred(lua, engine)?;
+                super::lua::actors::parallel_point(lua, engine)?;
+            }
             // Workspace.DistributedGameTime takes the frame's game time after the step, before PostSimulation; a server fires its
             // Changed for it every frame, a playing client none (Studio 0.747, tools/parity/probes/distributed_game_time.luau)
             set_game_time(engine, engine.world().workspace, now, engine.options.server());

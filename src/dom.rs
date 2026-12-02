@@ -2916,7 +2916,7 @@ impl Dom {
     /// slot lookup, in-place `CFrame`/`Vector3` mutation when unshared, and a single version/log
     /// update. Preserves exact `Dom::exchange` + `Dom::bump_version_of` semantics.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn write_part_motion(
+    pub(crate) fn write_part_motion<const INVALID_ROTATION: bool>(
         &mut self,
         id: InstanceId,
         cframe_name: NameId,
@@ -2925,6 +2925,7 @@ impl Dom {
         asm_ang: Option<NameId>,
         rot_vel: Option<NameId>,
         moved: glam::Vec3,
+        single_position: Option<glam::Vec3>,
         turn: glam::Quat,
         centre: Option<glam::Vec3>,
         linear: glam::Vec3,
@@ -2941,6 +2942,16 @@ impl Dom {
         let mut changed_mask = 0u8;
 
         // 1. CFrame update (in-place when Rc::strong_count == 1, 3-add translation fast path when !centre)
+        let final_frame = |mut cf: dom::CFrame| {
+            if let Some(p) = single_position {
+                cf.position = dom::Vector3::new(p.x, p.y, p.z);
+            }
+            if INVALID_ROTATION {
+                let nan = dom::Vector3::new(f32::NAN, f32::NAN, f32::NAN);
+                cf.orientation = dom::Matrix3::new(nan, nan, nan);
+            }
+            cf
+        };
         let part_velocity = match props.binary_search_by_key(&cframe_name, |(n, _)| *n) {
             Ok(index) => match &mut props[index].1 {
                 Value::Dom(rc) if matches!(&**rc, Variant::CFrame(_)) => {
@@ -2972,6 +2983,7 @@ impl Dom {
                             }
                         }
                     };
+                    let new_cf = final_frame(new_cf);
                     let changed = new_cf != old_cf;
                     if changed || !cframe_bits_eq(&new_cf, &old_cf) {
                         if let Some(Variant::CFrame(slot_cf)) = Rc::get_mut(rc) {
@@ -3006,7 +3018,7 @@ impl Dom {
                         }
                         None => (glam::Affine3A::from_translation(moved) * cur, linear),
                     };
-                    let next = Variant::CFrame(crate::world::frame::from_affine(&target));
+                    let next = Variant::CFrame(final_frame(crate::world::frame::from_affine(&target)));
                     let val = Value::Dom(match frame_spare.take() {
                         Some(mut spare) if Rc::strong_count(&spare) == 1 => {
                             *Rc::make_mut(&mut spare) = next;
@@ -3044,7 +3056,7 @@ impl Dom {
                     }
                     None => (glam::Affine3A::from_translation(moved) * cur, linear),
                 };
-                let next = Variant::CFrame(crate::world::frame::from_affine(&target));
+                let next = Variant::CFrame(final_frame(crate::world::frame::from_affine(&target)));
                 let val = Value::Dom(match frame_spare.take() {
                     Some(mut spare) if Rc::strong_count(&spare) == 1 => {
                         *Rc::make_mut(&mut spare) = next;
@@ -3916,7 +3928,7 @@ mod tests {
                 let _hold = shared.then(|| Rc::clone(&rc));
                 dom.at_mut(id).store(cf_name, Value::Dom(rc));
                 let mut spare = None;
-                let (mask, _) = dom.write_part_motion(
+                let (mask, _) = dom.write_part_motion::<false>(
                     id,
                     cf_name,
                     vel_name,
@@ -3924,6 +3936,7 @@ mod tests {
                     asm_ang,
                     rot_vel,
                     moved,
+                    None,
                     glam::Quat::IDENTITY,
                     None,
                     glam::Vec3::ZERO,

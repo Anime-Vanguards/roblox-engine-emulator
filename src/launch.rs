@@ -5,7 +5,7 @@
 //!   [--roots "<dir>;<dir>"] [--project <dir>] [--place <place name>]
 //!   [--mount Service/Name=<dir|file>]... [--instance Service/Name=<ClassName>]...
 //!   [--rojo <file.project.json> [--rojo-at Service/Name]]
-//!   [--snapshot <Service.rbxm|.rbxmx|.rbx>]... [--snapshot-dir <dir>] [--no-snapshots] [--viewport WxH]
+//!   [--snapshot <place.rbxl|.rbxlx|Service.rbxm|.rbxmx|.rbx>]... [--snapshot-dir <dir>] [--no-snapshots] [--viewport WxH]
 //!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play] [--physics on|off]
 //!   [--run-context client|server|loopback] [--client-profile <preset|file.json|{json}>]... [--player Name]
 //!   [--device desktop|touch|gamepad|phone] [--place-id N] [--streaming R] [--offline] [--native] [--verbose]
@@ -393,7 +393,6 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         project: project_dir,
         place_prices,
         clock_probe: None,
-        ..defaults
     };
     let mounts = args
         .mounts

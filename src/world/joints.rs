@@ -322,9 +322,16 @@ pub struct Joints {
     /// The links that started or ended since the spatial grid last took them, in the order they did, each with its joint, its two
     /// parts (Part0's first) and whether it started (world/broadphase.rs settle: a client files each rigid assembly as one unit)
     pub(crate) grid_links: Vec<(InstanceId, InstanceId, InstanceId, bool)>,
+    /// Endpoints whose rigid membership changed since the enabled solver last stepped.
+    pub(crate) physics_links: Option<Vec<InstanceId>>,
 }
 
 impl Joints {
+    fn link_event(&mut self, joint: InstanceId, a: InstanceId, b: InstanceId, enabled: bool) {
+        self.grid_links.push((joint, a, b, enabled));
+        if let Some(parts) = &mut self.physics_links { parts.extend([a, b]); }
+    }
+
     #[inline]
     pub(crate) fn has_components(&self) -> bool {
         !self.components.is_empty()
@@ -1374,7 +1381,7 @@ impl Joints {
             _ => None,
         };
         if let Some([a, b]) = ended {
-            self.grid_links.push((joint, a, b, false));
+            self.link_event(joint, a, b, false);
         }
         let kept_up = keep_up && ended.is_some_and(|parts| self.unlink(joint, parts, old.places).is_some());
         for side in 0..2 {
@@ -2163,7 +2170,7 @@ fn relink(state: &mut State, reflection: &Reflection, setup: &Setup, joint: Inst
     }
     // (a link that started or ended joins or splits the spatial grid's units: world/broadphase.rs settle)
     if let Some((first, second, on)) = clean_flip(&flips) {
-        state.joints.grid_links.push((joint, first, second, on));
+        state.joints.link_event(joint, first, second, on);
     }
     state.joints.sync_pair(joint);
     flips

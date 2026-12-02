@@ -5,6 +5,8 @@ use super::{body::{Bodies, BodyId, Collider}, parallel, sleep::Sleep};
 struct Bounds { lo: Vec3, hi: Vec3 }
 
 impl Bounds {
+    fn finite(self) -> bool { self.lo.is_finite() && self.hi.is_finite() }
+    fn area(self) -> f32 { let d = self.hi - self.lo; d.x * d.y + d.x * d.z + d.y * d.z }
     fn join(self, other: Self) -> Self { Self { lo: self.lo.min(other.lo), hi: self.hi.max(other.hi) } }
     fn overlaps(self, b: Self) -> bool { self.lo.cmple(b.hi).all() && b.lo.cmple(self.hi).all() }
     fn contains(self, b: Self) -> bool { self.lo.cmple(b.lo).all() && self.hi.cmpge(b.hi).all() }
@@ -23,57 +25,181 @@ impl Bounds {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Proxy { slot: usize, piece: usize, bounds: Bounds }
+struct Proxy { slot: usize, bounds: Bounds }
 
-const LEAF: usize = usize::MAX;
-struct Node { bounds: Bounds, left: usize, right: usize, piece: usize }
+const NONE: usize = usize::MAX;
 
-#[derive(Default)]
+#[derive(Clone, Copy)]
+struct Node {
+    bounds: Bounds,
+    parent: usize,
+    left: usize,
+    right: usize,
+    height: u32,
+}
+
+impl Node {
+    fn leaf(slot: usize, bounds: Bounds) -> Self {
+        Self { bounds, parent: NONE, left: NONE, right: slot, height: 0 }
+    }
+}
+
 struct Tree {
     nodes: Vec<Node>,
-    entries: Vec<Proxy>,
+    root: usize,
+    leaves: Vec<usize>,
+    spare: Vec<usize>,
+}
+
+impl Default for Tree {
+    fn default() -> Self { Self { nodes: Vec::new(), root: NONE, leaves: Vec::new(), spare: Vec::new() } }
 }
 
 impl Tree {
     fn build(&mut self, entries: &mut [Proxy]) {
-        entries.sort_unstable_by_key(|entry| (entry.slot, entry.piece));
-        if self.entries == entries { return; }
-        self.entries.clear();
-        self.entries.extend_from_slice(entries);
         self.nodes.clear();
-        if !entries.is_empty() { self.branch(entries); }
+        self.spare.clear();
+        self.leaves.fill(NONE);
+        self.root = if entries.is_empty() { NONE } else { self.branch(entries, NONE) };
     }
 
-    fn branch(&mut self, entries: &mut [Proxy]) -> usize {
-        let index = self.nodes.len();
+    fn allocate(&mut self, node: Node) -> usize {
+        if let Some(at) = self.spare.pop() {
+            self.nodes[at] = node;
+            at
+        } else {
+            self.nodes.push(node);
+            self.nodes.len() - 1
+        }
+    }
+
+    fn record(&mut self, slot: usize, node: usize) {
+        if slot >= self.leaves.len() { self.leaves.resize(slot + 1, NONE); }
+        self.leaves[slot] = node;
+    }
+
+    fn branch(&mut self, entries: &mut [Proxy], parent: usize) -> usize {
         let bounds = entries.iter().skip(1).fold(entries[0].bounds, |b, entry| b.join(entry.bounds));
-        self.nodes.push(Node { bounds, left: LEAF, right: entries[0].slot, piece: entries[0].piece });
-        if entries.len() > 1 {
-            let extent = bounds.hi - bounds.lo;
-            let axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z { 1 } else { 2 };
+        let at = self.allocate(Node { parent, ..Node::leaf(entries[0].slot, bounds) });
+        if entries.len() == 1 {
+            self.record(entries[0].slot, at);
+        } else {
+            let axis = (bounds.hi - bounds.lo).max_position();
             let middle = entries.len() / 2;
             let centre = |p: &Proxy| p.bounds.lo[axis] + p.bounds.hi[axis];
             entries.select_nth_unstable_by(middle, |a, b| centre(a).total_cmp(&centre(b)).then(a.slot.cmp(&b.slot)));
             let (left, right) = entries.split_at_mut(middle);
-            self.nodes[index].left = self.branch(left);
-            self.nodes[index].right = self.branch(right);
+            let left = self.branch(left, at);
+            let right = self.branch(right, at);
+            self.nodes[at].left = left;
+            self.nodes[at].right = right;
+            self.update(at);
         }
-        index
+        at
     }
 
-    fn overlaps(&self, bounds: Bounds, mut found: impl FnMut(usize, usize)) {
-        if !self.nodes.is_empty() { self.query(0, bounds, &mut found); }
+    fn update(&mut self, at: usize) {
+        let n = self.nodes[at];
+        self.nodes[at].bounds = self.nodes[n.left].bounds.join(self.nodes[n.right].bounds);
+        self.nodes[at].height = 1 + self.nodes[n.left].height.max(self.nodes[n.right].height);
     }
 
-    fn query(&self, at: usize, bounds: Bounds, found: &mut impl FnMut(usize, usize)) {
+    fn replace(&mut self, parent: usize, old: usize, new: usize) {
+        if parent == NONE { self.root = new; }
+        else if self.nodes[parent].left == old { self.nodes[parent].left = new; }
+        else { debug_assert_eq!(self.nodes[parent].right, old); self.nodes[parent].right = new; }
+        self.nodes[new].parent = parent;
+    }
+
+    fn refit(&mut self, mut at: usize) {
+        while at != NONE {
+            let n = self.nodes[at];
+            let (tall, short) = if self.nodes[n.left].height > self.nodes[n.right].height { (n.left, n.right) } else { (n.right, n.left) };
+            if self.nodes[tall].height > self.nodes[short].height + 1 {
+                let t = self.nodes[tall];
+                let (keep, adopt) = if self.nodes[t.left].height > self.nodes[t.right].height { (t.left, t.right) } else { (t.right, t.left) };
+                self.replace(n.parent, at, tall);
+                self.nodes[tall].left = at;
+                self.nodes[tall].right = keep;
+                self.nodes[at].parent = tall;
+                self.nodes[at].left = short;
+                self.nodes[at].right = adopt;
+                self.nodes[adopt].parent = at;
+                self.update(at);
+                at = tall;
+            }
+            self.update(at);
+            at = self.nodes[at].parent;
+        }
+    }
+
+    fn insert(&mut self, leaf: usize) {
+        if self.root == NONE { self.root = leaf; return; }
+        let bounds = self.nodes[leaf].bounds;
+        let mut sibling = self.root;
+        while self.nodes[sibling].left != NONE {
+            let n = self.nodes[sibling];
+            let cost = |at: usize| {
+                let b = self.nodes[at].bounds;
+                b.join(bounds).area() - b.area()
+            };
+            let left = cost(n.left);
+            let right = cost(n.right);
+            sibling = if left < right || (left == right && self.nodes[n.left].height < self.nodes[n.right].height) { n.left } else { n.right };
+        }
+        let old_parent = self.nodes[sibling].parent;
+        let parent = self.allocate(Node { parent: old_parent, left: sibling, right: leaf, bounds: bounds.join(self.nodes[sibling].bounds), height: 1 });
+        self.replace(old_parent, sibling, parent);
+        self.nodes[sibling].parent = parent;
+        self.nodes[leaf].parent = parent;
+        self.refit(parent);
+    }
+
+    fn detach(&mut self, leaf: usize) {
+        let parent = self.nodes[leaf].parent;
+        self.nodes[leaf].parent = NONE;
+        if parent == NONE { self.root = NONE; return; }
+        let p = self.nodes[parent];
+        let sibling = if p.left == leaf { p.right } else { p.left };
+        self.replace(p.parent, parent, sibling);
+        self.spare.push(parent);
+        self.refit(p.parent);
+    }
+
+    fn set(&mut self, slot: usize, bounds: Bounds) {
+        let leaf = self.leaves.get(slot).copied().unwrap_or(NONE);
+        if leaf == NONE {
+            let leaf = self.allocate(Node::leaf(slot, bounds));
+            self.record(slot, leaf);
+            self.insert(leaf);
+        } else if self.nodes[leaf].bounds != bounds {
+            let parent = self.nodes[leaf].parent;
+            if parent == NONE || self.nodes[parent].bounds.contains(bounds) {
+                self.nodes[leaf].bounds = bounds;
+                self.refit(parent);
+            } else {
+                self.detach(leaf);
+                self.nodes[leaf].bounds = bounds;
+                self.insert(leaf);
+            }
+        }
+    }
+
+    fn remove(&mut self, slot: usize) {
+        let Some(entry) = self.leaves.get_mut(slot) else { return };
+        let leaf = std::mem::replace(entry, NONE);
+        if leaf != NONE { self.detach(leaf); self.spare.push(leaf); }
+    }
+
+    fn overlaps(&self, bounds: Bounds, mut found: impl FnMut(usize)) {
+        if self.root != NONE { self.query(self.root, bounds, &mut found); }
+    }
+
+    fn query(&self, at: usize, bounds: Bounds, found: &mut impl FnMut(usize)) {
         let node = &self.nodes[at];
         if !node.bounds.overlaps(bounds) { return; }
-        if node.left == LEAF {
-            found(node.right, node.piece);
-        } else {
-            self.query(node.left, bounds, found);
-            self.query(node.right, bounds, found);
-        }
+        if node.left == NONE { found(node.right); }
+        else { self.query(node.left, bounds, found); self.query(node.right, bounds, found); }
     }
 }
 
@@ -89,10 +215,9 @@ struct BroadChunk {
 #[derive(Default)]
 pub(super) struct Broad {
     fixed: Tree,
-    static_shapes: Vec<usize>,
     resting: Tree,
-    by_slot: Vec<usize>,
     active: Vec<Proxy>,
+    listed: Vec<bool>,
     swept: Vec<(u64, Bounds)>,
     epoch: u64,
     scratch: Vec<Proxy>,
@@ -105,39 +230,56 @@ pub(super) struct Broad {
 
 impl Broad {
     pub fn topology(&mut self, bodies: &Bodies) {
-        self.static_shapes.clear();
         self.active.clear();
+        self.listed.clear();
+        self.listed.resize(bodies.shapes.len(), false);
         self.swept.clear();
         self.swept.resize(bodies.shapes.len(), (0, Bounds::default()));
         self.epoch = 1;
-        self.by_slot.resize(bodies.by_part.len(), 0);
-        for (index, shape) in bodies.shapes.iter().enumerate() {
-            let slot = shape.part.index as usize;
-            let first = bodies.part_shapes[shape.part_index].start;
-            self.by_slot[slot] = first;
-            if bodies.inv_mass[shape.body] == 0.0 { self.static_shapes.push(index); }
-        }
-        self.fixed_changed(bodies);
-    }
-
-    pub fn fixed_changed(&mut self, bodies: &Bodies) {
         self.scratch.clear();
-        for &index in &self.static_shapes {
-            let shape = &bodies.shapes[index];
-            let slot = shape.part.index as usize;
-            self.scratch.push(Proxy { slot, piece: index - self.by_slot[slot], bounds: Bounds::of(shape) });
+        for (slot, shape) in bodies.shapes.iter().enumerate() {
+            if bodies.inv_mass[shape.body] != 0.0 || !bodies.live(shape.body) { continue; }
+            let bounds = Bounds::of(shape);
+            if bounds.finite() { self.scratch.push(Proxy { slot, bounds }); }
         }
         self.fixed.build(&mut self.scratch);
     }
 
-    pub fn sleeping_changed(&mut self, bodies: &Bodies, sleep: &Sleep) {
-        self.scratch.clear();
-        for (index, shape) in bodies.shapes.iter().enumerate() {
-            if sleep.sleeping(shape.body) {
-                self.scratch.push(Proxy { slot: shape.part.index as usize, piece: index - bodies.part_shapes[shape.part_index].start, bounds: Bounds::of(shape) });
+    pub fn fixed_body(&mut self, bodies: &Bodies, body: BodyId) {
+        for index in bodies.meta[body].shapes.clone() {
+            let bounds = Bounds::of(&bodies.shapes[index]);
+            if bodies.inv_mass[body] == 0.0 && bodies.meta[body].valid && bounds.finite() {
+                self.fixed.set(index, bounds);
+            } else {
+                self.fixed.remove(index);
             }
         }
-        self.resting.build(&mut self.scratch);
+    }
+
+    pub fn sleeping_changed(&mut self, bodies: &Bodies, sleep: &mut Sleep) {
+        for i in 0..sleep.changed.len() {
+            let id = sleep.changed[i];
+            for index in bodies.meta[id].shapes.clone() {
+                let bounds = Bounds::of(&bodies.shapes[index]);
+                if sleep.sleeping(id) && bodies.live(id) && bounds.finite() { self.resting.set(index, bounds); }
+                else { self.resting.remove(index); }
+            }
+        }
+        sleep.changed.clear();
+    }
+
+    pub fn remove(&mut self, shapes: std::ops::Range<usize>) {
+        for index in shapes {
+            self.fixed.remove(index);
+            self.resting.remove(index);
+        }
+    }
+
+    pub fn reserve(&mut self, count: usize) {
+        if self.swept.len() < count {
+            self.swept.resize(count, (0, Bounds::default()));
+            self.listed.resize(count, false);
+        }
     }
 
     pub fn wake_neighbours(&mut self, bodies: &Bodies, body: BodyId) {
@@ -148,8 +290,8 @@ impl Broad {
         let m = &scene.meta[body];
         for shape in &scene.shapes[m.shapes.clone()] {
             let bounds = Bounds::of(shape).swept(Vec3::ZERO, 0.05);
-            self.resting.overlaps(bounds, |slot, piece| {
-                let other = &resting.shapes[self.by_slot[slot] + piece];
+            self.resting.overlaps(bounds, |index| {
+                let other = &resting.shapes[index];
                 if resting.meta[other.body].world == m.world && shape.allows(other) { self.wake.push(other.body); }
             });
         }
@@ -165,11 +307,10 @@ impl Broad {
     }
 
     pub fn find(&mut self, bodies: &Bodies, dt: f32, margin: f32, gravity: Option<Vec3>) {
-        let last = self.epoch;
         self.epoch += 1;
         for &id in &bodies.awake {
             let meta = &bodies.meta[id];
-            if meta.held || meta.shapes.is_empty() { continue; }
+            if !meta.valid || meta.held || meta.shapes.is_empty() { continue; }
             let (moved, spin) = match gravity {
                 Some(g) => ((bodies.velocity.linear[id] + g * dt) * dt, bodies.velocity.spin[id]),
                 None => (meta.predicted.moved, meta.predicted.omega),
@@ -179,13 +320,15 @@ impl Broad {
             for index in meta.shapes.clone() {
                 let shape = &bodies.shapes[index];
                 let bounds = Bounds::of(shape).swept(moved, margin);
-                if self.swept[index].0 != last { self.active.push(Proxy { slot: index, piece: 0, bounds }); }
+                if !bounds.finite() { continue; }
+                if !self.listed[index] { self.active.push(Proxy { slot: index, bounds }); self.listed[index] = true; }
                 self.swept[index] = (self.epoch, bounds);
             }
         }
         self.active.retain_mut(|proxy| {
             let (seen, bounds) = self.swept[proxy.slot];
             proxy.bounds = bounds;
+            if seen != self.epoch { self.listed[proxy.slot] = false; }
             seen == self.epoch
         });
         // Repair the prior sweep order in place. A bulk teleport or a new scene falls back to n log n.
@@ -226,9 +369,8 @@ impl Broad {
                 true
             };
             for (i, a) in self.active.iter().enumerate() {
-                self.fixed.overlaps(a.bounds, |slot, piece| { pair(a.slot, self.by_slot[slot] + piece); });
-                self.resting.overlaps(a.bounds, |slot, piece| {
-                    let index = self.by_slot[slot] + piece;
+                self.fixed.overlaps(a.bounds, |index| { pair(a.slot, index); });
+                self.resting.overlaps(a.bounds, |index| {
                     if pair(a.slot, index) { self.wake.push(bodies.shapes[index].body); }
                 });
                 for b in &self.active[i + 1..] {
@@ -272,7 +414,6 @@ impl Broad {
         }
         let fixed = &self.fixed;
         let resting = &self.resting;
-        let by_slot = &self.by_slot;
         let active = &self.active;
         let chunks = &mut self.chunks[..chunk_count];
         parallel::par_for_each_mut(chunks, plan.workers, |c, chunk| {
@@ -289,9 +430,8 @@ impl Broad {
             };
             for (offset, a) in active[start..end].iter().enumerate() {
                 let i = start + offset;
-                fixed.overlaps(a.bounds, |slot, piece| { push_pair(a.slot, by_slot[slot] + piece); });
-                resting.overlaps(a.bounds, |slot, piece| {
-                    let index = by_slot[slot] + piece;
+                fixed.overlaps(a.bounds, |index| { push_pair(a.slot, index); });
+                resting.overlaps(a.bounds, |index| {
                     if push_pair(a.slot, index) { chunk.wake.push(bodies.shapes[index].body); }
                 });
                 for b in &active[i + 1..] {
@@ -306,5 +446,36 @@ impl Broad {
         }
         #[cfg(test)]
         { self.last_chunks = chunk_count; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rigid_physics_static_tree_tracks_local_edits_and_reuses_leaves() {
+        let bounds = |x: f32, z: f32| Bounds { lo: Vec3::new(x, -1.0, z), hi: Vec3::new(x + 1.0, 1.0, z + 1.0) };
+        let mut tree = Tree::default();
+        let mut entries: Vec<_> = (0..256).map(|id| Some(bounds((id % 16) as f32 * 2.0, (id / 16) as f32 * 2.0))).collect();
+        for (id, b) in entries.iter().enumerate() { tree.set(id, b.unwrap()); }
+        let allocated = tree.nodes.len();
+        for k in 0..180 {
+            let id = (k * 73) % entries.len();
+            if k % 5 == 0 { tree.remove(id); entries[id] = None; }
+            else {
+                let b = bounds((k * 3 % 30) as f32, (k * 11 % 31) as f32);
+                tree.set(id, b);
+                entries[id] = Some(b);
+            }
+            let region = bounds((k % 17) as f32, (k % 9) as f32).swept(Vec3::splat(4.0), 0.0);
+            let mut found = Vec::new();
+            tree.overlaps(region, |i| found.push(i));
+            found.sort_unstable();
+            let expected: Vec<_> = entries.iter().enumerate().filter_map(|(i, b)| b.filter(|b| b.overlaps(region)).map(|_| i)).collect();
+            assert_eq!(found, expected);
+        }
+        assert_eq!(tree.nodes.len(), allocated);
+        assert!(tree.nodes[tree.root].height < 16);
     }
 }

@@ -1045,6 +1045,9 @@ pub(crate) fn run_done(emulator: &Emulator, args: &RecordArgs, host: &Host, ran:
         "errors": errors,
         "output": output,
     });
+    if let Some(scene) = &state.physics {
+        summary["physicsClock"] = scene.clock_summary(&state, engine.world().workspace);
+    }
     if let Some(timing) = state.physics.as_ref().and_then(|scene| scene.timing_summary()) {
         if let Some((_, server)) = engine.peer_server()
             && let Some(server_timing) = server.state.borrow().physics.as_ref().and_then(|scene| scene.timing_summary())

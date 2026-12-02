@@ -1,5 +1,5 @@
 use glam::Vec3;
-use super::{body::Bodies, broad::Pair};
+use super::{body::Bodies, broad::Pair, collide::{Manifold, Pose}};
 
 #[derive(Clone, Copy)]
 pub(super) struct Material {
@@ -10,7 +10,8 @@ pub(super) struct Material {
 }
 impl Material {
     pub fn from_properties(p: [f32; 6]) -> Self {
-        Self { friction: p[1], elasticity: p[2], fw: p[3], ew: p[4] }
+        let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
+        Self { friction: finite(p[1]), elasticity: finite(p[2]), fw: finite(p[3]), ew: finite(p[4]) }
     }
 
     pub fn combine(self, b: Self) -> (f32, f32) {
@@ -34,17 +35,60 @@ pub(super) struct Impulse {
 pub(super) struct Cache {
     pub normal: Vec3,
     pub points: [Impulse; 4],
+    anchors: [[Vec3; 2]; 4],
     pub len: usize,
 }
 
 impl Cache {
-    pub fn impulse(&self, feature: u32, normal: Vec3) -> Impulse {
-        if self.normal.dot(normal) >= 0.9 {
-            for p in &self.points[..self.len] {
-                if p.feature == feature { return *p; }
+    pub fn refresh(&mut self, manifold: &Manifold, a: &Pose, b: &Pose, slop: f32) {
+        let points = &manifold.points[..manifold.len as usize];
+        let (ra, rb) = (a.rot.transpose(), b.rot.transpose());
+        let mut anchors = [[Vec3::ZERO; 2]; 4];
+        for (pair, p) in anchors.iter_mut().zip(points) {
+            let half_depth = manifold.normal * (0.5 * p.depth);
+            // The narrowphase gives the midpoint between the two surface witnesses.
+            *pair = [ra * ((p.pos - a.pos) + half_depth), rb * ((p.pos - b.pos) - half_depth)];
+        }
+        let compatible = self.len != 0 && self.normal.dot(manifold.normal) >= 0.9;
+        let ordered = compatible && self.len == points.len() && points.iter().zip(&self.points).all(|(p, prior)| p.id == prior.feature);
+        if !ordered {
+            let old = self.points;
+            let mut used = [false; 4];
+            let mut matched = [false; 4];
+            for (i, p) in points.iter().enumerate() {
+                self.points[i] = Impulse { feature: p.id, ..Default::default() };
+                if compatible && let Some(j) = (0..self.len).find(|&j| !used[j] && old[j].feature == p.id) {
+                    self.points[i] = old[j];
+                    used[j] = true;
+                    matched[i] = true;
+                }
+            }
+            if compatible && matched[..points.len()].contains(&false) && used[..self.len].contains(&false) {
+                // A flush edge can change feature classification under a tiny rotation. Limit fallback
+                // to the overlap slop and a quarter of the closest corner spacing, on both surfaces.
+                let mut radius2 = slop * slop;
+                for (i, p) in points.iter().enumerate() {
+                    for other in &points[..i] { radius2 = radius2.min(p.pos.distance_squared(other.pos) * 0.0625); }
+                }
+                loop {
+                    let mut nearest = None;
+                    let mut best = radius2;
+                    for (i, now) in anchors[..points.len()].iter().enumerate().filter(|(i, _)| !matched[*i]) {
+                        for (j, prior) in self.anchors[..self.len].iter().enumerate().filter(|(j, _)| !used[*j]) {
+                            let distance = now[0].distance_squared(prior[0]).max(now[1].distance_squared(prior[1]));
+                            if distance <= radius2 && (nearest.is_none() || distance < best) { nearest = Some((i, j)); best = distance; }
+                        }
+                    }
+                    let Some((i, j)) = nearest else { break };
+                    self.points[i] = Impulse { feature: points[i].id, ..old[j] };
+                    used[j] = true;
+                    matched[i] = true;
+                }
             }
         }
-        Impulse { feature, ..Default::default() }
+        self.anchors = anchors;
+        self.normal = manifold.normal;
+        self.len = points.len();
     }
 }
 
@@ -52,7 +96,8 @@ impl Cache {
 pub(super) struct Contacts {
     pub current: Vec<(Pair, Cache)>,
     previous: Vec<(Pair, Cache)>,
-    remapped: Vec<usize>,
+    invalid: Vec<bool>,
+    touched: Vec<usize>,
 }
 
 impl Contacts {
@@ -76,37 +121,71 @@ impl Contacts {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.current.clear();
-        self.previous.clear();
-    }
-
     pub fn discard_reframed(&mut self, bodies: &Bodies) {
         self.current.retain(|(pair, _)| !bodies.meta[bodies.shapes[pair.0].body].reframe && !bodies.meta[bodies.shapes[pair.1].body].reframe);
         self.previous.clear();
     }
 
-    /// Adding an unrelated assembly can renumber the dense colliders supporting a warm stack.
-    pub fn remap(&mut self, old: &Bodies, new: &Bodies) {
-        self.previous.clear();
-        if self.current.is_empty() { return; }
-        self.remapped.clear();
-        self.remapped.resize(old.shapes.len(), usize::MAX);
-        for (id, m) in old.meta.iter().enumerate() {
-            if !old.same_assembly(id, new) { continue; }
-            for index in m.parts.clone() {
-                let Some((_, _, part)) = new.slot(old.parts[index]) else { continue };
-                let (before, after) = (&old.part_shapes[index], &new.part_shapes[part]);
-                if before.len() != after.len() { continue; }
-                for (a, b) in before.clone().zip(after.clone()) { self.remapped[a] = b; }
-            }
+    pub fn invalidate(&mut self, shapes: std::ops::Range<usize>) {
+        if shapes.is_empty() || self.current.is_empty() { return; }
+        if self.invalid.len() < shapes.end { self.invalid.resize(shapes.end, false); }
+        for i in shapes {
+            if !self.invalid[i] { self.invalid[i] = true; self.touched.push(i); }
         }
-        self.current.retain_mut(|(pair, _)| {
-            let (a, b) = (self.remapped[pair.0], self.remapped[pair.1]);
-            if a >= b || b == usize::MAX { return false; }
-            *pair = Pair(a, b);
-            true
-        });
-        self.current.sort_unstable_by_key(|(pair, _)| *pair);
+    }
+
+    pub fn finish_edits(&mut self) {
+        if self.touched.is_empty() { return; }
+        let removed = |i| self.invalid.get(i).copied().unwrap_or(false);
+        self.current.retain(|(pair, _)| !removed(pair.0) && !removed(pair.1));
+        for i in self.touched.drain(..) { self.invalid[i] = false; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rigid_physics_warm_starts_reidentified_corners_only_once_on_both_surfaces() {
+        use super::super::collide::ContactPoint;
+        let patch = |ids: [u32; 4], xs: [f32; 4], shift: Vec3| Manifold {
+            normal: Vec3::Y, len: 4, points: std::array::from_fn(|i| ContactPoint { id: ids[i], depth: 0.01, pos: shift + Vec3::X * xs[i] }),
+        };
+        let mut cache = Cache::default();
+        let initial = patch([1, 2, 3, 4], [0.0, 1.0, 2.0, 3.0], Vec3::ZERO);
+        cache.refresh(&initial, &Pose::IDENTITY, &Pose::IDENTITY, 0.05);
+        for (i, p) in cache.points.iter_mut().enumerate() {
+            p.normal = i as f32 + 1.0;
+            p.tangent = Vec3::Z * p.normal;
+        }
+        let shift = Vec3::new(72.0, 11.0, 50.0);
+        let pose = Pose { pos: shift, ..Pose::IDENTITY };
+        let changed = patch([33, 2, 44, 11], [2.00001, 1.00001, 3.00001, 0.00001], shift);
+        cache.refresh(&changed, &pose, &pose, 0.05);
+        assert_eq!(cache.points.map(|p| p.normal), [3.0, 2.0, 4.0, 1.0]);
+        assert_eq!(cache.points.map(|p| p.tangent.z), [3.0, 2.0, 4.0, 1.0]);
+        let mut crowded = patch([100, 11, 33, 200], [0.0, 0.001, 2.0, 5.0], shift);
+        cache.refresh(&crowded, &pose, &pose, 0.05);
+        assert_eq!(cache.points.map(|p| p.normal), [0.0, 1.0, 3.0, 0.0]);
+        crowded.points[1].id = 111;
+        let other = Pose { pos: shift + Vec3::X * 0.2, ..Pose::IDENTITY };
+        cache.refresh(&crowded, &pose, &other, 0.05);
+        assert_eq!(cache.points[1].normal, 0.0);
+        crowded.normal = Vec3::X;
+        cache.refresh(&crowded, &pose, &other, 0.05);
+        assert_eq!(cache.points.map(|p| p.normal), [0.0; 4]);
+    }
+
+    #[test]
+    fn rigid_physics_materials_use_their_own_friction_and_elasticity_weights() {
+        let a = Material::from_properties([1.0, 0.25, 0.0, 1.0, 3.0, 0.0]);
+        let b = Material::from_properties([1.0, 0.75, 1.0, 3.0, 1.0, 0.0]);
+        assert_eq!(a.combine(b), (0.625, 0.25));
+        assert_eq!(b.combine(a), a.combine(b));
+        let zero = Material::from_properties([1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(zero.combine(zero), (0.0, 0.0));
+        let invalid = Material::from_properties([1.0, f32::NAN, f32::INFINITY, 1.0, 1.0, 0.0]);
+        assert_eq!(invalid.combine(zero), (0.0, 0.0));
     }
 }

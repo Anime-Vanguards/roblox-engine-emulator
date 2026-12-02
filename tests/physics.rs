@@ -28,3 +28,13 @@ fn physics_traces_and_parity() {
         );
     }
 }
+
+#[test]
+fn historical_contact_position_peaks() {
+    let status = Command::new("node")
+        .args(["tests/contact_peaks.mjs", env!("CARGO_BIN_EXE_ree")])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("run the historical contact scenarios");
+    assert!(status.success(), "historical contact position changed");
+}

@@ -351,7 +351,7 @@ impl Groups {
     /// on that ([`Resolved::charge`]); a loopback client hears of it. `outside`: [`Groups::server_only`] found the WorldModel
     /// outside the DataModel, so there are no parts to work out and no walk up to look for it again.
     fn changed(&self, engine: &Engine, world: Owner, ids: bool, outside: bool) {
-        if engine.options.physics && let Some(scene) = &mut engine.state.borrow_mut().physics { scene.geometry_changed(); }
+        if engine.options.physics && world == Owner::Shared && let Some(scene) = &mut engine.state.borrow_mut().physics { scene.geometry_changed(); }
         if ids {
             self.tracking.set(true);
             if !outside {
@@ -387,7 +387,7 @@ impl Groups {
         if held && follows == followed {
             return;
         }
-        if engine.options.physics && let Some(scene) = &mut engine.state.borrow_mut().physics { scene.geometry_changed(); }
+        if engine.options.physics && world == Owner::Shared && let Some(scene) = &mut engine.state.borrow_mut().physics { scene.geometry_changed(); }
         self.tracking.set(follows);
         match world {
             Owner::Shared => *self.registry.borrow_mut() = registry,

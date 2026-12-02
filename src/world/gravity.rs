@@ -113,6 +113,87 @@ pub(super) struct Setup {
     corner_part: Option<ClassId>,
 }
 
+// Values for the DOM parts that have published motion. Page the slot index so a late-created loose
+// part in a large static scene needs just one page. Live values themselves remain dense.
+const PART_PAGE: usize = 128;
+
+#[derive(Default)]
+struct PartMap<T> {
+    pages: Vec<Option<Box<[u32; PART_PAGE]>>>,
+    rows: Vec<(InstanceId, T)>,
+}
+
+impl<T> PartMap<T> {
+    fn index(&self, id: &InstanceId) -> Option<usize> {
+        let slot = id.index as usize;
+        let page = self.pages.get(slot / PART_PAGE)?.as_deref()?;
+        let row = page[slot % PART_PAGE].checked_sub(1)? as usize;
+        (self.rows[row].0 == *id).then_some(row)
+    }
+
+    fn get(&self, id: &InstanceId) -> Option<&T> { self.index(id).map(|row| &self.rows[row].1) }
+    fn contains_key(&self, id: &InstanceId) -> bool { self.index(id).is_some() }
+    fn is_empty(&self) -> bool { self.rows.is_empty() }
+    fn len(&self) -> usize { self.rows.len() }
+    fn keys(&self) -> impl Iterator<Item = &InstanceId> { self.rows.iter().map(|(id, _)| id) }
+
+    fn remove(&mut self, id: &InstanceId) -> Option<T> {
+        let row = self.index(id)?;
+        let slot = id.index as usize;
+        self.pages[slot / PART_PAGE].as_mut()?[slot % PART_PAGE] = 0;
+        let (_, value) = self.rows.swap_remove(row);
+        if let Some((moved, _)) = self.rows.get(row) {
+            let slot = moved.index as usize;
+            self.pages[slot / PART_PAGE].as_mut().expect("live part page")[slot % PART_PAGE] = row as u32 + 1;
+        }
+        Some(value)
+    }
+}
+
+impl<T: Default> PartMap<T> {
+    fn get_or_default(&mut self, id: InstanceId) -> &mut T {
+        let slot = id.index as usize;
+        let page = slot / PART_PAGE;
+        if page >= self.pages.len() { self.pages.resize_with(page + 1, || None); }
+        let page = self.pages[page].get_or_insert_with(|| Box::new([0; PART_PAGE]));
+        let index = &mut page[slot % PART_PAGE];
+        if *index == 0 {
+            self.rows.push((id, T::default()));
+            *index = self.rows.len() as u32;
+        }
+        let (owner, value) = &mut self.rows[*index as usize - 1];
+        if *owner != id {
+            *owner = id;
+            *value = T::default();
+        }
+        value
+    }
+
+    fn insert(&mut self, id: InstanceId, value: T) { *self.get_or_default(id) = value; }
+}
+
+#[cfg(test)]
+mod part_map_tests {
+    use super::*;
+
+    #[test]
+    fn published_motion_follows_a_reused_slot_and_a_moved_dense_row() {
+        let a = InstanceId { index: 3, generation: 1 };
+        let b = InstanceId { index: 100_003, generation: 7 };
+        let next = InstanceId { generation: 8, ..b };
+        let mut map = PartMap::<u8>::default();
+        map.insert(a, 2);
+        map.insert(b, 5);
+        assert_eq!(map.remove(&a), Some(2));
+        assert_eq!(map.get(&b), Some(&5));
+        assert_eq!(*map.get_or_default(next), 0);
+        assert_eq!(map.remove(&b), None);
+        assert_eq!(map.keys().copied().collect::<Vec<_>>(), [next]);
+        assert_eq!(map.remove(&next), Some(0));
+        assert!(map.is_empty());
+    }
+}
+
 /// The free-fall state of one engine (in [`State`]).
 #[derive(Default)]
 pub struct Gravity {
@@ -124,31 +205,29 @@ pub struct Gravity {
     /// Unanchored parts that entered the Workspace, in order (checked each step)
     loose: Vec<InstanceId>,
     listed: FxHashSet<InstanceId>,
-    /// Each falling part's velocity (the parts physics has moved)
-    velocity: FxHashMap<InstanceId, Vec3>,
+    /// Each falling part's assembly linear velocity and world spin. Presence marks its first step complete.
+    flight: PartMap<(Vec3, Vec3)>,
     /// Falling parts something else moved too (a script's CFrame write, a joint carrying them)
-    steered: FxHashSet<InstanceId>,
+    steered: PartMap<()>,
     /// While the step writes its own moves
     stepping: bool,
     /// The parts Player:AddReplicationFocus added, in order
     added: Vec<InstanceId>,
     /// Falling parts whose assembly started about a focus (held to its reach)
-    bounded: FxHashSet<InstanceId>,
-    /// Each flying part's spin (world, rad/s), its assembly's
-    spin: FxHashMap<InstanceId, Vec3>,
+    bounded: PartMap<()>,
     /// Impulses applied since the last step, by part: linear (ApplyImpulse) and angular
-    impulses: FxHashMap<InstanceId, (Vec3, Vec3)>,
+    impulses: PartMap<(Vec3, Vec3)>,
     /// Each part's own motion, as a client's physics body keeps it: the velocity of its position and the spin. A velocity write
     /// sets its assembly root's ([`assign`]), a simulation step each part's it moves ([`fly`]); none reads zero. An assembly reads its
     /// motion from its root's, so a part that leaves its root's assembly, or becomes its assembly's root, takes what its own body
     /// holds ([`assemblies_changed`])
-    bodies: FxHashMap<InstanceId, (Vec3, Vec3)>,
+    bodies: PartMap<(Vec3, Vec3)>,
     /// The parts whose velocities, spin or body are not all zero (world/joints.rs `motion` follows whether there is any)
-    moving: FxHashSet<InstanceId>,
+    moving: PartMap<()>,
     /// The parts a client works out again at the next read of where one is or how it moves ([`placed_read`]), and why: [`STALE_STEP`]
     /// (a simulation step moved its assembly), [`STALE_MOTION`] (a velocity write, a join, a split or a re-root changed its assembly's
     /// motion, so its body may not hold it)
-    stale: FxHashMap<InstanceId, u8>,
+    stale: PartMap<u8>,
     /// Reusable per-step scratch buffers ([`step`])
     step_candidates: Vec<InstanceId>,
     step_visited: Vec<(u32, u32)>,
@@ -173,12 +252,12 @@ impl Gravity {
 
     /// Whether physics has moved a part.
     pub fn moved(&self, id: InstanceId) -> bool {
-        self.velocity.contains_key(&id)
+        self.flight.contains_key(&id)
     }
 
     /// Whether a part physics moves was also moved by something else since.
     pub fn steered(&self, id: InstanceId) -> bool {
-        self.steered.contains(&id)
+        self.steered.contains_key(&id)
     }
 }
 
@@ -276,8 +355,10 @@ pub fn install(engine: &Rc<Engine>) {
         if state.gravity.stepping {
             return;
         }
-        if name == setup.cframe && state.gravity.velocity.contains_key(&id) {
-            state.gravity.steered.insert(id);
+        if legacy_flight && name == setup.anchored && in_workspace(state, &reflection_for_property, &setup, id) {
+            note(state, &reflection_for_property, &setup, id);
+        } else if name == setup.cframe && state.gravity.flight.contains_key(&id) {
+            state.gravity.steered.insert(id, ());
         } else if name == setup.velocity || Some(name) == setup.assembly_linear {
             assign(state, &reflection_for_property, &setup, id, name, false);
         } else if Some(name) == setup.assembly_angular || Some(name) == setup.rot_velocity {
@@ -289,15 +370,14 @@ pub fn install(engine: &Rc<Engine>) {
         if gravity.listed.remove(&id) {
             gravity.loose.retain(|&part| part != id);
         }
-        gravity.velocity.remove(&id);
+        gravity.flight.remove(&id);
         gravity.steered.remove(&id);
         gravity.bounded.remove(&id);
-        gravity.spin.remove(&id);
         gravity.impulses.remove(&id);
         gravity.added.retain(|&focus| focus != id);
         gravity.bodies.remove(&id);
         gravity.stale.remove(&id);
-        if gravity.moving.remove(&id) {
+        if gravity.moving.remove(&id).is_some() {
             state.joints.motion = !state.gravity.moving.is_empty();
         }
     }));
@@ -468,12 +548,12 @@ pub(super) fn within_reach(state: &mut State, setup: &Setup, component: &[Instan
         // one 200 off fell on past 530)
         let (centre, radius_of) = bounds(state, setup, component, spheres);
         let within = |focus: &Focus| focus.at.distance(centre) + radius_of <= focus.reach;
-        let simulates = if state.gravity.velocity.contains_key(&part) {
-            !state.gravity.bounded.contains(&part) || foci.iter().any(within)
+        let simulates = if state.gravity.flight.contains_key(&part) {
+            !state.gravity.bounded.contains_key(&part) || foci.iter().any(within)
         } else {
             let starts = foci.iter().any(|focus| within(focus) || focus.added && focus.at.distance(centre) >= radius_of && focus.at.distance(centre) <= radius);
             if starts && foci.iter().any(|focus| focus.at.distance(centre) < radius_of) {
-                state.gravity.bounded.extend(component.iter().copied());
+                for &member in component { state.gravity.bounded.insert(member, ()); }
             }
             starts
         };
@@ -598,10 +678,13 @@ pub fn step(engine: &Engine, delta: f64) {
 }
 
 impl Gravity {
+    fn record_flight(&mut self, part: InstanceId, linear: Vec3, spin: Vec3) {
+        self.flight.insert(part, (linear, if spin == Vec3::ZERO { Vec3::ZERO } else { spin }));
+    }
+
     pub(super) fn left_flight(&mut self, part: InstanceId) {
-        self.velocity.remove(&part);
+        self.flight.remove(&part);
         self.bounded.remove(&part);
-        self.spin.remove(&part);
     }
 }
 
@@ -729,14 +812,20 @@ pub(super) fn has_partial_mesh_mass(state: &State, setup: &Setup, assembly: &[In
 /// The body of an assembly's parts (`assembly`, its root first: joints::assembly_parts), each counted as the assembly reads count
 /// it (a Massless part but the root weighs nothing), its centre worked out about the root as they work it out (joints::mass_centre).
 pub(super) fn body_of(state: &State, setup: &Setup, assembly: &[InstanceId]) -> Body {
-    body_with_scratch(state, setup, assembly, &mut Vec::new())
+    body_with_scratch(state, setup, assembly, &mut Vec::new(), |i, p| local_mass(state, setup, i, p))
 }
 
+pub(super) type LocalMass = (f32, Mat3, Vec3);
 pub(super) type MassParts = Vec<(Affine3A, Vec3, f32, Mat3)>;
 
-pub(super) fn body_with_scratch(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts) -> Body {
+pub(super) fn local_mass(state: &State, setup: &Setup, index: usize, part: InstanceId) -> LocalMass {
+    if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body(state, setup, part) }
+}
+
+pub(super) fn body_with_scratch(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts,
+    local: impl Fn(usize, InstanceId) -> LocalMass) -> Body {
     let sample = |index, part| {
-        let (mass, own, centre) = if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body(state, setup, part) };
+        let (mass, own, centre) = local(index, part);
         let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
         let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
         (at, point, mass, own)
@@ -778,7 +867,7 @@ fn assign(state: &mut State, reflection: &Reflection, setup: &Setup, id: Instanc
         return;
     }
     let Some(value) = state.dom.raw_get(id, name).and_then(frame::vector_of) else { return };
-    let flying = state.gravity.velocity.contains_key(&id);
+    let flying = state.gravity.flight.contains_key(&id);
     // (a script's write sets the assembly: each other part of it costs a client 4.5 ns, cost.rs ASSEMBLY_VELOCITY_PART)
     if !state.quiet_write {
         let others = joints::assembly_size(state, reflection, id) - 1;
@@ -809,6 +898,15 @@ fn assign(state: &mut State, reflection: &Reflection, setup: &Setup, id: Instanc
     write_motion(state, setup, &parts, offset, flying);
 }
 
+/// Motion at a point on a fixed assembly, relative to its authored root position.
+pub(super) fn anchored_point_velocity(state: &State, root: InstanceId, point: Vec3) -> (Vec3, Vec3) {
+    let Some(&(linear, spin)) = state.gravity.bodies.get(&root) else { return (Vec3::ZERO, Vec3::ZERO) };
+    if spin == Vec3::ZERO { return (linear, spin); }
+    let setup = state.gravity.setup.as_ref().expect("installed gravity");
+    let origin = Vec3::from(frame::affine_of(state.dom.raw_get(root, setup.cframe)).translation);
+    (linear + spin.cross(point - origin), spin)
+}
+
 /// Sets `part`'s body ([`Gravity::bodies`]).
 fn set_body(state: &mut State, part: InstanceId, velocity: Vec3, spin: Vec3) {
     if velocity == Vec3::ZERO && spin == Vec3::ZERO {
@@ -824,6 +922,9 @@ fn set_body(state: &mut State, part: InstanceId, velocity: Vec3, spin: Vec3) {
 /// (`flying`) flies on with it.
 fn write_motion(state: &mut State, setup: &Setup, parts: &[InstanceId], offset: Vec3, flying: bool) {
     let root = parts[0];
+    if let Some(scene) = &mut state.physics && parts.len() > 1 && state.dom.boolean(root, setup.anchored) == Some(true) {
+        scene.conveyor_changed(root);
+    }
     let (at_root, spin) = state.gravity.bodies.get(&root).copied().unwrap_or((Vec3::ZERO, Vec3::ZERO));
     let position = |state: &State, part: InstanceId| Vec3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).translation);
     let linear = at_root + spin.cross(offset);
@@ -837,21 +938,16 @@ fn write_motion(state: &mut State, setup: &Setup, parts: &[InstanceId], offset: 
         }
         state.dom.bump_version(part);
         if flying {
-            state.gravity.velocity.insert(part, linear);
-            if spin == Vec3::ZERO {
-                state.gravity.spin.remove(&part);
-            } else {
-                state.gravity.spin.insert(part, spin);
-            }
+            state.gravity.record_flight(part, linear, spin);
         }
         let still = own == Vec3::ZERO && linear == Vec3::ZERO && spin == Vec3::ZERO && !state.gravity.bodies.contains_key(&part);
         if still {
             state.gravity.moving.remove(&part);
         } else {
-            state.gravity.moving.insert(part);
+            state.gravity.moving.insert(part, ());
         }
         // (its assembly's motion changed: a client works it out again at the part's next placed read, keeping it in its body)
-        *state.gravity.stale.entry(part).or_default() |= STALE_MOTION;
+        *state.gravity.stale.get_or_default(part) |= STALE_MOTION;
     }
     state.joints.motion = !state.gravity.moving.is_empty();
 }
@@ -879,7 +975,7 @@ pub(super) fn hold(state: &mut State, setup: &Setup, root: InstanceId, parts: &[
         let own = at_root + spin.cross(position(state, part) - root_at);
         set_body(state, part, own, spin);
         if state.gravity.bodies.contains_key(&part) {
-            state.gravity.moving.insert(part);
+            state.gravity.moving.insert(part, ());
         }
         state.gravity.stale.remove(&part);
     }
@@ -923,7 +1019,7 @@ pub(crate) fn cloned(engine: &Engine, pairs: &[(InstanceId, InstanceId)]) {
         let (velocity, spin) = (vector(&state, copy, Some(setup.velocity)), vector(&state, copy, setup.rot_velocity));
         if velocity != Vec3::ZERO || spin != Vec3::ZERO {
             set_body(&mut state, copy, velocity, spin);
-            state.gravity.moving.insert(copy);
+            state.gravity.moving.insert(copy, ());
             state.joints.motion = true;
         }
     }
@@ -1046,14 +1142,14 @@ pub(crate) fn assemblies_changed(state: &mut State, reflection: &Reflection) {
         let still = !gravity.bodies.contains_key(&parts[0])
             && if gravity.moving.len() < parts.len() {
                 let set: FxHashSet<InstanceId> = parts.iter().copied().collect();
-                !gravity.moving.iter().any(|part| set.contains(part))
+                !gravity.moving.keys().any(|part| set.contains(part))
             } else {
-                !parts.iter().any(|part| gravity.moving.contains(part))
+                !parts.iter().any(|part| gravity.moving.contains_key(part))
             };
         if still {
             continue;
         }
-        let flying = parts.iter().any(|part| state.gravity.velocity.contains_key(part));
+        let flying = parts.iter().any(|part| state.gravity.flight.contains_key(part));
         write_motion(state, &setup, &parts, offset, flying);
     }
     let mut seeds = seeds;
@@ -1089,15 +1185,13 @@ pub(super) struct Input {
 }
 
 pub(super) fn take_motion(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId) -> Input {
-    let first = !state.gravity.velocity.contains_key(&part);
+    let flight = state.gravity.flight.get(&part).copied();
     let read = |state: &State, name: Option<NameId>| name.and_then(|name| state.dom.raw_get(part, name)).and_then(frame::vector_of);
-    let (linear, spin) = if first {
+    let (linear, spin) = flight.unwrap_or_else(|| {
         let linear = read(state, setup.assembly_linear).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, Some(setup.velocity))).unwrap_or(Vec3::ZERO);
         let spin = read(state, setup.assembly_angular).filter(|v| *v != Vec3::ZERO).or_else(|| read(state, setup.rot_velocity)).unwrap_or(Vec3::ZERO);
         (linear, spin)
-    } else {
-        (state.gravity.velocity[&part], state.gravity.spin.get(&part).copied().unwrap_or(Vec3::ZERO))
-    };
+    });
     let (mut push, mut twist) = (Vec3::ZERO, Vec3::ZERO);
     for other in component {
         if let Some((pushed, twisted)) = state.gravity.impulses.remove(other) {
@@ -1105,7 +1199,7 @@ pub(super) fn take_motion(state: &mut State, setup: &Setup, component: &[Instanc
             twist += twisted;
         }
     }
-    Input { linear, spin, push, twist, first }
+    Input { linear, spin, push, twist, first: flight.is_none() }
 }
 
 #[derive(Clone, Copy)]
@@ -1113,15 +1207,47 @@ pub(super) struct Motion {
     pub linear: Vec3,
     pub omega: Vec3,
     pub moved: Vec3,
+    /// Integrated absolute origin for a single part whose origin is its mass centre.
+    pub single_position: Option<Vec3>,
     pub turn: Quat,
     pub centre: Option<Vec3>,
 }
 
+/// State of a single freely moving part on the rigid solver's physical clock.
+#[derive(Clone, Copy)]
+pub(super) struct SinglePartFlight {
+    pub centre: Vec3,
+    pub mass: f32,
+    pub isotropic: bool,
+    pub centred: bool,
+}
+
+/// Last physical translation, retained if a faster step starts before its end.
+#[derive(Default)]
+pub(super) struct FlightDrift {
+    start: Vec3,
+    dt: f32,
+}
+
+#[inline]
+pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 {
+    match mass {
+        Some((mass, inverse)) => (g * mass) * dt * inverse,
+        None => g * dt,
+    }
+}
+
 /// The flight and the two velocities after applying pending impulses, before integrating gravity.
-pub(super) fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
-    let Input { mut linear, spin, push, twist, first } = input;
+fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
+    let steps = if input.first { 4 } else { 1 };
+    let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
+    flight_steps(input, body, g, None, &mut FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
+}
+
+pub(super) fn flight_steps(input: Input, body: Option<Body>, g: Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
+    mut next: impl FnMut(Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
+    let Input { mut linear, spin, push, twist, .. } = input;
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO;
-    let steps = if first { 4 } else { 1 };
     if let Some(body) = &body && push != Vec3::ZERO && body.mass > 0.0 {
         linear += push / body.mass;
     }
@@ -1129,38 +1255,79 @@ pub(super) fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) ->
     let turning = body.as_ref().filter(|body| wants_spin && body.inertia.determinant().abs() > 1e-12);
     let inverse = turning.map(|body| body.inertia.inverse()).unwrap_or(Mat3::ZERO);
     let mut momentum = turning.map(|body| body.inertia * spin + twist).unwrap_or(Vec3::ZERO);
+    let isotropic = part.is_some_and(|p| p.isotropic) && turning.is_some();
+    let mut free_spin = spin;
     let initial_linear = linear;
-    let initial_spin = if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+    let mut angular_kick = if isotropic && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
+    let initial_spin = if isotropic { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+    let mut prior_spin = initial_spin;
 
-    let h = dt / steps as f32;
-    let mut moved = Vec3::ZERO;
+    // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
+    // from g * dt at gravity 24. At gravity 196.2 the same order retains all seed/spinning-cube velocities.
+    let origin = part.map_or(Vec3::ZERO, |p| p.centre);
+    let mass = part.map(|p| (p.mass, p.mass.recip()));
+    let mut position = origin;
     let mut turn = Quat::IDENTITY;
     let spin_at = |turn: Quat, momentum: Vec3| {
         let rotation = Mat3::from_quat(turn);
         rotation * (inverse * (rotation.transpose() * momentum))
     };
-    for _ in 0..steps {
-        linear += g * h;
-        moved += linear * h;
+    while let Some((h, overlap)) = next(linear) {
+        if overlap > 0.0 {
+            // Studio interpolates between the two rounded physical poses. The
+            // earlier gravity and damping impulses still span the whole old step.
+            let fraction = 1.0 - overlap / drift.dt;
+            position = drift.start + (position - drift.start) * fraction;
+            if prior_spin != Vec3::ZERO {
+                turn = (Quat::from_scaled_axis(-prior_spin * overlap) * turn).normalize();
+            }
+        }
+        *drift = FlightDrift { start: position, dt: h };
+        linear += gravity_delta(g, h, mass);
+        position += linear * h;
         if turning.is_some() {
-            momentum *= (-SPIN_DECAY * h).exp();
-            let omega = spin_at(turn, momentum);
+            let omega = if isotropic {
+                // free-spin-40 measured all three multipliers and the first undamped angular impulse.
+                let factor = if h == 1.0 / 240.0 { f32::from_bits(0x3f7ff1fd) }
+                    else if h == 1.0 / 120.0 { f32::from_bits(0x3f7fe3fd) }
+                    else if h == 1.0 / 60.0 { f32::from_bits(0x3f7fc7fd) }
+                    else { (-0.051295 * h).exp() };
+                free_spin = free_spin * factor + std::mem::take(&mut angular_kick);
+                free_spin
+            } else {
+                momentum *= (-SPIN_DECAY * h).exp();
+                spin_at(turn, momentum)
+            };
+            prior_spin = omega;
             let angle = omega.length() * h;
             if angle > 0.0 {
                 turn = (Quat::from_axis_angle(omega / omega.length(), angle) * turn).normalize();
             }
         }
     }
-    let omega = if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
+    let omega = if isotropic { free_spin + angular_kick } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
     let centre = turning.map(|body| body.centre);
-    (Motion { linear, omega, moved, turn, centre }, initial_linear, initial_spin)
+    let moved = if part.is_some() { position - origin } else { position };
+    let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
+    (Motion { linear, omega, moved, single_position, turn, centre }, initial_linear, initial_spin)
 }
 
 pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
     component: &[InstanceId], part: InstanceId, motion: Motion) {
-    let Motion { linear, omega, moved, turn, centre } = motion;
+    publish_motion::<false>(state, reflection, hooks, setup, component, part, motion);
+}
+
+pub(super) fn publish_invalid_rotation(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
+    component: &[InstanceId], part: InstanceId, motion: Motion) {
+    publish_motion::<true>(state, reflection, hooks, setup, component, part, motion);
+}
+
+fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
+    component: &[InstanceId], part: InstanceId, motion: Motion) {
+    let Motion { mut linear, mut omega, moved, single_position, turn, centre } = motion;
+    if INVALID_ROTATION { linear = Vec3::NAN; omega = Vec3::NAN; }
     // (a step that moves the assembly leaves its parts for a client to work out again at their next placed read: placed_read)
-    let moves = moved != Vec3::ZERO || turn != Quat::IDENTITY;
+    let moves = INVALID_ROTATION || moved != Vec3::ZERO || turn != Quat::IDENTITY;
     state.gravity.stepping = true;
     state.quiet_write = true;
     let hook_cf = hooks.has_active_property_hooks(state, setup.cframe);
@@ -1175,7 +1342,7 @@ pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks,
     let mut first_cframe_changed = part;
     let mut frame_spare = state.gravity.frame_spare.take();
     for &other in component {
-        let (mask, velocity) = state.dom.write_part_motion(
+        let (mask, velocity) = state.dom.write_part_motion::<INVALID_ROTATION>(
             other,
             setup.cframe,
             setup.velocity,
@@ -1183,6 +1350,7 @@ pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks,
             setup.assembly_angular,
             setup.rot_velocity,
             moved,
+            single_position,
             turn,
             centre,
             linear,
@@ -1216,14 +1384,9 @@ pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks,
                 hooks.run_property_changed(state, other, name);
             }
         }
-        state.gravity.velocity.insert(other, linear);
-        if omega != Vec3::ZERO {
-            state.gravity.spin.insert(other, omega);
-        } else if !state.gravity.spin.is_empty() {
-            state.gravity.spin.remove(&other);
-        }
+        state.gravity.record_flight(other, linear, omega);
         set_body(state, other, velocity, omega);
-        state.gravity.moving.insert(other);
+        state.gravity.moving.insert(other, ());
         if moves {
             state.gravity.stale.insert(other, STALE_STEP);
         } else if !state.gravity.stale.is_empty() {
@@ -1344,10 +1507,16 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             let centre = at.map(|_| assembly(engine, &setup, id, true).centre);
             let mut state = engine.state.borrow_mut();
             if state.dom.boolean(id, setup.anchored) == Some(false) {
+                // An excluded visual still transmits an explicit impulse to its mobile carrier.
+                let target = if state.physics.as_ref().is_some_and(|scene| scene.untracked_visual(&state.dom, id)) {
+                    let root = joints::grid_root(&mut state, &engine.reflection, id);
+                    if state.dom.boolean(root, setup.anchored) == Some(true) { return Ok(crate::lua::none()); }
+                    root
+                } else { id };
                 if let Some(physics) = &mut state.physics {
-                    physics.motion_changed(id);
+                    physics.motion_changed(target);
                 }
-                let entry = state.gravity.impulses.entry(id).or_default();
+                let entry = state.gravity.impulses.get_or_default(target);
                 match (kind, at, centre) {
                     (0, ..) => entry.0 += impulse,
                     (1, ..) => entry.1 += impulse,

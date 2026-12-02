@@ -4820,8 +4820,23 @@ pub fn convert_model(engine: &Engine, dom: &WeakDom, parent: Option<InstanceId>)
     convert_instances(engine, dom, dom.root().children(), parent)
 }
 
+fn workspace_stepping(reflection: &Reflection, source: &rbx_dom_weak::Instance) -> Option<EnumItemId> {
+    if source.class.as_str() != "Workspace" { return None; }
+    let property = "PhysicsSteppingMethod";
+    let rbx_dom_weak::types::Variant::Enum(item) = source.properties.get(&rbx_dom_weak::ustr(property))? else { return None };
+    dom_enum_value(reflection, "Workspace", property, item.to_u32())?.as_enum()
+}
+
+fn mount_stepping(engine: &Engine, target: InstanceId, method: Option<EnumItemId>) {
+    if engine.options.physics && target == engine.world().workspace && let Some(method) = method
+        && let Some(name) = engine.reflection.name_id("PhysicsSteppingMethod") {
+        core::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, target, name, Value::EnumItem(method));
+    }
+}
+
 struct SnapshotRoot {
     name: String,
+    stepping: Option<EnumItemId>,
     class: String,
     as_root: ModelPlan,
     as_children: Option<ModelPlan>,
@@ -4844,6 +4859,7 @@ impl SnapshotPlan {
                 let as_children = is_service.then(|| ModelPlan::clone_compacted(&ModelPlan::new(reflection, dom, source.children())));
                 SnapshotRoot {
                     name: source.name.clone(),
+                    stepping: workspace_stepping(reflection, source),
                     class: source.class.to_string(),
                     as_root,
                     as_children,
@@ -4864,7 +4880,10 @@ impl SnapshotPlan {
                 })
             });
             match (existing, &root.as_children) {
-                (Some(existing), Some(children)) => result.extend(children.instantiate(engine, Some(existing))),
+                (Some(existing), Some(children)) => {
+                    mount_stepping(engine, existing, root.stepping);
+                    result.extend(children.instantiate(engine, Some(existing)));
+                }
                 _ => result.extend(root.as_root.instantiate(engine, Some(parent))),
             }
         }
@@ -4918,6 +4937,7 @@ pub fn load_snapshot(engine: &Engine, path: &Path, parent: InstanceId) -> Result
                 })
             };
             if let Some(existing) = existing {
+                if engine.options.physics { mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source)); }
                 result.extend(convert_instances(engine, &dom, source.children(), Some(existing)));
             } else {
                 result.extend(convert_instances(engine, &dom, &[root], Some(parent)));
@@ -4941,6 +4961,7 @@ pub fn load_snapshot(engine: &Engine, path: &Path, parent: InstanceId) -> Result
             })
         };
         if let Some(existing) = existing {
+            if engine.options.physics { mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source)); }
             result.extend(convert_instances(engine, &dom, source.children(), Some(existing)));
         } else {
             result.extend(convert_instances(engine, &dom, &[root], Some(parent)));

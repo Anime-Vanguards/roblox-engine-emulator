@@ -1,17 +1,20 @@
 use std::cmp::Reverse;
 use glam::{Mat3, Vec3};
-use super::{body::{Bodies, Velocities}, broad::Pair, collide::{Manifold, Shape, collide}, contact::{Cache, Contacts, Impulse}, island::Islands, parallel, rows::{Jacobian, Row}};
+use super::{Substep, body::{Bodies, Velocities}, broad::Pair, collide::{Manifold, Shape, collide}, contact::{Cache, Contacts, Impulse}, island::Islands, parallel, rows::{Jacobian, Row}};
 
 // The contact shell and PGS sweep count are solver parameters. Separated points enforce a non-crossing velocity.
 pub(super) const MARGIN: f32 = 0.0;
 // Studio 0.747: overlaps from 0.001 to 8 studs resolve to min(initial depth, 0.05) at zero gravity.
-const SLOP: f32 = 0.05;
+pub(super) const SLOP: f32 = 0.05;
 // Studio 0.747 overlap: over starting depths of 0.1–8 studs, one recovery retains 0.335 of the excess.
 const RECOVERY: f32 = 1.0 - 0.335;
+// Ten ordinary 60 Hz impacts in two seed/ball-drop takes recovered this fraction of the excess.
+const COARSE_RECOVERY: f32 = 0.942305;
 const SWEEPS: usize = 12;
 const POSITION_SWEEPS: usize = 4;
 // Studio 0.747 rebound-threshold: at four elasticities a ball against a face rebounds at 1.000, never at 0.999 studs/s.
 const BOUNCE_SPEED: f32 = 1.0;
+const CONTACT_COMPLIANCE: f32 = 1.0 / 999.0;
 
 const DYN_A: u8 = 1;
 const DYN_B: u8 = 2;
@@ -23,12 +26,28 @@ const MODE_BOTH_DYN: u8 = DYN_A | DYN_B;
 const UNVERIFIED: u32 = u32::MAX;
 const ROW_GATE_THRESHOLD: usize = 16;
 
-fn contact_speed(closing: f32, gravity_step: f32, elasticity: f32, new_impact: bool) -> f32 {
+fn contact_speed(closing: f32, gravity_step: f32, elasticity: f32) -> f32 {
     // Studio 0.747 rebound-cutoff and seed/ball-drop: a centered contact retains 0.001 of the
     // incoming speed after gravity. The elastic impulse uses the speed before the gravity update.
-    let before = closing - gravity_step;
+    restitution_target(closing, closing - gravity_step, elasticity)
+}
+
+fn restitution_target(closing: f32, before: f32, elasticity: f32) -> f32 {
     let residual = 0.001 * closing.min(0.0);
-    if new_impact && before <= -BOUNCE_SPEED { residual - 0.999 * elasticity * before } else { residual }
+    if before <= -BOUNCE_SPEED { residual - 0.999 * elasticity * before } else { residual }
+}
+
+#[inline]
+fn compliant_delta(error: f32, impulse: f32, softness: f32) -> f32 {
+    if softness == 0.0 { error } else { error - softness * impulse }
+}
+
+#[inline]
+fn softened_mass(mass: f32, fraction: f32) -> (f32, f32) {
+    if fraction > 0.0 && fraction.is_finite() && mass > 0.0 {
+        let softness = fraction / mass;
+        ((mass.recip() + softness).recip(), softness)
+    } else { (mass, 0.0) }
 }
 
 pub(super) struct Equation {
@@ -36,6 +55,7 @@ pub(super) struct Equation {
     response: [Jacobian; 2],
     mass: f32,
     flags: u8,
+    softness: f32,
 }
 
 impl Equation {
@@ -72,7 +92,17 @@ impl Equation {
         } else if bodies.velocity.linear[b] == Vec3::ZERO && bodies.velocity.spin[b] == Vec3::ZERO {
             flags |= ZERO_B;
         }
-        Self { row, response, mass: if denominator > 0.0 { denominator.recip() } else { 0.0 }, flags }
+        Self { row, response, mass: if denominator > 0.0 { denominator.recip() } else { 0.0 }, softness: 0.0, flags }
+    }
+
+    fn external(row: Row, bodies: &Bodies) -> Self {
+        let mut equation = Self::new(row, bodies);
+        equation.soften(row.compliance);
+        equation
+    }
+
+    fn soften(&mut self, fraction: f32) {
+        (self.mass, self.softness) = softened_mass(self.mass, fraction);
     }
 
     #[inline]
@@ -89,7 +119,7 @@ impl Equation {
 
     #[inline]
     fn apply(&self, delta: f32, velocity: &mut Velocities) {
-        if delta == 0.0 { return; }
+        if delta == 0.0 || self.mass == 0.0 { return; }
         let [a, b] = self.row.bodies;
         let [ra, rb] = &self.response;
         if self.flags & DYN_A != 0 {
@@ -106,6 +136,7 @@ impl Equation {
     fn set(&mut self, impulse: f32, velocity: &mut Velocities) -> (bool, bool) {
         let old = self.row.impulse;
         let delta = impulse - old;
+        if !delta.is_finite() { return (false, false); }
         self.row.impulse = impulse;
         self.apply(delta, velocity);
         (impulse.to_bits() != old.to_bits(), delta != 0.0)
@@ -113,13 +144,44 @@ impl Equation {
 
     #[inline]
     fn trial(&self, velocity: &Velocities) -> f32 {
-        self.row.impulse + (self.row.target - self.speed(velocity)) * self.mass
+        let residual = self.row.target - self.speed(velocity);
+        let residual = compliant_delta(residual, self.row.impulse, self.softness);
+        self.row.impulse + residual * self.mass
     }
 
     #[inline]
     pub fn solve(&mut self, velocity: &mut Velocities) -> (bool, bool) {
         self.set(self.trial(velocity).clamp(self.row.min_impulse, self.row.max_impulse), velocity)
     }
+}
+
+// A resting face with axial relative motion and a centered resultant has a uniform pressure solution.
+// Solve its one normal degree of freedom without introducing a corner-order torque. Keep all four
+// feature impulses so a translating, tilting or externally driven face resumes its ordinary rows.
+// Three standing-stack takes leave the upper cubes in free fall for the first three frames.
+// A fresh, unloaded face acquires a normal impulse only after relative motion compresses it.
+fn unloaded_face(bodies: &Bodies, [a, b]: [usize; 2], manifold: &Manifold) -> bool {
+    if manifold.len != 4 || bodies.meta[a].constrained || bodies.meta[b].constrained { return false; }
+    let incoming = |id: usize, other: usize| {
+        if bodies.inv_mass[other] == 0.0 && bodies.inv_mass[id] > 0.0 && bodies.meta[id].first {
+            (bodies.meta[id].last_linear, bodies.meta[id].last_spin)
+        } else { (bodies.velocity.linear[id], bodies.velocity.spin[id]) }
+    };
+    let (va, wa) = incoming(a, b);
+    let (vb, wb) = incoming(b, a);
+    if va != vb || wa != Vec3::ZERO || wb != Vec3::ZERO { return false; }
+    let extent = bodies.pos[a].abs().max(bodies.pos[b].abs()).dot(manifold.normal.abs()).max(1.0);
+    manifold.points.iter().all(|p| p.depth <= 2.0 * f32::EPSILON * extent)
+}
+
+fn centered_face(bodies: &Bodies, ends: [usize; 2], manifold: &Manifold) -> Option<Vec3> {
+    let [a, b] = ends;
+    if manifold.len != 4 || ends.iter().any(|&id| bodies.velocity.spin[id] != Vec3::ZERO || bodies.meta[id].constrained)
+        || (bodies.velocity.linear[b] - bodies.velocity.linear[a]).cross(manifold.normal) != Vec3::ZERO { return None; }
+    let first = manifold.points[0];
+    if manifold.points[1..].iter().any(|p| p.depth != first.depth) { return None; }
+    let center = first.pos + manifold.points[1..].iter().map(|p| p.pos - first.pos).sum::<Vec3>() * 0.25;
+    ends.iter().all(|&id| bodies.inv_mass[id] == 0.0 || (center - bodies.pos[id]).cross(manifold.normal) == Vec3::ZERO).then_some(center)
 }
 
 /// Pair-invariant data hoisted once per colliding shape pair across up to 4 manifold contact points.
@@ -142,6 +204,7 @@ struct PairBuild {
     friction: f32,
     elasticity: f32,
     normal_acceleration: f32,
+    recovery: f32,
     dt: f32,
     pair: usize,
     flags: u8,
@@ -199,6 +262,7 @@ impl PairBuild {
             friction,
             elasticity,
             normal_acceleration,
+            recovery: RECOVERY,
             dt,
             pair,
             flags,
@@ -243,11 +307,14 @@ struct ContactRow {
     t1_ang_r: [Vec3; 2],
     n_target: f32,
     n_mass: f32,
+    n_softness: f32,
+    t_softness: f32,
     n_impulse: f32,
     t_mass: [f32; 2],
     t_impulse: [f32; 2],
     friction: f32,
     bias: f32,
+    correction_mass: f32,
     correction: f32,
     pair: u32,
     point: u8,
@@ -263,6 +330,7 @@ impl ContactRow {
         depth: f32,
         warm: Impulse,
         point: usize,
+        impact_speed: Option<f32>,
     ) -> Self {
         let dyn_a = pair.flags & DYN_A != 0;
         let dyn_b = pair.flags & DYN_B != 0;
@@ -310,6 +378,18 @@ impl ContactRow {
             }
         }
 
+        // Sliding impacts use the incoming midpoint slip and the measured compliant response.
+        // The separate position solve keeps the original unsoftened normal mass.
+        let correction_mass = n_mass;
+        let (n_mass, n_softness, t_mass, t_softness) = if impact_speed.is_some() {
+            let (n, ns) = softened_mass(n_mass, CONTACT_COMPLIANCE);
+            let (t, ts) = softened_mass(t0_mass, CONTACT_COMPLIANCE);
+            (n, ns, [t, 0.0], ts)
+        } else {
+            let cross = t0_ang_j[0].dot(t1_ang_r[0]) + t0_ang_j[1].dot(t1_ang_r[1]);
+            let tangent = (t0_mass.recip().max(t1_mass.recip()) + cross.abs()).recip();
+            (n_mass, 0.0, [tangent; 2], 0.0)
+        };
         let mut row = Self {
             bodies: [pair.i as u32, pair.j as u32],
             inv_mass: [pair.inv_ma, pair.inv_mb],
@@ -324,19 +404,24 @@ impl ContactRow {
             t1_ang_r,
             n_target: 0.0,
             n_mass,
+            n_softness,
+            t_softness,
+            correction_mass,
             n_impulse: warm.normal,
-            t_mass: [t0_mass, t1_mass],
+            t_mass,
             t_impulse: [warm.tangent.dot(pair.t1), warm.tangent.dot(pair.t2)],
             friction: pair.friction,
-            bias: (depth - SLOP).max(0.0) * RECOVERY / pair.dt,
+            bias: (depth - SLOP).max(0.0) * pair.recovery / pair.dt,
             correction: 0.0,
             pair: pair.pair as u32,
             point: point as u8,
             flags,
         };
         let closing = row.speed_axis(pair.normal, n_ang_j, &bodies.velocity);
-        row.n_target = if depth >= 0.0 {
-            contact_speed(closing, pair.normal_acceleration, pair.elasticity, warm.normal == 0.0)
+        row.n_target = if let Some(speed) = impact_speed {
+            -pair.elasticity * speed
+        } else if depth >= 0.0 {
+            contact_speed(closing, pair.normal_acceleration, pair.elasticity)
         } else {
             depth / pair.dt
         };
@@ -352,6 +437,38 @@ impl ContactRow {
             ZERO_A => axis.dot(velocity.linear[b]) + ang_j[1].dot(velocity.spin[b]),
             _ => (-axis).dot(velocity.linear[a]) + ang_j[0].dot(velocity.spin[a])
                 + axis.dot(velocity.linear[b]) + ang_j[1].dot(velocity.spin[b]),
+        }
+    }
+
+    // Change in this point's normal speed per unit impulse at another point in the same pair.
+    fn normal_response(&self, axis: Vec3, angular: [Vec3; 2]) -> f32 {
+        self.normal.dot(axis) * (self.inv_mass[0] + self.inv_mass[1])
+            + self.n_ang_j[0].dot(angular[0]) + self.n_ang_j[1].dot(angular[1])
+    }
+
+    /// A single corner can carry a sliding impact if its impulse leaves the rest of the
+    /// face separating. Seed that coupled normal/friction solution before the ordinary sweeps.
+    fn seed_sliding_corner(rows: &mut [Self], velocity: &Velocities) {
+        for (i, row) in rows.iter().enumerate() {
+            if row.t_softness == 0.0 { continue; }
+            let n = row.n_target - row.speed_axis(row.normal, row.n_ang_j, velocity);
+            let t = -row.speed_axis(row.t1, row.t0_ang_j, velocity);
+            let cross = row.normal_response(row.t1, row.t0_ang_r);
+            let determinant = 1.0 - cross * cross * row.n_mass * row.t_mass[0];
+            if determinant <= 0.0 { continue; }
+            let normal = (n - cross * row.t_mass[0] * t) * row.n_mass / determinant;
+            let tangent = (t - cross * normal) * row.t_mass[0];
+            if !(normal.is_finite() && normal > 0.0 && tangent.abs() <= row.friction * normal) { continue; }
+            let separates = rows.iter().enumerate().all(|(j, other)| i == j || {
+                let speed = other.speed_axis(other.normal, other.n_ang_j, velocity);
+                speed + other.normal_response(row.normal, row.n_ang_r) * normal
+                    + other.normal_response(row.t1, row.t0_ang_r) * tangent >= other.n_target
+            });
+            if separates {
+                rows[i].n_impulse = normal;
+                rows[i].t_impulse = [tangent, 0.0];
+                break;
+            }
         }
     }
 
@@ -424,7 +541,7 @@ impl ContactRow {
 
         let old_n = self.n_impulse;
         let speed_n = (-self.normal).dot(la) + self.n_ang_j[0].dot(sa);
-        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let next_n = (old_n + compliant_delta(self.n_target - speed_n, old_n, self.n_softness) * self.n_mass).max(0.0);
         let dn = next_n - old_n;
         self.n_impulse = next_n;
         if dn != 0.0 {
@@ -435,7 +552,7 @@ impl ContactRow {
         let mut changed = next_n.to_bits() != old_n.to_bits();
 
         let s0 = (-self.t1).dot(la) + self.t0_ang_j[0].dot(sa);
-        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let x = self.t_impulse[0] + compliant_delta(0.0 - s0, self.t_impulse[0], self.t_softness) * self.t_mass[0];
         let s1 = (-self.t2).dot(la) + self.t1_ang_j[0].dot(sa);
         let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
         let limit = self.friction * next_n;
@@ -477,7 +594,7 @@ impl ContactRow {
 
         let old_n = self.n_impulse;
         let speed_n = self.normal.dot(lb) + self.n_ang_j[1].dot(sb);
-        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let next_n = (old_n + compliant_delta(self.n_target - speed_n, old_n, self.n_softness) * self.n_mass).max(0.0);
         let dn = next_n - old_n;
         self.n_impulse = next_n;
         if dn != 0.0 {
@@ -488,7 +605,7 @@ impl ContactRow {
         let mut changed = next_n.to_bits() != old_n.to_bits();
 
         let s0 = self.t1.dot(lb) + self.t0_ang_j[1].dot(sb);
-        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let x = self.t_impulse[0] + compliant_delta(0.0 - s0, self.t_impulse[0], self.t_softness) * self.t_mass[0];
         let s1 = self.t2.dot(lb) + self.t1_ang_j[1].dot(sb);
         let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
         let limit = self.friction * next_n;
@@ -534,7 +651,7 @@ impl ContactRow {
 
         let old_n = self.n_impulse;
         let speed_n = (-self.normal).dot(la) + self.n_ang_j[0].dot(sa) + self.normal.dot(lb) + self.n_ang_j[1].dot(sb);
-        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let next_n = (old_n + compliant_delta(self.n_target - speed_n, old_n, self.n_softness) * self.n_mass).max(0.0);
         let dn = next_n - old_n;
         self.n_impulse = next_n;
         if dn != 0.0 {
@@ -547,7 +664,7 @@ impl ContactRow {
         let mut changed = next_n.to_bits() != old_n.to_bits();
 
         let s0 = (-self.t1).dot(la) + self.t0_ang_j[0].dot(sa) + self.t1.dot(lb) + self.t0_ang_j[1].dot(sb);
-        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let x = self.t_impulse[0] + compliant_delta(0.0 - s0, self.t_impulse[0], self.t_softness) * self.t_mass[0];
         let s1 = (-self.t2).dot(la) + self.t1_ang_j[0].dot(sa) + self.t2.dot(lb) + self.t1_ang_j[1].dot(sb);
         let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
         let limit = self.friction * next_n;
@@ -608,7 +725,7 @@ impl ContactRow {
 
         let old_n = self.n_impulse;
         let speed_n = speed_of(self.normal, self.n_ang_j, la, sa, lb, sb);
-        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let next_n = (old_n + compliant_delta(self.n_target - speed_n, old_n, self.n_softness) * self.n_mass).max(0.0);
         let dn = next_n - old_n;
         self.n_impulse = next_n;
         if dn != 0.0 {
@@ -619,7 +736,7 @@ impl ContactRow {
         let mut changed = next_n.to_bits() != old_n.to_bits();
 
         let s0 = speed_of(self.t1, self.t0_ang_j, la, sa, lb, sb);
-        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let x = self.t_impulse[0] + compliant_delta(0.0 - s0, self.t_impulse[0], self.t_softness) * self.t_mass[0];
         let s1 = speed_of(self.t2, self.t1_ang_j, la, sa, lb, sb);
         let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
         let limit = self.friction * next_n;
@@ -780,12 +897,6 @@ fn scene_max_pair_weight(bodies: &Bodies) -> u16 {
     4
 }
 
-#[derive(Clone, Copy)]
-struct StepParams {
-    dt: f32,
-    gravity_step: Vec3,
-}
-
 struct ContactOut<'a> {
     rows: &'a mut Vec<ContactRow>,
     pos_rows: &'a mut Vec<u32>,
@@ -797,48 +908,99 @@ fn collide_pair(
     pair_index: usize,
     pair: Pair,
     cache: &mut Cache,
-    step: StepParams,
+    tick: Substep,
     manifold: &mut Manifold,
     out: &mut ContactOut<'_>,
 ) -> Option<(usize, usize)> {
     let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
     let (i, j) = (a.body, b.body);
-    if !collide(&a.shape, &a.pose, &b.shape, &b.pose, MARGIN, manifold) {
+    let (stride, dt) = tick.pair(bodies, [i, j])?;
+    let gravity_step = tick.gravity * dt;
+    if !collide(&a.shape, &a.pose, &b.shape, &b.pose, MARGIN, manifold)
+        || !manifold.normal.is_finite() || manifold.len == 0
+        || manifold.points[..manifold.len as usize].iter().any(|p| !p.pos.is_finite() || !p.depth.is_finite()) {
         cache.len = 0;
         return None;
     }
+    if cache.len == 0 && matches!((&a.shape, &b.shape), (Shape::Box { .. }, Shape::Box { .. }))
+        && unloaded_face(bodies, [i, j], manifold) { return None; }
     let (friction, elasticity) = a.material.combine(b.material);
     let normal = manifold.normal;
     let normal_acceleration = match (bodies.inv_mass[i] > 0.0, bodies.inv_mass[j] > 0.0) {
-        (true, false) => -normal.dot(step.gravity_step),
-        (false, true) => normal.dot(step.gravity_step),
+        (true, false) => -normal.dot(gravity_step),
+        (false, true) => normal.dot(gravity_step),
         _ => 0.0,
     };
     let t1 = normal.any_orthonormal_vector();
     let t2 = normal.cross(t1);
-    let old = *cache;
-    *cache = Cache { normal, len: manifold.len as usize, ..Default::default() };
-    let pair_build = PairBuild::new(
-        bodies, i, j, normal, t1, t2, friction, elasticity, normal_acceleration, step.dt, pair_index,
+    let recovery = match (stride, manifold.len, &a.shape, &b.shape) {
+        // In two 0.747 overlap takes a fresh four-corner box face retained 0.306577 of
+        // excess depth after one fine tick. The next five retained 0.00292919 together.
+        (1, 4, Shape::Box { .. }, Shape::Box { .. }) if bodies.inv_mass[i] == 0.0 || bodies.inv_mass[j] == 0.0 => {
+            if cache.len == 0 { 1.0 - 0.306577 } else { 1.0 - 0.3114 }
+        }
+        (1, ..) => RECOVERY,
+        _ => COARSE_RECOVERY,
+    };
+    let fresh_box_face = cache.len == 0 && manifold.len > 1
+        && matches!((&a.shape, &b.shape), (Shape::Box { .. }, Shape::Box { .. }));
+    let first_row = out.rows.len();
+    cache.refresh(manifold, &a.pose, &b.pose, SLOP);
+    let points = &manifold.points[..cache.len];
+    let center = if matches!((&a.shape, &b.shape), (Shape::Box { .. }, Shape::Box { .. })) { centered_face(bodies, [i, j], manifold) } else { None };
+    let count = if center.is_some() { 1 } else { points.len() };
+    let mut pair_build = PairBuild::new(
+        bodies, i, j, normal, t1, t2, friction, elasticity, normal_acceleration, dt, pair_index,
     );
-    let pos_i = bodies.pos[i];
-    let pos_j = bodies.pos[j];
-    for (point, p) in manifold.points[..cache.len].iter().enumerate() {
-        let offsets = [p.pos - pos_i, p.pos - pos_j];
-        let warm = old.impulse(p.id, normal);
-        cache.points[point].feature = p.id;
-        let row = ContactRow::build(&pair_build, bodies, offsets, p.depth, warm, point);
+    pair_build.recovery = recovery;
+    let queued = [i, j].map(|id| bodies.drive_samples.at_physical_start(id, bodies.meta[id].root, tick.index));
+    let has_impulse = queued[0].is_some() || queued[1].is_some();
+    for (point, p) in points[..count].iter().enumerate() {
+        let at = center.unwrap_or(p.pos);
+        let offsets = [at - bodies.pos[i], at - bodies.pos[j]];
+        let mut incoming = bodies.incoming_at(j, offsets[1]) - bodies.incoming_at(i, offsets[0]);
+        if has_impulse {
+            let change_at = |side: usize| queued[side].map_or(Vec3::ZERO, |(v, w)| v + w.cross(offsets[side]));
+            incoming -= change_at(1) - change_at(0);
+        }
+        let approach = incoming.dot(normal);
+        let impact_axis = if p.depth >= 0.0 && approach <= -BOUNCE_SPEED {
+            let slip = normal.cross(incoming.cross(normal));
+            if slip.length_squared() > 1e-12 * incoming.length_squared() { slip.try_normalize() } else { None }
+        } else { None };
+        let mut warm = cache.points[point];
+        if center.is_some() {
+            for corner in &cache.points[1..cache.len] {
+                warm.normal += corner.normal;
+                warm.tangent += corner.tangent;
+            }
+        }
+        let point = if center.is_some() { cache.points.len() } else { point };
+        let sliding;
+        let pair = if let Some(axis) = impact_axis {
+            sliding = PairBuild { recovery, ..PairBuild::new(bodies, i, j, normal, axis, Vec3::ZERO,
+                friction, elasticity, normal_acceleration, dt, pair_index) };
+            &sliding
+        } else { &pair_build };
+        let mut row = ContactRow::build(pair, bodies, offsets, p.depth, warm, point, impact_axis.map(|_| approach));
+        if has_impulse && impact_axis.is_none() && p.depth >= 0.0 {
+            let closing = row.speed_axis(normal, row.n_ang_j, &bodies.velocity);
+            row.n_target = restitution_target(closing, approach, elasticity);
+        }
         if row.bias > 0.0 {
             out.pos_rows.push(out.rows.len() as u32);
         }
         out.rows.push(row);
     }
+    if fresh_box_face && count > 1 {
+        ContactRow::seed_sliding_corner(&mut out.rows[first_row..], &bodies.velocity);
+    }
     Some((i, j))
 }
 
 impl Solver {
-    pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], dt: f32, gravity_step: Vec3) {
-        if contacts.current.is_empty() && !rows.is_empty() && self.solve_uncoupled_external(bodies, rows) {
+    pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], tick: Substep) {
+        if contacts.current.is_empty() && !rows.is_empty() && self.solve_uncoupled_external(bodies, rows, tick) {
             return;
         }
         self.equations.rows.clear();
@@ -846,12 +1008,14 @@ impl Solver {
         self.equations.external.clear();
         for (index, row) in rows.iter_mut().enumerate() {
             let [a, b] = row.bodies;
-            if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
+            let finite = row.valid();
+            if !finite || !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
                 || !bodies.meta[a].prepared && !bodies.meta[b].prepared
                 || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
                 row.impulse = 0.0;
                 continue;
             }
+            if tick.pair(bodies, [a, b]).is_none() { continue; }
             bodies.meta[a].constrained = true;
             bodies.meta[b].constrained = true;
             if bodies.inv_mass[a] > 0.0 && bodies.inv_mass[b] > 0.0 { islands.join(a, b); }
@@ -860,14 +1024,13 @@ impl Solver {
                 let [first, second] = constraint.jacobian;
                 constraint.jacobian = [Jacobian { linear: first.linear + second.linear, angular: first.angular + second.angular }, Jacobian::default()];
             }
-            self.equations.external.push((index, Equation::new(constraint, bodies)));
+            self.equations.external.push((index, Equation::external(constraint, bodies)));
         }
-        let step = StepParams { dt, gravity_step };
-        if !self.narrowphase_parallel(bodies, contacts, islands, step) {
+        if !self.narrowphase_parallel(bodies, contacts, islands, tick) {
             let mut manifold = Manifold::default();
             let mut out = ContactOut { rows: &mut self.equations.rows, pos_rows: &mut self.equations.pos_rows };
             for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
-                if let Some((i, j)) = collide_pair(bodies, pair_index, *pair, cache, step, &mut manifold, &mut out) {
+                if let Some((i, j)) = collide_pair(bodies, pair_index, *pair, cache, tick, &mut manifold, &mut out) {
                     if bodies.inv_mass[i] > 0.0 && bodies.inv_mass[j] > 0.0 { islands.join(i, j); }
                     bodies.meta[i].contact = true;
                     bodies.meta[j].contact = true;
@@ -880,7 +1043,7 @@ impl Solver {
     }
 
     #[inline(never)]
-    fn narrowphase_parallel(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, step: StepParams) -> bool {
+    fn narrowphase_parallel(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, tick: Substep) -> bool {
         #[cfg(test)]
         { self.narrow.last_chunks = 0; }
         let pair_count = contacts.current.len();
@@ -957,7 +1120,7 @@ impl Solver {
             let mut manifold = Manifold::default();
             let mut out = ContactOut { rows: &mut chunk.rows, pos_rows: &mut chunk.pos_rows };
             for (offset, (pair, cache)) in slice.iter_mut().enumerate() {
-                if let Some(hit) = collide_pair(bodies_ref, base + offset, *pair, cache, step, &mut manifold, &mut out) {
+                if let Some(hit) = collide_pair(bodies_ref, base + offset, *pair, cache, tick, &mut manifold, &mut out) {
                     chunk.hits.push(hit);
                 }
             }
@@ -982,7 +1145,7 @@ impl Solver {
     /// crowds with zero contacts). Each dynamic body solves its contiguous rows in registers and
     /// stops repeating sweeps once impulses reach a bitwise fixed point. Returns `false` if any
     /// row couples two dynamic bodies or a body's rows are non-contiguous.
-    fn solve_uncoupled_external(&mut self, bodies: &mut Bodies, rows: &mut [Row]) -> bool {
+    fn solve_uncoupled_external(&mut self, bodies: &mut Bodies, rows: &mut [Row], tick: Substep) -> bool {
         let body_count = bodies.pos.len();
         if self.body_stamp.len() < body_count {
             self.body_stamp.resize(body_count, 0);
@@ -996,6 +1159,8 @@ impl Solver {
         let mut last_body = usize::MAX;
         for row in rows.iter() {
             let [a, b] = row.bodies;
+            if !row.valid() || row.compliance != 0.0 || !bodies.live(a) || !bodies.live(b) { return false; }
+            if tick.pair(bodies, [a, b]).is_none() { return false; }
             if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
                 || !bodies.meta[a].prepared && !bodies.meta[b].prepared
                 || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
@@ -1216,9 +1381,15 @@ impl Equations {
     fn save(&self, contacts: &mut Contacts, rows: &mut [Row]) {
         for (index, equation) in &self.external { rows[*index].impulse = equation.row.impulse; }
         for row in &self.rows {
-            let entry = &mut contacts.current[row.pair as usize].1.points[row.point as usize];
+            let cache = &mut contacts.current[row.pair as usize].1;
+            let point = row.point as usize;
+            let entries = if point == cache.points.len() { &mut cache.points[..cache.len] } else { std::slice::from_mut(&mut cache.points[point]) };
+            let share = 1.0 / entries.len() as f32;
             let tangent = (Vec3::ZERO + row.t1 * row.t_impulse[0]) + row.t2 * row.t_impulse[1];
-            *entry = Impulse { feature: entry.feature, normal: row.n_impulse, tangent };
+            for entry in entries {
+                entry.normal = row.n_impulse * share;
+                entry.tangent = tangent * share;
+            }
         }
     }
 
@@ -1321,7 +1492,7 @@ impl Equations {
                     let mut changed = false;
                     for &idx in &self.pos_rows {
                         let row = &mut self.rows[idx as usize];
-                        let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
+                        let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.correction_mass).max(0.0);
                         let delta = next - row.correction;
                         if delta != 0.0 || next.to_bits() != row.correction.to_bits() {
                             changed = true;
@@ -1340,7 +1511,7 @@ impl Equations {
                 for &idx in &self.pos_rows {
                     let row = &mut self.rows[idx as usize];
                     let [a, b] = row.bodies;
-                    let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
+                    let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.correction_mass).max(0.0);
                     let delta = next - row.correction;
                     let active = delta != 0.0 || next.to_bits() != row.correction.to_bits();
                     if active {
@@ -1369,7 +1540,7 @@ impl Equations {
                                 continue;
                             }
                             let row = &mut self.rows[gate.row as usize];
-                            let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
+                            let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.correction_mass).max(0.0);
                             let delta = next - row.correction;
                             let active = delta != 0.0 || next.to_bits() != row.correction.to_bits();
                             if active {
@@ -1565,13 +1736,13 @@ mod tests {
     fn rigid_physics_normal_response_matches_the_measured_gravity_residual() {
         let gravity_step = -196.2 / 60.0;
         let before = -32.0;
-        let after = contact_speed(before + gravity_step, gravity_step, 0.5, true);
+        let after = contact_speed(before + gravity_step, gravity_step, 0.5);
         assert!((after - (0.4985 * 32.0 - 0.00327)).abs() < 3.4e-6);
-        assert!((contact_speed(-32.0, 0.0, 0.0, true) + 0.03199959).abs() < 1e-6);
-        assert!(contact_speed(-0.999, 0.0, 1.0, true) < 0.0);
-        assert!((contact_speed(-1.0, 0.0, 1.0, true) - 0.998).abs() < 1e-6);
+        assert!((contact_speed(-32.0, 0.0, 0.0) + 0.03199959).abs() < 1e-6);
+        assert!(contact_speed(-0.999, 0.0, 1.0) < 0.0);
+        assert!((contact_speed(-1.0, 0.0, 1.0) - 0.998).abs() < 1e-6);
         let support = 0.001 * gravity_step / 0.999;
-        assert!((contact_speed(support + gravity_step, gravity_step, 1.0, false) - support).abs() < 1e-8);
+        assert!((contact_speed(support + gravity_step, gravity_step, 1.0) - support).abs() < 1e-8);
     }
 
     #[test]
@@ -1597,7 +1768,7 @@ mod tests {
                 let mut islands = Islands::default();
                 islands.begin(bodies.pos.len(), &bodies.awake);
                 let mut solver = Solver::default();
-                solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, 1.0 / 240.0, Vec3::ZERO);
+                solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
                 assert_eq!(bodies.velocity.linear[0], Vec3::X * 7.0);
                 if threads == 1 {
                     assert_eq!(solver.parallel.last_batches, 0);
@@ -1637,7 +1808,7 @@ mod tests {
             let mut islands = Islands::default();
             islands.begin(bodies.pos.len(), &bodies.awake);
             let mut solver = Solver::default();
-            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, 1.0 / 240.0, Vec3::ZERO);
+            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
             assert_eq!(solver.parallel.last_batches, 0);
 
             // Skewed islands: one 7,000-row chain (84k >= 80k total) + 12 tiny 1-row islands -> off-critical work too small -> serial.
@@ -1657,7 +1828,7 @@ mod tests {
             }
             let mut islands = Islands::default();
             islands.begin(bodies.pos.len(), &bodies.awake);
-            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, 1.0 / 240.0, Vec3::ZERO);
+            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
             assert_eq!(solver.parallel.last_batches, 0);
         });
     }
@@ -1706,7 +1877,7 @@ mod tests {
                     bodies.meta[id].shapes = shape_idx..shape_idx + 1;
                 }
                 let mut sleep = Sleep::default();
-                sleep.reset(bodies.pos.len());
+                sleep.reserve(bodies.pos.len());
                 let mut sleep_islands = Islands::default();
                 sleep_islands.begin(bodies.pos.len(), &bodies.awake);
                 // Put the last 40 overlapping boxes into the resting tree so parallel broadphase
@@ -1721,7 +1892,7 @@ mod tests {
                 bodies.awake.retain(|&id| !sleep.sleeping(id));
                 let mut broad = Broad::default();
                 broad.topology(&bodies);
-                broad.sleeping_changed(&bodies, &sleep);
+                broad.sleeping_changed(&bodies, &mut sleep);
                 broad.find(&bodies, 1.0 / 60.0, MARGIN, Some(Vec3::NEG_Y * 196.2));
                 assert!(broad.pairs.len() >= 1500);
                 assert!(!broad.wake.is_empty());
@@ -1736,7 +1907,7 @@ mod tests {
                 let mut islands = Islands::default();
                 islands.begin(bodies.pos.len(), &bodies.awake);
                 let mut solver = Solver::default();
-                solver.step(&mut bodies, &mut contacts, &mut islands, &mut [], 1.0 / 240.0, Vec3::NEG_Y * (196.2 / 240.0));
+                solver.step(&mut bodies, &mut contacts, &mut islands, &mut [], Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::NEG_Y * 196.2 });
                 if threads == 1 {
                     assert_eq!(solver.narrow.last_chunks, 0);
                 } else {
@@ -1799,7 +1970,7 @@ mod tests {
             let mut islands = Islands::default();
             islands.begin(fast_bodies.pos.len(), &fast_bodies.awake);
             let mut solver = Solver::default();
-            solver.step(&mut fast_bodies, &mut Contacts::default(), &mut islands, &mut fast_rows, 1.0 / 240.0, Vec3::ZERO);
+            solver.step(&mut fast_bodies, &mut Contacts::default(), &mut islands, &mut fast_rows, Substep { index: 0, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
 
             // Reference: full 12-sweep serial PGS through Equations without the fast path
             let mut eqs = Equations::default();
@@ -1870,9 +2041,9 @@ mod tests {
                 pair_id += 1;
                 for pt in 0..2 {
                     let off = Vec3::new(if pt == 0 { -0.15 } else { 0.15 }, -1.5, 0.0);
-                    let warm = if i >= 12 { Impulse { feature: pt as u32, normal: 0.85, tangent: Vec3::ZERO } } else { Impulse::default() };
+                    let warm = if i >= 12 { Impulse { feature: pt as u32, normal: 0.85, ..Default::default() } } else { Impulse::default() };
                     let depth = if i % 3 == 0 { 0.08 } else { 0.01 };
-                    let row = ContactRow::build(&pb, &bodies, [Vec3::ZERO, off], depth, warm, pt);
+                    let row = ContactRow::build(&pb, &bodies, [Vec3::ZERO, off], depth, warm, pt, None);
                     if row.bias > 0.0 {
                         eqs.pos_rows.push(eqs.rows.len() as u32);
                     }
@@ -1884,7 +2055,7 @@ mod tests {
                     let t2 = normal.cross(t1);
                     let pb = PairBuild::new(&bodies, i, i + 1, normal, t1, t2, 0.65, 0.1, 0.0, dt, pair_id);
                     pair_id += 1;
-                    let row = ContactRow::build(&pb, &bodies, [Vec3::new(0.15, 0.4, 0.0), Vec3::new(-0.15, 0.4, 0.0)], 0.06, Impulse::default(), 0);
+                    let row = ContactRow::build(&pb, &bodies, [Vec3::new(0.15, 0.4, 0.0), Vec3::new(-0.15, 0.4, 0.0)], 0.06, Impulse::default(), 0, None);
                     if row.bias > 0.0 {
                         eqs.pos_rows.push(eqs.rows.len() as u32);
                     }
@@ -1913,7 +2084,7 @@ mod tests {
         for _ in 0..POSITION_SWEEPS {
             for &idx in &ref_eqs.pos_rows {
                 let row = &mut ref_eqs.rows[idx as usize];
-                let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, &ref_bodies.correction)) * row.n_mass).max(0.0);
+                let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, &ref_bodies.correction)) * row.correction_mass).max(0.0);
                 row.apply_axis(row.normal, row.n_ang_r, next - row.correction, &mut ref_bodies.correction);
                 row.correction = next;
             }

@@ -19,22 +19,26 @@ pub(super) fn balls(a: Vec3, ra: f32, b: Vec3, rb: f32, margin: f32, out: &mut M
 
 pub(super) fn ball_box(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin: f32, out: &mut Manifold) -> bool {
     let local = box_pose.rot.transpose() * (centre - box_pose.pos);
+    let gaps = local.abs() - half;
+    if gaps.cmpgt(Vec3::ZERO).bitmask().count_ones() <= 1 {
+        let axis = if gaps.x >= gaps.y && gaps.x >= gaps.z { 0 } else if gaps.y >= gaps.z { 1 } else { 2 };
+        let positive = local[axis] >= 0.0;
+        let outward = box_pose.rot.col(axis) * if positive { 1.0 } else { -1.0 };
+        // Measuring from the world face preserves the sphere's low bits on a thick slab.
+        // Studio 0.747 overlap keeps them while correcting a 0.25-stud initial penetration.
+        let plane = box_pose.pos + outward * half[axis];
+        let depth = r - (centre - plane).dot(outward);
+        if depth < -margin { return false; }
+        let feature = [1, 3, 9][axis] * if positive { 2 } else { 1 };
+        return point(out, -outward, centre - outward * (r - depth * 0.5), depth, feature);
+    }
     let delta = local.clamp(-half, half) - local;
     let distance = delta.length();
-    let (direction, depth, id) = if distance > 0.0 {
-        let depth = r - distance;
-        if depth < -margin { return false; }
-        let feature = |axis: usize| if local[axis] < -half[axis] { 1 } else if local[axis] > half[axis] { 2 } else { 0 };
-        (delta / distance, depth, feature(0) + 3 * feature(1) + 9 * feature(2))
-    } else {
-        let gaps = half - local.abs();
-        let axis = if gaps.x <= gaps.y && gaps.x <= gaps.z { 0 } else if gaps.y <= gaps.z { 1 } else { 2 };
-        let mut inward = Vec3::ZERO;
-        inward[axis] = if local[axis] >= 0.0 { -1.0 } else { 1.0 };
-        (inward, r + gaps[axis], [1, 3, 9][axis] * if inward[axis] < 0.0 { 2 } else { 1 })
-    };
-    let normal = box_pose.rot * direction;
-    point(out, normal, centre + normal * (r - depth * 0.5), depth, id)
+    let depth = r - distance;
+    if depth < -margin { return false; }
+    let normal = box_pose.rot * (delta / distance);
+    let feature = |axis: usize| if local[axis] < -half[axis] { 1 } else if local[axis] > half[axis] { 2 } else { 0 };
+    point(out, normal, centre + normal * (r - depth * 0.5), depth, feature(0) + 3 * feature(1) + 9 * feature(2))
 }
 
 #[cfg(test)]
@@ -42,6 +46,16 @@ mod tests {
     use super::*;
     use crate::world::physics::collide::{Shape, collide};
     use glam::Mat3;
+
+    #[test]
+    fn rigid_physics_sphere_measures_depth_from_the_near_face_of_a_thick_slab() {
+        let slab = Pose { pos: Vec3::new(0.0, -24.0, 0.0), rot: Mat3::IDENTITY };
+        let centre = Vec3::new(0.0, 1.947481, 0.0);
+        let mut m = Manifold::default();
+        assert!(ball_box(centre, 2.0, &slab, Vec3::new(8.0, 24.0, 8.0), 0.0, &mut m));
+        assert_eq!(m.normal, Vec3::NEG_Y);
+        assert_eq!(m.points[0].depth.to_bits(), (2.0 - centre.y).to_bits());
+    }
 
     #[test]
     fn reversed_sphere_box_preserves_witnesses_and_features() {

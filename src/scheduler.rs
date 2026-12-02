@@ -1065,6 +1065,12 @@ impl Scheduler {
         self.time_behind.unwrap_or(self.now + self.game_ahead)
     }
 
+    /// Set the shared game-time origin before a running physics replay mounts its place.
+    pub(crate) fn set_initial_game_time(&mut self, seconds: f64) {
+        self.game_ahead = seconds;
+        self.game_time = Some(seconds);
+    }
+
     /// time() on the virtual clock's timeline (a recording's frames): the frame's virtual time where time() reads the frame's, the
     /// last frame's where it still reads that one (a running game's frame start, before its simulation step). What frames that ran
     /// over their length put time() ahead by ([`Self::game_ahead`]) is left out.

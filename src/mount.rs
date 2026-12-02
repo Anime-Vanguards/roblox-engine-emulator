@@ -26,7 +26,7 @@ use super::{
 #[derive(Clone, Debug, Default)]
 pub struct ProjectSpec {
     pub roots: Vec<String>,
-    /// Studio exports (<Service>.rbxm, .rbxmx or .rbx) loaded into their services
+    /// Studio service exports or whole .rbxl/.rbxlx places loaded into the DataModel
     pub snapshots: Vec<String>,
     pub snapshot_dir: Option<String>,
     /// Explicit mounts after the roots (`--mount` / `--instance`, Rojo project files)
@@ -157,15 +157,22 @@ pub(crate) fn begin_project_with_prescan(
         };
         Some(stem.to_string())
     };
-    for path in &spec.snapshots {
-        let Some(service_name) = service_of(path) else { continue };
-        match services::get_service(engine, game, &service_name) {
-            Ok(service) => {
-                if let Err(error) = project::load_snapshot(engine, std::path::Path::new(path), service) {
-                    engine.warn(format!("snapshot {path}: {error}"));
-                }
-            }
-            Err(_) => engine.warn(format!("snapshot {path}: {service_name} is not a service")),
+    for snapshot in &spec.snapshots {
+        use lune_roblox::document::DocumentKind;
+        let path = std::path::Path::new(snapshot);
+        let kind = path.extension().and_then(|ext| ext.to_str()).and_then(|ext| DocumentKind::from_extension(ext.to_ascii_lowercase()));
+        let target = if kind == Some(DocumentKind::Place) {
+            game
+        } else {
+            let Some(service_name) = service_of(snapshot) else { continue };
+            let Ok(service) = services::get_service(engine, game, &service_name) else {
+                engine.warn(format!("snapshot {snapshot}: {service_name} is not a service"));
+                continue;
+            };
+            service
+        };
+        if let Err(error) = project::load_snapshot(engine, path, target) {
+            engine.warn(format!("snapshot {snapshot}: {error}"));
         }
     }
     if let Some(dir) = &spec.snapshot_dir {

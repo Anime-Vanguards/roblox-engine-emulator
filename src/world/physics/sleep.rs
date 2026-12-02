@@ -6,9 +6,14 @@ use super::{body::{Bodies, BodyId}, island::Islands};
 // Studio 0.747 sleep-speeds, a two-stud block on a frictionless plane: 0.32 stops, 0.329 keeps moving.
 const LINEAR: f32 = 0.325;
 const RIM: f32 = 0.42;
+// Both 0.747 sleep-speeds takes stop a radius-0.5 ball at 0.5 rad/s. A radius-one ball at 0.3 stays awake.
+const BALL_RIM: f32 = 0.25;
 const ACCELERATION: f32 = 0.24;
-// The control translating at 4 studs/s measured 0.5292–0.5333 simulated seconds to a stable plateau.
-const QUIET_TIME: f32 = 127.0 / 240.0;
+// Both 0.747 sleep-speeds server takes stopped the slow boxes on frame 110 after the write on 80.
+// Their PostSimulation clocks accumulated 124 fine ticks; the translating control ran on its own clock.
+const CONTACT_QUIET_TIME: f32 = 124.0 / 240.0;
+// The unsupported launch and resting hinge/rope controls slept after 32 nominal frames.
+const FREE_QUIET_TIME: f32 = 127.0 / 240.0;
 const NONE: usize = usize::MAX;
 
 #[derive(Default)]
@@ -16,65 +21,63 @@ pub(super) struct Sleep {
     group: Vec<BodyId>,
     head: Vec<BodyId>,
     next: Vec<BodyId>,
-    previous: Vec<BodyId>,
+    pub changed: Vec<BodyId>,
 }
 
 impl Sleep {
-    pub fn reset(&mut self, count: usize) {
-        self.group.clear();
-        self.group.resize(count, NONE);
-        self.head.resize(count, NONE);
-        self.head.fill(NONE);
-        self.next.resize(count, NONE);
+    pub fn reserve(&mut self, count: usize) {
+        if self.group.len() < count {
+            self.group.resize(count, NONE);
+            self.head.resize(count, NONE);
+            self.next.resize(count, NONE);
+        }
     }
 
     pub fn sleeping(&self, id: BodyId) -> bool { self.group[id] != NONE }
-
-    pub fn remap(&mut self, old: &Bodies, new: &mut Bodies) {
-        std::mem::swap(&mut self.previous, &mut self.group);
-        self.reset(new.pos.len());
-        for &id in &new.awake {
-            let Some(before) = old.find(new.meta[id].root) else { continue };
-            let group = self.previous[before];
-            if group == NONE { continue; }
-            let Some(root) = new.find(old.meta[group].root) else { continue };
-            self.group[id] = root;
-            self.next[id] = self.head[root];
-            self.head[root] = id;
-            new.meta[id].quiet = old.meta[before].quiet;
-        }
-        new.awake.retain(|&id| !self.sleeping(id));
-    }
 
     pub fn wake(&mut self, bodies: &mut Bodies, id: BodyId) -> bool {
         let root = self.group[id];
         bodies.meta[id].quiet = 0.0;
         if root == NONE { return false; }
-        self.release(bodies, root, false);
+        self.release(bodies, root, false, None);
         true
     }
 
-    pub fn gravity_changed(&mut self, bodies: &mut Bodies, world: InstanceId) -> bool {
+    pub fn recheck(&mut self, bodies: &mut Bodies, id: BodyId) -> bool {
+        let group = self.group[id];
+        if group == NONE { return false; }
+        self.release(bodies, group, true, None);
+        true
+    }
+
+    pub fn gravity_changed(&mut self, bodies: &mut Bodies, world: InstanceId, first: usize) -> bool {
         let mut changed = false;
         for root in 0..self.head.len() {
             if self.head[root] != NONE && bodies.meta[root].world == world {
                 // A rebalanced support can stay asleep on this same step (Studio sleep-writes).
-                self.release(bodies, root, true);
+                // On an acknowledged 60 Hz clock, both roles took 30 half steps before the
+                // last half step shared a frame with a coarse one. Ordinary-clock server takes
+                // also used a finer wake grade. The role itself does not select it.
+                let change = super::rows::RateChange { tick: first.saturating_add(62), before: 2 };
+                self.release(bodies, root, true, Some(change));
                 changed = true;
             }
         }
         changed
     }
 
-    fn release(&mut self, bodies: &mut Bodies, root: BodyId, keep_quiet: bool) {
+    fn release(&mut self, bodies: &mut Bodies, root: BodyId, keep_quiet: bool, rate_change: Option<super::rows::RateChange>) {
         let mut current = self.head[root];
         self.head[root] = NONE;
         while current != NONE {
             self.group[current] = NONE;
             bodies.meta[current].recheck = keep_quiet;
+            bodies.meta[current].rate_change = rate_change;
             if !keep_quiet { bodies.meta[current].quiet = 0.0; }
             bodies.meta[current].prepared = false;
-            bodies.awake.push(current);
+            bodies.activate(current);
+            self.changed.push(current);
+            bodies.notice(current, super::rows::BodyChangeKind::Woke);
             current = self.next[current];
         }
     }
@@ -85,19 +88,29 @@ impl Sleep {
             let (v, w) = (bodies.velocity.linear[id], bodies.velocity.spin[id]);
             let dv = (v - m.last_linear).length();
             let dw = (w - m.last_spin).length() * m.radius;
-            let rest = !m.held && (m.contact || gravity == Vec3::ZERO) && v.length_squared() < LINEAR * LINEAR
-                && w.length() * m.radius < RIM && dv < ACCELERATION * dt && dw < ACCELERATION * dt;
+            // Studio 0.747 unsupported-drift, two client takes: 0.2 studs/s and 0.2 rad/s
+            // stopped at frame 34 after release at frame 3, with either CanCollide value.
+            let free_rest = gravity == Vec3::ZERO;
+            let rim_limit = if matches!(m.flight_shape, super::FlightShape::Ball) { BALL_RIM } else { RIM };
+            let balanced = !m.recheck || (bodies.pos[id] - m.start).length_squared() <= (LINEAR * dt).powi(2);
+            let rest = balanced && !m.held && (m.contact || m.constrained || free_rest) && v.length_squared() < LINEAR * LINEAR
+                && w.length() * m.radius < rim_limit && dv < ACCELERATION * dt && dw < ACCELERATION * dt;
             m.quiet = if rest { m.quiet + dt } else { 0.0 };
             let root = islands.root(id);
-            islands.quiet[root] &= m.quiet >= QUIET_TIME;
+            let quiet_time = if m.contact { CONTACT_QUIET_TIME } else { FREE_QUIET_TIME };
+            islands.quiet[root] &= m.quiet >= quiet_time;
         }
         let mut changed = false;
         for &id in &bodies.awake {
             let root = islands.root(id);
             if islands.quiet[root] {
                 self.group[id] = root;
+                self.changed.push(id);
                 self.next[id] = self.head[root];
                 self.head[root] = id;
+                if bodies.observed {
+                    bodies.changes.push(super::rows::BodyChange { body: id, root: bodies.meta[id].root, kind: super::rows::BodyChangeKind::Slept });
+                }
                 bodies.velocity.linear[id] = Vec3::ZERO;
                 bodies.velocity.spin[id] = Vec3::ZERO;
                 changed = true;

@@ -1578,9 +1578,14 @@ fn check_running(mode: &str, source: &str, seconds: f64) {
 /// Runs `source` in an engine of `options` for `seconds` of frames; panics unless it finished cleanly.
 #[inline(never)]
 fn check_with(options: Options, source: &str, seconds: f64) {
+    check_with_phase(options, None, source, seconds);
+}
+
+fn check_with_phase(options: Options, phase: Option<u8>, source: &str, seconds: f64) {
     let engine = Engine::new(options).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
+    if let Some(phase) = phase { super::physics::set_test_clock(&engine, Some(phase), None); }
     let script = {
         let mut state = engine.state.borrow_mut();
         let class = engine.reflection.class_id("ModuleScript").unwrap();
@@ -7879,7 +7884,461 @@ fn rigid_physics_free_flight_matches_every_published_float() {
 }
 
 #[test]
-fn rigid_physics_sphere_sleeps_and_wakes_when_its_support_moves() {
+fn rigid_physics_row_sources_share_stable_physical_steps_and_obey_serialized_fixed() {
+    use super::physics::rows::{self, Cadence, Connection, Jacobian, Row, Source, Step};
+    use crate::InstanceId;
+    struct Probe {
+        parts: [InstanceId; 5],
+        owners: [InstanceId; 5],
+        samples: Rc<RefCell<Vec<[Cadence; 5]>>>,
+    }
+    impl Source for Probe {
+        fn active(&self) -> bool { true }
+        fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+            let b = self.parts.map(|p| step.body(p).unwrap());
+            for (owner, bodies) in self.owners.into_iter().zip([[b[0], b[0]], [b[1], b[1]], [b[1], b[2]], [b[3], b[3]], [b[4], b[4]]]) {
+                out.push(Connection { owner, bodies });
+            }
+        }
+        fn emit(&mut self, step: &Step<'_>, out: &mut Vec<Row>) {
+            let b = self.parts.map(|p| step.body(p).unwrap());
+            assert!(b.iter().all(|&body| !step.has_contact_candidate(body)));
+            let intervals = b.map(|body| step.cadence(body));
+            self.samples.borrow_mut().push(intervals);
+            for (index, interval) in intervals.into_iter().enumerate() {
+                if interval.first_slice {
+                    let limits = if index == 4 { [16.0 * interval.dt; 2] } else { [0.0, interval.dt] };
+                    let mut row = Row::single(b[index], Jacobian { linear: glam::Vec3::X, ..Jacobian::default() }, 1.0, limits);
+                    row.mechanism = Some(self.owners[index]);
+                    out.push(row);
+                }
+            }
+        }
+    }
+    for fixed in [false, true] {
+        let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let lua = Lua::new();
+        let mut project = crate::mount::ProjectSpec::default();
+        if fixed {
+            let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/physics-fixed.rbxlx");
+            project.snapshots.push(place.to_string_lossy().into_owned());
+        }
+        crate::mount::mount_project(&lua, &engine, &project, std::time::Instant::now()).unwrap();
+        let workspace = engine.world().workspace;
+        run(&lua, &engine, r#"
+            workspace.Gravity = 0
+            local folder = Instance.new("Folder", workspace)
+            folder.Name = "Owners"
+            for i, class in {"TorsionSpringConstraint", "SpringConstraint", "HingeConstraint", "Humanoid", "BodyVelocity"} do
+                local owner = Instance.new(class, folder)
+                owner.Name = "Source" .. i
+                local p = Instance.new("Part")
+                p.Name, p.CanCollide, p.Position = "Body" .. i, false, Vector3.new(10*i, 100, 0)
+                if i == 5 then
+                    p.Size, p.Position, p.CustomPhysicalProperties = Vector3.one * 2, Vector3.new(0, 128, 100), PhysicalProperties.new(1, 0, 0)
+                end
+                p.Parent = workspace
+            end
+        "#);
+        let (parts, owners) = {
+            let state = engine.state.borrow();
+            let folder = state.dom.find_child(workspace, b"Owners").unwrap();
+            let find = |parent, prefix, i| state.dom.find_child(parent, format!("{prefix}{}", i + 1).as_bytes()).unwrap();
+            (std::array::from_fn(|i| find(workspace, "Body", i)), std::array::from_fn(|i| find(folder, "Source", i)))
+        };
+        let samples = Rc::new(RefCell::new(Vec::new()));
+        rows::register(&engine, Probe { parts, owners, samples: samples.clone() });
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+        {
+            let seen = samples.borrow();
+            assert_eq!(seen.len(), 4);
+            let strides = [1; 5];
+            for (body, stride) in strides.into_iter().enumerate() {
+                let mut simulated = 0.0;
+                for (slice, values) in seen.iter().enumerate() {
+                    let cadence = values[body];
+                    assert_eq!(cadence.dt, stride as f32 / 240.0);
+                    assert_eq!(cadence.steps, 4 / stride);
+                    assert_eq!(cadence.first_slice, slice % stride == 0);
+                    if cadence.first_slice { simulated += cadence.dt; }
+                }
+                assert_eq!(simulated, 1.0 / 60.0);
+            }
+        }
+        run(&lua, &engine, "assert(math.abs(workspace.Body5.Position.X - 0.00034722226) < 1e-8)");
+        samples.borrow_mut().clear();
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+        let x = if fixed { 0.0012500002 } else { 0.00145833357 };
+        run(&lua, &engine, &format!("assert(math.abs(workspace.Body5.Position.X - {x}) < 1e-8)"));
+        let strides = if fixed { [1; 5] } else { [4, 2, 2, 1, 4] };
+        for (slice, values) in samples.borrow().iter().enumerate() {
+            for (cadence, stride) in values.iter().zip(strides) {
+                assert_eq!(cadence.dt, stride as f32 / 240.0);
+                assert_eq!(cadence.steps, 4 / stride);
+                assert_eq!(cadence.first_slice, slice % stride == 0);
+            }
+        }
+        samples.borrow_mut().clear();
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 480.0)).unwrap();
+        assert!(samples.borrow().is_empty());
+        crate::scheduler::step(&lua, &engine, Some(1.0 / 480.0)).unwrap();
+        assert_eq!(samples.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn rigid_physics_drive_samples_precede_script_impulses_for_one_position_interval() {
+    use super::physics::rows::{self, Connection, IncomingImpulse, Row, Source, Step};
+    use glam::Vec3;
+    struct Sample { incoming: Option<IncomingImpulse>, drive: Vec3, actual: Vec3 }
+    struct Probe {
+        rider: crate::InstanceId, floor: crate::InstanceId, owner: crate::InstanceId,
+        samples: Rc<RefCell<Vec<Sample>>>, drive: Rc<std::cell::Cell<bool>>,
+    }
+    impl Source for Probe {
+        fn active(&self) -> bool { true }
+        fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+            out.push(Connection { owner: self.owner, bodies: [step.body(self.rider).unwrap(), step.body(self.floor).unwrap()] });
+        }
+        fn emit(&mut self, step: &Step<'_>, out: &mut Vec<Row>) {
+            let body = step.body(self.rider).unwrap();
+            let floor = step.body(self.floor).unwrap();
+            assert!(step.incoming_impulse(floor).is_none());
+            assert_eq!(step.drive_velocities(floor), step.velocities(floor));
+            self.samples.borrow_mut().push(Sample { incoming: step.incoming_impulse(body), drive: step.drive_velocities(body).0, actual: step.velocities(body).0 });
+            if self.drive.get() {
+                let impulse = 8.0 * 0.625 * (5.0 - step.drive_velocities(body).0.x);
+                out.push(Row::single(body, rows::Jacobian { linear: Vec3::X, ..rows::Jacobian::default() }, 0.0, [impulse; 2]));
+            }
+        }
+    }
+
+    for (fixed, plate_mass) in [(false, None), (false, Some(8)), (false, Some(32)), (true, None)] {
+        let group = if fixed || plate_mass.is_some() { 1 } else { 2 };
+        let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).unwrap();
+        if fixed {
+            let saved = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/physics-fixed.rbxlx");
+            crate::project::load_snapshot(&engine, &saved, engine.world().game).unwrap();
+        }
+        run(&lua, &engine, r#"
+            workspace.Gravity = 0
+            local folder = Instance.new("Folder", workspace)
+            folder.Name = "Driver"
+            Instance.new("Humanoid", folder)
+            local floor = Instance.new("Part")
+            floor.Name, floor.Anchored, floor.Parent = "Support", true, workspace
+            local rider = Instance.new("Part")
+            rider.Name, rider.Size, rider.Position, rider.CanCollide = "Rider", Vector3.one * 2, Vector3.new(0,100,0), false
+            rider.CustomPhysicalProperties, rider.Parent = PhysicalProperties.new(1,0,0), workspace
+            rider.AssemblyLinearVelocity = Vector3.new(16,0,0)
+        "#);
+        if let Some(mass) = plate_mass {
+            run(&lua, &engine, &format!(r#"
+                local floor = workspace.Support
+                floor.Size = Vector3.one * 2
+                floor.CustomPhysicalProperties = PhysicalProperties.new({mass} / 8, 0, 0)
+                floor.Anchored = false
+                assert(floor.AssemblyMass == {mass})
+            "#));
+        }
+        let (rider, floor, owner) = {
+            let state = engine.state.borrow();
+            let find = |name: &[u8]| state.dom.find_child(engine.world().workspace, name).unwrap();
+            (find(b"Rider"), find(b"Support"), state.dom.find_child(find(b"Driver"), b"Humanoid").unwrap())
+        };
+        let samples = Rc::new(RefCell::new(Vec::new()));
+        let drive = Rc::new(std::cell::Cell::new(false));
+        rows::register(&engine, Probe { rider, floor, owner, samples: samples.clone(), drive: drive.clone() });
+        let tick = |dt| crate::scheduler::step(&lua, &engine, Some(dt)).unwrap();
+        tick(1.0 / 60.0);
+        samples.borrow_mut().clear();
+        run(&lua, &engine, r#"
+            local p = workspace.Rider
+            p:ApplyImpulse(Vector3.new(46,0,0) * p.AssemblyMass)
+            p:ApplyImpulse(Vector3.new(0,15,0) * p.AssemblyMass)
+            p:ApplyAngularImpulse(Vector3.new(0,16,0))
+        "#);
+        for _ in 0..4 { tick(1.0 / 240.0); }
+        {
+            let samples = samples.borrow();
+            assert_eq!(samples.len(), 4);
+            for (i, sample) in samples.iter().enumerate() {
+                assert_eq!(sample.actual, Vec3::new(62.0, 15.0, 0.0));
+                if i < group {
+                    let impulse = sample.incoming.unwrap();
+                    assert_eq!(impulse.start_tick, samples[0].incoming.unwrap().start_tick);
+                    assert_eq!(sample.drive, Vec3::X * 16.0);
+                    assert_eq!(impulse.linear_delta, Vec3::new(46.0, 15.0, 0.0));
+                    assert!((impulse.angular_delta - Vec3::Y * 3.0).length() < 1e-5);
+                    assert_eq!(impulse.dt, group as f32 / 240.0);
+                } else {
+                    assert!(sample.incoming.is_none());
+                    assert_eq!(sample.drive, sample.actual);
+                }
+            }
+        }
+        samples.borrow_mut().clear();
+        run(&lua, &engine, "workspace.Rider.AssemblyLinearVelocity = Vector3.new(46,15,0)");
+        tick(1.0 / 60.0);
+        assert!(samples.borrow().iter().all(|s| s.incoming.is_none() && s.drive == Vec3::new(46.0, 15.0, 0.0)));
+
+        samples.borrow_mut().clear();
+        drive.set(true);
+        run(&lua, &engine, r#"
+            local p = workspace.Rider
+            p.AssemblyAngularVelocity = Vector3.zero
+            p.AssemblyLinearVelocity = Vector3.new(3.9765625,0,0)
+            p:ApplyImpulse(Vector3.xAxis * (3 * p.AssemblyMass))
+        "#);
+        tick(1.0 / 60.0);
+        let mut actual = 3.9765625 + 3.0;
+        let samples = samples.borrow();
+        assert_eq!(samples.len(), 4);
+        for (i, sample) in samples.iter().enumerate() {
+            let feedback = if i < group { actual - 3.0 } else { actual };
+            assert!((sample.actual.x - actual).abs() < 2e-6);
+            assert!((sample.drive.x - feedback).abs() < 2e-6);
+            actual += 0.625 * (5.0 - feedback);
+        }
+        run(&lua, &engine, &format!("assert(math.abs(workspace.Rider.AssemblyLinearVelocity.X - {actual}) < 2e-6)"));
+        if group == 2 {
+            let control = 5.0 - (5.0 - 3.9765625) * 0.375_f32.powi(4);
+            assert!((actual - control - 0.421875).abs() < 2e-6);
+        }
+    }
+}
+
+#[test]
+fn rigid_physics_script_impulse_reaches_friction_on_the_first_frame() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        local floor = Instance.new("Part")
+        floor.Size, floor.Position, floor.Anchored, floor.Material = Vector3.new(180,2,180), Vector3.new(0,-1,0), true, Enum.Material.Concrete
+        floor.Parent = workspace
+        local box = Instance.new("Part")
+        box.Size, box.Position, box.Material, box.Parent = Vector3.new(2,1,3), Vector3.new(-25,0.5,0), Enum.Material.Concrete, workspace
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 40 do step:Wait() end
+        local before = box.Position.X
+        box:ApplyImpulse(Vector3.new(24,0,0) * box.AssemblyMass)
+        step:Wait()
+        local speed, travel = box.AssemblyLinearVelocity.X, box.Position.X - before
+        assert(speed > 20 and speed < 23, tostring(speed))
+        assert(travel > 0.34 and travel < 0.40, tostring(travel))
+    "#, 1.0);
+}
+
+#[test]
+fn rigid_physics_world_starts_follow_a_distant_assembly_and_preserve_endpoint_cadence() {
+    use super::physics::rows::{self, Row, Source, Step};
+    struct Observation { starts: Vec<usize>, current: bool, slow_dt: f32 }
+    struct Probe { slow: crate::InstanceId, seen: Rc<RefCell<Vec<Observation>>> }
+    impl Source for Probe {
+        fn active(&self) -> bool { true }
+        fn continuous(&self) -> bool { true }
+        fn emit(&mut self, step: &Step<'_>, _: &mut Vec<Row>) {
+            let starts = step.world_starts();
+            let slow = step.body(self.slow).unwrap();
+            let slices: Vec<_> = starts.iter().collect();
+            assert_eq!(starts.count(), slices.len());
+            for &slice in &slices {
+                assert!(starts.contains(slice));
+                assert_eq!(step.cadence_at(slow, slice).dt, step.cadence(slow).dt);
+            }
+            self.seen.borrow_mut().push(Observation { starts: slices, current: step.world_start(), slow_dt: step.cadence(slow).dt });
+        }
+    }
+
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        for i, name in {"Slow", "Remote"} do
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position, p.Parent = name, Vector3.one * 2, Vector3.new(0,100,100*i), workspace
+            p.CanCollide, p.CanTouch = false, false
+            p.AssemblyLinearVelocity = Vector3.new(12,0,0)
+        end
+    "#);
+    // The following frames measure steady rates. Birth has a fine prefix on every grade.
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    let slow = engine.state.borrow().dom.find_child(engine.world().workspace, b"Slow").unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    rows::register(&engine, Probe { slow, seen: seen.clone() });
+    let frame = |dt, expected: &[usize], count| {
+        seen.borrow_mut().clear();
+        crate::scheduler::step(&lua, &engine, Some(dt)).unwrap();
+        let seen = seen.borrow();
+        assert_eq!(seen.len(), count);
+        for (slice, sample) in seen.iter().enumerate() {
+            assert_eq!(sample.starts, expected);
+            assert_eq!(sample.current, expected.contains(&slice));
+            assert_eq!(sample.slow_dt, 1.0 / 60.0);
+        }
+    };
+    frame(1.0 / 60.0, &[0], 4);
+    run(&lua, &engine, "workspace.Remote.AssemblyLinearVelocity = Vector3.new(120,0,0)");
+    frame(1.0 / 60.0, &[0,2], 4);
+    run(&lua, &engine, "workspace.Remote.AssemblyLinearVelocity = Vector3.new(360,0,0)");
+    frame(1.0 / 60.0, &[0,1,2,3], 4);
+    run(&lua, &engine, "workspace.Remote.AssemblyLinearVelocity = Vector3.new(12,0,0)");
+    frame(1.0 / 240.0, &[0], 1);
+    frame(3.0 / 240.0, &[], 3);
+}
+
+#[test]
+fn rigid_physics_a_new_torque_source_receives_three_fine_steps_and_one_coarse_step() {
+    use super::physics::rows::{self, Connection, Jacobian, Row, Source, Step};
+    struct Drive { part: crate::InstanceId, owner: crate::InstanceId, samples: Rc<RefCell<Vec<f32>>> }
+    impl Source for Drive {
+        fn active(&self) -> bool { true }
+        fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+            let b = step.body(self.part).unwrap();
+            out.push(Connection { owner: self.owner, bodies: [b, b] });
+        }
+        fn emit(&mut self, step: &Step<'_>, out: &mut Vec<Row>) {
+            let b = step.body(self.part).unwrap();
+            let at = step.cadence(b);
+            if !at.first_slice { return; }
+            self.samples.borrow_mut().push(at.dt);
+            for (axis, torque) in [(glam::Vec3::X, 8.0), (glam::Vec3::Y, 24.0), (glam::Vec3::Z, -3.0)] {
+                let row = Row::single(b, Jacobian { angular: axis, ..Jacobian::default() }, 0.0, [torque * at.dt; 2]);
+                out.push(row);
+            }
+        }
+    }
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    super::physics::set_test_clock(&engine, Some(1), None);
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        local p = Instance.new("Part")
+        p.Name, p.Size, p.CanCollide, p.Parent = "Cube", Vector3.one, false, workspace
+        Instance.new("Torque", p)
+    "#);
+    let (part, owner) = {
+        let state = engine.state.borrow();
+        let p = state.dom.find_child(engine.world().workspace, b"Cube").unwrap();
+        (p, state.dom.find_child(p, b"Torque").unwrap())
+    };
+    let samples = Rc::new(RefCell::new(Vec::new()));
+    rows::register(&engine, Drive { part, owner, samples: samples.clone() });
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    assert_eq!(samples.borrow().as_slice(), [1.0 / 240.0, 1.0 / 240.0, 1.0 / 240.0, 1.0 / 60.0]);
+    run(&lua, &engine, r#"
+        local expected = Vector3.new(1.99908423, 5.99725437, -0.749656796)
+        assert((workspace.Cube.AssemblyAngularVelocity - expected).Magnitude < 0.00002, tostring(workspace.Cube.AssemblyAngularVelocity))
+    "#);
+    samples.borrow_mut().clear();
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    assert_eq!(samples.borrow().as_slice(), [1.0 / 60.0]);
+}
+
+#[test]
+fn rigid_physics_constrained_body_sleeps_and_delivers_wake_before_the_next_row() {
+    use super::physics::rows::{self, BodyChange, BodyChangeKind, Connection, Jacobian, Row, Source, Step};
+    #[derive(Default)]
+    struct Observed {
+        awake: bool,
+        emits: usize,
+        elapsed: f32,
+        changes: Vec<BodyChangeKind>,
+    }
+    struct Rail(crate::InstanceId, Rc<RefCell<Observed>>);
+    impl Source for Rail {
+        fn active(&self) -> bool { self.1.borrow().awake }
+        fn bodies_changed(&mut self, step: &Step<'_>, changes: &[BodyChange]) {
+            let mut observed = self.1.borrow_mut();
+            for change in changes.iter().filter(|change| change.root == self.0) {
+                observed.awake = step.body(self.0).is_some_and(|id| step.awake(id));
+                observed.changes.push(change.kind);
+            }
+        }
+        fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+            let id = step.body(self.0).unwrap();
+            out.push(Connection { owner: self.0, bodies: [id, id] });
+        }
+        fn emit(&mut self, step: &Step<'_>, out: &mut Vec<Row>) {
+            let id = step.body(self.0).unwrap();
+            if step.cadence(id).first_slice {
+                let mut observed = self.1.borrow_mut();
+                observed.emits += 1;
+                observed.elapsed += step.cadence(id).dt;
+                out.push(Row::single(id, Jacobian { linear: glam::Vec3::Y, ..Jacobian::default() }, 0.0, [-f32::INFINITY, f32::INFINITY]));
+            }
+        }
+    }
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        local p = Instance.new("Part")
+        p.Name, p.Position, p.CanCollide, p.Parent = "Guided", Vector3.new(0, 100, 0), false, workspace
+    "#);
+    let id = engine.state.borrow().dom.find_child(engine.world().workspace, b"Guided").unwrap();
+    let observed = Rc::new(RefCell::new(Observed::default()));
+    rows::register(&engine, Rail(id, observed.clone()));
+    let tick = || crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap();
+    for _ in 0..40 { tick(); }
+    let before = {
+        let log = observed.borrow_mut();
+        assert_eq!(log.changes, [BodyChangeKind::Added, BodyChangeKind::Slept]);
+        assert!((log.elapsed - 32.0 / 60.0).abs() < 1e-6, "slept at {} s", log.elapsed);
+        assert!(!log.awake);
+        rows::wake(&mut engine.state.borrow_mut(), id);
+        log.emits
+    };
+    tick();
+    let log = observed.borrow();
+    assert_eq!(log.changes.last(), Some(&BodyChangeKind::Woke));
+    assert_eq!(log.emits, before + 1);
+    run(&lua, &engine, "assert(workspace.Guided.Position.Y == 100 and workspace.Guided.AssemblyLinearVelocity == Vector3.zero)");
+}
+
+#[test]
+fn rigid_physics_undefined_steering_publishes_only_after_advancing_the_body() {
+    use super::physics::rows::{self, Jacobian, Row, Source, Step};
+    struct InvalidSteering(crate::InstanceId);
+    impl Source for InvalidSteering {
+        fn active(&self) -> bool { true }
+        fn emit(&mut self, step: &Step<'_>, out: &mut Vec<Row>) {
+            if let Some(id) = step.body(self.0) {
+                step.invalidate_rotation_at_writeback(id);
+                out.push(Row::single(id, Jacobian { angular: glam::Vec3::Y, ..Jacobian::default() }, f32::NAN, [-1.0, 1.0]));
+            }
+        }
+    }
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        local p = Instance.new("Part")
+        p.Name, p.CanCollide, p.Position = "Mover", false, Vector3.new(7.17093897, 128, -7.17093897)
+        p.Parent, p.AssemblyLinearVelocity = workspace, Vector3.new(21.2132034, 0, -21.2132034)
+        local other = Instance.new("Part")
+        other.Name, other.Position, other.Parent = "Neighbour", Vector3.new(10, 128, -8), workspace
+    "#);
+    let id = engine.state.borrow().dom.find_child(engine.world().workspace, b"Mover").unwrap();
+    rows::register(&engine, InvalidSteering(id));
+    run(&lua, &engine, r#"
+        local step = game:GetService("RunService").PostSimulation
+        step:Wait()
+        local p = workspace.Mover
+        local cf = {p.CFrame:GetComponents()}
+        assert(math.abs(cf[1] - 7.52449226) < 0.000002 and cf[2] == 128 and math.abs(cf[3] + 7.52449226) < 0.000002)
+        for i = 4, 12 do assert(cf[i] ~= cf[i]) end
+        for _, v in {p.AssemblyLinearVelocity, p.AssemblyAngularVelocity} do assert(v.X ~= v.X and v.Y ~= v.Y and v.Z ~= v.Z) end
+        step:Wait()
+        assert(workspace.Neighbour.Position == Vector3.new(10, 128, -8) and workspace.Neighbour.AssemblyLinearVelocity == Vector3.zero)
+    "#);
+}
+
+#[test]
+fn rigid_physics_ball_and_box_sleep_and_wake_when_their_floor_moves() {
     check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
         local step = game:GetService("RunService").PostSimulation
         local floor = Instance.new("Part")
@@ -7890,26 +8349,248 @@ fn rigid_physics_sphere_sleeps_and_wakes_when_its_support_moves() {
         ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.new(2, 2, 2), Vector3.new(0, 6, 0)
         ball.CustomPhysicalProperties = floor.CustomPhysicalProperties
         ball.Parent = workspace
+        local box = ball:Clone()
+        box.Shape, box.Position = Enum.PartType.Block, Vector3.new(8, 6, 0)
+        box.Parent = workspace
         for i = 1, 180 do step:Wait() end
         assert(math.abs(ball.Position.Y - 1) < 0.055, tostring(ball.Position))
-        assert(ball.AssemblyLinearVelocity == Vector3.zero and workspace:GetNumAwakeParts() == 0, "ball still awake")
-        local placed = ball.CFrame
+        assert(math.abs(box.Position.Y - 1) < 0.055, tostring(box.Position))
+        assert(ball.AssemblyLinearVelocity == Vector3.zero and box.AssemblyLinearVelocity == Vector3.zero, "body still moving")
+        assert(workspace:GetNumAwakeParts() == 0, "bodies still awake")
+        local placed, placedBox = ball.CFrame, box.CFrame
+        box.Size += Vector3.new(0.1, 0, 0)
+        step:Wait()
+        assert(workspace:GetNumAwakeParts() == 0 and box.CFrame == placedBox and box.AssemblyLinearVelocity == Vector3.zero, "balanced horizontal resize")
         for i = 1, 20 do step:Wait() end
-        assert(ball.CFrame == placed, "resting pose changed")
+        assert(ball.CFrame == placed and box.CFrame == placedBox, "resting pose changed")
         local far = Instance.new("Part")
         far.Anchored, far.Position, far.Parent = true, Vector3.new(500, 10, 0), workspace
         step:Wait()
-        assert(workspace:GetNumAwakeParts() == 0 and ball.CFrame == placed, "distant geometry woke the ball")
+        assert(workspace:GetNumAwakeParts() == 0 and ball.CFrame == placed and box.CFrame == placedBox, "distant geometry woke the bodies")
         floor.CFrame = CFrame.new(80, -1, 0)
         assert(workspace:GetNumAwakeParts() == 0, "awake count changed before the simulation step")
         for i = 1, 4 do step:Wait() end
         assert(ball.Position.Y < placed.Y - 0.1 and ball.AssemblyLinearVelocity.Y < -1, "removed support did not wake the ball")
+        assert(box.Position.Y < placedBox.Y - 0.1 and box.AssemblyLinearVelocity.Y < -1, "removed support did not wake the box")
     "#, 4.0);
 }
 
 #[test]
-fn rigid_physics_gravity_changes_recheck_sleeping_islands_in_the_workspace() {
+fn rigid_physics_conveyor_velocity_moves_the_load_and_removing_the_floor_wakes_it() {
     check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(130, 4, 12), Vector3.new(0, -2, 0)
+        floor.CustomPhysicalProperties, floor.Parent = PhysicalProperties.new(1, 0.5, 0, 1, 1), workspace
+        local box = Instance.new("Part")
+        box.Size, box.Position = Vector3.new(4, 2, 4), Vector3.new(0, 1, 0)
+        box.CustomPhysicalProperties, box.Parent = floor.CustomPhysicalProperties, workspace
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 80 do step:Wait() end
+        local start = floor.CFrame
+        floor.AssemblyLinearVelocity = Vector3.new(12, 0, 0)
+        for _ = 1, 65 do step:Wait() end
+        assert(floor.CFrame == start and floor.AssemblyLinearVelocity.X == 12)
+        assert(math.abs(box.AssemblyLinearVelocity.X - 12) < 0.00002, tostring(box.AssemblyLinearVelocity))
+        floor.AssemblyLinearVelocity = Vector3.zero
+        for _ = 1, 100 do step:Wait() end
+        assert(box.AssemblyLinearVelocity == Vector3.zero and workspace:GetNumAwakeParts() == 0)
+        local y = box.Position.Y
+        floor:Destroy()
+        for _ = 1, 4 do step:Wait() end
+        assert(workspace:GetNumAwakeParts() == 1 and box.Position.Y < y - 0.1 and box.AssemblyLinearVelocity.Y < -1)
+    "#, 5.0);
+}
+
+#[test]
+fn rigid_physics_overlap_corrects_pose_at_the_measured_rate_with_zero_velocity() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        workspace.Gravity = 0
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(40, 48, 40), Vector3.new(0, -24, 0), workspace
+        for i, shape in {Enum.PartType.Ball, Enum.PartType.Block} do
+            local p = Instance.new("Part")
+            p.Name, p.Shape, p.Size, p.Position, p.Parent = shape.Name, shape, Vector3.one * 4, Vector3.new(i * 6, 1.5, 0), workspace
+        end
+    "#);
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 240.0)).unwrap();
+    run(&lua, &engine, r#"
+        assert(math.abs(workspace.Ball.Position.Y - 1.79925) < 0.00001, tostring(workspace.Ball.Position))
+        assert(math.abs(workspace.Block.Position.Y - 1.81204) < 0.00002, tostring(workspace.Block.Position))
+        assert(workspace.Ball.AssemblyLinearVelocity == Vector3.zero and workspace.Block.AssemblyLinearVelocity == Vector3.zero)
+    "#);
+    for _ in 0..55 { crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).unwrap(); }
+    run(&lua, &engine, r#"
+        for _, p in {workspace.Ball, workspace.Block} do
+            assert(math.abs(p.Position.Y - 1.95) < 0.000005 and p.AssemblyLinearVelocity == Vector3.zero and p.AssemblyAngularVelocity == Vector3.zero)
+        end
+    "#);
+}
+
+#[test]
+fn rigid_physics_sliding_impact_uses_the_pre_force_contact_direction() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        workspace.Gravity = 260
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Material = true, Vector3.new(40, 1, 40), Vector3.new(0, -0.5, 0), Enum.Material.Glass
+        floor.Parent = workspace
+        local body = Instance.new("Part")
+        body.Size, body.Material = Vector3.new(0.5, 5, 3), Enum.Material.Rubber
+        body.CFrame = CFrame.new(0, 0.5, 0) * CFrame.Angles(math.rad(-15), 0, 0)
+        body.Name, body.Parent = "Brick", workspace
+        body.AssemblyLinearVelocity, body.AssemblyAngularVelocity = Vector3.new(0, -12, 0), Vector3.new(-8, 12, 4)
+    "#);
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 240.0)).unwrap();
+    run(&lua, &engine, r#"
+        local v = workspace.Brick.AssemblyLinearVelocity
+        -- Both native seed-162 clocks identify the same first impulse, with three or seven gravity ticks by PH frame 1.
+        assert(math.abs(v.X - 0.49734965) < 0.0005 and math.abs(v.Z + 2.67344213) < 0.0005, tostring(v))
+        assert(math.abs(v.Y + 260 / 240 - 14.163658) < 0.0005, tostring(v))
+    "#);
+}
+
+#[test]
+fn rigid_physics_cached_contact_rebounds_when_driven_into_the_floor() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        local floor = Instance.new("Part")
+        floor.Size, floor.Position, floor.Anchored = Vector3.new(30, 2, 30), Vector3.new(0, -1, 0), true
+        floor.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0.5)
+        floor.Parent = workspace
+        local ball = Instance.new("Part")
+        ball.Size, ball.Shape, ball.Position = Vector3.one * 2, Enum.PartType.Ball, Vector3.new(0, 1, 0)
+        ball.CustomPhysicalProperties, ball.Parent = floor.CustomPhysicalProperties, workspace
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 120 do step:Wait() end
+        assert(ball.AssemblyLinearVelocity == Vector3.zero)
+        ball.AssemblyLinearVelocity = Vector3.new(0, -32, 0)
+        step:Wait()
+        local vy = ball.AssemblyLinearVelocity.Y
+        assert(vy > 12 and vy < 18, tostring(vy))
+    "#, 2.5);
+}
+
+#[test]
+fn rigid_physics_support_samples_restitution_before_queued_script_impulses() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(90, 2, 20), Vector3.new(0, -1, 0)
+        floor.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0.5)
+        floor.Parent = workspace
+        local function sphere(x, gap)
+            local p = Instance.new("Part")
+            p.Shape, p.Size, p.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(x, 1 + gap, 0)
+            p.Anchored = gap > 0
+            p.CustomPhysicalProperties, p.Parent = floor.CustomPhysicalProperties, workspace
+            return p
+        end
+        local supportedWrite, supportedPush = sphere(-12, 0), sphere(-4, 0)
+        local freshWrite, freshPush = sphere(4, 0.2), sphere(12, 0.2)
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 90 do step:Wait() end
+        assert(supportedWrite.AssemblyLinearVelocity == Vector3.zero and supportedPush.AssemblyLinearVelocity == Vector3.zero)
+        local down = Vector3.new(0, -24, 0)
+        freshWrite.Anchored, freshPush.Anchored = false, false
+        supportedWrite.AssemblyLinearVelocity, freshWrite.AssemblyLinearVelocity = down, down
+        supportedPush:ApplyImpulse(down * supportedPush.AssemblyMass)
+        freshPush:ApplyImpulse(down * freshPush.AssemblyMass)
+        step:Wait()
+        assert(supportedWrite.AssemblyLinearVelocity.Y > 8, tostring(supportedWrite.AssemblyLinearVelocity))
+        assert(math.abs(supportedPush.AssemblyLinearVelocity.Y) < 0.15, tostring(supportedPush.AssemblyLinearVelocity))
+        local writeMax, pushMax = freshWrite.AssemblyLinearVelocity.Y, freshPush.AssemblyLinearVelocity.Y
+        for _ = 1, 3 do
+            step:Wait()
+            writeMax = math.max(writeMax, freshWrite.AssemblyLinearVelocity.Y)
+            pushMax = math.max(pushMax, freshPush.AssemblyLinearVelocity.Y)
+        end
+        assert(writeMax > 8 and math.abs(pushMax-writeMax) < 0.001, tostring(writeMax) .. "/" .. tostring(pushMax))
+    "#, 2.0);
+}
+
+#[test]
+fn rigid_physics_nonfinite_velocity_cannot_spread_to_touching_bodies() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local balls = {}
+        for i = 1, 3 do
+            local p = Instance.new("Part")
+            p.Shape, p.Size, p.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(i * 1.99, 20, 0)
+            p.Parent = workspace
+            balls[i] = p
+        end
+        local step = game:GetService("RunService").PostSimulation
+        step:Wait()
+        balls[1].AssemblyLinearVelocity = Vector3.new(0 / 0, math.huge, 0)
+        balls[1].AssemblyAngularVelocity = Vector3.new(-math.huge, 0, 0)
+        for _ = 1, 10 do step:Wait() end
+        for _, p in balls do
+            for _, v in {p.Position, p.AssemblyLinearVelocity, p.AssemblyAngularVelocity} do
+                assert(v.Magnitude < 100 and v.Magnitude == v.Magnitude, tostring(v))
+            end
+        end
+    "#, 0.5);
+}
+
+#[test]
+fn rigid_physics_unrelated_edits_preserve_contacts_and_sleep_bit_for_bit() {
+    let trace = |churn: bool| {
+        let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).unwrap();
+        let script = r#"
+            local function sphere(x, y, e)
+                local p = Instance.new("Part")
+                p.Size, p.Shape, p.Position = Vector3.one * 2, Enum.PartType.Ball, Vector3.new(x, y, 0)
+                p.CustomPhysicalProperties, p.Parent = PhysicalProperties.new(1, 0.4, e), workspace
+                return p
+            end
+            local floor = Instance.new("Part")
+            floor.Position, floor.Size = Vector3.new(0, -1, 0), Vector3.new(60, 2, 60)
+            floor.Anchored, floor.CustomPhysicalProperties, floor.Parent = true, PhysicalProperties.new(1, 0.4, 0), workspace
+            local moving, settled = sphere(0, 14, 0.8), sphere(12, 1, 0)
+            local far = Instance.new("Part")
+            far.Anchored, far.Position, far.Parent = true, Vector3.new(900, 20, 0), workspace
+            local attachment = Instance.new("Attachment", far)
+            local limb = Instance.new("Part")
+            limb.Position, limb.Parent = far.Position, workspace
+            local motor = Instance.new("Motor6D")
+            motor.Part0, motor.Part1, motor.Parent = far, limb, far
+            local s = game:GetService("RunService").PostSimulation
+            local bits = buffer.create(4)
+            for frame = 1, 220 do
+                if churn and frame % 7 == 0 then
+                    attachment.CFrame = CFrame.new(frame, 0, 0)
+                    motor.C0 = CFrame.Angles(0, frame / 100, 0)
+                    far.Material = if frame % 2 == 0 then Enum.Material.Metal else Enum.Material.Wood
+                    far.Name, far.Size, far.CFrame = tostring(frame), Vector3.new(2, 2 + frame / 100, 2), CFrame.new(900 + frame, 20, 0)
+                    local extra = Instance.new("Part")
+                    extra.Anchored, extra.Position, extra.Parent = true, Vector3.new(800, 0, 0), workspace
+                    s:Wait()
+                    extra:Destroy()
+                else s:Wait() end
+                local measured = {moving.Position.Y, moving.AssemblyLinearVelocity.Y, settled.Position.Y, settled.AssemblyLinearVelocity.Y, workspace:GetNumAwakeParts()}
+                for i, v in measured do buffer.writef32(bits, 0, v) measured[i] = buffer.readu32(bits, 0) end
+                print("churn " .. table.concat(measured, ","))
+            end
+            assert(workspace:GetNumAwakeParts() == 0, "sleep prevented by distant edits")
+        "#;
+        run(&lua, &engine, &format!("local churn = {churn}\n{script}"));
+        engine.state.borrow().output.entries.iter().filter(|e| e.message.starts_with("churn ")).map(|e| e.message.clone()).collect::<Vec<_>>()
+    };
+    let quiet = trace(false);
+    assert_eq!(quiet.len(), 220);
+    assert_eq!(trace(true), quiet);
+}
+
+#[test]
+fn rigid_physics_gravity_changes_recheck_sleeping_islands_in_the_workspace() {
+    for run_context in [crate::RunContext::Client, crate::RunContext::Server] {
+        check_with(Options { physics: true, mode: "play".into(), run_context, local_player: false, ..Options::default() }, r#"
         game:GetService("Players").CharacterAutoLoads = false
         workspace.Gravity = 0
         local other = Instance.new("WorldModel", workspace)
@@ -7927,9 +8608,15 @@ fn rigid_physics_gravity_changes_recheck_sleeping_islands_in_the_workspace() {
         assert(workspace:GetNumAwakeParts() == 0, `{workspace:GetNumAwakeParts()} awake before the next step`)
         local elapsed = step:Wait()
         assert(workspace:GetNumAwakeParts() == 2, `count {workspace:GetNumAwakeParts()}; free speeds {solid.AssemblyLinearVelocity.Y}, {ghost.AssemblyLinearVelocity.Y}; isolated {isolated.Position.Y}`)
-        for _ = 2, 30 do elapsed += step:Wait() end
+        assert(solid.AssemblyLinearVelocity.Y == Vector3.new(0, -0.400000006, 0).Y)
+        assert(math.abs(solid.Position.Y - 99.995) < 0.00002)
+        for _ = 2, 15 do elapsed += step:Wait() end
+        assert(solid.AssemblyLinearVelocity.Y == Vector3.new(0, -5.99999857, 0).Y)
+        elapsed += step:Wait()
+        assert(solid.AssemblyLinearVelocity.Y == Vector3.new(0, -6.59999847, 0).Y)
+        for _ = 17, 30 do elapsed += step:Wait() end
         for _, p in {solid, ghost} do
-            assert(math.abs(p.AssemblyLinearVelocity.Y + 24 * elapsed) < 0.0001, tostring(p.AssemblyLinearVelocity))
+            assert(math.abs(p.AssemblyLinearVelocity.Y + 24 * elapsed + 0.2) < 0.0001, tostring(p.AssemblyLinearVelocity))
             assert(p.Position.Y < 98)
         end
         assert(isolated.Position.Y == 100 and isolated.AssemblyLinearVelocity.Y == 0)
@@ -7937,7 +8624,8 @@ fn rigid_physics_gravity_changes_recheck_sleeping_islands_in_the_workspace() {
         local velocity = solid.AssemblyLinearVelocity.Y
         step:Wait()
         assert(solid.AssemblyLinearVelocity.Y == velocity)
-    "#, 2.5);
+        "#, 2.5);
+    }
 }
 
 #[test]
@@ -7961,6 +8649,39 @@ fn rigid_physics_supported_sleeper_stays_asleep_when_gravity_halves() {
             assert(workspace:GetNumAwakeParts() == 0 and ball.AssemblyLinearVelocity == Vector3.zero and ball.CFrame == supported)
         end
     "#, 3.0);
+}
+
+#[test]
+fn rigid_physics_only_advances_parts_in_the_workspace_world() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 24
+        local viewport = Instance.new("ViewportFrame", game:GetService("StarterGui"))
+        local parents = {workspace, Instance.new("WorldModel", workspace), Instance.new("WorldModel", viewport),
+            Instance.new("WorldModel", game:GetService("ReplicatedStorage"))}
+        local parts = {}
+        for i, parent in parents do
+            local part = Instance.new("Part")
+            part.Size, part.CanCollide, part.Position = Vector3.one * 2, false, Vector3.new(10 * i, 500, 0)
+            part.Parent, part.AssemblyLinearVelocity = parent, Vector3.new(2, 0, 0)
+            parts[i] = part
+        end
+        local step = game:GetService("RunService").PostSimulation
+        step:Wait()
+        assert(parts[1].AssemblyLinearVelocity.Y == Vector3.new(0, -0.400000006, 0).Y)
+        for _ = 2, 24 do step:Wait() end
+        assert(parts[1].Position.Y < 499)
+        for i = 2, 4 do
+            assert(parts[i].Position == Vector3.new(10 * i, 500, 0) and parts[i].AssemblyLinearVelocity == Vector3.new(2, 0, 0))
+        end
+        parts[3].Parent = workspace
+        for _ = 25, 40 do step:Wait() end
+        assert(parts[3].Position.Y > 498.9 and parts[3].Position.Y < 499.2 and parts[3].Position.X > 30.5)
+        for _, i in {2, 4} do assert(parts[i].Position == Vector3.new(10 * i, 500, 0)) end
+        parts[3].Parent = parents[3]
+        local moved = parts[3].CFrame
+        for _ = 1, 4 do step:Wait() end
+        assert(parts[3].CFrame == moved)
+    "#, 1.0);
 }
 
 #[test]
@@ -7991,6 +8712,506 @@ fn rigid_physics_separates_worlds_and_respects_disabled_groups() {
 }
 
 #[test]
+fn rigid_physics_a_new_collidable_ball_starts_within_the_measured_adaptive_phase() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    super::physics::set_test_clock(&engine, Some(3), None);
+    run(&lua, &engine, r#"
+        local b = Instance.new("Part")
+        b.Shape, b.Size, b.Position = Enum.PartType.Ball, Vector3.new(2, 2, 2), Vector3.new(0, 16, 0)
+        b.Parent = workspace
+        game:GetService("RunService").PostSimulation:Wait()
+        assert(math.abs(b.Position.Y - 15.9284687) < 0.000002, tostring(b.Position))
+        assert(math.abs(b.AssemblyLinearVelocity.Y + 4.0875001) < 0.000002, tostring(b.AssemblyLinearVelocity))
+    "#);
+}
+
+#[test]
+fn rigid_physics_client_cubes_start_with_the_four_measured_fine_intervals() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 196.2
+        local cubes = {}
+        for i, size in {0.2, 2, 8} do
+            local cube = Instance.new("Part")
+            cube.Size, cube.Position = Vector3.one * size, Vector3.new(12 * i, 48 + size / 2, 0)
+            cube.CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0, 1, 1)
+            cube.Parent = workspace
+            cubes[i] = cube
+        end
+        game:GetService("RunService").PostSimulation:Wait()
+        for i, cube in cubes do
+            local start = 48 + cube.Size.Y / 2
+            assert(math.abs(cube.AssemblyLinearVelocity.Y + 3.27000022) < 0.000002)
+            assert(math.abs(cube.Position.Y - (start - 196.2 * 10 / (240 * 240))) < 0.000009, tostring(cube.Position))
+        end
+    "#, 0.1);
+}
+
+#[test]
+fn rigid_physics_friction_holds_at_the_measured_breakaway_angle() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        local mat = PhysicalProperties.new(1, 0.5, 0, 1, 1)
+        local boxes = {}
+        for lane, ratio in {1, 1.01} do
+            local cf = CFrame.new(0, 0, lane * 20) * CFrame.Angles(0, 0, math.atan(0.5 * ratio))
+            local floor = Instance.new("Part")
+            floor.Anchored, floor.Size = true, Vector3.new(90, 2, 12)
+            floor.CustomPhysicalProperties, floor.CFrame = mat, cf * CFrame.new(0, -1, 0)
+            floor.Parent = workspace
+            local box = Instance.new("Part")
+            box.Size, box.CustomPhysicalProperties = Vector3.new(6, 1, 5), mat
+            box.CFrame, box.Parent = cf * CFrame.new(0, 0.5, 0), workspace
+            boxes[lane] = {box, cf}
+        end
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 45 do step:Wait() end
+        local function travel(record)
+            return -record[2]:PointToObjectSpace(record[1].Position).X
+        end
+        local held, moving = travel(boxes[1]), travel(boxes[2])
+        assert(math.abs(held) < 0.012, "held " .. tostring(held))
+        assert(moving > 0.20 and moving < 0.31, "moving " .. tostring(moving))
+    "#, 1.0);
+}
+
+#[test]
+fn rigid_physics_co_moving_connected_bodies_keep_their_airborne_interval() {
+    use super::physics::rows::{self, Connection, Row, Source, Step};
+    struct Hinged([crate::InstanceId; 2], Rc<RefCell<Vec<f32>>>);
+    impl Source for Hinged {
+        fn active(&self) -> bool { true }
+        fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+            out.push(Connection { owner: self.0[0], bodies: self.0.map(|part| step.body(part).unwrap()) });
+        }
+        fn emit(&mut self, step: &Step<'_>, _rows: &mut Vec<Row>) {
+            let id = step.body(self.0[0]).unwrap();
+            assert!(step.has_contact_candidate(id));
+            if step.cadence(id).first_slice { self.1.borrow_mut().push(step.cadence(id).dt); }
+        }
+    }
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        for i, name in {"Bed", "Drum"} do
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position, p.Parent = name, Vector3.new(4, 1, 2), Vector3.new(0, 100, i * 1.99), workspace
+        end
+    "#);
+    let workspace = engine.world().workspace;
+    let parts = [b"Bed".as_slice(), b"Drum"].map(|name| engine.state.borrow().dom.find_child(workspace, name).unwrap());
+    let samples = Rc::new(RefCell::new(Vec::new()));
+    rows::register(&engine, Hinged(parts, samples.clone()));
+    run(&lua, &engine, r#"
+        local step = game:GetService("RunService").PostSimulation
+        step:Wait()
+        local y = workspace.Bed.Position.Y
+        step:Wait()
+        assert(math.abs(workspace.Bed.Position.Y - y - workspace.Bed.AssemblyLinearVelocity.Y / 60) < 0.00001)
+    "#);
+    assert_eq!(&samples.borrow()[..4], &[1.0 / 240.0; 4]);
+    assert_eq!(&samples.borrow()[4..], &[1.0 / 60.0]);
+}
+
+#[test]
+fn rigid_physics_flat_box_retains_the_native_support_velocity_before_sleep() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(40, 4, 40), Vector3.new(0, -2, 0), workspace
+        local cube = Instance.new("Part")
+        cube.Size, cube.Position = Vector3.one * 4, Vector3.new(0, 14, 0)
+        floor.CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0.45, 1, 1)
+        cube.CustomPhysicalProperties, cube.Parent = floor.CustomPhysicalProperties, workspace
+        local step = game:GetService("RunService").PostSimulation
+        local last
+        for _ = 1, 220 do
+            step:Wait()
+            if cube.AssemblyLinearVelocity.Y ~= 0 then last = cube.AssemblyLinearVelocity.Y end
+        end
+        assert(workspace:GetNumAwakeParts() == 0 and math.abs(last + 0.00327) < 0.00002, tostring(last))
+    "#, 4.0);
+}
+
+#[test]
+fn rigid_physics_isotropic_free_spin_matches_the_leading_client_trace() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }, r#"
+        local cube = Instance.new("Part")
+        cube.Size, cube.Position, cube.CanCollide, cube.Parent = Vector3.one * 2, Vector3.new(0, 40, 0), false, workspace
+        cube.AssemblyLinearVelocity, cube.AssemblyAngularVelocity = Vector3.new(6, 3, 0), Vector3.new(0, 6, 0)
+        local expected = {5.99487019, 5.98974657, 5.98462725, 5.97951221, 5.97440147, 5.9692955,
+            5.96419382, 5.95909643, 5.95400333, 5.94891453, 5.94383001, 5.93874979}
+        local step = game:GetService("RunService").PostSimulation
+        for frame, wy in expected do
+            step:Wait()
+            assert(cube.AssemblyAngularVelocity.Y == Vector3.new(0, wy, 0).Y, tostring(frame) .. ": " .. tostring(cube.AssemblyAngularVelocity.Y))
+        end
+    "#, 0.4);
+}
+
+#[test]
+fn rigid_physics_free_assemblies_carry_fractional_frames_on_the_world_clock() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        workspace.Gravity = 24
+        local p = Instance.new("Part")
+        p.Name, p.Size, p.CanCollide, p.Position = "Free", Vector3.new(4, 2, 1), false, Vector3.new(0, 128, 0)
+        p.Parent = workspace
+    "#);
+    let advance = |duration| crate::scheduler::step(&lua, &engine, Some(duration)).unwrap();
+    advance(1.0 / 480.0);
+    run(&lua, &engine, "assert(workspace.Free.Position.Y == 128 and workspace.Free.AssemblyLinearVelocity.Y == 0)");
+    advance(1.0 / 480.0);
+    run(&lua, &engine, "assert(math.abs(workspace.Free.AssemblyLinearVelocity.Y + 0.1) < 1e-6)");
+    advance(3.0 / 240.0);
+    run(&lua, &engine, "assert(math.abs(workspace.Free.AssemblyLinearVelocity.Y + 0.4) < 1e-6)");
+    advance(4.0 / 240.0);
+    run(&lua, &engine, "assert(math.abs(workspace.Free.AssemblyLinearVelocity.Y + 0.8) < 1e-6)");
+    advance(1.0 / 240.0);
+    run(&lua, &engine, "assert(math.abs(workspace.Free.AssemblyLinearVelocity.Y + 1.2) < 1e-6)");
+    advance(3.0 / 240.0);
+    run(&lua, &engine, "assert(math.abs(workspace.Free.AssemblyLinearVelocity.Y + 1.2) < 1e-6)");
+}
+
+#[test]
+fn rigid_physics_sleep_speed_uses_the_measured_surface_velocity_of_each_ball() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        local floor = Instance.new("Part")
+        local material = PhysicalProperties.new(1, 0, 0, 1, 1)
+        floor.Anchored, floor.Size, floor.Position, floor.CustomPhysicalProperties = true, Vector3.new(80, 2, 20), Vector3.new(0, -1, 0), material
+        floor.Parent = workspace
+        local balls, speeds = {}, {0.5, 0.75, 0.2, 0.3, 0.1, 0.2}
+        for i, radius in {0.5, 0.5, 1, 1, 2, 2} do
+            local ball = Instance.new("Part")
+            ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * (2 * radius), Vector3.new(i * 5, radius, 0)
+            ball.CustomPhysicalProperties, ball.Parent = material, workspace
+            balls[i] = ball
+        end
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 79 do step:Wait() end
+        for i, ball in balls do ball.AssemblyAngularVelocity = Vector3.yAxis * speeds[i] end
+        for frame = 1, 150 do
+            step:Wait()
+            if frame == 33 or frame == 150 then
+                for i, ball in balls do
+                    assert((ball.AssemblyAngularVelocity == Vector3.zero) == (i % 2 == 1), tostring(i) .. " at " .. tostring(frame))
+                end
+            end
+        end
+    "#, 4.0);
+}
+
+#[test]
+fn rigid_physics_flying_cubes_follow_the_measured_speed_bands() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        workspace.Gravity = 96
+        local cubes = {}
+        for lane, speed in {10, 90, 200} do
+            local cube = Instance.new("Part")
+            cube.Size, cube.Position = Vector3.one, Vector3.new(lane * 20, 100, 0)
+            cube.Parent = workspace
+            cube.AssemblyLinearVelocity = Vector3.new(0, -speed, 0)
+            cubes[lane] = cube
+        end
+        local step = game:GetService("RunService").PostSimulation
+        step:Wait()
+        local y = {}
+        for lane, hz in {60, 120, 240} do
+            local cube = cubes[lane]
+            local pos, vel = cube.Position.Y, cube.AssemblyLinearVelocity.Y
+            for _ = 1, hz / 60 do
+                vel -= 96 / hz
+                pos += vel / hz
+            end
+            y[lane] = pos
+        end
+        step:Wait()
+        for lane, cube in cubes do
+            assert(math.abs(cube.Position.Y - y[lane]) < 0.00002, tostring(lane) .. " Y " .. tostring(cube.Position.Y))
+        end
+    "#, 0.1);
+}
+
+#[test]
+fn rigid_physics_cube_promotions_can_kick_for_longer_than_the_published_travel() {
+    // Independent horizontal travel and gravity impulses in Studio 0.747, each in 1/240 s ticks.
+    // The upward-moving cube crosses the same bands later in the same world.
+    for (phase, expected) in [(0, "{[12]={1,4,6}, [32]={2,4,6}, [43]={1,4,5}, [62]={2,4,5}}"),
+        (1, "{[43]={1,3,4}}")] {
+        let source = r#"
+            game:GetService("Players").CharacterAutoLoads = false
+            workspace.Gravity = 196.2
+            local cubes, previousX, previousY = {}, {}, {}
+            for i, initialY in {0, 64} do
+                local cube = Instance.new("Part")
+                cube.Size = Vector3.one
+                cube.Position = Vector3.new(0, 1393.8, 16384 + (i-1)*128)
+                cube.CanCollide, cube.CanTouch, cube.CanQuery = false, false, false
+                cube.Parent = workspace
+                cube.AssemblyLinearVelocity = Vector3.new(15, initialY, 0)
+                cubes[i], previousX[i], previousY[i] = cube, 0, initialY
+            end
+            local cases = EXPECTED
+            local step = game:GetService("RunService").PostSimulation
+            for frame = 1, 62 do
+                step:Wait()
+                for i, cube in cubes do
+                    local x, vy = cube.Position.X, cube.AssemblyLinearVelocity.Y
+                    local row = cases[frame]
+                    if row and row[1] == i then
+                        local travel = (x - previousX[i]) * 240 / 15
+                        local impulse = (previousY[i] - vy) * 240 / workspace.Gravity
+                        assert(travel == row[2] and math.abs(impulse - row[3]) < 0.00005,
+                            string.format("PH%d body %d travel %.9g impulse %.9g", frame, i, travel, impulse))
+                    end
+                    previousX[i], previousY[i] = x, vy
+                end
+            end
+        "#.replace("EXPECTED", expected);
+        check_with_phase(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server,
+            local_player: false, ..Options::default() }, Some(phase), &source, 1.1);
+    }
+}
+
+#[test]
+fn rigid_physics_airborne_cube_interpolates_rounded_poses_at_rate_changes() {
+    // Both Studio 0.747 crossed-axis takes produced these same binary32 positions.
+    let source = r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        workspace.Gravity = 196.2
+        local cubes = {}
+        for i, velocity in {Vector3.new(6, 0, 0), Vector3.new(30/math.sqrt(2), 0, 30/math.sqrt(2))} do
+            local p = Instance.new("Part")
+            p.Size = Vector3.one
+            p.Position = Vector3.new(0, 173, 0)
+            p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+            p.Parent = workspace
+            p.AssemblyLinearVelocity = velocity
+            cubes[i] = p
+        end
+        local expected = {
+            [6] = {2, Vector3.new(2.1213204860687256, 171.86231994628906, 2.1213204860687256)},
+            [14] = {1, Vector3.new(1.4000000953674316, 167.28431701660156, 0)},
+            [40] = {2, Vector3.new(14.142146110534668, 127.85017395019531, 14.142146110534668)},
+            [44] = {1, Vector3.new(4.399999141693115, 118.63624572753906, 0)},
+            [78] = {2, Vector3.new(27.57718849182129, 3.848778009414673, 27.57718849182129)},
+        }
+        for frame = 1, 78 do
+            game:GetService("RunService").PostSimulation:Wait()
+            local e = expected[frame]
+            if e then assert(cubes[e[1]].Position == e[2], tostring(frame) .. " " .. tostring(cubes[e[1]].Position)) end
+        end
+    "#;
+    check_with_phase(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server,
+        local_player: false, ..Options::default() }, Some(0), source, 1.5);
+}
+
+#[test]
+fn rigid_physics_centered_drop_matches_the_measured_adaptive_rebounds() {
+    check_with_phase(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, Some(3), r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size = true, Vector3.new(128, 2, 128)
+        floor.Position, floor.Parent = Vector3.new(0, -1, 0), workspace
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size = Enum.PartType.Ball, Vector3.new(2, 2, 2)
+        ball.Position, ball.Parent = Vector3.new(0, 16, 0), workspace
+        -- A separate box in continuous contact uses the fine rate on the same anchor.
+        local box = Instance.new("Part")
+        box.Size, box.Position, box.Parent = Vector3.new(2, 2, 2), Vector3.new(20, 1, 0), workspace
+        local expected = {
+            [24] = {1.56379223, 37.8964386}, [49] = {1.25380075, 20.2276382},
+            [63] = {1.11932147, 11.1044903}, [71] = {1.04433513, 5.87180805},
+            [76] = {1.00641727, 3.59001446}, [79] = {0.987039328, 1.46729803},
+        }
+        local step = game:GetService("RunService").PostSimulation
+        for frame = 1, 79 do
+            step:Wait()
+            local at = expected[frame]
+            if at then
+                assert(math.abs(ball.Position.Y - at[1]) < 0.00005, tostring(frame) .. " Y " .. tostring(ball.Position.Y))
+                assert(math.abs(ball.AssemblyLinearVelocity.Y - at[2]) < 0.00005, tostring(frame) .. " vy " .. tostring(ball.AssemblyLinearVelocity.Y))
+            end
+        end
+    "#, 1.5);
+}
+
+#[test]
+fn rigid_physics_an_unsupported_release_freezes_on_the_native_frame() {
+    check_with_phase(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, Some(2), r#"
+        workspace.Gravity = 0
+        local pieces = {}
+        for i, collidable in {false, true} do
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.CanCollide, p.Anchored = Vector3.one * 2, Vector3.new(0, 8, i*10), collidable, true
+            p.Parent, pieces[i] = workspace, p
+        end
+        local step = game:GetService("RunService").PostSimulation
+        for frame = 1, 40 do
+            if frame == 3 then
+                for _, p in pieces do p.Anchored = false p.AssemblyLinearVelocity = Vector3.new(0.2, 0, 0) end
+            end
+            step:Wait()
+            for _, p in pieces do
+                if frame == 3 then assert(math.abs(p.Position.X - 0.00500000035) < 1e-8) end
+                if frame == 33 then assert(math.abs(p.Position.X - 0.104999967) < 1e-7 and p.AssemblyLinearVelocity.X > 0) end
+                if frame >= 34 then assert(math.abs(p.Position.X - 0.104999967) < 1e-7 and p.AssemblyLinearVelocity == Vector3.zero) end
+            end
+        end
+    "#, 1.0);
+}
+
+#[test]
+fn rigid_physics_airborne_drift_sleeps_and_wakes_on_the_measured_gravity_pulse() {
+    check_physics_modes(Options { mode: "play".into(), ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local moving = Instance.new("Part")
+        moving.CanCollide, moving.Position, moving.Parent = false, Vector3.new(10, 100, 0), workspace
+        local still = moving:Clone()
+        still.Position, still.Parent = Vector3.new(0, 100, 0), workspace
+        moving.AssemblyLinearVelocity = Vector3.new(0.125, 0, 0)
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 90 do step:Wait() end
+        if rigidPhysics then
+            assert(moving.Position.X > 10.06 and moving.Position.X < 10.075 and moving.AssemblyLinearVelocity == Vector3.zero)
+            assert(workspace:GetNumAwakeParts() == 0)
+        else
+            assert(moving.Position.X > 10.18 and moving.AssemblyLinearVelocity.X == 0.125)
+        end
+        assert(still.Position.Y == 100)
+        workspace.Gravity = 60
+        for _ = 1, 3 do step:Wait() end
+        assert(still.AssemblyLinearVelocity.Y < -2.9 and still.Position.Y < 99.95)
+    "#, 2.0);
+}
+
+#[test]
+fn rigid_physics_ten_boxes_keep_their_stack_on_a_floor() {
+    check_with_phase(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, Some(3), r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        local material = PhysicalProperties.new(1, 0.5, 0)
+        local function block(size, pos, anchored)
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.Anchored, p.CustomPhysicalProperties = size, pos, anchored, material
+            p.Parent = workspace
+            return p
+        end
+        block(Vector3.new(60, 2, 60), Vector3.new(0, -1, 0), true)
+        local boxes = {}
+        for i = 1, 10 do boxes[i] = block(Vector3.new(2, 2, 2), Vector3.new(0, 2*i - 1, 0), false) end
+        local step = game:GetService("RunService").PostSimulation
+        local airborne = {{18.90802, 18.92848, -4.90502, -4.08748},
+            {18.77177, 18.80586, -8.17503, -7.35748}, {18.58101, 18.62874, -11.44504, -10.62748}}
+        for f, bounds in airborne do
+            step:Wait()
+            local y, vy = boxes[10].Position.Y, boxes[10].AssemblyLinearVelocity.Y
+            assert(y >= bounds[1] and y <= bounds[2] and vy >= bounds[3] and vy <= bounds[4], `top at {f}: {y}, {vy}`)
+        end
+        for _ = 4, 240 do step:Wait() end
+        for i, box in boxes do
+            local p = box.Position
+            assert(math.abs(p.Y - (2*i - 1)) < 0.07*i, `level {i} lost height: {p}`)
+            assert(Vector3.new(p.X, 0, p.Z).Magnitude < 0.8 and box.CFrame.UpVector.Y > 0.99, `level {i} tipped: {p}`)
+        end
+    "#, 4.5);
+}
+
+#[test]
+fn rigid_physics_an_upright_tile_launches_in_one_adaptive_contact_interval() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        local post = game:GetService("RunService").PostSimulation
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(120,1,80), Vector3.new(0,-0.5,0), workspace
+        local tile = Instance.new("Part")
+        tile.Size, tile.Position, tile.Parent = Vector3.new(0.5,4,2), Vector3.new(0,2,12), workspace
+        for _ = 1, 14 do post:Wait() end
+        local before = tile.Position
+        tile:ApplyImpulseAtPosition(tile.CFrame.RightVector * tile.AssemblyMass * 9, before + Vector3.yAxis * 1.7)
+        local dt = post:Wait()
+        local v = tile.AssemblyLinearVelocity
+        assert(v.Y > 0.1 and v.X > 9, tostring(v))
+        assert(((tile.Position - before) - v * dt).Magnitude < 0.00001)
+    "#, 0.5);
+}
+
+#[test]
+fn rigid_physics_a_welded_fuselage_reaches_its_next_pose_before_the_runway_impact() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local function block(size, pos, anchored)
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.Anchored, p.Parent = size, pos, anchored, workspace
+            return p
+        end
+        local y = 0.635697722
+        block(Vector3.new(140,1,30), Vector3.new(25,-0.5,0), true)
+        local body = block(Vector3.new(5,1,1), Vector3.new(19.783329,y,0), false)
+        local wing = block(Vector3.new(2,0.3,9), body.Position + Vector3.yAxis * 0.45, false)
+        local joint = Instance.new("WeldConstraint")
+        joint.Part0, joint.Part1, joint.Parent = body, wing, body
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 3 do step:Wait() end
+        workspace.Gravity = 19.62
+        body.AssemblyLinearVelocity = Vector3.new(31,-25.1789856,0)
+        step:Wait()
+        assert(math.abs(body.Position.Y - 0.210597992) < 0.00001, tostring(body.Position))
+        assert(math.abs(body.AssemblyLinearVelocity.Y + 25.5059853) < 0.00001)
+        step:Wait()
+        assert(body.AssemblyLinearVelocity.Y > 0)
+    "#, 0.5);
+}
+
+#[test]
+fn rigid_physics_thin_tiles_cross_a_wall_at_their_measured_approach_grade() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Client, local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local post = game:GetService("RunService").PostSimulation
+        local tiles = {}
+        local material = PhysicalProperties.new(1,0,0,100,100)
+        for i, speed in {30,120} do
+            for j, gap in {0.015,0.075,0.21,0.47} do
+                local y, z = 50 + 10*i + j, 12*j
+                local wall = Instance.new("Part")
+                wall.Anchored, wall.Size, wall.Position = true, Vector3.new(0.10,0.8,4), Vector3.new(0,y,z)
+                wall.CustomPhysicalProperties, wall.Parent = material, workspace
+                local tile = Instance.new("Part")
+                tile.Size, tile.Position = Vector3.new(0.05,0.4,1), Vector3.new(-0.075-gap,y,z)
+                tile.CustomPhysicalProperties, tile.Parent = material, workspace
+                table.insert(tiles, {tile=tile, speed=speed, pass=j <= i+1})
+            end
+        end
+        for _ = 1, 10 do post:Wait() end
+        for _, lane in tiles do lane.tile.AssemblyLinearVelocity = Vector3.xAxis * lane.speed end
+        for _ = 1, 3 do post:Wait() end
+        for i, lane in tiles do assert((lane.tile.Position.X > 0.075) == lane.pass, tostring(i)) end
+    "#, 0.5);
+}
+
+#[test]
+fn rigid_physics_a_box_slides_when_the_ramp_exceeds_its_friction_angle() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        local function ramp(z, friction)
+            local floor = Instance.new("Part")
+            floor.Size, floor.Anchored = Vector3.new(120, 2, 12), true
+            floor.CFrame = CFrame.new(0, 40, z) * CFrame.Angles(0, 0, math.rad(20))
+            floor.CustomPhysicalProperties = PhysicalProperties.new(1, friction, 0)
+            floor.Parent = workspace
+            local box = Instance.new("Part")
+            box.Size, box.CFrame = Vector3.new(4, 2, 4), floor.CFrame * CFrame.new(10, 2, 0)
+            box.CustomPhysicalProperties, box.Parent = floor.CustomPhysicalProperties, workspace
+            return function() return floor.CFrame:PointToObjectSpace(box.Position) end
+        end
+        local slick, rough = ramp(-20, 0.12), ramp(20, 0.75)
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 45 do step:Wait() end
+        local slid, held = slick(), rough()
+        assert(slid.X < 3 and math.abs(slid.Y - 2) < 0.1, tostring(slid))
+        assert(math.abs(held.X - 10) < 0.1 and math.abs(held.Y - 2) < 0.1, tostring(held))
+    "#, 1.0);
+}
+
+#[test]
 fn rigid_physics_transfers_momentum_between_unanchored_assemblies() {
     check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"
         workspace.Gravity = 0
@@ -8008,7 +9229,7 @@ fn rigid_physics_transfers_momentum_between_unanchored_assemblies() {
 }
 
 #[test]
-fn rigid_physics_invalid_publication_propagates_nan_across_position_coordinates() {
+fn rigid_physics_invalid_script_pose_keeps_the_anchored_part_in_workspace() {
     check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
         workspace.Gravity = 0
         local run = game:GetService("RunService")
@@ -8030,16 +9251,17 @@ fn rigid_physics_invalid_publication_propagates_nan_across_position_coordinates(
         for _ = 1, 4 do run.PostSimulation:Wait() end
         translate.CFrame = CFrame.new(nan, 128, 0)
         fixed.CFrame = CFrame.new(nan, 128, 0)
+        local stored = CFrame.new(0, -1000000, 0)
+        assert(translate.CFrame == stored and fixed.CFrame == stored)
+        assert(translate.Parent == workspace and fixed.Parent == workspace)
         run.PostSimulation:Wait()
-        local tx, ty, tz = translate.CFrame:GetComponents()
-        assert(tx ~= tx and ty ~= ty and tz ~= tz, `expected NNN for unanchored PositionX, got {tx} {ty} {tz}`)
-        local fx, fy, fz = fixed.CFrame:GetComponents()
-        assert(fx ~= fx and fy == 128 and fz == 0, `expected NFF for AnchoredX, got {fx} {fy} {fz}`)
+        assert(translate.Parent == nil and translate.CFrame == stored)
+        assert(fixed.Parent == workspace and fixed.CFrame == stored)
     "#, 0.5);
 }
 
 #[test]
-fn rigid_physics_invalid_writes_propagate_nan_and_infinity_on_next_step() {
+fn rigid_physics_invalid_script_writes_retain_the_stored_pose_after_removal() {
     check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
         workspace.Gravity = 0
         local run = game:GetService("RunService")
@@ -8067,17 +9289,17 @@ fn rigid_physics_invalid_writes_propagate_nan_and_infinity_on_next_step() {
         badZ.CFrame = CFrame.new(36, 128, nan)
         infX.CFrame = CFrame.new(math.huge, 128, 12)
         partial.CFrame = CFrame.new(72, 128, 12, 1, nan, 0, 0, 1, 0, 0, 0, 1)
-        run.PostSimulation:Wait()
-        for _, p in { badX, badY, badZ } do
-            local x, y, z = p.CFrame:GetComponents()
-            assert(x ~= x and y ~= y and z ~= z, `{p.Name}: expected all-NaN pos, got {x} {y} {z}`)
+        local free = { badX, badY, badZ, infX, partial }
+        local stored = CFrame.new(0, -1000000, 0)
+        for _, p in free do
+            assert(p.Parent == workspace and p.CFrame == stored, p.Name)
         end
-        local ix, iy, iz = infX.CFrame:GetComponents()
-        assert(ix == math.huge and iy ~= iy and iz ~= iz, `InfiniteX: got {ix} {iy} {iz}`)
-        local _, _, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = partial.CFrame:GetComponents()
-        assert(r00 == 1 and r10 == 0 and r20 == 0, `MatrixEntry col 0 changed: {r00} {r10} {r20}`)
-        assert(r01 ~= r01 and r11 ~= r11 and r21 ~= r21, `MatrixEntry col 1 must propagate NaN: {r01} {r11} {r21}`)
-        assert(r02 == 0 and r12 == 0 and r22 == 1, `MatrixEntry col 2 changed: {r02} {r12} {r22}`)
+        run.PostSimulation:Wait()
+        for _, p in free do
+            assert(p.Parent == nil and p.CFrame == stored, p.Name)
+            p.Parent = game:GetService("ReplicatedStorage")
+            assert(p.CFrame == stored, p.Name)
+        end
     "#, 0.5);
 }
 
@@ -8124,15 +9346,13 @@ fn a_free_assembly_falls_under_gravity() {
         assert(math.abs((510 - Welded.Position.Y) - Drop) < 1e-2, "the welded part did not fall with it")
         assert(Free.AssemblyLinearVelocity.Y < -150 or Free.Velocity.Y < -150, "no velocity")
         assert(Fired == 0, "physics fired CFrame changes")
-        for _, P in { Anchored, Held } do
+        for _, P in { Anchored, Held, Elsewhere } do
             assert(P.Position.Y == 500, P.Name .. " moved")
         end
-        for _, P in { Colliding, Elsewhere } do
-            if rigidPhysics then
-                assert(math.abs((500 - P.Position.Y) - Drop) < 0.01, P.Name .. " did not follow free flight")
-            else
-                assert(P.Position.Y == 500, P.Name .. " moved")
-            end
+        if rigidPhysics then
+            assert(math.abs((500 - Colliding.Position.Y) - Drop) < 0.01, "collidable part did not follow free flight")
+        else
+            assert(Colliding.Position.Y == 500, "collidable part moved")
         end
         Anchored.Anchored = false
         task.wait(0.1)
@@ -8160,10 +9380,36 @@ fn nothing_falls_in_edit_mode() {
 }
 
 #[test]
+fn rigid_physics_welded_visual_keeps_the_anchored_conveyor_motion_after_a_step() {
+    check_physics_modes(Options { mode: "play".into(), local_player: false, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local function detached(afterStep)
+            local root, follower = Instance.new("Part"), Instance.new("Part")
+            for i,p in {root, follower} do
+                p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+                p.Anchored, p.Position, p.Parent = i == 1, Vector3.new(4 * i, 50, 0), workspace
+            end
+            root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.xAxis, Vector3.new(0,0.5,0)
+            local weld = Instance.new("Weld")
+            weld.Part0, weld.Part1, weld.C0, weld.Parent = root, follower, CFrame.new(4,0,0), root
+            if afterStep then game:GetService("RunService").PostSimulation:Wait() end
+            weld.Enabled = false
+            local v, w = follower.Velocity, follower.RotVelocity
+            root:Destroy()
+            follower:Destroy()
+            return v, w
+        end
+        local v, w = detached(false)
+        assert(v == Vector3.zero and w == Vector3.zero)
+        v, w = detached(true)
+        assert(v == Vector3.new(1,0,-2) and w == Vector3.new(0,.5,0), tostring(v))
+    "#, 1.0);
+}
+
+#[test]
 fn a_thrown_part_flies_as_a_playing_client_steps_it() {
-    // Measured in a playing client (notes/macro flyprobe.luau): velocity first, then the move by it, four 1/240 s steps on
-    // the first simulated frame and one 1/60 s step a frame after; a velocity set by AssemblyLinearVelocity, the legacy
-    // Velocity, ApplyImpulse or on a welded partner flies the same path
+    // Both Studio 0.747 thrown-first-steps takes measured this launch at world residue zero.
+    // The single and welded cubes rise together on PH1 and take different steps from PH2.
     check_physics_modes(
         Options { mode: "play".into(), ..Options::default() },
         r#"
@@ -8204,17 +9450,27 @@ fn a_thrown_part_flies_as_a_playing_client_steps_it() {
         for _, P in { Thrown, Legacy, Pushed, Dropped, A } do
             From[P] = P.Position
         end
-        for _ = 1, 10 do
+        local singleRise = {0.9625244140625, 1.867156982421875, 2.71728515625, 3.512908935546875, 4.2540283203125,
+            4.927032470703125, 5.5455322265625, 6.109527587890625, 6.6190185546875, 7.074005126953125}
+        local weldedRise = {0.9625244140625, 1.853515625, 2.69000244140625, 3.472015380859375, 4.19952392578125,
+            4.872528076171875, 5.49102783203125, 6.055023193359375, 6.56451416015625, 7.019500732421875}
+        for frame = 1, 10 do
             RunService.Heartbeat:Wait()
+            if rigidPhysics then
+                for _, P in {Thrown, Legacy, Pushed, A, B} do
+                    local rise = if P == A or P == B then weldedRise[frame] else singleRise[frame]
+                    assert(math.abs(P.Position.Y - 500 - rise) < 2e-3, `PH{frame} {P.Name} rose {P.Position.Y - 500}, expected {rise}`)
+                end
+            end
         end
         local Y, V = path(60, 10)
         for _, P in { Thrown, Legacy, Pushed, A } do
             local Moved = P.Position - From[P]
             assert(math.abs(Moved.X - 5) < 1e-3 and math.abs(Moved.Z + 10 / 3) < 1e-3, `{P.Name} sideways {Moved}`)
-            assert(math.abs(Moved.Y - Y) < 2e-3, `{P.Name} rose {Moved.Y}, the client {Y}`)
+            if not rigidPhysics then assert(math.abs(Moved.Y - Y) < 2e-3, `{P.Name} rose {Moved.Y}, expected {Y}`) end
             assert(math.abs(P.AssemblyLinearVelocity.Y - V) < 1e-3, `{P.Name} speed {P.AssemblyLinearVelocity.Y}, the client {V}`)
         end
-        local Drop = path(0, 10)
+        local Drop = if rigidPhysics then -2.977081298828125 else path(0, 10)
         assert(math.abs((Dropped.Position - From[Dropped]).Y - Drop) < 2e-3, `dropped {(Dropped.Position - From[Dropped]).Y}, the client {Drop}`)
         "#,
         1.0,
@@ -8223,8 +9479,8 @@ fn a_thrown_part_flies_as_a_playing_client_steps_it() {
 
 #[test]
 fn a_spinning_part_turns_about_its_centre_and_slows() {
-    // Measured (notes/macro flyprobe.luau, bodyprobe.luau): a 2-stud cube spun at 6 rad/s about Y reads 5.995 after one frame
-    // and 5.800 after 39; ApplyAngularImpulse divides by the inertia (a cube's m * 2/3), so m * (0, 4, 0) spins it at 6
+    // Two acknowledged free-spin-40 takes at residue zero measured both cubes through the 60 to 120 Hz transition.
+    // The legacy flight reference comes from flyprobe and bodyprobe.
     check_physics_modes(
         Options { mode: "play".into(), ..Options::default() },
         r#"
@@ -8242,13 +9498,25 @@ fn a_spinning_part_turns_about_its_centre_and_slows() {
         Spun.AssemblyAngularVelocity = Vector3.new(0, 6, 0)
         Twisted:ApplyAngularImpulse(Vector3.new(0, 4, 0) * Twisted.AssemblyMass)
         RunService.Heartbeat:Wait()
-        assert(math.abs(Spun.AssemblyAngularVelocity.Y - 5.995) < 1e-3, `spin {Spun.AssemblyAngularVelocity}`)
-        assert(math.abs(Twisted.AssemblyAngularVelocity.Y - 5.995) < 1e-3, `impulse spin {Twisted.AssemblyAngularVelocity}`)
+        local firstWritten = if rigidPhysics then 5.99487018585 else 5.995
+        local firstImpulse = if rigidPhysics then 5.99615192413 else 5.995
+        local firstTolerance = if rigidPhysics then 0.00002 else 0.001
+        assert(math.abs(Spun.AssemblyAngularVelocity.Y - firstWritten) < firstTolerance, `spin {Spun.AssemblyAngularVelocity}`)
+        assert(math.abs(Twisted.AssemblyAngularVelocity.Y - firstImpulse) < firstTolerance, `impulse spin {Twisted.AssemblyAngularVelocity}`)
         assert(math.abs(Spun.CFrame.LookVector:Dot(Vector3.new(math.sin(-0.1), 0, -math.cos(0.1)))) > 0.9999, "it turned a frame's worth")
-        for _ = 1, 38 do
+        for frame = 2, 39 do
             RunService.Heartbeat:Wait()
+            if rigidPhysics and frame == 24 then
+                -- Six fine ticks of gravity and four ticks of travel on both native cubes.
+                assert(math.abs(Spun.AssemblyLinearVelocity.Y + 80.1149902344) < 0.00002, tostring(Spun.AssemblyLinearVelocity))
+                assert(math.abs(Spun.Position.Y - 483.6567687988) < 0.00004, tostring(Spun.Position))
+            end
         end
-        assert(math.abs(Spun.AssemblyAngularVelocity.Y - 5.8) < 2e-3, `spin after 39 frames {Spun.AssemblyAngularVelocity}`)
+        local written = if rigidPhysics then 5.80073738098 else 5.8
+        local impulse = if rigidPhysics then 5.80197954178 else 5.8
+        local tolerance = if rigidPhysics then 0.00002 else 0.002
+        assert(math.abs(Spun.AssemblyAngularVelocity.Y - written) < tolerance, `spin after 39 frames {Spun.AssemblyAngularVelocity}`)
+        assert(math.abs(Twisted.AssemblyAngularVelocity.Y - impulse) < tolerance, `impulse after 39 frames {Twisted.AssemblyAngularVelocity}`)
         assert(Spun.AssemblyAngularVelocity.X == 0 and Spun.AssemblyAngularVelocity.Z == 0, "a cube does not wobble")
         "#,
         1.0,
