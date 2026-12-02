@@ -487,13 +487,14 @@
 
 These probes use isolated geometry and sample each body's pose and velocities after simulation. Run the server cases without characters or assign their assemblies to the server. For the client comparison, run the same source against locally created parts. Select Adaptive or Fixed in the place before starting the stepping tests.
 
-Each of the 24 probes also runs on the playing client from `measure-contact/client/`, including the tower and containment pose matrix. Run `node tools/physics/run.mjs measure-contact/client` to compare the client trajectories with Studio.
+Each of the original 24 probes also runs on the playing client from `measure-contact/client/`, including the tower and containment pose matrix. Run `node tools/physics/run.mjs measure-contact/client` to compare the client trajectories with Studio. The `supported-restitution` probe runs independent local bodies on both roles in one loopback session.
 
 | Scenario in `measure-contact/` | Measurement |
 | --- | --- |
 | `step-flight`, `step-birth`, `step-reversal`, `step-stall` | Substep size, first frame, rising and falling speed bands, rest and sliding. Frame stalls are 20 and 24 ms by default. Set the Workspace attribute `MeasureLongFrames` to true for 45 and 105 ms. |
 | `drop-shapes` | Drop, rebound and final clearance of four shapes at four sizes |
 | `rebound-grid`, `rebound-height`, `rebound-threshold`, `rebound-cutoff` | Normal speed ratio, apex and low-speed response |
+| `supported-restitution` | Velocity writes and equivalent impulses on supported spheres and upright tiles at two elasticities, with airborne and new-contact controls |
 | `slide-grid`, `incline`, `rolling-spin` | Sliding and breakaway friction, directional response, rolling and spin |
 | `overlap`, `recovery-clock` | Separation from shallow penetration and containment inside a wall, with a moving time reference |
 | `overlap-exit` | Exit face for centered shapes and deep box overlaps at exact and near-axis rotations in both creation orders |
