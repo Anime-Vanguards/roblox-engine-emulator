@@ -310,16 +310,20 @@
 | `machines/pendulum-bricks` | A heavy suspended bob swings through a freestanding panel of 24 bricks. | `rope`, `pendulum`, `wall`, `chaotic` |
 | `machines/pressure-platform` | Three crates load a guided spring scale. Removing the load lets the platform rebound. | `spring`, `prismatic`, `weight` |
 | `machines/reciprocating-pusher` | A servo pusher transfers three parcels in successive strokes from a table to a lower tray. | `prismatic`, `pusher`, `contacts`, `chaotic` |
+| `machines/rope-chain` | A sideways impulse draws the slack out of a hanging chain, then the top rope pays out. | `rope`, `chain`, `slack`, `perf` |
 | `machines/rotor-pendulum` | A motor turns a crank with a freely swinging bob attached to its outer tip. | `motor`, `rope`, `pendulum`, `chaotic` |
+| `machines/spring-chain` | Eight suspended masses transmit a sideways displacement through damped springs. | `spring`, `chain`, `perf` |
 | `machines/spring-marble-hop` | A torsion spring turns a released paddle and lifts a marble through an overhead scoring zone. | `torsion-spring`, `hinge`, `contact`, `chaotic` |
 | `machines/surface-motion-sorter` | Two parallel decks sort identical crates into different bins using surface velocity on one deck and scripted translation on the other. | `conveyor`, `kinematic`, `friction`, `catch`, `chaotic` |
 | `machines/toothed-wheels` | A driven eight-tooth wheel turns an unpowered neighbour through tooth contact. | `hinge`, `motor`, `gear`, `chaotic` |
+| `machines/torsion-paddle` | A freely rotating paddle returns to its reference orientation and rebounds at its angular stop. | `torsion`, `spring`, `stop`, `perf` |
 | `machines/two-stage-chute` | A high belt drops parcels onto a lower belt moving across it, which feeds a collector. | `conveyor`, `gravity`, `transfer`, `chaotic` |
 | `machines/winch-basket` | A shortening winch rope raises a basket with a loose block resting on its floor. | `rope`, `winch`, `cargo`, `chaotic` |
 | `measure-constraints/alignment` | Position and orientation drives step through changes in responsiveness, force or torque cap, target frame and reaction. | `measurement`, `align-position`, `align-orientation` |
 | `measure-constraints/alignment-gains` | Repeated position and orientation steps test discrete drive gains at eight responsiveness settings. | `measurement`, `alignment`, `gain` |
 | `measure-constraints/animation-joint` | A dynamic animation joint and its kinematic control track translation and rotation with adjustable strengths and caps. | `measurement`, `animation`, `assembly` |
 | `measure-constraints/applied-forces` | Constant and inverse-square forces and torques drive centred and offset attachments in three reference frames. | `measurement`, `vector-force`, `torque`, `line-force` |
+| `measure-constraints/attachment-reads` | Read both animation attachment frames before stepping and as their parts re-enter the world. | `measurement`, `animation`, `attachments`, `joint-list` |
 | `measure-constraints/axis-and-defaults` | Fresh torsion springs, rotated slider frames and a running winch expose default torque, axis alignment and live length. | `measurement`, `defaults`, `joint-frame`, `winch` |
 | `measure-constraints/body-position-startup` | A transverse force measures each cube’s physical steps as BodyPosition force, gain, speed, size and mass vary. | `measurement`, `legacy`, `body-position`, `stepping` |
 | `measure-constraints/control-edge-cases` | Taut winches reverse, ball sockets reach both twist stops, and legacy velocity drives step at low gain. | `measurement`, `winch`, `twist`, `legacy`, `step` |
@@ -327,13 +331,16 @@
 | `measure-constraints/joint-axes` | Ball sockets, universal joints and plane constraints receive linear and angular launches on free and locked axes. | `measurement`, `ball-socket`, `universal`, `plane` |
 | `measure-constraints/joint-membership` | Unequal-mass pairs record active state, joint-list order and assembly roots while their attachments change. | `measurement`, `attachments`, `assembly` |
 | `measure-constraints/legacy-movers` | Body movers record gain, saturation, force readbacks and the effect of detaching and reparenting their controller. | `measurement`, `legacy`, `body-mover` |
+| `measure-constraints/loaded-winch` | Compare cable take-up on an empty pan, a pan carrying loose cargo and the same cargo welded to its pan. | `measurement`, `rope`, `winch`, `contact` |
 | `measure-constraints/pair-collision` | Two falling blocks measure a named pair’s collision filter as its constraint switches on and off. | `measurement`, `no-collision` |
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
+| `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
 | `measure-constraints/servo-and-stops` | Three position step sizes reverse under two force budgets. Signed launches strike rotated hinge and slider stops. | `measurement`, `servo`, `angle-limit`, `slide-limit` |
 | `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
+| `measure-constraints/winch-cadence` | Track slack cables with reversed endpoints and different start times while a distant cube changes speed. | `measurement`, `rope`, `winch`, `stepping` |
 | `movers/angular-velocity-limits` | Measure torque along three axes as the reference and the target angular velocity change. | `movers`, `angular-velocity`, `torque` |
 | `movers/attachment-axes` | Drive along authored line and plane directions in three reference frames, then rotate both attachments. | `movers`, `linear-velocity`, `attachments` |
 | `movers/legacy-angular-gains` | A BodyGyro changes goals and takes a spin impulse at nine gain settings. Three velocity drives respond to the same target changes. | `movers`, `legacy`, `gains`, `velocity` |
