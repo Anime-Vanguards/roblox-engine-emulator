@@ -384,6 +384,7 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | `rebound-grid`, `rebound-height`, `rebound-threshold`, `rebound-cutoff` | Normal speed ratio, apex and low-speed response |
 | `slide-grid`, `incline`, `rolling-spin` | Sliding and breakaway friction, directional response, rolling and spin |
 | `overlap`, `recovery-clock` | Separation from shallow penetration and containment inside a wall, with a moving time reference |
+| `overlap-exit` | Exit face for centered shapes and deep box overlaps at exact and near-axis rotations in both creation orders |
 | `tower-mass` | Stack motion, drift and settling across mass ratios |
 | `sleep-speeds`, `sleep-writes`, `awake-count` | Residual motion, responses to writes and contact, awake counts for assemblies |
 | `sleep-free`, `sleep-gravity`, `sleep-joints` | Unsupported drift and spin, gravity changes on free and supported bodies, and sleep on a hinge or rope |
