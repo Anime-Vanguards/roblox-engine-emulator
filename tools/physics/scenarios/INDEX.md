@@ -641,6 +641,7 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Downward support after a vertical input](measure-humanoid/support-return-inputs.luau) | Give standing R6 rigs a matched height and vertical velocity by moving the rig, changing HipHeight or lowering the floor. Repeat at four gravities and change the velocity during ascent. |
 | [Walking-rate endpoints](measure-humanoid/walking-rate-endpoints.luau) | Test the neighboring WalkSpeed values at 21 on fixed R6 and R15 lanes with straight, angled and fractional inputs. |
 | [Downward support near the predicted sign change](measure-humanoid/support-return-boundary.luau) | Give R6 and R15 rigs adjacent upward speeds at fixed clearances and offsets, then compare the first suspension update at three gravities. |
+| [Walking and suspension rounding](measure-humanoid/velocity-rounding.luau) | Vary the assembly mass at the downward-support boundary and compare fractional walking inputs around 21 studs/s. |
 | [Climbing through a thin slit](measure-humanoid/climbing-slit-sweep.luau) | Move an open, flush or overlapping partition in hundredth-stud increments at fixed exterior bounds with four rig geometries. |
 | [Climbing at torso and head seams](measure-humanoid/climbing-seams.luau) | Flush and separated blocks, a single slab, fixed and live R6 rigs, and a truss on the same approach. |
 | [Freefall on a wide floor](measure-humanoid/freefall-contact.luau) | Uncommanded floor-contact motion across rig shape, yaw, state evaluation, support offset and detached-body controls. |
