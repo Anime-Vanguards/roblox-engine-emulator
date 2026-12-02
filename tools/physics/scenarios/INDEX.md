@@ -21,7 +21,10 @@
 | `bounce/low-speed-cutoff` | Approach a unit-elastic floor at five low normal speeds and trace which balls rebound. | `bounce`, `threshold`, `restitution` |
 | `bounce/materials-foil` | Measure the first rebound for Foil, Metal, Grass, LeafyGrass, Sand, Fabric, Snow, Mud, Ground, Asphalt balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/materials-leather` | Measure the first rebound for Leather, Plaster, Rubber balls on matching surfaces. | `bounce`, `material`, `restitution` |
+| `bounce/materials-limestone` | Measure the first rebound for Limestone, Granite, Pavement, Brick, Pebble, Cobblestone, Rock, Sandstone, CorrodedMetal, DiamondPlate balls on matching surfaces. | `bounce`, `material`, `restitution` |
+| `bounce/materials-plastic` | Measure the first rebound for Plastic, SmoothPlastic, Neon, Wood, WoodPlanks, Marble, Basalt, Slate, CrackedLava, Concrete balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/one-stud-boundary` | Compare speeds immediately below and above 1 stud/s at two elasticities on the same simulation clock. | `bounce`, `threshold`, `restitution` |
+| `bounce/weights-both-zero` | Measure rebound speed with floor and body elasticity weights of 0 and 0. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-equal` | Measure rebound speed with floor and body elasticity weights of 1 and 1. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-floor-dominant` | Measure rebound speed with floor and body elasticity weights of 100 and 1. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-floor-zero` | Measure rebound speed with floor and body elasticity weights of 0 and 1. | `bounce`, `weights`, `custom-properties` |
@@ -47,6 +50,8 @@
 | `drop/ball-corner-low` | Drop a 3.5-stud ball beside the corner of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
 | `drop/ball-edge-high` | Drop a 9-stud ball beside the edge of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
 | `drop/ball-edge-low` | Drop a 3.5-stud ball beside the edge of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
+| `drop/ball-flat-high` | Drop a 200-stud ball vertically onto the middle of a flat plate. | `drop`, `contact`, `ball` |
+| `drop/ball-flat-low` | Drop a 0.2-stud ball vertically onto the middle of a flat plate. | `drop`, `contact`, `ball` |
 | `drop/ball-scale-corner` | Drop 0.2- and 200-stud balls at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
 | `drop/ball-scale-edge` | Drop 0.2- and 200-stud balls at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
 | `drop/ball-scale-face` | Drop 0.2- and 200-stud balls at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
