@@ -131,6 +131,27 @@ fn slopes_are_the_measured_wedge_and_corner_wedge_planes() {
 }
 
 #[test]
+fn rotated_embedded_boxes_use_the_measured_face_in_both_orders() {
+    let common = Mat3::from_rotation_x(0.29) * Mat3::from_rotation_y(0.47) * Mat3::from_rotation_z(-0.18);
+    let relative = Mat3::from_rotation_y(0.37);
+    let center = Vec3::new(280.0, 15.0, 350.0);
+    for (outer, axis) in [(block(4.0, 12.0, 12.0), Vec3::NEG_X), (block(4.0, 12.0, 4.0), Vec3::NEG_Z), (block(4.0, 4.0, 4.0), Vec3::NEG_Y)] {
+        for frame in [Mat3::IDENTITY, common] {
+            for radius in [1.0, 0.025] {
+                let inner = block(radius, radius, radius);
+                let a = Pose { pos: center, rot: frame };
+                let b = Pose { pos: center, rot: frame * relative };
+                for (left, p, right, q) in [(&outer, &a, &inner, &b), (&inner, &b, &outer, &a)] {
+                    let mut m = Manifold::default();
+                    assert!(collide(left, p, right, q, 0.0, &mut m));
+                    assert!(m.normal.dot(frame * axis) > 0.99999, "{left:?}, radius={radius}: {:?} vs {:?}", m.normal, frame * axis);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_faces_borrow_the_authored_boundary_in_order() {
     let vertices = vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z];
     let faces = vec![vec![0, 2, 1], vec![0, 1, 3], vec![0, 3, 2], vec![1, 2, 3]];

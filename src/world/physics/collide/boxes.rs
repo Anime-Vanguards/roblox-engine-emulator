@@ -16,6 +16,21 @@ fn feature(v: Vec3, omit: usize) -> u32 {
     (0..3).filter(|&i| i != omit).fold(0, |bits, i| bits | mask(i, v[i]))
 }
 
+// Studio 0.747, box-ties: centered face ties prefer local Z, then Y, then X.
+fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
+    let first = depths.min_position();
+    if centers[first] == 0.0 {
+        // Composing a common world rotation can round equal support radii one ULP apart.
+        let roundoff = 2.0 * f32::EPSILON * depths[first].abs();
+        for i in (first + 1..3).rev() {
+            if centers[i] == 0.0 && (depths[i] == depths[first] || half[i] == half[first] && depths[i] - depths[first] <= roundoff) {
+                return i;
+            }
+        }
+    }
+    first
+}
+
 fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold) -> Option<bool> {
     if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
         return None;
@@ -29,8 +44,8 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
     let da = a + abs * b - t.abs();
     let db = b + abs.transpose() * a - ta.abs();
     let eps = (a.max_element() + b.max_element()) * 1e-6;
-    let ia = da.min_position();
-    let ib = db.min_position();
+    let ia = minimum_face(da, t, a);
+    let ib = minimum_face(db, ta, b);
     let (mut depth, mut axis) = if da[ia] <= db[ib] + eps { (da[ia], Axis::A(ia)) } else { (db[ib], Axis::B(ib)) };
     if depth < -margin - eps {
         return Some(false);
@@ -69,8 +84,8 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
         }
     }
     match axis {
-        Axis::A(i) => face_contacts(a, Incident { half: b, rot: r, offset: t }, (i, t[i].signum()), pa, false, margin, out),
-        Axis::B(i) => face_contacts(b, Incident { half: a, rot: rt, offset: -ta }, (i, (-ta[i]).signum()), pb, true, margin, out),
+        Axis::A(i) => face_contacts(a, Incident { half: b, rot: r, offset: t }, (i, if t[i] > 0.0 { 1.0 } else { -1.0 }), pa, false, margin, out),
+        Axis::B(i) => face_contacts(b, Incident { half: a, rot: rt, offset: -ta }, (i, if ta[i] > 0.0 { -1.0 } else { 1.0 }), pb, true, margin, out),
         Axis::Edge(i, j) => {
             let u = Vec3::AXES[i];
             let v = r.col(j);

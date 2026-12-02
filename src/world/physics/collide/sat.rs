@@ -16,6 +16,10 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
     let margin = f64::from(margin);
     let scale = a.radius() + b.radius();
     let eps = scale * 2e-11;
+    let boxes = match (a.shape, b.shape) {
+        (Shape::Box { half: left }, Shape::Box { half: right }) => Some((left, right)),
+        _ => None,
+    };
     let mut best = (f64::INFINITY, DVec3::X, Axis::Edge);
     let mut test = |n: DVec3, axis: Axis| {
         let (alo, ahi) = a.interval(n);
@@ -27,7 +31,15 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
         }
         let (d, n) = if matches!(axis, Axis::Edge) && backward < forward { (backward, -n) } else { (forward, n) };
         let tie = if matches!(axis, Axis::Edge) && !matches!(best.2, Axis::Edge) { scale * 4e-8 } else { eps };
-        if d < best.0 - tie || (d < -eps && best.0 >= -eps) {
+        // The 0.05-stud box-ties controls take this high-aspect path. A centered face on B points back towards A.
+        let diff = (d - best.0).abs();
+        let centered_box_tie = diff <= (2.0 * f64::from(f32::EPSILON) * d.abs()).max(scale * 2e-13)
+            && boxes.is_some_and(|(left, right)| match (axis, best.2) {
+                (Axis::A(i), Axis::A(j)) => i > j && (left[i / 2] == left[j / 2] || diff <= scale * 2e-13),
+                (Axis::B(i), Axis::B(j)) => (i ^ 1) > (j ^ 1) && (right[i / 2] == right[j / 2] || diff <= scale * 2e-13),
+                _ => false,
+            }) && n.dot(b.center) == 0.0 && best.1.dot(b.center) == 0.0;
+        if d < best.0 - tie || (d < -eps && best.0 >= -eps) || centered_box_tie {
             best = (d, n, axis);
         }
         true
