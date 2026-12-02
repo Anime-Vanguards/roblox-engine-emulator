@@ -214,6 +214,7 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [Standing dimensions](measure-humanoid/standing-dimensions.luau) | Independent left and right leg sizes, R15 root sizes and positive and zero HipHeight on wide floors. |
 | [Body height scaling](measure-humanoid/body-height-scale.luau) | Root, leg and HipHeight readbacks after a BodyHeightScale change with scaling enabled or disabled. |
 | [R15 attachment scaling](measure-humanoid/r15-scaling-layout.luau) | Derived HipHeight with varied shin geometry, root, hip and ankle attachments, and paired anatomical pivots. |
+| [Authored R15 scaling metadata](measure-humanoid/scaling-metadata.luau) | OriginalSize and OriginalPosition creation, persistence and live BodyHeightScale changes. |
 | [Floor footprint](measure-humanoid/floor-footprint.luau) | Edges, corners, rails, a thin sheet, a ball, a slope and another Humanoid. |
 | [Floor pad scan](measure-humanoid/floor-pad-scan.luau) | FloorMaterial and support over a small pad at 77 offsets for each rig type. |
 | [Walking](measure-humanoid/walking.luau) | Move, MoveTo, turning, braking, friction, walls and pushing dynamic bodies. |
@@ -230,7 +231,9 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [External forces](measure-humanoid/external-forces.luau) | Impulses, velocity writes and Explosion pressure while standing, walking or in PlatformStand. |
 | [Death and ragdoll](measure-humanoid/death-ragdoll.luau) | Joint survival and part trajectories after health loss, neck loss or a ragdoll request. |
 | [Support limits](measure-humanoid/support-limits.luau) | Signed floor-sample positions and single-step heights between 2.00 and 2.25 studs. |
+| [Step height by rig dimensions](measure-humanoid/step-dimensions.luau) | Three rounds of measured step crossings with independent root, leg and HipHeight changes. |
 | [Vertical floor reach](measure-humanoid/vertical-reach.luau) | FloorMaterial and root speed during natural jumps, velocity launches, drops and a vertical floor scan. |
+| [Floor reach by rig dimensions](measure-humanoid/reach-dimensions.luau) | Floor acquisition and retention while varying target clearance, root dimensions and leg length. |
 | [HipHeight decreases](measure-humanoid/height-down.luau) | Downward clearance corrections at ordinary and zero gravity, with matched stationary and upward controls. |
 | [Ground traction](measure-humanoid/traction-law.luau) | Walk acceleration across floor friction coefficients and weights, body properties, mass and gravity. |
 | [Air braking](measure-humanoid/air-braking.luau) | Airborne stopping, acceleration, reversal and steering over initial speeds, with a grounded jump control. |
