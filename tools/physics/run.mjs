@@ -220,7 +220,9 @@ function outcomeCounts(row) {
 	return Object.entries(row.sides ?? {}).flatMap(([side,r]) => {
 		const d = r.outcomeDistribution;
 		if (!d) return [];
-		const counts = d.classes.map(c => `${c.count} of ${d.total} ${c.label}`).join(", ");
+		const counts = d.reason === "distinct endpoints"
+			? d.classes.map(c => `${c.count} of ${d.total} ${c.label}`).join(", ")
+			: `Final range across ${d.total} takes`;
 		return [row.context === "loopback" ? side + " " + counts : counts];
 	}).join(" / ");
 }
@@ -232,16 +234,26 @@ function referenceSummary(rows) {
 
 function markdown(report) {
 	const { totals, engine } = report;
-	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors.`, "",
+	const missing = report.rows.filter(r => r.error === "missing truth").length;
+	const largest = report.rows.find(r => r.status === "diverged" && Number.isFinite(r.max?.position));
+	const timings = report.rows.filter(r => Number.isFinite(r.perf?.ratio));
+	const slowest = timings.reduce((m, r) => !m || r.perf.ratio > m.perf.ratio ? r : m, null);
+	const summary = [
+		largest && `The largest position error among divergent scenes was ${fmt(largest.max.position)} studs in \`${largest.name}\`.`,
+		slowest && `Of ${timings.length} timed scenes, ${timings.filter(r => r.perf.ratio > 1 / 3).length} exceeded one third of Roblox’s time. The highest ratio was ${fmt(slowest.perf.ratio)}× in \`${slowest.name}\`.`,
+	].filter(Boolean).join(" ");
+	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors${missing ? " (" + missing + " missing captures)" : ""}.`, "",
+		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
-		"Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. A dash means no measurement. The time ratio divides ree milliseconds per simulated second by Roblox’s. A diverged scene can do different work on the two engines.", "",
+		"Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides ree milliseconds per simulated second by Roblox’s. A diverged scene can do different work on the two engines.", "",
 		"| Scenario | Status | Takes | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
 		const detail = r.error ? ` (${r.error.replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
 		const events = r.events;
-		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. " : ". ") + "`" + r.sampling.command + "`" : "—";
-		out.push(`| ${r.name} | ${r.status}${detail} | ${r.takes ?? "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${fmt(r.perf?.ratio)} | ${sampling} |`);
+		const takes = r.takes == null ? "—" : String(r.takes) + (r.reference?.storage === "local archive" ? " (archive)" : "");
+		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. `" + r.sampling.command + "`" : "") : "—";
+		out.push(`| ${r.name} | ${r.status}${detail} | ${takes} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${fmt(r.perf?.ratio)} | ${sampling} |`);
 	}
 	return out.join("\n") + "\n";
 }
