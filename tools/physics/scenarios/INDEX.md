@@ -46,6 +46,8 @@
 | `characters/socket-ragdoll` | Replacing the limb motors with sockets keeps a tumbling ragdoll connected over the stairs. | `humanoid`, `ball-socket`, `stairs`, `chaotic` |
 | `characters/staircase` | An R15 walker climbs eight steps to a platform. | `humanoid`, `stairs`, `r15` |
 | `characters/tipping-seat` | A seated rider stays with the seat as a hinge tips it forward. | `humanoid`, `seat`, `hinge`, `r6`, `chaotic` |
+| `core-review/world-roots-client` | Trace gravity in Workspace and three WorldModel placements on the client, then move the viewport part into Workspace at frame 25. | `worldmodel`, `scope` |
+| `core-review/world-roots-server` | Trace gravity in Workspace and three WorldModel placements on the server, then move the viewport part into Workspace at frame 25. | `worldmodel`, `scope` |
 | `drop/ball-corner-high` | Drop a 28-stud ball beside the corner of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
 | `drop/ball-corner-low` | Drop a 3.5-stud ball beside the corner of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
 | `drop/ball-edge-high` | Drop a 9-stud ball beside the edge of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
