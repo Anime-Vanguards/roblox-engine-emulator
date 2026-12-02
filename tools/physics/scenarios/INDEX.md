@@ -520,6 +520,7 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | `drop-shapes` | Drop, rebound and final clearance of four shapes at four sizes |
 | `rebound-grid`, `rebound-height`, `rebound-threshold`, `rebound-cutoff` | Normal speed ratio, apex and low-speed response |
 | `supported-restitution` | Supported spheres and upright tiles at two elasticities, with momentum split between velocity writes and impulses, reversed call order, airborne and new-contact controls |
+| `client/free-spin-40` | Forty frames of free cube spin from a velocity write and an equivalent angular impulse, including full-precision Heartbeat readings |
 | `slide-grid`, `incline`, `rolling-spin` | Sliding and breakaway friction, directional response, rolling and spin |
 | `overlap`, `recovery-clock` | Separation from shallow penetration and containment inside a wall, with a moving time reference |
 | `overlap-exit` | Exit face for centered shapes and deep box overlaps at exact and near-axis rotations in both creation orders |
