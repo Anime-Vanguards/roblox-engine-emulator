@@ -1,0 +1,28 @@
+-- physics: frames=142 context=server tags=drop,scale,height,ball studio-version=0.747
+-- Drop 0.2- and 200-stud balls at the plate face, each from 0.65 and 55 studs of bottom clearance.
+game:GetService("Players").CharacterAutoLoads = false
+
+local inputs = {
+	{ name = "SmallLow", size = 0.2, gap = 0.65 },
+	{ name = "SmallHigh", size = 0.2, gap = 55 },
+	{ name = "LargeLow", size = 200, gap = 0.65 },
+	{ name = "LargeHigh", size = 200, gap = 55 },
+}
+for lane, input in inputs do
+	local laneZ = (lane - 1) * 950
+	PH.part({
+		Name = "Floor" .. input.name, Size = Vector3.new(450, 2, 450),
+		Position = Vector3.new(0, -1, laneZ), Anchored = true,
+	})
+	local size = Vector3.new(input.size, input.size, input.size)
+	local body = PH.part({
+		Name = input.name, Shape = Enum.PartType.Ball,
+		Size = size,
+		CFrame = CFrame.new(0, size.Y * 0.5 + input.gap, laneZ),
+		Material = Enum.Material.Wood,
+	})
+	PH.trace(body)
+	PH.watch(body.Touched, "contact-" .. input.name)
+end
+
+PH.run(142)

@@ -2,6 +2,29 @@
 
 | Scenario | What it checks | Tags |
 | --- | --- | --- |
+| `assemblies/anchor-moving-tip` | Anchor the tip of a falling assembly and trace the motion of its former root. | `assemblies`, `weld`, `mutation` |
+| `assemblies/break-weld-in-flight` | Break a spinning weld during free fall and trace the two independent bodies. | `assemblies`, `weld`, `mutation` |
+| `assemblies/compound-weld` | Drop a stepped Weld compound onto a floor and track both ends through impact. | `assemblies`, `impact`, `weld` |
+| `assemblies/pivot-falling-model` | Move and turn a falling model with PivotTo and check the welded tip's local offset. | `assemblies`, `pivot`, `weld` |
+| `assemblies/release-anchored-tip` | Release an anchored tip and trace both pieces through the first free frames. | `assemblies`, `weld`, `mutation` |
+| `assemblies/reroot-priority` | Raise the tip's root priority during flight and check which part owns the assembly. | `assemblies`, `weld`, `mutation` |
+| `assemblies/teleport-root` | Teleport a falling assembly by its root and track both poses and velocities. | `assemblies`, `weld`, `mutation` |
+| `assemblies/teleport-tip` | Teleport the non-root tip during flight and measure the root's resulting motion. | `assemblies`, `weld`, `mutation` |
+| `assemblies/two-compounds-weld` | Collide two free Weld compounds at unequal speeds and trace their separation and spin. | `assemblies`, `weld`, `impact` |
+| `assemblies/two-compounds-weldconstraint` | Collide two free WeldConstraint compounds at unequal speeds and trace their separation and spin. | `assemblies`, `weld`, `impact` |
+| `bounce/ball-on-ball-centred` | Strike a free 2-stud ball at a lateral offset of 0 studs and trace both velocities. | `bounce`, `ball`, `impact` |
+| `bounce/ball-on-ball-glancing` | Strike a free 2-stud ball at a lateral offset of 1.3 studs and trace both velocities. | `bounce`, `ball`, `impact` |
+| `bounce/ball-on-ball-unequal-radii` | Strike a free 6-stud ball at a lateral offset of 0.4 studs and trace both velocities. | `bounce`, `ball`, `impact` |
+| `bounce/custom-elastic` | Drop a ball on a plate with custom elasticity 1 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
+| `bounce/custom-inelastic` | Drop a ball on a plate with custom elasticity 0 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
+| `bounce/custom-partial` | Drop a ball on a plate with custom elasticity 0.35 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
+| `bounce/low-speed-cutoff` | Approach a unit-elastic floor at five low normal speeds and trace which balls rebound. | `bounce`, `threshold`, `restitution` |
+| `bounce/materials-foil` | Measure the first rebound for Foil, Metal, Grass, LeafyGrass, Sand, Fabric, Snow, Mud, Ground, Asphalt balls on matching surfaces. | `bounce`, `material`, `restitution` |
+| `bounce/materials-leather` | Measure the first rebound for Leather, Plaster, Rubber balls on matching surfaces. | `bounce`, `material`, `restitution` |
+| `bounce/one-stud-boundary` | Compare speeds immediately below and above 1 stud/s at two elasticities on the same simulation clock. | `bounce`, `threshold`, `restitution` |
+| `bounce/weights-equal` | Measure rebound speed with floor and body elasticity weights of 1 and 1. | `bounce`, `weights`, `custom-properties` |
+| `bounce/weights-floor-dominant` | Measure rebound speed with floor and body elasticity weights of 100 and 1. | `bounce`, `weights`, `custom-properties` |
+| `bounce/weights-floor-zero` | Measure rebound speed with floor and body elasticity weights of 0 and 1. | `bounce`, `weights`, `custom-properties` |
 | `chaos/brick-panel` | A heavy ball hits a panel of 500 loose bricks. The count measures displacement across the whole wall. | `wall`, `impact`, `bricks`, `chaotic`, `perf` |
 | `chaos/funnel-pour` | Two hundred balls drain through four sloping funnel walls into a collection tray. | `funnel`, `particles`, `packing`, `chaotic`, `perf` |
 | `chaos/hundred-link-chain` | A chain of 100 hinged links falls from horizontal around its fixed support. | `hinge`, `chain`, `island`, `chaotic`, `perf` |
@@ -20,6 +43,34 @@
 | `characters/socket-ragdoll` | Replacing the limb motors with sockets keeps a tumbling ragdoll connected over the stairs. | `humanoid`, `ball-socket`, `stairs`, `chaotic` |
 | `characters/staircase` | An R15 walker climbs eight steps to a platform. | `humanoid`, `stairs`, `r15` |
 | `characters/tipping-seat` | A seated rider stays with the seat as a hinge tips it forward. | `humanoid`, `seat`, `hinge`, `r6`, `chaotic` |
+| `drop/ball-corner-high` | Drop a 28-stud ball beside the corner of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
+| `drop/ball-corner-low` | Drop a 3.5-stud ball beside the corner of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
+| `drop/ball-edge-high` | Drop a 9-stud ball beside the edge of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
+| `drop/ball-edge-low` | Drop a 3.5-stud ball beside the edge of a plate and trace the glancing contact. | `drop`, `contact`, `ball` |
+| `drop/ball-scale-corner` | Drop 0.2- and 200-stud balls at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
+| `drop/ball-scale-edge` | Drop 0.2- and 200-stud balls at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
+| `drop/ball-scale-face` | Drop 0.2- and 200-stud balls at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `ball` |
+| `drop/block-corner-high` | Drop a block from 55 studs onto a plate with its corner facing down. | `drop`, `contact`, `block` |
+| `drop/block-corner-low` | Drop a block from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `block` |
+| `drop/block-flat-high` | Drop a block from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `block` |
+| `drop/block-flat-low` | Drop a block from low clearance onto a plate in its default orientation. | `drop`, `contact`, `block` |
+| `drop/block-scale-corner` | Drop 0.2- and 200-stud blocks at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `block`, `chaotic` |
+| `drop/block-scale-edge` | Drop 0.2- and 200-stud blocks at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `block`, `chaotic` |
+| `drop/block-scale-face` | Drop 0.2- and 200-stud blocks at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `block` |
+| `drop/cornerwedge-corner-high` | Drop a cornerwedge from 55 studs onto a plate with its corner facing down. | `drop`, `contact`, `cornerwedge` |
+| `drop/cornerwedge-corner-low` | Drop a cornerwedge from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `cornerwedge` |
+| `drop/cornerwedge-edge-high` | Drop a cornerwedge from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `cornerwedge` |
+| `drop/cornerwedge-edge-low` | Drop a cornerwedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `cornerwedge` |
+| `drop/cornerwedge-flat-high` | Drop a cornerwedge from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `cornerwedge` |
+| `drop/cornerwedge-flat-low` | Drop a cornerwedge from low clearance onto a plate in its default orientation. | `drop`, `contact`, `cornerwedge` |
+| `drop/cornerwedge-scale-corner` | Drop 0.2- and 200-stud cornerwedges at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cornerwedge`, `chaotic` |
+| `drop/cornerwedge-scale-edge` | Drop 0.2- and 200-stud cornerwedges at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cornerwedge`, `chaotic` |
+| `drop/truss-corner-high` | Drop a truss from 55 studs onto a plate with its corner facing down. | `drop`, `contact`, `truss` |
+| `drop/truss-corner-low` | Drop a truss from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `truss` |
+| `drop/truss-edge-high` | Drop a truss from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `truss` |
+| `drop/wedge-corner-low` | Drop a wedge from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `wedge` |
+| `drop/wedge-edge-high` | Drop a wedge from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
+| `drop/wedge-edge-low` | Drop a wedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
 | `games/balancing-tray` | A servo shuttle brakes under a three-block tower. The upper block topples while the bottom rides in a pocket. | `prismatic`, `stack`, `braking`, `chaotic` |
 | `games/block-extraction` | A lateral blow ejects the centre block from an alternating eight-layer tower. | `stack`, `friction`, `impulse`, `chaotic` |
 | `games/cargo-separation` | An airborne carrier releases a parcel. The parcel collides with the tray while its carrier continues through it. | `weld`, `free-flight`, `impulse`, `catch` |
@@ -38,6 +89,18 @@
 | `games/shuffleboard` | A sliding disc hits a stationary scoring disc and moves it across the scoring line. | `pucks`, `friction`, `impact`, `chaotic` |
 | `games/ten-pin-lane` | A rolling ball strikes a triangular rack of ten free pins. | `bowling`, `rolling`, `impact`, `chaotic` |
 | `games/tilt-board` | A falling weight tips a seesaw and lifts the ball off the other arm. | `balance`, `hinge`, `catch`, `chaotic` |
+| `gravity/impulse-position-centre` | Measure linear and angular response to ApplyImpulseAtPosition on a rectangular body. | `gravity`, `free-flight`, `impulse` |
+| `gravity/quarter-gravity` | Trace a freely moving 0.2-stud-wide block under 49.05 studs/s² of gravity. | `gravity`, `free-flight` |
+| `gravity/shared-clock-sizes` | Drop four collidable cubes on one clock and compare the per-frame displacement at equal launch velocity. | `gravity`, `free-flight`, `stepping` |
+| `gravity/spin-oblique` | Trace the angular velocity and orientation of a freely spinning rectangular part. | `gravity`, `free-flight`, `velocity` |
+| `gravity/spin-principal` | Trace the angular velocity and orientation of a freely spinning rectangular part. | `gravity`, `free-flight`, `velocity` |
+| `gravity/thrown-apex` | Follow the ascent and descent of a thrown block. | `gravity`, `free-flight`, `velocity` |
+| `gravity/upward-speed-bands` | Launch four cube sizes upward and use horizontal travel to measure the step size on either side of the apex. | `gravity`, `free-flight`, `stepping` |
+| `gravity/velocity-after-parent` | Write linear and angular velocity after parenting and trace the first simulated step. | `gravity`, `free-flight`, `parenting`, `velocity` |
+| `gravity/velocity-before-parent` | Write linear and angular velocity before parenting and trace the first simulated step. | `gravity`, `free-flight`, `parenting`, `velocity` |
+| `gravity/weld-massless` | Apply an off-centre impulse to a welded body with a massless offset block and sample the centre of mass. | `gravity`, `free-flight`, `weld`, `impulse` |
+| `gravity/weld-off-centre` | Apply an off-centre impulse to a welded body with a dense offset block and sample the centre of mass. | `gravity`, `free-flight`, `weld`, `impulse` |
+| `gravity/zero-gravity` | Trace a freely moving 8-stud-wide block under 0 studs/s² of gravity. | `gravity`, `free-flight` |
 | `machines/belt-to-bin` | An anchored belt carries six crates over its lip and into a lower bin. | `conveyor`, `friction`, `catch`, `chaotic` |
 | `machines/bridge-load-release` | Releasing both ropes at one end tips a loaded bridge, dropping four crates onto a lower floor. | `rope`, `bridge`, `cargo`, `chaotic` |
 | `machines/counterweight-scoop` | A counterweighted arm lifts its tray and releases a loose token above the pivot. | `hinge`, `counterweight`, `cargo`, `chaotic` |
