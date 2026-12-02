@@ -331,6 +331,7 @@
 | `measure-constraints/chain-mass-ratio` | Two hanging chains take the same support displacement with tip-to-link mass ratios of 1 and 1,000. | `measurement`, `hinge`, `chain`, `mass-ratio` |
 | `measure-constraints/chain-start-collidable` | All 100 links of the swinging chain report their pose and velocity over its first twelve callbacks. | `measurement`, `hinge`, `chain` |
 | `measure-constraints/chain-start-free` | Each link reports the start of the contact-free server chain. | `measurement`, `hinge`, `chain` |
+| `measure-constraints/client/articulation-boundary` | Matched chains vary span, branching, one joint type and tip mass around the three-link case. | `measurement`, `hinge`, `ball-socket`, `chain`, `cadence` |
 | `measure-constraints/client/articulation-cadence` | Matched bare and instrumented chains of one to 64 links compare the physical step of the mechanism and a freely falling body. | `measurement`, `hinge`, `chain`, `cadence` |
 | `measure-constraints/client/chain-start-free` | Each link reports the same chain's start on the playing client. | `measurement`, `hinge`, `chain` |
 | `measure-constraints/control-edge-cases` | Taut winches reverse, ball sockets reach both twist stops, and legacy velocity drives step at low gain. | `measurement`, `winch`, `twist`, `legacy`, `step` |
