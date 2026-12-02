@@ -23,7 +23,9 @@
 | `bounce/materials-leather` | Measure the first rebound for Leather, Plaster, Rubber balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/materials-limestone` | Measure the first rebound for Limestone, Granite, Pavement, Brick, Pebble, Cobblestone, Rock, Sandstone, CorrodedMetal, DiamondPlate balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/materials-plastic` | Measure the first rebound for Plastic, SmoothPlastic, Neon, Wood, WoodPlanks, Marble, Basalt, Slate, CrackedLava, Concrete balls on matching surfaces. | `bounce`, `material`, `restitution` |
+| `bounce/materials-salt` | Measure the first rebound for Salt, Ice, Glacier, Glass, ForceField, Cardboard, Carpet, CeramicTiles, ClayRoofTiles, RoofShingles balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/one-stud-boundary` | Compare speeds immediately below and above 1 stud/s at two elasticities on the same simulation clock. | `bounce`, `threshold`, `restitution` |
+| `bounce/weights-body-dominant` | Measure rebound speed with floor and body elasticity weights of 1 and 100. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-both-zero` | Measure rebound speed with floor and body elasticity weights of 0 and 0. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-equal` | Measure rebound speed with floor and body elasticity weights of 1 and 1. | `bounce`, `weights`, `custom-properties` |
 | `bounce/weights-floor-dominant` | Measure rebound speed with floor and body elasticity weights of 100 and 1. | `bounce`, `weights`, `custom-properties` |
@@ -72,9 +74,25 @@
 | `drop/cornerwedge-flat-low` | Drop a cornerwedge from low clearance onto a plate in its default orientation. | `drop`, `contact`, `cornerwedge` |
 | `drop/cornerwedge-scale-corner` | Drop 0.2- and 200-stud cornerwedges at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cornerwedge`, `chaotic` |
 | `drop/cornerwedge-scale-edge` | Drop 0.2- and 200-stud cornerwedges at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cornerwedge`, `chaotic` |
+| `drop/cornerwedge-scale-face` | Drop 0.2- and 200-stud cornerwedges at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cornerwedge` |
+| `drop/cylinder-corner-high` | Drop a tilted cylinder from 55 studs and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
+| `drop/cylinder-corner-low` | Drop a tilted cylinder from low clearance and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
+| `drop/cylinder-edge-low` | Drop a tilted cylinder from low clearance and trace its first rim contact and rotation. | `drop`, `contact`, `cylinder` |
+| `drop/cylinder-flat-high` | Drop a cylinder from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `cylinder` |
+| `drop/cylinder-flat-low` | Drop a cylinder from low clearance onto a plate in its default orientation. | `drop`, `contact`, `cylinder` |
+| `drop/cylinder-scale-corner` | Drop 0.2- and 200-stud cylinders at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cylinder`, `chaotic` |
+| `drop/cylinder-scale-edge` | Drop 0.2- and 200-stud cylinders at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cylinder`, `chaotic` |
+| `drop/cylinder-scale-face` | Drop 0.2- and 200-stud cylinders at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `cylinder` |
+| `drop/small-cylinder-settling` | Drop small and large horizontal cylinders from the same bottom clearance and compare residual motion after contact. | `drop`, `cylinder`, `rest`, `scale` |
+| `drop/tiny-ball-edge-clearance` | Drop four 0.2-stud balls at different distances from a plate edge and record which ones hit the lip. | `drop`, `scale`, `edge`, `ball` |
 | `drop/truss-corner-high` | Drop a truss from 55 studs onto a plate with its corner facing down. | `drop`, `contact`, `truss` |
 | `drop/truss-corner-low` | Drop a truss from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `truss` |
 | `drop/truss-edge-high` | Drop a truss from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `truss` |
+| `drop/truss-edge-low` | Drop a truss from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `truss` |
+| `drop/truss-flat-high` | Drop a truss from 55 studs onto a plate in its default orientation. | `drop`, `contact`, `truss` |
+| `drop/truss-flat-low` | Drop a truss from low clearance onto a plate in its default orientation. | `drop`, `contact`, `truss` |
+| `drop/truss-scale-corner` | Drop 2- and 200-stud-tall trusses at the plate corner, from both 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `truss`, `chaotic` |
+| `drop/truss-scale-edge` | Drop 2- and 200-stud-tall trusses at the plate edge, from both 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `truss`, `chaotic` |
 | `drop/wedge-corner-low` | Drop a wedge from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-edge-high` | Drop a wedge from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-edge-low` | Drop a wedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
@@ -167,6 +185,7 @@
 | `games/shuffleboard` | A sliding disc hits a stationary scoring disc and moves it across the scoring line. | `pucks`, `friction`, `impact`, `chaotic` |
 | `games/ten-pin-lane` | A rolling ball strikes a triangular rack of ten free pins. | `bowling`, `rolling`, `impact`, `chaotic` |
 | `games/tilt-board` | A falling weight tips a seesaw and lifts the ball off the other arm. | `balance`, `hinge`, `catch`, `chaotic` |
+| `gravity/impulse-centre` | Measure linear and angular response to ApplyImpulse on a rectangular body. | `gravity`, `free-flight`, `impulse` |
 | `gravity/impulse-position-centre` | Measure linear and angular response to ApplyImpulseAtPosition on a rectangular body. | `gravity`, `free-flight`, `impulse` |
 | `gravity/quarter-gravity` | Trace a freely moving 0.2-stud-wide block under 49.05 studs/s² of gravity. | `gravity`, `free-flight` |
 | `gravity/shared-clock-sizes` | Drop four collidable cubes on one clock and compare the per-frame displacement at equal launch velocity. | `gravity`, `free-flight`, `stepping` |
@@ -338,7 +357,12 @@
 | `sleep/remove-support` | Move a floor out from under a sleeping box and record the first unsupported frames. | `sleep`, `anchored` |
 | `sleep/rest` | Drop a box and record the awake count as motion dies away. | `sleep`, `awake-count` |
 | `sleep/wake-gravity` | Change gravity under a resting box and record whether it wakes. | `sleep`, `awake-count` |
+| `stacking/offset-three` | Track the bottom and top of a 3-block overhanging stack as it topples. | `stacking`, `stack`, `topple`, `chaotic` |
+| `stacking/pyramid-five` | Let five staggered rows settle and trace each row's outside block and the peak. | `stacking`, `pyramid`, `rest` |
+| `stacking/settled-tower-side-impulse` | Strike the top of a settled six-block stack sideways and measure which layers leave their starting positions. | `stacking`, `stack`, `impulse`, `topple`, `chaotic` |
 | `stacking/ten-cube-drift` | Stack ten cubes face to face and compare the drift and loss of height at their bottom, middle and top. | `stacking`, `stack`, `rest`, `topple`, `chaotic` |
+| `stacking/tower-five` | Track the bottom and top of a 5-block tower as it settles. | `stacking`, `stack`, `rest` |
+| `stacking/tower-two` | Track the bottom and top of a 2-block tower as it settles. | `stacking`, `stack`, `rest` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
 | `vehicles/four-wheel-jump` | Four motor wheels drive a chassis up a ramp, across a gap and onto the far pad. | `car`, `hinge`, `motor`, `ramp`, `chaotic` |
 | `vehicles/glider-approach` | A glider with part fluid forces disabled descends under a constant lift force and lands on the runway. | `glider`, `vector-force`, `landing`, `chaotic` |

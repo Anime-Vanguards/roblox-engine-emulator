@@ -1,0 +1,29 @@
+-- physics: frames=142 context=server tags=drop,scale,height,truss chaotic studio-version=0.747
+-- Drop 2- and 200-stud-tall trusses at the plate edge, from both 0.65 and 55 studs of bottom clearance.
+game:GetService("Players").CharacterAutoLoads = false
+
+local inputs = {
+	{ name = "SmallLow", size = 2, gap = 0.65 },
+	{ name = "SmallHigh", size = 2, gap = 55 },
+	{ name = "LargeLow", size = 200, gap = 0.65 },
+	{ name = "LargeHigh", size = 200, gap = 55 },
+}
+for lane, input in inputs do
+	local laneZ = (lane - 1) * 950
+	PH.part({
+		Name = "Floor" .. input.name, Size = Vector3.new(450, 2, 450),
+		Position = Vector3.new(0, -1, laneZ), Anchored = true,
+	})
+	local size = Vector3.new(2, input.size, 2)
+	local edgeOffset = if size.X < 3 then 225 - size.X * 0.35 else 225 + size.X * 0.13
+	local body = PH.part({
+		Name = input.name, ClassName = "TrussPart",
+		Size = size,
+		CFrame = CFrame.new(edgeOffset, size.Y * 0.5 + input.gap, laneZ),
+		Material = Enum.Material.Wood,
+	})
+	PH.trace(body)
+	PH.watch(body.Touched, "contact-" .. input.name)
+end
+
+PH.run(142)
