@@ -1845,8 +1845,12 @@ fn refile_marked(state: &mut State) {
         return;
     }
     let frame = state.sched.frame;
-    for (world, unit, generation) in std::mem::take(&mut state.spatial.pending.dirty) {
+    let mut dirty = std::mem::take(&mut state.spatial.pending.dirty);
+    for (world, unit, generation) in dirty.drain(..) {
         refile_dirty(state, world, unit, generation, frame);
+    }
+    if state.spatial.pending.dirty.is_empty() {
+        state.spatial.pending.dirty = dirty;
     }
     finish_touch_edits(state);
 }

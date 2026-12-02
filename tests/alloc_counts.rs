@@ -60,10 +60,17 @@ fn peak_during(work: impl FnOnce()) -> i64 {
     PEAK.with(Cell::get) - before
 }
 
+fn run(emulator: &roblox_engine_emulator::Emulator, name: &str, source: &str) {
+    use roblox_engine_emulator::lua::globals::CallOutcome;
+    if let CallOutcome::Failed(message, trace) = emulator.run(name, source).unwrap().outcome().unwrap() {
+        panic!("{name} failed: {message}\n{}", trace.unwrap_or_default());
+    }
+}
+
 mod loopback_alloc {
     use roblox_engine_emulator::{Emulator, Engine, Options, RunContext, loopback, mount::ProjectSpec};
 
-    use super::{allocations, live};
+    use super::{allocations, live, run};
 
     fn options(context: RunContext) -> Options {
         Options {
@@ -162,6 +169,50 @@ mod loopback_alloc {
         assert!(parts <= base, "30 idle unanchored parts allocated {} extra over 100 frames (base {base}, parts {parts})", parts.saturating_sub(base));
     }
 
+    #[test]
+    fn articulated_sleeping_and_driven_chains_reuse_step_storage() {
+        let make = || {
+            let opts = Options { physics: true, ..options(RunContext::Server) };
+            Emulator::start(Engine::new(opts).unwrap(), &ProjectSpec::default()).unwrap()
+        };
+        let (empty, chain) = (make(), make());
+        run(&chain, "HingeChain", r#"
+            workspace.Gravity = 0
+            local previous
+            for index = 0, 16 do
+                local part = Instance.new("Part")
+                part.Size, part.Position = Vector3.new(0.9, 0.5, 0.5), Vector3.new(index, 24, 0)
+                part.Anchored, part.CanCollide, part.CanTouch = index == 0, false, false
+                part.Parent = workspace
+                if previous then
+                    local a, b = Instance.new("Attachment", previous), Instance.new("Attachment", part)
+                    a.Position, b.Position = 0.5 * Vector3.xAxis, -0.5 * Vector3.xAxis
+                    local joint = Instance.new("HingeConstraint")
+                    joint.Name, joint.Attachment0, joint.Attachment1, joint.Parent = "Bearing", a, b, part
+                end
+                previous = part
+            end
+            previous.Name = "Tip"
+        "#);
+        let background = idle_allocations(&empty, 100);
+        let sleeping = idle_allocations(&chain, 100);
+        run(&chain, "StartBearing", r#"
+            local joint = workspace.Tip.Bearing
+            assert(joint.Active and workspace:GetNumAwakeParts() == 0)
+            joint.ActuatorType = Enum.ActuatorType.Motor
+            joint.AngularVelocity, joint.MotorMaxTorque = 5, 1000
+        "#);
+        let driven = idle_allocations(&chain, 100);
+        eprintln!("allocations over 100 frames: empty {background}, sleeping chain {sleeping}, driven chain {driven}");
+        run(&chain, "CheckBearing", r#"
+            local tip = workspace.Tip
+            local other = tip.Bearing.Attachment0.Parent
+            assert(tip.Bearing.Active and math.abs(tip.AssemblyAngularVelocity.X - other.AssemblyAngularVelocity.X - 5) < 0.02)
+        "#);
+        assert!(sleeping <= background && driven <= background,
+            "allocations over 100 frames: empty {background}, sleeping chain {sleeping}, driven chain {driven}");
+    }
+
     /// The memory rows of the loopback bench: the second engine's heap, what the join's copy holds per instance
     #[test]
     #[ignore]
@@ -193,16 +244,9 @@ mod loopback_alloc {
 }
 
 mod query_memory {
-    use roblox_engine_emulator::{Emulator, Engine, Options, lua::globals::CallOutcome, mount::ProjectSpec};
+    use roblox_engine_emulator::{Emulator, Engine, Options, mount::ProjectSpec};
 
-    use super::peak_during;
-
-    /// Runs `source` on `emulator`; panics with the script's error
-    fn run(emulator: &Emulator, name: &str, source: &str) {
-        if let CallOutcome::Failed(message, trace) = emulator.run(name, source).unwrap().outcome().unwrap() {
-            panic!("{name} failed: {message}\n{}", trace.unwrap_or_default());
-        }
-    }
+    use super::{peak_during, run};
 
     /// GetPartBoundsInBox, GetPartsObscuringTarget and a Raycast over 2,000 parts in a folder at the bottom of a 10,000-deep chain
     /// hold about what they hold over the same parts in a folder of the Workspace (a few hundred kilobytes: the result tables and
