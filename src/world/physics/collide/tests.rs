@@ -131,6 +131,22 @@ fn slopes_are_the_measured_wedge_and_corner_wedge_planes() {
 }
 
 #[test]
+fn packed_faces_borrow_the_authored_boundary_in_order() {
+    let vertices = vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z];
+    let faces = vec![vec![0, 2, 1], vec![0, 1, 3], vec![0, 3, 2], vec![1, 2, 3]];
+    let hull = Hull::new(vertices, faces.clone()).unwrap();
+    let packed = hull.faces();
+    assert_eq!(packed.iter().len(), faces.len());
+    for (i, face) in packed.iter().enumerate() {
+        assert_eq!(face, faces[i]);
+        assert_eq!(face, &packed[i]);
+        if i > 0 {
+            assert_eq!(packed[i - 1].as_ptr_range().end, face.as_ptr());
+        }
+    }
+}
+
+#[test]
 fn decoded_cloud_shares_face_loops_at_two_scales() {
     let mut pts = vec![Vec3::ZERO, Vec3::Y, Vec3::Y];
     for x in [-1.0, 1.0] {

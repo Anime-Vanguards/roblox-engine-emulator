@@ -12,11 +12,51 @@ const BOX_EDGES: [(u32, u32); 12] = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5,
 const WEDGE_EDGES: [(u32, u32); 9] = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 5), (2, 5), (3, 4), (4, 5)];
 const CORNER_EDGES: [(u32, u32); 8] = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 4), (2, 4), (3, 4)];
 
+/// Face loops are kept in boundary order in one shared index buffer.
+#[derive(Clone, Debug)]
+pub struct HullFaces {
+    indices: Box<[u32]>,
+    offsets: Box<[usize]>,
+}
+
+impl HullFaces {
+    fn pack(faces: Vec<Vec<u32>>) -> Self {
+        let mut offsets = Vec::with_capacity(faces.len() + 1);
+        let mut indices = Vec::with_capacity(faces.iter().map(Vec::len).sum());
+        offsets.push(0);
+        for face in faces {
+            indices.extend_from_slice(&face);
+            offsets.push(indices.len());
+        }
+        Self { indices: indices.into_boxed_slice(), offsets: offsets.into_boxed_slice() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.offsets.len() - 1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &[u32]> + DoubleEndedIterator {
+        self.offsets.windows(2).map(|ends| &self.indices[ends[0]..ends[1]])
+    }
+}
+
+impl std::ops::Index<usize> for HullFaces {
+    type Output = [u32];
+
+    fn index(&self, face: usize) -> &Self::Output {
+        &self.indices[self.offsets[face]..self.offsets[face + 1]]
+    }
+}
+
 /// A closed convex polyhedron. Indices address the original vertices and determine its contact features.
 #[derive(Clone, Debug)]
 pub struct Hull {
     vertices: Vec<Vec3>,
-    faces: Vec<Vec<u32>>,
+    faces: HullFaces,
     normals: Vec<DVec3>,
     edges: Vec<(u32, u32)>,
     directions: Vec<DVec3>,
@@ -27,7 +67,7 @@ impl Hull {
     pub fn vertices(&self) -> &[Vec3] {
         &self.vertices
     }
-    pub fn faces(&self) -> &[Vec<u32>] {
+    pub fn faces(&self) -> &HullFaces {
         &self.faces
     }
     pub fn normals(&self) -> &[DVec3] {
@@ -128,7 +168,7 @@ impl Hull {
                 directions.push(d);
             }
         }
-        Self { vertices, faces, normals, edges, directions, bounds }
+        Self { vertices, faces: HullFaces::pack(faces), normals, edges, directions, bounds }
     }
 }
 
