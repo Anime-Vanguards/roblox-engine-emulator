@@ -87,6 +87,21 @@ pub(super) struct Bodies {
     pub by_part: Vec<Option<(InstanceId, BodyId, usize)>>,
 }
 
+#[inline]
+fn clean_f32(v: f32) -> bool {
+    v.is_finite() && v.to_bits() != 0x8000_0000
+}
+
+#[inline]
+fn clean_vec3(v: Vec3) -> bool {
+    clean_f32(v.x) && clean_f32(v.y) && clean_f32(v.z)
+}
+
+#[inline]
+fn clean_mat3(m: Mat3) -> bool {
+    clean_vec3(m.x_axis) && clean_vec3(m.y_axis) && clean_vec3(m.z_axis)
+}
+
 impl Bodies {
     pub fn add(&mut self, world: InstanceId, parts: &[InstanceId], body: Body, anchored: bool) -> BodyId {
         let id = self.pos.len();
@@ -137,15 +152,20 @@ impl Bodies {
     #[inline]
     pub fn place_shapes(&mut self, id: BodyId) {
         let pos = self.pos[id];
-        if self.rot[id] == Quat::IDENTITY {
+        if self.rot[id].to_array().map(f32::to_bits) == Quat::IDENTITY.to_array().map(f32::to_bits) {
             for shape in &mut self.shapes[self.meta[id].shapes.clone()] {
-                shape.pose = Pose { pos: pos + shape.from_body.pos, rot: shape.from_body.rot };
+                shape.pose = if clean_vec3(shape.from_body.pos) && clean_mat3(shape.from_body.rot) {
+                    Pose { pos: pos + shape.from_body.pos, rot: shape.from_body.rot }
+                } else {
+                    Pose { pos: pos + Mat3::IDENTITY * shape.from_body.pos, rot: Mat3::IDENTITY * shape.from_body.rot }
+                };
             }
         } else {
             let rot = self.rot_mat[id];
+            let clean_rot = clean_mat3(rot);
             for shape in &mut self.shapes[self.meta[id].shapes.clone()] {
-                shape.pose = if shape.from_body.pos == Vec3::ZERO && shape.from_body.rot == Mat3::IDENTITY {
-                    Pose { pos, rot }
+                shape.pose = if clean_rot && shape.from_body.pos == Vec3::ZERO && shape.from_body.rot == Mat3::IDENTITY {
+                    Pose { pos: pos + Vec3::ZERO, rot }
                 } else {
                     Pose { pos: pos + rot * shape.from_body.pos, rot: rot * shape.from_body.rot }
                 };
@@ -181,5 +201,43 @@ impl Bodies {
         let r = Mat3::from_quat(rotation);
         self.rot_mat[id] = r;
         self.inv_inertia[id] = r * self.local_inverse[id] * r.transpose();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rigid_physics_place_shapes_propagates_non_finite_components_like_compose() {
+        let world = InstanceId { index: 0, generation: 1 };
+        let part = InstanceId { index: 1, generation: 1 };
+        let mut bodies = Bodies::default();
+        let id = bodies.add(world, &[part], Body { mass: 1.0, centre: Vec3::new(1.0, 2.0, 3.0), inertia: Mat3::IDENTITY }, false);
+        bodies.shapes.push(Collider {
+            part,
+            body: id,
+            shape: Shape::Ball { r: 1.0 },
+            local: Pose::IDENTITY,
+            from_body: Pose { pos: Vec3::new(f32::NAN, 128.0, 12.0), rot: Mat3::IDENTITY },
+            pose: Pose::IDENTITY,
+            part_index: 0,
+            centre: Vec3::ZERO,
+            half: Vec3::ONE,
+            group: 0,
+            mask: u32::MAX,
+            material: Material::from_properties([1.0, 0.3, 0.5, 1.0, 1.0, 0.0]),
+        });
+        bodies.meta[id].shapes = 0..1;
+        bodies.place_shapes(id);
+        let expected = Pose { pos: bodies.pos[id], rot: Mat3::from_quat(bodies.rot[id]) }.compose(bodies.shapes[0].from_body);
+        assert!(bodies.shapes[0].pose.pos.x.is_nan() && expected.pos.x.is_nan());
+        assert!(bodies.shapes[0].pose.pos.y.is_nan() && expected.pos.y.is_nan());
+        assert!(bodies.shapes[0].pose.pos.z.is_nan() && expected.pos.z.is_nan());
+
+        bodies.shapes[0].from_body = Pose::IDENTITY;
+        bodies.orientation(id, Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0));
+        bodies.place_shapes(id);
+        assert!(bodies.shapes[0].pose.pos.x.is_nan() && bodies.shapes[0].pose.pos.y.is_nan() && bodies.shapes[0].pose.pos.z.is_nan());
     }
 }

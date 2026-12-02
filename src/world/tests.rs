@@ -8008,6 +8008,80 @@ fn rigid_physics_transfers_momentum_between_unanchored_assemblies() {
 }
 
 #[test]
+fn rigid_physics_invalid_publication_propagates_nan_across_position_coordinates() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local run = game:GetService("RunService")
+        local nan = 0 / 0
+        local function make(name, x, anchored)
+            local part = Instance.new("Part")
+            part.Name = name
+            part.Position = Vector3.new(x, 128, 0)
+            part.Size = Vector3.one * 2
+            part.Anchored = anchored
+            part.CanCollide = false
+            part.CanTouch = false
+            part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+            part.Parent = workspace
+            return part
+        end
+        local translate = make("PositionX", 100, false)
+        local fixed = make("AnchoredX", 120, true)
+        for _ = 1, 4 do run.PostSimulation:Wait() end
+        translate.CFrame = CFrame.new(nan, 128, 0)
+        fixed.CFrame = CFrame.new(nan, 128, 0)
+        run.PostSimulation:Wait()
+        local tx, ty, tz = translate.CFrame:GetComponents()
+        assert(tx ~= tx and ty ~= ty and tz ~= tz, `expected NNN for unanchored PositionX, got {tx} {ty} {tz}`)
+        local fx, fy, fz = fixed.CFrame:GetComponents()
+        assert(fx ~= fx and fy == 128 and fz == 0, `expected NFF for AnchoredX, got {fx} {fy} {fz}`)
+    "#, 0.5);
+}
+
+#[test]
+fn rigid_physics_invalid_writes_propagate_nan_and_infinity_on_next_step() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
+        workspace.Gravity = 0
+        local run = game:GetService("RunService")
+        local nan = 0 / 0
+        local function make(name, x, anchored)
+            local part = Instance.new("Part")
+            part.Name = name
+            part.CFrame = CFrame.new(x, 128, 12) * CFrame.Angles(0.3, -0.5, 0.2)
+            part.Size = Vector3.one * 2
+            part.Anchored = anchored
+            part.CanCollide = false
+            part.CanTouch = false
+            part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+            part.Parent = workspace
+            return part
+        end
+        local badX = make("X", 12, false)
+        local badY = make("Y", 24, false)
+        local badZ = make("Z", 36, false)
+        local infX = make("InfiniteX", 48, false)
+        local partial = make("MatrixEntry", 72, false)
+        run.PostSimulation:Wait()
+        badX.CFrame = CFrame.new(nan, 128, 12)
+        badY.CFrame = CFrame.new(24, nan, 12)
+        badZ.CFrame = CFrame.new(36, 128, nan)
+        infX.CFrame = CFrame.new(math.huge, 128, 12)
+        partial.CFrame = CFrame.new(72, 128, 12, 1, nan, 0, 0, 1, 0, 0, 0, 1)
+        run.PostSimulation:Wait()
+        for _, p in { badX, badY, badZ } do
+            local x, y, z = p.CFrame:GetComponents()
+            assert(x ~= x and y ~= y and z ~= z, `{p.Name}: expected all-NaN pos, got {x} {y} {z}`)
+        end
+        local ix, iy, iz = infX.CFrame:GetComponents()
+        assert(ix == math.huge and iy ~= iy and iz ~= iz, `InfiniteX: got {ix} {iy} {iz}`)
+        local _, _, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = partial.CFrame:GetComponents()
+        assert(r00 == 1 and r10 == 0 and r20 == 0, `MatrixEntry col 0 changed: {r00} {r10} {r20}`)
+        assert(r01 ~= r01 and r11 ~= r11 and r21 ~= r21, `MatrixEntry col 1 must propagate NaN: {r01} {r11} {r21}`)
+        assert(r02 == 0 and r12 == 0 and r22 == 1, `MatrixEntry col 2 changed: {r02} {r12} {r22}`)
+    "#, 0.5);
+}
+
+#[test]
 fn a_free_assembly_falls_under_gravity() {
     check_physics_modes(
         Options { mode: "play".into(), ..Options::default() },

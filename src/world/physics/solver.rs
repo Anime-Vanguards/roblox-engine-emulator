@@ -54,6 +54,8 @@ impl Equation {
                 angular: bodies.inv_inertia[a] * row.jacobian[0].angular,
             };
             denominator += row.jacobian[0].linear.dot(response[0].linear) + row.jacobian[0].angular.dot(response[0].angular);
+        } else if !(row.jacobian[0].linear.is_finite() && row.jacobian[0].angular.is_finite()) {
+            denominator += f32::NAN;
         } else if bodies.velocity.linear[a] == Vec3::ZERO && bodies.velocity.spin[a] == Vec3::ZERO {
             flags |= ZERO_A;
         }
@@ -64,7 +66,11 @@ impl Equation {
                 angular: bodies.inv_inertia[b] * row.jacobian[1].angular,
             };
             denominator += row.jacobian[1].linear.dot(response[1].linear) + row.jacobian[1].angular.dot(response[1].angular);
-        } else if a == b || (bodies.velocity.linear[b] == Vec3::ZERO && bodies.velocity.spin[b] == Vec3::ZERO) {
+        } else if a == b {
+            flags |= ZERO_B;
+        } else if !(row.jacobian[1].linear.is_finite() && row.jacobian[1].angular.is_finite()) {
+            denominator += f32::NAN;
+        } else if bodies.velocity.linear[b] == Vec3::ZERO && bodies.velocity.spin[b] == Vec3::ZERO {
             flags |= ZERO_B;
         }
         Self { row, response, mass: if denominator > 0.0 { denominator.recip() } else { 0.0 }, flags }
@@ -287,9 +293,23 @@ impl ContactRow {
             ([ja_ang, jb_ang], [ra_ang, rb_ang], mass)
         };
 
-        let (n_ang_j, n_ang_r, n_mass) = axis_terms(pair.normal, pair.n_lin_a, pair.n_lin_b);
-        let (t0_ang_j, t0_ang_r, t0_mass) = axis_terms(pair.t1, pair.t0_lin_a, pair.t0_lin_b);
-        let (t1_ang_j, t1_ang_r, t1_mass) = axis_terms(pair.t2, pair.t1_lin_a, pair.t1_lin_b);
+        let (n_ang_j, n_ang_r, mut n_mass) = axis_terms(pair.normal, pair.n_lin_a, pair.n_lin_b);
+        let (t0_ang_j, t0_ang_r, mut t0_mass) = axis_terms(pair.t1, pair.t0_lin_a, pair.t0_lin_b);
+        let (t1_ang_j, t1_ang_r, mut t1_mass) = axis_terms(pair.t2, pair.t1_lin_a, pair.t1_lin_b);
+        let mut flags = pair.flags;
+        if !(pair.normal.is_finite()
+            && pair.t1.is_finite()
+            && pair.t2.is_finite()
+            && offsets[0].is_finite()
+            && offsets[1].is_finite())
+        {
+            flags &= !(ZERO_A | ZERO_B);
+            if !dyn_a || !dyn_b {
+                n_mass = 0.0;
+                t0_mass = 0.0;
+                t1_mass = 0.0;
+            }
+        }
 
         let mut row = Self {
             bodies: [pair.i as u32, pair.j as u32],
@@ -313,7 +333,7 @@ impl ContactRow {
             correction: 0.0,
             pair: pair.pair as u32,
             point: point as u8,
-            flags: pair.flags,
+            flags,
         };
         let closing = row.speed_axis(pair.normal, n_ang_j, &bodies.velocity);
         row.n_target = if depth >= 0.0 {
@@ -771,6 +791,13 @@ impl Solver {
             if a != b && dyn_a && dyn_b {
                 return false;
             }
+            if !(row.jacobian[0].linear.is_finite()
+                && row.jacobian[0].angular.is_finite()
+                && row.jacobian[1].linear.is_finite()
+                && row.jacobian[1].angular.is_finite())
+            {
+                return false;
+            }
             let d = if dyn_a { a } else { b };
             if d != last_body {
                 if self.body_stamp[d] == stamp {
@@ -1080,9 +1107,10 @@ impl Equations {
                     for &idx in &self.pos_rows {
                         let row = &mut self.rows[idx as usize];
                         let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
-                        if next.to_bits() != row.correction.to_bits() {
+                        let delta = next - row.correction;
+                        if delta != 0.0 || next.to_bits() != row.correction.to_bits() {
                             changed = true;
-                            row.apply_axis(row.normal, row.n_ang_r, next - row.correction, correction);
+                            row.apply_axis(row.normal, row.n_ang_r, delta, correction);
                             row.correction = next;
                         }
                     }
@@ -1098,9 +1126,9 @@ impl Equations {
                     let row = &mut self.rows[idx as usize];
                     let [a, b] = row.bodies;
                     let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
-                    let bit_changed = next.to_bits() != row.correction.to_bits();
                     let delta = next - row.correction;
-                    if bit_changed {
+                    let active = delta != 0.0 || next.to_bits() != row.correction.to_bits();
+                    if active {
                         changed = true;
                         row.apply_axis(row.normal, row.n_ang_r, delta, correction);
                         row.correction = next;
@@ -1109,7 +1137,7 @@ impl Equations {
                             if row.flags & DYN_B != 0 { *ver += 1; body_ver[b as usize] = *ver; }
                         }
                     }
-                    let (va, vb) = if !bit_changed {
+                    let (va, vb) = if !active {
                         (body_ver[a as usize], body_ver[b as usize])
                     } else {
                         (UNVERIFIED, UNVERIFIED)
@@ -1127,10 +1155,10 @@ impl Equations {
                             }
                             let row = &mut self.rows[gate.row as usize];
                             let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
-                            let bit_changed = next.to_bits() != row.correction.to_bits();
-                            if bit_changed {
+                            let delta = next - row.correction;
+                            let active = delta != 0.0 || next.to_bits() != row.correction.to_bits();
+                            if active {
                                 sweep_changed = true;
-                                let delta = next - row.correction;
                                 row.apply_axis(row.normal, row.n_ang_r, delta, correction);
                                 row.correction = next;
                                 if delta != 0.0 {

@@ -2870,6 +2870,47 @@ pub const MOTION_ASSEMBLY_LINEAR: u8 = 1 << 2;
 pub const MOTION_ASSEMBLY_ANGULAR: u8 = 1 << 3;
 pub const MOTION_ROT_VELOCITY: u8 = 1 << 4;
 
+#[inline]
+fn clean_f32(v: f32) -> bool {
+    v.is_finite() && v.to_bits() != 0x8000_0000
+}
+
+#[inline]
+fn cframe_is_clean(cf: &rbx_dom_weak::types::CFrame) -> bool {
+    let p = &cf.position;
+    let o = &cf.orientation;
+    clean_f32(p.x)
+        && clean_f32(p.y)
+        && clean_f32(p.z)
+        && clean_f32(o.x.x)
+        && clean_f32(o.x.y)
+        && clean_f32(o.x.z)
+        && clean_f32(o.y.x)
+        && clean_f32(o.y.y)
+        && clean_f32(o.y.z)
+        && clean_f32(o.z.x)
+        && clean_f32(o.z.y)
+        && clean_f32(o.z.z)
+}
+
+#[inline]
+fn cframe_bits_eq(a: &rbx_dom_weak::types::CFrame, b: &rbx_dom_weak::types::CFrame) -> bool {
+    let (ap, bp) = (&a.position, &b.position);
+    let (ao, bo) = (&a.orientation, &b.orientation);
+    ap.x.to_bits() == bp.x.to_bits()
+        && ap.y.to_bits() == bp.y.to_bits()
+        && ap.z.to_bits() == bp.z.to_bits()
+        && ao.x.x.to_bits() == bo.x.x.to_bits()
+        && ao.x.y.to_bits() == bo.x.y.to_bits()
+        && ao.x.z.to_bits() == bo.x.z.to_bits()
+        && ao.y.x.to_bits() == bo.y.x.to_bits()
+        && ao.y.y.to_bits() == bo.y.y.to_bits()
+        && ao.y.z.to_bits() == bo.y.z.to_bits()
+        && ao.z.x.to_bits() == bo.z.x.to_bits()
+        && ao.z.y.to_bits() == bo.z.y.to_bits()
+        && ao.z.z.to_bits() == bo.z.z.to_bits()
+}
+
 impl Dom {
     /// Bulk-publishes a physics step's CFrame and velocity updates for one BasePart with a single
     /// slot lookup, in-place `CFrame`/`Vector3` mutation when unshared, and a single version/log
@@ -2918,14 +2959,21 @@ impl Dom {
                             (crate::world::frame::from_affine(&target), linear + omega.cross(r))
                         }
                         None => {
-                            let mut cf = old_cf;
-                            cf.position.x += moved.x;
-                            cf.position.y += moved.y;
-                            cf.position.z += moved.z;
-                            (cf, linear)
+                            if cframe_is_clean(&old_cf) {
+                                let mut cf = old_cf;
+                                cf.position.x += moved.x;
+                                cf.position.y += moved.y;
+                                cf.position.z += moved.z;
+                                (cf, linear)
+                            } else {
+                                let target = glam::Affine3A::from_translation(moved)
+                                    * crate::world::frame::to_affine(&old_cf);
+                                (crate::world::frame::from_affine(&target), linear)
+                            }
                         }
                     };
-                    if new_cf != old_cf {
+                    let changed = new_cf != old_cf;
+                    if changed || !cframe_bits_eq(&new_cf, &old_cf) {
                         if let Some(Variant::CFrame(slot_cf)) = Rc::get_mut(rc) {
                             *slot_cf = new_cf;
                         } else {
@@ -2939,9 +2987,9 @@ impl Dom {
                             };
                             *rc = stored;
                         }
-                        changed_mask |= MOTION_CFRAME;
-                    } else if let Some(Variant::CFrame(slot_cf)) = Rc::get_mut(rc) {
-                        *slot_cf = new_cf;
+                        if changed {
+                            changed_mask |= MOTION_CFRAME;
+                        }
                     }
                     pv
                 }
@@ -3821,5 +3869,90 @@ mod tests {
         assert_eq!((dom.at(named).name.as_bytes(), dom.name_version), (&b"Kept"[..], before), "a stored name stays");
         dom.set_class(&reflection, unnamed, frame);
         assert_eq!(dom.name_version, before, "the same class: the same name");
+    }
+
+    #[test]
+    fn write_part_motion_matches_affine_for_non_finite_and_negative_zero_cframes() {
+        use rbx_dom_weak::types::{CFrame, Matrix3, Variant, Vector3};
+
+        let reflection = Reflection::shared().unwrap();
+        let part_class = reflection.class_id("Part").unwrap();
+        let cf_name = reflection.name_id("CFrame").unwrap();
+        let vel_name = reflection.name_id("Velocity").unwrap();
+        let asm_lin = reflection.name_id("AssemblyLinearVelocity");
+        let asm_ang = reflection.name_id("AssemblyAngularVelocity");
+        let rot_vel = reflection.name_id("RotVelocity");
+
+        let cases = [
+            // events/invalid-publication PositionX
+            (CFrame::new(Vector3::new(f32::NAN, 128.0, 0.0), Matrix3::identity()), glam::Vec3::ZERO),
+            // events/invalid-writes X / Y / Z / InfiniteX / MatrixEntry
+            (CFrame::new(Vector3::new(f32::NAN, 128.0, 12.0), Matrix3::identity()), glam::Vec3::ZERO),
+            (CFrame::new(Vector3::new(24.0, f32::NAN, 12.0), Matrix3::identity()), glam::Vec3::ZERO),
+            (CFrame::new(Vector3::new(36.0, 128.0, f32::NAN), Matrix3::identity()), glam::Vec3::ZERO),
+            (CFrame::new(Vector3::new(f32::INFINITY, 128.0, 12.0), Matrix3::identity()), glam::Vec3::ZERO),
+            (
+                CFrame::new(
+                    Vector3::new(72.0, 128.0, 12.0),
+                    Matrix3::new(Vector3::new(1.0, f32::NAN, 0.0), Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)),
+                ),
+                glam::Vec3::new(0.25, -0.5, 1.0),
+            ),
+            // Signed zeros in both position and orientation
+            (
+                CFrame::new(
+                    Vector3::new(-0.0, 1.0, -0.0),
+                    Matrix3::new(Vector3::new(1.0, -0.0, 0.0), Vector3::new(-0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)),
+                ),
+                glam::Vec3::ZERO,
+            ),
+        ];
+
+        for shared in [false, true] {
+            for (input, moved) in cases {
+                let mut dom = Dom::new();
+                let id = dom.create(&reflection, part_class);
+                let rc = Rc::new(Variant::CFrame(input));
+                let _hold = shared.then(|| Rc::clone(&rc));
+                dom.at_mut(id).store(cf_name, Value::Dom(rc));
+                let mut spare = None;
+                let (mask, _) = dom.write_part_motion(
+                    id,
+                    cf_name,
+                    vel_name,
+                    asm_lin,
+                    asm_ang,
+                    rot_vel,
+                    moved,
+                    glam::Quat::IDENTITY,
+                    None,
+                    glam::Vec3::ZERO,
+                    glam::Vec3::ZERO,
+                    &mut spare,
+                );
+                let expected = crate::world::frame::from_affine(
+                    &(glam::Affine3A::from_translation(moved) * crate::world::frame::to_affine(&input)),
+                );
+                let got = match dom.raw_get(id, cf_name) {
+                    Some(Value::Dom(v)) => match &**v {
+                        Variant::CFrame(cf) => *cf,
+                        other => panic!("unexpected variant: {other:?}"),
+                    },
+                    other => panic!("missing CFrame: {other:?}"),
+                };
+                assert_eq!(mask & MOTION_CFRAME != 0, expected != input, "changed flag mismatch for {input:?} shared={shared}");
+                let same_f32 = |a: f32, b: f32| (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits();
+                assert!(same_f32(got.position.x, expected.position.x), "x mismatch: got {:?} want {:?}", got.position, expected.position);
+                assert!(same_f32(got.position.y, expected.position.y), "y mismatch: got {:?} want {:?}", got.position, expected.position);
+                assert!(same_f32(got.position.z, expected.position.z), "z mismatch: got {:?} want {:?}", got.position, expected.position);
+                for (gr, er) in [
+                    (got.orientation.x, expected.orientation.x),
+                    (got.orientation.y, expected.orientation.y),
+                    (got.orientation.z, expected.orientation.z),
+                ] {
+                    assert!(same_f32(gr.x, er.x) && same_f32(gr.y, er.y) && same_f32(gr.z, er.z));
+                }
+            }
+        }
     }
 }
