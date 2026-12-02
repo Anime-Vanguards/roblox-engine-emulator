@@ -120,6 +120,7 @@
 | `events/point-frame` | Resolve the root-frame arithmetic of point velocity at twelve points on rotated boxes. | `assembly`, `velocity` |
 | `events/point-velocity` | Compare point velocity from both members of a rotated assembly at three world positions. | `assembly`, `velocity` |
 | `events/removal-phase` | Record ancestry and simulation phases for fallen parts and their containing model. | `fallen`, `mover` |
+| `events/touch-impact` | Compare contact start and release on a rebound for different sizes, shapes, incoming speeds and times of entry. | `touch`, `contact` |
 | `events/touch-interest` | Change listeners and CanTouch during overlap and record the TouchInterest child. | `touch`, `filters` |
 | `events/touch-lifecycle` | Trace TouchInterest across Connect, Disconnect, Once, Wait and manual removal on the client. | `touch`, `filters` |
 | `events/touch-linked` | Compare immediate overlap readbacks and touch events for welded and collision-excluded pairs. | `touch`, `filters`, `query` |
