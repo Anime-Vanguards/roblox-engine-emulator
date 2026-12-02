@@ -1,9 +1,35 @@
+export function timeResidue(time) {
+	if ((typeof time !== "number" && (typeof time !== "string" || !time.trim())) ||
+		!(Number(time) >= 0) || !Number.isSafeInteger(Math.round(Number(time) * 240))) return null;
+	return Math.round(Number(time) * 240) % 4;
+}
+
+export function creationInventory(raw, frames) {
+	if (!raw) return null;
+	const { strings, times, rows } = raw;
+	const valid = (index, table) => Number.isSafeInteger(index) && index >= 1 && index <= table.length;
+	if (![strings,times,rows].every(Array.isArray) || strings.some(v => typeof v !== "string") ||
+		times.some(t => timeResidue(t) === null)) throw new Error("Invalid body creation clock table.");
+	const allocated = new Set(), entered = new Set();
+	for (const row of rows) {
+		if (!Array.isArray(row) || row.length !== 6) throw new Error("Incomplete body creation record.");
+		const [id,kind,ph,time,cls,name] = row;
+		if (!Number.isSafeInteger(id) || id < 1 || ![1,2,3].includes(kind) || !Number.isSafeInteger(ph) ||
+			ph < 0 || ph > frames || !valid(time,times) || !valid(cls,strings) || !valid(name,strings))
+			throw new Error("Invalid body creation record.");
+		if (kind === 3) entered.add(id);
+		else allocated.add(id);
+	}
+	return { allocations:allocated.size, workspaceEntries:entered.size, entryOnly:[...entered].filter(id=>!allocated.has(id)).length,
+		residues:[...new Set(times.map(timeResidue))].sort(), table:[strings,times,rows] };
+}
+
 // The vertical impulse is independent of a scene's driven bodies. Keep the
 // original endpoint states even when the experiment cannot identify a phase.
 export function birthMeasurement(witness) {
 	const vector = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 	const state = s => s && Number.isFinite(s.g) && vector(s.p) && vector(s.v);
-	if (witness?.version !== 1 || witness.signal !== "Heartbeat" || !state(witness.born) ||
+	if (![1,2].includes(witness?.version) || witness.signal !== "Heartbeat" || !state(witness.born) ||
 		!state(witness.ph0) || !state(witness.ph1) || !Number.isSafeInteger(witness.setupPosts) ||
 		witness.setupPosts < 0 || !Number.isFinite(witness.preGravity) || !(witness.dt > 0) || !Number.isFinite(witness.dt))
 		throw new Error("Incomplete physics birth witness. Repeat the instrumented capture.");
@@ -14,10 +40,88 @@ export function birthMeasurement(witness) {
 	let reason;
 	if (witness.setupPosts !== 0) reason = "scenario yielded between creation and PH0";
 	else if (!(ph0.g > 0) || ph0.g !== witness.preGravity || ph0.g !== ph1.g) reason = "zero or changing gravity";
-	else if (Math.abs(witness.dt - 1 / 60) > 1e-6) reason = "PH1 duration differs from 1/60 s";
+	else if (witness.version === 1 && Math.abs(witness.dt - 1 / 60) > 1e-6) reason = "PH1 duration differs from 1/60 s";
 	else if (Math.abs(ph0.v[0] - ph1.v[0]) > 0.00005 || Math.abs(ph0.v[2] - ph1.v[2]) > 0.00005)
 		reason = "horizontal velocity changed";
 	else if (Math.abs(verticalTicks - ticks) > 0.00005) reason = "gravity impulse differs from an integer fine step";
-	else if (ticks < 4 || ticks > 7) reason = "outside the supported 4–7 fine-step range";
-	return { witness, verticalTicks, horizontalTicks, ticks: reason ? null : ticks, ...(reason ? { reason } : {}) };
+	else if (ticks < (witness.version === 1 ? 4 : 0) || ticks > 7) reason = "outside the supported birth range";
+	else if (witness.version === 2 && (horizontalTicks === null || Math.abs(horizontalTicks - ticks) > .00005))
+		reason = "gravity and translation clocks disagree at birth";
+	const { samples, creations, bodyStates, ...endpoints } = witness;
+	const phase = timeResidue(witness.sceneDgt);
+	const predicted = phase == null ? null : 4 + (4 - phase) % 4;
+	return { witness: endpoints, verticalTicks, horizontalTicks, ticks: reason ? null : ticks, ...(reason ? { reason } : {}),
+		...(phase == null ? {} : { worldPhase:phase, nominalBirthTicks:predicted,
+			nominalPredictionConfirmed: reason || Math.abs(witness.dt-1/60)>1e-6 ? null : ticks===predicted }) };
+}
+
+const ulp32 = value => value ? 2 ** (Math.floor(Math.log2(Math.abs(value))) - 23) : 2 ** -149;
+
+// Semi-implicit gravity gives dy = v0*T - g*(T*T + sum(h*h))/2. Different
+// permutations of the same strides have the same endpoints in exact arithmetic.
+function classifyIntegrations(ticks, y0, y1, v0, v1, gravity) {
+	if (ticks === 0) return { sumSquared:0, steps:{fine:0, half:0, coarse:0, count:0} };
+	const seconds = ticks/240;
+	const sumSquared = (v0*seconds - (y1-y0))*2*240*240/gravity - ticks*ticks;
+	const possible = [];
+	if (ticks <= 64) for (let coarse=0; 4*coarse <= ticks; coarse++) {
+		for (let half=0; 2*half+4*coarse <= ticks; half++) {
+			const fine=ticks-2*half-4*coarse, count=fine+half+coarse;
+			const errorY=(count+2)*.5*Math.max(ulp32(y0),ulp32(y1)) +
+				seconds*(count+1)*Math.max(ulp32(v0),ulp32(v1));
+			if (Math.abs(sumSquared-(fine+4*half+16*coarse)) <= Math.max(.001,errorY*2*240*240/gravity))
+				possible.push({fine,half,coarse,count});
+		}
+	}
+	return { sumSquared, steps:possible.length===1 ? possible[0] : null };
+}
+
+export function stepMeasurement(witness, frames, callbackDt) {
+	if (witness?.version !== 2 || typeof witness.samples !== "string") throw new Error("Missing per-PH physical clock.");
+	const samples = witness.samples.split(" ");
+	if (samples.length !== frames || (callbackDt && callbackDt.length !== frames)) throw new Error("Incomplete per-PH physical clock.");
+	const ticks = [], held = [], unknown = [], reasons = {}, integrations = [], sumSquared = [], dtSeries = [];
+	let previous = witness.ph0;
+	for (const [i, sample] of samples.entries()) {
+		const fields = sample.split(",");
+		const values = fields.map(Number);
+		if (values.length !== (witness.sampleFormat === 2 ? 11 : 9) || fields.some(v => !v.length) || !values.every(Number.isFinite))
+			throw new Error("Invalid physical witness at PH" + (i + 1));
+		let [x,y,z,vx,vy,vz,preGravity,g,dt,gameTime,present] = values;
+		if (witness.sampleFormat === 2 && (timeResidue(gameTime) === null || (present !== 0 && present !== 1)))
+			throw new Error("Invalid game clock or witness presence at PH" + (i + 1));
+		// Native vectors are float32. Nine significant digits in older samples
+		// round-trip to that original word, including negative zero.
+		[x,y,z,vx,vy,vz,preGravity,g]=[x,y,z,vx,vy,vz,preGravity,g].map(Math.fround);
+		const ph=i+1;
+		if (!(dt > 0) || (callbackDt && Math.abs(dt - callbackDt[i]) > 1e-7)) throw new Error("Physical witness and callback identify different PH intervals.");
+		dtSeries.push(dt);
+		let count = null, reason;
+		const horizontal = (x - previous.p[0]) * 16;
+		const n = Math.round(horizontal);
+		const xTolerance = Math.max(.00005, 32 * Math.max(ulp32(x),ulp32(previous.p[0])));
+		if (present === 0) reason = "witness left Workspace";
+		else if (Math.abs(previous.v[0] - 15) > .00005 || Math.abs(vx - 15) > .00005 ||
+			Math.abs(previous.v[2]) > .00005 || Math.abs(vz) > .00005) reason = "horizontal velocity changed";
+		else if (n < 0 || !Number.isSafeInteger(n) || xTolerance >= .25 || Math.abs(horizontal - n) > xTolerance) reason = "unresolved translation";
+		else if (!(g > 0) || preGravity !== g || Math.fround(previous.g) !== Math.fround(g)) reason = "zero or changing gravity";
+		else {
+			const vertical = (previous.v[1] - vy) * 240 / g;
+			// A sequence of rounded float32 velocity updates accumulates up to
+			// half an ULP per addition. The translating witness supplies n independently.
+			const vTolerance = Math.max(.00005, (n + 2) * Math.max(ulp32(previous.v[1]),ulp32(vy)) * 120 / g);
+			if (vTolerance >= .25 || Math.abs(vertical - n) > vTolerance) reason = "gravity and translation clocks disagree";
+			else if (n === 0 && (x !== previous.p[0] || y !== previous.p[1] || z !== previous.p[2] ||
+				vx !== previous.v[0] || vy !== previous.v[1] || vz !== previous.v[2])) reason = "position or velocity changed during a possible hold";
+			else count = n;
+		}
+		ticks.push(count);
+		const stride = count === null ? null : classifyIntegrations(count,previous.p[1],y,previous.v[1],vy,g);
+		integrations.push(stride?.steps ?? null);
+		sumSquared.push(stride?.sumSquared ?? null);
+		if (count === null) { unknown.push(ph); reasons[reason] = (reasons[reason] ?? 0) + 1; }
+		else if (count === 0) held.push(ph);
+		previous = {p:[x,y,z],v:[vx,vy,vz],g};
+	}
+	return { ticks, held, unknown, reasons, integrations, sumSquared, dt:dtSeries };
 }

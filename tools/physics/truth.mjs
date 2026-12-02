@@ -9,7 +9,7 @@ import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, pars
 import { isDeepStrictEqual } from "node:util";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
-import { birthMeasurement } from "./birth.mjs";
+import { birthMeasurement, creationInventory, stepMeasurement, timeResidue } from "./birth.mjs";
 
 export const expected = path.join(here, "expected");
 export const budget = 20_000_000;
@@ -122,6 +122,9 @@ function checkedSides(s, raw) {
 export function fixture(s, captures) {
 	if (captures.length < 2) throw new Error("at least two takes are required");
 	if (new Set(captures.map(raw => raw.clock === "frame")).size > 1) throw new Error("a truth pair must use the same Studio clock");
+	const versions = new Set(captures.flatMap(raw => Object.keys(raw.sides).map(side => raw.birth?.[side]?.version ?? 0)));
+	if (versions.size !== 1) throw new Error("A motion pair must have the same physics witness on each take and role.");
+	if (!versions.has(0) && captures.some(raw => !raw.nativeSession)) throw new Error("The physics witness needs its native session.");
 	const columns = [], byColumn = new Map(), traces = [], byTrace = new Map();
 	function column(values) {
 		const c = pack(values);
@@ -156,9 +159,21 @@ export function fixture(s, captures) {
 				const moving = t.samples.map(row => row[5]);
 				Object.assign(timing, { statsStep: avg(3), contacts: avg(4), moving: avg(5), minMoving: Math.min(...moving), maxMoving: Math.max(...moving), fps: avg(6) });
 			}
+			let stepClock;
+			const witness = raw.birth?.[side];
+			if (witness?.version === 2) {
+				const measured = stepMeasurement(witness, s.frames, clock.dt);
+				stepClock = { column: column(measured.ticks.map(n => n ?? -1)), rawSha256: digest(witness.samples),
+					held: measured.held.length, unknown: measured.unknown.length, reasons: measured.reasons,
+					callbackColumn: column(measured.dt), halfColumn:column(measured.integrations.map(v=>v?.half ?? -1)),
+					coarseColumn:column(measured.integrations.map(v=>v?.coarse ?? -1)), unresolvedStrides:measured.integrations.filter(v=>!v).length };
+			}
+			const creation = creationInventory(witness?.creations,s.frames);
 			return [side, { trace: encode(t), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
 				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side]), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
+				...(stepClock ? { stepClock } : {}),
+				...(creation ? { creation } : {}),
 				...(raw.clockReason ? { clockReason: raw.clockReason } : {}),
 				...(clock ? { cadence: { dtColumn: column(clock.dt), maxDt: Math.max(...clock.dt),
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
@@ -399,6 +414,34 @@ function originalSeries(record, truth, side, index) {
 
 function motionClock(s, truth, side, index) {
 	const record = truth.takes[index][side];
+	if (record.stepClock) {
+		const { column, held, unknown, reasons } = record.stepClock;
+		if (!Number.isSafeInteger(column) || column < 0 || column >= truth.columns.length) throw new Error("Invalid physical step column.");
+		const ticks = unpack(truth.columns[column],s.frames);
+		if (!ticks.every(n => Number.isSafeInteger(n) && n >= -1) ||
+			ticks.filter(n => n === 0).length !== held || ticks.filter(n => n === -1).length !== unknown)
+			throw new Error("Physical step counts differ from the stored witness.");
+		const result = {source:"measured fine steps",ticks:ticks.map(n => n === -1 ? null : n),reasons};
+		if (record.stepClock.halfColumn != null) {
+			const series = key => {
+				const i=record.stepClock[key];
+				if (!Number.isSafeInteger(i) || i<0 || i>=truth.columns.length) throw new Error("Invalid integration clock column.");
+				return unpack(truth.columns[i],s.frames);
+			};
+			const half=series("halfColumn"), coarse=series("coarseColumn");
+			result.dt=series("callbackColumn");
+			result.integrations=ticks.map((n,i)=>{
+				const h=half[i], c=coarse[i], f=n-2*h-4*c;
+				if (h===-1 && c===-1) return null;
+				if (!Number.isSafeInteger(h) || !Number.isSafeInteger(c) || Math.min(h,c,f) < 0)
+					throw new Error("Integration counts differ from the measured physical clock.");
+				return {fine:f,half:h,coarse:c,count:f+h+c};
+			});
+			if (result.integrations.filter(v=>!v).length!==record.stepClock.unresolvedStrides ||
+				result.dt.some(dt=>!Number.isFinite(dt) || dt<=0)) throw new Error("Incomplete integration clock.");
+		} else if (record.cadence) result.dt=unpack(truth.columns[record.cadence.dtColumn],s.frames);
+		return result;
+	}
 	if (record.cadence) {
 		const { dtColumn } = record.cadence;
 		if (!Number.isSafeInteger(dtColumn) || dtColumn < 0 || dtColumn >= truth.columns.length) throw new Error("invalid motion cadence column");
@@ -629,7 +672,7 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 	return saved;
 }
 
-export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false) {
+export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false, requiredResidue) {
 	if (!cache) return 0;
 	const pending = pendingDirectory(cache, s, mode);
 	if (!fs.existsSync(pending)) return 0;
@@ -637,7 +680,9 @@ export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false
 	for (const name of fs.readdirSync(pending).sort()) {
 		if (!/^[0-9a-f]{64}\.json$/.test(name) || fs.existsSync(path.join(pending, name + ".used"))) continue;
 		const raw = read(path.join(pending, name));
-		if (requireBirth && (!raw.birth || !raw.nativeSession)) continue;
+		if (requireBirth ? !raw.nativeSession || !Object.values(raw.birth ?? {}).length ||
+			!Object.values(raw.birth).every(w => w.sampleFormat === 2 && w.samples && w.creations && timeResidue(w.sceneDgt)!=null &&
+				(requiredResidue==null || timeResidue(w.sceneDgt)===requiredResidue)) : Boolean(raw.birth)) continue;
 		if (raw.mode !== mode || raw.takeId + ".json" !== name) throw new Error("cached take identity differs");
 		checkedSides(s, raw);
 		byClock[raw.clock === "frame" ? "frame" : "normal"].push(raw);
@@ -688,7 +733,8 @@ function* cachedCaptures(s, count, cache, timing) {
 export function restoreCapture(s, count, cache, timing = false, originalTimings, requireBirth = false) {
 	let matching = null;
 	for (const truth of cachedCaptures(s, count, cache, timing)) {
-		if (requireBirth && !truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId))) continue;
+		if (!timing && (requireBirth ? !truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId &&
+			v.birth.witness.sampleFormat===2 && v.creation && v.stepClock)) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
 		if (originalTimings) {
@@ -719,6 +765,10 @@ function motionObservations(s, truth) {
 		if (cadence) {
 			const { dtColumn, ...limits } = cadence;
 			metadata.cadence = { ...limits, dt: unpack(truth.columns[dtColumn], s.frames) };
+		}
+		if (metadata.stepClock) {
+			const {column,halfColumn,coarseColumn,callbackColumn,...rest}=metadata.stepClock;
+			metadata.stepClock={...rest,ticks:trace.motionClock.ticks,integrations:trace.motionClock.integrations,dt:trace.motionClock.dt};
 		}
 		const items = [...trace.items].map(([label, item]) => [label, item.kind, [...item.rows]]);
 		return [metadata, items, [...trace.notes], [...trace.events]];

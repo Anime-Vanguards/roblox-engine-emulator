@@ -106,7 +106,7 @@ function capture(items, opts, scratch) {
 		try {
 			const truth = opts.perf ? readTimingTruth(s) : readTruth(s, true);
 			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
-			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId));
+			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock));
 			if (takes.length >= opts.takes && hasBirth && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
 		if (!restoreCapture(s, opts.takes, cache, opts.perf, undefined, opts["birth-witness"])) return true;

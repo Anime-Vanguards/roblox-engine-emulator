@@ -1,7 +1,10 @@
--- A body created in the scenario's Heartbeat continuation measures how far its
--- own first physics step advances. It is removed at PH1, before later samples.
-local function startBirthWitness(PH)
+-- The horizontal and vertical clocks belong to the same unforced assembly.
+local function startBirthWitness(PH, frames, birthOnly, replayHeight)
 	local rs = game:GetService("RunService")
+	local function gameTime()
+		return string.format("%.17g", workspace.DistributedGameTime)
+	end
+	local sceneTime = gameTime()
 	local part = Instance.new("Part")
 	part.Name = "__PhysicsBirthWitness"
 	part.Size = Vector3.one
@@ -10,19 +13,62 @@ local function startBirthWitness(PH)
 	part.CanTouch = false
 	part.CanQuery = false
 	part.CastShadow = false
-	part.Position = Vector3.new(0, 1024, 16384)
+	-- Leave enough fall distance without spending position precision at short horizons.
+	local fallDistance = math.max(workspace.Gravity, 196.2) * (frames / 60) ^ 2
+	local height = replayHeight or math.max(32, workspace.FallenPartsDestroyHeight + 128 + fallDistance)
+	part.Position = Vector3.new(0, height, 16384)
 	part.Parent = workspace
 	if rs:IsServer() then pcall(function() part:SetNetworkOwner(nil) end) end
 	part.AssemblyLinearVelocity = Vector3.new(15, 0, 0)
 	local function state()
 		local p, v = part.Position, part.AssemblyLinearVelocity
-		return { p = {p.X, p.Y, p.Z}, v = {v.X, v.Y, v.Z}, g = workspace.Gravity }
+		return { p = {p.X, p.Y, p.Z}, v = {v.X, v.Y, v.Z}, g = workspace.Gravity,
+			distributedGameTime = gameTime() }
 	end
-	local observed = { version = 1, signal = "Heartbeat", born = state() }
-	local elapsedPosts = 0
+	local creations = { strings = {}, times = {}, rows = {} }
+	local observed = { version = 2, sampleFormat = 2, signal = "Heartbeat", born = state(), sceneDgt = sceneTime, creations = creations }
+	local stringIds, timeIds, ids, nextId = {}, {}, {}, 0
+	local function intern(values, index, value)
+		if not index[value] then
+			table.insert(values, value)
+			index[value] = #values
+		end
+		return index[value]
+	end
+	local function record(body, kind, when)
+		if body == part or not body:IsA("BasePart") then return end
+		local id = ids[body]
+		if not id then
+			nextId += 1
+			id = nextId
+			ids[body] = id
+		end
+		table.insert(creations.rows, { id, kind, PH.frame(), intern(creations.times, timeIds, when),
+			intern(creations.strings, stringIds, body.ClassName), intern(creations.strings, stringIds, body.Name) })
+	end
+	-- Constructor readings are synchronous with the script. Workspace entries
+	-- also cover cloned descendants, replication and subsequent reparenting.
+	local entry = workspace.DescendantAdded:Connect(function(body) record(body, 3, gameTime()) end)
+	local originalPart = PH.part
+	PH.part = function(...)
+		local when = gameTime()
+		local body = originalPart(...)
+		record(body, 1, when)
+		return body
+	end
+	local constructors = setmetatable({ new = function(...)
+		local when = gameTime()
+		local object = Instance.new(...)
+		record(object, 2, when)
+		return object
+	end }, { __index = Instance })
+	local elapsedPosts, preGravity = 0, nil
+	local samples = table.create(frames)
 	local pre, post
 	local function close()
 		if not part then return end
+		entry:Disconnect()
+		PH.part = originalPart
 		if pre then pre:Disconnect() end
 		if post then post:Disconnect() end
 		part:Destroy()
@@ -33,15 +79,27 @@ local function startBirthWitness(PH)
 		observed.ph0 = state()
 	end)
 	pre = rs.PreSimulation:Connect(function()
-		if observed.ph0 then observed.preGravity = workspace.Gravity end
+		if observed.ph0 then preGravity = workspace.Gravity end
 	end)
 	post = rs.PostSimulation:Connect(function(dt)
 		elapsedPosts += 1
-		if observed.ph0 and observed.preGravity ~= nil then
-			observed.ph1 = state()
-			observed.dt = dt
-			close()
+		if observed.ph0 and preGravity ~= nil then
+			local frame = PH.frame()
+			if frame < 1 or frame > frames then return end
+			local p, v = part.Position, part.AssemblyLinearVelocity
+			samples[frame] = string.format("%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%d",
+				p.X, p.Y, p.Z, v.X, v.Y, v.Z, preGravity, workspace.Gravity, dt, workspace.DistributedGameTime,
+				if part.Parent == workspace then 1 else 0)
+			if frame == 1 then
+				observed.ph1, observed.preGravity, observed.dt = state(), preGravity, dt
+				if birthOnly then close() return end
+			end
+			if frame == frames then
+				observed.samples = table.concat(samples, " ")
+				pre:Disconnect()
+				post:Disconnect()
+			end
 		end
 	end)
-	return observed, close
+	return observed, close, constructors
 end

@@ -11,7 +11,7 @@ import { here, studio, preludeHash, digest, factory, caseFunction, scenarios } f
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
-import { birthMeasurement } from "./birth.mjs";
+import { birthMeasurement, stepMeasurement } from "./birth.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
 const birthScript = fs.readFileSync(path.join(here, "birth-witness.luau"), "utf8");
@@ -49,7 +49,7 @@ if not root then
 	root.Parent = game
 end
 local request = Instance.new("Folder")
-request.Name = "SCALE\\tphysics-clock\\t${value}"
+request.Name = "SCALE\\tphysics-clock-${randomUUID()}\\t${value}"
 request.Parent = root
 while string.sub(request.Name, 1, 6) == "SCALE\\t" do task.wait() end
 local reply = request.Name
@@ -196,9 +196,10 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 		wall[index] = if previous then now - previous else 0
 		previous = now
 	end)
-	local birth, release
+	local birth, release, constructors
 	local function setup(PH)
-		birth, release = startBirthWitness(PH)
+		birth, release, constructors = startBirthWitness(PH, frames)
+		return constructors
 	end
 	local ok, problem = pcall(scenario, write, timed, function(on, frame)
 		if not on and frame == frames then last = index end
@@ -354,6 +355,7 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 			cadence[side] = frameCadence(info.cadence, s.frames);
 			if (wantBirth) {
 				birthMeasurement(info.birth);
+				stepMeasurement(info.birth, s.frames, cadence[side].dt);
 				if (Math.abs(info.birth.dt - cadence[side].dt[0]) > 1e-7) throw new Error("Birth witness and PH1 have different PostSimulation deltas.");
 				birth[side] = info.birth;
 			}

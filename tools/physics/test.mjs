@@ -3,7 +3,7 @@ import test from "node:test";
 import { studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
-import { birthMeasurement } from "./birth.mjs";
+import { birthMeasurement, creationInventory, stepMeasurement, timeResidue } from "./birth.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
 import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
@@ -687,4 +687,48 @@ test("chunked parseTrace, direct scenario lookup, and async byte sizing match sy
 	assert.deepStrictEqual(directGroup, syncAll.filter(x => x.name.startsWith("seed/")));
 	assert.equal(await scenariosDirectAsync(["ball-drop"]), null);
 	assert.equal(await bytesAsync(), bytes());
+});
+
+test("the free witness distinguishes fine, half and coarse integrations at equal callback deltas", () => {
+	const schedules = [[1,1,1,1], [4], [], [2,2], [1,4]];
+	let x=0, y=12, vy=0, tick=0;
+	const at=()=>({p:[x,y,3],v:[15,vy,0],g:240,distributedGameTime:String(tick/240)});
+	const initial=at(), samples=[];
+	let first;
+	for (const steps of schedules) {
+		for (const stride of steps) { vy-=stride; y+=vy*stride/240; x+=stride/16;tick+=stride; }
+		first??=at();
+		samples.push([x,Math.fround(y),3,15,vy,0,240,240,Math.fround(1/60),tick/240,1].join(","));
+	}
+	const w={version:2,sampleFormat:2,signal:"Heartbeat",sceneDgt:"0",born:initial,ph0:initial,ph1:first,
+		preGravity:240,setupPosts:0,dt:Math.fround(1/60),samples:samples.join(" ")};
+	const measured=stepMeasurement(w,5);
+	assert.deepEqual(measured.ticks,[4,4,0,4,5]);
+	assert.deepEqual(measured.integrations.map(v=>[v.count,v.fine,v.half,v.coarse]),[[4,4,0,0],[1,0,0,1],[0,0,0,0],[2,0,2,0],[2,1,0,1]]);
+	assert.deepEqual(measured.held,[3]);assert.deepEqual(measured.unknown,[]);
+	assert.ok(Math.abs(measured.sumSquared[0]-4)<.002);assert.ok(Math.abs(measured.sumSquared[1]-16)<.002);
+	assert.equal(birthMeasurement(w).nominalPredictionConfirmed,true);
+	assert.equal(timeResidue("19.587500000000002"),1);
+	assert.equal(timeResidue(""),null);
+	assert.deepEqual(creationInventory({strings:["Part"],times:["0.0125"],rows:[[1,1,0,1,1,1],[1,3,0,1,1,1]]},5).residues,[3]);
+	const bad=[...samples];bad[2]=bad[2].replace(/,1$/,",0");
+	assert.deepEqual(stepMeasurement({...w,samples:bad.join(" ")},5).unknown,[3]);
+	assert.throws(()=>stepMeasurement(w,5,Array(5).fill(.025)),/different PH/);
+});
+
+
+test("physical holds must match and unknown or missing witnesses cannot inherit callback time", () => {
+	const scene={...s,frames:4}, base=trace([0,1,2,3,4].map(f=>row(f)),4);
+	const physical=ticks=>({...base,motionClock:{source:"measured fine steps",ticks,dt:Array(4).fill(1/60)}});
+	const a=physical([5,4,0,4]), b=physical([4,4,4,4]);
+	const same=compare(scene,a,[a,a]);
+	assert.equal(same.status,"exact");assert.equal(same.alignment.commonSeconds,13/240);
+	assert.deepEqual(same.alignment.takes[0].physical.heldFrames,[3]);
+	const lost=compare(scene,b,[a,a]);
+	assert.equal(lost.alignment.coverage,"partial");assert.equal(lost.alignment.lastGridFrame,2);
+	assert.equal(lost.alignment.takes[0].physical.assessedThroughPH,2);
+	const bad=compare(scene,b,[physical([4,null,4,4])]);
+	assert.equal(bad.alignment.lastGridFrame,1);assert.deepEqual(bad.alignment.takes[0].physical.unknownFrames,[2]);
+	assert.equal(compare(scene,base,[a]).alignment.lastGridFrame,0);
+	assert.equal(compare(scene,b,[a,clocked(base,Array(4).fill(1/60))]).alignment.lastGridFrame,0);
 });

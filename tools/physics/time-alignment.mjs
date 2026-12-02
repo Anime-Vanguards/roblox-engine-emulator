@@ -2,8 +2,18 @@
 // both rounded forms of its 1/240 s quantum. Other finite steps keep their measured dt.
 const tolerance = 1e-9;
 
-function timeline(clock, frames) {
+function timeline(clock, frames, stopAtHold) {
 	if (clock.source === "unavailable") return null;
+	if (clock.ticks) {
+		if (clock.ticks.length !== frames || clock.ticks.some(n => n !== null && (!Number.isSafeInteger(n) || n < 0)))
+			throw new Error("Invalid per-PH physical clock.");
+		const ends = new Float64Array(frames + 1);
+		for (const [i,n] of clock.ticks.entries()) {
+			if (n === null || (stopAtHold && n === 0)) return ends.subarray(0,i+1);
+			ends[i+1] = ends[i] + n / 4;
+		}
+		return ends;
+	}
 	if (!clock.dt) return Float64Array.from({ length: frames + 1 }, (_, f) => f);
 	if (clock.dt.length !== frames) throw new Error("motion cadence does not cover every recorded PH frame");
 	const ends = new Float64Array(frames + 1);
@@ -89,16 +99,16 @@ function sampleItems(items, points, lastNative, stats) {
 
 function interval(ends, f) {
 	if (f === 0) return [0, 0];
-	return ends ? [ends[f-1], ends[f]] : null;
+	return ends && f < ends.length ? [ends[f-1], ends[f]] : null;
 }
 
 function alignTrace(trace, ends, points, horizon, stats, fixedEvents, unassessedNotes) {
 	if (fixedEvents) return trace;
 	const lastGrid = points.length - 1;
-	if (!ends || ends.at(-1) > lastGrid + tolerance) {
+	if (!ends || ends.length <= (trace.motionClock?.ticks?.length ?? -1) || ends.at(-1) > lastGrid + tolerance) {
 		for (const [label, item] of trace.items) {
 			const first = item.rows.keys().next().value;
-			if (first > 0 && (!ends || ends[first] > lastGrid + tolerance)) stats.unassessedItems.push(label);
+			if (first > 0 && (!ends || first >= ends.length || ends[first] > lastGrid + tolerance)) stats.unassessedItems.push(label);
 		}
 	}
 	const outcomeNotes = new Map();
@@ -140,33 +150,48 @@ function support(points, ends, frame, checkpoint) {
 
 export function prepareTimeComparison(frames, actual, takes) {
 	const all = [actual, ...takes];
-	const clocks = [{ source: "ree 60 Hz" }, ...takes.map(t => t.motionClock ?? { source: "unavailable" })];
-	const times = clocks.map(clock => timeline(clock, frames));
+	const physical = takes.some(t => t.motionClock?.ticks);
+	const clocks = [actual.motionClock ?? { source: "ree 60 Hz" }, ...takes.map(t => t.motionClock ?? { source: "unavailable" })]
+		.map(c => physical && !c.ticks ? { source:"unavailable" } : c);
+	const identicalSteps = Boolean(physical && clocks[0].ticks && clocks.every(c => c.ticks?.length === frames &&
+		c.ticks.every((n,i) => n !== null && n === clocks[0].ticks[i])));
+	const times = clocks.map(clock => timeline(clock, frames, !identicalSteps));
 	const missing = times.some(t => !t);
-	const fixed = clocks.slice(1).every(c => c.source === "verified frame clock");
-	const horizon = Math.min(frames, ...times.map(t => t?.at(-1) ?? 0));
-	const last = Math.min(frames, Math.floor(horizon + tolerance));
-	const points = times.map(t => grid(t ?? [0], last));
+	const fixed = !physical && clocks.slice(1).every(c => c.source === "verified frame clock");
+	const horizon = identicalSteps ? times[0].at(-1) : Math.min(frames, ...times.map(t => t?.at(-1) ?? 0));
+	const last = identicalSteps ? frames : Math.min(frames, Math.floor(horizon + tolerance));
+	const points = times.map(t => identicalSteps ? Array.from({length:frames+1},(_,i)=>({lo:i,hi:i,weight:0})) : grid(t ?? [0], last));
 	const checkpointsOnly = all.every(t => !t.items.size && !t.events.size &&
 		[...t.notes.values()].every(list => list.every(n => n.frame === 0))) && all.some(t => t.notes.size);
 	const stats = clocks.map((clock, i) => {
 		const direct = points[i].filter(p => p.lo === p.hi).length;
-		return { source: clock.source, durationSeconds: times[i] ? times[i].at(-1) / 60 : null,
+		const steps = clock.ticks;
+		const physicalStats = steps && { heldFrames: [], unknownFrames: [], reasons:clock.reasons ?? {}, observedSteps:steps,
+			...(clock.integrations ? { integrations:clock.integrations, unresolvedStrideFrames:clock.integrations.flatMap((v,j)=>v?[]:[j+1]) } : {}),
+			physicalSeconds: steps.includes(null) ? null : steps.reduce((sum,n) => sum+n,0)/240, assessedThroughPH:times[i].length-1 };
+		if (steps) for (const [j,n] of steps.entries()) {
+			if (n === 0) physicalStats.heldFrames.push(j+1);
+			if (n === null) physicalStats.unknownFrames.push(j+1);
+		}
+		return { source: clock.source, durationSeconds: times[i] ? times[i].at(-1) / 60 : null, ...(physicalStats ? { physical:physicalStats } : {}),
 			directSamples: direct, interpolatedSamples: last + 1 - direct, tailEvents: 0, boundaryEvents: 0, uncertainLifecycleSamples: 0, unassessedItems: [], unsampledRuns: [] };
 	});
 	// Authored callbacks can run at either edge of a PH interval. Keep a note at
 	// its own ordinal, but qualify a physical comparison only at compatible times.
 	const unassessedNotes = new Set();
-	if (!fixed) for (const trace of all) for (const list of trace.notes.values()) for (const n of list) {
+	if (!fixed && !identicalSteps) for (const trace of all) for (const list of trace.notes.values()) for (const n of list) {
 		if (!n.frame || unassessedNotes.has(n.frame)) continue;
 		const bounds = times.map(t => interval(t, n.frame));
 		if (bounds.some(w => !w || w[1] > horizon + tolerance) ||
 			Math.min(...bounds.map(w => w[1])) - Math.max(...bounds.map(w => w[0])) <= tolerance) unassessedNotes.add(n.frame);
 	}
-	const aligned = all.map((t, i) => alignTrace(t, times[i], points[i], horizon, stats[i], fixed, unassessedNotes));
-	const complete = checkpointsOnly || (!missing && last === frames &&
+	const aligned = all.map((t, i) => identicalSteps ? {
+		...t, events:new Map([...t.events].map(([label,list])=>[label,list.map(e=>({...e,nativeFrame:e.frame,bounds:interval(times[i],e.frame)}))])),
+	} : alignTrace(t, times[i], points[i], horizon, stats[i], fixed, unassessedNotes));
+	const complete = checkpointsOnly || (!missing && last === frames && times.every(t=>t.length===frames+1) &&
 		!unassessedNotes.size && stats.every(s => !s.boundaryEvents && !s.tailEvents && !s.uncertainLifecycleSamples && !s.unassessedItems.length && !s.unsampledRuns.length));
-	const method = checkpointsOnly ? "PH0 checkpoint" : missing ? "PH0 only (cadence unavailable)" : fixed ? "verified 60 Hz" : "simulated time";
+	const method = checkpointsOnly ? "PH0 checkpoint" : missing ? (physical ? "PH0 only (physical clock unavailable)" : "PH0 only (cadence unavailable)") :
+		identicalSteps ? "matching measured physics steps" : physical ? "measured physics time" : fixed ? "verified 60 Hz" : "simulated time";
 	const summary = { method, coverage: complete ? "full" : "partial", lastGridFrame: last,
 		requestedFrames: frames, commonSeconds: horizon / 60, unassessedNoteFrames: [...unassessedNotes].sort((a,b) => a-b), ree: stats[0], takes: stats.slice(1) };
 	return { frames: last, actual: aligned[0], takes: aligned.slice(1), summary,
@@ -174,7 +199,7 @@ export function prepareTimeComparison(frames, actual, takes) {
 			const checkpoint = first.field === "note" || first.field === "note count";
 			const event = first.field.startsWith("event");
 			return { basis: checkpoint ? "authored PH checkpoint" : event ? "event interval" : "common simulation grid",
-				seconds: first.frame / 60, ...(checkpoint ? { reeIntervalSeconds: interval(times[0], first.frame).map(v => v/60) } : {}),
+				seconds: (identicalSteps ? times[0][first.frame] : first.frame) / 60, ...(checkpoint ? { reeIntervalSeconds: interval(times[0], first.frame)?.map(v => v/60) ?? null } : {}),
 				...(event ? {} : { robloxSources: times.slice(1).map((t, i) => support(points[i+1], t, first.frame, checkpoint)) }) };
 		} };
 }

@@ -10,6 +10,7 @@ export const digest = text => createHash("sha256").update(text).digest("hex");
 const normalize = text => text.indexOf("\r") < 0 ? text : text.replace(/\r\n/g, "\n");
 const source = file => normalize(fs.readFileSync(file, "utf8"));
 const prelude = source(path.join(here, "prelude.luau"));
+const stepWitness = source(path.join(here, "birth-witness.luau"));
 export const preludeHash = digest(prelude);
 
 export function cohortRanges(value, firstFrame, frames) {
@@ -26,7 +27,7 @@ export function cohortRanges(value, firstFrame, frames) {
 	});
 }
 
-function parseScenario(root, file, rawText) {
+export function parseScenario(root, file, rawText) {
 	const text = normalize(rawText);
 	const name = path.relative(root, file).split(path.sep).join("/").slice(0, -5);
 	const header = text.match(/^(?:\s*--[^\n]*\n)*?\s*--\s*physics:\s*([^\n]*)/);
@@ -158,8 +159,8 @@ local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario,
 	_G.PH = PH
 	game:GetService("RunService").Heartbeat:Wait()
 	local ok, problem = pcall(function()
-		if onSetup then onSetup(PH) end
-		scenario(PH)
+		local constructors = if onSetup then onSetup(PH) else nil
+		scenario(PH, constructors or Instance)
 	end)
 	PH.close()
 	_G.PH = previous
@@ -167,11 +168,12 @@ local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario,
 	PH.flush()
 end`;
 export function caseFunction(s, side) {
-	return `function(write, perf, setPhase, onSetup)\nrunCase(${s.frames}, perf, write, ${s.perfFrom ?? 1}, setPhase, function(PH)\n${section(s.text, side)}\nend, onSetup)\nend`;
+	return `function(write, perf, setPhase, onSetup)\nrunCase(${s.frames}, perf, write, ${s.perfFrom ?? 1}, setPhase, function(PH, Instance)\n${section(s.text, side)}\nend, onSetup)\nend`;
 }
 
-export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false) {
-	const seconds = Math.ceil((s.frames + 2) * repeats / 60) + 10;
+export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, observeSteps = false) {
+	const span = s.replayDt?.reduce((total,dt)=>total+dt,1/60) ?? (s.frames+2)/60;
+	const seconds = Math.ceil(span*repeats) + 10;
 	const args = ["--roots", path.join(scratch, "empty"), "--seconds", String(seconds), "--run-context", s.context, ...extra];
 	function body(side) {
 		const paired = s.context === "loopback";
@@ -180,10 +182,20 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false) {
 			? `function(on, frame) if not on and (frame == ${s.perfFrom} or frame == ${s.frames}) then print("PH-FRAME " .. frame) end end`
 			: profiled ? `function(on) Context.ProfilePhase(if on then "physics-${side}" else "outside-window") end` : "nil";
 		const output = profiled === "timing" && s.cohorts?.length ? 'function(block) for line in string.gmatch(block, "[^\\n]+") do if string.match(line, "^n%d+ ") then print("PH-NOTE " .. line) end end end' : profiled ? "function() end" : writer;
-		return `local write = ${output}\nlocal scenario = ${caseFunction(s, side)}\nscenario(write, false, ${phase})`;
+		const start = `local write = ${output}\nlocal scenario = ${caseFunction(s, side)}\n`;
+		if (!observeSteps) return start + `scenario(write, false, ${phase})`;
+		return start + `local witness, release, constructors
+scenario(write, false, nil, function(PH)
+	witness, release, constructors = startBirthWitness(PH, ${s.frames}, ${Boolean(s.birthOnly)}, ${Number.isFinite(s.witnessHeight) ? s.witnessHeight : "nil"})
+	return constructors
+end)
+game:GetService("RunService").Heartbeat:Wait()
+release()
+local payload = game:GetService("HttpService"):JSONEncode(witness)
+for i = 1, #payload, 4096 do print("PH-STEP ${side} " .. string.sub(payload, i, i + 4095)) end`;
 	}
 	// Match the capture place before a loopback client joins and before the harness's first yield.
-	const bootstrap = (s.context === "client" ? "" : "if game:GetService(\"RunService\"):IsServer() then game:GetService(\"Players\").CharacterAutoLoads = false end\n") + factory;
+	const bootstrap = (s.context === "client" ? "" : "if game:GetService(\"RunService\"):IsServer() then game:GetService(\"Players\").CharacterAutoLoads = false end\n") + factory + (observeSteps ? "\n" + stepWitness : "");
 	let text;
 	if (s.context === "loopback") {
 		// The last side to finish prints @done. The server and client have distinct Lua globals.
