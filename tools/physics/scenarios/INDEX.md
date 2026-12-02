@@ -574,6 +574,11 @@
 | [fuzz/block-contact-221](fuzz/block-contact-221.luau) | Rest a unit cube 0.05 stud into an anchored block at gravity 10 and measure the first X spin. |
 | [fuzz/block-contact-227](fuzz/block-contact-227.luau) | Rest a unit cube 0.05 stud into an anchored block at gravity 18 and measure the first X spin. |
 | [fuzz/block-contact-240](fuzz/block-contact-240.luau) | Start two overlapping free cubes in zero gravity, give the upper cube a downward speed of 12 studs/s and measure its first X spin. |
+| [fuzz/hinge-constraint-262](fuzz/hinge-constraint-262.luau) | Join the centers of two free unit cubes two studs apart with a hinge and measure the first X correction. |
+| [fuzz/ball-socket-constraint-265](fuzz/ball-socket-constraint-265.luau) | Join the centers of two free unit cubes two studs apart with a ball socket and measure the first X correction. |
+| [fuzz/cylindrical-constraint-272](fuzz/cylindrical-constraint-272.luau) | Use a cylindrical servo inclined 34 degrees between free cubes one stud apart and measure the first X spin. |
+| [fuzz/universal-constraint-279-r1-3782a252](fuzz/universal-constraint-279-r1-3782a252.luau) | Join two free unit cubes two studs apart with a universal constraint and measure the first X correction at creation residue one. |
+| [fuzz/rod-constraint-286](fuzz/rod-constraint-286.luau) | Connect the centers of two coincident free cubes with a default rod and measure their first separation along X. |
 
 ## Contact measurements
 
