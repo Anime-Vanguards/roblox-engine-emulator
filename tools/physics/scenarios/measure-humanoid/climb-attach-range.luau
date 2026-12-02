@@ -1,4 +1,4 @@
--- physics: frames=334 context=server tags=humanoid,climbing,contact studio-version=0.747
+-- physics: frames=698 context=server tags=humanoid,climbing,contact studio-version=0.747
 local V = Vector3.new
 
 -- Coordinates are relative to the root. All limbs are plain Parts with fixed Motor6D offsets.
@@ -83,7 +83,7 @@ end
 for _, fifteen in { false, true } do
 	for _, truss in { false, true } do
 		local prefix = (if fifteen then "r15" else "r6") .. (if truss then "-truss" else "-rungs")
-		local control = course(fifteen, truss, prefix .. "-free", 1.5)
+		local control = course(fifteen, truss, prefix .. "-free", 5.7)
 		table.insert(free, control)
 		PH.trace(control.root, control.name)
 		PH.traceHumanoid(control.h, control.name .. "-h")
@@ -93,11 +93,13 @@ for _, fifteen in { false, true } do
 				local t = course(fifteen, truss, prefix .. (if inside then "-inside-" else "-outside-") .. choice[1], 1.5)
 				t.inside, t.yaw, t.move = inside, choice[2], choice[3]
 				local a = Instance.new("Attachment")
+				t.center = t.root.CFrame:PointToObjectSpace(t.root.AssemblyCenterOfMass)
+				a.Position = t.center
 				a.Parent = t.root
 				local p = Instance.new("AlignPosition")
 				p.Mode, p.Attachment0 = Enum.PositionAlignmentMode.OneAttachment, a
 				p.ApplyAtCenterOfMass, p.RigidityEnabled = true, true
-				p.Position, p.Parent = t.root.Position, t.root
+				p.Position, p.Parent = a.WorldPosition, t.root
 				local o = Instance.new("AlignOrientation")
 				o.Mode, o.Attachment0 = Enum.OrientationAlignmentMode.OneAttachment, a
 				o.RigidityEnabled, o.CFrame, o.Parent = true, CFrame.identity, t.root
@@ -111,7 +113,7 @@ end
 
 local function place(t, gap, yaw, move)
 	local pose = CFrame.new(t.x, 35, gap) * CFrame.Angles(0, yaw, 0)
-	t.position.Position, t.orientation.CFrame = pose.Position, pose.Rotation
+	t.position.Position, t.orientation.CFrame = pose:PointToWorldSpace(t.center), pose.Rotation
 	t.rig:PivotTo(pose)
 	t.root.AssemblyLinearVelocity, t.root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 	t.h:Move(V(0, 0, move))
@@ -126,7 +128,10 @@ local function observe(t, stage, target)
 end
 
 local gaps = { 0.475, 0.48 }
-for i = 20, 40 do table.insert(gaps, i / 40) end
+for i = 20, 48 do table.insert(gaps, i / 40) end
+for i = 25, 40 do table.insert(gaps, i / 20) end
+table.insert(gaps, 2.25)
+table.insert(gaps, 2.5)
 PH.at(12, function()
 	for _, t in free do t.h:Move(-Vector3.zAxis) end
 end)
@@ -136,7 +141,7 @@ for i, gap in gaps do
 	PH.at(first, function()
 		for _, t in lanes do
 			t.h:ChangeState(Enum.HumanoidStateType.Running)
-			place(t, if t.inside then 0.48 else 1.5, 0, -1)
+			place(t, if t.inside then 0.48 else 3, 0, -1)
 		end
 	end)
 	PH.at(first + 5, function()
@@ -153,4 +158,4 @@ for i, gap in gaps do
 end
 
 PH.watch(run.PostSimulation, "dt")
-PH.run(334)
+PH.run(698)
