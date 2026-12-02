@@ -451,7 +451,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 			? ["--role-env", "ROBLOX_SIM_TIME_SCALE=1", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE=physics-" + clockId]
 			: ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="];
 		return session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), "--launch-delay-ms", "500",
-			"--trim-every-s", "0", "--idle-park-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration);
+			"--trim-every-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration);
 	}
 	let sim = launch(needsFrameClock);
 	const errors = {};
@@ -566,7 +566,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 				const seed = scenarios().find(s => s.name === evidence.seed.name);
 				evidence.seed.cachedTakes = keepAcceptedTakes(seed, scratch, 2, cache, "trace", native.sessionId);
 			}
-			const trial = spawnSync(exe, ["session", place, "--studio", studioExe, "--clients", "0", "--trim-every-s", "0", "--idle-park-s", "0", "--session-dir", path.join(scratch, "server-only")],
+			const trial = spawnSync(exe, ["session", place, "--studio", studioExe, "--clients", "0", "--trim-every-s", "0", "--session-dir", path.join(scratch, "server-only")],
 				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
 			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
 		}

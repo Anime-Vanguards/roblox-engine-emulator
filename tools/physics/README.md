@@ -46,7 +46,7 @@ Server and loopback traces use the normal clock as a fallback. Clients also fall
 
 If one of two takes succeeds and Studio shuts down cleanly, the runner caches the accepted take. Repeat the same capture command to record the missing take. To recover accepted takes from an earlier incomplete batch, use `capture --resume <diagnostics-directory>` with the path printed after `Capture diagnostics`. The command verifies native session health and source hashes, imports complete takes, and records the rest. Each pair uses the same clock, and each loopback take keeps its server and client together.
 
-Capture sessions disable working-set trimming and idle parking. Shared jobs get 300 wall-clock seconds per request. If a job exceeds that deadline (native 623), the runner verifies the Studio build, retains completed takes, and relaunches in the same reservation. Each new take records why its role used the selected clock. The diagnostics directory keeps the earlier native reports under `lost-sessions/`.
+Capture sessions disable working-set trimming. Normal-clock clients use the simulator?s default idle-parking clock during startup. Shared jobs get 300 wall-clock seconds per request. If a job exceeds that deadline (native 623), the runner verifies the Studio build, retains completed takes, and relaunches in the same reservation. Each new take records why its role used the selected clock. The diagnostics directory keeps the earlier native reports under `lost-sessions/`.
 
 The shared workstation has these tools installed. A package can identify its captures in the queue, for example with `REE_PHYSICS_QUEUE_WHO=phys-scenarios-games`. The runner builds the binary place from the empty XML source before opening Studio.
 
