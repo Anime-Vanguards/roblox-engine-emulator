@@ -419,13 +419,16 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [State requests](measure-humanoid/state-requests.luau) | Every ordered pair of enum requests with the actual source and the next two observed states. |
 | [Climbing](measure-humanoid/climbing.luau) | Truss and rung capture, speed, ascent and release. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
+| [Client speed callbacks](measure-humanoid/client/speed-events.luau) | Running and Climbing speed payloads, change thresholds and delivery phase on a client-owned rig. |
 | [Turning cadence](measure-humanoid/yaw-cadence.luau) | Equal-speed ground turns from 90 to 180 degrees and known yaw velocity at a fixed heading. |
+| [Client turning cadence](measure-humanoid/client/yaw-cadence.luau) | Fixed-client angle and spin sweep with the same inputs as the server. |
 | [Seats](measure-humanoid/seats.luau) | Seat and VehicleSeat touch, Sit, welds, jumping, disabling and tipping. |
 | [Platforms](measure-humanoid/platforms.luau) | Motion transfer and release on a moved, conveying or constraint-driven floor. |
 | [External forces](measure-humanoid/external-forces.luau) | Impulses, velocity writes and Explosion pressure while standing, walking or in PlatformStand. |
 | [Death and ragdoll](measure-humanoid/death-ragdoll.luau) | Joint survival and part trajectories after health loss, neck loss or a ragdoll request. |
 | [Support limits](measure-humanoid/support-limits.luau) | Signed floor-sample positions and single-step heights between 2.00 and 2.25 studs. |
 | [Step height by rig dimensions](measure-humanoid/step-dimensions.luau) | Three rounds of measured step crossings with independent root, leg and HipHeight changes. |
+| [Client step dimensions](measure-humanoid/client/step-dimensions.luau) | Adaptive client step-height brackets across 14 rig geometries. |
 | [Vertical floor reach](measure-humanoid/vertical-reach.luau) | FloorMaterial and root speed during natural jumps, velocity launches, drops and a vertical floor scan. |
 | [Floor reach by rig dimensions](measure-humanoid/reach-dimensions.luau) | Floor acquisition and retention while varying target clearance, root dimensions and leg length. |
 | [HipHeight decreases](measure-humanoid/height-down.luau) | Downward clearance corrections at ordinary and zero gravity, with matched stationary and upward controls. |
