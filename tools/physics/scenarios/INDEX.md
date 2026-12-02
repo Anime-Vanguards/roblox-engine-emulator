@@ -466,6 +466,8 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [State transitions](measure-humanoid/state-transitions.luau) | State requests and recovery, enable masks, evaluation, terrain water and posture. |
 | [State requests](measure-humanoid/state-requests.luau) | Every ordered pair of enum requests with the actual source and the next two observed states. |
 | [Climbing](measure-humanoid/climbing.luau) | Truss and rung capture, speed, ascent and release. |
+| [Walking impulses and support reaction](measure-humanoid/impulse-transfer.luau) | Impulses during acceleration and reversal, and on riders above equal-mass or heavier mobile floors. |
+| [Truss jump release](measure-humanoid/truss-release.luau) | Jump vectors on two truss faces across gravity, jump settings and signed climb speeds. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
 | [Client speed callbacks](measure-humanoid/client/speed-events.luau) | Running and Climbing speed payloads, change thresholds and delivery phase on a client-owned rig. |
 | [Server turn duration](measure-humanoid/yaw-dwell.luau) | Ten lighter server lanes distinguish elapsed native ticks from scheduler frames during large turns. |
