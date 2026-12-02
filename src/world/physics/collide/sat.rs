@@ -34,6 +34,18 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
         (Shape::Box { half: left }, Shape::Box { half: right }) => Some((left, right)),
         _ => None,
     };
+    // Studio 0.747 overlap-exit: both wedge types leave a centered box by its negative local face in either order.
+    let centered_wedge_box = if a.center == b.center {
+        match (a.shape, b.shape) {
+            (Shape::Box { .. }, Shape::Wedge { .. } | Shape::CornerWedge { .. }) => Some(true),
+            (Shape::Wedge { .. } | Shape::CornerWedge { .. }, Shape::Box { .. }) => Some(false),
+            _ => None,
+        }
+    } else { None };
+    let wedge_face_rank = |axis| match (centered_wedge_box, axis) {
+        (Some(true), Axis::A(i)) | (Some(false), Axis::B(i)) => i + 1,
+        _ => 0,
+    };
     let mut best = (f64::INFINITY, DVec3::X, Axis::Edge);
     let mut test = |n: DVec3, axis: Axis| {
         let (alo, ahi) = a.interval(n);
@@ -58,7 +70,8 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
                 _ => false,
             }
         });
-        if d < best.0 - tie || (d < -eps && best.0 >= -eps) || centered_box_tie {
+        let centered_wedge_tie = centered_wedge_box.is_some() && (d - best.0).abs() <= eps && wedge_face_rank(axis) > wedge_face_rank(best.2);
+        if d < best.0 - tie || (d < -eps && best.0 >= -eps) || centered_box_tie || centered_wedge_tie {
             best = (d, n, axis);
         }
         true

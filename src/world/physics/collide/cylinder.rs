@@ -78,7 +78,7 @@ fn aligned_box(a: Placed<'_>, b: Placed<'_>, pa: &Pose, half: glam::Vec3, margin
     let h = half.as_dvec3();
     let (r, len) = dimensions(a);
     let c = b.rot.transpose() * (a.center - b.center);
-    let axial_sign = -c[i].signum();
+    let axial_sign = if c[i] < 0.0 { 1.0 } else { -1.0 };
     let axial_gap = c[i].abs() - h[i] - len;
     if axial_gap > margin + eps {
         return Some(false);
@@ -99,7 +99,8 @@ fn aligned_box(a: Placed<'_>, b: Placed<'_>, pa: &Pose, half: glam::Vec3, margin
         (toward / radial_distance, radial_distance - r, feature)
     } else {
         let side = if h[j] - c[j].abs() <= h[k] - c[k].abs() { j } else { k };
-        (DVec3::AXES[side] * -c[side].signum(), -(r + h[side] - c[side].abs()), face(side, c[side]))
+        let sign = if c[side] > 0.0 { -1.0 } else { 1.0 };
+        (DVec3::AXES[side] * sign, -(r + h[side] - c[side].abs()), face(side, -sign))
     };
     if radial_gap > margin + eps {
         return Some(false);
@@ -115,7 +116,9 @@ fn aligned_box(a: Placed<'_>, b: Placed<'_>, pa: &Pose, half: glam::Vec3, margin
         let id = contacts::feature_id(cap_id(axial_sign), box_feature | face(i, -axial_sign));
         return Some(contacts::single(pa.pos, b.rot * n, b.center + b.rot * (wa + n * (gap * 0.5)), -gap, id, out));
     }
-    if axial_gap >= radial_gap {
+    // Studio 0.747 overlap-exit: a centered radial face wins an equal cap depth in either collider order.
+    let centered_tie = axial_gap == radial_gap && c[i] == 0.0 && radial.dot(c) == 0.0;
+    if axial_gap >= radial_gap && !centered_tie {
         let n = b.rot.col(i) * axial_sign;
         let reference = i * 2 + usize::from(axial_sign > 0.0);
         return contacts::clip(patch(a, n), Patch::Face(b, reference), n, pa.pos, margin, eps, out).then_some(true);

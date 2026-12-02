@@ -703,3 +703,51 @@ fn nearly_parallel_curved_support_requires_a_separating_plane_to_reject_the_marg
         }
     }
 }
+
+#[test]
+fn centered_primitives_follow_all_server_containment_lanes() {
+    let quarter = Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X);
+    let half_turn = Mat3::from_cols(Vec3::NEG_X, Vec3::Y, Vec3::NEG_Z);
+    let yaws = [Mat3::IDENTITY, quarter, half_turn, Mat3::from_rotation_y(1e-6), Mat3::from_rotation_y(-1e-6)];
+    let mut count = 0;
+    for (slab_half, inner_half, offset, wide) in [
+        (Vec3::new(8.0, 24.0, 8.0), 2.0, 6.0, true),
+        (Vec3::new(8.0, 24.0, 8.0), 2.0, 0.0, true),
+        (Vec3::new(4.0, 12.0, 12.0), 1.0, 0.0, false),
+    ] {
+        let slab = Shape::Box { half: slab_half };
+        let half = Vec3::splat(inner_half);
+        let mut check = |shape: &Shape, rotation: Mat3, before: bool, expected: Vec3| {
+            let inner = Pose { pos: Vec3::Y * offset, rot: rotation };
+            let mut out = Manifold::default();
+            let hit = if before {
+                collide(shape, &inner, &slab, &Pose::IDENTITY, 0.0, &mut out)
+            } else {
+                collide(&slab, &Pose::IDENTITY, shape, &inner, 0.0, &mut out)
+            };
+            let exit = if before { -out.normal } else { out.normal };
+            assert!(hit && out.len > 0 && exit.dot(expected) > 0.99999, "{shape:?} before={before} yaw={rotation:?} got {exit:?}, want {expected:?}");
+            assert!(out.points[..usize::from(out.len)].iter().all(|p| p.pos.is_finite() && p.depth > 0.0));
+            count += 1;
+        };
+        let slab_exit = if wide { Vec3::NEG_Z } else { Vec3::NEG_X };
+        for (i, rot) in yaws.into_iter().enumerate() {
+            let cube_exit = if wide { [Vec3::Z, Vec3::X, Vec3::NEG_Z, Vec3::Z, Vec3::Z][i] }
+                else { [Vec3::X, Vec3::X, Vec3::NEG_X, Vec3::X, Vec3::X][i] };
+            check(&Shape::Box { half }, rot, false, slab_exit);
+            check(&Shape::Box { half }, rot, true, cube_exit);
+        }
+        if offset == 0.0 {
+            for (shape, exit) in [
+                (Shape::Ball { r: inner_half }, Vec3::X),
+                (cylinder(inner_half, inner_half), if wide { Vec3::NEG_Z } else { Vec3::X }),
+                (Shape::Wedge { half }, slab_exit),
+                (Shape::CornerWedge { half }, slab_exit),
+            ] {
+                check(&shape, Mat3::IDENTITY, false, exit);
+                check(&shape, Mat3::IDENTITY, true, exit);
+            }
+        }
+    }
+    assert_eq!(count, 46);
+}
