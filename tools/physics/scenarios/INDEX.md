@@ -19,7 +19,7 @@
 | `bounce/custom-elastic` | Drop a ball on a plate with custom elasticity 1 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
 | `bounce/custom-inelastic` | Drop a ball on a plate with custom elasticity 0 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
 | `bounce/custom-partial` | Drop a ball on a plate with custom elasticity 0.35 on both surfaces. | `bounce`, `custom-properties`, `restitution` |
-| `bounce/first-impact-and-rest` | Compare the first rebound of two balls that finish at the same resting height. | `bounce`, `restitution`, `settling` |
+| `bounce/first-impact-and-rest` | Compare two balls' first rebound speeds and measure how closely their resting heights agree. | `bounce`, `restitution`, `settling` |
 | `bounce/low-speed-cutoff` | Approach a unit-elastic floor at five low normal speeds and trace which balls rebound. | `bounce`, `threshold`, `restitution` |
 | `bounce/materials-foil` | Measure the first rebound for Foil, Metal, Grass, LeafyGrass, Sand, Fabric, Snow, Mud, Ground, Asphalt balls on matching surfaces. | `bounce`, `material`, `restitution` |
 | `bounce/materials-leather` | Measure the first rebound for Leather, Plaster, Rubber balls on matching surfaces. | `bounce`, `material`, `restitution` |

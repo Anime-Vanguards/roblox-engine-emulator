@@ -1,5 +1,5 @@
 -- physics: frames=165 context=server tags=bounce,restitution,settling studio-version=0.747
--- Compare the first rebound of two balls that finish at the same resting height.
+-- Compare two balls' first rebound speeds and measure how closely their resting heights agree.
 game:GetService("Players").CharacterAutoLoads = false
 
 for i, elasticity in { 0, 0.55 } do
