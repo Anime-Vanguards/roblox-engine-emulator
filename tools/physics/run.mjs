@@ -279,9 +279,12 @@ export function main(argv) {
 				try { ({ row, truth } = score(s, runs[j])); }
 				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message }; }
 				try {
-					const evidence = supplemental.get(s);
+					const previousTiming = saved.get(s.name);
+					const evidence = supplemental.get(s) ?? (previousTiming?.coverage === "declared PH windows" ? cohortEvidence(s) : null);
 					if (evidence && evidence.roles[s.context].length >= opts.takes) {
-						row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key: digest(JSON.stringify(evidence)) };
+						const key = digest(JSON.stringify(evidence));
+						if (timed.has(s)) row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key };
+						else if (previousTiming?.key === key) row.perf = previousTiming;
 					} else if (timed.has(s) || saved.get(s.name)) {
 						truth ??= readTruth(s);
 						const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => {
