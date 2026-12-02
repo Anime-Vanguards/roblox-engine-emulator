@@ -485,6 +485,10 @@ function motionObservations(s, truth) {
 		const { trace: index, cadence, ...metadata } = truth.takes[i][side];
 		metadata.clock ??= "normal";
 		metadata.role ??= side;
+		const timing = metadata.timing, saved = truth.timingTakes?.[i]?.[side]?.timing;
+		// Earlier records kept their per-frame series beside the embedded aggregate.
+		if (timing && !timing.series && saved?.series && Object.entries(timing).every(([k,v]) => isDeepStrictEqual(v, saved[k])))
+			metadata.timing = { ...timing, series: saved.series };
 		if (cadence) {
 			const { dtColumn, ...limits } = cadence;
 			metadata.cadence = { ...limits, dt: unpack(truth.columns[dtColumn], s.frames) };

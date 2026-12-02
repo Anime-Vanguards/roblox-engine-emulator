@@ -64,6 +64,20 @@ test("restoring signed zeros requires the original take order, event payloads an
 		assert.throws(() => matchingRecording(s, prior, [fixture(s, raws)]), /no raw take set/);
 });
 
+test("restoring a legacy timing aggregate checks the separately saved PH frames", () => {
+	const raw = { studio, hash: s.hash, preludeHash, sides: { server: lines([
+		...cube(0), "PH-PERF 1 0.001 0.016 unavailable", "PH-PERF 2 0.002 0.017 unavailable",
+	]) + "\nPH-TIME 0.003 0.033 2" } };
+	const measured = fixture(s, [raw, raw]);
+	const old = structuredClone(measured);
+	old.timingTakes = structuredClone(timingTakes(old));
+	for (const take of old.takes) delete take.server.timing.series;
+	assert.equal(matchingRecording(s, old, [measured]), null);
+	const different = structuredClone(measured);
+	different.takes[0].server.timing.series[0][1]++;
+	assert.throws(() => matchingRecording(s, old, [different]), /no raw take set/);
+});
+
 test("complete frames, finite values and a counted footer are required", () => {
 	assert.throws(() => parseTrace(row(0), 2), /footer/);
 	assert.throws(() => trace([row(0), row(2)]), /missing/);
