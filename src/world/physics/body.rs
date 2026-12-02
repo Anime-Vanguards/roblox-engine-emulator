@@ -22,6 +22,7 @@ pub(super) struct Assembly {
     pub reframe: bool,
     pub changed: bool,
     pub quiet: f32,
+    pub recheck: bool,
     pub predicted: Motion,
     pub start: Vec3,
     pub start_rot: Quat,
@@ -92,7 +93,7 @@ impl Bodies {
         self.parts.extend_from_slice(parts);
         self.meta.push(Assembly {
             root: parts[0], world, parts: start..self.parts.len(), shapes: self.shapes.len()..self.shapes.len(),
-            first: true, refresh: true, prepared: false, near: false, contact: false, constrained: false, held: false, reframe: false, changed: false, quiet: 0.0, radius: 0.0,
+            first: true, refresh: true, prepared: false, near: false, contact: false, constrained: false, held: false, reframe: false, changed: false, quiet: 0.0, recheck: false, radius: 0.0,
             start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO,
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, turn: Quat::IDENTITY, centre: None },
         });

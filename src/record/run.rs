@@ -1046,6 +1046,11 @@ pub(crate) fn run_done(emulator: &Emulator, args: &RecordArgs, host: &Host, ran:
         "output": output,
     });
     if let Some(timing) = state.physics.as_ref().and_then(|scene| scene.timing_summary()) {
+        if let Some((_, server)) = engine.peer_server()
+            && let Some(server_timing) = server.state.borrow().physics.as_ref().and_then(|scene| scene.timing_summary())
+        {
+            summary["physicsTimingBySide"] = json!({ "server": server_timing, "client": &timing });
+        }
         summary["physicsTiming"] = timing;
     }
     if let Some(failure) = ran.failure {

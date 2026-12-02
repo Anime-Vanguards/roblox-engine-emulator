@@ -7908,6 +7908,62 @@ fn rigid_physics_sphere_sleeps_and_wakes_when_its_support_moves() {
 }
 
 #[test]
+fn rigid_physics_gravity_changes_recheck_sleeping_islands_in_the_workspace() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        workspace.Gravity = 0
+        local other = Instance.new("WorldModel", workspace)
+        local function body(parent, x, collidable)
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.CanCollide = Vector3.one * 2, Vector3.new(x, 100, 0), collidable
+            p.Parent = parent
+            return p
+        end
+        local solid, ghost, isolated = body(workspace, 0, true), body(workspace, 15, false), body(other, 30, true)
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 100 do step:Wait() end
+        assert(workspace:GetNumAwakeParts() == 0, `{workspace:GetNumAwakeParts()} awake before the next step`)
+        workspace.Gravity = 24
+        assert(workspace:GetNumAwakeParts() == 0, `{workspace:GetNumAwakeParts()} awake before the next step`)
+        local elapsed = step:Wait()
+        assert(workspace:GetNumAwakeParts() == 2, `count {workspace:GetNumAwakeParts()}; free speeds {solid.AssemblyLinearVelocity.Y}, {ghost.AssemblyLinearVelocity.Y}; isolated {isolated.Position.Y}`)
+        for _ = 2, 30 do elapsed += step:Wait() end
+        for _, p in {solid, ghost} do
+            assert(math.abs(p.AssemblyLinearVelocity.Y + 24 * elapsed) < 0.0001, tostring(p.AssemblyLinearVelocity))
+            assert(p.Position.Y < 98)
+        end
+        assert(isolated.Position.Y == 100 and isolated.AssemblyLinearVelocity.Y == 0)
+        workspace.Gravity = 0
+        local velocity = solid.AssemblyLinearVelocity.Y
+        step:Wait()
+        assert(solid.AssemblyLinearVelocity.Y == velocity)
+    "#, 2.5);
+}
+
+#[test]
+fn rigid_physics_supported_sleeper_stays_asleep_when_gravity_halves() {
+    check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(32, 2, 32), Vector3.new(0, -1, 0)
+        floor.CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0)
+        floor.Parent = workspace
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(0, 3, 0)
+        ball.CustomPhysicalProperties, ball.Parent = floor.CustomPhysicalProperties, workspace
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 160 do step:Wait() end
+        assert(workspace:GetNumAwakeParts() == 0, `{workspace:GetNumAwakeParts()} awake before the next step`)
+        local supported = ball.CFrame
+        workspace.Gravity = 98.1
+        for _ = 1, 5 do
+            step:Wait()
+            assert(workspace:GetNumAwakeParts() == 0 and ball.AssemblyLinearVelocity == Vector3.zero and ball.CFrame == supported)
+        end
+    "#, 3.0);
+}
+
+#[test]
 fn rigid_physics_separates_worlds_and_respects_disabled_groups() {
     check_with(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }, r#"
         local ps = game:GetService("PhysicsService")

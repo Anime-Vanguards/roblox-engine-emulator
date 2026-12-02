@@ -133,6 +133,11 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }));
     let velocity: Vec<_> = ["Velocity", "RotVelocity", "AssemblyLinearVelocity", "AssemblyAngularVelocity"].into_iter().filter_map(|s| r.name_id(s)).collect();
     hooks.add_property_hook_for(&velocity, Box::new(|state, id, _| { if let Some(scene) = &mut state.physics { scene.motion_changed(id); } }));
+    hooks.add_property_hook_for(&[gravity], Box::new(|state, world, _| {
+        if let Some(scene) = &mut state.physics {
+            scene.sleep_changed |= scene.sleep.gravity_changed(&mut scene.bodies, world);
+        }
+    }));
     hooks.instance_freed.push(Box::new(|state, id| {
         if let Some(scene) = &mut state.physics && scene.bodies.find(id).is_some() { scene.dirty = true; }
     }));
@@ -458,7 +463,17 @@ impl Physics {
         }
         self.sleep_changed |= self.sleep.finish(b, &mut self.islands, dt, g);
         let hooks = engine.hooks.borrow();
-        for &id in &b.awake {
+        for index in 0..b.awake.len() {
+            let id = b.awake[index];
+            if std::mem::take(&mut b.meta[id].recheck) && self.sleep.sleeping(id) {
+                let m = &mut b.meta[id];
+                m.prepared = false;
+                b.pos[id] = m.start;
+                let rotation = m.start_rot;
+                if b.rot[id] != rotation { b.orientation(id, rotation); }
+                b.place_shapes(id);
+                continue;
+            }
             let m = &mut b.meta[id];
             m.prepared = false;
             if m.held { continue; }

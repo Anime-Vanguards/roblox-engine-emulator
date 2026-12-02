@@ -26,6 +26,43 @@ fn ree(root: &Path) -> Command {
     command
 }
 
+#[test]
+fn rigid_physics_loopback_reports_each_engines_own_frames() {
+    let root = scratch("physics-loopback");
+    std::fs::write(root.join("Timing.luau"), r#"
+        return {
+            Server = function() game:GetService("Players").CharacterAutoLoads = false end,
+            Client = function()
+                local p = Instance.new("Part")
+                p.CanCollide, p.Position, p.Parent = false, Vector3.new(0, 100, 0), workspace
+            end,
+        }
+    "#).unwrap();
+    let run = |timed: bool| {
+        let out = ree(&root).args(["run", "--harness", "Timing.luau", "--run-context", "loopback", "--seconds", "0.2", "--offline", "--physics", "on"])
+            .env("REE_PHYSICS_TIMING", if timed { "1" } else { "0" }).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice::<Json>(&out.stdout).unwrap()
+    };
+    let report = run(true);
+    let sides = &report["physicsTimingBySide"];
+    assert_eq!(report["physicsTiming"], sides["client"]);
+    for side in ["client", "server"] {
+        let sample = &sides[side];
+        let frames = sample["frames"].as_array().expect("native physics frames");
+        assert!(frames.len() >= 10);
+        assert!(frames.iter().all(|f| f["dt"].as_f64().is_some_and(|dt| dt > 0.0) && f["wallNs"].is_u64()));
+        let skipped = frames.iter().filter(|f| f["skipped"] == true).count() as u64;
+        assert_eq!(sample["skippedSteps"].as_u64(), Some(skipped));
+        assert_eq!(sample["steps"].as_u64(), Some(frames.len() as u64));
+    }
+    assert!(sides["server"]["skippedSteps"].as_u64() > sides["client"]["skippedSteps"].as_u64());
+    let untimed = run(false);
+    assert!(untimed.get("physicsTiming").is_none() && untimed.get("physicsTimingBySide").is_none());
+    std::fs::remove_file(root.join("Timing.luau")).unwrap();
+    let _ = std::fs::remove_dir(&root);
+}
+
 /// A harness whose frames each spin a Heartbeat handler through 60,000 steps
 const BUSY: &str = "return function(Context)
 	local RunService = game:GetService(\"RunService\")

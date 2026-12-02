@@ -1,4 +1,5 @@
 use glam::Vec3;
+use crate::InstanceId;
 use super::{body::{Bodies, BodyId}, island::Islands};
 
 // Creator Hub, Physics / Sleep system. Angular thresholds measure rim speed in studs/s.
@@ -49,16 +50,33 @@ impl Sleep {
         let root = self.group[id];
         bodies.meta[id].quiet = 0.0;
         if root == NONE { return false; }
+        self.release(bodies, root, false);
+        true
+    }
+
+    pub fn gravity_changed(&mut self, bodies: &mut Bodies, world: InstanceId) -> bool {
+        let mut changed = false;
+        for root in 0..self.head.len() {
+            if self.head[root] != NONE && bodies.meta[root].world == world {
+                // A rebalanced support can stay asleep on this same step (Studio sleep-writes).
+                self.release(bodies, root, true);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn release(&mut self, bodies: &mut Bodies, root: BodyId, keep_quiet: bool) {
         let mut current = self.head[root];
         self.head[root] = NONE;
         while current != NONE {
             self.group[current] = NONE;
-            bodies.meta[current].quiet = 0.0;
+            bodies.meta[current].recheck = keep_quiet;
+            if !keep_quiet { bodies.meta[current].quiet = 0.0; }
             bodies.meta[current].prepared = false;
             bodies.awake.push(current);
             current = self.next[current];
         }
-        true
     }
 
     pub fn finish(&mut self, bodies: &mut Bodies, islands: &mut Islands, dt: f32, gravity: Vec3) -> bool {
