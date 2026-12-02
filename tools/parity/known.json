@@ -423,116 +423,6 @@
 			"why": "a thread's memory category starts as its script's Name: the capture's server Script is named ParityProbe and its client job has no script (`=` and its chunk name), where ree runs the probe as a script named after it (lines after a reset or a start read show it)"
 		}
 	],
-	"part_connected": [
-		{
-			"line": "in-folder A ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "in-folder B ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		}
-	],
-	"part_joint_lists": [
-		{
-			"line": "list made ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list weld1-off ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list weld1-on ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list hinge-off ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list wc-off ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list hinge-on ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list wc-on ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rotate-out ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rotate-in ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list motor-repointed ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list motor-back ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rope-att-moved ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rope-att-back ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list weld7-js ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rope-rs ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rope-js ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rope-nil ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list rope-ws ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list c-out ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list c-in ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list same-part-hinge ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list nested-attachment ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "list a-out-in ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		}
-	],
-	"part_methods": [
-		{
-			"line": "part-joints ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		}
-	],
 	"part_rules": [
 		{
 			"line": "obstacle move touching ",
@@ -557,22 +447,6 @@
 		{
 			"line": "m6d c1-write ",
 			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
-		},
-		{
-			"line": "shared 4 ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "shared 5 ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "shared 6 ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "shared 7 ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
 		}
 	],
 	"part_tree_kinds": [
@@ -583,30 +457,6 @@
 		{
 			"line": "m6d transform-with-desired ",
 			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
-		},
-		{
-			"line": "single made ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "single v2-off ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "single v2-on ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "single h1-off ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "single weld ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
-		},
-		{
-			"line": "single hinge-one ",
-			"why": "a client keeps a part's joints, constraints and Rotate joints in one list (one-attachment constraints first, each going to the end of its part when it becomes active and leaving by the last one taking its place), so a constraint coming and going reorders the joints too; ree keeps the joints' list exactly and lists the constraints and Rotate joints around it in the order they were made (docs/engine.md Part, model and attachment methods, Not followed)"
 		}
 	],
 	"part_walks": [

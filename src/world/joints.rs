@@ -113,10 +113,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::frame;
 use crate::{ClassId, Engine, Hooks, InstanceId, NameId, Reflection, State, instance as core, value::Value};
 
+mod listed;
+
 /// What a class is to the assembly code.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Other,
+    Rotate,
+    Solver(listed::Ends),
     /// A rigid JointInstance: C0, C1 (and a Motor6D's Transform)
     Joint,
     WeldConstraint,
@@ -126,6 +130,8 @@ enum Kind {
 }
 
 impl Kind {
+    fn attachments(self) -> bool { matches!(self, Self::Attached | Self::Solver(_)) }
+
     /// Whether it links parts into an assembly.
     fn rigid(self) -> bool {
         matches!(self, Kind::Joint | Kind::WeldConstraint | Kind::Attached)
@@ -169,6 +175,7 @@ struct Setup {
     attachment1: Option<NameId>,
     is_kinematic: Option<NameId>,
     rigid_constraint: Option<ClassId>,
+    list_modes: Option<listed::Modes>,
     /// Whether each class is a BasePart, by class id (an attachment's parent is an attached joint's part: [`attached_parts`])
     parts: Vec<bool>,
     /// Kind by class id
@@ -225,6 +232,8 @@ pub struct Joints {
     /// (world/parts.rs; Studio 0.747, a playing client and its server, tools/parity/probes/part_joints.luau)
     listed: FxHashMap<InstanceId, Vec<InstanceId>>,
     listed_parts: FxHashMap<InstanceId, [(InstanceId, u32); 2]>,
+    /// Boundary between one-ended and two-ended entries in a part's GetJoints list.
+    single_count: FxHashMap<InstanceId, usize>,
     /// When each listed joint was listed, by a count of the listings ([`Listed::stamp`]: a newer joint is the later listed)
     listed_stamps: FxHashMap<InstanceId, u64>,
     listings: u64,
@@ -1117,6 +1126,7 @@ pub fn install(engine: &Rc<Engine>) {
     // playing client and its server: tools/parity/probes/animation_constraints.luau; [`attached_parts`]), and a RigidConstraint as one
     // whose Transform is the identity (tools/parity/probes/rigid_constraints.luau)
     let (animation_constraint, rigid_constraint) = (class("AnimationConstraint"), class("RigidConstraint"));
+    let solver_lists = engine.options.physics && !engine.options.edit_mode();
     let kinds = reflection
         .classes
         .iter()
@@ -1127,6 +1137,8 @@ pub fn install(engine: &Rc<Engine>) {
                 Kind::Joint
             } else if [animation_constraint, rigid_constraint].iter().flatten().any(|&attached| info.is_a(attached)) {
                 Kind::Attached
+            } else if solver_lists {
+                listed::kind(reflection, info.id)
             } else {
                 Kind::Other
             }
@@ -1183,6 +1195,7 @@ pub fn install(engine: &Rc<Engine>) {
         attachment1: name("Attachment1"),
         is_kinematic: name("IsKinematic"),
         rigid_constraint,
+        list_modes: solver_lists.then(|| listed::Modes::new(reflection)),
         parts: reflection.classes.iter().map(|info| info.is_a(base_part)).collect(),
         kinds,
         ranks,
@@ -1339,7 +1352,7 @@ impl Joints {
             let kind = setup.kind(class);
             if kind != Kind::Other {
                 self.created += 1;
-                self.attached_made += u32::from(kind == Kind::Attached);
+                self.attached_made += u32::from(kind.attachments());
             }
         }
     }
@@ -1407,28 +1420,6 @@ impl Joints {
             }
             if list.is_empty() {
                 self.attached.remove(&part);
-            }
-        }
-    }
-
-    /// [`Joints::detach`] for the lists of every kind the index keeps ([`Joints::listed`]).
-    fn detach_listed(&mut self, joint: InstanceId) {
-        let Some(places) = self.listed_parts.remove(&joint) else { return };
-        self.listed_stamps.remove(&joint);
-        for (part, place) in places {
-            let Some(list) = self.listed.get_mut(&part) else { continue };
-            let place = place as usize;
-            debug_assert_eq!(list.get(place), Some(&joint), "a joint's stored place in its part's list");
-            list.swap_remove(place);
-            if let Some(&moved) = list.get(place)
-                && let Some(entry) = self.listed_parts.get_mut(&moved)
-            {
-                for slot in entry.iter_mut().filter(|slot| slot.0 == part) {
-                    slot.1 = place as u32;
-                }
-            }
-            if list.is_empty() {
-                self.listed.remove(&part);
             }
         }
     }
@@ -1902,6 +1893,7 @@ fn forget(state: &mut State, id: InstanceId) {
     for joint in joints.listed.remove(&id).unwrap_or_default() {
         joints.detach_listed(joint);
     }
+    joints.single_count.remove(&id);
     if let Some(slot) = joints.transformed.get_mut(id.index as usize) {
         *slot = 0;
     }
@@ -1950,6 +1942,7 @@ fn parts_of_any(state: &State, setup: &Setup, joint: InstanceId) -> [Option<Inst
 /// [`parts_of`] for a joint whose kind the caller has read.
 #[inline]
 fn parts_of_kind(state: &State, setup: &Setup, joint: InstanceId, kind: Kind) -> [Option<InstanceId>; 2] {
+    if matches!(kind, Kind::Solver(_)) { return listed::parts(state, setup, joint); }
     if kind == Kind::Attached {
         return attached_parts(state, setup, joint);
     }
@@ -1986,7 +1979,7 @@ fn attached_parts(state: &State, setup: &Setup, joint: InstanceId) -> [Option<In
 }
 
 /// Whether an attached joint is kinematic: an AnimationConstraint with IsKinematic on, a RigidConstraint always; one that is not
-/// links nothing (the solver drives it: not modelled).
+/// has separate assembly roots and can drive them through the enabled physics solver.
 fn kinematic(state: &State, setup: &Setup, joint: InstanceId) -> bool {
     setup.rigid_constraint.is_some_and(|class| state.dom.at(joint).class == class) || setup.is_kinematic.is_some_and(|name| state.dom.boolean(joint, name) == Some(true))
 }
@@ -2025,7 +2018,7 @@ fn index_joint(state: &mut State, reflection: &Reflection, setup: &Setup, joint:
 /// to drop or keep up. `keep_up`: a link the joint made between its old parts leaves their kept component, which splits when
 /// nothing else links its sides ([`Joints::unlink`]), instead of dropping it.
 fn reindex(state: &mut State, reflection: &Reflection, setup: &Setup, joint: InstanceId, keep_up: bool) -> [Flip; 2] {
-    if state.joints.attached_made != 0 && setup.kind(state.dom.at(joint).class) == Kind::Attached {
+    if state.joints.attached_made != 0 && setup.kind(state.dom.at(joint).class).attachments() {
         track_attachments(state, setup, joint);
     }
     let parts = parts_of(state, setup, joint);
@@ -2066,7 +2059,9 @@ fn track_attachments(state: &mut State, setup: &Setup, joint: InstanceId) {
     if was == now {
         return;
     }
-    untrack_attachments(joints, joint, was);
+    // Changing only the other end preserves this attachment's listing.
+    let order = setup.list_modes.is_some();
+    untrack_attachments(joints, joint, was.map(|a| a.filter(|a| !order || !now.contains(&Some(*a)))));
     for attachment in now.into_iter().flatten() {
         let list = joints.by_attachment.entry(attachment).or_default();
         if !list.contains(&joint) {
@@ -2099,7 +2094,12 @@ fn attachment_changed(state: &mut State, reflection: &Reflection, hooks: &Hooks,
         if !alive(state, joint) {
             continue;
         }
-        if placed {
+        if matches!(setup.kind(state.dom.at(joint).class), Kind::Solver(_)) {
+            if !placed {
+                index_joint(state, reflection, setup, joint);
+                refresh_attached(state, reflection, setup, joint, None);
+            }
+        } else if placed {
             transform_written(state, setup, joint);
         } else if let Some(name) = setup.attachment0 {
             changed(state, reflection, hooks, joint, name, None);
@@ -2558,7 +2558,7 @@ pub(crate) fn check_index(state: &mut State, reflection: &Reflection) -> Result<
         }
     }
     let listed: usize = state.joints.listed.values().map(Vec::len).sum();
-    if listed != 2 * state.joints.listed_parts.len() {
+    if listed + state.joints.single_count.values().sum::<usize>() != 2 * state.joints.listed_parts.len() {
         return Err(format!("GetJoints' lists hold {listed} places for {} joints", state.joints.listed_parts.len()));
     }
     let joints = &state.joints;
@@ -2650,6 +2650,7 @@ struct Moving {
     /// holds it)
     old_home: Option<InstanceId>,
     old_world: Option<InstanceId>,
+    returning_part: Option<InstanceId>,
 }
 
 impl Moving {
@@ -2683,8 +2684,10 @@ fn listed_now(state: &State, reflection: &Reflection, setup: &Setup, joint: Inst
     if kind == Kind::Other || state.dom.boolean(joint, setup.enabled) == Some(false) {
         return None;
     }
-    let [Some(part0), Some(part1)] = parts_of_kind(state, setup, joint, kind) else { return None };
-    if part0 == part1 || !is_part(state, reflection, setup, part0) || !is_part(state, reflection, setup, part1) {
+    let [Some(part0), other] = parts_of_kind(state, setup, joint, kind) else { return None };
+    let single = matches!(kind, Kind::Solver(ends) if setup.list_modes.as_ref().is_some_and(|modes| modes.single(state, joint, setup, ends)));
+    let part1 = if single { part0 } else { other? };
+    if !single && part0 == part1 || !is_part(state, reflection, setup, part0) || !is_part(state, reflection, setup, part1) {
         return None;
     }
     let counted_world = |part: InstanceId| {
@@ -2695,8 +2698,20 @@ fn listed_now(state: &State, reflection: &Reflection, setup: &Setup, joint: Inst
     if counted_world(part1) != Some(world) {
         return None;
     }
+    if let Some(moving) = moving && matches!(kind, Kind::Solver(_)) {
+        // part_joint_lists: a constraint on an attachment below a Bone enters after
+        // the part's direct joints. The nested attachment has its own hierarchy step.
+        for (end, part) in attachments(state, setup, joint).into_iter().zip([part0, part1]) {
+            if let Some(end) = end && state.dom.parent_of(end) != Some(part)
+                && moving.place(end, Some(world), moving.old_world) != Some(world) { return None; }
+        }
+    }
     let home = joint_home(state, joint);
-    match moving.map_or(home, |moving| moving.place(joint, home, moving.old_home)) {
+    let owner = if kind == Kind::Rotate {
+        state.dom.parent_of(joint).filter(|parent| (*parent == part0 || *parent == part1)
+            && moving.and_then(|m| m.returning_part) != Some(*parent)).unwrap_or(joint)
+    } else { joint };
+    match moving.map_or(home, |moving| moving.place(owner, home, moving.old_home)) {
         Some(home) if homed_in(state, reflection, setup, kind, home, world) => Some([part0, part1]),
         _ => None,
     }
@@ -2723,14 +2738,7 @@ fn refresh_attached(state: &mut State, reflection: &Reflection, setup: &Setup, j
     if joints.listed_parts.get(&joint).map(|places| places.map(|(part, _)| part)) != listed {
         joints.detach_listed(joint);
         if let Some(parts) = listed {
-            let places = parts.map(|part| {
-                let list = joints.listed.entry(part).or_default();
-                list.push(joint);
-                (part, list.len() as u32 - 1)
-            });
-            joints.listed_parts.insert(joint, places);
-            joints.listings += 1;
-            joints.listed_stamps.insert(joint, joints.listings);
+            joints.add_listed(joint, parts);
         }
     }
     let now = listed.filter(|_| setup.kind(state.dom.at(joint).class).unjoined());
@@ -2769,7 +2777,7 @@ fn joint_home(state: &State, id: InstanceId) -> Option<InstanceId> {
 /// one in the Workspace too; a WeldConstraint in JointsService links nothing; tools/parity/probes/assembly_roots.luau).
 fn homed_in(state: &State, reflection: &Reflection, setup: &Setup, kind: Kind, home: InstanceId, world: InstanceId) -> bool {
     home == world
-        || kind == Kind::Joint
+        || matches!(kind, Kind::Joint | Kind::Rotate)
             && Some(state.dom.at(home).class) == setup.joints_service
             && setup.workspace.is_some_and(|workspace| reflection.class(state.dom.at(world).class).is_a(workspace))
 }
@@ -2969,20 +2977,18 @@ pub(super) struct JointEntry {
     pub weld_constraint: bool,
     /// A RigidConstraint (BreakJoints leaves it)
     pub rigid_constraint: bool,
+    pub solver_or_rotate: bool,
     /// Whether it links its parts: all but an AnimationConstraint that is not kinematic, which GetJoints lists and the walks pass by
     pub links: bool,
 }
 
-/// `part`'s active joints of the kinds the index keeps (the rigid JointInstances, WeldConstraints, AnimationConstraints and
-/// RigidConstraints), in the one list a client keeps them in ([`Joints::listed`]), the index and the lists readied first; none
-/// outside every world.
+/// The part's active joints in client order. With physics enabled, the list includes solver constraints and Rotate joints.
 pub(super) fn part_joints(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<JointEntry> {
     let Some(setup) = setup_of(state) else { return Vec::new() };
     ensure_scanned(state, reflection, &setup);
-    let Some(list) = state.joints.listed.get(&part) else { return Vec::new() };
-    list.iter()
+    state.joints.on_part(part).iter()
         .filter_map(|&joint| {
-            let [Some(part0), Some(part1)] = parts_of(state, &setup, joint) else { return None };
+            let [(part0, _), (part1, _)] = *state.joints.listed_parts.get(&joint)?;
             let class = state.dom.at(joint).class;
             let kind = setup.kind(class);
             Some(JointEntry {
@@ -2992,17 +2998,35 @@ pub(super) fn part_joints(state: &mut State, reflection: &Reflection, part: Inst
                 rank: setup.union_rank(class),
                 weld_constraint: kind == Kind::WeldConstraint,
                 rigid_constraint: Some(class) == setup.rigid_constraint,
-                links: kind != Kind::Attached || kinematic(state, &setup, joint),
+                solver_or_rotate: matches!(kind, Kind::Solver(_) | Kind::Rotate),
+                links: kind.rigid() && (kind != Kind::Attached || kinematic(state, &setup, joint)),
             })
         })
         .collect()
 }
 
-/// The parts `joint` joins while it is in their lists of joints ([`Joints::listed`]), the lists readied first (world/parts.rs).
+/// Attachment:GetConstraints keeps disabled constraints and appends a reattached one (Studio 0.747 joint-membership).
+pub(super) fn naming_attachment(state: &mut State, reflection: &Reflection, attachment: InstanceId, game: InstanceId) -> Vec<InstanceId> {
+    let Some(setup) = setup_of(state) else { return Vec::new() };
+    ensure_scanned(state, reflection, &setup);
+    state.joints.naming(attachment).iter().copied()
+        .filter(|&joint| state.dom.get(joint).is_some() && state.dom.is_descendant_of(joint, game)).collect()
+}
+
+/// The parts a joint names in GetJoints, after processing pending hierarchy changes.
 pub(super) fn listed_pair(state: &mut State, reflection: &Reflection, joint: InstanceId) -> Option<[InstanceId; 2]> {
     let setup = setup_of(state)?;
     ensure_scanned(state, reflection, &setup);
     state.joints.listed_parts.get(&joint).map(|places| places.map(|(part, _)| part))
+}
+
+/// Studio 0.747 joint-membership: a two-body solver joint is active between distinct assemblies with at least one free end.
+pub(super) fn solver_pair_active(state: &mut State, reflection: &Reflection, joint: InstanceId) -> bool {
+    let Some([a, b]) = listed_pair(state, reflection, joint) else { return false };
+    match (root_part(state, reflection, a), root_part(state, reflection, b)) {
+        (Some(i), Some(j)) => i != j && !(is_anchored(state, i) && is_anchored(state, j)),
+        _ => false,
+    }
 }
 
 /// How `part` ranks as an assembly's root (world/parts.rs): anchored first, then [`root_rank`]'s (not Massless, RootPriority, size
@@ -4144,6 +4168,14 @@ fn changed(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: Instan
         }
         return;
     };
+    if let Some(modes) = &setup.list_modes && (name == setup.enabled || name == setup.part0 || name == setup.part1
+        || Some(name) == setup.attachment0 || Some(name) == setup.attachment1 || Some(name) == modes.mode || Some(name) == modes.relative_to)
+        && matches!(setup.kind(state.dom.at(id).class), Kind::Solver(_) | Kind::Rotate) {
+        ensure_scanned(state, reflection, &setup);
+        index_joint(state, reflection, &setup, id);
+        refresh_attached(state, reflection, &setup, id, None);
+        return;
+    }
     if name == setup.cframe {
         if state.joints.quiet > 0 {
             return;
@@ -5305,6 +5337,9 @@ pub fn reparented(state: &mut State, reflection: &Reflection, hooks: &Hooks, id:
     {
         attachment_changed(state, reflection, hooks, &setup, id, false);
     }
+    if !state.joints.by_attachment.is_empty() && let Some(setup) = setup_of(state) && setup.list_modes.is_some() {
+        listed::moved_descendants(state, reflection, &setup, id, old_parent, new_parent);
+    }
     if state.joints.motion
         && let Some(setup) = setup_of(state)
     {
@@ -5641,7 +5676,9 @@ fn relist_moved(state: &mut State, reflection: &Reflection, setup: &Setup, id: I
         if reflection.class(state.dom.at(parent).class).is_a(setup.world_root) { Some(parent) } else { world_of(state, reflection, setup, parent) }
     });
     let order = taken_up(state, id, |_, _| false);
-    let mut moving = Moving { places: order.iter().enumerate().map(|(place, &node)| (node, place)).collect(), at: 0, old_home, old_world };
+    let returning_part = (old_parent.is_none() && setup.list_modes.is_some() && setup.is_part_class(state.dom.at(id).class)).then_some(id);
+    let mut moving = Moving { places: order.iter().enumerate().map(|(place, &node)| (node, place)).collect(),
+        at: 0, old_home, old_world, returning_part };
     state.joints.walks += 1;
     let walk = state.joints.walks;
     let stamp = |joints: &mut Joints, joint: InstanceId| {
@@ -5672,7 +5709,14 @@ fn relist_moved(state: &mut State, reflection: &Reflection, setup: &Setup, id: I
                 }
                 stamp(&mut state.joints, joint);
             }
-            last_named_first(&state.joints, node, changing.into_iter())
+            let mut changing = last_named_first(&state.joints, node, changing.into_iter());
+            if setup.list_modes.is_some() {
+                listed::return_order(state, setup, node, &mut changing, moving.returning_part == Some(node));
+            }
+            changing
+        } else if setup.list_modes.is_some() && state.joints.by_attachment.contains_key(&node)
+            && state.dom.parent_of(node).is_some_and(|parent| !setup.is_part_class(state.dom.at(parent).class)) {
+            state.joints.by_attachment[&node].clone()
         } else {
             continue;
         };
@@ -5826,7 +5870,7 @@ pub fn move_alone(state: &mut State, reflection: &Reflection, hooks: &Hooks, par
                     held = true;
                     continue;
                 }
-                Kind::Other => continue,
+                Kind::Other | Kind::Solver(_) | Kind::Rotate => continue,
             }
             rewritten += 1;
             if let (Some(tree), Some((index, _))) = (&tree, own) {

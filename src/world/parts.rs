@@ -336,11 +336,12 @@ fn loose_joints(state: &mut State, reflection: &Reflection, part: InstanceId, wo
     (single, double)
 }
 
-/// BasePart:GetJoints: the part's one-attachment constraints, its joints in their list ([`joints::part_joints`]), then its other
-/// constraints and Rotate joints. A client keeps all of them in the one list (a one-attachment constraint takes the list's first
-/// place after the others of its kind, the joint there going to the end); ree keeps the rigid joints' list and puts the constraints
-/// and Rotate joints, which it does not index, around it in the order they were made (docs/engine.md "Not followed").
+/// BasePart:GetJoints uses the mixed activation list in physics mode. The original mode
+/// keeps its creation-ordered constraint lists on each side of the rigid joints.
 fn joints_of(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<InstanceId> {
+    if state.physics.is_some() {
+        return joints::part_joints(state, reflection, part).into_iter().map(|entry| entry.joint).collect();
+    }
     let Some(world) = joints::world_root(state, reflection, part) else { return Vec::new() };
     let (single, double) = loose_joints(state, reflection, part, world);
     let mut found = single;
@@ -724,9 +725,18 @@ pub fn install(engine: &Rc<Engine>) {
     drop(add);
 
     if let Some(active_name) = name("Active") {
+        let animation = class("AnimationConstraint");
+        let kinematic = name("IsKinematic");
         for owner in [Some(joint_instance), class("WeldConstraint"), class("AnimationConstraint"), class("RigidConstraint")].into_iter().flatten() {
-            behaviors.add_getter(owner, active_name, getter(|_, engine, id| {
-                Ok(LuaValue::Boolean(active(&mut engine.state.borrow_mut(), &engine.reflection, id)))
+            behaviors.add_getter(owner, active_name, getter(move |_, engine, id| {
+                let mut state = engine.state.borrow_mut();
+                if state.physics.is_some() && Some(owner) == animation && kinematic.is_some_and(|k| state.dom.boolean(id, k) == Some(false)) {
+                    // animation_constraints reads false immediately after attachment. animation-joint
+                    // reads true at frame 2, once the dynamic drive has entered the simulation.
+                    return Ok(LuaValue::Boolean(state.dom.boolean(id, active_name) == Some(true)
+                        && joints::solver_pair_active(&mut state, &engine.reflection, id)));
+                }
+                Ok(LuaValue::Boolean(active(&mut state, &engine.reflection, id)))
             }));
         }
     }
@@ -749,7 +759,7 @@ pub(super) fn break_model_joints(engine: &Rc<Engine>, model: InstanceId) {
 fn break_joints(engine: &Rc<Engine>, parts: &[InstanceId]) {
     for &part in parts {
         let mut entries = joints::part_joints(&mut engine.state.borrow_mut(), &engine.reflection, part);
-        entries.retain(|entry| !entry.rigid_constraint);
+        entries.retain(|entry| !entry.rigid_constraint && !entry.solver_or_rotate);
         let order: Vec<InstanceId> = entries.iter().filter(|entry| !entry.weld_constraint).chain(entries.iter().filter(|entry| entry.weld_constraint)).map(|entry| entry.joint).collect();
         for joint in order {
             if engine.state.borrow().dom.get(joint).is_some() {
@@ -905,6 +915,9 @@ fn box_blocked(engine: &Engine, world: InstanceId, id: InstanceId, frame: &Affin
 /// Attachment:GetConstraints: the constraints in the DataModel that name the attachment (as Attachment0 or Attachment1), Enabled or
 /// not, in the order they were made.
 fn attachment_constraints(engine: &Engine, id: InstanceId) -> Vec<InstanceId> {
+    if engine.options.physics && !engine.options.edit_mode() {
+        return joints::naming_attachment(&mut engine.state.borrow_mut(), &engine.reflection, id, engine.world().game);
+    }
     let reflection = &engine.reflection;
     let (Some(constraint), Some(attachment0), Some(attachment1)) = (reflection.class_id("Constraint"), reflection.name_id("Attachment0"), reflection.name_id("Attachment1")) else {
         return Vec::new();

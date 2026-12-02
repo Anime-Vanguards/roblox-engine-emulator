@@ -52,6 +52,76 @@ fn check_play(source: &str) {
     run(&lua, &engine, &format!("{HELPERS}\n{source}"));
 }
 
+#[test]
+fn enabled_physics_keeps_mixed_joint_lists_in_activation_order() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Options::default() }).unwrap();
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, r#"
+        local function part(name)
+            local p = Instance.new("Part")
+            p.Name, p.Anchored, p.CanCollide, p.Parent = name, true, false, workspace
+            return p
+        end
+        local hub, a, b = part("hub"), part("a"), part("b")
+        local h, e = Instance.new("Attachment", hub), Instance.new("Attachment", a)
+        local function joint(kind, name, first, second, parent)
+            local c = Instance.new(kind)
+            c.Name, c.Attachment0, c.Attachment1, c.Parent = name, first, second, parent or hub
+            return c
+        end
+        local function names(objects)
+            local t = {}
+            for i, o in objects do t[i] = o.Name end
+            return table.concat(t, ",")
+        end
+        local hinge = joint("HingeConstraint", "hinge", h, e)
+        local rope = joint("RopeConstraint", "rope", h, e)
+        local weld = Instance.new("Weld")
+        weld.Name, weld.Part0, weld.Part1, weld.Parent = "weld", hub, b, hub
+        local rod = joint("RodConstraint", "rod", h, e)
+        assert(names(hub:GetJoints()) == "hinge,rope,weld,rod")
+        hinge.Enabled = false
+        assert(names(hub:GetJoints()) == "rod,rope,weld")
+        rope.Attachment0 = nil
+        rope.Attachment0 = h
+        hinge.Enabled = true
+        assert(names(hub:GetJoints()) == "rod,weld,rope,hinge")
+        assert(names(h:GetConstraints()) == "hinge,rod,rope")
+        assert(names(hub:GetConnectedParts()) == "hub,b")
+        assert(names(hub:GetConnectedParts(true)) == "hub,b")
+        local force = joint("VectorForce", "force", h, nil)
+        local torque = joint("Torque", "torque", h, nil)
+        assert(names(hub:GetJoints()) == "force,torque,rope,hinge,rod,weld")
+        force:Destroy()
+        assert(names(hub:GetJoints()) == "torque,weld,rope,hinge,rod")
+        torque.Enabled = false
+        assert(names(hub:GetJoints()) == "rod,weld,rope,hinge")
+        local world = Instance.new("WorldModel", workspace)
+        a.Parent = world
+        assert(names(hub:GetJoints()) == "weld")
+        assert(names(hub:GetConnectedParts()) == "hub,b")
+
+        local returning, other = part("returning"), part("other")
+        local first, second = Instance.new("Attachment", returning), Instance.new("Attachment", other)
+        joint("RopeConstraint", "Rope", first, second, workspace)
+        joint("HingeConstraint", "Hinge", first, second, returning)
+        local w, r = Instance.new("Weld"), Instance.new("Rotate")
+        w.Name, w.Part0, w.Part1, w.Parent = "Weld", returning, other, workspace
+        r.Name, r.Part0, r.Part1, r.Parent = "Rotate", returning, other, returning
+        local nested = Instance.new("Attachment", other)
+        joint("BallSocketConstraint", "Nested", first, nested, workspace)
+        nested.Parent = Instance.new("Bone", other)
+        returning.Parent = nil
+        returning.Parent = workspace
+        assert(names(returning:GetJoints()) == "Rope,Weld,Nested,Hinge,Rotate", names(returning:GetJoints()))
+        r.Parent = workspace
+        returning.Parent = nil
+        returning.Parent = workspace
+        assert(names(returning:GetJoints()) == "Rope,Weld,Rotate,Nested,Hinge", names(returning:GetJoints()))
+    "#);
+}
+
 fn start_server() -> (Lua, Rc<Engine>) {
     let engine = Engine::new(Options { mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).expect("engine");
     let lua = Lua::new();

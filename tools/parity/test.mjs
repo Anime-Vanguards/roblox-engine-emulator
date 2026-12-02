@@ -8,7 +8,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, reeRun, reeRunLoopback, runBatch, runInRee } from "./run.mjs";
+import { aloneTimeoutMs, batchWorkers, compare, diffLines, probeNames, probeOptions, readKnown, reeRun, reeRunLoopback, runBatch, runInRee } from "./run.mjs";
+
+test("the enabled solver must match each retired joint-list line on the client and server", () => {
+	const { probes } = JSON.parse(fs.readFileSync(new URL("./known-physics-off.json", import.meta.url), "utf8"));
+	for (const server of [false, true]) {
+		const off = readKnown(server, false, false), on = readKnown(server, false, true);
+		for (const [probe, prefixes] of Object.entries(probes)) {
+			const expected = prefixes.map(prefix => prefix + "joint");
+			assert.deepEqual(compare(probe, expected, [], off).known, expected);
+			assert.deepEqual(compare(probe, expected, [], on).unknown, expected);
+		}
+	}
+});
 
 // The diff as it was: the table over all the lines of both
 function tableDiff(expected, actual) {
