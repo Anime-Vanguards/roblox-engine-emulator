@@ -248,6 +248,7 @@
 | `machines/drawbridge-crossing` | A servo lowers a raised bridge before a rolling ball crosses the gap to a landing. | `hinge`, `servo`, `bridge`, `chaotic` |
 | `machines/marble-release-line` | A rolling marble topples a row of tiles. The last tile trips a latch that drops a weight onto a pad. | `marble`, `domino`, `latch`, `weight`, `chaotic` |
 | `machines/part-fit-preview` | A local placement preview turns one bar to fit a slot. The turned bar reaches the tray while a broadside bar rests across a matching opening. | `alignment`, `release`, `clearance`, `contact` |
+| `machines/passenger-elevator` | A powered elevator raises a standing passenger and two free crates together. | `elevator`, `prismatic`, `humanoid`, `cargo`, `chaotic` |
 | `machines/pendulum-bricks` | A heavy suspended bob swings through a freestanding panel of 24 bricks. | `rope`, `pendulum`, `wall`, `chaotic` |
 | `machines/pressure-platform` | Three crates load a guided spring scale. Removing the load lets the platform rebound. | `spring`, `prismatic`, `weight` |
 | `machines/reciprocating-pusher` | A servo pusher transfers three parcels in successive strokes from a table to a lower tray. | `prismatic`, `pusher`, `contacts`, `chaotic` |
@@ -391,6 +392,7 @@
 | `vehicles/ice-raft` | A welded raft with one loose parcel coasts over ice and through a timing gate. | `raft`, `ice`, `friction`, `cargo`, `chaotic` |
 | `vehicles/linked-carts` | A powered lead vehicle pulls three sliding carts between track rails. | `train`, `rods`, `track`, `chaotic` |
 | `vehicles/rolling-drum-cart` | A two-drum cart rolls down a ramp on passive axle bearings and onto a level floor. | `cart`, `drums`, `bearings`, `chaotic` |
+| `vehicles/sail-cart` | A steady game force on a mast moves an unpowered four-wheel cart through a checkpoint. | `vehicle`, `vector-force`, `rolling`, `chaotic` |
 | `vehicles/sprung-buggy` | Four guided spring-mounted wheels carry a buggy over four crosswise bumps. | `suspension`, `spring`, `bumps`, `chaotic` |
 | `vehicles/towed-trailer` | A powered chassis straightens a trailer that starts angled across the road. | `vehicle`, `trailer`, `hinge`, `chaotic` |
 
