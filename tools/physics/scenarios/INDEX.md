@@ -105,7 +105,10 @@
 | `events/explosion-crater` | Compare every Rock and Water voxel after a crater and a spherical Air fill. | `explosion`, `terrain` |
 | `events/explosion-entry` | Record Hit and ancestry through direct placement, storage, re-entry and expiry. | `explosion` |
 | `events/explosion-extent` | Measure which centred slabs and cubes receive Hit as the part size and blast radius change. | `explosion` |
+| `events/explosion-filters` | Test hit eligibility with each part flag and at the corners of a rotated rod. | `explosion`, `filters`, `geometry` |
 | `events/explosion-joints` | Compare Hit and joint removal at several distances, joint fractions and pressures, including a protected model. | `explosion`, `joints` |
+| `events/explosion-lifetime` | Measure client expiry and activation after reparenting a retained explosion. | `explosion`, `lifecycle` |
+| `events/explosion-negative` | Read special property values and compare negative, zero and positive pressure on a free part, weld and Rock. | `explosion`, `joints`, `terrain` |
 | `events/explosion-pulse` | Measure Hit timing and the first motion for free and anchored cubes across densities, distances and pressures. | `explosion` |
 | `events/explosion-range` | Test the enclosing-radius cutoff at three blast radii and read back assigned property limits. | `explosion`, `limits` |
 | `events/explosion-shapes` | Measure linear velocity and spin on blocks, a ball and a cylinder facing the blast along different axes. | `explosion` |
@@ -114,6 +117,7 @@
 | `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
 | `events/pair-filter` | Compare contact response and touch signals when collision groups or a NoCollisionConstraint change during contact. | `filters`, `touch` |
 | `events/part-methods` | Read the client’s constraint members, grounding, collision eligibility, point velocity and torque conversions. | `assembly`, `filters` |
+| `events/point-frame` | Resolve the root-frame arithmetic of point velocity at twelve points on rotated boxes. | `assembly`, `velocity` |
 | `events/point-velocity` | Compare point velocity from both members of a rotated assembly at three world positions. | `assembly`, `velocity` |
 | `events/removal-phase` | Record ancestry and simulation phases for fallen parts and their containing model. | `fallen`, `mover` |
 | `events/touch-interest` | Change listeners and CanTouch during overlap and record the TouchInterest child. | `touch`, `filters` |
