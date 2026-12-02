@@ -1,7 +1,6 @@
 use std::cmp::Reverse;
 use glam::{Mat3, Vec3};
-use rayon::prelude::*;
-use super::{body::{Bodies, Velocities}, collide::{Manifold, collide}, contact::{Cache, Contacts, Impulse}, island::Islands, rows::{Jacobian, Row}};
+use super::{body::{Bodies, Velocities}, broad::Pair, collide::{Manifold, Shape, collide}, contact::{Cache, Contacts, Impulse}, island::Islands, parallel, rows::{Jacobian, Row}};
 
 // The contact shell and PGS sweep count are solver parameters. Separated points enforce a non-crossing velocity.
 pub(super) const MARGIN: f32 = 0.0;
@@ -686,12 +685,155 @@ struct Equations {
 }
 
 #[derive(Default)]
+struct NarrowChunk {
+    rows: Vec<ContactRow>,
+    pos_rows: Vec<u32>,
+    hits: Vec<(usize, usize)>,
+}
+
+type NarrowWork<'a> = (usize, &'a mut [(Pair, Cache)], &'a mut NarrowChunk);
+
+#[derive(Default)]
+struct NarrowScratch {
+    weights: Vec<u16>,
+    chunks: Vec<NarrowChunk>,
+    cached_step: u64,
+    max_pair_weight: u16,
+    #[cfg(test)]
+    last_chunks: usize,
+}
+
+#[derive(Default)]
 pub(super) struct Solver {
     equations: Equations,
+    narrow: NarrowScratch,
     parallel: Parallel,
     body_stamp: Vec<u32>,
     stamp: u32,
     single_eqs: Vec<SingleEq>,
+}
+
+#[inline]
+fn pair_work(a: &Shape, b: &Shape) -> u16 {
+    match (a, b) {
+        (Shape::Ball { .. }, Shape::Ball { .. }) => 4,
+        (Shape::Ball { .. }, Shape::Box { .. }) | (Shape::Box { .. }, Shape::Ball { .. }) => 6,
+        (Shape::Ball { .. }, Shape::Cylinder { .. }) | (Shape::Cylinder { .. }, Shape::Ball { .. }) => 12,
+        (Shape::Box { half: a }, Shape::Box { half: b }) => {
+            // Mirrors `collide::boxes::oriented`: high-aspect pairs bail out to f64 SAT (~10-15x cost).
+            if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
+                300
+            } else {
+                28
+            }
+        }
+        (Shape::Ball { .. }, _) | (_, Shape::Ball { .. }) => 44,
+        (Shape::Cylinder { .. }, Shape::Cylinder { .. }) => 64,
+        _ => 400,
+    }
+}
+
+/// Sound upper bound on `pair_work(a, b)` over all active pairs in `bodies`, computed at most once
+/// per step so small Ball/Box scenes skip scanning `contacts.current` on every substep.
+fn scene_max_pair_weight(bodies: &Bodies) -> u16 {
+    let mut has_ball = false;
+    let mut has_box = false;
+    let mut has_dyn_box = false;
+    let mut has_cyl = false;
+    let mut cyl_count = 0usize;
+    let mut has_complex = false;
+    let mut max_box_half = 0.0f32;
+    let mut min_box_half = f32::INFINITY;
+    for shape in &bodies.shapes {
+        match &shape.shape {
+            Shape::Ball { .. } => has_ball = true,
+            Shape::Box { half } => {
+                has_box = true;
+                if bodies.inv_mass[shape.body] > 0.0 {
+                    has_dyn_box = true;
+                }
+                max_box_half = max_box_half.max(half.max_element());
+                min_box_half = min_box_half.min(half.min_element());
+            }
+            Shape::Cylinder { .. } => {
+                has_cyl = true;
+                cyl_count += 1;
+            }
+            _ => has_complex = true,
+        }
+    }
+    if has_complex {
+        return 400;
+    }
+    if has_cyl && (has_box || cyl_count >= 2) {
+        return if has_box { 400 } else { 64 };
+    }
+    if has_dyn_box {
+        return if max_box_half > 128.0 * min_box_half { 300 } else { 28 };
+    }
+    if has_cyl && has_ball {
+        return 12;
+    }
+    if has_box && has_ball {
+        return 6;
+    }
+    4
+}
+
+#[derive(Clone, Copy)]
+struct StepParams {
+    dt: f32,
+    gravity_step: Vec3,
+}
+
+struct ContactOut<'a> {
+    rows: &'a mut Vec<ContactRow>,
+    pos_rows: &'a mut Vec<u32>,
+}
+
+#[inline(always)]
+fn collide_pair(
+    bodies: &Bodies,
+    pair_index: usize,
+    pair: Pair,
+    cache: &mut Cache,
+    step: StepParams,
+    manifold: &mut Manifold,
+    out: &mut ContactOut<'_>,
+) -> Option<(usize, usize)> {
+    let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
+    let (i, j) = (a.body, b.body);
+    if !collide(&a.shape, &a.pose, &b.shape, &b.pose, MARGIN, manifold) {
+        cache.len = 0;
+        return None;
+    }
+    let (friction, elasticity) = a.material.combine(b.material);
+    let normal = manifold.normal;
+    let normal_acceleration = match (bodies.inv_mass[i] > 0.0, bodies.inv_mass[j] > 0.0) {
+        (true, false) => -normal.dot(step.gravity_step),
+        (false, true) => normal.dot(step.gravity_step),
+        _ => 0.0,
+    };
+    let t1 = normal.any_orthonormal_vector();
+    let t2 = normal.cross(t1);
+    let old = *cache;
+    *cache = Cache { normal, len: manifold.len as usize, ..Default::default() };
+    let pair_build = PairBuild::new(
+        bodies, i, j, normal, t1, t2, friction, elasticity, normal_acceleration, step.dt, pair_index,
+    );
+    let pos_i = bodies.pos[i];
+    let pos_j = bodies.pos[j];
+    for (point, p) in manifold.points[..cache.len].iter().enumerate() {
+        let offsets = [p.pos - pos_i, p.pos - pos_j];
+        let warm = old.impulse(p.id, normal);
+        cache.points[point].feature = p.id;
+        let row = ContactRow::build(&pair_build, bodies, offsets, p.depth, warm, point);
+        if row.bias > 0.0 {
+            out.pos_rows.push(out.rows.len() as u32);
+        }
+        out.rows.push(row);
+    }
+    Some((i, j))
 }
 
 impl Solver {
@@ -720,47 +862,120 @@ impl Solver {
             }
             self.equations.external.push((index, Equation::new(constraint, bodies)));
         }
-        let mut manifold = Manifold::default();
-        for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
-            let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
-            let (i, j) = (a.body, b.body);
-            if !collide(&a.shape, &a.pose, &b.shape, &b.pose, MARGIN, &mut manifold) {
-                cache.len = 0;
-                continue;
-            }
-            if bodies.inv_mass[i] > 0.0 && bodies.inv_mass[j] > 0.0 { islands.join(i, j); }
-            bodies.meta[i].contact = true;
-            bodies.meta[j].contact = true;
-            let (friction, elasticity) = a.material.combine(b.material);
-            let normal = manifold.normal;
-            let normal_acceleration = match (bodies.inv_mass[i] > 0.0, bodies.inv_mass[j] > 0.0) {
-                (true, false) => -normal.dot(gravity_step),
-                (false, true) => normal.dot(gravity_step),
-                _ => 0.0,
-            };
-            let t1 = normal.any_orthonormal_vector();
-            let t2 = normal.cross(t1);
-            let old = *cache;
-            *cache = Cache { normal, len: manifold.len as usize, ..Default::default() };
-            let pair_build = PairBuild::new(
-                bodies, i, j, normal, t1, t2, friction, elasticity, normal_acceleration, dt, pair_index,
-            );
-            let pos_i = bodies.pos[i];
-            let pos_j = bodies.pos[j];
-            for (point, p) in manifold.points[..cache.len].iter().enumerate() {
-                let offsets = [p.pos - pos_i, p.pos - pos_j];
-                let warm = old.impulse(p.id, normal);
-                cache.points[point].feature = p.id;
-                let row = ContactRow::build(&pair_build, bodies, offsets, p.depth, warm, point);
-                if row.bias > 0.0 {
-                    self.equations.pos_rows.push(self.equations.rows.len() as u32);
+        let step = StepParams { dt, gravity_step };
+        if !self.narrowphase_parallel(bodies, contacts, islands, step) {
+            let mut manifold = Manifold::default();
+            let mut out = ContactOut { rows: &mut self.equations.rows, pos_rows: &mut self.equations.pos_rows };
+            for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
+                if let Some((i, j)) = collide_pair(bodies, pair_index, *pair, cache, step, &mut manifold, &mut out) {
+                    if bodies.inv_mass[i] > 0.0 && bodies.inv_mass[j] > 0.0 { islands.join(i, j); }
+                    bodies.meta[i].contact = true;
+                    bodies.meta[j].contact = true;
                 }
-                self.equations.rows.push(row);
             }
         }
         if self.parallel.solve(bodies, islands, &mut self.equations, contacts, rows) { return; }
         self.equations.solve(&mut bodies.velocity, &mut bodies.correction);
         self.equations.save(contacts, rows);
+    }
+
+    #[inline(never)]
+    fn narrowphase_parallel(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, step: StepParams) -> bool {
+        #[cfg(test)]
+        { self.narrow.last_chunks = 0; }
+        let pair_count = contacts.current.len();
+        if pair_count < parallel::NARROW_MIN_PAIRS {
+            return false;
+        }
+        let max_workers = parallel::active_workers();
+        if max_workers < 2 {
+            return false;
+        }
+        let sid = parallel::step_id();
+        if sid == 0 || sid != self.narrow.cached_step {
+            self.narrow.max_pair_weight = scene_max_pair_weight(bodies);
+            self.narrow.cached_step = sid;
+        }
+        if pair_count.saturating_mul(self.narrow.max_pair_weight as usize) < parallel::NARROW_MIN_TOTAL_WORK {
+            return false;
+        }
+        self.narrow.weights.clear();
+        self.narrow.weights.reserve(pair_count);
+        let mut total_work = 0usize;
+        for (pair, _) in &contacts.current {
+            let w = pair_work(&bodies.shapes[pair.0].shape, &bodies.shapes[pair.1].shape);
+            self.narrow.weights.push(w);
+            total_work += w as usize;
+        }
+        let plan = parallel::plan_narrowphase(total_work, pair_count, max_workers);
+        if plan.workers < 2 {
+            return false;
+        }
+        // Partition `0..pair_count` into work-balanced contiguous slices preserving exact pair order.
+        let target_chunks = plan.chunks.min(parallel::MAX_CHUNKS).min(pair_count);
+        let mut bounds = [(0usize, 0usize); parallel::MAX_CHUNKS];
+        let mut actual_chunks = 0usize;
+        let mut start = 0usize;
+        let mut acc = 0usize;
+        for (idx, &w) in self.narrow.weights.iter().enumerate() {
+            acc += w as usize;
+            let remaining_chunks = target_chunks - actual_chunks;
+            if remaining_chunks > 1 {
+                let target = (actual_chunks + 1) * total_work / target_chunks;
+                let remaining_pairs = pair_count - (idx + 1);
+                if acc >= target && remaining_pairs >= remaining_chunks - 1 {
+                    bounds[actual_chunks] = (start, idx + 1);
+                    actual_chunks += 1;
+                    start = idx + 1;
+                }
+            }
+        }
+        if start < pair_count {
+            bounds[actual_chunks] = (start, pair_count);
+            actual_chunks += 1;
+        }
+        if actual_chunks < 2 {
+            return false;
+        }
+        if self.narrow.chunks.len() < actual_chunks {
+            self.narrow.chunks.resize_with(actual_chunks, NarrowChunk::default);
+        }
+        let bodies_ref: &Bodies = bodies;
+        let mut work: [Option<NarrowWork<'_>>; parallel::MAX_CHUNKS] = [const { None }; parallel::MAX_CHUNKS];
+        let mut rest_pairs = contacts.current.as_mut_slice();
+        for (slot, (&(s, e), chunk)) in work[..actual_chunks].iter_mut().zip(bounds[..actual_chunks].iter().zip(self.narrow.chunks[..actual_chunks].iter_mut())) {
+            let (head, tail) = rest_pairs.split_at_mut(e - s);
+            rest_pairs = tail;
+            *slot = Some((s, head, chunk));
+        }
+        parallel::par_for_each_mut(&mut work[..actual_chunks], plan.workers, |_, item| {
+            let (base_index, slice, chunk) = item.as_mut().expect("initialized narrowphase chunk");
+            let base = *base_index;
+            chunk.rows.clear();
+            chunk.pos_rows.clear();
+            chunk.hits.clear();
+            let mut manifold = Manifold::default();
+            let mut out = ContactOut { rows: &mut chunk.rows, pos_rows: &mut chunk.pos_rows };
+            for (offset, (pair, cache)) in slice.iter_mut().enumerate() {
+                if let Some(hit) = collide_pair(bodies_ref, base + offset, *pair, cache, step, &mut manifold, &mut out) {
+                    chunk.hits.push(hit);
+                }
+            }
+        });
+        for chunk in &mut self.narrow.chunks[..actual_chunks] {
+            for &(i, j) in &chunk.hits {
+                if bodies.inv_mass[i] > 0.0 && bodies.inv_mass[j] > 0.0 { islands.join(i, j); }
+                bodies.meta[i].contact = true;
+                bodies.meta[j].contact = true;
+            }
+            let base_row = self.equations.rows.len() as u32;
+            self.equations.pos_rows.extend(chunk.pos_rows.iter().map(|&idx| base_row + idx));
+            chunk.pos_rows.clear();
+            self.equations.rows.append(&mut chunk.rows);
+        }
+        #[cfg(test)]
+        { self.narrow.last_chunks = actual_chunks; }
+        true
     }
 
     /// Guarded per-body register solver for uncoupled 1-dynamic-body external rows (e.g. walking
@@ -1179,29 +1394,41 @@ impl Equations {
     }
 }
 
-// Keep small scenes and single connected piles on the calling thread. Each large independent batch
-// keeps its own dense velocities. A conveyor shared by several islands is read in each batch.
-const PARALLEL_ROWS: usize = 512;
-const ROWS_PER_BATCH: usize = 128;
-const NO_SLOT: usize = usize::MAX;
-
+// Keep small scenes and single-dominant-island piles on the calling thread. Each independent batch
+// keeps its own dense velocities and generation-stamped remap table so gather and solve both run
+// in parallel with zero false sharing while preserving exact row order within every island.
 #[derive(Default)]
 struct Batch {
     equations: Equations,
     global: Vec<usize>,
+    local: Vec<(u32, u32)>,
+    stamp: u32,
     velocity: Velocities,
     correction: Velocities,
 }
 
 impl Batch {
-    fn gather(&mut self, bodies: &Bodies, local: &mut [usize]) {
+    fn gather(&mut self, bodies: &Bodies) {
+        if self.local.len() < bodies.pos.len() {
+            self.local.resize(bodies.pos.len(), (0, 0));
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.local.fill((0, 0));
+            self.stamp = 1;
+        }
+        let stamp = self.stamp;
         self.global.clear();
         let mut resolve = |body: usize| {
-            if local[body] == NO_SLOT {
-                local[body] = self.global.len();
+            let entry = &mut self.local[body];
+            if entry.0 != stamp {
+                let slot = self.global.len();
+                *entry = (stamp, slot as u32);
                 self.global.push(body);
+                slot
+            } else {
+                entry.1 as usize
             }
-            local[body]
         };
         for (_, equation) in &mut self.equations.external {
             equation.row.bodies = equation.row.bodies.map(&mut resolve);
@@ -1215,12 +1442,15 @@ impl Batch {
         self.velocity.spin.clear();
         self.correction.linear.clear();
         self.correction.spin.clear();
+        self.velocity.linear.reserve(self.global.len());
+        self.velocity.spin.reserve(self.global.len());
+        self.correction.linear.reserve(self.global.len());
+        self.correction.spin.reserve(self.global.len());
         for &global in &self.global {
             self.velocity.linear.push(bodies.velocity.linear[global]);
             self.velocity.spin.push(bodies.velocity.spin[global]);
             self.correction.linear.push(bodies.correction.linear[global]);
             self.correction.spin.push(bodies.correction.spin[global]);
-            local[global] = NO_SLOT;
         }
     }
 
@@ -1237,46 +1467,62 @@ impl Batch {
 
 #[derive(Default)]
 struct Parallel {
-    sizes: Vec<usize>,
+    work: Vec<usize>,
     roots: Vec<usize>,
     assigned: Vec<usize>,
     load: Vec<usize>,
     batches: Vec<Batch>,
-    local: Vec<usize>,
+    last_batches: usize,
 }
 
 impl Parallel {
+    #[inline(never)]
     fn solve(&mut self, bodies: &mut Bodies, islands: &mut Islands, equations: &mut Equations, contacts: &mut Contacts, rows: &mut [Row]) -> bool {
-        let count = equations.rows.len() + equations.external.len();
-        if count < PARALLEL_ROWS { return false; }
+        self.last_batches = 0;
+        let upper_work = equations.rows.len() * (parallel::SOLVER_CONTACT_ROW_WORK + parallel::SOLVER_CONTACT_BIAS_WORK)
+            + equations.external.len() * parallel::SOLVER_EXT_ROW_WORK;
+        if upper_work < parallel::SOLVER_MIN_TOTAL_WORK { return false; }
+        let max_workers = parallel::active_workers();
+        if max_workers < 2 { return false; }
 
-        self.sizes.resize(bodies.pos.len(), 0);
+        self.work.resize(bodies.pos.len(), 0);
         self.roots.clear();
+        let mut total_work = 0usize;
+        let mut largest_work = 0usize;
         let mut root = |[a, b]: [usize; 2]| islands.root(if bodies.inv_mass[a] != 0.0 { a } else { b });
-        for pair in equations.rows.iter().map(|r| [r.bodies[0] as usize, r.bodies[1] as usize]).chain(equations.external.iter().map(|(_, e)| e.row.bodies)) {
-            let id = root(pair);
-            if self.sizes[id] == 0 { self.roots.push(id); }
-            self.sizes[id] += 1;
+        for row in &equations.rows {
+            let id = root([row.bodies[0] as usize, row.bodies[1] as usize]);
+            if self.work[id] == 0 { self.roots.push(id); }
+            let w = parallel::SOLVER_CONTACT_ROW_WORK + usize::from(row.bias > 0.0) * parallel::SOLVER_CONTACT_BIAS_WORK;
+            self.work[id] += w;
+            total_work += w;
+            if self.work[id] > largest_work { largest_work = self.work[id]; }
         }
-        let jobs = if self.roots.len() > 1 {
-            self.roots.len().min(count / ROWS_PER_BATCH).min(rayon::current_num_threads())
-        } else { 1 };
-        if jobs < 2 {
-            for &id in &self.roots { self.sizes[id] = 0; }
+        for (_, equation) in &equations.external {
+            let id = root(equation.row.bodies);
+            if self.work[id] == 0 { self.roots.push(id); }
+            self.work[id] += parallel::SOLVER_EXT_ROW_WORK;
+            total_work += parallel::SOLVER_EXT_ROW_WORK;
+            if self.work[id] > largest_work { largest_work = self.work[id]; }
+        }
+        let plan = parallel::plan_solver(total_work, largest_work, self.roots.len(), max_workers);
+        if plan.workers < 2 {
+            for &id in &self.roots { self.work[id] = 0; }
             return false;
         }
-        self.roots.sort_unstable_by_key(|&id| (Reverse(self.sizes[id]), id));
+        // Longest-processing-time-first balancing by work (not row count) with deterministic tie-break.
+        self.roots.sort_unstable_by_key(|&id| (Reverse(self.work[id]), id));
         self.assigned.resize(bodies.pos.len(), 0);
         self.load.clear();
-        self.load.resize(jobs, 0);
+        self.load.resize(plan.batches, 0);
         for &id in &self.roots {
-            let job = self.load.iter().enumerate().min_by_key(|(_, size)| **size).expect("at least two batches").0;
-            self.load[job] += self.sizes[id];
+            let job = self.load.iter().enumerate().min_by_key(|(_, load)| **load).expect("at least two batches").0;
+            self.load[job] += self.work[id];
             self.assigned[id] = job;
-            self.sizes[id] = 0;
+            self.work[id] = 0;
         }
-        if self.batches.len() < jobs { self.batches.resize_with(jobs, Batch::default); }
-        let batches = &mut self.batches[..jobs];
+        if self.batches.len() < plan.batches { self.batches.resize_with(plan.batches, Batch::default); }
+        let batches = &mut self.batches[..plan.batches];
         for batch in &mut *batches {
             batch.equations.rows.clear();
             batch.equations.pos_rows.clear();
@@ -1295,13 +1541,16 @@ impl Parallel {
             let batch = self.assigned[root(entry.1.row.bodies)];
             batches[batch].equations.external.push(entry);
         }
-        self.local.resize(bodies.pos.len(), NO_SLOT);
-        for batch in &mut *batches { batch.gather(bodies, &mut self.local); }
-        batches.par_iter_mut().for_each(|batch| batch.equations.solve(&mut batch.velocity, &mut batch.correction));
+        let bodies_ref: &Bodies = bodies;
+        parallel::par_for_each_mut(batches, plan.workers, |_, batch| {
+            batch.gather(bodies_ref);
+            batch.equations.solve(&mut batch.velocity, &mut batch.correction);
+        });
         for batch in batches {
             batch.scatter(bodies);
             batch.equations.save(contacts, rows);
         }
+        self.last_batches = plan.batches;
         true
     }
 }
@@ -1309,7 +1558,7 @@ impl Parallel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{InstanceId, world::gravity::Body};
+    use crate::{InstanceId, world::{gravity::Body, physics::{body::Collider, broad::Broad, collide::{Pose, Shape}, contact::Material, sleep::Sleep}}};
     use glam::Mat3;
 
     #[test]
@@ -1327,13 +1576,14 @@ mod tests {
 
     #[test]
     fn rigid_physics_parallel_islands_match_a_serial_solve_with_a_shared_anchor() {
+        let row_count = parallel::SOLVER_MIN_TOTAL_WORK / parallel::SOLVER_EXT_ROW_WORK + 128;
         let run = |threads| {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
             pool.install(|| {
                 let mut bodies = Bodies::default();
                 let mut rows = Vec::new();
                 let world = InstanceId { index: 0, generation: 1 };
-                for i in 0..=PARALLEL_ROWS {
+                for i in 0..=row_count {
                     let part = InstanceId { index: i as u32 + 1, generation: 1 };
                     bodies.add(world, &[part], Body { mass: 2.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY }, i == 0);
                     if i == 0 { continue; }
@@ -1349,11 +1599,162 @@ mod tests {
                 let mut solver = Solver::default();
                 solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, 1.0 / 240.0, Vec3::ZERO);
                 assert_eq!(bodies.velocity.linear[0], Vec3::X * 7.0);
-                assert_eq!(solver.parallel.batches.len(), if threads == 1 { 0 } else { 2 });
-                (bodies.velocity.linear, bodies.velocity.spin, rows.iter().map(|r| r.impulse).collect::<Vec<_>>())
+                if threads == 1 {
+                    assert_eq!(solver.parallel.last_batches, 0);
+                } else {
+                    assert!(solver.parallel.last_batches >= 2);
+                }
+                (
+                    bodies.velocity.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect::<Vec<_>>(),
+                    bodies.velocity.spin.iter().map(|v| v.to_array().map(f32::to_bits)).collect::<Vec<_>>(),
+                    rows.iter().map(|r| r.impulse.to_bits()).collect::<Vec<_>>(),
+                )
             })
         };
-        assert_eq!(run(1), run(2));
+        let baseline = run(1);
+        for threads in [2, 4, 8] {
+            assert_eq!(baseline, run(threads), "solver mismatch at {threads} workers");
+        }
+    }
+
+    #[test]
+    fn rigid_physics_512_uncoupled_rows_and_skewed_islands_stay_serial() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build().unwrap();
+        pool.install(|| {
+            // 512 uncoupled external rows (movers-grouped): must stay strictly serial.
+            let mut bodies = Bodies::default();
+            let world = InstanceId { index: 0, generation: 1 };
+            let mut rows = Vec::new();
+            for i in 0..192 {
+                let part = InstanceId { index: i as u32 + 1, generation: 1 };
+                bodies.add(world, &[part], Body { mass: 2.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY }, false);
+                bodies.meta[i].prepared = true;
+            }
+            for i in 0..512 {
+                let body = i % 192;
+                rows.push(Row::single(body, Jacobian { linear: Vec3::X, angular: Vec3::ZERO }, 12.0, [-100.0, 100.0]));
+            }
+            let mut islands = Islands::default();
+            islands.begin(bodies.pos.len(), &bodies.awake);
+            let mut solver = Solver::default();
+            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, 1.0 / 240.0, Vec3::ZERO);
+            assert_eq!(solver.parallel.last_batches, 0);
+
+            // Skewed islands: one 7,000-row chain (84k >= 80k total) + 12 tiny 1-row islands -> off-critical work too small -> serial.
+            let mut bodies = Bodies::default();
+            let mut rows = Vec::new();
+            let chain_len = 7001;
+            for i in 0..(chain_len + 12) {
+                let part = InstanceId { index: i as u32 + 1, generation: 1 };
+                bodies.add(world, &[part], Body { mass: 2.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY }, false);
+                bodies.meta[i].prepared = true;
+            }
+            for i in 1..chain_len {
+                rows.push(Row::point([i - 1, i], [Vec3::X, -Vec3::X], Vec3::X, 0.5, [-100.0, 100.0]));
+            }
+            for i in chain_len..(chain_len + 12) {
+                rows.push(Row::single(i, Jacobian { linear: Vec3::Y, angular: Vec3::ZERO }, 1.0, [-50.0, 50.0]));
+            }
+            let mut islands = Islands::default();
+            islands.begin(bodies.pos.len(), &bodies.awake);
+            solver.step(&mut bodies, &mut Contacts::default(), &mut islands, &mut rows, 1.0 / 240.0, Vec3::ZERO);
+            assert_eq!(solver.parallel.last_batches, 0);
+        });
+    }
+
+    #[test]
+    fn rigid_physics_parallel_narrowphase_and_broadphase_bit_identical_across_workers() {
+        let run = |threads| {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            pool.install(|| {
+                let _step = parallel::begin_step();
+                let mut bodies = Bodies::default();
+                let world = InstanceId { index: 0, generation: 1 };
+                let mat = Material::from_properties([0.7, 0.5, 0.2, 1.0, 1.0, 0.0]);
+                // Static floor + 600 overlapping dynamic boxes + 40 resting boxes.
+                let floor_part = InstanceId { index: 1, generation: 1 };
+                let floor_id = bodies.add(world, &[floor_part], Body { mass: 1.0, centre: Vec3::new(0.0, -0.5, 0.0), inertia: Mat3::IDENTITY }, true);
+                bodies.part_pose.push(Pose::IDENTITY);
+                bodies.shapes.push(Collider {
+                    body: floor_id, part: floor_part, shape: Shape::Box { half: Vec3::new(200.0, 0.5, 200.0) },
+                    local: Pose::IDENTITY, from_body: Pose::IDENTITY, pose: Pose { pos: Vec3::new(0.0, -0.5, 0.0), rot: Mat3::IDENTITY },
+                    part_index: 0, centre: Vec3::ZERO, half: Vec3::new(200.0, 0.5, 200.0), group: 1, mask: u32::MAX, material: mat,
+                });
+                bodies.part_shapes.push(0..1);
+                bodies.meta[floor_id].shapes = 0..1;
+
+                for idx in 0..640usize {
+                    let col = idx % 10;
+                    let row = (idx / 10) % 16;
+                    let layer = idx / 160;
+                    let pos = Vec3::new(col as f32 * 0.55, 0.45 + layer as f32 * 0.9, row as f32 * 0.9);
+                    let part = InstanceId { index: idx as u32 + 2, generation: 1 };
+                    let id = bodies.add(world, &[part], Body { mass: 1.0, centre: pos, inertia: Mat3::IDENTITY }, false);
+                    bodies.meta[id].prepared = true;
+                    bodies.velocity.linear[id] = Vec3::new(0.1 * (col as f32 - 10.0), -2.0, 0.05 * row as f32);
+                    let shape_idx = bodies.shapes.len();
+                    let part_idx = bodies.part_pose.len();
+                    bodies.part_pose.push(Pose::IDENTITY);
+                    let half = Vec3::splat(0.5);
+                    let shape = if idx % 17 == 0 { Shape::Wedge { half } } else { Shape::Box { half } };
+                    bodies.shapes.push(Collider {
+                        body: id, part, shape, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
+                        pose: Pose { pos, rot: Mat3::IDENTITY }, part_index: part_idx, centre: Vec3::ZERO, half,
+                        group: 1, mask: u32::MAX, material: mat,
+                    });
+                    bodies.part_shapes.push(shape_idx..shape_idx + 1);
+                    bodies.meta[id].shapes = shape_idx..shape_idx + 1;
+                }
+                let mut sleep = Sleep::default();
+                sleep.reset(bodies.pos.len());
+                let mut sleep_islands = Islands::default();
+                sleep_islands.begin(bodies.pos.len(), &bodies.awake);
+                // Put the last 40 overlapping boxes into the resting tree so parallel broadphase
+                // also exercises `resting.overlaps` and deterministic `wake` order.
+                for id in (bodies.pos.len() - 40)..bodies.pos.len() {
+                    bodies.velocity.linear[id] = Vec3::ZERO;
+                    bodies.meta[id].last_linear = Vec3::ZERO;
+                    bodies.meta[id].contact = true;
+                    bodies.meta[id].quiet = 1.0;
+                }
+                assert!(sleep.finish(&mut bodies, &mut sleep_islands, 1.0 / 60.0, Vec3::ZERO));
+                bodies.awake.retain(|&id| !sleep.sleeping(id));
+                let mut broad = Broad::default();
+                broad.topology(&bodies);
+                broad.sleeping_changed(&bodies, &sleep);
+                broad.find(&bodies, 1.0 / 60.0, MARGIN, Some(Vec3::NEG_Y * 196.2));
+                assert!(broad.pairs.len() >= 1500);
+                assert!(!broad.wake.is_empty());
+                if threads == 1 {
+                    assert_eq!(broad.last_chunks, 0);
+                } else {
+                    assert!(broad.last_chunks >= 2, "expected parallel broadphase at {threads} workers");
+                }
+
+                let mut contacts = Contacts::default();
+                contacts.pairs(&broad.pairs);
+                let mut islands = Islands::default();
+                islands.begin(bodies.pos.len(), &bodies.awake);
+                let mut solver = Solver::default();
+                solver.step(&mut bodies, &mut contacts, &mut islands, &mut [], 1.0 / 240.0, Vec3::NEG_Y * (196.2 / 240.0));
+                if threads == 1 {
+                    assert_eq!(solver.narrow.last_chunks, 0);
+                } else {
+                    assert!(solver.narrow.last_chunks >= 2, "expected parallel narrowphase at {threads} workers");
+                }
+
+                let pairs_bits: Vec<(usize, usize)> = broad.pairs.iter().map(|p| (p.0, p.1)).collect();
+                let wake_bits = broad.wake.clone();
+                let lin_bits: Vec<[u32; 3]> = bodies.velocity.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect();
+                let spin_bits: Vec<[u32; 3]> = bodies.velocity.spin.iter().map(|v| v.to_array().map(f32::to_bits)).collect();
+                let corr_bits: Vec<[u32; 3]> = bodies.correction.linear.iter().map(|v| v.to_array().map(f32::to_bits)).collect();
+                (pairs_bits, wake_bits, lin_bits, spin_bits, corr_bits)
+            })
+        };
+        let baseline = run(1);
+        for threads in [2, 4, 8] {
+            assert_eq!(baseline, run(threads), "broadphase/narrowphase/solver mismatch at {threads} workers");
+        }
     }
 
     #[test]

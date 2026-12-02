@@ -1,5 +1,5 @@
 use glam::Vec3;
-use super::{body::{Bodies, BodyId, Collider}, sleep::Sleep};
+use super::{body::{Bodies, BodyId, Collider}, parallel, sleep::Sleep};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Bounds { lo: Vec3, hi: Vec3 }
@@ -81,6 +81,12 @@ impl Tree {
 pub(super) struct Pair(pub usize, pub usize);
 
 #[derive(Default)]
+struct BroadChunk {
+    pairs: Vec<Pair>,
+    wake: Vec<BodyId>,
+}
+
+#[derive(Default)]
 pub(super) struct Broad {
     fixed: Tree,
     static_shapes: Vec<usize>,
@@ -90,6 +96,9 @@ pub(super) struct Broad {
     swept: Vec<(u64, Bounds)>,
     epoch: u64,
     scratch: Vec<Proxy>,
+    chunks: Vec<BroadChunk>,
+    #[cfg(test)]
+    pub(super) last_chunks: usize,
     pub pairs: Vec<Pair>,
     pub wake: Vec<BodyId>,
 }
@@ -193,24 +202,109 @@ impl Broad {
         }
         self.pairs.clear();
         self.wake.clear();
-        let pairs = &mut self.pairs;
-        let mut pair = |a: usize, b: usize| {
-            let (sa, sb) = (&bodies.shapes[a], &bodies.shapes[b]);
-            if sa.body == sb.body || bodies.meta[sa.body].world != bodies.meta[sb.body].world || !sa.allows(sb) { return false; }
-            pairs.push(Pair(a.min(b), a.max(b)));
-            true
+        let active_len = self.active.len();
+        let plan = if active_len >= parallel::BROAD_MIN_ACTIVE {
+            let max_workers = parallel::active_workers();
+            if max_workers >= 2 {
+                parallel::plan_broadphase(self.estimate_find_work(), active_len, max_workers)
+            } else {
+                parallel::ChunkPlan { workers: 1, chunks: 1 }
+            }
+        } else {
+            parallel::ChunkPlan { workers: 1, chunks: 1 }
         };
-        for (i, a) in self.active.iter().enumerate() {
-            self.fixed.overlaps(a.bounds, |slot, piece| { pair(a.slot, self.by_slot[slot] + piece); });
-            self.resting.overlaps(a.bounds, |slot, piece| {
-                let index = self.by_slot[slot] + piece;
-                if pair(a.slot, index) { self.wake.push(bodies.shapes[index].body); }
-            });
-            for b in &self.active[i + 1..] {
-                if b.bounds.lo.x > a.bounds.hi.x { break; }
-                if a.bounds.overlaps(b.bounds) { pair(a.slot, b.slot); }
+        #[cfg(test)]
+        { self.last_chunks = 0; }
+        if plan.workers >= 2 {
+            self.find_parallel(bodies, plan);
+        } else {
+            let pairs = &mut self.pairs;
+            let mut pair = |a: usize, b: usize| {
+                let (sa, sb) = (&bodies.shapes[a], &bodies.shapes[b]);
+                if sa.body == sb.body || bodies.meta[sa.body].world != bodies.meta[sb.body].world || !sa.allows(sb) { return false; }
+                pairs.push(Pair(a.min(b), a.max(b)));
+                true
+            };
+            for (i, a) in self.active.iter().enumerate() {
+                self.fixed.overlaps(a.bounds, |slot, piece| { pair(a.slot, self.by_slot[slot] + piece); });
+                self.resting.overlaps(a.bounds, |slot, piece| {
+                    let index = self.by_slot[slot] + piece;
+                    if pair(a.slot, index) { self.wake.push(bodies.shapes[index].body); }
+                });
+                for b in &self.active[i + 1..] {
+                    if b.bounds.lo.x > a.bounds.hi.x { break; }
+                    if a.bounds.overlaps(b.bounds) { pair(a.slot, b.slot); }
+                }
             }
         }
         self.pairs.sort_unstable();
+    }
+
+    #[inline(never)]
+    fn estimate_find_work(&self) -> usize {
+        let n = self.active.len();
+        if n == 0 { return 0; }
+        let samples = 8.min(n);
+        let mut sweep_sum = 0usize;
+        for s in 0..samples {
+            let i = s * n / samples;
+            let hi_x = self.active[i].bounds.hi.x;
+            let mut count = 0usize;
+            for b in &self.active[i + 1..] {
+                if b.bounds.lo.x > hi_x { break; }
+                count += 1;
+                if count >= 256 { break; }
+            }
+            sweep_sum += count;
+        }
+        let avg_sweep = sweep_sum / samples;
+        let fixed_cost = if self.fixed.nodes.len() > 1 { self.fixed.nodes.len().ilog2() as usize * 2 } else { 1 };
+        let resting_cost = if self.resting.nodes.len() > 1 { self.resting.nodes.len().ilog2() as usize * 2 } else { 0 };
+        n.saturating_mul(avg_sweep + fixed_cost + resting_cost)
+    }
+
+    #[inline(never)]
+    fn find_parallel(&mut self, bodies: &Bodies, plan: parallel::ChunkPlan) {
+        let n = self.active.len();
+        let chunk_count = plan.chunks.min(parallel::MAX_CHUNKS).min(n);
+        if self.chunks.len() < chunk_count {
+            self.chunks.resize_with(chunk_count, BroadChunk::default);
+        }
+        let fixed = &self.fixed;
+        let resting = &self.resting;
+        let by_slot = &self.by_slot;
+        let active = &self.active;
+        let chunks = &mut self.chunks[..chunk_count];
+        parallel::par_for_each_mut(chunks, plan.workers, |c, chunk| {
+            chunk.pairs.clear();
+            chunk.wake.clear();
+            let start = c * n / chunk_count;
+            let end = (c + 1) * n / chunk_count;
+            let pairs = &mut chunk.pairs;
+            let mut push_pair = |a: usize, b: usize| {
+                let (sa, sb) = (&bodies.shapes[a], &bodies.shapes[b]);
+                if sa.body == sb.body || bodies.meta[sa.body].world != bodies.meta[sb.body].world || !sa.allows(sb) { return false; }
+                pairs.push(Pair(a.min(b), a.max(b)));
+                true
+            };
+            for (offset, a) in active[start..end].iter().enumerate() {
+                let i = start + offset;
+                fixed.overlaps(a.bounds, |slot, piece| { push_pair(a.slot, by_slot[slot] + piece); });
+                resting.overlaps(a.bounds, |slot, piece| {
+                    let index = by_slot[slot] + piece;
+                    if push_pair(a.slot, index) { chunk.wake.push(bodies.shapes[index].body); }
+                });
+                for b in &active[i + 1..] {
+                    if b.bounds.lo.x > a.bounds.hi.x { break; }
+                    if a.bounds.overlaps(b.bounds) { push_pair(a.slot, b.slot); }
+                }
+            }
+        });
+        for chunk in &mut self.chunks[..chunk_count] {
+            self.pairs.extend_from_slice(&chunk.pairs);
+            self.wake.extend_from_slice(&chunk.wake);
+        }
+        #[cfg(test)]
+        { self.last_chunks = chunk_count; }
     }
 }

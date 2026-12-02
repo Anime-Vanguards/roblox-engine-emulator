@@ -1,0 +1,1009 @@
+//! Dedicated affinity-aware warm worker pool and work-based scheduling policy for physics.
+//!
+//! Physics substeps run 4 times per 60 Hz frame with short microsecond-scale barriers. Sharing
+//! rayon's global I/O/precompile pool caused severe OS scheduler and Windows EcoQoS wake stalls
+//! (10–500 ms frames on loaded machines) and oversubscribed processes pinned by affinity masks.
+//! This module keeps physics threading isolated:
+//! - Workers are spawned lazily only when a scene exceeds a measured break-even work threshold;
+//!   small scenes and physics-off runs spawn zero threads and pay zero synchronization cost.
+//! - Dispatch uses a lock-free generation-stamped atomic work queue (`OPEN | in_flight | epoch`):
+//!   the calling thread runs work immediately alongside awake workers, closes `OPEN` as soon as
+//!   all tasks are claimed, and never blocks on a parked/EcoQoS worker that failed to wake in time.
+//! - Workers stay warm in a short bounded spin across substeps inside [`StepGuard`] and park
+//!   immediately on guard drop (before DOM publication and idle frames) for 0% idle CPU.
+//! - All parallel stages preserve deterministic item/island order so traces are bit-identical
+//!   regardless of worker count (1, 2, 4, 8) or adaptive contention throttling.
+
+use std::any::Any;
+use std::cell::{Cell, UnsafeCell};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::Instant;
+
+/// Maximum total participants (calling thread + up to 15 helper threads).
+pub(super) const MAX_WORKERS: usize = 16;
+const MAX_HELPERS: usize = MAX_WORKERS - 1;
+/// Default worker cap when `RAYON_NUM_THREADS` is unset (matches `serve::size_pool`).
+const DEFAULT_MAX_WORKERS: usize = 8;
+/// Maximum parallel work chunks per dispatch (fits on stack with zero heap allocation).
+pub(super) const MAX_CHUNKS: usize = 32;
+
+/// Solver work weights (1 unit ~= 1 scalar PGS equation sweep ~= 2-3 ns).
+pub(super) const SOLVER_EXT_ROW_WORK: usize = 12;
+pub(super) const SOLVER_CONTACT_ROW_WORK: usize = 36;
+pub(super) const SOLVER_CONTACT_BIAS_WORK: usize = 4;
+
+/// Solver break-even thresholds (calibrated against single-thread solve + gather/scatter cost).
+/// 512 uncoupled external rows (`movers-grouped`) = 6,144 units; 200-walker crowds (`walking-cost`
+/// ~14.4k ext, `walk-200` ~28.8k contacts); small 100-box / 200-ball piles (`perf/pile-100` ~56k,
+/// `perf/bowl-200` ~54k) all stay strictly serial. Multi-island piles (`pile-1000-fall` ~160k,
+/// `pile-3000-fall` ~480k) and two-wall `blast-500` (~140k) scale across cores.
+pub(super) const SOLVER_MIN_TOTAL_WORK: usize = 80_000;
+pub(super) const SOLVER_MIN_OFF_CRITICAL_WORK: usize = 36_000;
+pub(super) const SOLVER_TARGET_BATCH_WORK: usize = 32_000;
+
+/// Narrowphase break-even thresholds (1 unit ~= 1 Ball-Ball test ~= 3-4 ns).
+pub(super) const NARROW_MIN_PAIRS: usize = 64;
+pub(super) const NARROW_MIN_TOTAL_WORK: usize = 24_000;
+pub(super) const NARROW_TARGET_CHUNK_WORK: usize = 8_000;
+
+/// Broadphase break-even thresholds (1 unit ~= 1 AABB/BVH test ~= 3-5 ns).
+pub(super) const BROAD_MIN_ACTIVE: usize = 384;
+pub(super) const BROAD_MIN_TOTAL_WORK: usize = 40_000;
+pub(super) const BROAD_TARGET_CHUNK_WORK: usize = 16_000;
+
+// Bounded warm spin durations (ns): keep workers hot across back-to-back substeps inside a frame,
+// but park immediately when a step ends or if the main thread is delayed. Under OS EcoQoS / idle
+// priority (e.g. background job rate-limiting), keep spin windows tiny so idle spins never consume
+// CPU rate-control quota.
+const WORKER_WARM_SPIN_NS: u64 = 150_000;
+const ECO_WORKER_WARM_SPIN_NS: u64 = 15_000;
+const MAIN_JOIN_SPIN_NS: u64 = 80_000;
+const ECO_MAIN_JOIN_SPIN_NS: u64 = 20_000;
+
+// Refresh OS affinity / EcoQoS budget once every 64 frames (~1 s at 60 Hz) instead of making
+// Win32 syscalls on every 60 Hz frame of tiny scenes.
+const BUDGET_REFRESH_FRAMES: u32 = 64;
+
+// Adaptive EcoQoS / contention guard: if joining in-flight workers stalls (either exceeding half of
+// main's own work or hitting an absolute OS-preemption tail stall beyond any single balanced chunk),
+// halve the active worker cap and back off exponentially (`base << level`, up to 8x) before probing.
+const STALL_WAIT_NS: u64 = 1_000_000;
+const ECO_STALL_WAIT_NS: u64 = 350_000;
+const HARD_STALL_WAIT_NS: u64 = 2_500_000;
+const ECO_HARD_STALL_WAIT_NS: u64 = 1_000_000;
+const THROTTLE_COOLDOWN_FRAMES: u32 = 16;
+const ECO_THROTTLE_COOLDOWN_FRAMES: u32 = 32;
+const MAX_BACKOFF_SHIFT: u32 = 3;
+
+// `state` bit layout: bit 0 = OPEN, bits 1..EPOCH_SHIFT = in_flight, bits EPOCH_SHIFT.. = epoch.
+#[cfg(target_pointer_width = "64")]
+const EPOCH_SHIFT: u32 = 16;
+#[cfg(not(target_pointer_width = "64"))]
+const EPOCH_SHIFT: u32 = 12;
+
+const OPEN_BIT: usize = 1;
+const IN_FLIGHT_ONE: usize = 2;
+const IN_FLIGHT_MASK: usize = ((1usize << EPOCH_SHIFT) - 1) & !OPEN_BIT;
+const EPOCH_MASK: usize = usize::MAX >> EPOCH_SHIFT;
+
+/// Planned batch/worker counts for the parallel island solver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SolverPlan {
+    pub workers: usize,
+    pub batches: usize,
+}
+
+/// Planned worker and chunk counts for parallel narrowphase or broadphase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ChunkPlan {
+    pub workers: usize,
+    pub chunks: usize,
+}
+
+/// Decide worker and batch counts for the island solver using work units and Amdahl critical path.
+/// Never splits when total work is below break-even or when work outside the largest island
+/// (`total_work - largest_work`) cannot repay dispatch and gather/scatter overhead.
+pub(super) fn plan_solver(total_work: usize, largest_work: usize, island_count: usize, max_workers: usize) -> SolverPlan {
+    if max_workers < 2 || island_count < 2 || total_work < SOLVER_MIN_TOTAL_WORK {
+        return SolverPlan { workers: 1, batches: 1 };
+    }
+    let off_critical = total_work.saturating_sub(largest_work);
+    if off_critical < SOLVER_MIN_OFF_CRITICAL_WORK {
+        return SolverPlan { workers: 1, batches: 1 };
+    }
+    // Makespan is lower-bounded by `largest_work`; workers past `ceil(total_work / largest_work)`
+    // cannot shrink the critical path.
+    let critical_cap = total_work.div_ceil(largest_work.max(1));
+    let work_cap = (total_work / SOLVER_TARGET_BATCH_WORK).min(1 + off_critical / SOLVER_MIN_OFF_CRITICAL_WORK);
+    let workers = max_workers.min(island_count).min(critical_cap).min(work_cap);
+    if workers < 2 {
+        return SolverPlan { workers: 1, batches: 1 };
+    }
+    // When islands are small relative to a worker's share, emit 2x micro-batches so dynamic atomic
+    // claiming balances irregular convergence and tolerates OS preemption without stalling.
+    let batches = if largest_work.saturating_mul(workers).saturating_mul(2) <= total_work {
+        (workers * 2).min(island_count).min(total_work / SOLVER_TARGET_BATCH_WORK).min(MAX_CHUNKS).max(workers)
+    } else {
+        workers.min(MAX_CHUNKS)
+    };
+    SolverPlan { workers, batches }
+}
+
+/// Decide worker and chunk counts for narrowphase pair evaluation.
+pub(super) fn plan_narrowphase(total_work: usize, pair_count: usize, max_workers: usize) -> ChunkPlan {
+    if max_workers < 2 || pair_count < NARROW_MIN_PAIRS || total_work < NARROW_MIN_TOTAL_WORK {
+        return ChunkPlan { workers: 1, chunks: 1 };
+    }
+    let workers = max_workers.min(total_work / NARROW_TARGET_CHUNK_WORK).min(pair_count);
+    if workers < 2 {
+        return ChunkPlan { workers: 1, chunks: 1 };
+    }
+    let min_chunk_work = (NARROW_TARGET_CHUNK_WORK / 2).max(1);
+    let chunks = (workers * 2).min(total_work / min_chunk_work).min(pair_count).min(MAX_CHUNKS).max(workers);
+    ChunkPlan { workers, chunks }
+}
+
+/// Decide worker and chunk counts for broadphase active-proxy queries.
+pub(super) fn plan_broadphase(total_work: usize, active_count: usize, max_workers: usize) -> ChunkPlan {
+    if max_workers < 2 || active_count < BROAD_MIN_ACTIVE || total_work < BROAD_MIN_TOTAL_WORK {
+        return ChunkPlan { workers: 1, chunks: 1 };
+    }
+    let workers = max_workers.min(total_work / BROAD_TARGET_CHUNK_WORK);
+    if workers < 2 {
+        return ChunkPlan { workers: 1, chunks: 1 };
+    }
+    let chunks = (workers * 4).min(active_count / 32).min(MAX_CHUNKS).max(workers);
+    ChunkPlan { workers, chunks }
+}
+
+/// Detect usable logical CPUs and OS throttling (EcoQoS / idle priority) for this process.
+#[cfg(windows)]
+fn host_cpu_budget() -> (usize, bool) {
+    #[repr(C)]
+    struct PowerThrottlingState {
+        version: u32,
+        control_mask: u32,
+        state_mask: u32,
+    }
+    const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+    const PROCESS_POWER_THROTTLING: u32 = 4;
+    const EXECUTION_SPEED: u32 = 0x1;
+
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn GetProcessAffinityMask(process: *mut std::ffi::c_void, process_mask: *mut usize, system_mask: *mut usize) -> i32;
+        fn GetPriorityClass(process: *mut std::ffi::c_void) -> u32;
+        fn GetProcessInformation(process: *mut std::ffi::c_void, class: u32, info: *mut std::ffi::c_void, size: u32) -> i32;
+    }
+
+    let avail = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut process_mask = 0usize;
+    let mut system_mask = 0usize;
+    let mut throttle = PowerThrottlingState { version: 1, control_mask: 0, state_mask: 0 };
+    // Safety: `GetCurrentProcess` returns a valid pseudo-handle; all output buffers are valid stack
+    // locals matching the exact documented Win32 sizes.
+    let (aff_ok, prio, eco_ok) = unsafe {
+        let proc = GetCurrentProcess();
+        let aff = GetProcessAffinityMask(proc, &mut process_mask, &mut system_mask);
+        let p = GetPriorityClass(proc);
+        let eco = GetProcessInformation(
+            proc,
+            PROCESS_POWER_THROTTLING,
+            (&mut throttle as *mut PowerThrottlingState).cast(),
+            std::mem::size_of::<PowerThrottlingState>() as u32,
+        );
+        (aff, p, eco)
+    };
+    let cpus = if aff_ok != 0 && process_mask != 0 {
+        (process_mask.count_ones() as usize).min(avail)
+    } else {
+        avail
+    };
+    let eco = prio == IDLE_PRIORITY_CLASS
+        || (eco_ok != 0 && (throttle.state_mask & EXECUTION_SPEED) != 0);
+    (cpus.max(1), eco)
+}
+
+#[cfg(not(windows))]
+fn host_cpu_budget() -> (usize, bool) {
+    (std::thread::available_parallelism().map_or(1, |n| n.get()).max(1), false)
+}
+
+/// Cached `RAYON_NUM_THREADS` override (process env does not change during a run).
+fn env_num_threads() -> Option<usize> {
+    static ENV_THREADS: OnceLock<Option<usize>> = OnceLock::new();
+    *ENV_THREADS.get_or_init(|| std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok()))
+}
+
+/// Effective worker limit and OS-throttling state for the calling thread.
+/// Respects explicit `rayon::ThreadPool::install` contexts (unit tests), `RAYON_NUM_THREADS`,
+/// live CPU affinity masks, and OS EcoQoS / idle-priority throttling.
+fn effective_budget() -> (usize, bool) {
+    if rayon::current_thread_index().is_some() {
+        return (rayon::current_num_threads().clamp(1, MAX_WORKERS), false);
+    }
+    let env = env_num_threads();
+    if let Some(n) = env && n <= 1 {
+        return (1, false);
+    }
+    let (cpus, eco) = host_cpu_budget();
+    if let Some(n) = env {
+        return (n.clamp(1, MAX_WORKERS), eco);
+    }
+    // Under OS EcoQoS / idle priority, stay within physical cores (avoid SMT oversubscription and
+    // Windows Job Object CPU rate-control freezes); otherwise scale up to `DEFAULT_MAX_WORKERS`.
+    let cap = if eco {
+        (cpus / 2).clamp(1, 4)
+    } else {
+        cpus.clamp(1, DEFAULT_MAX_WORKERS)
+    };
+    (cap, eco)
+}
+
+/// Current worker budget visible to physics stages inside or outside a [`StepGuard`].
+pub(super) fn max_workers() -> usize {
+    STEP_TLS.with(|tls| {
+        if tls.depth.get() > 0 {
+            tls.max_workers.get()
+        } else {
+            effective_budget().0
+        }
+    })
+}
+
+/// Effective worker budget after applying the pool's adaptive contention cap (if leased).
+pub(super) fn active_workers() -> usize {
+    let base = max_workers();
+    if base < 2 {
+        return 1;
+    }
+    // Inside explicit test pools (`rayon::ThreadPool::install`), honor the exact requested count.
+    if rayon::current_thread_index().is_some() {
+        return base;
+    }
+    if let Some(pool) = POOL.get() {
+        base.min(pool.throttle_cap.load(Ordering::Relaxed).max(1))
+    } else {
+        base
+    }
+}
+
+struct StepTls {
+    depth: Cell<u32>,
+    step_id: Cell<u64>,
+    max_workers: Cell<usize>,
+    eco: Cell<bool>,
+    holds_pool: Cell<bool>,
+    refresh_countdown: Cell<u32>,
+}
+
+thread_local! {
+    static STEP_TLS: StepTls = const {
+        StepTls {
+            depth: Cell::new(0),
+            step_id: Cell::new(0),
+            max_workers: Cell::new(1),
+            eco: Cell::new(false),
+            holds_pool: Cell::new(false),
+            refresh_countdown: Cell::new(0),
+        }
+    };
+}
+
+/// Non-zero monotonic step identifier while inside a [`StepGuard`], or `0` outside one.
+pub(super) fn step_id() -> u64 {
+    STEP_TLS.with(|tls| if tls.depth.get() > 0 { tls.step_id.get() } else { 0 })
+}
+
+/// RAII frame guard spanning the substep loop of `Physics::advance`.
+/// Zero-cost on small frames (never touches globals or atomics unless a stage actually dispatches).
+/// Dropping before publication immediately clears `keep_warm` so workers park with 0% CPU.
+pub(super) struct StepGuard {
+    outer: bool,
+}
+
+pub(super) fn begin_step() -> StepGuard {
+    let outer = STEP_TLS.with(|tls| {
+        let depth = tls.depth.get();
+        tls.depth.set(depth + 1);
+        if depth == 0 {
+            let next = tls.step_id.get().wrapping_add(1);
+            tls.step_id.set(if next == 0 { 1 } else { next });
+            let (workers, eco) = if rayon::current_thread_index().is_some() {
+                (rayon::current_num_threads().clamp(1, MAX_WORKERS), false)
+            } else {
+                let countdown = tls.refresh_countdown.get();
+                if countdown == 0 {
+                    let budget = effective_budget();
+                    tls.max_workers.set(budget.0);
+                    tls.eco.set(budget.1);
+                    tls.refresh_countdown.set(BUDGET_REFRESH_FRAMES - 1);
+                    budget
+                } else {
+                    tls.refresh_countdown.set(countdown - 1);
+                    (tls.max_workers.get(), tls.eco.get())
+                }
+            };
+            tls.max_workers.set(workers);
+            tls.eco.set(eco);
+            tls.holds_pool.set(false);
+            if let Some(pool) = POOL.get() {
+                pool.eco_mode.store(eco, Ordering::Relaxed);
+                pool.tick_cooldown();
+            }
+            true
+        } else {
+            false
+        }
+    });
+    StepGuard { outer }
+}
+
+impl Drop for StepGuard {
+    fn drop(&mut self) {
+        STEP_TLS.with(|tls| {
+            let depth = tls.depth.get();
+            tls.depth.set(depth.saturating_sub(1));
+            if self.outer && tls.holds_pool.replace(false) && let Some(pool) = POOL.get() {
+                pool.release();
+            }
+        });
+    }
+}
+
+/// Run `f(index)` for every `index` in `0..task_count`, using up to `requested_workers` threads
+/// (including the calling thread). Falls back cleanly to serial execution when `task_count < 2`,
+/// `requested_workers < 2`, or another thread already holds the pool lease.
+pub(super) fn dispatch(task_count: usize, requested_workers: usize, f: impl Fn(usize) + Sync) {
+    if task_count < 2 || requested_workers < 2 {
+        for idx in 0..task_count {
+            f(idx);
+        }
+        return;
+    }
+    let limit = requested_workers.min(max_workers()).min(task_count).min(MAX_WORKERS);
+    if limit < 2 {
+        for idx in 0..task_count {
+            f(idx);
+        }
+        return;
+    }
+
+    let pool = POOL.get_or_init(PhysicsPool::new);
+    let in_step = STEP_TLS.with(|tls| tls.depth.get() > 0);
+    let mut single_shot_release = false;
+
+    if in_step {
+        let already = STEP_TLS.with(|tls| tls.holds_pool.get());
+        if !already {
+            let eco = STEP_TLS.with(|tls| tls.eco.get());
+            if !pool.try_acquire(true, eco) {
+                for idx in 0..task_count {
+                    f(idx);
+                }
+                return;
+            }
+            STEP_TLS.with(|tls| tls.holds_pool.set(true));
+        }
+    } else {
+        let eco = effective_budget().1;
+        if !pool.try_acquire(false, eco) {
+            for idx in 0..task_count {
+                f(idx);
+            }
+            return;
+        }
+        single_shot_release = true;
+    }
+
+    struct SingleShotGuard<'a>(&'a PhysicsPool, bool);
+    impl Drop for SingleShotGuard<'_> {
+        fn drop(&mut self) {
+            if self.1 {
+                self.0.release();
+            }
+        }
+    }
+    let _single = SingleShotGuard(pool, single_shot_release);
+
+    let in_test_pool = rayon::current_thread_index().is_some();
+    let workers = if in_test_pool {
+        limit
+    } else {
+        limit.min(pool.throttle_cap.load(Ordering::Relaxed).max(1))
+    };
+    if workers < 2 {
+        for idx in 0..task_count {
+            f(idx);
+        }
+        return;
+    }
+
+    pool.run_scoped(task_count, workers, in_test_pool, &f);
+}
+
+struct SyncMutPtr<T>(*mut T);
+impl<T> SyncMutPtr<T> {
+    #[inline]
+    fn as_ptr(&self) -> *mut T {
+        self.0
+    }
+}
+// Safety: `par_for_each_mut` only creates `&mut T` at distinct indices `idx` guaranteed unique by
+// `dispatch`'s monotonic `next_task.fetch_add(1)` bijection, and joins all workers before returning.
+unsafe impl<T: Send> Send for SyncMutPtr<T> {}
+unsafe impl<T: Send> Sync for SyncMutPtr<T> {}
+
+/// Run `f(index, &mut slice[index])` across disjoint elements of `slice` in parallel.
+pub(super) fn par_for_each_mut<T: Send>(slice: &mut [T], requested_workers: usize, f: impl Fn(usize, &mut T) + Sync) {
+    let len = slice.len();
+    if len < 2 || requested_workers < 2 {
+        for (idx, item) in slice.iter_mut().enumerate() {
+            f(idx, item);
+        }
+        return;
+    }
+    let ptr = SyncMutPtr(slice.as_mut_ptr());
+    dispatch(len, requested_workers, |idx| {
+        debug_assert!(idx < len);
+        // Safety: `dispatch` visits each `idx in 0..len` at most once across all threads, and
+        // `run_scoped` joins every active worker before returning, so `&mut *ptr.as_ptr().add(idx)`
+        // is uniquely borrowed, valid, aligned, and lives strictly within `slice`'s lifetime.
+        let item = unsafe { &mut *ptr.as_ptr().add(idx) };
+        f(idx, item);
+    });
+}
+
+#[repr(align(64))]
+struct HotAtomics {
+    state: AtomicUsize,
+    next_task: AtomicUsize,
+    active_helpers: AtomicUsize,
+}
+
+#[derive(Clone, Copy)]
+struct JobDescriptor {
+    func: fn(*const (), usize),
+    data: *const (),
+    task_count: usize,
+}
+
+#[repr(align(64))]
+struct JobSlot {
+    desc: UnsafeCell<JobDescriptor>,
+    keep_warm: AtomicBool,
+}
+
+struct WorkerWake {
+    mutex: Mutex<bool>,
+    cond: Condvar,
+}
+
+impl WorkerWake {
+    fn new() -> Self {
+        Self { mutex: Mutex::new(false), cond: Condvar::new() }
+    }
+}
+
+struct PhysicsPool {
+    hot: HotAtomics,
+    job: JobSlot,
+    busy: AtomicBool,
+    eco_mode: AtomicBool,
+    parked_mask: AtomicU32,
+    spawned: AtomicUsize,
+    throttle_cap: AtomicUsize,
+    cooldown_frames: AtomicU32,
+    backoff_level: AtomicU32,
+    epoch: AtomicUsize,
+    spawn_lock: Mutex<()>,
+    main_waiting: AtomicBool,
+    main_wait: (Mutex<()>, Condvar),
+    wakes: [WorkerWake; MAX_HELPERS],
+    has_panic: AtomicBool,
+    panic_slot: Mutex<Option<Box<dyn Any + Send>>>,
+}
+
+// Safety: `PhysicsPool` is only ever stored in a `static OnceLock` (never moved after worker
+// threads spawn), and `job.desc` is only mutated by the single thread holding `busy == true`
+// while `state` has `OPEN == 0 && in_flight == 0`. Workers only read `job.desc` after an
+// `Acquire` CAS increments `in_flight` while `OPEN == 1`, and finish reading before decrementing
+// `in_flight`.
+unsafe impl Send for PhysicsPool {}
+unsafe impl Sync for PhysicsPool {}
+
+static POOL: OnceLock<PhysicsPool> = OnceLock::new();
+
+impl PhysicsPool {
+    fn new() -> Self {
+        Self {
+            hot: HotAtomics { state: AtomicUsize::new(0), next_task: AtomicUsize::new(0), active_helpers: AtomicUsize::new(0) },
+            job: JobSlot {
+                desc: UnsafeCell::new(JobDescriptor { func: noop_job, data: std::ptr::null(), task_count: 0 }),
+                keep_warm: AtomicBool::new(false),
+            },
+            busy: AtomicBool::new(false),
+            eco_mode: AtomicBool::new(false),
+            parked_mask: AtomicU32::new(0),
+            spawned: AtomicUsize::new(0),
+            throttle_cap: AtomicUsize::new(MAX_WORKERS),
+            cooldown_frames: AtomicU32::new(0),
+            backoff_level: AtomicU32::new(0),
+            epoch: AtomicUsize::new(0),
+            spawn_lock: Mutex::new(()),
+            main_waiting: AtomicBool::new(false),
+            main_wait: (Mutex::new(()), Condvar::new()),
+            wakes: std::array::from_fn(|_| WorkerWake::new()),
+            has_panic: AtomicBool::new(false),
+            panic_slot: Mutex::new(None),
+        }
+    }
+
+    fn try_acquire(&self, keep_warm: bool, eco: bool) -> bool {
+        if self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            self.eco_mode.store(eco, Ordering::Relaxed);
+            self.job.keep_warm.store(keep_warm, Ordering::Release);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn tick_cooldown(&self) {
+        let cur = self.throttle_cap.load(Ordering::Relaxed);
+        if cur >= MAX_WORKERS {
+            return;
+        }
+        let rem = self.cooldown_frames.load(Ordering::Relaxed);
+        if rem > 1 {
+            self.cooldown_frames.store(rem - 1, Ordering::Relaxed);
+        } else {
+            let next = (cur + 1).min(MAX_WORKERS);
+            let cooldown = if self.eco_mode.load(Ordering::Relaxed) {
+                ECO_THROTTLE_COOLDOWN_FRAMES
+            } else {
+                THROTTLE_COOLDOWN_FRAMES
+            };
+            self.throttle_cap.store(next, Ordering::Relaxed);
+            if next >= MAX_WORKERS {
+                self.cooldown_frames.store(0, Ordering::Relaxed);
+                self.backoff_level.store(0, Ordering::Relaxed);
+            } else {
+                self.cooldown_frames.store(cooldown, Ordering::Relaxed);
+            }
+        }
+    }
+
+    fn release(&self) {
+        self.job.keep_warm.store(false, Ordering::Release);
+        self.busy.store(false, Ordering::Release);
+    }
+
+    fn ensure_helpers(&self, needed: usize) {
+        let target = needed.min(MAX_HELPERS);
+        if self.spawned.load(Ordering::Acquire) >= target {
+            return;
+        }
+        let _guard = self.spawn_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut count = self.spawned.load(Ordering::Relaxed);
+        while count < target {
+            let id = count;
+            let spawned = std::thread::Builder::new()
+                .name(format!("ree-phys-{id}"))
+                .stack_size(1024 * 1024)
+                .spawn(move || {
+                    if let Some(pool) = POOL.get() {
+                        pool.worker_loop(id);
+                    }
+                });
+            if spawned.is_err() {
+                break;
+            }
+            count += 1;
+            self.spawned.store(count, Ordering::Release);
+        }
+    }
+
+    fn wake_helpers(&self, needed: usize) {
+        let count = needed.min(self.spawned.load(Ordering::Acquire)).min(MAX_HELPERS);
+        if count == 0 {
+            return;
+        }
+        let need_mask = (1u32 << count) - 1;
+        let mut to_wake = self.parked_mask.load(Ordering::SeqCst) & need_mask;
+        while to_wake != 0 {
+            let id = to_wake.trailing_zeros() as usize;
+            to_wake &= to_wake - 1;
+            let wake = &self.wakes[id];
+            let mut flag = wake.mutex.lock().unwrap_or_else(|e| e.into_inner());
+            *flag = true;
+            wake.cond.notify_one();
+        }
+    }
+
+    fn run_scoped<F: Fn(usize) + Sync>(&self, task_count: usize, workers: usize, in_test_pool: bool, f: &F) {
+        fn trampoline<F: Fn(usize) + Sync>(data: *const (), idx: usize) {
+            // Safety: `data` points to `f: &F` on the calling thread's stack, which remains valid
+            // until `WaitGuard::drop` observes `in_flight == 0` with `Acquire` ordering.
+            let closure = unsafe { &*(data as *const F) };
+            closure(idx);
+        }
+
+        let helpers = workers.saturating_sub(1).min(MAX_HELPERS);
+        self.ensure_helpers(helpers);
+        let available_helpers = self.spawned.load(Ordering::Acquire).min(helpers);
+        if available_helpers == 0 {
+            for idx in 0..task_count {
+                f(idx);
+            }
+            return;
+        }
+
+        debug_assert_eq!(self.hot.state.load(Ordering::Acquire) & (OPEN_BIT | IN_FLIGHT_MASK), 0);
+
+        let next_epoch = {
+            let mut e = (self.epoch.load(Ordering::Relaxed) + 1) & EPOCH_MASK;
+            if e == 0 {
+                e = 1;
+            }
+            self.epoch.store(e, Ordering::Relaxed);
+            e
+        };
+
+        // Clear any stale panic left by an earlier caller-side unwind before opening a new epoch.
+        if self.has_panic.swap(false, Ordering::Acquire) {
+            *self.panic_slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        // Safety: no worker can read `job.desc` while `OPEN == 0 && in_flight == 0`.
+        unsafe {
+            *self.job.desc.get() = JobDescriptor {
+                func: trampoline::<F>,
+                data: (f as *const F).cast::<()>(),
+                task_count,
+            };
+        }
+        self.hot.next_task.store(0, Ordering::Relaxed);
+        self.hot.active_helpers.store(available_helpers, Ordering::Relaxed);
+
+        let t_start = if in_test_pool { None } else { Some(Instant::now()) };
+        // `SeqCst` pairs with workers' `parked_mask.fetch_or(SeqCst)` + `state.load(SeqCst)` so
+        // no wake can be lost, and publishes `job.desc`, `next_task`, and `active_helpers`.
+        self.hot.state.store((next_epoch << EPOCH_SHIFT) | OPEN_BIT, Ordering::SeqCst);
+
+        struct WaitGuard<'a> {
+            pool: &'a PhysicsPool,
+            t_start: Option<Instant>,
+            workers: usize,
+        }
+
+        impl Drop for WaitGuard<'_> {
+            fn drop(&mut self) {
+                let t_main_done = self.t_start.map(|_| Instant::now());
+                // Close `OPEN` so no delayed/EcoQoS worker can enter this epoch anymore.
+                let prev = self.pool.hot.state.fetch_and(!OPEN_BIT, Ordering::SeqCst);
+                let mut in_flight = (prev & IN_FLIGHT_MASK) >> 1;
+                if in_flight != 0 {
+                    let spin_limit = if self.pool.eco_mode.load(Ordering::Relaxed) {
+                        ECO_MAIN_JOIN_SPIN_NS
+                    } else {
+                        MAIN_JOIN_SPIN_NS
+                    };
+                    let spin_start = Instant::now();
+                    loop {
+                        for _ in 0..32 {
+                            std::hint::spin_loop();
+                            in_flight = (self.pool.hot.state.load(Ordering::Acquire) & IN_FLIGHT_MASK) >> 1;
+                            if in_flight == 0 {
+                                break;
+                            }
+                        }
+                        if in_flight == 0 {
+                            break;
+                        }
+                        if spin_start.elapsed().as_nanos() as u64 >= spin_limit {
+                            let mut guard = self.pool.main_wait.0.lock().unwrap_or_else(|e| e.into_inner());
+                            self.pool.main_waiting.store(true, Ordering::SeqCst);
+                            loop {
+                                in_flight = (self.pool.hot.state.load(Ordering::SeqCst) & IN_FLIGHT_MASK) >> 1;
+                                if in_flight == 0 {
+                                    break;
+                                }
+                                guard = self.pool.main_wait.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+                            }
+                            self.pool.main_waiting.store(false, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+                if let (Some(t0), Some(t1)) = (self.t_start, t_main_done) {
+                    let wait_ns = t1.elapsed().as_nanos() as u64;
+                    let work_ns = t1.saturating_duration_since(t0).as_nanos() as u64;
+                    let eco = self.pool.eco_mode.load(Ordering::Relaxed);
+                    let stall_limit = if eco { ECO_STALL_WAIT_NS } else { STALL_WAIT_NS };
+                    let hard_stall_limit = if eco { ECO_HARD_STALL_WAIT_NS } else { HARD_STALL_WAIT_NS };
+                    if wait_ns > stall_limit && (wait_ns.saturating_mul(2) > work_ns || wait_ns > hard_stall_limit) {
+                        let reduced = (self.workers / 2).max(1);
+                        let shift = self.pool.backoff_level.fetch_add(1, Ordering::Relaxed).min(MAX_BACKOFF_SHIFT);
+                        let base = if eco { ECO_THROTTLE_COOLDOWN_FRAMES } else { THROTTLE_COOLDOWN_FRAMES };
+                        let cooldown = base << shift;
+                        self.pool.throttle_cap.store(reduced, Ordering::Relaxed);
+                        self.pool.cooldown_frames.store(cooldown, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+
+        let guard = WaitGuard { pool: self, t_start, workers };
+        self.wake_helpers(available_helpers);
+
+        // Calling thread claims task 0 first (critical-path batch in solver) and helps finish all
+        // remaining tasks so slow-waking workers never stall the frame.
+        loop {
+            if self.hot.next_task.load(Ordering::Relaxed) >= task_count {
+                break;
+            }
+            let idx = self.hot.next_task.fetch_add(1, Ordering::Relaxed);
+            if idx >= task_count {
+                break;
+            }
+            f(idx);
+        }
+
+        drop(guard);
+
+        if self.has_panic.swap(false, Ordering::Acquire) {
+            let worker_panic = self.panic_slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(payload) = worker_panic {
+                resume_unwind(payload);
+            }
+        }
+    }
+
+    fn worker_loop(&self, id: usize) {
+        let mut last_epoch = 0usize;
+        let bit = 1u32 << id;
+        let wake = &self.wakes[id];
+
+        loop {
+            let s = self.hot.state.load(Ordering::Acquire);
+            let epoch = s >> EPOCH_SHIFT;
+            let active = self.hot.active_helpers.load(Ordering::Relaxed);
+            if (s & OPEN_BIT) != 0 && epoch != last_epoch {
+                if id >= active {
+                    // Surplus helper for this smaller dispatch: skip this epoch and park immediately
+                    // so we neither contend on the queue nor burn warm-spin CPU.
+                    last_epoch = epoch;
+                } else if self.hot.state.compare_exchange_weak(s, s + IN_FLIGHT_ONE, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+                    last_epoch = epoch;
+
+                    struct FlightGuard<'a>(&'a PhysicsPool);
+                    impl Drop for FlightGuard<'_> {
+                        fn drop(&mut self) {
+                            let prev = self.0.hot.state.fetch_sub(IN_FLIGHT_ONE, Ordering::SeqCst);
+                            let was_closed = (prev & OPEN_BIT) == 0;
+                            let was_last = ((prev & IN_FLIGHT_MASK) >> 1) == 1;
+                            if was_closed && was_last && self.0.main_waiting.load(Ordering::SeqCst) {
+                                let _guard = self.0.main_wait.0.lock().unwrap_or_else(|e| e.into_inner());
+                                self.0.main_wait.1.notify_one();
+                            }
+                        }
+                    }
+                    let _flight = FlightGuard(self);
+
+                    // Safety: `Acquire` CAS succeeded while `OPEN == 1`, guaranteeing `job.desc`
+                    // was published by main's `SeqCst` store and remains immutable until `_flight` drops.
+                    let desc = unsafe { *self.job.desc.get() };
+                    let ran = catch_unwind(AssertUnwindSafe(|| {
+                        loop {
+                            if self.hot.next_task.load(Ordering::Relaxed) >= desc.task_count {
+                                break;
+                            }
+                            let idx = self.hot.next_task.fetch_add(1, Ordering::Relaxed);
+                            if idx >= desc.task_count {
+                                break;
+                            }
+                            (desc.func)(desc.data, idx);
+                        }
+                    }));
+                    if let Err(payload) = ran {
+                        let mut slot = self.panic_slot.lock().unwrap_or_else(|e| e.into_inner());
+                        if slot.is_none() {
+                            *slot = Some(payload);
+                            self.has_panic.store(true, Ordering::Release);
+                        }
+                    }
+                    continue;
+                } else {
+                    std::hint::spin_loop();
+                    continue;
+                }
+            }
+
+            // Stay hot across back-to-back substeps while a physics step is active and this helper
+            // is within the current active worker count; surplus helpers park immediately.
+            if self.job.keep_warm.load(Ordering::Acquire) && id < self.hot.active_helpers.load(Ordering::Relaxed) {
+                let spin_limit = if self.eco_mode.load(Ordering::Relaxed) {
+                    ECO_WORKER_WARM_SPIN_NS
+                } else {
+                    WORKER_WARM_SPIN_NS
+                };
+                let spin_start = Instant::now();
+                let mut found = false;
+                while self.job.keep_warm.load(Ordering::Relaxed) {
+                    for _ in 0..64 {
+                        std::hint::spin_loop();
+                        let next = self.hot.state.load(Ordering::Relaxed);
+                        if (next & OPEN_BIT) != 0 && (next >> EPOCH_SHIFT) != last_epoch {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if found || spin_start.elapsed().as_nanos() as u64 >= spin_limit {
+                        break;
+                    }
+                }
+                if found {
+                    continue;
+                }
+            }
+
+            // Double-checked park with `SeqCst` ordering matching `run_scoped` + `wake_helpers`.
+            let mut flag = wake.mutex.lock().unwrap_or_else(|e| e.into_inner());
+            if *flag {
+                *flag = false;
+                drop(flag);
+                continue;
+            }
+            self.parked_mask.fetch_or(bit, Ordering::SeqCst);
+            let check = self.hot.state.load(Ordering::SeqCst);
+            if (check & OPEN_BIT) != 0
+                && (check >> EPOCH_SHIFT) != last_epoch
+                && id < self.hot.active_helpers.load(Ordering::Relaxed)
+            {
+                self.parked_mask.fetch_and(!bit, Ordering::Relaxed);
+                drop(flag);
+                continue;
+            }
+            while !*flag {
+                flag = wake.cond.wait(flag).unwrap_or_else(|e| e.into_inner());
+                let cur = self.hot.state.load(Ordering::Acquire);
+                if (cur & OPEN_BIT) != 0
+                    && (cur >> EPOCH_SHIFT) != last_epoch
+                    && id < self.hot.active_helpers.load(Ordering::Relaxed)
+                {
+                    break;
+                }
+            }
+            *flag = false;
+            self.parked_mask.fetch_and(!bit, Ordering::Relaxed);
+            // Reset `last_epoch` after parking only once the previous epoch is no longer open,
+            // guarding against epoch wraparound on long-parked workers without allowing re-entry.
+            let after = self.hot.state.load(Ordering::Acquire);
+            if (after & OPEN_BIT) == 0 || (after >> EPOCH_SHIFT) != last_epoch {
+                last_epoch = 0;
+            }
+        }
+    }
+}
+
+fn noop_job(_: *const (), _: usize) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solver_plan_rejects_small_and_skewed_workloads() {
+        // 512 uncoupled external rows (movers-grouped): 6,144 units -> strictly serial.
+        assert_eq!(plan_solver(512 * SOLVER_EXT_ROW_WORK, 3 * SOLVER_EXT_ROW_WORK, 192, 8), SolverPlan { workers: 1, batches: 1 });
+        // 1,200 uncoupled external rows (200-walker controller): 14,400 units -> strictly serial.
+        assert_eq!(plan_solver(1200 * SOLVER_EXT_ROW_WORK, 6 * SOLVER_EXT_ROW_WORK, 200, 8), SolverPlan { workers: 1, batches: 1 });
+        // 800 floor contact rows (walk-200 on main): 28,800 units -> strictly serial.
+        assert_eq!(plan_solver(800 * SOLVER_CONTACT_ROW_WORK, 4 * SOLVER_CONTACT_ROW_WORK, 200, 8), SolverPlan { workers: 1, batches: 1 });
+        // Small 100-box / 200-ball piles (~1,400 contact rows = 56,000 units): strictly serial.
+        assert_eq!(plan_solver(1400 * (SOLVER_CONTACT_ROW_WORK + SOLVER_CONTACT_BIAS_WORK), 8000, 20, 8), SolverPlan { workers: 1, batches: 1 });
+        // Review nit: one 500-row pile + twelve 1-row islands -> off-critical work too small -> serial.
+        let big = 500 * SOLVER_CONTACT_ROW_WORK;
+        let small = 12 * SOLVER_CONTACT_ROW_WORK;
+        assert_eq!(plan_solver(big + small, big, 13, 8), SolverPlan { workers: 1, batches: 1 });
+        // Bowl-1000: one giant 3,000-row island + 10 tiny stray balls -> strictly serial.
+        let giant = 3000 * SOLVER_CONTACT_ROW_WORK;
+        let stray = 10 * SOLVER_CONTACT_ROW_WORK;
+        assert_eq!(plan_solver(giant + stray, giant, 11, 8), SolverPlan { workers: 1, batches: 1 });
+        // Single giant island -> strictly serial.
+        assert_eq!(plan_solver(400_000, 400_000, 1, 8), SolverPlan { workers: 1, batches: 1 });
+    }
+
+    #[test]
+    fn solver_plan_matches_critical_path_and_balances_large_piles() {
+        // Two equal 1,000-contact walls (blast-500): caps workers to 2 even when 8 are available.
+        let wall = 1000 * (SOLVER_CONTACT_ROW_WORK + SOLVER_CONTACT_BIAS_WORK);
+        assert_eq!(plan_solver(2 * wall, wall, 2, 8), SolverPlan { workers: 2, batches: 2 });
+        // One 60k island + twenty 3k islands (120k total): critical path is 60k -> 2 workers optimal.
+        assert_eq!(plan_solver(120_000, 60_000, 21, 8), SolverPlan { workers: 2, batches: 2 });
+        // 1,600 equal 2-box stacks (pile-3000-fall, ~512k work): scales cleanly to all 8 workers.
+        let plan = plan_solver(512_000, 320, 1600, 8);
+        assert_eq!(plan.workers, 8);
+        assert_eq!(plan.batches, 16);
+    }
+
+    #[test]
+    fn narrowphase_and_broadphase_plans_respect_breakeven() {
+        // 400 Box-Box pairs = 9,600 units -> serial.
+        assert_eq!(plan_narrowphase(9_600, 400, 8), ChunkPlan { workers: 1, chunks: 1 });
+        // 3,000 Box-Box pairs = 72,000 units -> parallel across 8 workers.
+        let np = plan_narrowphase(72_000, 3000, 8);
+        assert_eq!(np.workers, 8);
+        assert!(np.chunks >= 8 && np.chunks <= MAX_CHUNKS);
+        // Broadphase below 384 active shapes -> serial.
+        assert_eq!(plan_broadphase(100_000, 200, 8), ChunkPlan { workers: 1, chunks: 1 });
+        // Broadphase on 1,000 dense balls -> parallel.
+        let bp = plan_broadphase(200_000, 1000, 8);
+        assert_eq!(bp.workers, 8);
+        assert!(bp.chunks >= 8 && bp.chunks <= MAX_CHUNKS);
+    }
+
+    #[test]
+    fn pool_par_for_each_mut_is_exact_across_worker_counts_and_recovers_from_panic() {
+        // Empty and 1-element slices never fail and stay serial.
+        let mut empty: [u32; 0] = [];
+        par_for_each_mut(&mut empty, 8, |_, _| unreachable!());
+        let mut single = [41u32];
+        par_for_each_mut(&mut single, 8, |idx, slot| *slot += idx as u32 + 1);
+        assert_eq!(single, [42]);
+
+        for threads in [1, 2, 4, 8] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            pool.install(|| {
+                let _step = begin_step();
+                // Stress 256 back-to-back warm dispatches to catch any lost-wakeup or epoch race.
+                let mut values: Vec<u64> = (0..64).collect();
+                for round in 0..256u64 {
+                    par_for_each_mut(&mut values, threads, |idx, slot| {
+                        *slot = (*slot).wrapping_mul(31).wrapping_add(idx as u64 + round + 7);
+                    });
+                }
+                let mut expected: Vec<u64> = (0..64).collect();
+                for round in 0..256u64 {
+                    for (idx, slot) in expected.iter_mut().enumerate() {
+                        *slot = (*slot).wrapping_mul(31).wrapping_add(idx as u64 + round + 7);
+                    }
+                }
+                assert_eq!(values, expected);
+            });
+        }
+        // Verify `requested_workers` cap is strictly respected even when more helpers are warm.
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build().unwrap();
+        pool.install(|| {
+            let _step = begin_step();
+            let mut warm = [0u32; 32];
+            par_for_each_mut(&mut warm, 8, |idx, slot| *slot = idx as u32);
+            let mut seen = [std::thread::current().id(); 32];
+            par_for_each_mut(&mut seen, 2, |_, slot| {
+                std::thread::yield_now();
+                *slot = std::thread::current().id();
+            });
+            let unique: std::collections::HashSet<_> = seen.into_iter().collect();
+            assert!(unique.len() <= 2, "expected <= 2 active threads, observed {}", unique.len());
+        });
+        // Panic safety: a panic in a worker propagates cleanly and leaves the pool usable.
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        pool.install(|| {
+            let tripped = catch_unwind(AssertUnwindSafe(|| {
+                let mut items = [0u32; 8];
+                par_for_each_mut(&mut items, 4, |idx, slot| {
+                    if idx == 3 {
+                        panic!("intentional worker panic");
+                    }
+                    *slot = idx as u32 + 1;
+                });
+            }));
+            assert!(tripped.is_err());
+            let mut after = [0u32; 8];
+            par_for_each_mut(&mut after, 4, |idx, slot| *slot = (idx as u32) * 2);
+            assert_eq!(after, [0, 2, 4, 6, 8, 10, 12, 14]);
+        });
+    }
+}

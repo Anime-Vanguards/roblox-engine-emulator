@@ -4,6 +4,7 @@ mod broad;
 pub mod collide;
 mod contact;
 mod island;
+mod parallel;
 pub mod rows;
 mod sleep;
 mod solver;
@@ -399,6 +400,7 @@ impl Physics {
         self.prepare(state, setup, frame);
         let sources = self.sources.active();
         self.sources.emit(state, &self.bodies, h);
+        let parallel_step = parallel::begin_step();
         self.gather(state, setup, frame, false);
         self.islands.begin(self.bodies.meta.len(), &self.bodies.awake);
         if !self.broad.pairs.is_empty() || sources {
@@ -444,6 +446,8 @@ impl Physics {
                 }
             }
         }
+        // Release warm physics workers before free-flight finalization, sleep, and single-threaded DOM write-back.
+        drop(parallel_step);
         let b = &mut self.bodies;
         for i in 0..b.awake.len() {
             let id = b.awake[i];
