@@ -13,7 +13,7 @@ import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
-import { heavyCpuPercent, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
+import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
 import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
@@ -549,6 +549,11 @@ function referenceSummary(rows) {
 	return `Used ${n("repository","full")} full references from the repository and ${n("local archive","full")} from the local archive. ${n("local archive","unavailable")} archive objects unavailable.`;
 }
 
+// The measured time comes first; a core's clock moves with the host's load, and only CPU-bound scenes follow it.
+function atClock(perf) {
+	return Number.isFinite(perf?.reeAtClockMs) ? `, ree ${fmt(perf.reeAtClockMs)} at a ${referenceClockGhz} GHz core clock` : "";
+}
+
 function timeLabel(row) {
 	return Object.entries(row.sides ?? {}).map(([side, result]) => {
 		const a = result.alignment;
@@ -710,7 +715,7 @@ export async function main(argv) {
 			for (const row of rows) {
 				if (row.error) { console.error(row.name + ": " + row.error); continue; }
 				for (const [side, data] of Object.entries(row.bySide))
-					console.log(`${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
+					console.log(`${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
 			}
 			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ engine: "physics on", build, rows }) + "\n");
 			if (errors.length) process.exitCode = 1;
@@ -816,7 +821,7 @@ export async function main(argv) {
 		if (opts.perf) for (const r of rows.filter(r => r.perf)) {
 			if (r.perf.error) console.error(`${r.name} timing failed: ${r.perf.error}`);
 			else {
-				console.log(`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second)${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`);
+				console.log(`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second${atClock(r.perf)})${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`);
 				for (const [side, data] of Object.entries(r.perf.bySide)) for (const c of data.cohorts ?? [])
 					console.log(`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`);
 			}

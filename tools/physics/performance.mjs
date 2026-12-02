@@ -59,10 +59,10 @@ function nativeSample(s, ree, scratch, extra) {
 	if (result.error || result.status !== 0) throw result.error || new Error("ree timing failed: " + result.stderr.slice(-500));
 	const summary = JSON.parse(result.stdout.trim().split("\n").at(-1));
 	if (!summary.done) throw new Error("ree timing run did not finish");
-	if (s.context !== "loopback") return summary.physicsTiming ? atReferenceClock(timingWindow(s, summary), host) : null;
+	if (s.context !== "loopback") return summary.physicsTiming ? { ...timingWindow(s, summary), host } : null;
 	// start_loopback returns the client's emulator. Older CORE summaries expose only its clock.
 	const clocks = summary.physicsTimingBySide ?? (summary.physicsTiming ? { client: summary.physicsTiming } : {});
-	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, atReferenceClock(timingWindow(s, summary, side, clock), host)]));
+	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, { ...timingWindow(s, summary, side, clock), host }]));
 }
 
 function nativeSamplesBySide(s, ree, scratch, extra) {
@@ -81,7 +81,7 @@ export function localPerformance(s, ree, scratch, extra) {
 		if (!samples[side]) throw new Error(`Use a ree release with per-frame ${side} physics timing.`);
 		const runs = samples[side];
 		const rates = runs.map(t => t.wall[side] / t.simulated);
-		bySide[side] = { reeMs: median(rates), reeRange: [Math.min(...rates), Math.max(...rates)],
+		bySide[side] = { reeMs: median(rates), reeAtClockMs: atReferenceClock(runs, t => t.wall[side] / t.simulated), reeRange: [Math.min(...rates), Math.max(...rates)],
 			host: timingHost(runs), samples: runs };
 	}
 	return { name: s.name, sourceHash: s.hash, context: s.context, firstPH: s.perfFrom, lastPH: s.frames, bySide };
@@ -179,7 +179,7 @@ export function performance(s, truth, ree, scratch, extra) {
 		const robloxTimes = byTake.map(t => t[side].msPerSecond);
 		const reeMs = median(reeTimes), robloxMs = median(robloxTimes);
 		const method = (host[side] ? "host physics step" : "sampled physics zone") + " / PreSimulation–PostSimulation";
-		bySide[side] = qualifyTiming({ method, reeMs, robloxMs, ratio: reeMs > 0 ? reeMs / robloxMs : null,
+		bySide[side] = qualifyTiming({ method, reeMs, reeAtClockMs: atReferenceClock(samples, t => t.wall[side] / t.simulated), robloxMs, ratio: reeMs > 0 ? reeMs / robloxMs : null,
 			reeRange: [Math.min(...reeTimes), Math.max(...reeTimes)], robloxRange: [Math.min(...robloxTimes), Math.max(...robloxTimes)] }, timingHost(samples));
 		if (s.cohorts?.length) bySide[side].cohorts = cohortReport(s.cohorts, samples.filter(t => t.series), byTake.map(t => t[side]));
 	}

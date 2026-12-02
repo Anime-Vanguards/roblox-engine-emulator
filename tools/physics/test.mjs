@@ -331,13 +331,16 @@ test("ree timings use one worker and retain observed ratios when host load preve
 	// On a reserved core the core decides, whatever the host load.
 	const onLane = quiet => ({ host: { ...sample(100).host, clock: { ghz: 4.5, referenceGhz: 5, scale: 0.9 }, lane: { reserved: true, quiet, run: "24",
 		runInterruptPct: quiet ? 0.1 : 3.2, siblingBusyPct: 0.4, coreGhz: { run: 4.5 } } } });
-	// 100 ms at 4.5 GHz is the work of 90 ms at the 5 GHz reference clock.
-	const restated = atReferenceClock({ wall: { server: 100 }, series: [[1, 1000, 1 / 60]] }, onLane(true).host);
-	assert.ok(Math.abs(restated.wall.server - 90) < 1e-9);
-	assert.deepEqual(restated.series, [[1, 900, 1 / 60]]);
-	assert.equal(atReferenceClock({ wall: { server: 100 }, series: [] }, sample(20).host).wall.server, 100);
+	// 100 ms at 4.5 GHz is the work of 90 ms at the 5 GHz reference clock. The measured time stays the time; the
+	// restated one goes beside it, and only when every run has a clock reading.
+	const timed = host => ({ wall: { server: 100 }, simulated: 1, host });
+	assert.ok(Math.abs(atReferenceClock([timed(onLane(true).host), timed(onLane(true).host)], t => t.wall.server / t.simulated) - 90) < 1e-9);
+	assert.equal(atReferenceClock([timed(onLane(true).host), timed(sample(20).host)], t => t.wall.server), null);
+	assert.equal(atReferenceClock([], t => t.wall.server), null);
 	assert.deepEqual(timingHost([onLane(true)]).lane.clockGhz, [4.5, 4.5]);
-	assert.equal(timingHost([{ host: { ...onLane(true).host, clock: undefined } }]).status, "unrecorded");
+	const clockless = timingHost([onLane(true), { host: { ...onLane(true).host, clock: undefined } }]);
+	assert.equal(clockless.status, "comparable", "a measured time needs no clock reading");
+	assert.equal(clockless.lane.clockGhz, null);
 	assert.equal(qualifyTiming({ ratio: 0.5 }, timingHost([onLane(true), onLane(true)])).ratio, 0.5);
 	const laneBusy = qualifyTiming({ ratio: 0.5 }, timingHost([onLane(true), onLane(false)]));
 	assert.equal(laneBusy.ratio, null);

@@ -5,16 +5,17 @@ import { spawnSync } from "node:child_process";
 
 export const heavyCpuPercent = 75;
 
-// A core's clock falls as the rest of the machine gets busier, and the same work takes that much longer. A lane reports
-// the clock its core held during the run (coreGhz.run), and those times are restated at this one clock.
+// A core's clock falls as the rest of the machine gets busier, and CPU-bound work takes that much longer. A lane reports
+// the clock its core held during the run (coreGhz.run). Times stay as measured; beside them goes the time at this one
+// clock, which narrows the spread of a CPU-bound scene and does nothing for a memory-bound one.
 export const referenceClockGhz = Number(process.env.REE_PHYSICS_CLOCK_GHZ) > 0 ? Number(process.env.REE_PHYSICS_CLOCK_GHZ) : 5;
 
-// A timing window as it would read at the reference clock. `host.clock.scale` turns it back into the measured time.
-export function atReferenceClock(window, host) {
-	const scale = host?.clock?.scale;
-	if (!(scale > 0)) return { ...window, host };
-	return { ...window, host, wall: Object.fromEntries(Object.entries(window.wall).map(([side, ms]) => [side, ms * scale])),
-		series: window.series.map(([frame, ns, dt]) => [frame, Math.round(ns * scale), dt]) };
+// The median of the samples' times as they would read at the reference clock, or null when any sample has no clock
+// reading: a time used as measured among restated ones would stand several percent high.
+export function atReferenceClock(samples, time) {
+	if (!samples.length || !samples.every(t => t.host?.clock?.scale > 0)) return null;
+	const times = samples.map(t => time(t) * t.host.clock.scale).sort((a, b) => a - b), mid = times.length >> 1;
+	return times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2;
 }
 
 // A timing lane runs one command on a core that no other work is scheduled on and reports how quiet the core was:
@@ -31,7 +32,7 @@ function timingLaneLauncher() {
 
 export function timingLaneNotice() {
 	return timingLaneLauncher()
-		? `Timing each ree run on the timing lane (one core, kept clear of other work), stated at a ${referenceClockGhz} GHz clock; a ratio needs that core reserved and quiet, whatever the host load.`
+		? `Timing each ree run on the timing lane (one core, kept clear of other work). Times are as measured, with the time at a ${referenceClockGhz} GHz core clock beside them when the lane read the clock. A ratio needs that core reserved and quiet, whatever the host load.`
 		: `Timing without a reserved core; a ratio needs host CPU under ${heavyCpuPercent}%.`;
 }
 
@@ -87,8 +88,8 @@ export function measureRee(run) {
 				if (retries) host.lane.retries = retries;
 				const ghz = host.lane.coreGhz?.run;
 				if (ghz > 0) host.clock = { ghz, referenceGhz: referenceClockGhz, scale: ghz / referenceClockGhz };
-				// Other work reached the reserved core during this run, or the lane could not read its clock: time it again,
-				// twice at most.
+				// Interrupts or other work reached the reserved core during this run, or the lane could not read its clock
+				// (the time then has no restated one beside it): time it again, twice at most.
 				if (host.lane.reserved && (!host.lane.quiet || !host.clock) && retries < 2) continue;
 			}
 			return { value, host };
@@ -108,13 +109,14 @@ export function timingHost(samples) {
 	const cpuBusyRange = loads.length ? [Math.min(...loads), Math.max(...loads)] : null;
 	// Runs on a reserved core are judged by that core: quiet there is comparable at any host load.
 	const lanes = runs.map(r => r?.lane), reserved = runs.length > 0 && lanes.every(l => l?.reserved);
+	const clocks = runs.map(r => r?.clock?.ghz).filter(ghz => ghz > 0);
 	let status = "comparable";
-	if (reserved) status = !workers || !runs.every(r => r.clock) ? "unrecorded" : lanes.every(l => l.quiet) ? "comparable" : "lane-busy";
+	if (reserved) status = !workers ? "unrecorded" : lanes.every(l => l.quiet) ? "comparable" : "lane-busy";
 	else if (cpuBusyRange && cpuBusyRange[1] >= heavyCpuPercent) status = "heavy-load";
 	else if (!workers || loads.length !== runs.length || !schedulerKnown) status = "unrecorded";
 	const lane = reserved ? { cpus: lanes[0].run ?? lanes[0].cpus, interruptPercent: Math.max(...lanes.map(l => l.runInterruptPct ?? 0)), siblingPercent: Math.max(...lanes.map(l => l.siblingBusyPct ?? 0)),
-		clockGhz: [Math.min(...lanes.map(l => l.coreGhz?.run ?? NaN)), Math.max(...lanes.map(l => l.coreGhz?.run ?? NaN))], referenceClockGhz } : undefined;
-	// A lane that was not reserved (no scheduler cleared it) pins the run and falls back to the host-load rule.
+		clockGhz: clocks.length === runs.length ? [Math.min(...clocks), Math.max(...clocks)] : null, referenceClockGhz } : undefined;
+	// A run that got no reserved core, or lost it before it ended, falls back to the host-load rule.
 	const unreserved = !reserved && lanes.some(l => l);
 	return { status, workers, cpuBusyRange, schedulerModes, heavyCpuPercent, ...(lane ? { lane } : {}), ...(unreserved ? { laneUnreserved: true } : {}) };
 }
