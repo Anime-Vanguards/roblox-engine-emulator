@@ -1543,8 +1543,11 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
         scene.edits(engine, &mut state, &setup);
         scene.update_poses(engine, &mut state, &setup);
         scene.resolve_endpoints(engine, &mut state);
-        if schedule.count != 0 && !scene.conveyors.items.is_empty() { scene.keep_conveyor_motion(engine, &mut state, &setup); }
-        if schedule.count > 0 { scene.advance(engine, &mut state, &setup, schedule); }
+        if schedule.count > 0 {
+            if !scene.conveyors.items.is_empty() { scene.keep_conveyor_motion(engine, &mut state, &setup); }
+            scene.advance(engine, &mut state, &setup, schedule);
+            scene.sources.end_frame(&mut state);
+        }
     }
     scene.reanchored.clear();
     let fallen = (!scene.fallen.parts.is_empty()).then(|| std::mem::take(&mut scene.fallen.parts));

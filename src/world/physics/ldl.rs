@@ -18,6 +18,7 @@ struct Link {
     owner: Option<InstanceId>,
     pose: bool,
     pivot: bool,
+    joint_mass: bool,
 }
 
 #[derive(Default)]
@@ -118,7 +119,7 @@ impl Direct {
                     .all(|((next, e), (offset, axis))| *next == *source + offset && e.row.mechanism == eq.row.mechanism
                         && e.bilateral() && e.row.bodies == [a, b] && e.row.jacobian[1].linear == axis && e.row.position_target.is_some()));
             self.next.push(Link { body: [if eq.mobile[0] { a } else { FIXED }, if eq.mobile[1] && a != b { b } else { FIXED }],
-                root: eq.root, owner: eq.row.mechanism, pose: eq.row.position_target.is_some(), pivot });
+                root: eq.root, owner: eq.row.mechanism, pose: eq.row.position_target.is_some(), pivot, joint_mass: eq.needs_joint_pose_mass() });
             self.external.push(index);
         }
         if self.external.is_empty() { return; }
@@ -137,12 +138,16 @@ impl Direct {
         self.acquired = true;
     }
 
-    pub fn factor(&mut self, external: &External) {
+    pub fn factor(&mut self, external: &mut External) {
         if !self.acquired { return; }
         for group in &mut self.layouts[self.active].groups {
             let mechanism = group.mechanism.as_deref_mut().expect("active mechanism");
-            mechanism.velocity.factor(&group.members, &self.external, external);
-            if let Some(pose) = &mut mechanism.pose { pose.factor(&group.members, &self.external, external); }
+            if mechanism.joint_mass {
+                // Every row in this equality block sees the same pose inertia for a shared body.
+                for &member in &group.members { external[self.external[member]].1.use_joint_pose_mass(); }
+            }
+            mechanism.velocity.factor::<false>(&group.members, &self.external, external);
+            if let Some(pose) = &mut mechanism.pose { pose.factor::<true>(&group.members, &self.external, external); }
             if let Some(pivots) = &mut mechanism.pivots { pivots.prepare(&group.members, &self.external, external); }
         }
     }
@@ -246,6 +251,7 @@ impl Direct {
 struct Mechanism {
     velocity: Factor,
     shared_pose: bool,
+    joint_mass: bool,
     pose: Option<Factor>,
     pivots: Option<Pivots>,
 }
@@ -254,11 +260,12 @@ impl Mechanism {
     fn new(keys: &[Link]) -> Self {
         let velocity = Factor::symbolic(keys, (0..keys.len()).collect());
         let poses = keys.iter().filter(|key| key.pose).count();
-        let shared_pose = poses == keys.len();
+        let joint_mass = keys.iter().any(|key| key.joint_mass);
+        let shared_pose = poses == keys.len() && !joint_mass;
         let pose = (poses != 0 && !shared_pose).then(|| Factor::symbolic(keys, (0..keys.len()).filter(|&i| keys[i].pose).collect()));
         let pins: Vec<_> = (0..keys.len()).filter(|&i| keys[i].pivot).collect();
         let pivots = (!pins.is_empty()).then(|| Pivots::new(keys, pins));
-        Self { velocity, shared_pose, pose, pivots }
+        Self { velocity, shared_pose, joint_mass, pose, pivots }
     }
 }
 
@@ -362,9 +369,9 @@ impl Factor {
         for (out, &member) in self.external.iter_mut().zip(&self.order) { *out = slots[members[member]]; }
     }
 
-    fn factor(&mut self, members: &[usize], slots: &[usize], equations: &External) {
+    fn factor<const POSE: bool>(&mut self, members: &[usize], slots: &[usize], equations: &External) {
         self.bind(members, slots);
-        self.numeric(equations, coupling, |eq| f64::from(eq.softness), PIVOT_REGULARIZER);
+        self.numeric(equations, coupling::<POSE>, |eq| f64::from(if POSE { eq.pose_softness() } else { eq.softness }), PIVOT_REGULARIZER);
     }
 
     fn numeric(&mut self, equations: &External, entry_value: impl Fn(&ExternalEquation, &ExternalEquation, u8) -> f64,
@@ -417,8 +424,13 @@ impl Factor {
         for k in (0..self.work.len()).rev() {
             let eq = &mut equations[self.external[k]].1;
             let delta = self.work[k] as f32;
-            eq.apply(delta, velocity);
-            if pose { eq.position_impulse += delta; } else { eq.row.impulse += delta; }
+            if pose {
+                eq.apply_pose(delta, velocity);
+                eq.position_impulse += delta;
+            } else {
+                eq.apply(delta, velocity);
+                eq.row.impulse += delta;
+            }
         }
     }
 }
@@ -460,13 +472,13 @@ impl Pivots {
         self.factor.bind(members, slots);
         let mut changed = false;
         for (old, &slot) in self.weights.iter_mut().zip(&self.factor.external) {
-            let weights = equations[slot].1.response.map(|r| r.linear.x);
+            let weights = [0, 1].map(|end| equations[slot].1.pose_response(end).linear.x);
             changed |= *old != weights;
             *old = weights;
         }
         if changed {
             self.factor.numeric(equations, |_, b, ends| {
-                let [a, b] = b.response.map(|r| f64::from(r.linear.x));
+                let [a, b] = [0, 1].map(|end| f64::from(b.pose_response(end).linear.x));
                 match ends {
                     1 => -a, 2 => -b, 4 => a, 8 => b, 9 => -a + b, 6 => a - b,
                     _ => unreachable!("a point pair has at most two shared bodies"),
@@ -488,8 +500,12 @@ impl Pivots {
                 let b = x.bodies[side];
                 velocity.linear[b] + correction.linear[b] + (rotation[b] * r - r) / dt
             };
-            let target = Vec3::from_array(pin.map(|eq| eq.row.target + eq.row.position_target.unwrap_or_default()
-                - eq.softness * (eq.row.impulse + eq.position_impulse)));
+            let target = Vec3::from_array(pin.map(|eq| {
+                let pose_softness = eq.pose_softness();
+                let loss = if pose_softness == eq.softness { eq.softness * (eq.row.impulse + eq.position_impulse) }
+                    else { eq.softness * eq.row.impulse + pose_softness * eq.position_impulse };
+                eq.row.target + eq.row.position_target.unwrap_or_default() - loss
+            }));
             *rhs = (target - (speed(1) - speed(0))).as_dvec3();
         }
         let f = &self.factor;
@@ -504,9 +520,10 @@ impl Pivots {
 }
 
 #[inline]
-fn coupling(a: &ExternalEquation, b: &ExternalEquation, ends: u8) -> f64 {
+fn coupling<const POSE: bool>(a: &ExternalEquation, b: &ExternalEquation, ends: u8) -> f64 {
     let dot = |i: usize, j: usize| {
-        let (axis, response) = (&a.row.jacobian[i], &b.response[j]);
+        let axis = &a.row.jacobian[i];
+        let response = if POSE { b.pose_response(j) } else { b.response[j] };
         f64::from(axis.linear.dot(response.linear) + axis.angular.dot(response.angular))
     };
     match ends {
@@ -522,7 +539,7 @@ mod tests {
     use crate::{InstanceId, world::{gravity::Body, physics::{body::Bodies, rows::Row}}};
     use glam::{Mat3, Vec3};
 
-    fn prepare(direct: &mut Direct, pool: &mut SymbolPool, rows: &External) {
+    fn prepare(direct: &mut Direct, pool: &mut SymbolPool, rows: &mut External) {
         direct.release(pool);
         direct.acquire(pool, rows);
         direct.factor(rows);
@@ -547,12 +564,12 @@ mod tests {
         let mut rows = vec![(0, equation(20, [0, 1])), (1, equation(21, [1, 2])), (2, equation(22, [0, 3]))];
         let mut direct = Direct::default();
         let mut pool = SymbolPool::default();
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         let slow = ordering(&direct, 0);
         let fast = ordering(&direct, 1);
         for _ in 0..12 {
-            prepare(&mut direct, &mut pool, &rows[2..]);
-            prepare(&mut direct, &mut pool, &rows);
+            prepare(&mut direct, &mut pool, &mut rows[2..]);
+            prepare(&mut direct, &mut pool, &mut rows);
         }
         assert_eq!(direct.layouts.len(), 2);
         assert_eq!(pool.slots.len(), 2);
@@ -560,13 +577,46 @@ mod tests {
         rows[0].1.row.bodies[1] = 4;
         direct.release(&mut pool);
         let mut worker = Direct::default();
-        prepare(&mut worker, &mut pool, &rows);
+        prepare(&mut worker, &mut pool, &mut rows);
         assert_eq!(pool.slots.len(), 2);
         assert_eq!(ordering(&worker, 0), slow);
         assert_eq!(ordering(&worker, 1), fast);
         worker.release(&mut pool);
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         assert_eq!(ordering(&direct, 0), slow);
+    }
+
+    #[test]
+    fn articulated_pose_mass_shares_linear_correction_across_coupled_rows() {
+        let world = InstanceId { index: 0, generation: 1 };
+        let mut bodies = Bodies::default();
+        let masses = [1.0, 3.0, 8.0];
+        for (i, &mass) in masses.iter().enumerate() {
+            let part = InstanceId { index: i as u32 + 1, generation: 1 };
+            bodies.add(world, &[part], Body { mass, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(mass / 6.0)) }, false);
+        }
+        bodies.velocity.linear[2] = Vec3::X * 8.0;
+        let mut rows = Vec::new();
+        for (pair, target) in [([0, 1], 2.0), ([1, 2], 1.0)] {
+            for mut row in Row::pivot(pair, [Vec3::ZERO; 2]) {
+                row.position_target = Some(target * row.jacobian[1].linear.x);
+                if pair == [0, 1] { row.use_joint_pose_mass(); }
+                rows.push((rows.len(), ExternalEquation::new(row, &bodies, 1.0 / 240.0)));
+            }
+        }
+        let mut direct = Direct::default();
+        let mut pool = SymbolPool::default();
+        prepare(&mut direct, &mut pool, &mut rows);
+        direct.solve(&mut rows, &mut bodies.velocity, false);
+        direct.solve(&mut rows, &mut bodies.correction, true);
+        direct.finish_pose(&rows, &bodies.velocity, &mut bodies.correction);
+        let total: f32 = masses.iter().map(|m| m.powf(0.3)).sum();
+        let first = -(2.0 * masses[1].powf(0.3) + 3.0 * masses[2].powf(0.3)) / total;
+        for (i, delta) in [0.0, 2.0, 3.0].into_iter().enumerate() {
+            assert!((bodies.velocity.linear[i].x - 64.0 / 12.0).abs() < 0.00001);
+            assert!((bodies.correction.linear[i].x - (first + delta)).abs() < 0.00001);
+            assert_eq!(bodies.correction.spin[i], Vec3::ZERO);
+        }
     }
 
     #[test]
@@ -586,7 +636,7 @@ mod tests {
         }).collect();
         let mut direct = Direct::default();
         let mut pool = SymbolPool::default();
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         for _ in 0..2 {
             direct.solve(&mut rows, &mut bodies.velocity, false);
             direct.solve(&mut rows, &mut bodies.correction, true);
@@ -601,7 +651,7 @@ mod tests {
         row.position_target = Some(f32::NAN);
         let mut kinetic_only = [(0, ExternalEquation::new(row, &bodies, dt))];
         assert!(kinetic_only[0].1.row.position_target.is_none());
-        prepare(&mut direct, &mut pool, &kinetic_only);
+        prepare(&mut direct, &mut pool, &mut kinetic_only);
         direct.solve(&mut kinetic_only, &mut bodies.correction, true);
         assert!((bodies.correction.linear[1].y + 1.0).abs() < 0.000002);
     }
@@ -632,7 +682,7 @@ mod tests {
         }
         let mut direct = Direct::default();
         let mut pool = SymbolPool::default();
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         direct.finish_pose(&rows, &bodies.velocity, &mut bodies.correction);
         for pair in links {
             let at = |i: usize, r: Vec3| bodies.pos[i] + dt * (bodies.velocity.linear[i] + bodies.correction.linear[i])
@@ -645,7 +695,7 @@ mod tests {
         // Filtering a row or reaching the next owner must not complete an unrelated pivot.
         rows[1].1.row.mechanism = Some(world);
         rows[4].0 += 1;
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         let keys = &direct.layouts[direct.active].keys;
         assert!(!keys[0].pivot && !keys[3].pivot && keys[6].pivot);
     }
@@ -670,7 +720,7 @@ mod tests {
             .enumerate().map(|(i, (link, pose))| (i, equality(link, pose))).collect();
         let mut direct = Direct::default();
         let mut pool = SymbolPool::default();
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         assert_eq!(pool.slots.len(), 2);
         let unrelated = ordering(&direct, 1);
         direct.solve(&mut rows, &mut bodies.velocity, false);
@@ -683,7 +733,7 @@ mod tests {
         }
         assert_eq!(bodies.correction.linear[3], Vec3::ZERO);
         rows.remove(2);
-        prepare(&mut direct, &mut pool, &rows);
+        prepare(&mut direct, &mut pool, &mut rows);
         assert_eq!(ordering(&direct, 1), unrelated);
     }
 }
