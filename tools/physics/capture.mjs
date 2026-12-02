@@ -7,7 +7,8 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
-import { here, studio, preludeHash, digest, factory, caseFunction, scenarios } from "./scenario.mjs";
+import { here, studio, studioBuild, solver, useSolver, preludeHash, digest, factory, caseFunction, scenarios } from "./scenario.mjs";
+import { checkSolverPlace, checkWitness, pinnedFlags, solverPlace, solverWitness } from "./solver.mjs";
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { collectBodyPages } from "./body-history.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
@@ -220,6 +221,7 @@ function serverScript(items, timing, wantBirth) {
 	return `${factory}
 ${observe}
 ${clockWitness}
+${solverWitness}
 ${cleanup}
 local cases = {}
 ${entries.join("\n")}
@@ -228,6 +230,7 @@ local remote = Instance.new("RemoteFunction")
 remote.Name = "${remoteName}"
 remote.OnServerInvoke = function(player, action, arg)
 	if action == "clock" then return clockWitness() end
+	if action == "solver" then return solverWitness() end
 	if action == "begin" then
 		assert(not active, "previous server case still active")
 		local scenario = assert(cases[arg], "unknown case")
@@ -363,7 +366,7 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 		for (const side of s.context === "loopback" ? ["client", "server"] : [s.context]) {
 			const remote = side === "server" && hasServer;
 			const info = await sim.run(client, remote ? serverCall("finish") : localJob(s, timing, wantBirth, side), seconds);
-			if (!info || (info.studio !== "?" && info.studio !== studio) || info.problem || !Number.isSafeInteger(info.count) || info.count < 1)
+			if (!info || (info.studio !== "?" && info.studio !== studioBuild) || info.problem || !Number.isSafeInteger(info.count) || info.count < 1)
 				throw new Error(`invalid ${side} capture (version ${info?.studio}, pages ${info?.count}): ${info?.problem || "check the running build and PH.run()"}`);
 			if (typeof info.head !== "string") throw new Error("missing first trace page");
 			cadence[side] = frameCadence(info.cadence, s.frames);
@@ -402,10 +405,10 @@ function ancestorFile(make) {
 export function attestStudio(exe) {
 	const embedded = readPeFileVersion(exe);
 	if (embedded) {
-		if (embedded !== studio) throw new Error(`Selected Studio is ${embedded}; select the simulator copy of ${studio}`);
+		if (embedded !== studioBuild) throw new Error(`Selected Studio is ${embedded}; select the simulator copy of ${studioBuild}`);
 		return;
 	}
-	if (process.platform !== "win32") throw new Error(`Cannot read the Studio version resource in ${exe}. Select the simulator executable for ${studio}.`);
+	if (process.platform !== "win32") throw new Error(`Cannot read the Studio version resource in ${exe}. Select the simulator executable for ${studioBuild}.`);
 	const command = "[Diagnostics.FileVersionInfo]::GetVersionInfo($env:REE_PHYSICS_CHECK_STUDIO).FileVersion";
 	const failures = [];
 	for (const timeout of [20_000, 60_000]) {
@@ -414,7 +417,7 @@ export function attestStudio(exe) {
 		});
 		const actual = (read.stdout || "").trim().split(/\s*[,\.]\s*/).join(".");
 		if (read.status === 0 && actual) {
-			if (actual !== studio) throw new Error(`Selected Studio is ${actual}; select the simulator copy of ${studio}`);
+			if (actual !== studioBuild) throw new Error(`Selected Studio is ${actual}; select the simulator copy of ${studioBuild}`);
 			return;
 		}
 		const detail = read.error?.code || read.stderr?.trim() || (read.status === 0 ? "empty FileVersion" : "exit " + read.status);
@@ -427,8 +430,8 @@ export function attestStudio(exe) {
 export function attestedSession(scratch, selectedExe, report = path.join(scratch, "session", "native-result.json"), allowTimeout = false) {
 	const native = JSON.parse(fs.readFileSync(report, "utf8"));
 	const actual = String(native.studioVersion).split(/\s*[,\.]\s*/).join(".");
-	if ((!native.success && !(allowTimeout && nativeJobTimeout(native))) || !native.sessionId || actual !== studio || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
-		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studio}`);
+	if ((!native.success && !(allowTimeout && nativeJobTimeout(native))) || !native.sessionId || actual !== studioBuild || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
+		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studioBuild}`);
 	if (!selectedExe) attestStudio(native.studioExe);
 	const evidenceFile = path.join(scratch, "clock.json");
 	if (fs.existsSync(evidenceFile)) {
@@ -468,6 +471,7 @@ export function throughQueue(manifest, timingSensitive) {
 
 async function capture(file) {
 	const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+	useSolver(manifest.solver);
 	const wanted = new Set(manifest.names);
 	const items = scenarios().filter(s => wanted.has(s.name));
 	// Manifests already queued by older launchers used exclusive slots for tagged timing.
@@ -478,8 +482,12 @@ async function capture(file) {
 async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
 	if (!exe) throw new Error("Set REE_PHYSICS_SIM to the simulator executable and retry capture");
-	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studio + " executable and retry capture");
+	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
 	attestStudio(studioExe);
+	// The simulator applies the Studio flag cache, then these overrides, to every role it launches.
+	const { cacheDirectory } = await import("./truth.mjs");
+	const flags = solver.flags ? pinnedFlags(solver, cacheDirectory()) : null;
+	if (flags) process.env.ROBLOX_SIM_FLAG_OVERRIDES = flags.overrides;
 	const server = path.join(scratch, "server.luau");
 	fs.writeFileSync(server, serverScript(items, timing, birthWitness));
 	const place = path.join(scratch, "empty.rbxl");
@@ -489,8 +497,11 @@ local roblox = require("@lune/roblox")
 local args = require("@lune/process").args
 fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(args[1]))))`);
 	const ree = requestedRee || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
-	const converted = spawnSync(ree, ["lune", converter, path.join(here, "empty.rbxlx"), place], { encoding: "utf8", windowsHide: true });
+	const source = path.join(scratch, "empty.rbxlx");
+	fs.writeFileSync(source, solverPlace(fs.readFileSync(path.join(here, "empty.rbxlx"), "utf8"), solver));
+	const converted = spawnSync(ree, ["lune", converter, source, place], { encoding: "utf8", windowsHide: true });
 	if (converted.status !== 0 || !fs.existsSync(place)) throw new Error("Building the empty place failed: " + (converted.error?.message || converted.stderr || converted.stdout));
+	checkSolverPlace(fs.readFileSync(place), solver);
 	// On the shared Studio 0.747 clock a follower combined as many as four leader frames.
 	const help = !timing && spawnSync(exe, ["session", "--help"], { encoding: "utf8", windowsHide: true, timeout: 30_000 });
 	const lockstep = Boolean(help && help.status === 0 && /(?:^|\s)--frame-clock(?:\s|$)/m.test(help.stdout + help.stderr));
@@ -517,13 +528,25 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const sessionDir = path.join(scratch, "session");
 	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
 	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
-		"--trim-every-s", "0", ...clockArgs, "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
+		"--trim-every-s", "0", ...clockArgs, ...(solver.identity ? ["--identity", String(solver.identity)] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
 	const serverReason = "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
 	let sharedTicks = false;
 	const activations = [];
+	let solverEvidence = null;
+	// Every role reads the place property back and shows the solver's behaviour before the first scene.
+	async function witnessSolver() {
+		if (!solver.flags) return;
+		const roles = {};
+		const job = `${solverWitness}
+return solverWitness()`;
+		for (let i = 1; i <= clients; i++) roles["client " + i] = checkWitness("client " + i, await sim.run(i, job, 30), solver);
+		roles.server = checkWitness("server", await sim.run(1, clients ? serverCall("solver") : job, 30), solver);
+		solverEvidence = { name: solver.name, flags: flags.flags, overrides: flags.overrides, flagCount: flags.count,
+			simulationFlags: flags.simulationFlags, flagCacheSha256: flags.cacheSha256, identity: solver.identity, roles };
+	}
 	async function selectResidue() {
 		if (creationResidue == null) return;
 		if (!sharedTicks) throw new Error("A targeted creation residue needs an acknowledged native frame clock.");
@@ -570,7 +593,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 			const roles = Object.fromEntries(Object.keys(raw.sides).map(side => [side, clock === "frame"
 				? (side === "client" ? "leading-client" : serverOnly ? "leading-server" : "lockstep-server") : side]));
 			const clockReason = timing ? "Exclusive performance measurement uses the normal clock." : s.context === "client" ? clientReason : serverReason;
-			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, mode: timing ? "timing" : "trace", clock, clockReason, roles, ...(timing ? {} : { clockId }), rejected, ...raw }));
+			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, ...(solverEvidence ? { solver: solverEvidence } : {}), mode: timing ? "timing" : "trace", clock, clockReason, roles, ...(timing ? {} : { clockId }), rejected, ...raw }));
 			completed++;
 			if (Date.now() - lastProgress >= 30_000) {
 				console.error(`Captured ${completed} new takes, latest ${s.name}.`);
@@ -584,6 +607,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	try {
 		await sim.ready;
+		await witnessSolver();
 		const clientClock = timing ? "normal" : "frame";
 		if (!timing) {
 			const evidence = await selectClock(sim, clients, scratch, calibration);
@@ -653,7 +677,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
 			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
 		}
-		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent });
+		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent, ...(solverEvidence ? { solver: solverEvidence } : {}) });
 		if (native.clockChecks) evidence.checks = native.clockChecks;
 		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
 		atomic(file, JSON.stringify(evidence));

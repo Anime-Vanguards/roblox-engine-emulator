@@ -7,12 +7,16 @@ import { packColumns, unpackColumns } from "./columns.mjs";
 import { packRecords, unpackRecords } from "./records.mjs";
 import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, parseArchivedData, readArchived, repositoryTarget, storeArchived } from "./archive.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { here, studio, preludeHash, digest } from "./scenario.mjs";
+import { here, studio, solver, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { birthMeasurement, creationInventory, isFrameDelta, stepMeasurement, timeResidue } from "./birth.mjs";
 
-export const expected = path.join(here, "expected");
+// Another solver's truth lives in its own folder, so it never replaces or scores as the legacy truth.
+export const expectedRoot = path.join(here, "expected");
+export const expectedFor = name => name === "legacy" ? expectedRoot : path.join(expectedRoot, name);
+export let expected = expectedFor(solver.name);
+export function useExpected(name) { expected = expectedFor(name); }
 export const budget = 20_000_000;
 const format = 1;
 export const truthPath = s => path.join(expected, s.name + ".json");
@@ -36,7 +40,7 @@ export function cacheDirectory() {
 	return null;
 }
 
-export function bytes(dir = expected) {
+export function bytes(dir = expectedRoot) {
 	if (!fs.existsSync(dir)) return 0;
 	return fs.readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => {
 		const file = path.join(dir, e.name);
@@ -44,7 +48,7 @@ export function bytes(dir = expected) {
 	}, 0);
 }
 
-export async function bytesAsync(dir = expected, concurrency = 32) {
+export async function bytesAsync(dir = expectedRoot, concurrency = 32) {
 	const files = [];
 	async function collect(cur) {
 		let entries;
@@ -183,7 +187,7 @@ export function fixture(s, captures, horizontalClock = true) {
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
 		}));
 	});
-	return { format, studio, scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
+	return { format, studio, ...(solver.flags ? { solver: solver.name, flags: solver.flags } : {}), scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
 }
 
 export function timingTakes(truth) {

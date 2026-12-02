@@ -4,9 +4,20 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { heartbeatWait } from "./birth.mjs";
+import { solvers } from "./solver.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
-export const studio = "0.747.0.7471481";
+// The Studio build every capture runs. `studio` is the truth identity: the build alone for the legacy solver,
+// the build plus solver and flag pin for another (it keys fixtures, the raw cache and the archive).
+export const studioBuild = "0.747.0.7471481";
+export let studio = studioBuild;
+export let solver = solvers.legacy;
+export function useSolver(name = "legacy") {
+	if (!Object.hasOwn(solvers, name)) throw new Error(`Choose --solver ${Object.keys(solvers).join(" or ")}`);
+	solver = solvers[name];
+	studio = solver.flags ? `${studioBuild}+${solver.name}.${solver.flags.slice(0, 12)}` : studioBuild;
+	return solver;
+}
 export const digest = text => createHash("sha256").update(text).digest("hex");
 const normalize = text => text.indexOf("\r") < 0 ? text : text.replace(/\r\n/g, "\n");
 const source = file => normalize(fs.readFileSync(file, "utf8"));
@@ -44,7 +55,7 @@ export function parseScenario(root, file, rawText) {
 		throw new Error(`${name}: invalid frames or context`);
 	if (!Number.isSafeInteger(perfFrom) || perfFrom < 1 || perfFrom > frames) throw new Error(`${name}: invalid perf-from frame`);
 	const version = options["studio-version"] ?? "0.747";
-	if (version !== studio && !studio.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${studio}`);
+	if (version !== studioBuild && !studioBuild.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${studioBuild}`);
 	const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
 	for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
 	const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);

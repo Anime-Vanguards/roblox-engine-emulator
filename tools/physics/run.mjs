@@ -6,9 +6,9 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
-import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, digest } from "./scenario.mjs";
+import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { atomic, budget, bytes, bytesAsync, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
@@ -25,12 +25,13 @@ const passes = status => ["exact", "within-spread"].includes(status);
 const read = f => JSON.parse(fs.readFileSync(f, "utf8"));
 const measuredTiming = perf => Number.isFinite(perf?.observedRatio ?? perf?.ratio);
 const fmt = n => Number.isFinite(n) ? String(+n.toPrecision(4)) : "—";
-const command = "node tools/physics/run.mjs";
+let command = "node tools/physics/run.mjs";
 const guide = [
 	`${command} run                    Score all captured scenarios`,
 	`${command} capture                Capture missing or stale scenarios twice`,
 	`${command} explain group/name     Print the first difference side by side`,
 	`${command} perf                   Time the performance scenarios`,
+	`${command} capture --solver nextgen group/name   Record the Next Generation Physics Solver`,
 ].join("\n");
 
 function options(argv) {
@@ -49,7 +50,7 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "independent-clock"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "body", "resume", "import-timing", "birth-ticks", "creation-residue"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -82,6 +83,9 @@ function options(argv) {
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
+	opts.solver ??= "legacy";
+	// Another solver's truth has its own folder and no CI list yet; its scoreboard goes to --out.
+	if (opts.solver !== "legacy" && (opts.ci || opts.compact || opts.restore)) throw new Error("--solver " + opts.solver + " supports capture, clock, run, explain and perf.");
 	return opts;
 }
 
@@ -153,7 +157,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ solver: opts.solver, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -645,6 +649,9 @@ function explain(r) {
 
 export async function main(argv) {
 	const opts = options(argv);
+	useSolver(opts.solver);
+	useExpected(opts.solver);
+	if (opts.solver !== "legacy") command += " --solver " + opts.solver;
 	if (opts.help) {
 		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
 		return;
@@ -677,7 +684,7 @@ export async function main(argv) {
 		}
 		if (opts.clock) {
 			const manifest = path.join(scratch, "capture.json");
-			atomic(manifest, JSON.stringify({ names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
+			atomic(manifest, JSON.stringify({ solver: opts.solver, names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
 			throughQueue(manifest, true);
 			const evidence = read(path.join(scratch, "clock.json"));
 			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(evidence) + "\n");
@@ -735,7 +742,7 @@ export async function main(argv) {
 			});
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
 		}
-		const writeScoreboard = Boolean(opts.out || (opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
+		const writeScoreboard = Boolean(opts.out || (opts.solver === "legacy" && opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
 		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
 		const { active, build } = inspectReeBinary(ree, !opts.ci && (needPrevious || Boolean(opts.json)));
 		process.env.REE_PHYSICS = "1";

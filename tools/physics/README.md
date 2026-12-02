@@ -28,6 +28,14 @@ When a take records the scene’s DistributedGameTime, `run` and `explain` use i
 
 Build the default executable with `cargo build --release --locked`. The runner looks in `target/release/`. Use `--ree <path>` for another build. Scenario arguments accept a group, a full name or a unique basename. A full run writes `tools/physics/scoreboard.md` and `tools/physics/scoreboard.json`. A selection prints its result. Use `--json <file>` or `--out <directory>` to save a selection.
 
+## Next Generation Physics Solver
+
+Add `--solver nextgen` to `capture`, `clock`, `run`, `explain` or `perf` to work with Roblox's Next Generation Physics Solver (`Workspace.NextGenerationPhysicsSolver = Enabled`) instead of the solver every other fixture records. Its truth lives under `tools/physics/expected/nextgen/` and its raw takes under their own cache key, so the two never mix. A nextgen run writes a scoreboard only with `--out`, and CI still checks the legacy truth only.
+
+A nextgen capture runs the same Studio build. It writes the property into the capture place and checks the binary place before launch. It also sets the beta and rollout-property flags for every role. Studio 0.747 and 0.748 switch solvers only with the rollout-property flag on. With the flag set, `Disabled` and `Default` stay on the legacy solver bit for bit. Before the first scene, each role reads the property back and runs a light ball on a stiff spring. The ball holds at the spring's free length under nextgen and leaves the world within a frame under legacy. A failed witness stops the capture.
+
+The solver's tuning flags come from the Studio flag cache, which Roblox updates. The capture hashes the flags named `*Primal*` and `*PhysicsSolver*`, with the overrides applied. If the hash differs from the pin in `solver.mjs`, the capture stops and names the changed flags. Every take records the solver, that hash, the wider simulation-flag hash and the witness. A fixture's `studio` field holds the build, solver and pin, and its `solver` and `flags` fields repeat them. Set `REE_PHYSICS_FLAG_CACHE` to read another flag cache.
+
 ## Write a scenario
 
 Put a Luau file under `tools/physics/scenarios/<group>/`. The runner supplies `PH` to both engines. In the first comment, give the frame count and context. Optional tags are comma-separated. The optional Studio version accepts `0.747` or the full pinned build. Create the scene in code. The run starts at a Heartbeat, samples the initial state at frame 0, and samples each subsequent frame at PostSimulation.
