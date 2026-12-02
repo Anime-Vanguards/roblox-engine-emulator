@@ -77,6 +77,71 @@
 | `events/explosion-pulse` | Measure Hit timing and the first motion for free and anchored cubes across densities, distances and pressures. | `explosion` |
 | `events/explosion-shapes` | Measure linear velocity and spin on blocks, a ball and a cylinder facing the blast along different axes. | `explosion` |
 | `events/explosion-terrain` | Read rock occupancy before and after each ExplosionType at zero and positive pressure. | `explosion`, `terrain` |
+| `filters/disable-floor` | Turn off collision on the support after landing and trace the box through the floor. | `filters`, `can-collide`, `touch` |
+| `filters/enable-floor` | Enable a floor before contact and trace the moving box as the floor catches it. | `filters`, `can-collide`, `touch` |
+| `filters/exclusion-neighbour` | Exclude a floor for one falling box while the same floor catches a neighbouring box. | `filters`, `constraint`, `pair-filter` |
+| `filters/groups-collide` | Catch a falling box on a floor in a mutually colliding group. | `filters`, `collision-groups` |
+| `filters/groups-pass` | Drop a box through a floor in a noncolliding group. | `filters`, `collision-groups` |
+| `filters/groups-switch` | Disable collision between two registered groups after the box lands. | `filters`, `collision-groups` |
+| `filters/no-collision-enabled` | Drop a box through its excluded floor pair. | `filters`, `constraint`, `can-collide` |
+| `filters/no-collision-insert-after-rest` | Enable a pair exclusion below a resting box and trace its fall. | `filters`, `constraint`, `can-collide` |
+| `filters/no-collision-released` | Disable a pair exclusion before the falling box reaches the floor. | `filters`, `constraint`, `can-collide` |
+| `filters/sensor-can-touch-off` | Turn off CanTouch after connecting the sensor and query it during a crossing. | `filters`, `can-touch`, `touched`, `touch-ended`, `query` |
+| `filters/sensor-no-listener` | Query an occupied noncolliding sensor without registering a touch listener. | `filters`, `can-touch`, `touched`, `touch-ended`, `query` |
+| `filters/sensor-watched` | Watch a noncolliding sensor's entry and exit and query its overlaps while occupied and after exit. | `filters`, `can-touch`, `touched`, `touch-ended`, `query` |
+| `filters/solid-touch-ended` | Lift a settled box off the floor and compare Touched and TouchEnded with GetTouchingParts. | `filters`, `touched`, `touch-ended`, `query` |
+| `friction/breakaway-one-percent` | Place three boxes within one percent of the predicted static-friction angle and measure downslope travel. | `friction`, `static-friction`, `threshold` |
+| `friction/diagonal-slide` | Launch three identical sliders at equal speed along X, Z and the diagonal and compare tangential velocity loss. | `friction`, `tangent` |
+| `friction/ramp-threshold-high` | Bracket the angle at which a resting box starts to slide with friction 0.85. | `friction`, `static-friction`, `ramp` |
+| `friction/ramp-threshold-low` | Bracket the angle at which a resting box starts to slide with friction 0.16. | `friction`, `static-friction`, `ramp` |
+| `friction/side-push-concrete` | Push a resting box sideways on Concrete and track how far it travels. | `friction`, `impulse`, `slide` |
+| `friction/side-push-ice` | Push a resting box sideways on Ice and track how far it travels. | `friction`, `impulse`, `slide` |
+| `friction/slide-asphalt` | Launch Asphalt at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-basalt` | Launch Basalt at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-brick` | Launch Brick at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-cardboard` | Launch Cardboard at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-carpet` | Launch Carpet at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-ceramictiles` | Launch CeramicTiles at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-clayrooftiles` | Launch ClayRoofTiles at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-cobblestone` | Launch Cobblestone at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-concrete` | Launch Concrete at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-corrodedmetal` | Launch CorrodedMetal at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-crackedlava` | Launch CrackedLava at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-fabric` | Launch Fabric at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-foil` | Launch Foil at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-forcefield` | Launch ForceField at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-glacier` | Launch Glacier at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-glass` | Launch Glass at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-granite` | Launch Granite at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-grass` | Launch Grass at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-ground` | Launch Ground at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-ice` | Launch Ice at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-leafygrass` | Launch LeafyGrass at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-leather` | Launch Leather at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-marble` | Launch Marble at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-mud` | Launch Mud at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-neon` | Launch Neon at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-pavement` | Launch Pavement at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-pebble` | Launch Pebble at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-plaster` | Launch Plaster at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-plastic` | Launch Plastic at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-rock` | Launch Rock at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-roofshingles` | Launch RoofShingles at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-rubber` | Launch Rubber at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-salt` | Launch Salt at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-sand` | Launch Sand at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-slate` | Launch Slate at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-smoothplastic` | Launch SmoothPlastic at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-snow` | Launch Snow at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-wood` | Launch Wood at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/slide-woodplanks` | Launch WoodPlanks at 30 studs/s across 43 material lanes and compare its displacement and remaining speed. | `friction`, `material`, `slide` |
+| `friction/spin-footprints` | Spin a sphere, a flat cylinder and a box about the floor normal and measure their remaining angular speeds. | `friction`, `spin`, `contact` |
+| `friction/spinning-top-rough` | Trace the loss of spin of an upright cylinder on a surface with friction 0.85. | `friction`, `spin` |
+| `friction/spinning-top-slick` | Trace the loss of spin of an upright cylinder on a surface with friction 0.02. | `friction`, `spin` |
+| `friction/weights-body-dominant` | Measure deceleration with floor and body friction weights of 1 and 100. | `friction`, `weights`, `custom-properties` |
+| `friction/weights-equal` | Measure deceleration with floor and body friction weights of 1 and 1. | `friction`, `weights`, `custom-properties` |
+| `friction/weights-floor-dominant` | Measure deceleration with floor and body friction weights of 100 and 1. | `friction`, `weights`, `custom-properties` |
+| `friction/weights-floor-zero` | Measure deceleration with floor and body friction weights of 0 and 1. | `friction`, `weights`, `custom-properties` |
 | `games/balancing-tray` | A servo shuttle brakes under a three-block tower. The upper block topples while the bottom rides in a pocket. | `prismatic`, `stack`, `braking`, `chaotic` |
 | `games/block-extraction` | A lateral blow ejects the centre block from an alternating eight-layer tower. | `stack`, `friction`, `impulse`, `chaotic` |
 | `games/cargo-separation` | An airborne carrier releases a parcel. The parcel collides with the tray while its carrier continues through it. | `weld`, `free-flight`, `impulse`, `catch` |
@@ -107,6 +172,32 @@
 | `gravity/weld-massless` | Apply an off-centre impulse to a welded body with a massless offset block and sample the centre of mass. | `gravity`, `free-flight`, `weld`, `impulse` |
 | `gravity/weld-off-centre` | Apply an off-centre impulse to a welded body with a dense offset block and sample the centre of mass. | `gravity`, `free-flight`, `weld`, `impulse` |
 | `gravity/zero-gravity` | Trace a freely moving 8-stud-wide block under 0 studs/s² of gravity. | `gravity`, `free-flight` |
+| `kinematic/cframe-platform-horizontal` | Move an anchored platform in horizontal steps and trace the box resting on it. | `kinematic`, `platform`, `cframe` |
+| `kinematic/cframe-platform-vertical` | Move an anchored platform in vertical steps and trace the box resting on it. | `kinematic`, `platform`, `cframe` |
+| `kinematic/conveyor-forward` | Set an anchored belt's surface velocity to 13 studs/s, then stop it, and track its load. | `kinematic`, `conveyor`, `anchored` |
+| `kinematic/conveyor-reverse` | Set an anchored belt's surface velocity to -15 studs/s, then stop it, and track its load. | `kinematic`, `conveyor`, `anchored` |
+| `kinematic/descending-floor` | Lower a floor by repeated CFrame writes and trace the box's downward motion and the reported floor velocity. | `kinematic`, `cframe`, `platform` |
+| `kinematic/sidewall-push` | Move a side wall across a fixed floor by CFrame and trace the displaced box. | `kinematic`, `cframe`, `platform` |
+| `kinematic/velocity-drag-free` | Drive a box with a velocity write every frame and let friction stop it after release. | `kinematic`, `velocity`, `drag` |
+| `kinematic/velocity-drag-wall` | Drive a box with a velocity write every frame against a wall. | `kinematic`, `velocity`, `drag` |
+| `limits/containment-nearest-face` | Offset two enclosed cubes to opposite sides of a slab and trace which face each exits. | `limits`, `depenetration`, `containment` |
+| `limits/destroy-height-assembly` | Drop a vertical welded pair across the destruction boundary and record each part's last visible frame. | `limits`, `destroy-height`, `weld` |
+| `limits/destroy-height-default` | Cross the default destruction height in free fall and trace an anchored control. | `limits`, `destroy-height` |
+| `limits/destroy-height-write` | Attempt to raise the destruction height from a server script and cross the effective boundary. | `limits`, `destroy-height` |
+| `limits/long-cylinder-containment` | Place two rotated boxes inside a long cylinder and measure how far they move toward its side and its end caps. | `limits`, `cylinder`, `containment`, `depenetration` |
+| `limits/overlap-coincident` | Start two free cubes 2 studs inside one another in zero gravity and trace separation. | `limits`, `depenetration`, `chaotic` |
+| `limits/overlap-deep` | Start two free cubes 1.6 studs inside one another in zero gravity and trace separation. | `limits`, `depenetration` |
+| `limits/overlap-shallow` | Start two free cubes 0.06 studs inside one another in zero gravity and trace separation. | `limits`, `depenetration` |
+| `limits/overlap-tolerance` | Compare three initial penetration depths in zero gravity and trace the displacement and reported velocity separately. | `limits`, `depenetration`, `velocity` |
+| `limits/spawn-inside-wall` | Spawn a box inside an anchored wall after the simulation has started and trace its escape. | `limits`, `spawn`, `depenetration` |
+| `limits/thick-wall-speed-inversion` | Compare two speeds at three starting clearances where the faster cube can stay on the near side of a thick wall. | `limits`, `phase`, `thin-wall` |
+| `limits/thin-wall-starting-phase` | Vary starting clearance by fractions of a solver step and record which cubes clear each wall. | `limits`, `thin-wall`, `phase` |
+| `limits/very-heavy` | Drop a block of density 100 and sample its actual mass and contact response. | `limits`, `density`, `impact` |
+| `limits/very-light` | Drop a block of density 0.0001 and sample its actual mass and contact response. | `limits`, `density`, `impact` |
+| `limits/wall-thick-fast` | Track a one-stud cube crossing the plane of a 9-stud wall at 850 studs/s. | `limits`, `speed`, `thin-wall` |
+| `limits/wall-thin-extreme` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 1600 studs/s. | `limits`, `speed`, `thin-wall` |
+| `limits/wall-thin-fast` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 850 studs/s. | `limits`, `speed`, `thin-wall` |
+| `limits/wall-thin-slow` | Track a one-stud cube crossing the plane of a 0.2-stud wall at 28 studs/s. | `limits`, `speed`, `thin-wall` |
 | `machines/belt-to-bin` | An anchored belt carries six crates over its lip and into a lower bin. | `conveyor`, `friction`, `catch`, `chaotic` |
 | `machines/bridge-load-release` | Releasing both ropes at one end tips a loaded bridge, dropping four crates onto a lower floor. | `rope`, `bridge`, `cargo`, `chaotic` |
 | `machines/counterweight-scoop` | A counterweighted arm lifts its tray and releases a loose token above the pivot. | `hinge`, `counterweight`, `cargo`, `chaotic` |
@@ -183,6 +274,63 @@
 | `perf/pile-1000` | Drop 1000 boxes in layers and measure pile height, awake parts and RMS speed. | `perf`, `pile`, `contact`, `chaotic` |
 | `perf/pile-1000-resting` | Set 1000 boxes in two resting layers and measure the largest awake count across the timing window. | `perf`, `pile`, `sleep` |
 | `perf/pile-3000` | Drop 3000 boxes in layers and measure pile height, awake parts and RMS speed. | `perf`, `pile`, `contact`, `chaotic` |
+| `rolling/ball-floor` | Roll a ball across a level floor from matching linear and angular speeds. | `rolling`, `floor`, `ball` |
+| `rolling/ball-slope-shallow` | Roll a ball down a 7-degree ramp. | `rolling`, `slope`, `ball` |
+| `rolling/ball-slope-short-edge` | Roll a ball down a 15-degree ramp and off its end. | `rolling`, `slope`, `ball` |
+| `rolling/ball-slope-steep` | Roll a ball down a 28-degree ramp. | `rolling`, `slope`, `ball` |
+| `rolling/ball-wall` | Roll a ball across a level floor into an anchored wall. | `rolling`, `floor`, `ball` |
+| `rolling/cylinder-axis-downhill` | Aim a cylinder's axis down the ramp and trace how far it slides along the axis. | `rolling`, `slope`, `cylinder` |
+| `rolling/cylinder-floor` | Roll a cylinder across a level floor from matching linear and angular speeds. | `rolling`, `floor`, `cylinder` |
+| `rolling/cylinder-slope-shallow` | Roll a cylinder down a 7-degree ramp. | `rolling`, `slope`, `cylinder` |
+| `rolling/cylinder-slope-short-edge` | Roll a cylinder down a 15-degree ramp and off its end. | `rolling`, `slope`, `cylinder` |
+| `rolling/cylinder-slope-steep` | Roll a cylinder down a 28-degree ramp. | `rolling`, `slope`, `cylinder` |
+| `rolling/cylinder-wall` | Roll a cylinder across a level floor into an anchored wall. | `rolling`, `floor`, `cylinder` |
+| `rolling/slip-to-roll` | Give a ball and a cylinder equal linear speeds and zero spin and compare their transition into rolling. | `rolling`, `slip`, `spin` |
+| `shapes/ball-on-ball` | Compare a ball set down on an anchored ball with a second ball striking the same shape. | `shapes`, `rest`, `impact`, `ball` |
+| `shapes/ball-on-block` | Compare a ball set down on an anchored block with a second ball striking the same shape. | `shapes`, `rest`, `impact`, `ball`, `block` |
+| `shapes/ball-on-cornerwedge` | Compare a ball set down on an anchored cornerwedge with a second ball striking the same shape. | `shapes`, `rest`, `impact`, `ball`, `cornerwedge` |
+| `shapes/ball-on-cylinder` | Compare a ball set down on an anchored cylinder with a second ball striking the same shape. | `shapes`, `rest`, `impact`, `ball`, `cylinder` |
+| `shapes/ball-on-truss` | Compare a ball set down on an anchored truss with a second ball striking the same shape. | `shapes`, `rest`, `impact`, `ball`, `truss` |
+| `shapes/ball-on-wedge` | Compare a ball set down on an anchored wedge with a second ball striking the same shape. | `shapes`, `rest`, `impact`, `ball`, `wedge` |
+| `shapes/block-on-ball` | Compare a block set down on an anchored ball with a second block striking the same shape. | `shapes`, `rest`, `impact`, `block`, `ball` |
+| `shapes/block-on-block` | Compare a block set down on an anchored block with a second block striking the same shape. | `shapes`, `rest`, `impact`, `block` |
+| `shapes/block-on-cornerwedge` | Compare a block set down on an anchored cornerwedge with a second block striking the same shape. | `shapes`, `rest`, `impact`, `block`, `cornerwedge` |
+| `shapes/block-on-cylinder` | Compare a block set down on an anchored cylinder with a second block striking the same shape. | `shapes`, `rest`, `impact`, `block`, `cylinder` |
+| `shapes/block-on-truss` | Compare a block set down on an anchored truss with a second block striking the same shape. | `shapes`, `rest`, `impact`, `block`, `truss` |
+| `shapes/block-on-wedge` | Compare a block set down on an anchored wedge with a second block striking the same shape. | `shapes`, `rest`, `impact`, `block`, `wedge` |
+| `shapes/cornerwedge-empty-half` | Place a ball inside the corner wedge's bounding box, clear of its sloped faces, and trace first contact. | `shapes`, `cornerwedge`, `narrowphase` |
+| `shapes/cornerwedge-on-ball` | Compare a cornerwedge set down on an anchored ball with a second cornerwedge striking the same shape. | `shapes`, `rest`, `impact`, `cornerwedge`, `ball` |
+| `shapes/cornerwedge-on-block` | Compare a cornerwedge set down on an anchored block with a second cornerwedge striking the same shape. | `shapes`, `rest`, `impact`, `cornerwedge`, `block` |
+| `shapes/cornerwedge-on-cornerwedge` | Compare a cornerwedge set down on an anchored cornerwedge with a second cornerwedge striking the same shape. | `shapes`, `rest`, `impact`, `cornerwedge` |
+| `shapes/cornerwedge-on-cylinder` | Compare a cornerwedge set down on an anchored cylinder with a second cornerwedge striking the same shape. | `shapes`, `rest`, `impact`, `cornerwedge`, `cylinder` |
+| `shapes/cornerwedge-on-truss` | Compare a cornerwedge set down on an anchored truss with a second cornerwedge striking the same shape. | `shapes`, `rest`, `impact`, `cornerwedge`, `truss` |
+| `shapes/cornerwedge-on-wedge` | Compare a cornerwedge set down on an anchored wedge with a second cornerwedge striking the same shape. | `shapes`, `rest`, `impact`, `cornerwedge`, `wedge` |
+| `shapes/cylinder-cap-plate` | Drop a long cylinder onto its cap and trace the angular response at the first contact. | `shapes`, `cylinder`, `manifold` |
+| `shapes/cylinder-on-ball` | Compare a cylinder set down on an anchored ball with a second cylinder striking the same shape. | `shapes`, `rest`, `impact`, `cylinder`, `ball` |
+| `shapes/cylinder-on-block` | Compare a cylinder set down on an anchored block with a second cylinder striking the same shape. | `shapes`, `rest`, `impact`, `cylinder`, `block` |
+| `shapes/cylinder-on-cornerwedge` | Compare a cylinder set down on an anchored cornerwedge with a second cylinder striking the same shape. | `shapes`, `rest`, `impact`, `cylinder`, `cornerwedge` |
+| `shapes/cylinder-on-cylinder` | Compare a cylinder set down on an anchored cylinder with a second cylinder striking the same shape. | `shapes`, `rest`, `impact`, `cylinder` |
+| `shapes/cylinder-on-truss` | Compare a cylinder set down on an anchored truss with a second cylinder striking the same shape. | `shapes`, `rest`, `impact`, `cylinder`, `truss` |
+| `shapes/cylinder-on-wedge` | Compare a cylinder set down on an anchored wedge with a second cylinder striking the same shape. | `shapes`, `rest`, `impact`, `cylinder`, `wedge` |
+| `shapes/cylinder-rim-plate` | Drop a long cylinder onto its rim and trace the angular response at the first contact. | `shapes`, `cylinder`, `manifold` |
+| `shapes/truss-on-ball` | Compare a truss set down on an anchored ball with a second truss striking the same shape. | `shapes`, `rest`, `impact`, `truss`, `ball` |
+| `shapes/truss-on-block` | Compare a truss set down on an anchored block with a second truss striking the same shape. | `shapes`, `rest`, `impact`, `truss`, `block` |
+| `shapes/truss-on-cornerwedge` | Compare a truss set down on an anchored cornerwedge with a second truss striking the same shape. | `shapes`, `rest`, `impact`, `truss`, `cornerwedge` |
+| `shapes/truss-on-cylinder` | Compare a truss set down on an anchored cylinder with a second truss striking the same shape. | `shapes`, `rest`, `impact`, `truss`, `cylinder` |
+| `shapes/truss-on-truss` | Compare a truss set down on an anchored truss with a second truss striking the same shape. | `shapes`, `rest`, `impact`, `truss` |
+| `shapes/truss-on-wedge` | Compare a truss set down on an anchored wedge with a second truss striking the same shape. | `shapes`, `rest`, `impact`, `truss`, `wedge` |
+| `shapes/wedge-empty-half` | Place a ball in the empty half of a wedge's bounding box and trace the fall onto its sloped face. | `shapes`, `wedge`, `narrowphase` |
+| `shapes/wedge-on-ball` | Compare a wedge set down on an anchored ball with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge`, `ball` |
+| `shapes/wedge-on-block` | Compare a wedge set down on an anchored block with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge`, `block` |
+| `shapes/wedge-on-cornerwedge` | Compare a wedge set down on an anchored cornerwedge with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge`, `cornerwedge` |
+| `shapes/wedge-on-cylinder` | Compare a wedge set down on an anchored cylinder with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge`, `cylinder` |
+| `shapes/wedge-on-truss` | Compare a wedge set down on an anchored truss with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge`, `truss` |
+| `shapes/wedge-on-wedge` | Compare a wedge set down on an anchored wedge with a second wedge striking the same shape. | `shapes`, `rest`, `impact`, `wedge` |
+| `sleep/cosmetic-and-density-writes` | Compare a colour write and a density write on the same sleeping box, sampling before and after each physics step. | `sleep`, `property`, `awake-count` |
+| `sleep/drift-threshold-pair` | Give two frictionless boxes speeds just below and above the measured sleep boundary and trace which keeps moving. | `sleep`, `threshold` |
+| `sleep/remove-support` | Move a floor out from under a sleeping box and record the first unsupported frames. | `sleep`, `anchored` |
+| `sleep/rest` | Drop a box and record the awake count as motion dies away. | `sleep`, `awake-count` |
+| `sleep/wake-gravity` | Change gravity under a resting box and record whether it wakes. | `sleep`, `awake-count` |
 | `stacking/ten-cube-drift` | Stack ten cubes face to face and compare the drift and loss of height at their bottom, middle and top. | `stacking`, `stack`, `rest`, `topple`, `chaotic` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
 | `vehicles/four-wheel-jump` | Four motor wheels drive a chassis up a ramp, across a gap and onto the far pad. | `car`, `hinge`, `motor`, `ramp`, `chaotic` |

@@ -1,0 +1,38 @@
+-- physics: frames=66 context=server tags=shapes,rest,impact,block,truss studio-version=0.747
+-- Compare a block set down on an anchored truss with a second block striking the same shape.
+game:GetService("Players").CharacterAutoLoads = false
+
+PH.part({
+	Name = "RestSupport",
+	ClassName = "TrussPart",
+	Size = Vector3.new(2, 2, 2),
+	CFrame = CFrame.new(-14, 0, 0),
+	Anchored = true,
+})
+
+PH.part({
+	Name = "HitSupport",
+	ClassName = "TrussPart",
+	Size = Vector3.new(2, 2, 2),
+	CFrame = CFrame.new(14, 0, 0),
+	Anchored = true,
+})
+
+local rest = PH.part({
+	Name = "Rest",
+	Size = Vector3.new(2, 2, 2),
+	CFrame = CFrame.new(-14, 2, 0),
+})
+
+local hit = PH.part({
+	Name = "Hit",
+	Size = Vector3.new(2, 2, 2),
+	CFrame = CFrame.new(14, 8, 0),
+})
+
+hit.AssemblyLinearVelocity = Vector3.new(0.65, -12, 0.35)
+
+PH.trace(rest)
+PH.trace(hit)
+
+PH.run(66)
