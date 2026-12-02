@@ -115,6 +115,7 @@
 | `drop/wedge-scale-corner` | Drop 0.2- and 200-stud wedges at the plate corner, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `wedge`, `chaotic` |
 | `drop/wedge-scale-edge` | Drop 0.2- and 200-stud wedges at the plate edge, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `wedge`, `chaotic` |
 | `drop/wedge-scale-face` | Drop 0.2- and 200-stud wedges at the plate face, each from 0.65 and 55 studs of bottom clearance. | `drop`, `scale`, `height`, `wedge` |
+| `events/awake-visual-members` | Count moving, resting and reawakened welded assemblies with massive or massless followers whose physics flags are disabled. | `awake`, `sleep`, `weld`, `participation` |
 | `events/explosion-assemblies` | Measure the first linear and angular velocity changes when a blast reaches one or both members of a welded pair. | `explosion`, `assemblies` |
 | `events/explosion-bounds` | Report the part order and centre distances for a radius-10 blast at the faces and corners of boxes. | `explosion` |
 | `events/explosion-contact-shapes` | Compare the blast’s hit distances at curved corners, wedge faces and exact tangency. | `explosion`, `touch`, `geometry` |
