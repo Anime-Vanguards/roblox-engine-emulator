@@ -150,3 +150,4 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [Platforms](measure-humanoid/platforms.luau) | Motion transfer and release on a moved, conveying or constraint-driven floor. |
 | [External forces](measure-humanoid/external-forces.luau) | Impulses, velocity writes and Explosion pressure while standing, walking or in PlatformStand. |
 | [Death and ragdoll](measure-humanoid/death-ragdoll.luau) | Joint survival and part trajectories after health loss, neck loss or a ragdoll request. |
+| [Support limits](measure-humanoid/support-limits.luau) | Signed floor-sample positions and single-step heights between 2.00 and 2.25 studs. |
