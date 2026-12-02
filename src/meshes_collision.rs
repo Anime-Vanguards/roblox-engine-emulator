@@ -13,6 +13,7 @@ use crate::project::Unmodeled;
 use crate::world::{frame, physics::collide::{Hull, Shape}};
 
 mod created;
+pub(crate) mod ray;
 mod saved;
 use created::{Created, Fidelity};
 #[cfg(test)]
@@ -381,6 +382,21 @@ pub(crate) fn has_partial_mass(state: &State, parts: &[InstanceId]) -> bool {
         .any(|mass| mass.moments.volume.is_nan())
 }
 
+/// The saved bounds can extend many grid cells past the part's nominal box.
+pub(crate) fn query_bounds(state: &State, part: InstanceId, size: Vec3) -> Option<(Vec3, Vec3)> {
+    let meshes = state.mesh_collision.as_ref()?;
+    let source = meshes.source(state, part)?;
+    match source.collision_bounds()? {
+        Bounds::Part => Some((Vec3::ZERO, size.max(Vec3::splat(0.05)))),
+        Bounds::Local { min, max } => {
+            let (_, scale) = meshes.dimensions(state, part, &source, size)?;
+            let centre = (min * 0.5 + max * 0.5) * scale;
+            let extent = (max - min) * scale;
+            (centre.is_finite() && extent.is_finite()).then_some((centre, extent))
+        }
+    }
+}
+
 pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(Rc<[Piece]>, Vec3)> {
     let meshes = state.mesh_collision.as_ref()?;
     let source = meshes.source(state, part)?;
@@ -474,6 +490,7 @@ pub(crate) fn loaded(state: &mut State, target: InstanceId, incoming: &Unmodeled
 }
 
 fn changed(state: &mut State, target: InstanceId) {
+    crate::world::broadphase::mesh_bounds_changed(state, target);
     crate::world::joints::mass_changed(state, target);
     if let Some(physics) = &mut state.physics { physics.geometry_changed(); }
 }

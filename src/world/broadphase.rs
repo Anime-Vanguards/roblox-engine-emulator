@@ -461,7 +461,13 @@ fn unit_place(state: &State, names: &Names, world: u32, unit: u32) -> Place {
             Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z),
             _ => Vec3::ONE,
         };
-        let Some((lo, hi)) = grid::filed_box(&transform, size) else { return Place::Loose };
+        let Some((mut lo, mut hi)) = grid::filed_box(&transform, size) else { return Place::Loose };
+        if let Some((centre, extent)) = crate::meshes_collision::query_bounds(state, part, size) {
+            let placed = glam::Affine3A { translation: transform.transform_point3(centre).into(), ..transform };
+            let Some((surface_lo, surface_hi)) = grid::filed_box(&placed, extent) else { return Place::Loose };
+            lo = lo.min(surface_lo);
+            hi = hi.max(surface_hi);
+        }
         bounds = Some(match bounds {
             Some((a, b)) => (a.min(lo), b.max(hi)),
             None => (lo, hi),
@@ -725,6 +731,14 @@ pub fn stored(state: &mut State, reflection: &crate::Reflection, id: InstanceId,
         }
         Change::Rank => {}
         Change::Geometry | Change::Size => state.spatial.mark_dirty(world, unit),
+    }
+}
+
+/// ApplyMesh can move the collision bounds across cells while Size stays unchanged.
+pub(crate) fn mesh_bounds_changed(state: &mut State, part: InstanceId) {
+    if let Some((world, entry)) = state.spatial.holder(part) {
+        let unit = state.spatial.index(world).unit_of[entry as usize];
+        if unit != NONE { state.spatial.mark_dirty(world, unit); }
     }
 }
 

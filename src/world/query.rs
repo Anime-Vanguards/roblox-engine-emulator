@@ -899,12 +899,19 @@ pub fn ray_cylinder(o: Vec3, d: Vec3, half_length: f32, radius: f32) -> Option<(
 /// `except`'s: the parts it enters in the order its walk of the grid gave them, the nearest kept, the first of equals (a client's
 /// cast takes the first of exact ties in its walk: measured, tools/parity/probes/grid_order.luau "ties").
 pub fn cast_ray<'a>(near: impl IntoIterator<Item = (InstanceId, &'a Entry)>, sees: impl Fn(InstanceId, &Entry) -> bool, origin: Vec3, direction: Vec3, grow: f32, except: Option<InstanceId>) -> Option<Hit> {
+    cast_ray_by(near, sees, origin, direction, grow, except, |solid| ray_solid(solid, origin, direction, grow))
+}
+
+fn cast_ray_by<'a>(
+    near: impl IntoIterator<Item = (InstanceId, &'a Entry)>, sees: impl Fn(InstanceId, &Entry) -> bool,
+    origin: Vec3, direction: Vec3, grow: f32, except: Option<InstanceId>, intersect: impl Fn(&Solid) -> Option<(f32, Vec3)>,
+) -> Option<Hit> {
     let mut best: Option<Hit> = None;
     for (part, entry) in near {
         if except == Some(part) {
             continue;
         }
-        let Some((t, local_normal)) = ray_solid(&entry.solid, origin, direction, grow) else { continue };
+        let Some((t, local_normal)) = intersect(&entry.solid) else { continue };
         let hull = entry.solid.hull().is_some();
         // (a client reads a wedge's Distance off the hit's float position: 10.79999 for a hit at z 296.79999 from 286)
         let distance = if hull && grow == 0.0 { (origin + direction * t - origin).length() } else { direction.length() * t };
@@ -1552,9 +1559,19 @@ fn raycast(engine: &Engine, world: InstanceId, filter: &Filter, origin: Vec3, di
     let (hit, counts, walk) = walk_ray(engine, index, origin, reach, |near, passed| {
         let state = engine.state.borrow();
         let parts = || near.iter().map(|(part, entry, _)| (*part, entry));
-        let hit = cast_ray(parts(), |part, entry| filter.sees(&state, part, entry), origin, reach, 0.0, None);
-        let (met, admitted, walks) = cast_counts(&state, parts(), filter, hit.map(|hit| hit.distance), reach.length(), |entry, grow| ray_solid(&entry.solid, origin, reach, grow).map(|(t, _)| t), |entry, until| ray_checks(entry, origin, reach, until));
-        (hit, (met, admitted, walks), ray_walk(near, passed, hit, origin, reach))
+        let intersect = |solid: &Solid| {
+            if state.mesh_collision.is_some() {
+                crate::meshes_collision::ray::intersect(&state, solid, origin, reach)
+            } else {
+                ray_solid(solid, origin, reach, 0.0)
+            }
+        };
+        let hit = cast_ray_by(parts(), |part, entry| filter.sees(&state, part, entry), origin, reach, 0.0, None, intersect);
+        let enter = |entry: &Entry, grow| {
+            if grow == 0.0 { intersect(&entry.solid) } else { ray_solid(&entry.solid, origin, reach, grow) }.map(|(t, _)| t)
+        };
+        let (met, admitted, walks) = cast_counts(&state, parts(), filter, hit.map(|hit| hit.distance), reach.length(), enter, |entry, until| ray_checks(entry, origin, reach, until));
+        (hit, (met, admitted, walks), ray_walk(near, passed, hit, reach, intersect))
     });
     charge_query(engine, counts.2);
     charge_cast(engine, (counts.0, counts.1), crate::cost::RAY_MET, crate::cost::RAY_CROSSED, 0);
@@ -1574,7 +1591,7 @@ pub(crate) struct RayWalk {
 
 /// [`RayWalk`] for a ray walk's parts and cells ([`walk_ray`]) and its hit: a part counts when the ray enters the cell that first
 /// holds it before the hit
-pub(crate) fn ray_walk(near: &[(InstanceId, Entry, u32)], passed: &[Passed], hit: Option<Hit>, origin: Vec3, direction: Vec3) -> RayWalk {
+fn ray_walk(near: &[(InstanceId, Entry, u32)], passed: &[Passed], hit: Option<Hit>, direction: Vec3, intersect: impl Fn(&Solid) -> Option<(f32, Vec3)>) -> RayWalk {
     let length = direction.length();
     let reach = hit.map_or(1.0, |hit| if length > 0.0 { f64::from(hit.distance / length) } else { 0.0 });
     let before = |cell: u32| passed.get(cell as usize).is_some_and(|cell| cell.enter <= reach);
@@ -1583,7 +1600,7 @@ pub(crate) fn ray_walk(near: &[(InstanceId, Entry, u32)], passed: &[Passed], hit
         if !before(*cell) {
             continue;
         }
-        if ray_solid(&entry.solid, origin, direction, 0.0).is_some_and(|(t, _)| f64::from(t) <= reach) {
+        if intersect(&entry.solid).is_some_and(|(t, _)| f64::from(t) <= reach) {
             met_cells.insert(*cell);
         } else {
             missed += 1;

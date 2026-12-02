@@ -446,3 +446,52 @@ fn every_piece_from_the_authored_collision_files_constructs_a_hull() {
         }
     }
 }
+
+#[test]
+fn workspace_rays_hit_the_saved_mesh_surface_beyond_the_parts_bounds() {
+    let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let sheet_bytes = base64::decode("Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE=").unwrap();
+    let flat_bytes = base64::decode("Q1NHUEhTCAAAAAIAKLUv/SC0vQEAmAB4QMDAvwAAQEA/AgwBAwIBDMAQgHByc3sQb2DgHYP307izPxQZyNcCgJWsoDK95IBhzTkBOQ==").unwrap();
+    let size = dom::Vector3::new(6.0, 0.001, 3.0);
+    let mesh = |bytes| InstanceBuilder::new("MeshPart")
+        .with_property("PhysicalConfigData", dom::SharedString::new(bytes))
+        .with_property("Size", size).with_property("InitialSize", size);
+    let model = WeakDom::new(InstanceBuilder::new("DataModel").with_child(mesh(sheet_bytes)).with_child(mesh(flat_bytes)));
+    let ids = crate::project::convert_instances(&engine, &model, model.root().children(), Some(engine.world().workspace));
+    let tetra = tetra(&engine, "UnionOperation", true);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load(r#"
+        return function(sheet, flat, tetra)
+            local p = RaycastParams.new()
+            p.FilterType = Enum.RaycastFilterType.Include
+            p.FilterDescendantsInstances = {sheet}
+            sheet.Anchored, sheet.CFrame = true, CFrame.new(0, 64, 0)
+            for _, row in {{0.001,7.5},{0.05,7.5},{0.5,75},{5,750}} do
+                sheet.Size = Vector3.new(6, row[1], 3)
+                local floor = 64 + row[2]
+                for _, ray in {{1088,-2048},{floor + 1,-2}} do
+                    local h = assert(workspace:Raycast(Vector3.new(0.7, ray[1], 0.2), Vector3.yAxis * ray[2], p))
+                    assert(math.abs(h.Position.Y - floor) < 0.00015 and h.Normal.Y > 0.99999)
+                end
+            end
+            p.FilterDescendantsInstances = {flat}
+            flat.Anchored, flat.CFrame = true, CFrame.identity
+            for _, dy in {-1,1} do
+                local h = assert(workspace:Raycast(Vector3.new(0.7, -dy, 0.2), Vector3.yAxis * dy * 2, p))
+                assert(math.abs(h.Position.Y) < 0.00001 and h.Normal.Y * dy < -0.99999)
+            end
+            p.FilterDescendantsInstances = {tetra}
+            tetra.Anchored, tetra.CFrame = true, CFrame.identity
+            local sample = assert(workspace:Raycast(Vector3.new(1.3, 5, 0.2), -Vector3.yAxis * 10, p))
+            assert(math.abs(sample.Position.Y - 0.5) < 0.00001)
+            assert((sample.Normal - Vector3.one.Unit).Magnitude < 0.00001)
+            assert(workspace:Raycast(Vector3.new(-0.6, 5, -0.6), -Vector3.yAxis * 10, p) == nil)
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    let instance = |id| lua::instance_value(&lua, &engine, id).unwrap();
+    check.call::<()>((instance(ids[0]), instance(ids[1]), instance(tetra))).unwrap();
+}
