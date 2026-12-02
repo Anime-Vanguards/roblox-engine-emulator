@@ -262,13 +262,6 @@ impl Entry {
     }
 
     /// The values of the instance's own properties (None) or of its pseudo-instance of a class
-    fn values_of(&self, of: Option<ClassId>) -> Option<&Vec<(NameId, Value)>> {
-        match of {
-            None => Some(&self.values),
-            Some(class) => self.pseudo.iter().find(|pseudo| pseudo.class == class).map(|pseudo| &pseudo.values),
-        }
-    }
-
     fn values_of_mut(&mut self, of: Option<ClassId>) -> Option<&mut Vec<(NameId, Value)>> {
         match of {
             None => Some(&mut self.values),
@@ -547,6 +540,7 @@ pub(crate) struct PassScratch {
     ni_path: Vec<(InstanceId, bool)>,
     walk_stack: Vec<(InstanceId, Option<u32>, bool, usize)>,
     signal_buf: Vec<(NameId, crate::signal::SignalId)>,
+    settle_names: Vec<NameId>,
     /// The pseudo classes each element class takes (`pseudo::takes`), by class id; `u16::MAX` not looked up yet
     takes: Vec<u16>,
 }
@@ -583,6 +577,7 @@ impl PassScratch {
         self.ni_path.clear();
         self.walk_stack.clear();
         self.signal_buf.clear();
+        self.settle_names.clear();
     }
 
     fn release(&mut self) {
@@ -917,6 +912,31 @@ fn append_unique_arena<T: Copy + PartialEq>(pool: &mut Vec<T>, start: &mut u32, 
     }
 }
 
+/// Merges newly pushed items at `pool[tail_start..]` into an existing `Change` slice `[start..start+len]`.
+/// Fast path when every tail item is already present (common when `step()` and a negative-delay `restyle()`
+/// both touch the same property): truncates the tail in-place with zero heap allocation.
+#[inline]
+fn merge_tail_unique_arena<T: Copy + PartialEq>(pool: &mut Vec<T>, start: &mut u32, len: &mut u32, tail_start: usize) {
+    let tail_end = pool.len();
+    if tail_start == tail_end {
+        return;
+    }
+    let s = *start as usize;
+    let l = *len as usize;
+    if pool[tail_start..tail_end].iter().all(|item| pool[s..s + l].contains(item)) {
+        pool.truncate(tail_start);
+        return;
+    }
+    merge_tail_unique_arena_slow(pool, start, len, tail_start);
+}
+
+#[cold]
+#[inline(never)]
+fn merge_tail_unique_arena_slow<T: Copy + PartialEq>(pool: &mut Vec<T>, start: &mut u32, len: &mut u32, tail_start: usize) {
+    let extra: Vec<T> = pool.drain(tail_start..).collect();
+    append_unique_arena(pool, start, len, &extra);
+}
+
 /// The rules that matched the instance `values` last resolved (only where its cascade has a transition: `settle` reads them)
 #[derive(Default)]
 struct Matched {
@@ -1080,10 +1100,11 @@ impl Cx<'_> {
         let mut compiled = transition::Compiled::default();
         let mut named = Vec::new();
         for (name, held) in codec::decode_transitions(bytes.as_bytes()) {
+            let timing = Timing::of(self.engine, &held);
             if name.as_bytes() == DEFAULT_TRANSITION {
-                compiled.default = Some(held);
+                compiled.default = Some(timing);
             } else if let Some(id) = self.reflection.name_id_bytes(name.as_bytes()) {
-                named.push((id, held));
+                named.push((id, timing));
             }
         }
         compiled.named = named.into();
@@ -1375,13 +1396,18 @@ impl Cx<'_> {
     }
 
     /// The transition that moves `name` of `class` (an instance's own or a pseudo-instance's) given the rules that matched
+    #[inline]
     fn transition_for(&self, cascade: &Cascade, matched: &[u32], class: ClassId, name: NameId) -> Option<Timing> {
         let rules = matched.iter().map(|&index| &*cascade.rules[index as usize].transitions);
         let names = self.names;
         let corner = class == names.corner && names.corners.contains(&name);
-        let held = transition::pick(
+        transition::pick(
             rules,
             |held| {
+                // (every non-corner `name` in `old`/`new` is already a resolved target of `class`)
+                if !corner && held == name {
+                    return Some(name);
+                }
                 // (a UICorner's CornerRadius transition moves its corners)
                 if corner && held == names.corner_radius {
                     return Some(name);
@@ -1389,80 +1415,107 @@ impl Cx<'_> {
                 self.styled.target(self.reflection, class, held).map(|target| target.name)
             },
             name,
-        )?;
-        Timing::of(self.engine, &held)
+        )
+    }
+
+    /// Settles one property `name` of `(id, of)` during [`Self::settle`].
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn settle_one(
+        &mut self,
+        state: &State,
+        running_list: &mut RunningSet,
+        cascade: &Cascade,
+        id: InstanceId,
+        of: Option<ClassId>,
+        class: ClassId,
+        matched: &[u32],
+        old: &[(NameId, Value)],
+        new: &mut Vec<(NameId, Value)>,
+        name: NameId,
+        now: f64,
+    ) {
+        let key = (id, of, name);
+        let running = running_list.get(&key);
+        let shown = get(old, name);
+        // (what it was going to: a running transition's end, else what it showed)
+        let was = match running {
+            Some(running) => running.to.as_ref(),
+            None => shown,
+        };
+        let target = get(new, name).cloned();
+        let same = match (was, target.as_ref()) {
+            (Some(a), Some(b)) => a.same(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            // (unchanged: a running transition goes on from where it is)
+            if running.is_some() {
+                put(new, name, shown.cloned());
+            }
+            return;
+        }
+        let default = || state.dom.defaults.get(class, name).cloned().unwrap_or(Value::Nil);
+        match self.transition_for(cascade, matched, class, name) {
+            Some(timing) => {
+                let current = shown.cloned().unwrap_or_else(default);
+                let next = match running {
+                    Some(running) => {
+                        let end = target.clone().unwrap_or_else(default);
+                        running.retarget(current.clone(), target, &end, timing, now)
+                    }
+                    None => Running::new(self.reflection, id, of, class, name, current.clone(), target, timing, now),
+                };
+                if timing.delay >= 0.0 {
+                    running_list.insert(key, next);
+                    put(new, name, Some(current));
+                } else {
+                    // (a negative delay starts it so far in: transition.rs)
+                    self.head_start(state, running_list, key, next, new);
+                }
+            }
+            None => {
+                running_list.remove(&key);
+            }
+        }
     }
 
     /// The values the store keeps for one list of an instance (its own, or a pseudo-instance's) as the pass leaves them: `new` (what
     /// its rules resolve to) where nothing moves, else where a transition is (one starts where a value changed and a matching rule
     /// has a transition for it)
     #[allow(clippy::too_many_arguments)]
-    fn settle(&mut self, state: &State, pass: &mut Pass, cascade: &Cascade, id: InstanceId, of: Option<ClassId>, matched: &[u32], old: &[(NameId, Value)], new: &mut Vec<(NameId, Value)>, now: f64) {
+    fn settle(&mut self, state: &State, running_list: &mut RunningSet, cascade: &Cascade, id: InstanceId, of: Option<ClassId>, matched: &[u32], old: &[(NameId, Value)], new: &mut Vec<(NameId, Value)>, now: f64) {
         let class = of.unwrap_or_else(|| state.dom.at(id).class);
-        // (each name either list holds)
-        let mut names: Vec<NameId> = old.iter().map(|(name, _)| *name).collect();
+        if old.len() == 1 && new.len() == 1 && old[0].0 == new[0].0 {
+            self.settle_one(state, running_list, cascade, id, of, class, matched, old, new, old[0].0, now);
+            return;
+        }
+        // (each name either list holds; reuse scratch buffer across instances)
+        let mut names = std::mem::take(&mut self.buf.settle_names);
+        names.clear();
+        names.extend(old.iter().map(|(name, _)| *name));
         for (name, _) in new.iter() {
             if old.binary_search_by_key(name, |(id, _)| *id).is_err() {
                 names.push(*name);
             }
         }
         names.sort_unstable();
-        for name in names {
-            let key = (id, of, name);
-            let running = pass.running.get(&key);
-            let shown = get(old, name);
-            // (what it was going to: a running transition's end, else what it showed)
-            let was = match running {
-                Some(running) => running.to.as_ref(),
-                None => shown,
-            };
-            let target = get(new, name).cloned();
-            let same = match (was, target.as_ref()) {
-                (Some(a), Some(b)) => a.same(b),
-                (None, None) => true,
-                _ => false,
-            };
-            if same {
-                // (unchanged: a running transition goes on from where it is)
-                if running.is_some() {
-                    put(new, name, shown.cloned());
-                }
-                continue;
-            }
-            let default = || state.dom.defaults.get(class, name).cloned().unwrap_or(Value::Nil);
-            match self.transition_for(cascade, matched, class, name) {
-                Some(timing) => {
-                    let current = shown.cloned().unwrap_or_else(default);
-                    let end = target.clone().unwrap_or_else(default);
-                    let next = match running {
-                        Some(running) => running.retarget(current.clone(), target, &end, timing, now),
-                        None => Running::new(self.reflection, id, of, class, name, current.clone(), target, timing, now),
-                    };
-                    if timing.delay >= 0.0 {
-                        pass.running.insert(key, next);
-                        put(new, name, Some(current));
-                    } else {
-                        // (a negative delay starts it so far in: transition.rs)
-                        self.head_start(state, pass, key, next, new);
-                    }
-                }
-                None => {
-                    pass.running.remove(&key);
-                }
-            }
+        for &name in &names {
+            self.settle_one(state, running_list, cascade, id, of, class, matched, old, new, name, now);
         }
+        self.buf.settle_names = names;
     }
 
     /// A transition with a negative delay at the pass that starts it: what it shows there, or the end where it has ended
-    #[cold]
     #[inline(never)]
-    fn head_start(&mut self, state: &State, pass: &mut Pass, key: RunKey, mut next: Running, new: &mut Vec<(NameId, Value)>) {
+    fn head_start(&mut self, state: &State, running_list: &mut RunningSet, key: RunKey, mut next: Running, new: &mut Vec<(NameId, Value)>) {
         let (first, done) = next.head(state);
         if done {
-            pass.running.remove(&key);
+            running_list.remove(&key);
         } else {
             let name = key.2;
-            pass.running.insert(key, next);
+            running_list.insert(key, next);
             put(new, name, Some(first));
         }
     }
@@ -1492,97 +1545,64 @@ impl Cx<'_> {
         };
         self.values_into(state, &wl.cascade, id, wl.root);
         let active = wl.apply || self.matched_any;
-        // The common path (no transition can start or run): update the store entry in place without freeing/allocating Vecs
         let moving = !pass.running.is_empty() || wl.cascade.transitions;
-        if !moving {
-            if let Some(existing) = pass.store.get_mut(&id) {
-                let mut own = std::mem::take(&mut self.buf.own_buf);
-                let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
-                self.record_raw(id, Some((existing.link, &existing.values, &existing.pseudo)), Some((wl.link, &own, &pseudo)));
-                existing.link = wl.link;
-                existing.active |= active;
-                existing.values.clear();
-                existing.values.extend(own.drain(..));
-                existing.recompute_mask();
-                self.buf.own_buf = own;
-                if !existing.pseudo.is_empty() || !pseudo.is_empty() {
-                    let new_len = pseudo.len();
-                    while existing.pseudo.len() > new_len {
-                        if let Some(mut old_p) = existing.pseudo.pop() {
-                            old_p.values.clear();
-                            self.buf.pseudo_pool.push(old_p.values);
-                        }
-                    }
-                    for (i, mut new_p) in pseudo.drain(..).enumerate() {
-                        if i < existing.pseudo.len() {
-                            existing.pseudo[i].class = new_p.class;
-                            existing.pseudo[i].name = new_p.name.take();
-                            existing.pseudo[i].values.clear();
-                            existing.pseudo[i].values.extend(new_p.values.drain(..));
-                            self.buf.pseudo_pool.push(new_p.values);
-                        } else {
-                            existing.pseudo.push(new_p);
-                        }
+        let mut own = std::mem::take(&mut self.buf.own_buf);
+        let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
+        if let Some(existing) = pass.store.get_mut(&id) {
+            if moving {
+                let now = state.sched.now;
+                let matched = if wl.cascade.transitions { std::mem::take(&mut self.matched) } else { Matched::default() };
+                self.settle(state, &mut pass.running, &wl.cascade, id, None, &matched.own, &existing.values, &mut own, now);
+                for p in &mut pseudo {
+                    let pclass = p.class;
+                    // (a pseudo-instance made now takes its values at once, as an instance entering reach does)
+                    let Some(before) = existing.pseudo(pclass) else { continue };
+                    let rules = matched.pseudo.iter().find(|(held, _)| *held == pclass).map_or(&[][..], |(_, list)| list.as_slice());
+                    self.settle(state, &mut pass.running, &wl.cascade, id, Some(pclass), rules, &before.values, &mut p.values, now);
+                }
+                self.matched = matched;
+                if !pass.running.is_empty() && existing.pseudo.iter().any(|held| !pseudo.iter().any(|p| p.class == held.class)) {
+                    pass.running.retain_for_instance(id, |of| of.is_none() || pseudo.iter().any(|p| Some(p.class) == of));
+                }
+            }
+            self.record_raw(id, Some((existing.link, &existing.values, &existing.pseudo)), Some((wl.link, &own, &pseudo)));
+            existing.link = wl.link;
+            existing.active |= active;
+            existing.values.clear();
+            existing.values.extend(own.drain(..));
+            existing.recompute_mask();
+            if !existing.pseudo.is_empty() || !pseudo.is_empty() {
+                let new_len = pseudo.len();
+                while existing.pseudo.len() > new_len {
+                    if let Some(mut old_p) = existing.pseudo.pop() {
+                        old_p.values.clear();
+                        self.buf.pseudo_pool.push(old_p.values);
                     }
                 }
-                self.buf.pseudo_buf = pseudo;
-            } else {
-                let mut own = std::mem::take(&mut self.buf.own_buf);
-                let mut pseudo = std::mem::take(&mut self.buf.pseudo_buf);
-                self.record_raw(id, None, Some((wl.link, &own, &pseudo)));
-                let values: Vec<(NameId, Value)> = if own.is_empty() { Vec::new() } else { own.drain(..).collect() };
-                let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() { Vec::new() } else { pseudo.drain(..).collect() };
-                pass.store.insert(id, Entry::new(wl.link, values, pseudo_vec, active));
-                self.buf.own_buf = own;
-                self.buf.pseudo_buf = pseudo;
+                for (i, mut new_p) in pseudo.drain(..).enumerate() {
+                    if i < existing.pseudo.len() {
+                        existing.pseudo[i].class = new_p.class;
+                        existing.pseudo[i].name = new_p.name.take();
+                        existing.pseudo[i].values.clear();
+                        existing.pseudo[i].values.extend(new_p.values.drain(..));
+                        self.buf.pseudo_pool.push(new_p.values);
+                    } else {
+                        existing.pseudo.push(new_p);
+                    }
+                }
             }
-            return;
-        }
-        let values: Vec<(NameId, Value)> = if self.buf.own_buf.is_empty() { Vec::new() } else { self.buf.own_buf.drain(..).collect() };
-        let pseudo_vec: Vec<Pseudo> = if self.buf.pseudo_buf.is_empty() { Vec::new() } else { self.buf.pseudo_buf.drain(..).collect() };
-        let mut entry = Entry::new(wl.link, values, pseudo_vec, active);
-        let old = pass.store.remove(&id);
-        entry.active |= old.as_ref().is_some_and(|old| old.active);
-        // (one entering every link's reach takes its values at once; one going from one link's reach to another's moves to them as
-        // any change does: measured, style_link_signals.luau)
-        let reach = old.is_none();
-        // Transitions: an instance that stays in the link's reach moves to its changed values where a matching rule has a transition
-        if !reach
-            && let Some(old) = old.as_ref()
-        {
-            let now = state.sched.now;
-            // (the matched rules values_into() kept, where the cascade has a transition)
-            let matched = if wl.cascade.transitions { std::mem::take(&mut self.matched) } else { Matched::default() };
-            self.settle(state, pass, &wl.cascade, id, None, &matched.own, &old.values, &mut entry.values, now);
-            entry.recompute_mask();
-            let empty: Vec<u32> = Vec::new();
-            for at in 0..entry.pseudo.len() {
-                let class = entry.pseudo[at].class;
-                // (a pseudo-instance made now takes its values at once, as an instance entering reach does)
-                let Some(before) = old.pseudo(class) else { continue };
-                let rules = matched.pseudo.iter().find(|(held, _)| *held == class).map_or(&empty, |(_, list)| list);
-                let mut values = std::mem::take(&mut entry.pseudo[at].values);
-                self.settle(state, pass, &wl.cascade, id, Some(class), rules, &before.values, &mut values, now);
-                entry.pseudo[at].values = values;
+        } else {
+            // (one entering every link's reach takes its values at once; any stale running transitions stop)
+            if moving && !pass.running.is_empty() {
+                pass.running.retain_for_instance(id, |_| false);
             }
-            self.matched = matched;
+            self.record_raw(id, None, Some((wl.link, &own, &pseudo)));
+            let values: Vec<(NameId, Value)> = if own.is_empty() { Vec::new() } else { own.drain(..).collect() };
+            let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() { Vec::new() } else { pseudo.drain(..).collect() };
+            pass.store.insert(id, Entry::new(wl.link, values, pseudo_vec, active));
         }
-        // (what leaves reach, or a pseudo-instance that goes, stops moving)
-        if !pass.running.is_empty() {
-            let gone = match &old {
-                Some(old) => reach || old.pseudo.iter().any(|held| entry.pseudo(held.class).is_none()),
-                None => true,
-            };
-            if gone {
-                pass.running.retain_for_instance(id, |of| !reach && entry.values_of(of).is_some());
-            }
-        }
-        self.record_raw(
-            id,
-            old.as_ref().map(|o| (o.link, o.values.as_slice(), o.pseudo.as_slice())),
-            Some((entry.link, entry.values.as_slice(), entry.pseudo.as_slice())),
-        );
-        pass.store.insert(id, entry);
+        self.buf.own_buf = own;
+        self.buf.pseudo_buf = pseudo;
     }
 
     /// What a restyle changed for one instance, from its old entry to its new one, into this pass's changes (merged into the one a
@@ -1637,13 +1657,11 @@ impl Cx<'_> {
         let pseudo_len = self.buf.change_pseudo.len() as u32 - pseudo_start;
         match if self.changed.is_empty() { None } else { self.changed.get(&id).copied() } {
             Some(index) => {
-                // Rare path: `step()` already recorded a change for `id` in this pass; merge newly pushed slices into it.
-                let new_names: Vec<NameId> = self.buf.change_names.drain(names_start as usize..).collect();
-                let new_pseudo: Vec<(ClassId, NameId)> = self.buf.change_pseudo.drain(pseudo_start as usize..).collect();
+                // `step()` already recorded a change for `id` in this pass; merge newly pushed tail slices in-place.
                 let change = &mut self.buf.changes[index];
                 change.reach |= reach;
-                append_unique_arena(&mut self.buf.change_names, &mut change.names_start, &mut change.names_len, &new_names);
-                append_unique_arena(&mut self.buf.change_pseudo, &mut change.pseudo_start, &mut change.pseudo_len, &new_pseudo);
+                merge_tail_unique_arena(&mut self.buf.change_names, &mut change.names_start, &mut change.names_len, names_start as usize);
+                merge_tail_unique_arena(&mut self.buf.change_pseudo, &mut change.pseudo_start, &mut change.pseudo_len, pseudo_start as usize);
             }
             None => self.buf.changes.push(Change { id, names_start, names_len, pseudo_start, pseudo_len, reach }),
         }

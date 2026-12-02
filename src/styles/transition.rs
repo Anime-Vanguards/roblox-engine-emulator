@@ -39,11 +39,13 @@ use crate::{
     value::Value,
 };
 
-/// A rule's transitions as a cascade reads them: by property (its target for the class is read per instance), and its default
+/// A rule's transitions as a cascade reads them: by property (its target for the class is read per instance), and its default.
+/// Each entry holds its pre-parsed [`Timing`] (`None` when `Time <= 0` or `-delay >= Time`, kept distinct from an absent entry
+/// so a later rule's zero-time transition still overrides an earlier rule's).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Compiled {
-    pub named: Box<[(NameId, Transition)]>,
-    pub default: Option<Transition>,
+    pub named: Box<[(NameId, Option<Timing>)]>,
+    pub default: Option<Option<Timing>>,
 }
 
 impl Compiled {
@@ -190,36 +192,35 @@ impl Running {
 
     /// The transition a change to `to` (`end_now` its value) starts while this one runs, from `current` at the pass at `now`
     /// (CSS's reversal rule: back to where this one started, the time scaled by how far it has gone)
-    pub fn retarget(&self, current: Value, to: Option<Value>, end_now: &Value, timing: Timing, now: f64) -> Running {
+    pub fn retarget(&self, current: Value, to: Option<Value>, end_now: &Value, mut timing: Timing, now: f64) -> Running {
         let reversed = end_now.same(&self.back);
-        let mut next = Running {
+        let (back, shortening) = if reversed {
+            let shortening = (self.progress * self.shortening + 1.0 - self.shortening).abs().clamp(0.0, 1.0);
+            timing.time = f32r(timing.time * shortening);
+            if timing.delay < 0.0 {
+                timing.delay *= shortening;
+            }
+            (self.to.clone().unwrap_or_else(|| end_now.clone()), shortening)
+        } else {
+            (current.clone(), 1.0)
+        };
+        Running {
             id: self.id,
             pseudo: self.pseudo,
             class: self.class,
             name: self.name,
             blend: self.blend,
-            back: current.clone(),
+            back,
             from: current,
             to,
             timing,
-            shortening: 1.0,
+            shortening,
             progress: 0.0,
-            elapsed: 0.0,
+            elapsed: head_start(timing.delay),
             waited: 0.0,
             waiting: timing.delay > 0.0,
             last: now,
-        };
-        if reversed {
-            let shortening = (self.progress * self.shortening + 1.0 - self.shortening).abs().clamp(0.0, 1.0);
-            next.timing.time = f32r(timing.time * shortening);
-            if timing.delay < 0.0 {
-                next.timing.delay = timing.delay * shortening;
-            }
-            next.back = self.to.clone().unwrap_or_else(|| end_now.clone());
-            next.shortening = shortening;
         }
-        next.elapsed = head_start(next.timing.delay);
-        next
     }
 }
 
@@ -229,13 +230,13 @@ fn head_start(delay: f64) -> f64 {
     if delay < 0.0 { f32r(-delay) } else { 0.0 }
 }
 
-/// The TweenInfo that moves property `name` of an instance of `class` matched by `rules` (in cascade order): the last that names
+/// The timing that moves property `name` of an instance of `class` matched by `rules` (in cascade order): the last that names
 /// it, else the last default
-pub(crate) fn pick<'a>(names: impl DoubleEndedIterator<Item = &'a Compiled> + Clone, target: impl Fn(NameId) -> Option<NameId>, name: NameId) -> Option<Transition> {
+pub(crate) fn pick<'a>(names: impl DoubleEndedIterator<Item = &'a Compiled> + Clone, target: impl Fn(NameId) -> Option<NameId>, name: NameId) -> Option<Timing> {
     for rule in names.clone().rev() {
-        if let Some((_, transition)) = rule.named.iter().find(|(held, _)| target(*held) == Some(name)) {
-            return Some(*transition);
+        if let Some((_, timing)) = rule.named.iter().find(|(held, _)| target(*held) == Some(name)) {
+            return *timing;
         }
     }
-    names.rev().find_map(|rule| rule.default)
+    names.rev().find_map(|rule| rule.default).flatten()
 }
