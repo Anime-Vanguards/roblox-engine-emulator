@@ -123,7 +123,9 @@ impl Joint {
             Settings::Cylinder(j) => j.emit(&pair, &mut rows),
             Settings::Universal(j) => j.emit(&pair, &mut rows),
         }
-        for row in &mut rows.output[base + rows.warm.start..] { row.mechanism = Some(self.id); }
+        let emitted = &mut rows.output[base + rows.warm.start..];
+        pair.apply_fixed_motion(emitted);
+        for row in emitted { row.mechanism = Some(self.id); }
     }
 }
 
@@ -159,12 +161,15 @@ impl Registry {
         }
     }
 
-    fn forget_ends(&mut self, slot: usize) {
+    fn forget_ends(&mut self, state: &mut State, slot: usize) {
         let joint = &mut self.joints[slot];
         for end in joint.ends {
             if let Some(list) = self.part_users.get_mut(&end.part) {
                 list.retain(|&id| id != joint.id);
-                if list.is_empty() { self.part_users.remove(&end.part); }
+                if list.is_empty() {
+                    self.part_users.remove(&end.part);
+                    rows::release_endpoint(state, end.part);
+                }
             }
         }
         for body in joint.bodies.into_iter().flatten() { self.body_users[body].retain(|&id| id != joint.id); }
@@ -179,9 +184,13 @@ impl Registry {
         }
     }
 
-    fn track_ends(&mut self, slot: usize) {
+    fn track_ends(&mut self, state: &mut State, slot: usize) {
         let joint = &self.joints[slot];
-        for end in joint.ends { self.part_users.entry(end.part).or_default().push(joint.id); }
+        for end in joint.ends {
+            let users = self.part_users.entry(end.part).or_default();
+            if users.is_empty() { rows::retain_endpoint(state, end.part); }
+            users.push(joint.id);
+        }
         self.mark(joint.id);
     }
 
@@ -202,7 +211,7 @@ impl Registry {
                 joint.warm = Warm::default();
             }
             let valid = matches!(bodies, [Some(a), Some(b)] if a != b &&
-                !(joints::is_anchored(step.state, step.root(a)) && joints::is_anchored(step.state, step.root(b))));
+                (step.inverse_mass(a) > 0.0 || step.inverse_mass(b) > 0.0));
             joint.active &= valid;
             let running = valid && matches!(bodies, [Some(a), Some(b)] if
                 (self.awake.get(a) == Some(&true) || self.awake.get(b) == Some(&true) || step.awake(a) || step.awake(b)));
@@ -243,7 +252,7 @@ impl Registry {
     fn remove(&mut self, state: &mut State, id: InstanceId) {
         if let Some(slot) = self.index.remove(&id) {
             self.joints[slot].wake(state);
-            self.forget_ends(slot);
+            self.forget_ends(state, slot);
             self.joints.swap_remove(slot);
             if let Some(other) = self.joints.get(slot) {
                 self.index.insert(other.id, slot);
@@ -262,21 +271,23 @@ impl Registry {
             let changed_ends = self.joints[slot].ends != ends;
             if !changed_ends && self.joints[slot].settings == settings { return; }
             self.joints[slot].wake(state);
-            if changed_ends { self.forget_ends(slot); }
+            let changed_parts = self.joints[slot].ends.map(|e| e.part) != ends.map(|e| e.part);
+            if changed_parts { self.forget_ends(state, slot); }
             let joint = &mut self.joints[slot];
             if changed_ends { joint.warm = Warm::default(); }
             if joint.ends.map(|e| (e.part, e.attachment)) != ends.map(|e| (e.part, e.attachment)) { joint.active = false; }
             joint.ends = ends;
             joint.settings = settings;
             joint.wake(state);
-            if changed_ends { self.track_ends(slot); }
+            if changed_parts { self.track_ends(state, slot); }
+            else if changed_ends { self.mark(id); }
         } else {
             self.index.insert(id, self.joints.len());
             let joint = Joint { id, ends, settings, active: false, warm: Warm::default(),
                 bodies: [None; 2], running_slot: None, pending_bind: false };
             joint.wake(state);
             self.joints.push(joint);
-            self.track_ends(self.joints.len() - 1);
+            self.track_ends(state, self.joints.len() - 1);
         }
     }
 
@@ -291,17 +302,23 @@ impl Registry {
         self.pending = pending;
     }
 
-    fn moved_part(&self, state: &mut State, part: InstanceId) {
+    fn moved_part(&mut self, state: &mut State, part: InstanceId) {
         if self.joints.is_empty() || state.dom.home(part).is_none() { return; }
-        // Moving an anchored part, including a welded member, wakes the free
-        // endpoint. Only compare dense body indices from this one layout.
         let body = state.physics.as_ref().and_then(|scene| scene.bodies.find(part));
-        let users = body.and_then(|id| self.body_users.get(id)).filter(|users| !users.is_empty()).or_else(|| self.part_users.get(&part));
-        if let Some(users) = users {
-            for id in users {
-                if let Some(&slot) = self.index.get(id) { self.joints[slot].wake(state); }
-            }
+        let mut affected = std::mem::take(&mut self.changed_users);
+        if let Some(users) = body.and_then(|id| self.body_users.get(id)) { affected.extend_from_slice(users); }
+        if let Some(users) = self.part_users.get(&part) { affected.extend_from_slice(users); }
+        // Hidden fixed parts share one inertial slot. Only wake users of the
+        // authored part or a retained welded member on its actual assembly.
+        for end in rows::retained_parts_at_root(state, part) {
+            if *end != part && let Some(users) = self.part_users.get(end) { affected.extend_from_slice(users); }
         }
+        affected.sort_unstable();
+        affected.dedup();
+        for id in affected.drain(..) {
+            if let Some(&slot) = self.index.get(&id) { self.joints[slot].wake(state); }
+        }
+        self.changed_users = affected;
     }
 
     fn moved_attachment(&mut self, state: &mut State, engine: &Engine, attachment: InstanceId) {
@@ -336,12 +353,10 @@ impl Registry {
             for owner in users.into_iter().flatten() {
                 if let Some(&slot) = self.index.get(owner) { self.joints[slot].check_active(state, engine); }
             }
-        } else if name == self.keys.cframe || name == self.keys.transform {
-            if engine.reflection.is_a(class, "Attachment") {
-                self.moved_attachment(state, engine, id);
-            } else if name == self.keys.cframe && engine.reflection.is_a(class, "BasePart") {
-                self.moved_part(state, id);
-            }
+        } else if (name == self.keys.cframe || name == self.keys.transform) && engine.reflection.is_a(class, "Attachment") {
+            self.moved_attachment(state, engine, id);
+        } else if (name == self.keys.cframe || self.keys.part_motion.contains(&name)) && engine.reflection.is_a(class, "BasePart") {
+            self.moved_part(state, id);
         }
     }
 }
@@ -355,6 +370,17 @@ impl Source for Articulations {
     }
 
     fn bodies_changed(&mut self, step: &Step<'_>, changes: &[BodyChange]) { self.0.borrow_mut().bodies_changed(step, changes); }
+
+    fn endpoints_changed(&mut self, step: &Step<'_>, parts: &[InstanceId]) {
+        let mut registry = self.0.borrow_mut();
+        let mut affected = std::mem::take(&mut registry.changed_users);
+        for part in parts {
+            if let Some(users) = registry.part_users.get(part) { affected.extend_from_slice(users); }
+        }
+        for id in affected.drain(..) { registry.mark(id); }
+        registry.changed_users = affected;
+        registry.bind(step);
+    }
 
     fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
         let mut registry = self.0.borrow_mut();

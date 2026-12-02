@@ -66,6 +66,64 @@ fn articulated_motors_share_momentum_and_respect_force_and_acceleration_caps() {
 }
 
 #[test]
+fn articulated_hidden_hinges_follow_their_own_fixed_support() {
+    check(r#"
+        local anchor, body, first = pair("HingeConstraint", true)
+        local spare, other, second = pair("HingeConstraint", true)
+        for _, p in {anchor, spare} do p.CanTouch, p.CanQuery = false, false end
+        spare.CFrame += Vector3.zAxis * 6
+        other.CFrame += Vector3.zAxis * 6
+        step(65)
+        assert(first.Active and second.Active)
+        anchor.AssemblyLinearVelocity = Vector3.xAxis
+        spare.AssemblyLinearVelocity = Vector3.zAxis * -2
+        step(4)
+        near((body.AssemblyLinearVelocity - Vector3.xAxis).Magnitude, 0, 0.0001)
+        near((other.AssemblyLinearVelocity + Vector3.zAxis * 2).Magnitude, 0, 0.0001)
+        first.Attachment0 = second.Attachment0
+        step(8)
+        near((body.AssemblyLinearVelocity + Vector3.zAxis * 2).Magnitude, 0, 0.0001)
+        first:Destroy()
+        spare.AssemblyLinearVelocity = Vector3.zero
+        spare.CFrame += Vector3.yAxis * 0.25
+        step(6)
+        assert(second.Active)
+        near((other.Position - spare.Position).Magnitude, 0, 0.001)
+        second.Attachment0 = nil
+        assert(not second.Active)
+    "#);
+}
+
+#[test]
+fn articulated_hidden_welded_joint_uses_the_carriers_pose_after_sleep() {
+    check(r#"
+        local anchor, moving, joint, first, second = pair("HingeConstraint", true)
+        local function marker(root)
+            local p = Instance.new("Part")
+            p.Size, p.Massless = Vector3.one, true
+            p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+            p.CFrame, p.Parent = root.CFrame + Vector3.xAxis, workspace
+            root.RootPriority = 127
+            local w = Instance.new("WeldConstraint")
+            w.Part0, w.Part1, w.Parent = root, p, root
+            return p
+        end
+        anchor.CanTouch, anchor.CanQuery = false, false
+        local fixedMark, movingMark = marker(anchor), marker(moving)
+        first.Parent, second.Parent = fixedMark, movingMark
+        step(65)
+        assert(joint.Active)
+        anchor.CFrame += Vector3.yAxis * 0.25
+        step(8)
+        near((first.WorldPosition - second.WorldPosition).Magnitude, 0, 0.001)
+        near(moving.Position.Y, anchor.Position.Y, 0.001)
+        anchor.AssemblyLinearVelocity = Vector3.zAxis
+        step(4)
+        near(moving.AssemblyLinearVelocity.Z, 1, 0.0001)
+    "#);
+}
+
+#[test]
 fn articulated_locked_rows_retain_the_measured_gravity_residual() {
     check(r#"
         local _, roller = pair("HingeConstraint", true)

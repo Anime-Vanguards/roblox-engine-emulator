@@ -27,6 +27,7 @@ pub(super) struct Keys {
     pub anchored: NameId,
     pub cframe: NameId,
     pub transform: NameId,
+    pub part_motion: [NameId; 4],
     pub hinge: DriveNames,
     pub slide: DriveNames,
     pub cylinder: DriveNames,
@@ -53,6 +54,7 @@ impl Keys {
         let cylinder = DriveNames { kind: n("AngularActuatorType"), acceleration: n("MotorMaxAngularAcceleration"), ..hinge };
         let hinge_stops = StopNames { enabled: n("LimitsEnabled"), lower: n("LowerAngle"), upper: n("UpperAngle"), bounce: n("Restitution") };
         Self { ends: [n("Attachment0"), n("Attachment1")], enabled: n("Enabled"), anchored: n("Anchored"), cframe: n("CFrame"), transform: n("Transform"),
+            part_motion: [n("Velocity"), n("RotVelocity"), n("AssemblyLinearVelocity"), n("AssemblyAngularVelocity")],
             hinge, slide, cylinder, hinge_stops, slide_stops: StopNames { lower: n("LowerLimit"), upper: n("UpperLimit"), ..hinge_stops },
             cylinder_stops: StopNames { enabled: n("AngularLimitsEnabled"), bounce: n("AngularRestitution"), ..hinge_stops },
             twist_stops: StopNames { enabled: n("TwistLimitsEnabled"), lower: n("TwistLowerAngle"), upper: n("TwistUpperAngle"), ..hinge_stops },
@@ -64,6 +66,7 @@ impl Keys {
     pub fn properties(&self) -> Vec<NameId> {
         let mut names = vec![self.enabled, self.anchored, self.cframe, self.transform, self.inclination, self.friction, self.max_angle];
         names.extend(self.ends);
+        names.extend(self.part_motion);
         for d in [self.hinge, self.slide, self.cylinder] {
             names.extend([d.kind, d.velocity, d.acceleration, d.motor_effort, d.goal, d.speed, d.response, d.servo_effort]);
         }

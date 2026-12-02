@@ -38,6 +38,7 @@ pub(super) struct Pair {
     bodies: [BodyId; 2],
     centres: [Vec3; 2],
     velocities: [(Vec3, Vec3); 2],
+    prescribed: Option<usize>,
     pub dt: f32,
     pub ticks: usize,
     pose_fraction: f32,
@@ -50,9 +51,34 @@ impl Pair {
             .min_by(|a, b| a.dt.total_cmp(&b.dt))?;
         if !cadence.first_slice { return None; }
         let ticks = (240.0 * cadence.dt).round().max(1.0) as usize;
-        let frames = [step.part_pose(parts[0])?.compose(local[0]), step.part_pose(parts[1])?.compose(local[1])];
-        Some(Self { frames, bodies, centres: bodies.map(|id| step.centre(id)), velocities: bodies.map(|id| step.velocities(id)),
+        let poses = [step.part_pose(parts[0])?, step.part_pose(parts[1])?];
+        let frames = [poses[0].compose(local[0]), poses[1].compose(local[1])];
+        let mut centres = bodies.map(|id| step.centre(id));
+        let mut velocities = bodies.map(|id| step.velocities(id));
+        let mut prescribed = None;
+        for side in 0..2 {
+            if step.inverse_mass(bodies[side]) == 0.0 && let Some(motion) = step.fixed_endpoint_motion(parts[side], poses[side].pos) {
+                centres[side] = poses[side].pos;
+                velocities[side] = motion;
+                if motion != (Vec3::ZERO, Vec3::ZERO) { prescribed = Some(side); }
+            }
+        }
+        Some(Self { frames, bodies, centres, velocities, prescribed,
             dt: cadence.dt, ticks, pose_fraction: 1.0 - (1.0_f32 / 9.0).powi(ticks as i32) })
+    }
+
+    pub fn apply_fixed_motion(&self, rows: &mut [Row]) {
+        // Studio 0.747 hidden-attachment-ends: two distinct fixed supports
+        // transmit their own written velocity, even with all geometry disabled.
+        // The shared fixed slot has zero solver velocity. Move this endpoint's
+        // term to the physical right-hand side. Its pose correction stays still.
+        if let Some(side) = self.prescribed {
+            let (linear, spin) = self.velocities[side];
+            for row in rows {
+                let j = row.jacobian[side];
+                row.target -= j.linear.dot(linear) + j.angular.dot(spin);
+            }
+        }
     }
 
     pub fn gap(&self) -> Vec3 { self.frames[1].pos - self.frames[0].pos }
