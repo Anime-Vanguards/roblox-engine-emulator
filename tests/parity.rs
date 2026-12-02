@@ -258,6 +258,8 @@ fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, server: &str, cl
     // ("joints=off": the place's StarterPlayer.AvatarJointUpgrade Disabled, a project of its own in place of the empty roots)
     if joints_off {
         args.extend(["--rojo".to_string(), parity_dir().join("places").join("joints-off.project.json").to_string_lossy().into_owned()]);
+    } else if matches!(name, "character_tools" | "character_spawn") {
+        args.extend(["--rojo".to_string(), parity_dir().join("places").join("baseplate.project.json").to_string_lossy().into_owned()]);
     } else {
         args.extend(["--roots".to_string(), empty.to_string_lossy().into_owned()]);
     }

@@ -45,6 +45,7 @@ const CLIPS = path.join(HERE, "clips");
 // A paired probe's place with StarterPlayer.AvatarJointUpgrade Disabled ("-- parity: loopback joints=off"; capture_sim.py makes the
 // real session's place so)
 const JOINTS_OFF = path.join(HERE, "places", "joints-off.project.json");
+const BASEPLATE = path.join(HERE, "places", "baseplate.project.json");
 
 // The asset ids tools/parity/animations stands in for (its `<id>.rbxmx` files)
 export function standInIds() {
@@ -234,7 +235,11 @@ export function reeRunLoopback(name, scratch) {
 	const done = clients > 1 ? `if P.client == 1 then __LoopbackRealPrint("@done") end` : `__LoopbackRealPrint("@done")`;
 	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n${done}\nend,\n}\n`;
 	const roster = clients > 1 ? ["--client-profile", loopbackRoster(clients)] : [];
-	const place = loopbackJointsOff(name) ? ["--rojo", JOINTS_OFF] : ["--roots", emptyRoot(scratch)];
+	// The tools and spawn captures have a supporting floor with its top at Y = 0.
+	let place;
+	if (loopbackJointsOff(name)) place = ["--rojo", JOINTS_OFF];
+	else if (name === "character_tools" || name === "character_spawn") place = ["--rojo", BASEPLATE];
+	else place = ["--roots", emptyRoot(scratch)];
 	return { harness, text, seconds: 120, args: [...place, "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", `${ANIMATIONS};${CLIPS}`] };
 }
 

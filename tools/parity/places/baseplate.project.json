@@ -1,0 +1,17 @@
+{
+	"name": "Parity",
+	"tree": {
+		"$className": "DataModel",
+		"Workspace": {
+			"$className": "Workspace",
+			"Baseplate": {
+				"$className": "Part",
+				"$properties": {
+					"Anchored": true,
+					"Size": [512, 4, 512],
+					"Position": [0, -2, 0]
+				}
+			}
+		}
+	}
+}

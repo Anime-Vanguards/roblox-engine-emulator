@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, reeRun, runBatch, runInRee } from "./run.mjs";
+import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, reeRun, reeRunLoopback, runBatch, runInRee } from "./run.mjs";
 
 // The diff as it was: the table over all the lines of both
 function tableDiff(expected, actual) {
@@ -72,6 +72,21 @@ test("a batch gets a worker for every twelve runs, four at most and no more than
 	assert.deepEqual([2, 12, 13, 23, 36, 37, 228].map(runs => batchWorkers(runs, 4)), [1, 1, 2, 2, 3, 4, 4]);
 	assert.deepEqual([23, 228].map(runs => batchWorkers(runs, 2)), [2, 2]);
 	assert.equal(batchWorkers(228, 1), 1);
+});
+
+test("the paired character tools and spawn probes stand on the captured floor", t => {
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-floor-"));
+	t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+	for (const name of ["character_tools", "character_spawn"]) {
+		const { args } = reeRunLoopback(name, scratch);
+		const project = args.indexOf("--rojo");
+		assert.notEqual(project, -1, name);
+		const floor = JSON.parse(fs.readFileSync(args[project + 1], "utf8")).tree.Workspace.Baseplate;
+		assert.equal(floor.$className, "Part");
+		assert.equal(floor.$properties.Anchored, true);
+		assert.deepEqual(floor.$properties.Size, [512, 4, 512]);
+		assert.deepEqual(floor.$properties.Position, [0, -2, 0]);
+	}
 });
 
 const ree = process.env.REE_TEST_BINARY;
