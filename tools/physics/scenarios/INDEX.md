@@ -73,6 +73,7 @@
 | `perf-baseline/client/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/client/chain-100` | Drop a horizontal chain of 100 hinged links from one fixed pivot. | `perf`, `hinges`, `chaotic` |
 | `perf-baseline/client/empty` | Measure 120 simulation frames in an empty world. | `perf`, `control`, `chaotic` |
+| `perf-baseline/client/movers-grouped` | Drive 32 assemblies per class with six velocity, alignment and force controllers. | `perf`, `movers` |
 | `perf-baseline/client/pile-0001-asleep` | Measure frames 361–480 and count awake parts after one box falls into a pile. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/client/pile-0001-fall` | Drop one box onto a floor and time frames 1–120. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/client/pile-0010-asleep` | Measure frames 361–480 and count awake parts after 10 boxes fall into a pile. | `perf`, `pile`, `chaotic` |
@@ -83,11 +84,13 @@
 | `perf-baseline/client/pile-1000-fall` | Drop 1,000 boxes onto a floor and time frames 1–120. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/client/pile-3000-asleep` | Measure frames 361–480 and count awake parts after 3,000 boxes fall into a pile. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/client/pile-3000-fall` | Drop 3,000 boxes onto a floor and time frames 1–120. | `perf`, `pile`, `chaotic` |
+| `perf-baseline/client/tower-ten-high` | Stack ten cubes face to face on one floor and trace the base, middle and top. | `perf`, `stack`, `chaotic` |
 | `perf-baseline/client/vehicle-suspension` | Drive a four-wheel chassis on four springs, four slides and four motorised hinges. | `perf`, `vehicle`, `chaotic` |
 | `perf-baseline/client/walk-010` | Walk 10 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
 | `perf-baseline/client/walk-050` | Walk 50 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
 | `perf-baseline/client/walk-200` | Walk 200 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
 | `perf-baseline/empty` | Measure 120 simulation frames in an empty world. | `perf`, `control`, `chaotic` |
+| `perf-baseline/movers-grouped` | Drive 32 assemblies per class with six velocity, alignment and force controllers. | `perf`, `movers` |
 | `perf-baseline/pile-0001-asleep` | Measure frames 361–480 and count awake parts after one box falls into a pile. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/pile-0001-fall` | Drop one box onto a floor and time frames 1–120. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/pile-0010-asleep` | Measure frames 361–480 and count awake parts after 10 boxes fall into a pile. | `perf`, `pile`, `chaotic` |
@@ -98,6 +101,7 @@
 | `perf-baseline/pile-1000-fall` | Drop 1,000 boxes onto a floor and time frames 1–120. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/pile-3000-asleep` | Measure frames 361–480 and count awake parts after 3,000 boxes fall into a pile. | `perf`, `pile`, `chaotic` |
 | `perf-baseline/pile-3000-fall` | Drop 3,000 boxes onto a floor and time frames 1–120. | `perf`, `pile`, `chaotic` |
+| `perf-baseline/tower-ten-high` | Stack ten cubes face to face on one floor and trace the base, middle and top. | `perf`, `stack`, `chaotic` |
 | `perf-baseline/vehicle-suspension` | Drive a four-wheel chassis on four springs, four slides and four motorised hinges. | `perf`, `vehicle`, `chaotic` |
 | `perf-baseline/walk-010` | Walk 10 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
 | `perf-baseline/walk-050` | Walk 50 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
