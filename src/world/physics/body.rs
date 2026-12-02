@@ -228,9 +228,10 @@ pub(super) struct Bodies {
     pub by_part: Vec<Option<(InstanceId, BodyId, usize)>>,
 }
 
-#[inline]
+#[inline(always)]
 fn clean_f32(v: f32) -> bool {
-    v.is_finite() && v.to_bits() != 0x8000_0000
+    let bits = v.to_bits();
+    (bits & 0x7fff_ffff) < 0x7f80_0000 && bits != 0x8000_0000
 }
 
 #[inline]

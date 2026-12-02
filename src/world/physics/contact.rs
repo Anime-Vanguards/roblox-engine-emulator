@@ -3,24 +3,27 @@ use super::{body::Bodies, broad::Pair, collide::{Manifold, Pose}};
 
 #[derive(Clone, Copy)]
 pub(super) struct Material {
-    friction: f32,
-    elasticity: f32,
+    wf: f32,
+    we: f32,
     fw: f32,
     ew: f32,
 }
 impl Material {
     pub fn from_properties(p: [f32; 6]) -> Self {
         let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
-        Self { friction: finite(p[1]), elasticity: finite(p[2]), fw: finite(p[3]), ew: finite(p[4]) }
+        let (f, e, fw, ew) = (finite(p[1]), finite(p[2]), finite(p[3]), finite(p[4]));
+        Self { wf: fw * f, we: ew * e, fw, ew }
     }
 
+    #[inline(always)]
     pub fn combine(self, b: Self) -> (f32, f32) {
-        let mix = |x: f32, wx: f32, y: f32, wy: f32| {
-            let weight = wx + wy;
-            if weight > 0.0 { (wx * x + wy * y) / weight } else { 0.0 }
-        };
         // Studio 0.747 material grid: 150 coefficient/weight pairs, including two zero weights.
-        (mix(self.friction, self.fw, b.friction, b.fw), mix(self.elasticity, self.ew, b.elasticity, b.ew))
+        let fw = self.fw + b.fw;
+        let ew = self.ew + b.ew;
+        (
+            if fw > 0.0 { (self.wf + b.wf) / fw } else { 0.0 },
+            if ew > 0.0 { (self.we + b.we) / ew } else { 0.0 },
+        )
     }
 }
 
