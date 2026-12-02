@@ -1,10 +1,10 @@
 # Physics scoreboard
 
-464 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `0da63d3021a6`). 2 exact, 0 within spread, 440 diverged, 22 errors (22 missing captures).
+478 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `0da63d3021a6`). 2 exact, 0 within spread, 454 diverged, 22 errors (22 missing captures).
 
 The largest position error among divergent scenes was 2455 studs in `games/platform-course`. Of 67 timed scenes, 16 exceeded one third of Roblox’s time. The highest ratio was 3.298× in `perf/dominoes-500`.
 
-Used 334 full references from the repository and 108 from the local archive. 0 archive objects unavailable.
+Used 338 full references from the repository and 118 from the local archive. 0 archive objects unavailable.
 
 Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides ree milliseconds per simulated second by Roblox’s. A diverged scene can do different work on the two engines.
 
@@ -40,6 +40,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | vehicles/sprung-buggy | diverged | 2 | 93 | 1513 / 1513 | 8.944 | 768.5 / 2.747 | 0.5249 | 0 / 14 / 0 | 0.03857 | — |
 | machines/winch-basket | diverged | 2 (archive) | 2 | 1330 / 1330 | 1.124 | 718.9 / 0.1096 | 0.2001 | 0 / 1 / 0 | — | — |
 | vehicles/guideway-shuttle | diverged | 2 | 1 | 1325 / 1325 | 0.05042 | 719.4 / 0.005801 | 0.2833 | 0 / 4 / 0 | 0.008166 | — |
+| machines/passenger-elevator | diverged | 2 (archive) | 1 | 1278 / 1278 | 0.04022 | 703.1 / 0.01529 | 0.1669 | 1 / 0 / 0 | — | — |
 | machines/drawbridge-crossing | diverged | 2 | 85 | 1204 / 1204 | 160.2 | 686.7 / 3.974 | 17.05 | 0 / 9 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture machines/drawbridge-crossing --takes 21` |
 | characters/ferry-passenger | diverged | 2 | 1 | 1151 / 1151 | 6.967e-8 | 670.4 / 1.546e-7 | 0.3667 | 1 / 0 / 0 | — | — |
 | games/pendulum-cradle | diverged | 2 | 21 | 887.8 / 887.8 | 12 | 588.7 / 0.6762 | 1.189 | 0 / 6 / 0 | — | — |
@@ -61,6 +62,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | perf-baseline/movers-grouped | diverged | 3 | 120 | 396.7 / 396.7 | 52.82 | 392.6 / 14.85 | 125 | 0 / 0 / 0 | 0.01798 | 1 of 3 outcome 1, 2 of 3 outcome 2. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/movers-grouped --takes 21` |
 | perf-baseline/client/movers-grouped | diverged | 3 | 1 | 396.7 / 396.7 | 53.27 | 392.6 / 14.59 | 27.22 | 0 / 0 / 0 | 0.01906 | — |
 | chaos/brick-panel | diverged | 2 | 30 | 336.7 / 336.7 | 179.9 | 354.4 / 53.05 | 17.31 | 0 / 176 / 0 | 0.2708 | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/brick-panel --takes 21` |
+| measure-contact/client/sleep-joints | diverged | 2 (archive) | 3 | 303.3 / 303.3 | 0.00001757 | 343.3 / 0.00001837 | 0 | 209 / 0 / 0 | — | — |
 | seed/hinged-door | diverged | 2 | 0 | 260.4 / 260.4 | 179.8 | 317.6 / 2.977 | 0.1481 | 0 / 0 / 0 | — | — |
 | measure-humanoid/death-ragdoll | diverged | 2 (archive) | 33 | 250.1 / 250.1 | 179.9 | 310.7 / 45.59 | 4.436 | 159 / 2 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-humanoid/death-ragdoll --takes 21` |
 | filters/no-collision-enabled | diverged | 2 | 1 | 229.9 / 229.9 | 0.004397 | 303.3 / 0.0007988 | 1.758 | 0 / 0 / 0 | — | — |
@@ -97,6 +99,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | games/obstacle-lane | diverged | 2 | 76 | 41.76 / 41.76 | 178.6 | 26.26 / 15.1 | 5.402 | 1 / 12 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture games/obstacle-lane --takes 21` |
 | measure-humanoid/client/traction-inertia | diverged | 2 | 0 | 39.74 / 39.74 | 80.59 | 160 / 11.71 | 0 | 158 / 0 / 0 | — | — |
 | machines/counterweight-scoop | diverged | 2 | 15 | 36.91 / 36.91 | 179.5 | 90.09 / 22.94 | 7.202 | 0 / 9 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture machines/counterweight-scoop --takes 21` |
+| vehicles/sail-cart | diverged | 2 (archive) | 121 | 36.83 / 36.83 | 0.03297 | 22.93 / 0.02195 | 1.571 | 0 / 6 / 0 | — | — |
 | measure-humanoid/platforms | diverged | 2 | 1 | 35.84 / 35.84 | 132.5 | 63.84 / 17.21 | 1.258 | 188 / 12 / 0 | — | — |
 | measure-contact/tower-mass | diverged | 2 (archive) | 32 | 35.45 / 35.45 | 180 | 76.73 / 47.36 | 24.08 | 299 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/tower-mass --takes 21` |
 | characters/loose-limbs-stairs | diverged | 2 | 180 | 35.02 / 35.02 | 180 | 62.11 / 87.41 | 26.36 | 3 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture characters/loose-limbs-stairs --takes 21` |
@@ -111,6 +114,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-constraints/springs-and-lengths | diverged | 2 (archive) | 0 | 26.82 / 26.82 | 179.4 | 23.17 / 6.803 | 0.9888 | 195 / 0 / 0 | — | — |
 | measure-constraints/rocket-propulsion | diverged | 2 | 5 | 26.44 / 26.44 | 62.1 | 30 / 1.522 | 6.916 | 195 / 12 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-constraints/rocket-propulsion --takes 21` |
 | stacking/ten-cube-drift | diverged | 3 | 316 | 25.68 / 25.68 | 171 | 83.11 / 33.03 | 25.22 | 0 / 0 / 0 | 0.4338 | 1 of 3 toppled, 2 of 3 standing. Needs more takes. `node tools/physics/run.mjs capture stacking/ten-cube-drift --takes 21` |
+| measure-contact/client/incline | diverged | 2 (archive) | 1 | 24.37 / 24.37 | 24.74 | 44.09 / 1.528 | 1.457 | 0 / 0 / 0 | — | — |
 | drop/cylinder-scale-face | diverged | 2 (archive) | 5 | 23.76 / 23.66 | 176 | 192.7 / 361.2 | 37.82 | 0 / 44 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture drop/cylinder-scale-face --takes 21` |
 | characters/staircase | diverged | 2 | 104 | 23.69 / 23.69 | 90.01 | 26.36 / 12.21 | 2.4 | 1 / 1 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture characters/staircase --takes 21` |
 | characters/r15-corner-walk | diverged | 2 | 1 | 21.92 / 21.92 | 176.8 | 29.47 / 12.5 | 0.5273 | 1 / 2 / 0 | — | — |
@@ -168,8 +172,10 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | measure-humanoid/height-down | diverged | 2 | 0 | 6.056 / 6.056 | 0.9597 | 38.84 / 1.235 | 0.2487 | 111 / 9 / 0 | — | — |
 | measure-humanoid/client/standing-onset | diverged | 2 | 0 | 6.005 / 6.005 | 0.06268 | 87.32 / 0.01243 | 0 | 203 / 0 / 0 | — | — |
 | measure-humanoid/standing-onset | diverged | 2 (archive) | 0 | 6.005 / 6.005 | 0.06268 | 87.32 / 0.01243 | 0.6358 | 203 / 0 / 0 | — | — |
+| measure-contact/client/sleep-gravity | diverged | 2 (archive) | 1 | 5.853 / 5.853 | 0.09532 | 16.6 / 0.001926 | 0 | 209 / 0 / 0 | — | — |
 | gravity/weld-off-centre | diverged | 2 | 3 | 5.825 / 5.356 | 3.09 | 6.54 / 0.005598 | 5.514 | 0 / 0 / 0 | — | — |
 | friction/breakaway-one-percent | diverged | 2 | 1 | 5.797 / 5.797 | 0.02506 | 7.404 / 0.001005 | 0.02902 | 0 / 0 / 0 | — | — |
+| measure-contact/client/rebound-height | diverged | 2 (archive) | 145 | 5.764 / 5.764 | 0 | 217.7 / 0 | 3.27 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/client/rebound-height --takes 21` |
 | bounce/weights-floor-zero | diverged | 2 | 23 | 5.728 / 5.728 | 0 | 142.6 / 0 | 1.652 | 0 / 0 / 0 | — | — |
 | assemblies/compound-weld | diverged | 2 | 126 | 5.64 / 4.894 | 179.2 | 34.83 / 14.63 | 4.045 | 0 / 0 / 0 | — | Final range across 2 takes. Needs more takes. `node tools/physics/run.mjs capture assemblies/compound-weld --takes 21` |
 | chaos/welded-clusters | diverged | 2 | 19 | 5.632 / 5.629 | 128.4 | 57.97 / 53.65 | 3.173 | 0 / 19 / 0 | 0.5573 | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture chaos/welded-clusters --takes 21` |
@@ -256,6 +262,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | gravity/spin-oblique | diverged | 2 | 1 | 1.514 / 0.4086 | 23.14 | 3.27 / 1.207 | 1.719 | 0 / 0 / 0 | — | — |
 | drop/cornerwedge-corner-low | diverged | 2 | 4 | 1.445 / 1.445 | 10.13 | 9.909 / 5.546 | 0.3504 | 0 / 0 / 0 | — | — |
 | games/domino-fork | diverged | 2 | 1 | 1.426 / 1.207 | 46.06 | 47.2 / 20.28 | 1.614 | 0 / 15 / 0 | — | — |
+| measure-contact/client/rolling-spin | diverged | 2 (archive) | 180 | 1.412 / 1.412 | 24.14 | 3.591 / 3.434 | 2.734 | 0 / 0 / 0 | — | 1 of 2 outcome 1, 1 of 2 outcome 2. Needs more takes. `node tools/physics/run.mjs capture measure-contact/client/rolling-spin --takes 21` |
 | shapes/cylinder-rim-plate | diverged | 2 | 4 | 1.395 / 0.4079 | 17.88 | 91.82 / 8.883 | 1.11 | 0 / 0 / 0 | — | — |
 | measure-contact/rebound-threshold | diverged | 2 | 1 | 1.332 / 0.6255 | 0 | 127.9 / 0 | 2.131 | 0 / 0 / 0 | — | — |
 | rolling/cylinder-axis-downhill | diverged | 2 | 1 | 1.272 / 1.019 | 179.8 | 5.112 / 9.18 | 0.8083 | 0 / 0 / 0 | — | — |
@@ -269,6 +276,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | stacking/offset-three | diverged | 2 (archive) | 174 | 1.102 / 1.099 | 10.36 | 13.15 / 4.473 | 0.3228 | 0 / 0 / 0 | — | — |
 | games/domino-spiral | diverged | 2 | 1 | 1.094 / 0.3089 | 40.54 | 33.73 / 16.68 | 1.105 | 0 / 10 / 0 | — | — |
 | perf-baseline/pile-0100-asleep | diverged | 3 | 480 | 1.083 / 0.03219 | 0.4369 | 3.27 / 0.3348 | 1.157 | 0 / 0 / 0 | 0.0001829 | — |
+| measure-contact/client/rebound-cutoff | diverged | 2 | 1 | 1.065 / 1.065 | 0 | 0.2877 / 0 | 1.464 | 0 / 0 / 0 | — | — |
 | limits/destroy-height-assembly | diverged | 2 | 1 | 1.063 / — | 0 | 2.453 / 0 | 1.403 | 0 / 2 / 0 | — | — |
 | bounce/weights-floor-dominant | diverged | 2 | 23 | 1.052 / 0.002051 | 0 | 81.38 / 0 | 0.9401 | 0 / 0 / 0 | — | — |
 | shapes/wedge-empty-half | diverged | 2 | 15 | 1.05 / 1.05 | 149.7 | 1.635 / 2.663 | 1.76 | 0 / 0 / 0 | — | — |
@@ -315,6 +323,7 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | perf-baseline/client/pile-0010-fall | diverged | 3 | 120 | 0.7562 / 0.03417 | 0.4576 | 45.78 / 0.332 | 4.506 | 0 / 0 / 0 | 0.1594 | Final range across 3 takes. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/pile-0010-fall --takes 21` |
 | events/touch-phases | diverged | 2 (archive) | 0 | 0.75 / 0.75 | 0 | 0 / 0 | 0.875 | 0 / 5 / 0 | — | — |
 | limits/destroy-height-write | diverged | 2 | 19 | 0.7357 / 0 | 0 | 2.453 / 0 | 1.008 | 0 / 1 / 0 | — | — |
+| measure-contact/client/moving-base | diverged | 2 (archive) | 1 | 0.7201 / 0.01514 | 0.1214 | 22.9 / 0.006651 | 0.7118 | 0 / 0 / 0 | — | — |
 | limits/wall-thin-slow | diverged | 2 | 3 | 0.7 / 0.05876 | 0.5949 | 0.01994 / 0.03507 | 0.7 | 0 / 0 / 0 | — | — |
 | bounce/custom-partial | diverged | 2 | 20 | 0.6816 / 0.003274 | 0 | 87.92 / 0 | 0.8175 | 0 / 0 / 0 | — | — |
 | perf-baseline/client/pile-0100-asleep | diverged | 3 | 480 | 0.6778 / 0.03351 | 0.4435 | 4.905 / 0.3162 | 2.07 | 0 / 0 / 0 | 0.0002405 | Final range across 3 takes. Needs more takes. `node tools/physics/run.mjs capture perf-baseline/client/pile-0100-asleep --takes 21` |
@@ -431,24 +440,29 @@ Errors are relative to Roblox take 1. Spread is the largest distance between Rob
 | events/explosion-shapes | diverged | 2 | 3 | 0.05835 / 0.05835 | 9.178 | 0.875 / 2.406 | 0.01459 | 0 / 9 / 0 | — | — |
 | bounce/one-stud-boundary | diverged | 2 | 1 | 0.0499 / 0.01663 | 0 | 0.000998 / 0 | 0.02495 | 0 / 0 / 0 | — | — |
 | events/explosion-joints | diverged | 2 | 3 | 0.03815 / 0.03815 | 5.658 | 0.4812 / 1.249 | 0.006027 | 0 / 20 / 0 | — | — |
+| measure-contact/client/overlap | diverged | 2 | 1 | 0.03308 / 0.0000025 | 0.01918 | 0 / 0 | 0.009904 | 0 / 0 / 0 | — | — |
 | measure-contact/overlap | diverged | 2 | 1 | 0.03308 / 0.0000048 | 0.01918 | 0 / 0 | 0.001418 | 0 / 0 / 0 | — | — |
 | friction/slide-rubber | diverged | 2 (archive) | 1 | 0.02685 / 0.02683 | 0.01372 | 1.477 / 0.001553 | 0.1173 | 0 / 0 / 0 | — | — |
 | limits/containment-nearest-face | diverged | 2 | 1 | 0.02264 / 0.01628 | 0.01986 | 0 / 0 | 0.09839 | 0 / 0 / 0 | — | — |
 | measure-contact/sleep-speeds | diverged | 2 (archive) | 1 | 0.01966 / 0.01966 | 16.37 | 0.32 / 0.4869 | 0.03333 | 239 / 0 / 0 | — | — |
 | limits/overlap-coincident | diverged | 2 | 52 | 0.01636 / 0.0003976 | 0.01192 | 0 / 0 | 0.01973 | 0 / 0 / 0 | — | — |
 | perf/pile-1000-resting | diverged | 2 | 1 | 0.01416 / 0.01405 | 0.1032 | 0.07508 / 0.0327 | 0.002158 | 0 / 0 / 0 | 0.0001074 | — |
+| measure-contact/client/rebound-grid | diverged | 2 | 1 | 0.01387 / 0.01387 | 0 | 0.032 / 0 | 0.4 | 0 / 0 / 0 | — | — |
 | measure-contact/awake-count | diverged | 2 | 3 | 0.0125 / 0.0125 | 0 | 0 / 0 | 0.05 | 89 / 0 / 0 | — | — |
 | limits/overlap-tolerance | diverged | 2 | 1 | 0.01125 / 1.2e-7 | 0 | 0 / 0 | 0.0009197 | 0 / 0 / 0 | — | — |
 | kinematic/sidewall-push | diverged | 2 | 1 | 0.01083 / 0.003393 | 0.03501 | 0.002455 / 0.001845 | 0.1787 | 0 / 0 / 0 | — | — |
 | limits/overlap-deep | diverged | 2 | 1 | 0.009603 / 0.0001816 | 0.00276 | 0 / 0 | 0.0226 | 0 / 0 / 0 | — | — |
+| measure-contact/client/sleep-free | diverged | 2 (archive) | 3 | 0.008333 / 0.008333 | 0.6655 | 0 / 0.002222 | 0 | 209 / 0 / 0 | — | — |
 | sleep/drift-threshold-pair | diverged | 2 | 1 | 0.008266 / 0.008266 | 0.007921 | 0.002423 / 0.0006449 | 0.001371 | 0 / 0 / 0 | — | — |
 | kinematic/cframe-platform-horizontal | diverged | 2 | 1 | 0.006157 / 0.005803 | 0.01852 | 0.00328 / 0.001845 | 0.00011 | 0 / 0 / 0 | — | — |
 | sleep/cosmetic-and-density-writes | diverged | 2 | 1 | 0.00598 / 0.005967 | 0.01439 | 0.003399 / 0.001345 | 0.0008219 | 0 / 0 / 0 | — | — |
 | limits/spawn-inside-wall | diverged | 2 | 14 | 0.00441 / 0.0009325 | 0.005242 | 0 / 0 | 0.000007888 | 0 / 0 / 0 | — | — |
 | kinematic/cframe-platform-vertical | diverged | 2 | 1 | 0.003877 / 0.0002985 | 0.01548 | 0.003274 / 0.001926 | 0.06 | 0 / 0 / 0 | — | — |
+| measure-contact/client/recovery-clock | diverged | 2 | 15 | 0.00107 / 0.00003744 | 0 | 0 / 0 | 0.3 | 59 / 0 / 0 | — | — |
 | events/touch-sleep | diverged | 2 (archive) | 1 | 0.0004578 / 0.0004578 | 0 | 0.0003996 / 0 | 0.2001 | 0 / 7 / 0 | — | — |
 | limits/overlap-shallow | diverged | 2 | 1 | 0.00001705 / 6.107e-8 | 0.00003964 | 0 / 0 | 0 | 0 / 0 / 0 | — | — |
 | bounce/low-speed-cutoff | diverged | 2 | 1 | 0.00000418 / 0.00000418 | 0 | 4.7e-7 / 0 | 0.0499 | 0 / 0 / 0 | — | — |
+| measure-contact/client/rebound-threshold | diverged | 2 (archive) | 1 | 0.00000417 / 0.00000417 | 0 | 0.0000076 / 0 | 0.7984 | 0 / 0 / 0 | — | — |
 | events/touch-teleport | diverged | 2 (archive) | 2 | 0.0000019 / 0 | 0 | 0 / 0 | 0 | 0 / 5 / 0 | — | — |
 | events/explosion-bounds | diverged | 2 | 3 | 0 / 0 | 0 | 0 / 0 | 0 | 0 / 6 / 0 | — | — |
 | events/explosion-extent | diverged | 2 (archive) | 3 | 0 / 0 | 0 | 0 / 0 | 0 | 0 / 8 / 0 | — | — |
