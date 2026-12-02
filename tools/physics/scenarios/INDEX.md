@@ -426,6 +426,8 @@ The `client/` cases create the same geometry on the playing client. Run `node to
 | [Body height scaling](measure-humanoid/body-height-scale.luau) | Root, leg and HipHeight readbacks after a BodyHeightScale change with scaling enabled or disabled. |
 | [R15 attachment scaling](measure-humanoid/r15-scaling-layout.luau) | Derived HipHeight with varied shin geometry, root, hip and ankle attachments, and paired anatomical pivots. |
 | [R15 joint ownership](measure-humanoid/scaling-joint-owner.luau) | Same-callback scale getters and leg-chain clearance with Motor6Ds or AnimationConstraints parented to either joint endpoint. |
+| [R15 leg correction](measure-humanoid/leg-correction.luau) | Joint attachments, stored originals and segment sizes during live scaling of asymmetric R15 legs. |
+| [Client R15 leg correction](measure-humanoid/client/leg-correction.luau) | Client measurements of the same leg attachments and their stored positions. |
 | [Authored R15 scaling metadata](measure-humanoid/scaling-metadata.luau) | OriginalSize and OriginalPosition creation, persistence and live BodyHeightScale changes. |
 | [Floor footprint](measure-humanoid/floor-footprint.luau) | Edges, corners, rails, a thin sheet, a ball, a slope and another Humanoid. |
 | [Floor pad scan](measure-humanoid/floor-pad-scan.luau) | FloorMaterial and support over a small pad at 77 offsets for each rig type. |
