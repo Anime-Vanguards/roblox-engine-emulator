@@ -332,6 +332,11 @@
 | `measure-constraints/slack-winch` | An eight-stud winch closes on a five-stud gap while quiet and moving bodies receive the same target. | `measurement`, `rope`, `winch`, `sleep` |
 | `measure-constraints/springs-and-lengths` | Springs, torsion springs, ropes and rods respond to preset gaps, velocity, travel stops and winching. | `measurement`, `spring`, `rope`, `rod`, `torsion` |
 | `measure-constraints/velocity-movers` | Angular and linear velocity drives exercise line, plane and vector targets, force bases and free reference bodies. | `measurement`, `linear-velocity`, `angular-velocity` |
+| `movers/attachment-axes` | Drive along authored line and plane directions in three reference frames, then rotate both attachments. | `movers`, `linear-velocity`, `attachments` |
+| `movers/legacy-default-gains` | A BodyPosition moves and reverses a cube at default gains and at three lower damping values. | `movers`, `legacy`, `position`, `defaults` |
+| `movers/loaded-platform` | A velocity drive holds a platform against a diagonal load, takes a knockback impulse and switches to one-axis force limits. | `movers`, `linear-velocity`, `force`, `platform`, `knockback` |
+| `movers/rocket-terminal-step` | Start axial and diagonal RocketPropulsion bodies at speeds just above, at and below MaxSpeed. Record each pose and the ancestry events. | `movers`, `legacy`, `rocket`, `terminal-speed` |
+| `movers/rocket-zero-budgets` | Fire at rest or in motion with zero speed, zero thrust or a coincident target. Record the motion and target signals. | `movers`, `legacy`, `rocket`, `limits` |
 | `perf-baseline/blast-500` | Knock down two 250-brick walls with an explosion at frame 30. | `perf`, `explosions`, `chaotic` |
 | `perf-baseline/bowl-100` | Roll 100 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
