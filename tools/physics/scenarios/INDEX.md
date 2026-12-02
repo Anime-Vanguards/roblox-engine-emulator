@@ -398,6 +398,8 @@
 
 These probes use isolated geometry and sample each body's pose and velocities after simulation. Run the server cases without characters or assign their assemblies to the server. For the client comparison, run the same source against locally created parts. Select Adaptive or Fixed in the place before starting the stepping tests.
 
+The `client/` cases create the same geometry on the playing client. Run `node tools/physics/run.mjs measure-contact/client` to compare them with the captured client motion.
+
 | Scenario in `measure-contact/` | Measurement |
 | --- | --- |
 | `step-flight`, `step-birth`, `step-reversal`, `step-stall` | Substep size, first frame, rising and falling speed bands, rest and sliding. Frame stalls are 20 and 24 ms by default. Set the Workspace attribute `MeasureLongFrames` to true for 45 and 105 ms. |
