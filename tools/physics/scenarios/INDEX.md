@@ -572,6 +572,8 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Client oblique wall contact](measure-humanoid/client/wall-oblique.luau) | Identical wall, friction and rotation controls measured on the client. |
 | [Awake parts of a standing R6](measure-humanoid/awake-state-machine.luau) | Frame and immediate awake counts as the state machine, Humanoid parent and anchored root change. |
 | [Client awake parts of a standing R6](measure-humanoid/client/awake-state-machine.luau) | The same lifecycle transitions on a client-built rig. |
+| [Welded members of a standing R6](measure-humanoid/awake-welded-members.luau) | Count live parts before, during and after anchoring one stationary rig with up to two visual followers and two Humanoids. |
+| [Client welded members of a standing R6](measure-humanoid/client/awake-welded-members.luau) | Read the same counts on a client-built rig. |
 | [Slope seam samples](measure-humanoid/slope-seam-samples.luau) | Cross a flat-to-ramp seam with fixed body yaw, different torso and root dimensions, diagonal input and transverse conveyors. |
 | [Fore–aft ramp samples by rig dimensions](measure-humanoid/slope-seam-dimensions.luau) | Both rig types cross a 30-degree seam facing uphill with independent root width, depth, height and HipHeight changes. |
 | [Slopes and steps](measure-humanoid/slopes-steps.luau) | Uphill angle limits, individual steps, staircases and departure from a ledge. |
@@ -587,6 +589,8 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Running speed at death](measure-humanoid/dead-speed-reentry.luau) | Outgoing speed and body collision flags across death and direct Running requests at zero health. |
 | [Freefall contact at corners](measure-humanoid/freefall-corners.luau) | Single exposed corners and four pegs with matched zero and high friction, with and without state evaluation. |
 | [Climbing gap elevation](measure-humanoid/climbing-gap-height.luau) | Move a narrow opening up the face of the same obstacle and vary the standing root height. |
+| [Climbing at isolated edges](measure-humanoid/climbing-independent-edges.luau) | Move an inner opening and the outer top independently in front of an upright R6 at three face distances. |
+| [Freefall contact across gravities and torso sizes](measure-humanoid/freefall-contact-scale.luau) | Compare horizontal motion on a smooth catch across three gravities, assembly masses and torso dimensions. |
 | [Climbing at torso and head seams](measure-humanoid/climbing-seams.luau) | Flush and separated blocks, a single slab, fixed and live R6 rigs, and a truss on the same approach. |
 | [Freefall on a wide floor](measure-humanoid/freefall-contact.luau) | Uncommanded floor-contact motion across rig shape, yaw, state evaluation, support offset and detached-body controls. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
