@@ -101,7 +101,9 @@
 | `drop/wedge-edge-low` | Drop a wedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
 | `events/explosion-assemblies` | Measure the first linear and angular velocity changes when a blast reaches one or both members of a welded pair. | `explosion`, `assemblies` |
 | `events/explosion-bounds` | Report the part order and centre distances for a radius-10 blast at the faces and corners of boxes. | `explosion` |
+| `events/explosion-contact-shapes` | Compare the blast’s hit distances at curved corners, wedge faces and exact tangency. | `explosion`, `touch`, `geometry` |
 | `events/explosion-crater` | Compare every Rock and Water voxel after a crater and a spherical Air fill. | `explosion`, `terrain` |
+| `events/explosion-entry` | Record Hit and ancestry through direct placement, storage, re-entry and expiry. | `explosion` |
 | `events/explosion-extent` | Measure which centred slabs and cubes receive Hit as the part size and blast radius change. | `explosion` |
 | `events/explosion-joints` | Compare Hit and joint removal at several distances, joint fractions and pressures, including a protected model. | `explosion`, `joints` |
 | `events/explosion-pulse` | Measure Hit timing and the first motion for free and anchored cubes across densities, distances and pressures. | `explosion` |
@@ -112,6 +114,7 @@
 | `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
 | `events/pair-filter` | Compare contact response and touch signals when collision groups or a NoCollisionConstraint change during contact. | `filters`, `touch` |
 | `events/part-methods` | Read the client’s constraint members, grounding, collision eligibility, point velocity and torque conversions. | `assembly`, `filters` |
+| `events/point-velocity` | Compare point velocity from both members of a rotated assembly at three world positions. | `assembly`, `velocity` |
 | `events/removal-phase` | Record ancestry and simulation phases for fallen parts and their containing model. | `fallen`, `mover` |
 | `events/touch-interest` | Change listeners and CanTouch during overlap and record the TouchInterest child. | `touch`, `filters` |
 | `events/touch-lifecycle` | Trace TouchInterest across Connect, Disconnect, Once, Wait and manual removal on the client. | `touch`, `filters` |
