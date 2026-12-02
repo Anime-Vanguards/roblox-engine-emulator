@@ -99,10 +99,25 @@
 | `drop/wedge-edge-low` | Drop a wedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
 | `events/explosion-assemblies` | Measure the first linear and angular velocity changes when a blast reaches one or both members of a welded pair. | `explosion`, `assemblies` |
 | `events/explosion-bounds` | Report the part order and centre distances for a radius-10 blast at the faces and corners of boxes. | `explosion` |
+| `events/explosion-extent` | Measure which centred slabs and cubes receive Hit as the part size and blast radius change. | `explosion` |
 | `events/explosion-joints` | Compare Hit and joint removal at several distances, joint fractions and pressures, including a protected model. | `explosion`, `joints` |
 | `events/explosion-pulse` | Measure Hit timing and the first motion for free and anchored cubes across densities, distances and pressures. | `explosion` |
+| `events/explosion-range` | Test the enclosing-radius cutoff at three blast radii and read back assigned property limits. | `explosion`, `limits` |
 | `events/explosion-shapes` | Measure linear velocity and spin on blocks, a ball and a cylinder facing the blast along different axes. | `explosion` |
 | `events/explosion-terrain` | Read rock occupancy before and after each ExplosionType at zero and positive pressure. | `explosion`, `terrain` |
+| `events/fall-height` | Follow free, anchored and welded parts across the height plane, including their containing models and retained references. | `fallen`, `limits` |
+| `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
+| `events/pair-filter` | Compare contact response and touch signals when collision groups or a NoCollisionConstraint change during contact. | `filters`, `touch` |
+| `events/part-methods` | Read the client’s constraint members, grounding, collision eligibility, point velocity and torque conversions. | `assembly`, `filters` |
+| `events/touch-interest` | Change listeners and CanTouch during overlap and record the TouchInterest child. | `touch`, `filters` |
+| `events/touch-lifecycle` | Trace TouchInterest across Connect, Disconnect, Once, Wait and manual removal on the client. | `touch`, `filters` |
+| `events/touch-linked` | Compare immediate overlap readbacks and touch events for welded and collision-excluded pairs. | `touch`, `filters`, `query` |
+| `events/touch-mute` | Mute and re-enable a sensor, then disconnect its last listener and try to reparent the old transmitter. | `touch`, `filters` |
+| `events/touch-pair-order` | Record endpoint and handler order when three contacts begin and end in the same frame. | `touch`, `order` |
+| `events/touch-phases` | Locate touch callbacks among PreSimulation, PostSimulation and Heartbeat for a crossing body. | `touch`, `contact` |
+| `events/touch-query` | Read both sides of anchored overlaps at setup, exact tangency and a small penetration. | `touch`, `filters`, `query` |
+| `events/touch-sleep` | Subscribe to a sleeping contact and move its floor while observing the events and awake count. | `touch`, `sleep` |
+| `events/touch-teleport` | Move a sensor and body through contact and separation within and across simulation frames. | `touch`, `filters` |
 | `filters/disable-floor` | Turn off collision on the support after landing and trace the box through the floor. | `filters`, `can-collide`, `touch` |
 | `filters/enable-floor` | Enable a floor before contact and trace the moving box as the floor catches it. | `filters`, `can-collide`, `touch` |
 | `filters/exclusion-neighbour` | Exclude a floor for one falling box while the same floor catches a neighbouring box. | `filters`, `constraint`, `pair-filter` |

@@ -1,0 +1,22 @@
+-- physics: frames=96 context=server tags=touch,sleep studio-version=0.747
+workspace.Gravity = 24
+local floor = PH.part({ Name = "Floor", Anchored = true, Size = Vector3.new(12, 2, 12), Position = Vector3.new(0, 100, 0) })
+local ball = PH.part({ Name = "Ball", Shape = Enum.PartType.Ball, Size = Vector3.one * 2, Position = Vector3.new(0, 101.98, 0),
+	CustomPhysicalProperties = PhysicalProperties.new(1, 0.5, 0) })
+ball:SetNetworkOwner(nil)
+local unrelated = PH.part({ Name = "Away", Size = Vector3.one, Position = Vector3.new(200, 500, 0), CanCollide = false })
+unrelated:SetNetworkOwner(nil)
+PH.watch(ball.Touched, "begin")
+PH.watch(ball.TouchEnded, "end")
+PH.at(48, function()
+	PH.note("asleep-awake-count", workspace:GetNumAwakeParts())
+	PH.note("asleep-contacts", #ball:GetTouchingParts())
+	PH.watch(floor.Touched, "late-begin")
+	PH.watch(floor.TouchEnded, "late-end")
+end)
+PH.at(68, function()
+	floor.Position += Vector3.new(32, 0, 0)
+	PH.note("after-moving-floor", #ball:GetTouchingParts())
+end)
+PH.trace(ball)
+PH.run()
