@@ -115,6 +115,8 @@
 | `events/explosion-terrain` | Read rock occupancy before and after each ExplosionType at zero and positive pressure. | `explosion`, `terrain` |
 | `events/fall-height` | Follow free, anchored and welded parts across the height plane, including their containing models and retained references. | `fallen`, `limits` |
 | `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
+| `events/invalid-publication` | Follow the pose, velocities and ancestry of a driven part through removal and reparenting. | `limits`, `removal` |
+| `events/invalid-writes` | Read the pose and velocities immediately after nonfinite assignments to free, anchored and corrected parts. | `limits`, `removal` |
 | `events/pair-filter` | Compare contact response and touch signals when collision groups or a NoCollisionConstraint change during contact. | `filters`, `touch` |
 | `events/part-methods` | Read the client’s constraint members, grounding, collision eligibility, point velocity and torque conversions. | `assembly`, `filters` |
 | `events/point-frame` | Resolve the root-frame arithmetic of point velocity at twelve points on rotated boxes. | `assembly`, `velocity` |
