@@ -188,7 +188,7 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 	end)
 	local birth, release, constructors, sampleBodies
 	local function setup(PH)
-		birth, release, constructors, sampleBodies = startBirthWitness(PH, frames, false, nil, write)
+		birth, release, constructors, sampleBodies = startBirthWitness(PH, frames, false, nil, write, wantBirth == "independent")
 		return constructors
 	end
 	local ok, problem = pcall(scenario, write, timed, function(on, frame)
@@ -229,7 +229,7 @@ remote.OnServerInvoke = function(player, action, arg)
 		local record = { chunks = {}, cleanup = sceneCleanup(), player = player }
 		active = record
 		task.spawn(function()
-			local ok, result, birth = pcall(observeCase, scenario[1], function(chunk) table.insert(record.chunks, chunk) end, scenario[2], scenario[3], ${Boolean(wantBirth)})
+			local ok, result, birth = pcall(observeCase, scenario[1], function(chunk) table.insert(record.chunks, chunk) end, scenario[2], scenario[3], ${JSON.stringify(wantBirth || false)})
 			if ok then record.cadence, record.birth = result, birth else record.error = tostring(result) end
 			record.done = true
 		end)
@@ -261,7 +261,7 @@ local clean = sceneCleanup()
 local chunks = {}
 shared.__PhysicsChunks = chunks
 local scenario = ${caseFunction(s, side)}
-local ok, result, birth = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames}, ${Boolean(wantBirth)})
+local ok, result, birth = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames}, ${JSON.stringify(wantBirth || false)})
 clean()
 if not ok then error(result, 0) end
 return { count = #chunks, studio = version(), cadence = result, birth = birth, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;

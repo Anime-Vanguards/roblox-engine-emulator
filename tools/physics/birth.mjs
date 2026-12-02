@@ -62,7 +62,7 @@ export function birthMeasurement(witness, horizontalClock = true) {
 	else if (ticks < (witness.version === 1 ? 4 : 0) || ticks > 7) reason = "outside the supported birth range";
 	else if (witness.version === 2 && (horizontalTicks === null || Math.abs(horizontalTicks - ticks) > .00005))
 		reason = "gravity and translation clocks disagree at birth";
-	const { samples, creations, bodyStates, ...endpoints } = witness;
+	const { samples, creations, bodyStates, controlReadings, ...endpoints } = witness;
 	const phase = timeResidue(witness.sceneDgt);
 	const predicted = phase == null ? null : 4 + (4 - phase) % 4;
 	const travelTicks = Math.round(horizontalTicks ?? NaN);
@@ -99,7 +99,7 @@ export function stepMeasurement(witness, frames, callbackDt, horizontalClock = t
 	if (witness?.version !== 2 || typeof witness.samples !== "string") throw new Error("Missing per-PH physical clock.");
 	const samples = witness.samples.split(" ");
 	if (samples.length !== frames || (callbackDt && callbackDt.length !== frames)) throw new Error("Incomplete per-PH physical clock.");
-	const ticks = [], held = [], unknown = [], reasons = {}, integrations = [], sumSquared = [], dtSeries = [], horizontalOnly = [];
+	const ticks = [], held = [], unknown = [], reasons = {}, integrations = [], sumSquared = [], dtSeries = [], horizontalOnly = [], frameReasons = [];
 	let previous = witness.ph0;
 	for (const [i, sample] of samples.entries()) {
 		const fields = sample.split(",");
@@ -151,6 +151,7 @@ export function stepMeasurement(witness, frames, callbackDt, horizontalClock = t
 				vx !== previous.v[0] || vy !== previous.v[1] || vz !== previous.v[2])) reason = "position or velocity changed during a possible hold";
 			else count = n;
 		}
+		frameReasons.push(reason ?? null);
 		ticks.push(count);
 		const stride = count === null || (horizontalOnly.at(-1) === ph && count !== 0) ? null : classifyIntegrations(count,previous.p[1],y,previous.v[1],vy,g);
 		integrations.push(stride?.steps ?? null);
@@ -159,5 +160,5 @@ export function stepMeasurement(witness, frames, callbackDt, horizontalClock = t
 		else if (count === 0) held.push(ph);
 		previous = {p:[x,y,z],v:[vx,vy,vz],g,present};
 	}
-	return { ticks, held, unknown, reasons, integrations, sumSquared, horizontalOnly, dt:dtSeries };
+	return { ticks, held, unknown, reasons, integrations, sumSquared, horizontalOnly, frameReasons, dt:dtSeries };
 }

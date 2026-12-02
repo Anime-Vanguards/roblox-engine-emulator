@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { classifyIntegrations } from "./birth.mjs";
+import { classifyIntegrations, stepMeasurement } from "./birth.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import * as zlib from "node:zlib";
 
@@ -38,7 +38,7 @@ function unpack(block) {
 
 // A visitor receives each changed state. All intervening PHs retain exactly
 // those bytes. The local raw take owns the blocks, and Git keeps their digest.
-export function inspectBodyHistory(history, visit) {
+export function inspectBodyHistory(history, visit, selectedId) {
 	const hash = createHash("sha256"), previous = new Map(), changedAt = new Map();
 	let changes = 0, lastFrame = 0;
 	for (const block of history.data) {
@@ -55,7 +55,7 @@ export function inspectBodyHistory(history, visit) {
 			changedAt.set(id, frame);
 			changes++;
 			const old = previous.get(id);
-			if (!mask) { previous.set(id, null); visit?.({frame, id, state: null}); continue; }
+			if (!mask) { previous.set(id, null); if (selectedId == null || id === selectedId) visit?.({frame, id, state: null}); continue; }
 			if (!old && (mask & 15) !== 15) throw new Error("Body appeared without an initial pose and velocity.");
 			const groups = old ? [...old.groups] : [];
 			for (let g = 0; g < 4; g++) {
@@ -67,7 +67,7 @@ export function inspectBodyHistory(history, visit) {
 			}
 			const state = { anchored: Boolean(mask & 32), groups };
 			previous.set(id, state);
-			if (visit) {
+			if (visit && (selectedId == null || id === selectedId)) {
 				const vector = (group, n) => Array.from({length:widths[n]}, (_, k) => group.readDoubleLE(8*k));
 				const [position, rotation, linear, angular] = groups.map(vector);
 				visit({frame,id,state:{anchored:state.anchored,position,rotation,linear,angular}});
@@ -78,6 +78,63 @@ export function inspectBodyHistory(history, visit) {
 	if (changes !== history.changes || (history.sha256 && history.sha256 !== sha256))
 		throw new Error("Body history count or checksum changed.");
 	return {version:1,parts:history.parts,samples:history.samples,changes,blocks:history.blocks,sha256};
+}
+
+function independentReadings(witness, frames) {
+	if (!witness.bodyStates) {
+		if (!witness.controlReadings?.ph0 || !witness.controlReadings.samples) throw new Error("Independent ree clock samples are missing.");
+		return witness.controlReadings;
+	}
+	const id = witness.independentClock.bodyId;
+	const named = witness.creations?.rows.some(([body,,, , ,name]) => body===id && witness.creations.strings[name-1]==="__PhysicsIndependentClock");
+	if (!named || witness.bodyStates.samplePhase!=="PH trace" || witness.bodyStates.samples!==frames+1)
+		throw new Error("Independent clock has no matching traced body or sampling phase.");
+	const states = new Map();
+	inspectBodyHistory(witness.bodyStates, r=>states.set(r.frame,r.state), id);
+	let state=states.get(0);
+	if (!state) throw new Error("Independent witness is absent at PH0.");
+	const ph0={p:state.position,v:state.linear,g:witness.ph0.g};
+	const samples=witness.samples.split(" ").map((sample,i)=>{
+		if (states.has(i+1)) state=states.get(i+1);
+		const end=sample.split(",").slice(6,10);
+		return [...(state?.position??[0,0,0]),...(state?.linear??[0,0,0]),...end,state?1:0].join(",");
+	}).join(" ");
+	return {ph0,samples};
+}
+
+export function measuredPhysicalClock(witness, frames, callbackDt, horizontalClock=true) {
+	const primary=stepMeasurement(witness,frames,callbackDt,horizontalClock);
+	if (!witness.independentClock) return primary;
+	const other=independentReadings(witness,frames);
+	const control=stepMeasurement({...witness,...other},frames,callbackDt,horizontalClock);
+	const recovered=[], differentAdvances=[];
+	const ticks=[...primary.ticks], integrations=[...primary.integrations], reasons={}, unknown=[], held=[];
+	const frameReasons = [];
+	const samples=witness.samples.split(" ");
+	let prev=witness.ph0;
+	for (let i=0;i<frames;i++) {
+		const values=samples[i].split(",").map(Number), p=values.slice(0,3),v=values.slice(3,6),g=values[7];
+		const a=ticks[i], b=control.ticks[i];
+		let reason=primary.frameReasons[i];
+		if (a!=null && b!=null && a!==b) {
+			// Each free assembly can have a different adaptive stride. Keep the
+			// primary body’s independently measured time and record both advances.
+			differentAdvances.push({frame:i+1,primary:a,control:b});
+		} else if (a==null && b!=null && reason==="gravity and translation clocks disagree") {
+			const translation=(p[0]-prev.p[0])*16, impulse=(prev.v[1]-v[1])*240/g;
+			if (Math.min(Math.abs(translation-b),Math.abs(impulse-b))<=.00005) {
+				ticks[i]=b; recovered.push(i+1); reason=null;
+			}
+		}
+		frameReasons.push(reason);
+		if (ticks[i]==null) {unknown.push(i+1); reasons[reason]=(reasons[reason]??0)+1;}
+		else if (ticks[i]===0) held.push(i+1);
+		prev={p,v};
+	}
+	return {...primary,ticks,integrations,held,unknown,reasons,frameReasons,independent:{
+		bodyId:witness.independentClock.bodyId,recovered,differentAdvances,primaryUnknown:primary.unknown,
+		controlUnknown:control.unknown,controlSha256:createHash("sha256").update(other.samples).digest("hex")
+	}};
 }
 
 function sameVector(left,right) {

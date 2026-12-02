@@ -9,6 +9,7 @@ import { runBatch } from "../parity/run.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, digest } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
 import { atomic, budget, bytes, bytesAsync, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
@@ -46,7 +47,7 @@ function options(argv) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
-		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness"].includes(key)) opts[key] = true;
+		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "independent-clock"].includes(key)) opts[key] = true;
 		else if (["takes", "workers", "ree", "json", "explain", "out", "body", "resume", "import-timing", "birth-ticks", "creation-residue"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
@@ -65,6 +66,7 @@ function options(argv) {
 		opts.birthTicks = Number(phase);
 		if (opts.out && path.resolve(opts.out) === here) throw new Error("Save a single-phase scoreboard in a separate --out directory.");
 	}
+	if (opts["independent-clock"]) opts["birth-witness"] = "independent";
 	if (opts["birth-witness"] && (!opts.capture || opts.perf || opts.clock || opts["import-timing"]))
 		throw new Error("Use capture --birth-witness group/name for an instrumented motion recording.");
 	if (opts["creation-residue"] != null) {
@@ -126,7 +128,7 @@ function capture(items, opts, scratch) {
 		try {
 			const truth = opts.perf ? readTimingTruth(s) : readTruth(s, true);
 			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
-			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory));
+			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.stepClock.independent)===(opts["birth-witness"]==="independent")));
 			if (takes.length >= opts.takes && hasBirth && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
 		if (!restoreCapture(s, opts.takes, cache, opts.perf, undefined, opts["birth-witness"])) return true;
@@ -150,7 +152,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: Boolean(opts["birth-witness"]), creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -422,8 +424,8 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 			const trace = parseTrace(run.chunks ?? run.lines, s.frames, 1, s.context === "loopback" ? side + "> " : null);
 			const witness = run.witnesses?.[side];
 			if (witness?.samples && roleClocks.some(c => c.physicalSteps)) {
-				const clock = stepMeasurement(witness,s.frames);
-				trace.motionClock = { source:"measured fine steps", ticks:clock.ticks, integrations:clock.integrations, horizontalFrames:clock.horizontalOnly, dt:clock.dt, reasons:clock.reasons };
+				const clock = measuredPhysicalClock(witness,s.frames);
+				trace.motionClock = { source:"measured fine steps", ticks:clock.ticks, integrations:clock.integrations, horizontalFrames:clock.horizontalOnly, independent:clock.independent, dt:clock.dt, reasons:clock.reasons };
 			}
 			return trace;
 		};

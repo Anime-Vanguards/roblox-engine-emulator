@@ -186,7 +186,7 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, ob
 		if (!observeSteps) return start + `scenario(write, false, ${phase})`;
 		return start + `local witness, release, constructors
 scenario(write, false, nil, function(PH)
-	witness, release, constructors = startBirthWitness(PH, ${s.frames}, ${Boolean(s.birthOnly)}, ${Number.isFinite(s.witnessHeight) ? s.witnessHeight : "nil"})
+	witness, release, constructors = startBirthWitness(PH, ${s.frames}, ${Boolean(s.birthOnly)}, ${Number.isFinite(s.witnessHeight) ? s.witnessHeight : "nil"}, nil, ${Boolean(s.independentClock)})
 	return constructors
 end)
 game:GetService("RunService").Heartbeat:Wait()

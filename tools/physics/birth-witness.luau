@@ -1,5 +1,5 @@
 -- The horizontal and vertical clocks belong to the same unforced assembly.
-local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodies)
+local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodies, independentClock)
 	local rs = game:GetService("RunService")
 	local function gameTime()
 		return string.format("%.17g", workspace.DistributedGameTime)
@@ -21,8 +21,9 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodie
 	part.Parent = workspace
 	if rs:IsServer() then pcall(function() part:SetNetworkOwner(nil) end) end
 	part.AssemblyLinearVelocity = Vector3.new(15, 0, 0)
-	local function state()
-		local p, v = part.Position, part.AssemblyLinearVelocity
+	local function state(body)
+		body = body or part
+		local p, v = body.Position, body.AssemblyLinearVelocity
 		return { p = {p.X, p.Y, p.Z}, v = {v.X, v.Y, v.Z}, g = workspace.Gravity,
 			distributedGameTime = gameTime() }
 	end
@@ -70,6 +71,15 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodie
 		record(object, 2, when)
 		return object
 	end }, { __index = Instance })
+	local reference, controlSamples
+	if independentClock then
+		reference = PH.part({ Name="__PhysicsIndependentClock", Size=Vector3.one, Position=Vector3.new(0,height+64,16512),
+			Transparency=1, CanCollide=false, CanTouch=false, CanQuery=false, CastShadow=false },workspace)
+		if rs:IsServer() then pcall(function() reference:SetNetworkOwner(nil) end) end
+		reference.AssemblyLinearVelocity = Vector3.new(15,64,0)
+		observed.independentClock = { bodyId=ids[reference], initialVelocity={15,64,0}, verticalOffset=64 }
+		if not history then controlSamples = table.create(frames) end
+	end
 	local elapsedPosts, preGravity = 0, nil
 	local samples = table.create(frames)
 	local pre, post
@@ -79,31 +89,38 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodie
 		PH.part, PH.run = originalPart, originalRun
 		if pre then pre:Disconnect() end
 		if post then post:Disconnect() end
+		if reference then reference:Destroy() end
 		part:Destroy()
 		part = nil
 	end
 	PH.at(0, function()
 		observed.setupPosts = elapsedPosts
 		observed.ph0 = state()
+		if controlSamples then observed.controlReadings = { ph0=state(reference) } end
 	end)
 	pre = rs.PreSimulation:Connect(function()
 		if observed.ph0 then preGravity = workspace.Gravity end
 	end)
+	local function sampleRow(body, dt)
+		local p, v = body.Position, body.AssemblyLinearVelocity
+		return string.format("%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%d",
+			p.X, p.Y, p.Z, v.X, v.Y, v.Z, preGravity, workspace.Gravity, dt, workspace.DistributedGameTime,
+			if body.Parent == workspace then 1 else 0)
+	end
 	post = rs.PostSimulation:Connect(function(dt)
 		elapsedPosts += 1
 		if observed.ph0 and preGravity ~= nil then
 			local frame = PH.frame()
 			if frame < 1 or frame > frames then return end
-			local p, v = part.Position, part.AssemblyLinearVelocity
-			samples[frame] = string.format("%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%d",
-				p.X, p.Y, p.Z, v.X, v.Y, v.Z, preGravity, workspace.Gravity, dt, workspace.DistributedGameTime,
-				if part.Parent == workspace then 1 else 0)
+			samples[frame] = sampleRow(part, dt)
+			if controlSamples then controlSamples[frame] = sampleRow(reference, dt) end
 			if frame == 1 then
 				observed.ph1, observed.preGravity, observed.dt = state(), preGravity, dt
 				if birthOnly then close() return end
 			end
 			if frame == frames then
 				observed.samples = table.concat(samples, " ")
+				if controlSamples then observed.controlReadings.samples = table.concat(controlSamples, " ") end
 				pre:Disconnect()
 				post:Disconnect()
 			end

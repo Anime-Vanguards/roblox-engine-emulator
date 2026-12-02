@@ -952,3 +952,26 @@ test("per-body pages retain binary64 signs and reject a partial or altered recor
 		fs.rmdirSync(dir);
 	}
 });
+
+test("an independent free body must corroborate a disputed primary interval", async () => {
+	const {measuredPhysicalClock}=await import("./body-history.mjs");
+	const start=vy=>({p:[0,0,3],v:[15,vy,0],g:240});
+	const tick=(x,y,vy)=>[x,y,3,15,vy,0,240,240,1/60,1/60,1].join(",");
+	const base={version:2,sampleFormat:2,ph0:start(0),samples:tick(.25,-1/15,-5),independentClock:{bodyId:1}};
+	const control=(x,vy)=>({ph0:start(64),samples:tick(x,1,vy)});
+	const recovered=measuredPhysicalClock({...base,controlReadings:control(.25,60)},1);
+	assert.deepEqual(recovered.ticks,[4]); assert.deepEqual(recovered.independent.recovered,[1]);
+	assert.deepEqual(recovered.integrations,[null]);
+	const neither=measuredPhysicalClock({...base,controlReadings:control(.375,58)},1);
+	assert.deepEqual(neither.ticks,[null]);
+	const disagreement=measuredPhysicalClock({...base,samples:tick(.25,-1/15,-4),controlReadings:control(.375,58)},1);
+	assert.deepEqual(disagreement.ticks,[4]);
+	assert.deepEqual(disagreement.independent.differentAdvances,[{frame:1,primary:4,control:6}]);
+	const horizontal=(x)=>[x,0,3,15,0,0,0,0,1/60,1/60,1].join(",");
+	const zero={...start(0),g:0};
+	const conflict=measuredPhysicalClock({...base,ph0:zero,samples:horizontal(.25),
+		controlReadings:{ph0:zero,samples:horizontal(.375)}},1);
+	assert.deepEqual(conflict.ticks,[4]); assert.deepEqual(conflict.horizontalOnly,[1]);
+	assert.deepEqual(conflict.independent.differentAdvances,[{frame:1,primary:4,control:6}]);
+	assert.throws(()=>measuredPhysicalClock(base,1),/samples are missing/);
+});

@@ -12,9 +12,9 @@ export function phaseGroups(clocks) {
 		const worldPhase = measured.worldPhase ?? clock.recordedCreationResidue ?? null;
 		if (ticks === null && worldPhase === null) { unknown.push({ take: index + 1, reason: measured.reason }); continue; }
 		const key = worldPhase === null ? "birth/" + ticks :
-			"phase/" + worldPhase + "/" + ticks + "/" + (clock.scheduleKey ?? "unavailable");
+			"phase/" + worldPhase + "/" + ticks + "/" + (clock.scheduleKey ?? "unavailable")+(birth.witness.independentClock?"/independent":"");
 		const group = cohorts.get(key) ?? { key, ticks, worldPhase, scheduleKey:clock.scheduleKey ?? null,
-			schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.ph0.p[1], witnessVersion:birth.witness.version, indices:[] };
+			schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.ph0.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
 		group.indices.push(index);
 		cohorts.set(key,group);
 	}
@@ -125,7 +125,7 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 		}
 	}
 	for (const {count, phase, members, observeSteps} of byPhase.values()) {
-		const specs = members.map(({s,cohort}) => ({...s, witnessHeight:cohort.height,
+		const specs = members.map(({s,cohort}) => ({...s, witnessHeight:cohort.height, independentClock:cohort.independentClock,
 			...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule} : {})}));
 		const measured = await runPhase(specs, count, observeSteps, phase);
 		for (const [j,{s,cohort}] of members.entries()) {

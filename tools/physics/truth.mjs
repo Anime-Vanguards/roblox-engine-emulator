@@ -9,6 +9,7 @@ import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, pars
 import { isDeepStrictEqual } from "node:util";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
+import { measuredPhysicalClock } from "./body-history.mjs";
 import { birthMeasurement, creationInventory, stepMeasurement, timeResidue } from "./birth.mjs";
 
 export const expected = path.join(here, "expected");
@@ -162,9 +163,10 @@ export function fixture(s, captures, horizontalClock = true) {
 			let stepClock;
 			const witness = raw.birth?.[side];
 			if (witness?.version === 2) {
-				const measured = stepMeasurement(witness, s.frames, clock.dt, horizontalClock);
+				const measured = measuredPhysicalClock(witness, s.frames, clock.dt, horizontalClock);
 				stepClock = { column: column(measured.ticks.map(n => n ?? -1)), rawSha256: digest(witness.samples),
 					held: measured.held.length, unknown: measured.unknown.length, reasons: measured.reasons,
+					...(measured.independent ? {independent:measured.independent} : {}),
 					...(measured.horizontalOnly.length ? { horizontalFrames: measured.horizontalOnly.length === s.frames ? true : measured.horizontalOnly } : {}),
 					callbackColumn: column(measured.dt), halfColumn:column(measured.integrations.map(v=>v?.half ?? -1)),
 					coarseColumn:column(measured.integrations.map(v=>v?.coarse ?? -1)), unresolvedStrides:measured.integrations.filter(v=>!v).length };
@@ -442,6 +444,7 @@ function motionClock(s, truth, side, index, cache) {
 			if (result.integrations.filter(v=>!v).length!==record.stepClock.unresolvedStrides ||
 				result.dt.some(dt=>!Number.isFinite(dt) || dt<=0)) throw new Error("Incomplete integration clock.");
 		} else if (record.cadence) result.dt=unpack(truth.columns[record.cadence.dtColumn],s.frames);
+		if (record.stepClock.independent) result.independent = record.stepClock.independent;
 		const horizontal = record.stepClock.horizontalFrames;
 		if (horizontal) {
 			result.horizontalFrames = horizontal === true ? Array.from({length:s.frames}, (_,i)=>i+1) : horizontal;
@@ -713,7 +716,7 @@ export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false
 		if (!/^[0-9a-f]{64}\.json$/.test(name) || fs.existsSync(path.join(pending, name + ".used"))) continue;
 		const raw = read(path.join(pending, name));
 		if (requireBirth ? !raw.nativeSession || !Object.values(raw.birth ?? {}).length ||
-			!Object.values(raw.birth).every(w => w.sampleFormat === 2 && w.samples && w.creations && w.bodyStates?.sha256 && timeResidue(w.sceneDgt)!=null &&
+			!Object.values(raw.birth).every(w => w.sampleFormat === 2 && w.samples && w.creations && w.bodyStates?.sha256 && Boolean(w.independentClock)===(requireBirth==="independent") && timeResidue(w.sceneDgt)!=null &&
 				(requiredResidue==null || timeResidue(w.sceneDgt)===requiredResidue)) : Boolean(raw.birth)) continue;
 		if (raw.mode !== mode || raw.takeId + ".json" !== name) throw new Error("cached take identity differs");
 		checkedSides(s, raw);
@@ -769,7 +772,7 @@ export function restoreCapture(s, count, cache, timing = false, originalTimings,
 	let matching = null;
 	for (const truth of cachedCaptures(s, count, cache, timing)) {
 		if (!timing && (requireBirth ? !truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId &&
-			v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory)) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
+			v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.birth.witness.independentClock)===(requireBirth==="independent"))) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
 		if (originalTimings) {
