@@ -605,10 +605,14 @@ pub(crate) fn rebuild_in(lua: &Lua, engine: &Engine, sent: &Sent, crossed: bool)
             unsafe { ffi::lua_settop(state, top) };
             return Err(err);
         }
-        if let Some(result) = unsafe { super::raw::pop_bridged(state, engine) } {
-            return result;
+        match unsafe { super::raw::pop_bridged(state, engine) } {
+            Some(Ok(value)) => return Ok(value),
+            Some(Err(err)) => {
+                unsafe { ffi::lua_settop(state, top) };
+                return Err(err);
+            }
+            None => unsafe { ffi::lua_settop(state, top) },
         }
-        unsafe { ffi::lua_settop(state, top) };
     }
     rebuild_with(lua, sent, crossed)
 }

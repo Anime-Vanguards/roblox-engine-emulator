@@ -417,7 +417,7 @@ pub(crate) struct BridgeSlot {
 
 impl BridgeSlot {
     fn new(lua: &Lua) -> LuaResult<Self> {
-        let table = lua.create_table()?;
+        let table = lua.create_table_with_capacity(1, 0)?;
         let key = lua.create_registry_value(table.clone())?;
         let registry_ref = key.id();
         Ok(Self { table, registry_ref, _key: key })
@@ -429,12 +429,12 @@ impl BridgeSlot {
     }
 
     /// Pushes an mlua value onto `state` through the bridge table (zero Luau heap allocations, zero pcall).
-    /// Returns `false` (leaving `state`'s stack height unchanged) if the stack cannot hold 3 slots or
-    /// storing into the bridge slot fails.
+    /// Returns `false` (leaving `state`'s stack height unchanged) if the stack cannot hold 3 slots,
+    /// storing into the bridge slot fails, or the registry slot does not hold a table.
     ///
     /// # Safety
     /// `state` must be a live thread of the VM that created this [`BridgeSlot`]. Stack capacity for
-    /// 3 slots is checked in-code.
+    /// 3 slots and the registry slot's table type are checked in-code.
     #[must_use]
     pub(crate) unsafe fn push<V: mlua::IntoLua>(&self, state: *mut ffi::lua_State, value: V) -> bool {
         #[cfg(debug_assertions)]
@@ -447,7 +447,11 @@ impl BridgeSlot {
         }
         unsafe {
             let kind = ffi::lua_rawgeti_(state, REGISTRY, self.registry_ref);
-            debug_assert_eq!(kind, ffi::LUA_TTABLE, "BridgeSlot registry ref must hold the bridge table");
+            if kind != ffi::LUA_TTABLE {
+                ffi::lua_pop(state, 1);
+                let _ = self.table.raw_set(1, LuaValue::Nil);
+                return false;
+            }
             ffi::lua_rawgeti_(state, -1, 1);
             ffi::lua_pushnil(state);
             ffi::lua_rawseti_(state, -3, 1);
@@ -462,7 +466,7 @@ impl BridgeSlot {
     ///
     /// # Safety
     /// `state` must be a live thread of the VM that created this [`BridgeSlot`] with at least 1 value
-    /// on the stack. Stack capacity for 1 free slot is checked in-code.
+    /// on the stack. Stack capacity for 1 free slot and the registry slot's table type are checked in-code.
     pub(crate) unsafe fn pop(&self, state: *mut ffi::lua_State) -> LuaResult<LuaValue> {
         #[cfg(debug_assertions)]
         let top_before = unsafe { ffi::lua_gettop(state) };
@@ -473,7 +477,10 @@ impl BridgeSlot {
         }
         unsafe {
             let kind = ffi::lua_rawgeti_(state, REGISTRY, self.registry_ref);
-            debug_assert_eq!(kind, ffi::LUA_TTABLE, "BridgeSlot registry ref must hold the bridge table");
+            if kind != ffi::LUA_TTABLE {
+                ffi::lua_pop(state, 1);
+                return Err(LuaError::runtime("BridgeSlot registry ref does not hold a table"));
+            }
             ffi::lua_insert(state, -2);
             ffi::lua_rawseti_(state, -2, 1);
             ffi::lua_pop(state, 1);
@@ -1828,16 +1835,19 @@ unsafe fn bridged_coerce(
             return None;
         }
         let kind = ffi::lua_rawgeti_(state, REGISTRY, api.bridge.registry_ref());
-        debug_assert_eq!(kind, ffi::LUA_TTABLE, "BridgeSlot registry ref must hold the bridge table");
+        if kind != ffi::LUA_TTABLE {
+            ffi::lua_pop(state, 1);
+            return None;
+        }
         ffi::lua_pushvalue(state, index);
         ffi::lua_rawseti_(state, -2, 1);
         ffi::lua_pop(state, 1);
     }
-    let lua = api.lua.try_upgrade()?;
-    let value: LuaValue = api.bridge.table.raw_get(1).ok()?;
-    let coerced = super::convert::coerce(&lua, engine, info, &value).ok();
+    let value: Option<LuaValue> = api.bridge.table.raw_get(1).ok();
     let _ = api.bridge.table.raw_set(1, LuaValue::Nil);
-    coerced
+    let lua = api.lua.try_upgrade()?;
+    let value = value?;
+    super::convert::coerce(&lua, engine, info, &value).ok()
 }
 
 unsafe fn newindex_slow(state: *mut ffi::lua_State) {

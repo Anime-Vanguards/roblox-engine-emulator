@@ -1790,6 +1790,10 @@ fn extract_resume_error(lua: &Lua, thread: &LuaThread, status: std::ffi::c_int, 
     // SAFETY: `thread_state` is a live errored thread of `lua`'s VM; `state` is the running thread inside `exec_raw`.
     let exec = unsafe {
         lua.exec_raw::<()>((), |state| {
+            if ffi::lua_checkstack(thread_state, 4) == 0 {
+                outcome = ResumeError::Other(LuaError::StackError);
+                return;
+            }
             let script = super::lua::script_of_thread(thread_state);
             let kind = ffi::lua_type(thread_state, -1);
             let mut frame: ffi::lua_Debug = std::mem::zeroed();
@@ -1901,13 +1905,16 @@ fn resume_raw(lua: &Lua, thread: &LuaThread, args: LuaMultiValue, log_errors: u6
             matches!(v, LuaValue::Nil | LuaValue::Boolean(_) | LuaValue::Integer(_) | LuaValue::Number(_) | LuaValue::Vector(_))
         });
     if all_prim {
-        // SAFETY: `thread_state` and `lua.state()` are live threads of the same VM; `lua_checkstack` guards
-        // pushing `nargs` primitives (which cannot allocate or raise), and `lua_resume_` is protected.
+        // SAFETY: `thread_state` and `lua.state()` are live threads of the same VM; `lua_checkstack`
+        // reserves `nargs.max(1)` slots so both pushing `nargs` primitives (which cannot allocate or
+        // raise) and `resume_error`'s `incr_top` fit without growing the stack. `lua_resume_` runs
+        // Luau execution protected; its pre-protection `resume_error` path (non-suspended thread or
+        // `nCcalls >= 200`) calls `luaS_new` and can only throw on OOM (same crate-wide OOM contract).
         unsafe {
+            if ffi::lua_checkstack(thread_state, nargs.max(1)) == 0 {
+                return Err(ResumeError::Other(LuaError::StackError));
+            }
             if nargs > 0 {
-                if ffi::lua_checkstack(thread_state, nargs) == 0 {
-                    return Err(ResumeError::Other(LuaError::StackError));
-                }
                 for value in args.iter() {
                     match value {
                         LuaValue::Nil => ffi::lua_pushnil(thread_state),
@@ -2221,7 +2228,20 @@ fn thread_values(lua: &Lua, thread: &LuaThread, top: bool) -> LuaMultiValue {
                 let value = match ffi::lua_type(thread_state, index) {
                     ffi::LUA_TNIL => LuaValue::Nil,
                     ffi::LUA_TBOOLEAN => LuaValue::Boolean(ffi::lua_toboolean(thread_state, index) != 0),
-                    ffi::LUA_TNUMBER => LuaValue::Number(ffi::lua_tonumber(thread_state, index)),
+                    ffi::LUA_TNUMBER => {
+                        let n = ffi::lua_tonumber(thread_state, index);
+                        let min = mlua::Integer::MIN as f64;
+                        if n >= min && n < -min {
+                            let i = n as mlua::Integer;
+                            if n.to_bits() == (i as f64).to_bits() {
+                                LuaValue::Integer(i)
+                            } else {
+                                LuaValue::Number(n)
+                            }
+                        } else {
+                            LuaValue::Number(n)
+                        }
+                    }
                     ffi::LUA_TVECTOR => {
                         let v = ffi::lua_tovector(thread_state, index);
                         if v.is_null() {
