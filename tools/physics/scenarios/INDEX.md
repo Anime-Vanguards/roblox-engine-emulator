@@ -170,6 +170,13 @@
 | `perf-baseline/walk-010` | Walk 10 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
 | `perf-baseline/walk-050` | Walk 50 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
 | `perf-baseline/walk-200` | Walk 200 code-built six-limb characters across a level floor. | `perf`, `humanoids`, `chaotic` |
+| `perf/bowl-200` | Drop 200 balls into a twenty-sided bowl and count how many remain inside. | `perf`, `ball`, `bowl`, `chaotic` |
+| `perf/dominoes-500` | Tip the first of 500 dominoes and measure how far the falling front travels in 15 seconds. | `perf`, `domino`, `chain`, `chaotic` |
+| `perf/pile-10` | Drop 10 boxes in layers and measure pile height, awake parts and RMS speed. | `perf`, `pile`, `contact`, `chaotic` |
+| `perf/pile-100` | Drop 100 boxes in layers and measure pile height, awake parts and RMS speed. | `perf`, `pile`, `contact`, `chaotic` |
+| `perf/pile-1000` | Drop 1000 boxes in layers and measure pile height, awake parts and RMS speed. | `perf`, `pile`, `contact`, `chaotic` |
+| `perf/pile-1000-resting` | Set 1000 boxes in two resting layers and measure the largest awake count across the timing window. | `perf`, `pile`, `sleep` |
+| `perf/pile-3000` | Drop 3000 boxes in layers and measure pile height, awake parts and RMS speed. | `perf`, `pile`, `contact`, `chaotic` |
 | `stacking/ten-cube-drift` | Stack ten cubes face to face and compare the drift and loss of height at their bottom, middle and top. | `stacking`, `stack`, `rest`, `topple`, `chaotic` |
 | `vehicles/banked-sled` | A sled slides downhill across a banked surface and enters the lower catch table. | `sled`, `bank`, `friction`, `chaotic` |
 | `vehicles/four-wheel-jump` | Four motor wheels drive a chassis up a ramp, across a gap and onto the far pad. | `car`, `hinge`, `motor`, `ramp`, `chaotic` |
