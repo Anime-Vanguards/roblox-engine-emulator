@@ -17,7 +17,7 @@ impl Universal {
         // With parallel secondaries the first articulation-frames sample
         // rotated toward A0.X (body quaternion z = -0.10258 and -0.12740).
         let (axis, separation) = cross_axis(a.y_axis, b.y_axis, -a.z_axis);
-        pair.lock_angular(axis, separation - std::f32::consts::FRAC_PI_2, rows);
+        pair.lock_universal_angle(axis, separation - std::f32::consts::FRAC_PI_2, rows);
         if let Some((angle, bounce)) = self.cone {
             pair.cone(angle, bounce, rows);
         }

@@ -330,6 +330,25 @@ fn articulated_stops_rebound_on_both_sides_of_a_rotated_axis() {
 }
 
 #[test]
+fn articulated_centred_pivots_recover_without_leaving_speed() {
+    check(r#"
+        local _, hinge = pair("HingeConstraint", true)
+        local _, socket = pair("BallSocketConstraint", true)
+        local left, right = pair("UniversalConstraint", false)
+        for _, body in {hinge, socket, right} do body.CFrame += Vector3.xAxis end
+        step(1)
+        for _, body in {hinge, socket} do
+            near(body.Position.X, 1 - 0.999899149, 0.0000003)
+            near(body.AssemblyLinearVelocity.Magnitude, 0, 0.0000001)
+        end
+        near(left.Position.X, 0.499949574, 0.0000003)
+        near(right.Position.X, 1 - 0.499949574, 0.0000003)
+        near(math.abs(left.Orientation.Z), 5.99400579, 0.00002)
+        near(left.AssemblyAngularVelocity.Magnitude, 0, 0.0000001)
+    "#);
+}
+
+#[test]
 fn articulated_slider_stops_keep_the_measured_pose_tolerance() {
     check(r#"
         local cases = {}

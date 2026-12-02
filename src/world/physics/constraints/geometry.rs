@@ -108,8 +108,26 @@ impl Pair {
     pub fn pin(&self, rows: &mut Rows<'_>) {
         let offsets = [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]];
         let error = self.gap();
-        for (row, gap) in Row::pivot(self.bodies, offsets).into_iter().zip(error.to_array()) {
-            rows.lock(row, self.correction(gap, false));
+        let target = if offsets == [Vec3::ZERO; 2] {
+            // Studio 0.747: 54 centred hinge, socket and universal reads at one- and
+            // two-stud gaps fit this relative travel within 1.23e-7 stud. With both
+            // pivots at the centres of mass the three translation rows decouple.
+            let distance = error.length();
+            let speed = if distance > 0.0 && distance.is_finite() {
+                let mut travelled = 0.0;
+                for _ in 0..self.ticks {
+                    let gap = distance - travelled;
+                    let scaled = 0.01 * gap;
+                    travelled += gap.min(0.3) / (1.001 * (1.0 + scaled * scaled).sqrt());
+                }
+                -error * ((travelled / distance) * (1.0 + JOINT_COMPLIANCE) / self.dt)
+            } else { Vec3::ZERO };
+            speed.to_array()
+        } else {
+            error.to_array().map(|gap| self.correction(gap, false))
+        };
+        for (row, speed) in Row::pivot(self.bodies, offsets).into_iter().zip(target) {
+            rows.lock(row, speed);
         }
     }
 
@@ -135,6 +153,17 @@ impl Pair {
 
     pub fn lock_angular(&self, axis: Vec3, error: f32, rows: &mut Rows<'_>) {
         rows.lock(self.angular(axis), self.correction(error, true));
+    }
+
+    pub fn lock_universal_angle(&self, axis: Vec3, error: f32, rows: &mut Rows<'_>) {
+        // Studio 0.747: in 18 equal-free centred universal captures, four fine
+        // ticks rotated each end 5.99400579 degrees. The reported spin stayed zero.
+        let target = if self.frames[0].pos == self.centres[0] && self.frames[1].pos == self.centres[1] {
+            let limit = (3.0_f32 / 1.001).to_radians() * self.ticks as f32;
+            let turn = (-error * self.pose_fraction).clamp(-limit, limit);
+            turn * (1.0 + JOINT_COMPLIANCE) / self.dt
+        } else { self.correction(error, true) };
+        rows.lock(self.angular(axis), target);
     }
 
     pub fn align_axis(&self, reference: Mat3, rows: &mut Rows<'_>) {
