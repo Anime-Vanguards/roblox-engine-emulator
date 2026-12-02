@@ -11,11 +11,13 @@ import { atomic, budget, bytes, cacheDirectory, compactCorpus, decode, keepAccep
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
+import { heavyCpuPercent, storedTiming, timingFlag } from "./timing-host.mjs";
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
 const passes = status => ["exact", "within-spread"].includes(status);
 const read = f => JSON.parse(fs.readFileSync(f, "utf8"));
+const measuredTiming = perf => Number.isFinite(perf?.observedRatio ?? perf?.ratio);
 const fmt = n => Number.isFinite(n) ? String(+n.toPrecision(4)) : "—";
 const command = "node tools/physics/run.mjs";
 const guide = [
@@ -232,20 +234,24 @@ function referenceSummary(rows) {
 	return `Used ${n("repository","full")} full references from the repository and ${n("local archive","full")} from the local archive. ${n("local archive","unavailable")} archive objects unavailable.`;
 }
 
-function markdown(report) {
+export function markdown(report) {
 	const { totals, engine } = report;
 	const missing = report.rows.filter(r => r.error === "missing truth").length;
 	const largest = report.rows.find(r => r.status === "diverged" && Number.isFinite(r.max?.position));
-	const timings = report.rows.filter(r => Number.isFinite(r.perf?.ratio));
+	const timings = report.rows.filter(r => Number.isFinite(r.perf?.ratio) && !timingFlag(r.perf));
+	const heavy = report.rows.filter(r => r.perf?.host?.status === "heavy-load").length;
+	const unknown = report.rows.filter(r => r.perf && !r.perf.error && (!r.perf.host || r.perf.host.status === "unrecorded")).length;
 	const slowest = timings.reduce((m, r) => !m || r.perf.ratio > m.perf.ratio ? r : m, null);
 	const summary = [
 		largest && `The largest position error among divergent scenes was ${fmt(largest.max.position)} studs in \`${largest.name}\`.`,
-		slowest && `Of ${timings.length} timed scenes, ${timings.filter(r => r.perf.ratio > 1 / 3).length} exceeded one third of Roblox’s time. The highest ratio was ${fmt(slowest.perf.ratio)}× in \`${slowest.name}\`.`,
+		slowest && `Of ${timings.length} comparable single-worker timings, ${timings.filter(r => r.perf.ratio > 1 / 3).length} exceeded one third of Roblox’s time. The highest ratio was ${fmt(slowest.perf.ratio)}× in \`${slowest.name}\`.`,
+		heavy && `${heavy} scene timings had high host load.`,
+		unknown && `${unknown} scene timings lack recorded host conditions.`,
 	].filter(Boolean).join(" ");
 	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors${missing ? " (" + missing + " missing captures)" : ""}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
-		"Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides ree milliseconds per simulated second by Roblox’s. A diverged scene can do different work on the two engines.", "",
+		`Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. At ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
 		"| Scenario | Status | Takes | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
@@ -253,7 +259,7 @@ function markdown(report) {
 		const events = r.events;
 		const takes = r.takes == null ? "—" : String(r.takes) + (r.reference?.storage === "local archive" ? " (archive)" : "");
 		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. `" + r.sampling.command + "`" : "") : "—";
-		out.push(`| ${r.name} | ${r.status}${detail} | ${takes} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${fmt(r.perf?.ratio)} | ${sampling} |`);
+		out.push(`| ${r.name} | ${r.status}${detail} | ${takes} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
 	}
 	return out.join("\n") + "\n";
 }
@@ -336,7 +342,7 @@ export function main(argv) {
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(here, "scoreboard.json");
 		const previous = needPrevious && fs.existsSync(previousFile) ? read(previousFile) : null;
-		const saved = new Map((previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, r.perf]));
+		const saved = new Map((previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
 		const rows = [];
 		// Batch up to 256 scenarios per ree invocation to pay reflection/module startup once while staying bounded.
 		for (let i = 0; i < items.length; i += 256) {
@@ -379,7 +385,8 @@ export function main(argv) {
 		const timedRows = rows.filter(r => r.perf && !r.perf.error);
 		if (opts.perf && opts.names.length && timedRows.length) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
-			console.log(`${timedRows.length} timed, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
+			const flagged = timedRows.filter(r => timingFlag(r.perf)).length;
+			console.log(`${timedRows.length} timed with one ree worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
 		} else console.log(`${rows.length} scenarios: ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
 		console.log(referenceSummary(rows));
 		if (opts.explain) explain(rows[0]);
@@ -402,9 +409,9 @@ export function main(argv) {
 		if (opts.perf) for (const r of rows.filter(r => r.perf)) {
 			if (r.perf.error) console.error(`${r.name} timing failed: ${r.perf.error}`);
 			else {
-				console.log(`${r.name}: ${fmt(r.perf.ratio)}× Roblox (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second)${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`);
+				console.log(`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second)${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`);
 				for (const [side, data] of Object.entries(r.perf.bySide)) for (const c of data.cohorts ?? [])
-					console.log(`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${fmt(c.ratio)}× (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`);
+					console.log(`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`);
 			}
 		}
 		if (!argv.length) console.log("\n" + guide);
@@ -414,9 +421,9 @@ export function main(argv) {
 			const missing = [...new Set([...known.matched, ...Object.keys(known.gaps), ...previouslyMatched])].filter(name => !all.some(s => s.name === name));
 			const failed = rows.filter(r => regression(r, known, active, previouslyMatched.has(r.name)));
 			if (failed.length || missing.length || bytes() > budget) throw new Error(`physics regression: ${[...failed.map(r => r.name), ...missing].join(", ")} (truth ${bytes()} bytes)`);
-		} else if (rows.some(r => r.status === "error" && !(opts.perf && (r.error === "missing truth" || r.reference?.coverage === "unavailable") && r.perf?.ratio != null)) || (opts.perf && timingErrors.length)) process.exitCode = 1;
+		} else if (rows.some(r => r.status === "error" && !(opts.perf && (r.error === "missing truth" || r.reference?.coverage === "unavailable") && measuredTiming(r.perf))) || (opts.perf && timingErrors.length)) process.exitCode = 1;
 		if (!opts.ci && worst) {
-			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? "") && !(opts.perf && r.perf?.ratio != null));
+			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? "") && !(opts.perf && measuredTiming(r.perf)));
 			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : worst.first && !opts.explain ? " explain " + worst.name : " run";
 			console.log("Next: " + (opts.explain && rows[0].sampling?.needsMoreTakes ? rows[0].sampling.command : command + next));
 		}

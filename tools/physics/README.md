@@ -89,6 +89,8 @@ The fixture can store timing triples with Brotli compression. The score JSON exp
 
 The runner enables `--physics on` when the executable supports it. For `perf`, it sums the host time spent inside the solver across the declared frames. A skipped step contributes its measured entry cost. On older builds, ree repeats fresh scenes and reads wall milliseconds from the sampled physics zone. The ratio divides the median ree time by the median Roblox time. A ratio of 0.25 means four times as fast. Timing a diverged scene describes the work that build performed.
 
+Timed ree processes use one Rayon worker. Each sample records whole-machine CPU use during that run and the host scheduler mode and interaction state at each end. A scheduler can supply a live JSON file through `REE_PHYSICS_HOST_STATUS`, with a string `mode` and an optional boolean `interacting`. If any measured run reaches 75% host CPU use, the scoreboard shows **High host load**. Missing host observations also withhold the ratio. JSON keeps the measured times and `observedRatio` for diagnosis. The published `ratio` is set only for comparable measurements.
+
 Run `node tools/physics/run.mjs --ci` to check saved matches or `node --test tools/physics/test.mjs` to check the harness itself. A full run that writes the project scoreboard also updates `known.json`. It records new gaps and keeps every scenario that has scored exact or within spread in the protected list. A later divergence on a protected scenario fails CI. Use `--out <directory>` for a candidate scoreboard in a separate directory. Commit each new scenario with its two measured takes.
 
 `cargo test --release --test physics` runs both checks with the release executable that Cargo built.

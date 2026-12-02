@@ -4,8 +4,9 @@ import { studio, preludeHash, cohortRanges } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
-import { regression, timingSelection, updateKnown } from "./run.mjs";
+import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
+import { measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
 import { attestStudio, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
@@ -20,6 +21,66 @@ const row = (frame, x = 0, sign = 1) => `f${frame} cube ${x} 0 0 0 0 0 ${sign} 0
 const lines = values => [...values, "PH-END " + values.length].join("\n");
 const trace = (values, frames = 2) => parseTrace(lines(values), frames);
 const cube = x => [row(0), row(1, x), row(2, x)];
+
+test("ree timings use one worker and retain observed ratios when host load prevents comparison", () => {
+	const previous = process.env.RAYON_NUM_THREADS;
+	try {
+		process.env.RAYON_NUM_THREADS = "4";
+		const { value, host } = measureRee(() => process.env.RAYON_NUM_THREADS);
+		assert.equal(value, "1");
+		assert.equal(host.workers, 1);
+		assert.ok(host.schedulerStart.mode && host.schedulerEnd.mode);
+		assert.equal(process.env.RAYON_NUM_THREADS, "4");
+		assert.throws(() => measureRee(() => { throw new Error("failed timing"); }), /failed timing/);
+		assert.equal(process.env.RAYON_NUM_THREADS, "4");
+	} finally {
+		if (previous === undefined) delete process.env.RAYON_NUM_THREADS;
+		else process.env.RAYON_NUM_THREADS = previous;
+	}
+	const sample = (cpuBusyPercent, mode = "active") => ({ host: { workers: 1, cpuBusyPercent,
+		schedulerStart: { mode, interacting: true }, schedulerEnd: { mode, interacting: false } } });
+	const clean = qualifyTiming({ ratio: 0.25 }, timingHost([sample(32), sample(74.99)]));
+	const busy = qualifyTiming({ ratio: 123.4 }, timingHost([sample(19), sample(75)]));
+	assert.equal(clean.ratio, 0.25);
+	assert.deepEqual(clean.host.cpuBusyRange, [32, 74.99]);
+	assert.equal(busy.ratio, null);
+	assert.equal(busy.observedRatio, 123.4);
+	assert.equal(timingFlag(busy), "High host load (75% CPU)");
+	assert.equal(timingHost([sample(null)]).status, "unrecorded");
+	assert.equal(timingHost([sample(15, "unknown")]).status, "unrecorded");
+	const old = storedTiming({ ratio: 51, bySide: { client: { ratio: 51, cohorts: [{ ratio: 63 }] } } });
+	assert.equal(old.ratio, null);
+	assert.equal(old.bySide.client.cohorts[0].observedRatio, 63);
+	assert.equal(old.bySide.client.cohorts[0].ratio, null);
+	assert.equal(storedTiming(busy), busy);
+	const report = markdown({ totals: { exact: 3, diverged: 0, "within-spread": 0, error: 0 },
+		rows: [clean, busy, old].map((perf, i) => ({ name: "test/" + i, status: "exact", perf })) });
+	assert.match(report, /1 comparable single-worker timing/);
+	assert.match(report, /High host load \(75% CPU\)/);
+	assert.match(report, /Host conditions unavailable/);
+	assert.doesNotMatch(report, /123\.4|\b51\b|\b63\b/);
+});
+
+test("a configured scheduler reports both ends of a run and rejects a stale status", t => {
+	const file = path.resolve("test-scheduler-status.json");
+	const read = fs.readFileSync.bind(fs), stat = fs.statSync.bind(fs);
+	let state = { mode: "active", interacting: true }, updated = Date.now();
+	t.mock.method(fs, "statSync", (f, ...args) => f === file ? { mtimeMs: updated } : stat(f, ...args));
+	t.mock.method(fs, "readFileSync", (f, ...args) => f === file ? JSON.stringify(state) : read(f, ...args));
+	const previous = process.env.REE_PHYSICS_HOST_STATUS;
+	process.env.REE_PHYSICS_HOST_STATUS = file;
+	try {
+		const { host } = measureRee(() => { state = { mode: "idle", interacting: false }; });
+		assert.deepEqual(host.schedulerStart, { mode: "active", interacting: true });
+		assert.deepEqual(host.schedulerEnd, { mode: "idle", interacting: false });
+		assert.deepEqual(timingHost([{ host }]).schedulerModes, ["active", "idle"]);
+		updated -= 60_000;
+		assert.equal(measureRee(() => {}).host.schedulerStart.mode, "unknown");
+	} finally {
+		if (previous === undefined) delete process.env.REE_PHYSICS_HOST_STATUS;
+		else process.env.REE_PHYSICS_HOST_STATUS = previous;
+	}
+});
 
 test("positive and negative zero retain their signs in constant and changing trace columns", () => {
 	const scene = { ...s, frames: 5 };

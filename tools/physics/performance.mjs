@@ -6,6 +6,7 @@ import { reeRun } from "./scenario.mjs";
 import { timingTakes } from "./truth.mjs";
 import { parseTrace } from "./trace.mjs";
 import { windowRate } from "./cohorts.mjs";
+import { measureRee, qualifyTiming, timingHost } from "./timing-host.mjs";
 
 export function median(values) {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -51,17 +52,17 @@ export function timingWindow(s, summary, side = s.context, clock = summary.physi
 function nativeSample(s, ree, scratch, extra) {
 	const run = reeRun(s, scratch, extra, 1, "timing");
 	fs.writeFileSync(run.harness, run.text);
-	const result = spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
+	const { value: result, host } = measureRee(() => spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
 		env: { ...process.env, REE_PHYSICS_TIMING: "1" }, encoding: "utf8", windowsHide: true,
 		timeout: 300_000, maxBuffer: 128 * 1024 * 1024,
-	});
+	}));
 	if (result.error || result.status !== 0) throw result.error || new Error("ree timing failed: " + result.stderr.slice(-500));
 	const summary = JSON.parse(result.stdout.trim().split("\n").at(-1));
 	if (!summary.done) throw new Error("ree timing run did not finish");
-	if (s.context !== "loopback") return summary.physicsTiming ? timingWindow(s, summary) : null;
+	if (s.context !== "loopback") return summary.physicsTiming ? { ...timingWindow(s, summary), host } : null;
 	// start_loopback returns the client's emulator. Older CORE summaries expose only its clock.
 	const clocks = summary.physicsTimingBySide ?? (summary.physicsTiming ? { client: summary.physicsTiming } : {});
-	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, timingWindow(s, summary, side, clock)]));
+	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, { ...timingWindow(s, summary, side, clock), host }]));
 }
 
 function rates(ree, roblox) {
@@ -71,12 +72,13 @@ function rates(ree, roblox) {
 }
 
 function cohortReport(cohorts, ree, roblox) {
+	const host = timingHost(ree);
 	return cohorts.map(c => {
-		const samples = source => source.map(t => windowRate(t.series, c.first, c.last));
-		const measured = samples(roblox), emulated = samples(ree);
+		const window = t => windowRate(t.series, c.first, c.last);
+		const measured = roblox.map(window), emulated = ree.map(t => ({ ...window(t), host: t.host }));
 		const lastNote = t => t.observations?.[c.witness]?.find(note => note.frame >= c.first && note.frame <= c.last)?.value ?? null;
-		return { ...c, ...rates(emulated.map(x => x.msPerSecond), measured.map(x => x.msPerSecond)), ree: emulated, roblox: measured,
-			...(c.witness ? { witnessValues: { ree: ree.map(lastNote), roblox: roblox.map(lastNote) } } : {}) };
+		return qualifyTiming({ ...c, ...rates(emulated.map(x => x.msPerSecond), measured.map(x => x.msPerSecond)), ree: emulated, roblox: measured,
+			...(c.witness ? { witnessValues: { ree: ree.map(lastNote), roblox: roblox.map(lastNote) } } : {}) }, host);
 	});
 }
 
@@ -95,12 +97,12 @@ export function performanceFromCohorts(s, evidence, ree, scratch, extra) {
 				return windows.reduce((n, w) => n + w.wallNs, 0) / 1e6 / windows.reduce((n, w) => n + w.dt, 0);
 			});
 		}
-		sides[side] = { ...rates(across("ree", emulated.length), across("roblox", recorded.length)), cohorts };
+		sides[side] = { ...qualifyTiming(rates(across("ree", emulated.length), across("roblox", recorded.length)), timingHost(emulated)), cohorts };
 		samples[side] = emulated;
 		byTake[side] = recorded;
 	}
 	const primary = sides[s.context];
-	return { ...primary, bySide: sides, samples, byTake, unit: evidence.unit, coverage: "declared PH windows",
+	return { ...qualifyTiming(primary, timingHost(Object.values(samples).flat())), bySide: sides, samples, byTake, unit: evidence.unit, coverage: "declared PH windows",
 		method: "host physics step / recorded PreSimulation–PostSimulation", referenceSource: evidence.sourceHash,
 		...(primary.reeMs === null ? { reason: "Use a ree release with per-frame physicsTiming.wallNs for cohort ratios." } : {}) };
 }
@@ -116,7 +118,7 @@ export function performance(s, truth, ree, scratch, extra) {
 	const sides = Object.keys(byTake[0]);
 	const windowFrames = s.frames - s.perfFrom + 1;
 	let sequence = 0;
-	function sample(repeats) {
+	function profile(repeats) {
 		const wall = Object.fromEntries(sides.map(side => [side, 0]));
 		// Paired repetitions get fresh connected worlds. Single-role scenarios reset their own
 		// scene between repetitions in one process. The counters only run in the declared window.
@@ -131,6 +133,10 @@ export function performance(s, truth, ree, scratch, extra) {
 			}
 		}
 		return { wall, simulated: windowFrames * repeats / 60, repeats };
+	}
+	function sample(repeats) {
+		const { value, host } = measureRee(() => profile(repeats));
+		return { ...value, host };
 	}
 	const recorded = extra.includes("--physics") ? nativeSample(s, ree, scratch, extra) : null;
 	const host = {};
@@ -158,12 +164,13 @@ export function performance(s, truth, ree, scratch, extra) {
 		const robloxTimes = byTake.map(t => t[side].msPerSecond);
 		const reeMs = median(reeTimes), robloxMs = median(robloxTimes);
 		const method = (host[side] ? "host physics step" : "sampled physics zone") + " / PreSimulation–PostSimulation";
-		bySide[side] = { method, reeMs, robloxMs, ratio: reeMs > 0 ? reeMs / robloxMs : null,
-			reeRange: [Math.min(...reeTimes), Math.max(...reeTimes)], robloxRange: [Math.min(...robloxTimes), Math.max(...robloxTimes)] };
+		bySide[side] = qualifyTiming({ method, reeMs, robloxMs, ratio: reeMs > 0 ? reeMs / robloxMs : null,
+			reeRange: [Math.min(...reeTimes), Math.max(...reeTimes)], robloxRange: [Math.min(...robloxTimes), Math.max(...robloxTimes)] }, timingHost(samples));
 		if (s.cohorts?.length) bySide[side].cohorts = cohortReport(s.cohorts, samples.filter(t => t.series), byTake.map(t => t[side]));
 	}
 	const primary = bySide[s.context === "loopback" ? "server" : s.context];
 	const samples = s.context === "loopback" ? (host.server ?? sampled) : (host[s.context] ?? sampled);
-	return { ...primary, byTake, bySide, samples, ...(s.context === "loopback" ? { hostSamplesBySide: host } : {}),
-		...(primary.ratio == null ? { reason: "below profiler resolution" } : {}) };
+	const allSamples = s.context === "loopback" ? sides.flatMap(side => host[side] ?? sampled) : samples;
+	return { ...qualifyTiming(primary, timingHost(allSamples)), byTake, bySide, samples, ...(s.context === "loopback" ? { hostSamplesBySide: host } : {}),
+		...(primary.observedRatio == null ? { reason: "below profiler resolution" } : {}) };
 }
