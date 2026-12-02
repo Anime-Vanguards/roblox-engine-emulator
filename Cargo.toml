@@ -149,3 +149,19 @@ debug = "line-tables-only"
 [profile.test.package."*"]
 opt-level = 2
 debug = 2
+
+# Fast local unit-test iteration (`cargo test --profile iter <filter>`): unoptimized root crate with no debuginfo
+# and no LTO so a one-line edit compiles and links in seconds, while dependencies stay optimized so Luau execution
+# and reflection stay fast. CI and release builds are untouched.
+[profile.iter]
+inherits = "dev"
+opt-level = 0
+debug = 0
+lto = "off"
+incremental = true
+codegen-units = 256
+
+[profile.iter.package."*"]
+opt-level = 2
+debug = 0
+codegen-units = 16

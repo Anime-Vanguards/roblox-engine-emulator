@@ -1158,7 +1158,7 @@ impl Solver {
                     let [first, second] = constraint.jacobian;
                     constraint.jacobian = [Jacobian { linear: first.linear + second.linear, angular: first.angular + second.angular }, Jacobian::default()];
                 }
-                let response = std::array::from_fn(|k| {
+                let response: [Jacobian; 2] = std::array::from_fn(|k| {
                     let id = constraint.bodies[k];
                     Jacobian { linear: constraint.jacobian[k].linear * bodies.inv_mass[id], angular: bodies.inv_inertia[id] * constraint.jacobian[k].angular }
                 });
