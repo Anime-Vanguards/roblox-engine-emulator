@@ -357,6 +357,7 @@
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
 | `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
+| `measure-constraints/rod-length-step` | Measure travel, gravity and scripted force on both ends of a moving rod as its length changes. | `measurement`, `rod`, `cadence`, `force` |
 | `measure-constraints/rod-mass-and-grade` | Measure how two free cubes share a rod's length correction and a later axial impact across seven mass ratios and both attachment orders. | `measurement`, `rod`, `position`, `mass` |
 | `measure-constraints/rod-recovery` | Measure how fast free, unequal and anchored endpoints return to the rod length at creation and after a length change. | `measurement`, `rod`, `position` |
 | `measure-constraints/servo-and-stops` | Three position step sizes reverse under two force budgets. Signed launches strike rotated hinge and slider stops. | `measurement`, `servo`, `angle-limit`, `slide-limit` |
