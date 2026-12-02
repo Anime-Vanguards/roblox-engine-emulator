@@ -6,6 +6,7 @@ mod drive;
 mod geometry;
 mod hinge;
 mod inputs;
+mod pivot_pairs;
 mod prismatic;
 mod universal;
 #[cfg(test)]
@@ -18,6 +19,7 @@ use articulated::{CLASSES, Kind, pose};
 use drive::{Coordinate, Drive, Limits};
 use geometry::{Pair, Rows, Warm, angle, cross_axis, position};
 use inputs::{Inputs, Keys};
+pub(super) use pivot_pairs::PivotPairs;
 
 pub(super) fn install(engine: &Rc<Engine>) {
     let keys = Rc::new(Keys::new(&engine.reflection));

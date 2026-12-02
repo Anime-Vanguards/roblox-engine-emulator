@@ -93,6 +93,15 @@ struct Joint {
 }
 
 impl Joint {
+    fn edit_pivot(&self, state: &mut State, added: bool) {
+        // Studio 0.747 joint-pair-free-axes and joint-welded-contact: direct
+        // pivots suppress contact. A welded neighbour or a rail still collides.
+        if matches!(self.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_))
+            && let Some(scene) = &mut state.physics {
+            scene.broad.pivots.edit(self.ends.map(|end| end.part), added);
+        }
+    }
+
     fn check_active(&mut self, state: &mut State, engine: &Engine) -> bool {
         // Studio 0.747 joint-coordinate-reads, two takes: disabling or clearing
         // an end acts immediately. A new or restored connection first reports
@@ -163,6 +172,7 @@ impl Registry {
 
     fn forget_ends(&mut self, state: &mut State, slot: usize) {
         let joint = &mut self.joints[slot];
+        joint.edit_pivot(state, false);
         for end in joint.ends {
             if let Some(list) = self.part_users.get_mut(&end.part) {
                 list.retain(|&id| id != joint.id);
@@ -186,6 +196,7 @@ impl Registry {
 
     fn track_ends(&mut self, state: &mut State, slot: usize) {
         let joint = &self.joints[slot];
+        joint.edit_pivot(state, true);
         for end in joint.ends {
             let users = self.part_users.entry(end.part).or_default();
             if users.is_empty() { rows::retain_endpoint(state, end.part); }

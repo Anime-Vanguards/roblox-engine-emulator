@@ -640,7 +640,7 @@ impl Physics {
         !self.conveyors.items.is_empty() || self.dirty || self.masks_changed || self.exclusions_changed || !self.events.changed_parts.is_empty()
             || !self.pending.items.is_empty() || !self.reframed.is_empty() || !self.fallen.invalid_mass.items.is_empty()
             || !self.bodies.awake.is_empty() || !self.bodies.changes.is_empty() || self.sources.pending()
-            || !self.bodies.endpoints.pending.is_empty() || !self.bodies.endpoints.changed.is_empty()
+            || !self.bodies.endpoints.pending.is_empty() || !self.bodies.endpoints.changed.is_empty() || self.broad.pivots.has_changes()
     }
 
     fn edits(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup) {
@@ -672,6 +672,13 @@ impl Physics {
                 }
             });
             self.contacts.finish_edits();
+        }
+        for (a, b) in self.broad.pivots.drain_changes() {
+            for part in [a, b] {
+                if let Some(id) = self.bodies.find(part) && self.sleep.sleeping(id) {
+                    self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
+                }
+            }
         }
         if self.masks_changed { self.update_masks(engine, state); }
         if self.pending.items.is_empty() && !initial { return; }

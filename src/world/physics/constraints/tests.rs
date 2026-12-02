@@ -27,6 +27,59 @@ fn check(source: &str) {
 }
 
 #[test]
+fn articulated_pivots_update_the_contact_pair_before_the_next_step() {
+    use crate::{Engine, RunContext, lua, scheduler, world::tests::run};
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Server,
+        local_player: false, ..Options::default() }).unwrap();
+    let vm = mlua::Lua::new();
+    lua::start(&vm, &engine).unwrap();
+    let edit = |source| run(&vm, &engine, source);
+    edit(r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        workspace.Gravity = 0
+        for i, name in {"Base", "Body", "Marker"} do
+            local p = Instance.new("Part")
+            p.Name, p.Anchored, p.Position, p.Parent = name, i == 1, Vector3.new(0, 40 + i, 0), workspace
+            Instance.new("Attachment", p)
+        end
+        for _, name in {"HingeConstraint", "BallSocketConstraint", "PrismaticConstraint", "CylindricalConstraint"} do
+            local j = Instance.new(name)
+            local a, b = workspace.Base.Attachment, workspace.Body.Attachment
+            if name == "HingeConstraint" then a, b = b, a end
+            j.Attachment0, j.Attachment1, j.Parent = a, b, workspace
+        end
+    "#);
+    let pair = |name: &[u8]| {
+        let state = engine.state.borrow();
+        let find = |name| state.dom.find_child(engine.world().workspace, name).unwrap();
+        let (a, b) = (find(b"Base"), find(name));
+        let pivots = &state.physics.as_ref().unwrap().broad.pivots;
+        assert_eq!(pivots.contains(a, b), pivots.contains(b, a));
+        pivots.contains(a, b)
+    };
+    assert!(pair(b"Body"));
+    assert!(!pair(b"Marker"));
+    scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+    edit("workspace.HingeConstraint.Enabled = false");
+    assert!(pair(b"Body"));
+    edit("workspace.BallSocketConstraint.Attachment1 = workspace.Marker.Attachment");
+    assert!(!pair(b"Body"));
+    assert!(pair(b"Marker"));
+    edit("workspace.Marker.Attachment.Parent = workspace.Body");
+    assert!(pair(b"Body"));
+    assert!(!pair(b"Marker"));
+    edit("workspace.BallSocketConstraint.Attachment1:Destroy()");
+    assert!(!pair(b"Body"));
+    edit(r#"
+        local j = Instance.new("UniversalConstraint")
+        j.Attachment0, j.Attachment1, j.Parent = workspace.Body.Attachment, workspace.Base.Attachment, workspace
+    "#);
+    assert!(pair(b"Body"));
+    edit("workspace.UniversalConstraint:Destroy()");
+    assert!(!pair(b"Body"));
+}
+
+#[test]
 fn articulated_motors_share_momentum_and_respect_force_and_acceleration_caps() {
     check(r#"
         local h0, h1, h = pair("HingeConstraint", false)
