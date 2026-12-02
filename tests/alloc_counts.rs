@@ -209,8 +209,8 @@ mod loopback_alloc {
             local other = tip.Bearing.Attachment0.Parent
             assert(tip.Bearing.Active and math.abs(tip.AssemblyAngularVelocity.X - other.AssemblyAngularVelocity.X - 5) < 0.02)
         "#);
-        assert!(sleeping <= background && driven <= background,
-            "allocations over 100 frames: empty {background}, sleeping chain {sleeping}, driven chain {driven}");
+        assert_eq!([background, sleeping, driven], [0; 3],
+            "allocations over 100 frames for the empty world, sleeping chain and driven chain");
     }
 
     /// The memory rows of the loopback bench: the second engine's heap, what the join's copy holds per instance
