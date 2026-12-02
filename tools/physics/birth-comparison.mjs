@@ -8,11 +8,12 @@ export function phaseGroups(clocks) {
 		const measured = birthMeasurement(birth.witness);
 		if (measured.ticks !== birth.ticks || !birth.clockId || !birth.sessionId)
 			throw new Error("Stored birth phase differs from its native witness or lacks a session identity.");
-		const worldPhase = measured.worldPhase ?? null;
-		if (birth.ticks === null && worldPhase === null) { unknown.push({ take: index + 1, reason: measured.reason }); continue; }
-		const key = worldPhase === null ? "birth/" + birth.ticks :
-			"phase/" + worldPhase + "/" + birth.ticks + "/" + (clock.scheduleKey ?? "unavailable");
-		const group = cohorts.get(key) ?? { key, ticks:birth.ticks, worldPhase, scheduleKey:clock.scheduleKey ?? null,
+		const ticks = birth.ticks ?? measured.horizontalBirthTicks ?? null;
+		const worldPhase = measured.worldPhase ?? clock.recordedCreationResidue ?? null;
+		if (ticks === null && worldPhase === null) { unknown.push({ take: index + 1, reason: measured.reason }); continue; }
+		const key = worldPhase === null ? "birth/" + ticks :
+			"phase/" + worldPhase + "/" + ticks + "/" + (clock.scheduleKey ?? "unavailable");
+		const group = cohorts.get(key) ?? { key, ticks, worldPhase, scheduleKey:clock.scheduleKey ?? null,
 			schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.ph0.p[1], witnessVersion:birth.witness.version, indices:[] };
 		group.indices.push(index);
 		cohorts.set(key,group);
@@ -101,7 +102,7 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 		const clocks = prepared.get(s.name)?.clocks;
 		if (!clocks?.length || !clocks.some(t => Object.values(t).some(v => v.birth))) continue;
 		const needed = new Map();
-		const observeSteps = clocks.some(t => Object.values(t).some(c => c.physicalSteps || c.birth?.witness?.sceneDgt != null));
+		const observeSteps = clocks.some(t => Object.values(t).some(c => c.physicalSteps || c.birth?.witness?.sceneDgt != null || c.recordedCreationResidue != null));
 		try {
 			for (const side of Object.keys(clocks[0])) {
 				const { cohorts } = phaseGroups(clocks.map(t => t[side]));

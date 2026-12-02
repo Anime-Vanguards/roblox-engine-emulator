@@ -866,3 +866,72 @@ test("setup yields replay the measured durations and require every intervening c
 	assert.equal(setupDeltas(witness, [1]), null);
 	assert.deepEqual(setupDeltas({setupPosts: 0}), []);
 });
+
+test("horizontal travel measures zero-gravity time, preserves a hold and leaves moving strides unresolved", () => {
+	const ph0 = {p:[0,12,3],v:[15,0,0],g:0};
+	const samples = [[.375,12,3,15,0,0,0,0,1/60,.025,1],[.375,12,3,15,0,0,0,0,1/60,.042,1],
+		[.625,12,3,15,0,0,24,24,1/60,.059,1]];
+	const make = values => ({version:2,sampleFormat:2,signal:"Heartbeat",sceneDgt:"0.008333333333",
+		ph0,born:ph0,ph1:{...ph0,p:[.375,12,3]},setupPosts:0,preGravity:0,dt:1/60,
+		samples:values.map(row=>row.join(",")).join(" ")});
+	const witness = make(samples);
+	const birth = birthMeasurement(witness);
+	assert.equal(birth.verticalTicks,null);
+	assert.equal(birth.horizontalBirthTicks,6);
+	const measured = stepMeasurement(witness,3);
+	assert.deepEqual(measured.ticks,[6,0,4]);
+	assert.deepEqual(measured.horizontalOnly,[1,2,3]);
+	assert.deepEqual(measured.integrations,[null,{fine:0,half:0,coarse:0,count:0},null]);
+	assert.deepEqual(stepMeasurement(witness,3,null,false).ticks,[null,null,null]);
+	for (const [component,value] of [[0,.395],[1,14],[2,4],[3,12],[4,2],[5,1],[10,0]]) {
+		const bad = samples.map(r=>[...r]);
+		bad[0][component] = value;
+		assert.equal(stepMeasurement(make(bad),3).ticks[0],null);
+	}
+	const scene={...s,frames:3};
+	const observed={...trace([0,1,2,3].map(f=>row(f)),3),motionClock:{source:"measured fine steps",ticks:measured.ticks,integrations:measured.integrations,horizontalFrames:measured.horizontalOnly}};
+	const result=compare(scene,observed,[observed,observed]);
+	assert.equal(result.alignment.coverage,"full");
+	assert.equal(result.alignment.takes[0].physical.channel,"horizontal displacement");
+	assert.deepEqual(result.alignment.takes[0].physical.unresolvedStrideFrames,[1,3]);
+});
+
+test("per-body pages retain binary64 signs and reject a partial or altered recording", async () => {
+	const {collectBodyPages,inspectBodyHistory,exportBodyFrames}=await import("./body-history.mjs");
+	const zlib=await import("node:zlib");
+	const bytes=Buffer.alloc(9+18*8);
+	bytes.writeUInt32LE(1,4); bytes[8]=31;
+	for(let i=0;i<18;i++)bytes.writeDoubleLE(i===1?-0:i===2?1+2**-40:i,9+8*i);
+	const packed=zlib.zstdCompressSync(bytes).toString("base64");
+	const descriptor={version:1,parts:1,samples:2,changes:1,blocks:1};
+	const line="PH-OBJECTS 1 1 1 "+packed;
+	const {history,trace:remaining}=collectBodyPages([line,"PH-END"],descriptor,1);
+	assert.deepEqual(remaining,["PH-END"]);
+	const seen=[]; inspectBodyHistory(history,r=>seen.push(r.state));
+	assert.equal(seen[0].position[2],1+2**-40);
+	assert.ok(Object.is(seen[0].position[1],-0));
+	assert.throws(()=>collectBodyPages([line.replace("1 1 1","1 2 2")],descriptor,1),/order/);
+	assert.throws(()=>inspectBodyHistory({...history,sha256:"invalid"}),/checksum/);
+	const dir=fs.mkdtempSync(path.join(os.tmpdir(),"physics-history-"));
+	const take=path.join(dir,"take.json"),out=path.join(dir,"frames.ndjson");
+	try {
+		const witness={samples:"0,0,0,15,0,0,0,0,0.016,0.016,1",ph0:{g:0},
+			creations:{strings:["Part","probe"],rows:[[1,1,0,1,1,2]]},bodyStates:history};
+		const raw={nativeSession:"native",birth:{server:witness}};
+		fs.writeFileSync(take,JSON.stringify(raw));
+		exportBodyFrames(take,"probe",out);
+		const bytes=fs.readFileSync(out,"utf8");
+		assert.match(bytes,/"-0"/);
+		assert.throws(()=>exportBodyFrames(take,"probe",out),/EEXIST/);
+		assert.equal(fs.readFileSync(out,"utf8"),bytes);
+		witness.bodyStates={...history,sha256:"altered"};
+		fs.writeFileSync(take,JSON.stringify(raw));
+		const bad=path.join(dir,"bad.ndjson");
+		assert.throws(()=>exportBodyFrames(take,"probe",bad),/checksum/);
+		assert.ok(!fs.existsSync(bad));
+		assert.deepEqual(fs.readdirSync(dir).sort(),["frames.ndjson","take.json"]);
+	} finally {
+		for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir,name));
+		fs.rmdirSync(dir);
+	}
+});

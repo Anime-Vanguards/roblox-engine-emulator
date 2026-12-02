@@ -1,10 +1,11 @@
 -- The horizontal and vertical clocks belong to the same unforced assembly.
-local function startBirthWitness(PH, frames, birthOnly, replayHeight)
+local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodies)
 	local rs = game:GetService("RunService")
 	local function gameTime()
 		return string.format("%.17g", workspace.DistributedGameTime)
 	end
 	local sceneTime = gameTime()
+	local history = if writeBodies then bodyHistory(writeBodies) else nil
 	local part = Instance.new("Part")
 	part.Name = "__PhysicsBirthWitness"
 	part.Size = Vector3.one
@@ -42,6 +43,7 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight)
 			nextId += 1
 			id = nextId
 			ids[body] = id
+			if history then history.track(id, body) end
 		end
 		table.insert(creations.rows, { id, kind, PH.frame(), intern(creations.times, timeIds, when),
 			intern(creations.strings, stringIds, body.ClassName), intern(creations.strings, stringIds, body.Name) })
@@ -49,7 +51,13 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight)
 	-- Constructor readings are synchronous with the script. Workspace entries
 	-- also cover cloned descendants, replication and subsequent reparenting.
 	local entry = workspace.DescendantAdded:Connect(function(body) record(body, 3, gameTime()) end)
-	local originalPart = PH.part
+	local originalPart, originalRun = PH.part, PH.run
+	if history then
+		PH.run = function(...)
+			PH.at(0, function() history.sample(0) end)
+			return originalRun(...)
+		end
+	end
 	PH.part = function(...)
 		local when = gameTime()
 		local body = originalPart(...)
@@ -68,7 +76,7 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight)
 	local function close()
 		if not part then return end
 		entry:Disconnect()
-		PH.part = originalPart
+		PH.part, PH.run = originalPart, originalRun
 		if pre then pre:Disconnect() end
 		if post then post:Disconnect() end
 		part:Destroy()
@@ -101,5 +109,10 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight)
 			end
 		end
 	end)
-	return observed, close, constructors
+	local function sampleBodies(frame)
+		if not history then return end
+		history.sample(frame)
+		if frame == frames then observed.bodyStates = history.finish() end
+	end
+	return observed, close, constructors, sampleBodies
 end

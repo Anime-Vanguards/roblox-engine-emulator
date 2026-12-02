@@ -154,7 +154,7 @@ function section(text, side) {
 // callback so a loopback server can leave its scene intact until its client has sampled it.
 export const factory = `local makePhysics = (function()\n${prelude}\nend)()
 local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario, onSetup)
-	local PH = makePhysics(frames, perf, write, firstTimedFrame, setPhase)
+	local PH = makePhysics(frames, perf, write, if onSetup and not perf then 1 else firstTimedFrame, setPhase)
 	local previous = _G.PH
 	_G.PH = PH
 	game:GetService("RunService").Heartbeat:Wait()

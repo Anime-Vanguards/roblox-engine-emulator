@@ -9,12 +9,13 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { here, studio, preludeHash, digest, factory, caseFunction, scenarios } from "./scenario.mjs";
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
+import { collectBodyPages } from "./body-history.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import { birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 
 const cleanup = fs.readFileSync(path.join(here, "scene-cleanup.luau"), "utf8");
-const birthScript = fs.readFileSync(path.join(here, "birth-witness.luau"), "utf8");
+const birthScript = ["body-history.luau", "birth-witness.luau"].map(file => fs.readFileSync(path.join(here, file), "utf8")).join("\n");
 const literal = JSON.stringify;
 const remoteName = "__PhysicsCapture";
 
@@ -185,12 +186,13 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 		wall[index] = if previous then now - previous else 0
 		previous = now
 	end)
-	local birth, release, constructors
+	local birth, release, constructors, sampleBodies
 	local function setup(PH)
-		birth, release, constructors = startBirthWitness(PH, frames)
+		birth, release, constructors, sampleBodies = startBirthWitness(PH, frames, false, nil, write)
 		return constructors
 	end
 	local ok, problem = pcall(scenario, write, timed, function(on, frame)
+		if not on and sampleBodies then sampleBodies(frame) end
 		if not on and frame == frames then last = index end
 	end, if wantBirth then setup else nil)
 	if ok then rs.Heartbeat:Wait() end
@@ -354,7 +356,11 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 				if (typeof chunk !== "string") throw new Error("missing trace page");
 				chunks.push(chunk);
 			}
-			records[side] = chunks.join("\n");
+			if (wantBirth) {
+				const {history,trace} = collectBodyPages(chunks.join("\n").split("\n"), info.birth.bodyStates, s.frames);
+				birth[side].bodyStates = history;
+				records[side] = trace.join("\n");
+			} else records[side] = chunks.join("\n");
 		}
 		return { sides: records, cadence, ...(wantBirth ? { birth } : {}) };
 	} finally {

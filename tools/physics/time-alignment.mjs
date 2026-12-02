@@ -166,7 +166,11 @@ export function prepareTimeComparison(frames, actual, takes) {
 	const stats = clocks.map((clock, i) => {
 		const direct = points[i].filter(p => p.lo === p.hi).length;
 		const steps = clock.ticks;
-		const physicalStats = steps && { heldFrames: [], unknownFrames: [], reasons:clock.reasons ?? {}, observedSteps:steps,
+		const horizontalFrames = clock.horizontalFrames ?? [];
+		const qualified = steps?.filter(n=>n != null).length ?? 0;
+		const channel = !qualified ? "unresolved" : !horizontalFrames.length ? "gravity and translation" :
+			horizontalFrames.length === qualified ? "horizontal displacement" : "gravity and horizontal displacement";
+		const physicalStats = steps && { channel, ...(horizontalFrames.length ? { horizontalFrames } : {}), heldFrames: [], unknownFrames: [], reasons:clock.reasons ?? {}, observedSteps:steps,
 			...(clock.integrations ? { integrations:clock.integrations, unresolvedStrideFrames:clock.integrations.flatMap((v,j)=>v?[]:[j+1]) } : {}),
 			physicalSeconds: steps.includes(null) ? null : steps.reduce((sum,n) => sum+n,0)/240, assessedThroughPH:times[i].length-1 };
 		if (steps) for (const [j,n] of steps.entries()) {

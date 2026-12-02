@@ -119,7 +119,7 @@ function checkedSides(s, raw) {
 	});
 }
 
-export function fixture(s, captures) {
+export function fixture(s, captures, horizontalClock = true) {
 	if (captures.length < 2) throw new Error("at least two takes are required");
 	if (new Set(captures.map(raw => raw.clock === "frame")).size > 1) throw new Error("a truth pair must use the same Studio clock");
 	const versions = new Set(captures.flatMap(raw => Object.keys(raw.sides).map(side => raw.birth?.[side]?.version ?? 0)));
@@ -162,18 +162,20 @@ export function fixture(s, captures) {
 			let stepClock;
 			const witness = raw.birth?.[side];
 			if (witness?.version === 2) {
-				const measured = stepMeasurement(witness, s.frames, clock.dt);
+				const measured = stepMeasurement(witness, s.frames, clock.dt, horizontalClock);
 				stepClock = { column: column(measured.ticks.map(n => n ?? -1)), rawSha256: digest(witness.samples),
 					held: measured.held.length, unknown: measured.unknown.length, reasons: measured.reasons,
+					...(measured.horizontalOnly.length ? { horizontalFrames: measured.horizontalOnly.length === s.frames ? true : measured.horizontalOnly } : {}),
 					callbackColumn: column(measured.dt), halfColumn:column(measured.integrations.map(v=>v?.half ?? -1)),
 					coarseColumn:column(measured.integrations.map(v=>v?.coarse ?? -1)), unresolvedStrides:measured.integrations.filter(v=>!v).length };
 			}
 			const creation = creationInventory(witness?.creations,s.frames);
 			return [side, { trace: encode(t), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
-				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side]), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
+				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side], horizontalClock), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
 				...(stepClock ? { stepClock } : {}),
 				...(creation ? { creation } : {}),
+				...(witness?.bodyStates ? {bodyHistory: {version:witness.bodyStates.version, ...(witness.bodyStates.samplePhase ? {samplePhase:witness.bodyStates.samplePhase} : {}), parts:witness.bodyStates.parts, samples:witness.bodyStates.samples, changes:witness.bodyStates.changes, sha256:witness.bodyStates.sha256}} : {}),
 				...(raw.clockReason ? { clockReason: raw.clockReason } : {}),
 				...(clock ? { cadence: { dtColumn: column(clock.dt), maxDt: Math.max(...clock.dt),
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
@@ -412,7 +414,7 @@ function originalSeries(record, truth, side, index) {
 	if (matches.includes(saved) && matches.every(v => isDeepStrictEqual(v.timing.series, saved.timing.series))) return saved.timing.series;
 }
 
-function motionClock(s, truth, side, index) {
+function motionClock(s, truth, side, index, cache) {
 	const record = truth.takes[index][side];
 	if (record.stepClock) {
 		const { column, held, unknown, reasons } = record.stepClock;
@@ -440,6 +442,19 @@ function motionClock(s, truth, side, index) {
 			if (result.integrations.filter(v=>!v).length!==record.stepClock.unresolvedStrides ||
 				result.dt.some(dt=>!Number.isFinite(dt) || dt<=0)) throw new Error("Incomplete integration clock.");
 		} else if (record.cadence) result.dt=unpack(truth.columns[record.cadence.dtColumn],s.frames);
+		const horizontal = record.stepClock.horizontalFrames;
+		if (horizontal) {
+			result.horizontalFrames = horizontal === true ? Array.from({length:s.frames}, (_,i)=>i+1) : horizontal;
+			if (!Array.isArray(result.horizontalFrames) || result.horizontalFrames.some((ph,i,list) =>
+				!Number.isInteger(ph) || ph <= (list[i-1] ?? 0) || ph>s.frames || result.ticks[ph-1] == null))
+				throw new Error("Invalid horizontal witness frame list.");
+		} else if (cache && reasons?.["zero or changing gravity"]) {
+			const witness = recordedStepWitness(s,record,side,index,cache);
+			if (witness) {
+				const updated = stepMeasurement(witness,s.frames,result.dt);
+				return {...result,ticks:updated.ticks,integrations:updated.integrations,reasons:updated.reasons,horizontalFrames:updated.horizontalOnly};
+			}
+		}
 		return result;
 	}
 	if (record.cadence) {
@@ -448,7 +463,7 @@ function motionClock(s, truth, side, index) {
 		const dt = unpack(truth.columns[dtColumn], s.frames);
 		if (record.clock === "frame") {
 			if (dt.some(v => !Number.isFinite(v) || Math.abs(v - 1/60) > 1e-6)) throw new Error(s.name + ": frame clock conflicts with its recorded simulated steps. Recapture this scenario.");
-			return { source: "verified frame clock" };
+			return { source: "verified frame clock", dt };
 		}
 		return { source: "PostSimulation", dt };
 	}
@@ -459,7 +474,24 @@ function motionClock(s, truth, side, index) {
 	return { source: "unavailable" };
 }
 
-export function decode(s, truth, side) {
+// Historical compact clocks retained the SHA of every sample and both birth endpoints.
+function recordedStepWitness(s, record, side, index, cache) {
+	const parent = path.join(cache, studio, s.hash, preludeHash);
+	if (!fs.existsSync(parent)) return null;
+	for (const entry of fs.readdirSync(parent, {withFileTypes:true})) {
+		if (!entry.isDirectory()) continue;
+		const dir = path.join(parent, entry.name);
+		if (!fs.existsSync(path.join(dir,"complete.json")) || !fs.existsSync(path.join(dir,index+".json"))) continue;
+		const raw = read(path.join(dir,index+".json"));
+		const witness = raw.birth?.[side];
+		if (raw.hash !== s.hash || raw.studio !== studio || raw.preludeHash !== preludeHash ||
+			raw.clockId !== record.birth?.clockId || raw.nativeSession !== record.birth?.sessionId ||
+			!witness?.samples || digest(witness.samples) !== record.stepClock.rawSha256) continue;
+		if (isDeepStrictEqual(birthMeasurement(witness).witness,record.birth.witness)) return witness;
+	}
+	return null;
+}
+export function decode(s, truth, side, clockCache) {
 	const byTrace = new Map();
 	const colCountTotal = truth.columns.length;
 	return truth.takes.map((take, index) => {
@@ -533,7 +565,7 @@ export function decode(s, truth, side) {
 			}
 			byTrace.set(trace, { items, notes: new Map(t.notes), events: new Map(t.events) });
 		}
-		return { ...byTrace.get(trace), timing, motionClock: motionClock(s, truth, side, index) };
+		return { ...byTrace.get(trace), timing, motionClock: motionClock(s, truth, side, index, clockCache) };
 	});
 }
 
@@ -681,7 +713,7 @@ export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false
 		if (!/^[0-9a-f]{64}\.json$/.test(name) || fs.existsSync(path.join(pending, name + ".used"))) continue;
 		const raw = read(path.join(pending, name));
 		if (requireBirth ? !raw.nativeSession || !Object.values(raw.birth ?? {}).length ||
-			!Object.values(raw.birth).every(w => w.sampleFormat === 2 && w.samples && w.creations && timeResidue(w.sceneDgt)!=null &&
+			!Object.values(raw.birth).every(w => w.sampleFormat === 2 && w.samples && w.creations && w.bodyStates?.sha256 && timeResidue(w.sceneDgt)!=null &&
 				(requiredResidue==null || timeResidue(w.sceneDgt)===requiredResidue)) : Boolean(raw.birth)) continue;
 		if (raw.mode !== mode || raw.takeId + ".json" !== name) throw new Error("cached take identity differs");
 		checkedSides(s, raw);
@@ -715,7 +747,7 @@ export function saveCaptures(s, dir, count, cache) {
 	}
 }
 
-function* cachedCaptures(s, count, cache, timing) {
+function* cachedCaptures(s, count, cache, timing, compareLegacyClock = false) {
 	if (!cache) return;
 	const parent = path.join(cache, studio, s.hash, preludeHash);
 	if (!fs.existsSync(parent)) return;
@@ -726,7 +758,10 @@ function* cachedCaptures(s, count, cache, timing) {
 		const info = read(marker);
 		if (info.count < count || (timing && info.mode === "trace")) continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
-		yield fixture(s, raws);
+		const current = fixture(s, raws);
+		if (compareLegacyClock && current.takes.some(t => Object.values(t).some(v => v.stepClock?.horizontalFrames || v.birth?.horizontalBirthTicks != null)))
+			yield {current, previous:fixture(s,raws,false)};
+		else yield current;
 	}
 }
 
@@ -734,7 +769,7 @@ export function restoreCapture(s, count, cache, timing = false, originalTimings,
 	let matching = null;
 	for (const truth of cachedCaptures(s, count, cache, timing)) {
 		if (!timing && (requireBirth ? !truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId &&
-			v.birth.witness.sampleFormat===2 && v.creation && v.stepClock)) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
+			v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory)) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
 		if (originalTimings) {
@@ -780,17 +815,19 @@ export function matchingRecording(s, prior, candidates) {
 	// Older fixture writers emitted both signs of zero as JSON 0.
 	const unsigned = observations => JSON.parse(JSON.stringify(observations));
 	const expected = unsigned(original);
-	let matched, measured;
+	let matched, measured, upgraded = false;
 	for (const candidate of candidates) {
-		const observations = motionObservations(s, candidate);
+		const current = candidate.current ?? candidate;
+		const observations = motionObservations(s, candidate.previous ?? current);
 		if (!isDeepStrictEqual(expected, unsigned(observations))) continue;
 		if (matched && !isDeepStrictEqual(measured, observations))
 			throw new Error(s.name + ": more than one raw recording matches the stored values with different zero signs. Select the original recording cache.");
-		matched = candidate;
+		matched = current;
 		measured = observations;
+		upgraded = Boolean(candidate.previous);
 	}
 	if (!matched) throw new Error(s.name + ": no raw take set matches the stored roles, frames, events and cadence. Set REE_PHYSICS_TRUTH_CACHE to the original recording cache.");
-	return isDeepStrictEqual(measured, original) ? null : matched;
+	return !upgraded && isDeepStrictEqual(measured, original) ? null : matched;
 }
 
 export function restoreStoredCapture(s, cache, count) {
@@ -801,11 +838,13 @@ export function restoreStoredCapture(s, cache, count) {
 		if (restoreCapture(s, count, cache)) return true;
 		throw new Error(s.name + ": no complete recording in REE_PHYSICS_TRUTH_CACHE for this source and Studio version");
 	}
-	const matched = matchingRecording(s, prior, cachedCaptures(s, prior.takes.length, cache, false));
+	const legacy = prior.takes.some(t => Object.values(t).some(v => !v.stepClock?.horizontalFrames &&
+		(v.stepClock?.reasons?.["zero or changing gravity"] || (v.birth?.witness.ph0.g === 0 && v.birth?.horizontalBirthTicks == null))));
+	const matched = matchingRecording(s, prior, cachedCaptures(s, prior.takes.length, cache, false, legacy));
 	if (!matched) return false;
 	const takes = prior.takes.map((take, i) => Object.fromEntries(Object.entries(take).map(([side, old]) => {
 		const measured = matched.takes[i][side];
-		return [side, { ...old, trace: measured.trace,
+		return [side, { ...old, ...measured, trace: measured.trace,
 			...(old.cadence ? { cadence: { ...old.cadence, dtColumn: measured.cadence.dtColumn } } : {}) }];
 	})));
 	writeFixture(s, { ...prior, columns: matched.columns, traces: matched.traces, takes });

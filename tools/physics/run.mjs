@@ -34,7 +34,7 @@ const guide = [
 function options(argv) {
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
-	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "help"].includes(verb)) {
+	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "bodies", "help"].includes(verb)) {
 		argv = argv.slice(1);
 		if (verb === "explain") {
 			if (!argv[0] || argv[0].startsWith("--")) throw new Error(`Choose a scenario, e.g. ${command} explain seed/ball-drop`);
@@ -47,13 +47,15 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing", "birth-ticks", "creation-residue"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "body", "resume", "import-timing", "birth-ticks", "creation-residue"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
 		opts[key] = Number(opts[key]);
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
+	if (opts.body && !opts.bodies) throw new Error("Use bodies <raw-take.json> --body name with an instrumented recording.");
+	if (opts.bodies && (opts.names.length!==1 || opts.capture || opts.perf || opts.ci)) throw new Error("Choose one raw take, e.g. "+command+" bodies take.json --body cube --out cube.ndjson");
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
 	if (opts["birth-ticks"] != null && (opts.capture || opts.perf || opts.clock || opts.restore || opts.compact || opts.ci))
 		throw new Error("Use run or explain --birth-ticks N to select a native first-step count.");
@@ -124,7 +126,7 @@ function capture(items, opts, scratch) {
 		try {
 			const truth = opts.perf ? readTimingTruth(s) : readTruth(s, true);
 			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
-			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock));
+			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory));
 			if (takes.length >= opts.takes && hasBirth && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
 		if (!restoreCapture(s, opts.takes, cache, opts.perf, undefined, opts["birth-witness"])) return true;
@@ -338,15 +340,20 @@ function timingSamplesKey(s, truth) {
 	return digest(JSON.stringify([truth.studio, truth.scenarioHash, truth.preludeHash, samples]));
 }
 
-function takeClocks(truth, decoded) {
+function takeClocks(s, truth, decoded) {
 	return truth.takes.map((t,i) => Object.fromEntries(Object.entries(t).map(([side, v]) => {
-		const schedule=decoded[side][i].motionClock.dt?.map(Math.fround);
+		const trace = decoded[side][i];
+		const schedule = trace.motionClock.dt?.map(Math.fround);
+		const phases = trace.notes.get("creation-phase")?.filter(n=>n.frame === 0);
+		const directPhase = /^\s*PH\.note\("creation-phase",\s*math\.round\(workspace\.DistributedGameTime\s*\*\s*240\)\s*%\s*4\)\s*$/m.test(s.text) &&
+			phases?.length === 1 && /^[0-3]$/.test(phases[0].value) ? Number(phases[0].value) : null;
 		const clock={
 		clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { reason: v.clockReason } : {}),
+		...(directPhase == null ? {} : { recordedCreationResidue:directPhase, residueSource:"authored PH0 DistributedGameTime" }),
 		...(v.birth ? { birth: v.birth } : {}),
 		...(v.creation ? { bodyCreations:{ allocations:v.creation.allocations, workspaceEntries:v.creation.workspaceEntries,
 			entryOnly:v.creation.entryOnly, residues:v.creation.residues } } : {}),
-		...(v.stepClock ? { physicalSteps: { held:v.stepClock.held, unknown:v.stepClock.unknown, rawSha256:v.stepClock.rawSha256 } } : {}),
+		...(v.stepClock ? { physicalSteps: { held:trace.motionClock.ticks.filter(n=>n===0).length, unknown:trace.motionClock.ticks.filter(n=>n==null).length, horizontalFrames:trace.motionClock.horizontalFrames?.length ?? 0, rawSha256:v.stepClock.rawSha256 } } : {}),
 		};
 		if (v.birth && schedule) {
 			const setup=setupDeltas(v.birth.witness,v.creation?.table?.[1]);
@@ -372,8 +379,8 @@ async function prepareTruthsAsync(items, keepFullTruthSet) {
 			const truth = readPrefetchedTruth(s, prefetched);
 			const sides = s.context === "loopback" ? ["server", "client"] : [s.context];
 			const decodedBySide = {};
-			for (const side of sides) decodedBySide[side] = decode(s, truth, side);
-			const clocks = takeClocks(truth,decodedBySide);
+			for (const side of sides) decodedBySide[side] = decode(s, truth, side, cacheDirectory());
+			const clocks = takeClocks(s,truth,decodedBySide);
 			const keepFull = keepFullTruthSet.has(s);
 			const timingKey = !keepFull && timingTakes(truth).length ? timingSamplesKey(s, truth) : null;
 			prepared.set(s.name, {
@@ -401,9 +408,9 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	} else {
 		truth = readPrefetchedTruth(s, prefetched);
 		decodedBySide = {};
-		for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) decodedBySide[side] = decode(s, truth, side);
+		for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) decodedBySide[side] = decode(s, truth, side, cacheDirectory());
 		takesCount = truth.takes.length;
-		clocks = takeClocks(truth,decodedBySide);
+		clocks = takeClocks(s,truth,decodedBySide);
 		reference = referenceLocation(truth);
 	}
 	const sides = {};
@@ -416,7 +423,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 			const witness = run.witnesses?.[side];
 			if (witness?.samples && roleClocks.some(c => c.physicalSteps)) {
 				const clock = stepMeasurement(witness,s.frames);
-				trace.motionClock = { source:"measured fine steps", ticks:clock.ticks, integrations:clock.integrations, dt:clock.dt, reasons:clock.reasons };
+				trace.motionClock = { source:"measured fine steps", ticks:clock.ticks, integrations:clock.integrations, horizontalFrames:clock.horizontalOnly, dt:clock.dt, reasons:clock.reasons };
 			}
 			return trace;
 		};
@@ -429,7 +436,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 				const witness=run.witnesses?.[side];
 				const measured=witness && birthMeasurement(witness);
 				const dt=witness?.samples && group.schedule && stepMeasurement(witness,s.frames).dt;
-				return { ...clock, measuredBirthTicks: measured?.ticks ?? null, measuredWorldPhase:measured?.worldPhase ?? null,
+				return { ...clock, measuredBirthTicks: measured?.ticks ?? measured?.horizontalBirthTicks ?? null, measuredWorldPhase:measured?.worldPhase ?? null,
 					setupRecorded:group.setupSchedule != null,
 					scheduleConfirmed:Boolean(group.setupSchedule != null && witness?.setupPosts===group.setupSchedule.length && dt && dt.length===group.schedule.length && dt.every((v,i)=>Math.fround(v)===Math.fround(group.schedule[i]))) };
 			},
@@ -547,7 +554,8 @@ function timeLabel(row) {
 		const phase = result.birthPhase;
 		const counts = phase?.groups.filter(g => g.status || g.result).map(g => g.ticks) ?? [];
 		const birth = phase ? ", birth " + (counts.length ? counts.join("/") + " ticks" : "unverified") : "";
-		return (row.context === "loopback" ? side + " " : "") + a.method + coverage + birth;
+		const channels = [...new Set((a.takes ?? []).map(t=>t.physical?.channel).filter(Boolean))];
+		return (row.context === "loopback" ? side + " " : "") + a.method + (channels.length ? " ("+channels.join(", ")+")" : "") + coverage + birth;
 	}).join(" / ");
 }
 
@@ -630,6 +638,13 @@ export async function main(argv) {
 	const opts = options(argv);
 	if (opts.help) {
 		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
+		return;
+	}
+	if (opts.bodies) {
+		const { exportBodyFrames } = await import("./body-history.mjs");
+		const rows = exportBodyFrames(opts.names[0],opts.body,opts.out);
+		for (const row of rows) console.log(row.role+" verified, "+row.selected+" of "+row.parts+" bodies, PH0–"+(row.samples-1)+", SHA-256 "+row.sha256);
+		console.log(opts.out ? "Saved "+path.resolve(opts.out) : "Next: add --body name --out body.ndjson to export the samples.");
 		return;
 	}
 	const requested = opts.explain ? [opts.explain] : opts.names;

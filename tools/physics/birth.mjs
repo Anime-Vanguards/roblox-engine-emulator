@@ -41,7 +41,7 @@ export function creationInventory(raw, frames) {
 
 // The vertical impulse is independent of a scene's driven bodies. Keep the
 // original endpoint states even when the experiment cannot identify a phase.
-export function birthMeasurement(witness) {
+export function birthMeasurement(witness, horizontalClock = true) {
 	const vector = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 	const state = s => s && Number.isFinite(s.g) && vector(s.p) && vector(s.v);
 	if (![1,2].includes(witness?.version) || witness.signal !== "Heartbeat" || !state(witness.born) ||
@@ -65,7 +65,11 @@ export function birthMeasurement(witness) {
 	const { samples, creations, bodyStates, ...endpoints } = witness;
 	const phase = timeResidue(witness.sceneDgt);
 	const predicted = phase == null ? null : 4 + (4 - phase) % 4;
-	return { witness: endpoints, verticalTicks, horizontalTicks, ticks: reason ? null : ticks, ...(reason ? { reason } : {}),
+	const travelTicks = Math.round(horizontalTicks ?? NaN);
+	const horizontalBirthTicks = horizontalClock && witness.setupPosts === 0 && ph0.g === 0 && ph1.g === 0 && witness.preGravity === 0 &&
+		ph0.v[0] === 15 && ph1.v[0] === 15 && ph0.v[1] === ph1.v[1] && ph0.v[2] === 0 && ph1.v[2] === 0 &&
+		travelTicks >= 0 && travelTicks <= 7 && Math.abs(horizontalTicks - travelTicks) <= .00005 ? travelTicks : null;
+	return { witness: endpoints, verticalTicks, horizontalTicks, ...(horizontalBirthTicks === null ? {} : {horizontalBirthTicks}), ticks: reason ? null : ticks, ...(reason ? { reason } : {}),
 		...(phase == null ? {} : { worldPhase:phase, nominalBirthTicks:predicted,
 			nominalPredictionConfirmed: reason || Math.abs(witness.dt-1/60)>1e-6 ? null : ticks===predicted }) };
 }
@@ -74,7 +78,7 @@ const ulp32 = value => value ? 2 ** (Math.floor(Math.log2(Math.abs(value))) - 23
 
 // Semi-implicit gravity gives dy = v0*T - g*(T*T + sum(h*h))/2. Different
 // permutations of the same strides have the same endpoints in exact arithmetic.
-function classifyIntegrations(ticks, y0, y1, v0, v1, gravity) {
+export function classifyIntegrations(ticks, y0, y1, v0, v1, gravity) {
 	if (ticks === 0) return { sumSquared:0, steps:{fine:0, half:0, coarse:0, count:0} };
 	const seconds = ticks/240;
 	const sumSquared = (v0*seconds - (y1-y0))*2*240*240/gravity - ticks*ticks;
@@ -91,11 +95,11 @@ function classifyIntegrations(ticks, y0, y1, v0, v1, gravity) {
 	return { sumSquared, steps:possible.length===1 ? possible[0] : null };
 }
 
-export function stepMeasurement(witness, frames, callbackDt) {
+export function stepMeasurement(witness, frames, callbackDt, horizontalClock = true) {
 	if (witness?.version !== 2 || typeof witness.samples !== "string") throw new Error("Missing per-PH physical clock.");
 	const samples = witness.samples.split(" ");
 	if (samples.length !== frames || (callbackDt && callbackDt.length !== frames)) throw new Error("Incomplete per-PH physical clock.");
-	const ticks = [], held = [], unknown = [], reasons = {}, integrations = [], sumSquared = [], dtSeries = [];
+	const ticks = [], held = [], unknown = [], reasons = {}, integrations = [], sumSquared = [], dtSeries = [], horizontalOnly = [];
 	let previous = witness.ph0;
 	for (const [i, sample] of samples.entries()) {
 		const fields = sample.split(",");
@@ -115,11 +119,28 @@ export function stepMeasurement(witness, frames, callbackDt) {
 		const horizontal = (x - previous.p[0]) * 16;
 		const n = Math.round(horizontal);
 		const xTolerance = Math.max(.00005, 32 * Math.max(ulp32(x),ulp32(previous.p[0])));
-		if (present === 0) reason = "witness left Workspace";
+		if (present === 0 || (horizontalClock && g === 0 && previous.present === 0)) reason = "witness left Workspace";
 		else if (Math.abs(previous.v[0] - 15) > .00005 || Math.abs(vx - 15) > .00005 ||
 			Math.abs(previous.v[2]) > .00005 || Math.abs(vz) > .00005) reason = "horizontal velocity changed";
 		else if (n < 0 || !Number.isSafeInteger(n) || xTolerance >= .25 || Math.abs(horizontal - n) > xTolerance) reason = "unresolved translation";
-		else if (!(g > 0) || preGravity !== g || Math.fround(previous.g) !== Math.fround(g)) reason = "zero or changing gravity";
+		else if (horizontalClock && (present === 1 || n > 0) && previous.present !== 0 &&
+			Math.min(previous.g,preGravity,g) >= 0 && (g === 0 || preGravity !== g || Math.fround(previous.g) !== g)) {
+			// Gravity is vertical. At a gravity edit its old and new values bound the
+			// possible impulse; horizontal travel still measures elapsed time independently.
+			const seconds = n/240;
+			const largestGravity = Math.max(previous.g,preGravity,g);
+			const impulse = previous.v[1] - vy;
+			const velocityTolerance = (n+2)*Math.max(ulp32(vy),ulp32(previous.v[1]));
+			const velocityAgrees = largestGravity === 0 ? vy === previous.v[1] :
+				impulse >= -velocityTolerance && impulse <= largestGravity*seconds+velocityTolerance;
+			const yTolerance = (n + 2) * Math.max(ulp32(y), ulp32(previous.p[1]));
+			const travel = y-previous.p[1];
+			if (vx !== 15 || previous.v[0] !== 15 || vz !== 0 || previous.v[2] !== 0 || z !== previous.p[2] || !velocityAgrees ||
+				travel < Math.min(vy,previous.v[1])*seconds-yTolerance || travel > Math.max(vy,previous.v[1])*seconds+yTolerance ||
+				(n === 0 && (y !== previous.p[1] || vy !== previous.v[1])))
+				reason = "horizontal witness disagrees with free motion";
+			else { count = n; horizontalOnly.push(ph); }
+		} else if (!(g > 0) || preGravity !== g || Math.fround(previous.g) !== g) reason = "zero or changing gravity";
 		else {
 			const vertical = (previous.v[1] - vy) * 240 / g;
 			// A sequence of rounded float32 velocity updates accumulates up to
@@ -131,12 +152,12 @@ export function stepMeasurement(witness, frames, callbackDt) {
 			else count = n;
 		}
 		ticks.push(count);
-		const stride = count === null ? null : classifyIntegrations(count,previous.p[1],y,previous.v[1],vy,g);
+		const stride = count === null || (horizontalOnly.at(-1) === ph && count !== 0) ? null : classifyIntegrations(count,previous.p[1],y,previous.v[1],vy,g);
 		integrations.push(stride?.steps ?? null);
 		sumSquared.push(stride?.sumSquared ?? null);
 		if (count === null) { unknown.push(ph); reasons[reason] = (reasons[reason] ?? 0) + 1; }
 		else if (count === 0) held.push(ph);
-		previous = {p:[x,y,z],v:[vx,vy,vz],g};
+		previous = {p:[x,y,z],v:[vx,vy,vz],g,present};
 	}
-	return { ticks, held, unknown, reasons, integrations, sumSquared, dt:dtSeries };
+	return { ticks, held, unknown, reasons, integrations, sumSquared, horizontalOnly, dt:dtSeries };
 }
