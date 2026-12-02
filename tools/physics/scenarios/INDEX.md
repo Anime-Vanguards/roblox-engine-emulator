@@ -71,6 +71,12 @@
 | `drop/wedge-corner-low` | Drop a wedge from low clearance onto a plate with its corner facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-edge-high` | Drop a wedge from 55 studs onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
 | `drop/wedge-edge-low` | Drop a wedge from low clearance onto a plate with its edge facing down. | `drop`, `contact`, `wedge` |
+| `events/explosion-assemblies` | Measure the first linear and angular velocity changes when a blast reaches one or both members of a welded pair. | `explosion`, `assemblies` |
+| `events/explosion-bounds` | Report the part order and centre distances for a radius-10 blast at the faces and corners of boxes. | `explosion` |
+| `events/explosion-joints` | Compare Hit and joint removal at several distances, joint fractions and pressures, including a protected model. | `explosion`, `joints` |
+| `events/explosion-pulse` | Measure Hit timing and the first motion for free and anchored cubes across densities, distances and pressures. | `explosion` |
+| `events/explosion-shapes` | Measure linear velocity and spin on blocks, a ball and a cylinder facing the blast along different axes. | `explosion` |
+| `events/explosion-terrain` | Read rock occupancy before and after each ExplosionType at zero and positive pressure. | `explosion`, `terrain` |
 | `games/balancing-tray` | A servo shuttle brakes under a three-block tower. The upper block topples while the bottom rides in a pocket. | `prismatic`, `stack`, `braking`, `chaotic` |
 | `games/block-extraction` | A lateral blow ejects the centre block from an alternating eight-layer tower. | `stack`, `friction`, `impulse`, `chaotic` |
 | `games/cargo-separation` | An airborne carrier releases a parcel. The parcel collides with the tray while its carrier continues through it. | `weld`, `free-flight`, `impulse`, `catch` |
