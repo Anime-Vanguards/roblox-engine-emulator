@@ -76,6 +76,7 @@ pub(super) struct Bodies {
     pub shapes: Vec<Collider>,
     pub pos: Vec<Vec3>,
     pub rot: Vec<Quat>,
+    pub rot_mat: Vec<Mat3>,
     pub velocity: Velocities,
     pub correction: Velocities,
     pub inv_mass: Vec<f32>,
@@ -99,6 +100,7 @@ impl Bodies {
         });
         self.pos.push(body.centre);
         self.rot.push(Quat::IDENTITY);
+        self.rot_mat.push(Mat3::IDENTITY);
         self.velocity.push();
         self.correction.push();
         self.inv_mass.push(if anchored || body.mass <= 0.0 { 0.0 } else { body.mass.recip() });
@@ -132,19 +134,35 @@ impl Bodies {
         self.by_part.get(part.index as usize).copied().flatten().filter(|(p, _, _)| *p == part)
     }
 
+    #[inline]
     pub fn place_shapes(&mut self, id: BodyId) {
-        let frame = Pose { pos: self.pos[id], rot: Mat3::from_quat(self.rot[id]) };
-        for shape in &mut self.shapes[self.meta[id].shapes.clone()] { shape.pose = frame.compose(shape.from_body); }
+        let pos = self.pos[id];
+        if self.rot[id] == Quat::IDENTITY {
+            for shape in &mut self.shapes[self.meta[id].shapes.clone()] {
+                shape.pose = Pose { pos: pos + shape.from_body.pos, rot: shape.from_body.rot };
+            }
+        } else {
+            let rot = self.rot_mat[id];
+            for shape in &mut self.shapes[self.meta[id].shapes.clone()] {
+                shape.pose = if shape.from_body.pos == Vec3::ZERO && shape.from_body.rot == Mat3::IDENTITY {
+                    Pose { pos, rot }
+                } else {
+                    Pose { pos: pos + rot * shape.from_body.pos, rot: rot * shape.from_body.rot }
+                };
+            }
+        }
     }
 
+    #[inline]
     pub fn momentum(&self, id: BodyId) -> Vec3 {
-        let r = Mat3::from_quat(self.rot[id]);
+        let r = self.rot_mat[id];
         r * (self.local_inertia[id] * (r.transpose() * self.velocity.spin[id]))
     }
 
     pub fn set_frame(&mut self, id: BodyId, body: Body) {
         self.pos[id] = body.centre;
         self.rot[id] = Quat::IDENTITY;
+        self.rot_mat[id] = Mat3::IDENTITY;
         self.local_inertia[id] = body.inertia;
         let inverse = if self.inv_mass[id] == 0.0 || body.inertia.determinant().abs() <= 1e-12 { Mat3::ZERO } else { body.inertia.inverse() };
         self.local_inverse[id] = inverse;
@@ -160,7 +178,8 @@ impl Bodies {
 
     pub fn orientation(&mut self, id: BodyId, rotation: Quat) {
         self.rot[id] = rotation;
-        let rotation = Mat3::from_quat(rotation);
-        self.inv_inertia[id] = rotation * self.local_inverse[id] * rotation.transpose();
+        let r = Mat3::from_quat(rotation);
+        self.rot_mat[id] = r;
+        self.inv_inertia[id] = r * self.local_inverse[id] * r.transpose();
     }
 }

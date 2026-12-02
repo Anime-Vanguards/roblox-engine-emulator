@@ -761,10 +761,16 @@ pub fn install(engine: &Rc<Engine>) {
     joints::install(engine);
     gravity::install(engine);
     if engine.options.physics && !engine.options.edit_mode() {
+        let before = engine.hooks.borrow().named_property_hook_count();
         physics::install(engine);
+        engine.hooks.borrow_mut().mark_physics_present_hooks_from(before);
     }
     parts::install(engine);
+    let before_humanoid = engine.hooks.borrow().named_property_hook_count();
     humanoid::install(engine);
+    if let Some(cframe) = engine.reflection.name_id("CFrame") {
+        engine.hooks.borrow_mut().mark_quiet_cframe_hooks_from(before_humanoid, cframe);
+    }
     // (Sounds: loads, lengths and playback, Play / Pause / Resume / Stop and SoundService:PlayLocalSound included)
     sound::install(engine);
     engine.clear_member_cache();

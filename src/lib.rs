@@ -967,10 +967,19 @@ pub struct Hooks {
     /// dispatched in registration order before [`Self::property_changed`].
     property_named: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
     property_keys: [u32; NAMED_PROPERTY_SLOTS],
-    property_masks: [u16; NAMED_PROPERTY_SLOTS],
+    property_masks: [u32; NAMED_PROPERTY_SLOTS],
     property_used: u8,
     /// Bit(s) in `property_masks` belonging to hooks that only run while `state.styles.any_live() && !state.styled_write`.
-    styles_live_bit: u16,
+    styles_live_bit: u32,
+    /// Bit(s) in `property_masks` belonging to hooks that are no-ops while `state.gravity.stepping`.
+    gravity_stepping_bit: u32,
+    /// Bit(s) in `property_masks` belonging to hooks that are no-ops while `state.cameras.stepping || state.cameras.tweens.is_empty()`.
+    camera_tween_bit: u32,
+    /// Bit(s) in `property_masks` belonging to hooks that are no-ops while `state.physics.is_none()`.
+    physics_present_bit: u32,
+    /// Bit(s) in `property_masks` belonging to hooks that are no-ops on `cframe_name` while `state.quiet_write`.
+    quiet_cframe_bit: u32,
+    cframe_name: NameId,
     /// A property of an instance changed (layout invalidation; after signals are queued)
     pub property_changed: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
     /// A write (instance::raw_set) stored the value the property already held: no Changed fires and
@@ -1004,6 +1013,11 @@ impl Default for Hooks {
             property_masks: [0; NAMED_PROPERTY_SLOTS],
             property_used: 0,
             styles_live_bit: 0,
+            gravity_stepping_bit: 0,
+            camera_tween_bit: 0,
+            physics_present_bit: 0,
+            quiet_cframe_bit: 0,
+            cframe_name: EMPTY_PROPERTY_NAME,
             property_changed: Vec::new(),
             property_unchanged: Vec::new(),
             attribute_changed: Vec::new(),
@@ -1023,7 +1037,7 @@ impl Hooks {
     /// to preserve exact registration order.
     #[allow(clippy::type_complexity)]
     pub(crate) fn add_property_hook_for(&mut self, names: &[NameId], hook: Box<dyn Fn(&mut State, InstanceId, NameId)>) {
-        if !self.property_changed.is_empty() || self.property_named.len() >= 16 || names.contains(&EMPTY_PROPERTY_NAME) {
+        if !self.property_changed.is_empty() || self.property_named.len() >= 32 || names.contains(&EMPTY_PROPERTY_NAME) {
             self.property_changed.push(hook);
             return;
         }
@@ -1032,7 +1046,7 @@ impl Hooks {
             self.property_changed.push(hook);
             return;
         }
-        let bit = 1u16 << self.property_named.len();
+        let bit = 1u32 << self.property_named.len();
         self.property_named.push(hook);
         for &name in names {
             let mut slot = (name.wrapping_mul(0x9e37_79b1) >> 25) as usize;
@@ -1054,7 +1068,7 @@ impl Hooks {
     }
 
     #[inline]
-    fn property_mask_for(&self, name: NameId) -> u16 {
+    fn property_mask_for(&self, name: NameId) -> u32 {
         let mut slot = (name.wrapping_mul(0x9e37_79b1) >> 25) as usize;
         loop {
             let held = self.property_keys[slot];
@@ -1074,12 +1088,52 @@ impl Hooks {
         let before = self.property_named.len();
         self.add_property_hook_for(names, hook);
         if self.property_named.len() > before {
-            self.styles_live_bit |= 1u16 << before;
+            self.styles_live_bit |= 1u32 << before;
+        }
+    }
+
+    /// Registers a keyed property hook that is skipped inline while `state.gravity.stepping`.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn add_gravity_stepping_property_hook(&mut self, names: &[NameId], hook: Box<dyn Fn(&mut State, InstanceId, NameId)>) {
+        let before = self.property_named.len();
+        self.add_property_hook_for(names, hook);
+        if self.property_named.len() > before {
+            self.gravity_stepping_bit |= 1u32 << before;
+        }
+    }
+
+    /// Registers a keyed property hook that is skipped inline while `state.cameras.stepping || state.cameras.tweens.is_empty()`.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn add_camera_tween_property_hook(&mut self, names: &[NameId], hook: Box<dyn Fn(&mut State, InstanceId, NameId)>) {
+        let before = self.property_named.len();
+        self.add_property_hook_for(names, hook);
+        if self.property_named.len() > before {
+            self.camera_tween_bit |= 1u32 << before;
         }
     }
 
     #[inline]
-    pub(crate) fn styled_write_mask(&self, name: NameId) -> u16 {
+    pub(crate) fn named_property_hook_count(&self) -> usize {
+        self.property_named.len()
+    }
+
+    /// Marks keyed property hooks registered at `from..` as no-ops while `state.physics.is_none()`.
+    pub(crate) fn mark_physics_present_hooks_from(&mut self, from: usize) {
+        for index in from..self.property_named.len() {
+            self.physics_present_bit |= 1u32 << index;
+        }
+    }
+
+    /// Marks keyed property hooks registered at `from..` as no-ops on `cframe_name` while `state.quiet_write`.
+    pub(crate) fn mark_quiet_cframe_hooks_from(&mut self, from: usize, cframe_name: NameId) {
+        self.cframe_name = cframe_name;
+        for index in from..self.property_named.len() {
+            self.quiet_cframe_bit |= 1u32 << index;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn styled_write_mask(&self, name: NameId) -> u32 {
         self.property_mask_for(name) & !self.styles_live_bit
     }
 
@@ -1089,11 +1143,36 @@ impl Hooks {
     }
 
     #[inline]
-    pub(crate) fn run_property_changed(&self, state: &mut State, id: InstanceId, name: NameId) {
+    fn active_property_mask(&self, state: &State, name: NameId) -> u32 {
         let mut mask = self.property_mask_for(name);
-        if mask != 0 && (!state.styles.any_live() || state.styled_write) {
-            mask &= !self.styles_live_bit;
+        if mask != 0 {
+            if !state.styles.any_live() || state.styled_write {
+                mask &= !self.styles_live_bit;
+            }
+            if state.gravity.is_stepping() {
+                mask &= !self.gravity_stepping_bit;
+            }
+            if !state.cameras.has_active_tweens() {
+                mask &= !self.camera_tween_bit;
+            }
+            if state.physics.is_none() {
+                mask &= !self.physics_present_bit;
+            }
+            if state.quiet_write && name == self.cframe_name {
+                mask &= !self.quiet_cframe_bit;
+            }
         }
+        mask
+    }
+
+    #[inline]
+    pub(crate) fn has_active_property_hooks(&self, state: &State, name: NameId) -> bool {
+        !self.property_changed.is_empty() || self.active_property_mask(state, name) != 0
+    }
+
+    #[inline]
+    pub(crate) fn run_property_changed(&self, state: &mut State, id: InstanceId, name: NameId) {
+        let mut mask = self.active_property_mask(state, name);
         while mask != 0 {
             let index = mask.trailing_zeros() as usize;
             mask &= mask - 1;

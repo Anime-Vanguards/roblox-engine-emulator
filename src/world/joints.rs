@@ -317,6 +317,16 @@ pub struct Joints {
 
 impl Joints {
     #[inline]
+    pub(crate) fn has_components(&self) -> bool {
+        !self.components.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn is_placing(&self) -> bool {
+        self.placing > 0
+    }
+
+    #[inline]
     pub(crate) fn has_property_work(&self, name: NameId) -> bool {
         self.created != 0 || !self.regrouped.is_empty() || self.setup.as_deref().is_some_and(|setup| name == setup.anchored)
     }
@@ -3564,19 +3574,32 @@ fn refresh_centres(state: &State, setup: &Setup, found: &Component) {
         reads.clear();
         return;
     }
+    if reads.is_empty() {
+        return;
+    }
     let mut left = REFRESHED_CENTRES;
+    let mut points_buf: Vec<(glam::Vec3, f32)> = Vec::new();
     for part in std::mem::take(reads) {
         let Some(entry) = centre.get_mut(&part) else { continue };
         if !std::mem::replace(&mut entry.read, false) || entry.placed == *placed || left == 0 {
             continue;
         }
         let (Some(order), Some(&total)) = (members.get(&part), mass.get(&part)) else { continue };
-        let points: Option<Vec<(glam::Vec3, f32)>> =
-            order.iter().map(|other| masses.get(other).map(|&own| (glam::Vec3::from(cframe_of(state, setup, *other).translation), own))).collect();
-        let Some(points) = points else { continue };
-        let (again, offset) = mass_centre(points.iter().copied());
+        points_buf.clear();
+        let mut all_present = true;
+        for other in order.iter() {
+            let Some(&own) = masses.get(other) else {
+                all_present = false;
+                break;
+            };
+            points_buf.push((glam::Vec3::from(cframe_of(state, setup, *other).translation), own));
+        }
+        if !all_present {
+            continue;
+        }
+        let (again, offset) = mass_centre(points_buf.iter().copied());
         debug_assert!(total.is_infinite() || again.to_bits() == total.to_bits(), "a refreshed mass is the kept one");
-        entry.at = points[0].0 + offset;
+        entry.at = points_buf[0].0 + offset;
         entry.offset = offset;
         entry.placed = *placed;
         left -= 1;
@@ -3588,6 +3611,31 @@ fn refresh_centres(state: &State, setup: &Setup, found: &Component) {
 pub fn moved(state: &mut State, part: InstanceId) {
     let (Some(found), Some(setup)) = (state.joints.components.get(&part).cloned(), state.joints.setup.clone()) else { return };
     refresh_centres(state, &setup, &found);
+}
+
+/// Bulk notification after physics published `cframe_changed_count` CFrame writes for the rigid assembly
+/// containing `part` (with `first_changed` being the first part whose CFrame changed): replaces N
+/// per-part `joints::stored(..., CFrame)` calls plus `joints::moved(state, part)` with a single
+/// `components` lookup.
+pub(crate) fn published_assembly(state: &mut State, part: InstanceId, first_changed: InstanceId, cframe_changed_count: u32) {
+    let Some(found) = state.joints.components.get(&part).cloned() else { return };
+    if cframe_changed_count > 0 && state.joints.placing == 0 {
+        {
+            let mut memo = found.memo.borrow_mut();
+            memo.placed = memo.placed.wrapping_add(u64::from(cframe_changed_count));
+        }
+        if cframe_changed_count == 1 {
+            state.joints.unsettled = found.settled.replace(false).then_some(first_changed);
+        } else {
+            found.settled.set(false);
+            state.joints.unsettled = None;
+        }
+    }
+    if !found.memo.borrow().reads.is_empty()
+        && let Some(setup) = state.joints.setup.clone()
+    {
+        refresh_centres(state, &setup, &found);
+    }
 }
 
 /// An assembly read of `part` (AssemblyMass with `centre` false, AssemblyCenterOfMass, ApplyImpulseAtPosition) after a link change

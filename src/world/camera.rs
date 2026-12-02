@@ -85,6 +85,13 @@ pub struct Cameras {
     pub(super) walked: Vec<(InstanceId, Option<InstanceId>)>,
 }
 
+impl Cameras {
+    #[inline]
+    pub(crate) fn has_active_tweens(&self) -> bool {
+        !self.stepping && !self.tweens.is_empty()
+    }
+}
+
 struct View {
     transform: Affine3A,
     tan_y: f32,

@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 use rayon::prelude::*;
 use super::{body::{Bodies, Velocities}, collide::{Manifold, collide}, contact::{Cache, Contacts, Impulse}, island::Islands, rows::{Jacobian, Row}};
 
@@ -14,6 +14,16 @@ const POSITION_SWEEPS: usize = 4;
 // Studio 0.747 rebound-threshold: at four elasticities a ball against a face rebounds at 1.000, never at 0.999 studs/s.
 const BOUNCE_SPEED: f32 = 1.0;
 
+const DYN_A: u8 = 1;
+const DYN_B: u8 = 2;
+const ZERO_A: u8 = 4;
+const ZERO_B: u8 = 8;
+const MODE_A_ONLY: u8 = DYN_A | ZERO_B;
+const MODE_B_ONLY: u8 = ZERO_A | DYN_B;
+const MODE_BOTH_DYN: u8 = DYN_A | DYN_B;
+const UNVERIFIED: u32 = u32::MAX;
+const ROW_GATE_THRESHOLD: usize = 16;
+
 fn contact_speed(closing: f32, gravity_step: f32, elasticity: f32, new_impact: bool) -> f32 {
     // Studio 0.747 rebound-cutoff and seed/ball-drop: a centered contact retains 0.001 of the
     // incoming speed after gravity. The elastic impulse uses the speed before the gravity update.
@@ -26,41 +36,74 @@ pub(super) struct Equation {
     row: Row,
     response: [Jacobian; 2],
     mass: f32,
+    flags: u8,
 }
 
 impl Equation {
     pub fn new(row: Row, bodies: &Bodies) -> Self {
-        let response = std::array::from_fn(|i| {
-            let id = row.bodies[i];
-            Jacobian { linear: row.jacobian[i].linear * bodies.inv_mass[id], angular: bodies.inv_inertia[id] * row.jacobian[i].angular }
-        });
+        let [a, b] = row.bodies;
+        let dyn_a = bodies.inv_mass[a] != 0.0;
+        let dyn_b = bodies.inv_mass[b] != 0.0 && a != b;
+        let mut flags = 0u8;
+        let mut response = [Jacobian::default(); 2];
         let mut denominator = 0.0;
-        for (j, r) in row.jacobian.iter().zip(&response) { denominator += j.linear.dot(r.linear) + j.angular.dot(r.angular); }
-        Self { row, response, mass: if denominator > 0.0 { denominator.recip() } else { 0.0 } }
+        if dyn_a {
+            flags |= DYN_A;
+            response[0] = Jacobian {
+                linear: row.jacobian[0].linear * bodies.inv_mass[a],
+                angular: bodies.inv_inertia[a] * row.jacobian[0].angular,
+            };
+            denominator += row.jacobian[0].linear.dot(response[0].linear) + row.jacobian[0].angular.dot(response[0].angular);
+        } else if bodies.velocity.linear[a] == Vec3::ZERO && bodies.velocity.spin[a] == Vec3::ZERO {
+            flags |= ZERO_A;
+        }
+        if dyn_b {
+            flags |= DYN_B;
+            response[1] = Jacobian {
+                linear: row.jacobian[1].linear * bodies.inv_mass[b],
+                angular: bodies.inv_inertia[b] * row.jacobian[1].angular,
+            };
+            denominator += row.jacobian[1].linear.dot(response[1].linear) + row.jacobian[1].angular.dot(response[1].angular);
+        } else if a == b || (bodies.velocity.linear[b] == Vec3::ZERO && bodies.velocity.spin[b] == Vec3::ZERO) {
+            flags |= ZERO_B;
+        }
+        Self { row, response, mass: if denominator > 0.0 { denominator.recip() } else { 0.0 }, flags }
     }
 
     #[inline]
     fn speed(&self, velocity: &Velocities) -> f32 {
         let [a, b] = self.row.bodies;
         let [ja, jb] = &self.row.jacobian;
-        ja.linear.dot(velocity.linear[a]) + ja.angular.dot(velocity.spin[a]) + jb.linear.dot(velocity.linear[b]) + jb.angular.dot(velocity.spin[b])
+        match self.flags & (ZERO_A | ZERO_B) {
+            ZERO_B => ja.linear.dot(velocity.linear[a]) + ja.angular.dot(velocity.spin[a]),
+            ZERO_A => jb.linear.dot(velocity.linear[b]) + jb.angular.dot(velocity.spin[b]),
+            _ => ja.linear.dot(velocity.linear[a]) + ja.angular.dot(velocity.spin[a])
+                + jb.linear.dot(velocity.linear[b]) + jb.angular.dot(velocity.spin[b]),
+        }
     }
 
     #[inline]
     fn apply(&self, delta: f32, velocity: &mut Velocities) {
+        if delta == 0.0 { return; }
         let [a, b] = self.row.bodies;
         let [ra, rb] = &self.response;
-        velocity.linear[a] += ra.linear * delta;
-        velocity.spin[a] += ra.angular * delta;
-        velocity.linear[b] += rb.linear * delta;
-        velocity.spin[b] += rb.angular * delta;
+        if self.flags & DYN_A != 0 {
+            velocity.linear[a] += ra.linear * delta;
+            velocity.spin[a] += ra.angular * delta;
+        }
+        if self.flags & DYN_B != 0 {
+            velocity.linear[b] += rb.linear * delta;
+            velocity.spin[b] += rb.angular * delta;
+        }
     }
 
     #[inline]
-    fn set(&mut self, impulse: f32, velocity: &mut Velocities) {
-        let delta = impulse - self.row.impulse;
+    fn set(&mut self, impulse: f32, velocity: &mut Velocities) -> (bool, bool) {
+        let old = self.row.impulse;
+        let delta = impulse - old;
         self.row.impulse = impulse;
         self.apply(delta, velocity);
+        (impulse.to_bits() != old.to_bits(), delta != 0.0)
     }
 
     #[inline]
@@ -69,36 +112,575 @@ impl Equation {
     }
 
     #[inline]
-    pub fn solve(&mut self, velocity: &mut Velocities) {
-        self.set(self.trial(velocity).clamp(self.row.min_impulse, self.row.max_impulse), velocity);
+    pub fn solve(&mut self, velocity: &mut Velocities) -> (bool, bool) {
+        self.set(self.trial(velocity).clamp(self.row.min_impulse, self.row.max_impulse), velocity)
     }
 }
 
+/// Pair-invariant data hoisted once per colliding shape pair across up to 4 manifold contact points.
+struct PairBuild {
+    i: usize,
+    j: usize,
+    inv_ma: f32,
+    inv_mb: f32,
+    inv_ia: Mat3,
+    inv_ib: Mat3,
+    normal: Vec3,
+    t1: Vec3,
+    t2: Vec3,
+    n_lin_a: f32,
+    n_lin_b: f32,
+    t0_lin_a: f32,
+    t0_lin_b: f32,
+    t1_lin_a: f32,
+    t1_lin_b: f32,
+    friction: f32,
+    elasticity: f32,
+    normal_acceleration: f32,
+    dt: f32,
+    pair: usize,
+    flags: u8,
+}
+
+impl PairBuild {
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn new(
+        bodies: &Bodies,
+        i: usize,
+        j: usize,
+        normal: Vec3,
+        t1: Vec3,
+        t2: Vec3,
+        friction: f32,
+        elasticity: f32,
+        normal_acceleration: f32,
+        dt: f32,
+        pair: usize,
+    ) -> Self {
+        let inv_ma = bodies.inv_mass[i];
+        let inv_mb = bodies.inv_mass[j];
+        let dyn_a = inv_ma != 0.0;
+        let dyn_b = inv_mb != 0.0;
+        let mut flags = 0u8;
+        if dyn_a {
+            flags |= DYN_A;
+        } else if bodies.velocity.linear[i] == Vec3::ZERO && bodies.velocity.spin[i] == Vec3::ZERO {
+            flags |= ZERO_A;
+        }
+        if dyn_b {
+            flags |= DYN_B;
+        } else if bodies.velocity.linear[j] == Vec3::ZERO && bodies.velocity.spin[j] == Vec3::ZERO {
+            flags |= ZERO_B;
+        }
+        let lin_a = |axis: Vec3| if dyn_a { let neg = -axis; neg.dot(neg * inv_ma) } else { 0.0 };
+        let lin_b = |axis: Vec3| if dyn_b { axis.dot(axis * inv_mb) } else { 0.0 };
+        Self {
+            i,
+            j,
+            inv_ma,
+            inv_mb,
+            inv_ia: bodies.inv_inertia[i],
+            inv_ib: bodies.inv_inertia[j],
+            normal,
+            t1,
+            t2,
+            n_lin_a: lin_a(normal),
+            n_lin_b: lin_b(normal),
+            t0_lin_a: lin_a(t1),
+            t0_lin_b: lin_b(t1),
+            t1_lin_a: lin_a(t2),
+            t1_lin_b: lin_b(t2),
+            friction,
+            elasticity,
+            normal_acceleration,
+            dt,
+            pair,
+            flags,
+        }
+    }
+}
+
+/// Compact 16-byte dirty-body gate checked before loading a 244-byte ContactRow on sweeps 1..SWEEPS.
+#[derive(Clone, Copy)]
+struct RowGate {
+    a: u32,
+    b: u32,
+    va: u32,
+    vb: u32,
+}
+
+/// Compact 20-byte dirty-body gate for split position sweeps 1..POSITION_SWEEPS.
+#[derive(Clone, Copy)]
+struct PosGate {
+    row: u32,
+    a: u32,
+    b: u32,
+    va: u32,
+    vb: u32,
+}
+
+/// Compact contact constraint packing normal + 2 Coulomb tangents (~244 B vs 440 B),
+/// sharing body ids, inverse masses, linear axes, and static-endpoint flags while keeping
+/// bit-identical float32 evaluation order.
+#[derive(Clone, Copy, Default)]
 struct ContactRow {
-    normal: Equation,
-    tangent: [Equation; 2],
+    bodies: [u32; 2],
+    inv_mass: [f32; 2],
+    normal: Vec3,
+    t1: Vec3,
+    t2: Vec3,
+    n_ang_j: [Vec3; 2],
+    n_ang_r: [Vec3; 2],
+    t0_ang_j: [Vec3; 2],
+    t0_ang_r: [Vec3; 2],
+    t1_ang_j: [Vec3; 2],
+    t1_ang_r: [Vec3; 2],
+    n_target: f32,
+    n_mass: f32,
+    n_impulse: f32,
+    t_mass: [f32; 2],
+    t_impulse: [f32; 2],
     friction: f32,
     bias: f32,
     correction: f32,
-    pair: usize,
-    point: usize,
+    pair: u32,
+    point: u8,
+    flags: u8,
+}
+
+impl ContactRow {
+    #[inline]
+    fn build(
+        pair: &PairBuild,
+        bodies: &Bodies,
+        offsets: [Vec3; 2],
+        depth: f32,
+        warm: Impulse,
+        point: usize,
+    ) -> Self {
+        let dyn_a = pair.flags & DYN_A != 0;
+        let dyn_b = pair.flags & DYN_B != 0;
+        let inv_ia = pair.inv_ia;
+        let inv_ib = pair.inv_ib;
+
+        let axis_terms = |axis: Vec3, lin_a: f32, lin_b: f32| -> ([Vec3; 2], [Vec3; 2], f32) {
+            let neg = -axis;
+            let ja_ang = offsets[0].cross(neg);
+            let jb_ang = offsets[1].cross(axis);
+            let mut denom = 0.0;
+            let ra_ang = if dyn_a {
+                let ra = inv_ia * ja_ang;
+                denom += lin_a + ja_ang.dot(ra);
+                ra
+            } else {
+                Vec3::ZERO
+            };
+            let rb_ang = if dyn_b {
+                let rb = inv_ib * jb_ang;
+                denom += lin_b + jb_ang.dot(rb);
+                rb
+            } else {
+                Vec3::ZERO
+            };
+            let mass = if denom > 0.0 { denom.recip() } else { 0.0 };
+            ([ja_ang, jb_ang], [ra_ang, rb_ang], mass)
+        };
+
+        let (n_ang_j, n_ang_r, n_mass) = axis_terms(pair.normal, pair.n_lin_a, pair.n_lin_b);
+        let (t0_ang_j, t0_ang_r, t0_mass) = axis_terms(pair.t1, pair.t0_lin_a, pair.t0_lin_b);
+        let (t1_ang_j, t1_ang_r, t1_mass) = axis_terms(pair.t2, pair.t1_lin_a, pair.t1_lin_b);
+
+        let mut row = Self {
+            bodies: [pair.i as u32, pair.j as u32],
+            inv_mass: [pair.inv_ma, pair.inv_mb],
+            normal: pair.normal,
+            t1: pair.t1,
+            t2: pair.t2,
+            n_ang_j,
+            n_ang_r,
+            t0_ang_j,
+            t0_ang_r,
+            t1_ang_j,
+            t1_ang_r,
+            n_target: 0.0,
+            n_mass,
+            n_impulse: warm.normal,
+            t_mass: [t0_mass, t1_mass],
+            t_impulse: [warm.tangent.dot(pair.t1), warm.tangent.dot(pair.t2)],
+            friction: pair.friction,
+            bias: (depth - SLOP).max(0.0) * RECOVERY / pair.dt,
+            correction: 0.0,
+            pair: pair.pair as u32,
+            point: point as u8,
+            flags: pair.flags,
+        };
+        let closing = row.speed_axis(pair.normal, n_ang_j, &bodies.velocity);
+        row.n_target = if depth >= 0.0 {
+            contact_speed(closing, pair.normal_acceleration, pair.elasticity, warm.normal == 0.0)
+        } else {
+            depth / pair.dt
+        };
+        row
+    }
+
+    #[inline(always)]
+    fn speed_axis(&self, axis: Vec3, ang_j: [Vec3; 2], velocity: &Velocities) -> f32 {
+        let a = self.bodies[0] as usize;
+        let b = self.bodies[1] as usize;
+        match self.flags & (ZERO_A | ZERO_B) {
+            ZERO_B => (-axis).dot(velocity.linear[a]) + ang_j[0].dot(velocity.spin[a]),
+            ZERO_A => axis.dot(velocity.linear[b]) + ang_j[1].dot(velocity.spin[b]),
+            _ => (-axis).dot(velocity.linear[a]) + ang_j[0].dot(velocity.spin[a])
+                + axis.dot(velocity.linear[b]) + ang_j[1].dot(velocity.spin[b]),
+        }
+    }
+
+    #[inline(always)]
+    fn apply_axis(&self, axis: Vec3, ang_r: [Vec3; 2], delta: f32, velocity: &mut Velocities) {
+        if delta == 0.0 { return; }
+        let a = self.bodies[0] as usize;
+        let b = self.bodies[1] as usize;
+        if self.flags & DYN_A != 0 {
+            velocity.linear[a] += ((-axis) * self.inv_mass[0]) * delta;
+            velocity.spin[a] += ang_r[0] * delta;
+        }
+        if self.flags & DYN_B != 0 {
+            velocity.linear[b] += (axis * self.inv_mass[1]) * delta;
+            velocity.spin[b] += ang_r[1] * delta;
+        }
+    }
+
+    #[inline(always)]
+    fn apply_warm(&self, velocity: &mut Velocities) {
+        let dn = self.n_impulse;
+        let dt0 = self.t_impulse[0];
+        let dt1 = self.t_impulse[1];
+        if dn == 0.0 && dt0 == 0.0 && dt1 == 0.0 { return; }
+        let a = self.bodies[0] as usize;
+        let b = self.bodies[1] as usize;
+        if self.flags & DYN_A != 0 {
+            let inv = self.inv_mass[0];
+            let mut lin = velocity.linear[a];
+            let mut spin = velocity.spin[a];
+            if dn != 0.0 { lin += ((-self.normal) * inv) * dn; spin += self.n_ang_r[0] * dn; }
+            if dt0 != 0.0 { lin += ((-self.t1) * inv) * dt0; spin += self.t0_ang_r[0] * dt0; }
+            if dt1 != 0.0 { lin += ((-self.t2) * inv) * dt1; spin += self.t1_ang_r[0] * dt1; }
+            velocity.linear[a] = lin;
+            velocity.spin[a] = spin;
+        }
+        if self.flags & DYN_B != 0 {
+            let inv = self.inv_mass[1];
+            let mut lin = velocity.linear[b];
+            let mut spin = velocity.spin[b];
+            if dn != 0.0 { lin += (self.normal * inv) * dn; spin += self.n_ang_r[1] * dn; }
+            if dt0 != 0.0 { lin += (self.t1 * inv) * dt0; spin += self.t0_ang_r[1] * dt0; }
+            if dt1 != 0.0 { lin += (self.t2 * inv) * dt1; spin += self.t1_ang_r[1] * dt1; }
+            velocity.linear[b] = lin;
+            velocity.spin[b] = spin;
+        }
+    }
+
+    /// Fuses normal and both tangent solves while keeping endpoint velocities in registers
+    /// (1 load + at most 1 store per endpoint instead of 6), specializing static-partner and
+    /// dynamic-pair modes to remove inner branches while preserving exact float32 order.
+    /// Returns `(impulse_bits_changed, velocity_modified)`.
+    #[inline(always)]
+    fn solve(&mut self, velocity: &mut Velocities) -> (bool, bool) {
+        match self.flags {
+            MODE_A_ONLY => self.solve_a_only(velocity),
+            MODE_B_ONLY => self.solve_b_only(velocity),
+            MODE_BOTH_DYN => self.solve_both_dyn(velocity),
+            _ => self.solve_general(velocity),
+        }
+    }
+
+    #[inline(always)]
+    fn solve_a_only(&mut self, velocity: &mut Velocities) -> (bool, bool) {
+        let a = self.bodies[0] as usize;
+        let mut la = velocity.linear[a];
+        let mut sa = velocity.spin[a];
+        let inv_a = self.inv_mass[0];
+        let mut dirty = false;
+
+        let old_n = self.n_impulse;
+        let speed_n = (-self.normal).dot(la) + self.n_ang_j[0].dot(sa);
+        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let dn = next_n - old_n;
+        self.n_impulse = next_n;
+        if dn != 0.0 {
+            dirty = true;
+            la += ((-self.normal) * inv_a) * dn;
+            sa += self.n_ang_r[0] * dn;
+        }
+        let mut changed = next_n.to_bits() != old_n.to_bits();
+
+        let s0 = (-self.t1).dot(la) + self.t0_ang_j[0].dot(sa);
+        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let s1 = (-self.t2).dot(la) + self.t1_ang_j[0].dot(sa);
+        let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
+        let limit = self.friction * next_n;
+        let len2 = x * x + y * y;
+        let scale = if len2 > limit * limit { limit / len2.sqrt() } else { 1.0 };
+        let next0 = x * scale;
+        let next1 = y * scale;
+        let old0 = self.t_impulse[0];
+        let old1 = self.t_impulse[1];
+        self.t_impulse = [next0, next1];
+        let d0 = next0 - old0;
+        if d0 != 0.0 {
+            dirty = true;
+            la += ((-self.t1) * inv_a) * d0;
+            sa += self.t0_ang_r[0] * d0;
+        }
+        let d1 = next1 - old1;
+        if d1 != 0.0 {
+            dirty = true;
+            la += ((-self.t2) * inv_a) * d1;
+            sa += self.t1_ang_r[0] * d1;
+        }
+        changed |= next0.to_bits() != old0.to_bits() || next1.to_bits() != old1.to_bits();
+
+        if dirty {
+            velocity.linear[a] = la;
+            velocity.spin[a] = sa;
+        }
+        (changed, dirty)
+    }
+
+    #[inline(always)]
+    fn solve_b_only(&mut self, velocity: &mut Velocities) -> (bool, bool) {
+        let b = self.bodies[1] as usize;
+        let mut lb = velocity.linear[b];
+        let mut sb = velocity.spin[b];
+        let inv_b = self.inv_mass[1];
+        let mut dirty = false;
+
+        let old_n = self.n_impulse;
+        let speed_n = self.normal.dot(lb) + self.n_ang_j[1].dot(sb);
+        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let dn = next_n - old_n;
+        self.n_impulse = next_n;
+        if dn != 0.0 {
+            dirty = true;
+            lb += (self.normal * inv_b) * dn;
+            sb += self.n_ang_r[1] * dn;
+        }
+        let mut changed = next_n.to_bits() != old_n.to_bits();
+
+        let s0 = self.t1.dot(lb) + self.t0_ang_j[1].dot(sb);
+        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let s1 = self.t2.dot(lb) + self.t1_ang_j[1].dot(sb);
+        let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
+        let limit = self.friction * next_n;
+        let len2 = x * x + y * y;
+        let scale = if len2 > limit * limit { limit / len2.sqrt() } else { 1.0 };
+        let next0 = x * scale;
+        let next1 = y * scale;
+        let old0 = self.t_impulse[0];
+        let old1 = self.t_impulse[1];
+        self.t_impulse = [next0, next1];
+        let d0 = next0 - old0;
+        if d0 != 0.0 {
+            dirty = true;
+            lb += (self.t1 * inv_b) * d0;
+            sb += self.t0_ang_r[1] * d0;
+        }
+        let d1 = next1 - old1;
+        if d1 != 0.0 {
+            dirty = true;
+            lb += (self.t2 * inv_b) * d1;
+            sb += self.t1_ang_r[1] * d1;
+        }
+        changed |= next0.to_bits() != old0.to_bits() || next1.to_bits() != old1.to_bits();
+
+        if dirty {
+            velocity.linear[b] = lb;
+            velocity.spin[b] = sb;
+        }
+        (changed, dirty)
+    }
+
+    #[inline(always)]
+    fn solve_both_dyn(&mut self, velocity: &mut Velocities) -> (bool, bool) {
+        let a = self.bodies[0] as usize;
+        let b = self.bodies[1] as usize;
+        let mut la = velocity.linear[a];
+        let mut sa = velocity.spin[a];
+        let mut lb = velocity.linear[b];
+        let mut sb = velocity.spin[b];
+        let inv_a = self.inv_mass[0];
+        let inv_b = self.inv_mass[1];
+        let mut dirty = false;
+
+        let old_n = self.n_impulse;
+        let speed_n = (-self.normal).dot(la) + self.n_ang_j[0].dot(sa) + self.normal.dot(lb) + self.n_ang_j[1].dot(sb);
+        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let dn = next_n - old_n;
+        self.n_impulse = next_n;
+        if dn != 0.0 {
+            dirty = true;
+            la += ((-self.normal) * inv_a) * dn;
+            sa += self.n_ang_r[0] * dn;
+            lb += (self.normal * inv_b) * dn;
+            sb += self.n_ang_r[1] * dn;
+        }
+        let mut changed = next_n.to_bits() != old_n.to_bits();
+
+        let s0 = (-self.t1).dot(la) + self.t0_ang_j[0].dot(sa) + self.t1.dot(lb) + self.t0_ang_j[1].dot(sb);
+        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let s1 = (-self.t2).dot(la) + self.t1_ang_j[0].dot(sa) + self.t2.dot(lb) + self.t1_ang_j[1].dot(sb);
+        let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
+        let limit = self.friction * next_n;
+        let len2 = x * x + y * y;
+        let scale = if len2 > limit * limit { limit / len2.sqrt() } else { 1.0 };
+        let next0 = x * scale;
+        let next1 = y * scale;
+        let old0 = self.t_impulse[0];
+        let old1 = self.t_impulse[1];
+        self.t_impulse = [next0, next1];
+        let d0 = next0 - old0;
+        if d0 != 0.0 {
+            dirty = true;
+            la += ((-self.t1) * inv_a) * d0;
+            sa += self.t0_ang_r[0] * d0;
+            lb += (self.t1 * inv_b) * d0;
+            sb += self.t0_ang_r[1] * d0;
+        }
+        let d1 = next1 - old1;
+        if d1 != 0.0 {
+            dirty = true;
+            la += ((-self.t2) * inv_a) * d1;
+            sa += self.t1_ang_r[0] * d1;
+            lb += (self.t2 * inv_b) * d1;
+            sb += self.t1_ang_r[1] * d1;
+        }
+        changed |= next0.to_bits() != old0.to_bits() || next1.to_bits() != old1.to_bits();
+
+        if dirty {
+            velocity.linear[a] = la;
+            velocity.spin[a] = sa;
+            velocity.linear[b] = lb;
+            velocity.spin[b] = sb;
+        }
+        (changed, dirty)
+    }
+
+    #[inline(never)]
+    fn solve_general(&mut self, velocity: &mut Velocities) -> (bool, bool) {
+        let a = self.bodies[0] as usize;
+        let b = self.bodies[1] as usize;
+        let flags = self.flags;
+        let read_a = flags & ZERO_A == 0;
+        let read_b = flags & ZERO_B == 0;
+        let dyn_a = flags & DYN_A != 0;
+        let dyn_b = flags & DYN_B != 0;
+        let (mut la, mut sa) = if read_a { (velocity.linear[a], velocity.spin[a]) } else { (Vec3::ZERO, Vec3::ZERO) };
+        let (mut lb, mut sb) = if read_b { (velocity.linear[b], velocity.spin[b]) } else { (Vec3::ZERO, Vec3::ZERO) };
+        let mut dirty = false;
+
+        let speed_of = |axis: Vec3, ang_j: [Vec3; 2], la: Vec3, sa: Vec3, lb: Vec3, sb: Vec3| -> f32 {
+            match flags & (ZERO_A | ZERO_B) {
+                ZERO_B => (-axis).dot(la) + ang_j[0].dot(sa),
+                ZERO_A => axis.dot(lb) + ang_j[1].dot(sb),
+                _ => (-axis).dot(la) + ang_j[0].dot(sa) + axis.dot(lb) + ang_j[1].dot(sb),
+            }
+        };
+
+        let old_n = self.n_impulse;
+        let speed_n = speed_of(self.normal, self.n_ang_j, la, sa, lb, sb);
+        let next_n = (old_n + (self.n_target - speed_n) * self.n_mass).max(0.0);
+        let dn = next_n - old_n;
+        self.n_impulse = next_n;
+        if dn != 0.0 {
+            dirty = true;
+            if dyn_a { la += ((-self.normal) * self.inv_mass[0]) * dn; sa += self.n_ang_r[0] * dn; }
+            if dyn_b { lb += (self.normal * self.inv_mass[1]) * dn; sb += self.n_ang_r[1] * dn; }
+        }
+        let mut changed = next_n.to_bits() != old_n.to_bits();
+
+        let s0 = speed_of(self.t1, self.t0_ang_j, la, sa, lb, sb);
+        let x = self.t_impulse[0] + (0.0 - s0) * self.t_mass[0];
+        let s1 = speed_of(self.t2, self.t1_ang_j, la, sa, lb, sb);
+        let y = self.t_impulse[1] + (0.0 - s1) * self.t_mass[1];
+        let limit = self.friction * next_n;
+        let len2 = x * x + y * y;
+        let scale = if len2 > limit * limit { limit / len2.sqrt() } else { 1.0 };
+        let next0 = x * scale;
+        let next1 = y * scale;
+        let old0 = self.t_impulse[0];
+        let old1 = self.t_impulse[1];
+        self.t_impulse = [next0, next1];
+        let d0 = next0 - old0;
+        if d0 != 0.0 {
+            dirty = true;
+            if dyn_a { la += ((-self.t1) * self.inv_mass[0]) * d0; sa += self.t0_ang_r[0] * d0; }
+            if dyn_b { lb += (self.t1 * self.inv_mass[1]) * d0; sb += self.t0_ang_r[1] * d0; }
+        }
+        let d1 = next1 - old1;
+        if d1 != 0.0 {
+            dirty = true;
+            if dyn_a { la += ((-self.t2) * self.inv_mass[0]) * d1; sa += self.t1_ang_r[0] * d1; }
+            if dyn_b { lb += (self.t2 * self.inv_mass[1]) * d1; sb += self.t1_ang_r[1] * d1; }
+        }
+        changed |= next0.to_bits() != old0.to_bits() || next1.to_bits() != old1.to_bits();
+
+        if dirty {
+            if dyn_a { velocity.linear[a] = la; velocity.spin[a] = sa; }
+            if dyn_b { velocity.linear[b] = lb; velocity.spin[b] = sb; }
+        }
+        (changed, dirty && (dyn_a || dyn_b))
+    }
+}
+
+/// Compact 1-dynamic-body external equation solved in CPU registers when all external rows are
+/// uncoupled (zero contacts, at most one dynamic body per row, contiguous per body).
+#[derive(Clone, Copy)]
+struct SingleEq {
+    row_index: usize,
+    jl: Vec3,
+    ja: Vec3,
+    rl: Vec3,
+    ra: Vec3,
+    target: f32,
+    min_impulse: f32,
+    max_impulse: f32,
+    mass: f32,
+    impulse: f32,
+    /// Precomputed static partner velocity dot products when the static partner moves (conveyor).
+    static_lin: f32,
+    static_ang: f32,
+    /// 0 = no moving static partner, 1 = moving static partner is A, 2 = moving static partner is B.
+    static_mode: u8,
 }
 
 #[derive(Default)]
 struct Equations {
     rows: Vec<ContactRow>,
+    pos_rows: Vec<u32>,
     external: Vec<(usize, Equation)>,
+    gates: Vec<RowGate>,
+    pos_gates: Vec<PosGate>,
+    body_ver: Vec<u32>,
+    ver_counter: u32,
 }
 
 #[derive(Default)]
 pub(super) struct Solver {
     equations: Equations,
     parallel: Parallel,
+    body_stamp: Vec<u32>,
+    stamp: u32,
+    single_eqs: Vec<SingleEq>,
 }
 
 impl Solver {
     pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], dt: f32, gravity_step: Vec3) {
+        if contacts.current.is_empty() && !rows.is_empty() && self.solve_uncoupled_external(bodies, rows) {
+            return;
+        }
         self.equations.rows.clear();
+        self.equations.pos_rows.clear();
         self.equations.external.clear();
         for (index, row) in rows.iter_mut().enumerate() {
             let [a, b] = row.bodies;
@@ -140,27 +722,251 @@ impl Solver {
             let t2 = normal.cross(t1);
             let old = *cache;
             *cache = Cache { normal, len: manifold.len as usize, ..Default::default() };
+            let pair_build = PairBuild::new(
+                bodies, i, j, normal, t1, t2, friction, elasticity, normal_acceleration, dt, pair_index,
+            );
+            let pos_i = bodies.pos[i];
+            let pos_j = bodies.pos[j];
             for (point, p) in manifold.points[..cache.len].iter().enumerate() {
-                let offsets = [p.pos - bodies.pos[i], p.pos - bodies.pos[j]];
-                let equation = |axis, limits| Equation::new(Row::point([i, j], offsets, axis, 0.0, limits), bodies);
-                let mut n = equation(normal, [0.0, f32::INFINITY]);
-                let mut tangent = [equation(t1, [f32::NEG_INFINITY, f32::INFINITY]), equation(t2, [f32::NEG_INFINITY, f32::INFINITY])];
-                let closing = n.speed(&bodies.velocity);
+                let offsets = [p.pos - pos_i, p.pos - pos_j];
                 let warm = old.impulse(p.id, normal);
-                n.row.target = if p.depth >= 0.0 {
-                    contact_speed(closing, normal_acceleration, elasticity, warm.normal == 0.0)
-                } else { p.depth / dt };
-                n.row.impulse = warm.normal;
-                tangent[0].row.impulse = warm.tangent.dot(t1);
-                tangent[1].row.impulse = warm.tangent.dot(t2);
                 cache.points[point].feature = p.id;
-                self.equations.rows.push(ContactRow { normal: n, tangent, friction, bias: (p.depth - SLOP).max(0.0) * RECOVERY / dt,
-                    correction: 0.0, pair: pair_index, point });
+                let row = ContactRow::build(&pair_build, bodies, offsets, p.depth, warm, point);
+                if row.bias > 0.0 {
+                    self.equations.pos_rows.push(self.equations.rows.len() as u32);
+                }
+                self.equations.rows.push(row);
             }
         }
         if self.parallel.solve(bodies, islands, &mut self.equations, contacts, rows) { return; }
         self.equations.solve(&mut bodies.velocity, &mut bodies.correction);
         self.equations.save(contacts, rows);
+    }
+
+    /// Guarded per-body register solver for uncoupled 1-dynamic-body external rows (e.g. walking
+    /// crowds with zero contacts). Each dynamic body solves its contiguous rows in registers and
+    /// stops repeating sweeps once impulses reach a bitwise fixed point. Returns `false` if any
+    /// row couples two dynamic bodies or a body's rows are non-contiguous.
+    fn solve_uncoupled_external(&mut self, bodies: &mut Bodies, rows: &mut [Row]) -> bool {
+        let body_count = bodies.pos.len();
+        if self.body_stamp.len() < body_count {
+            self.body_stamp.resize(body_count, 0);
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.body_stamp.fill(0);
+            self.stamp = 1;
+        }
+        let stamp = self.stamp;
+        let mut last_body = usize::MAX;
+        for row in rows.iter() {
+            let [a, b] = row.bodies;
+            if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
+                || !bodies.meta[a].prepared && !bodies.meta[b].prepared
+                || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
+                continue;
+            }
+            let dyn_a = bodies.inv_mass[a] > 0.0;
+            let dyn_b = bodies.inv_mass[b] > 0.0;
+            if a != b && dyn_a && dyn_b {
+                return false;
+            }
+            let d = if dyn_a { a } else { b };
+            if d != last_body {
+                if self.body_stamp[d] == stamp {
+                    return false;
+                }
+                self.body_stamp[d] = stamp;
+                last_body = d;
+            }
+        }
+
+        #[cfg(debug_assertions)]
+        let debug_oracle = (rows.to_vec(), bodies.velocity.linear.clone(), bodies.velocity.spin.clone());
+
+        let mut cursor = 0usize;
+        while cursor < rows.len() {
+            let [a, b] = rows[cursor].bodies;
+            if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
+                || !bodies.meta[a].prepared && !bodies.meta[b].prepared
+                || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
+                rows[cursor].impulse = 0.0;
+                cursor += 1;
+                continue;
+            }
+            let d = if bodies.inv_mass[a] > 0.0 { a } else { b };
+            let inv_m = bodies.inv_mass[d];
+            let inv_i = bodies.inv_inertia[d];
+            let mut vl = bodies.velocity.linear[d];
+            let mut va = bodies.velocity.spin[d];
+            self.single_eqs.clear();
+
+            while cursor < rows.len() {
+                let row = &mut rows[cursor];
+                let [ra, rb] = row.bodies;
+                if bodies.meta[ra].world != bodies.meta[rb].world || bodies.meta[ra].held || bodies.meta[rb].held
+                    || !bodies.meta[ra].prepared && !bodies.meta[rb].prepared
+                    || (bodies.inv_mass[ra] == 0.0 && bodies.inv_mass[rb] == 0.0) {
+                    row.impulse = 0.0;
+                    cursor += 1;
+                    continue;
+                }
+                let rd = if bodies.inv_mass[ra] > 0.0 { ra } else { rb };
+                if rd != d {
+                    break;
+                }
+                bodies.meta[ra].constrained = true;
+                bodies.meta[rb].constrained = true;
+                let (jl, ja, static_lin, static_ang, static_mode) = if ra == rb {
+                    let [first, second] = row.jacobian;
+                    (first.linear + second.linear, first.angular + second.angular, 0.0, 0.0, 0u8)
+                } else if rd == ra {
+                    let s_vel = bodies.velocity.linear[rb];
+                    let s_spin = bodies.velocity.spin[rb];
+                    if s_vel == Vec3::ZERO && s_spin == Vec3::ZERO {
+                        (row.jacobian[0].linear, row.jacobian[0].angular, 0.0, 0.0, 0u8)
+                    } else {
+                        (row.jacobian[0].linear, row.jacobian[0].angular,
+                            row.jacobian[1].linear.dot(s_vel), row.jacobian[1].angular.dot(s_spin), 2u8)
+                    }
+                } else {
+                    let s_vel = bodies.velocity.linear[ra];
+                    let s_spin = bodies.velocity.spin[ra];
+                    if s_vel == Vec3::ZERO && s_spin == Vec3::ZERO {
+                        (row.jacobian[1].linear, row.jacobian[1].angular, 0.0, 0.0, 0u8)
+                    } else {
+                        (row.jacobian[1].linear, row.jacobian[1].angular,
+                            row.jacobian[0].linear.dot(s_vel), row.jacobian[0].angular.dot(s_spin), 1u8)
+                    }
+                };
+                let rl = jl * inv_m;
+                let ra_vec = inv_i * ja;
+                let denom = jl.dot(rl) + ja.dot(ra_vec);
+                let mass = if denom > 0.0 { denom.recip() } else { 0.0 };
+                let imp = row.impulse;
+                if imp != 0.0 {
+                    vl += rl * imp;
+                    va += ra_vec * imp;
+                }
+                self.single_eqs.push(SingleEq {
+                    row_index: cursor,
+                    jl,
+                    ja,
+                    rl,
+                    ra: ra_vec,
+                    target: row.target,
+                    min_impulse: row.min_impulse,
+                    max_impulse: row.max_impulse,
+                    mass,
+                    impulse: imp,
+                    static_lin,
+                    static_ang,
+                    static_mode,
+                });
+                cursor += 1;
+            }
+
+            for _ in 0..SWEEPS {
+                let mut changed = false;
+                for eq in &mut self.single_eqs {
+                    let speed = match eq.static_mode {
+                        0 => eq.jl.dot(vl) + eq.ja.dot(va),
+                        1 => ((eq.static_lin + eq.static_ang) + eq.jl.dot(vl)) + eq.ja.dot(va),
+                        _ => ((eq.jl.dot(vl) + eq.ja.dot(va)) + eq.static_lin) + eq.static_ang,
+                    };
+                    let old = eq.impulse;
+                    let next = (old + (eq.target - speed) * eq.mass).clamp(eq.min_impulse, eq.max_impulse);
+                    let delta = next - old;
+                    eq.impulse = next;
+                    if delta != 0.0 {
+                        vl += eq.rl * delta;
+                        va += eq.ra * delta;
+                    }
+                    if next.to_bits() != old.to_bits() {
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+
+            bodies.velocity.linear[d] = vl;
+            bodies.velocity.spin[d] = va;
+            for eq in &self.single_eqs {
+                rows[eq.row_index].impulse = eq.impulse;
+            }
+        }
+
+        #[cfg(debug_assertions)]
+        {
+            let (mut ref_rows, ref_lin, ref_spin) = debug_oracle;
+            let mut ref_vel = Velocities { linear: ref_lin, spin: ref_spin };
+            let mut ref_eqs = Vec::new();
+            for (index, row) in ref_rows.iter_mut().enumerate() {
+                let [a, b] = row.bodies;
+                if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
+                    || !bodies.meta[a].prepared && !bodies.meta[b].prepared
+                    || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
+                    row.impulse = 0.0;
+                    continue;
+                }
+                let mut constraint = *row;
+                if a == b {
+                    let [first, second] = constraint.jacobian;
+                    constraint.jacobian = [Jacobian { linear: first.linear + second.linear, angular: first.angular + second.angular }, Jacobian::default()];
+                }
+                let response = std::array::from_fn(|k| {
+                    let id = constraint.bodies[k];
+                    Jacobian { linear: constraint.jacobian[k].linear * bodies.inv_mass[id], angular: bodies.inv_inertia[id] * constraint.jacobian[k].angular }
+                });
+                let mut denominator = 0.0;
+                for (j, r) in constraint.jacobian.iter().zip(&response) {
+                    denominator += j.linear.dot(r.linear) + j.angular.dot(r.angular);
+                }
+                let mass = if denominator > 0.0 { denominator.recip() } else { 0.0 };
+                ref_eqs.push((index, constraint, response, mass));
+            }
+            for (_, c, r, _) in &ref_eqs {
+                let [a, b] = c.bodies;
+                let d = c.impulse;
+                if d != 0.0 {
+                    ref_vel.linear[a] += r[0].linear * d;
+                    ref_vel.spin[a] += r[0].angular * d;
+                    ref_vel.linear[b] += r[1].linear * d;
+                    ref_vel.spin[b] += r[1].angular * d;
+                }
+            }
+            for _ in 0..SWEEPS {
+                for (_, c, r, mass) in &mut ref_eqs {
+                    let [a, b] = c.bodies;
+                    let [ja, jb] = &c.jacobian;
+                    let speed = ja.linear.dot(ref_vel.linear[a]) + ja.angular.dot(ref_vel.spin[a])
+                        + jb.linear.dot(ref_vel.linear[b]) + jb.angular.dot(ref_vel.spin[b]);
+                    let next = (c.impulse + (c.target - speed) * *mass).clamp(c.min_impulse, c.max_impulse);
+                    let d = next - c.impulse;
+                    c.impulse = next;
+                    if d != 0.0 {
+                        ref_vel.linear[a] += r[0].linear * d;
+                        ref_vel.spin[a] += r[0].angular * d;
+                        ref_vel.linear[b] += r[1].linear * d;
+                        ref_vel.spin[b] += r[1].angular * d;
+                    }
+                }
+            }
+            for (index, c, _, _) in &ref_eqs {
+                ref_rows[*index].impulse = c.impulse;
+            }
+            for i in 0..bodies.pos.len() {
+                assert_eq!(bodies.velocity.linear[i].to_array().map(f32::to_bits), ref_vel.linear[i].to_array().map(f32::to_bits), "uncoupled linear mismatch on body {i}");
+                assert_eq!(bodies.velocity.spin[i].to_array().map(f32::to_bits), ref_vel.spin[i].to_array().map(f32::to_bits), "uncoupled spin mismatch on body {i}");
+            }
+            for (i, (got, want)) in rows.iter().zip(&ref_rows).enumerate() {
+                assert_eq!(got.impulse.to_bits(), want.impulse.to_bits(), "uncoupled impulse mismatch on row {i}");
+            }
+        }
+
+        true
     }
 }
 
@@ -168,39 +974,178 @@ impl Equations {
     fn save(&self, contacts: &mut Contacts, rows: &mut [Row]) {
         for (index, equation) in &self.external { rows[*index].impulse = equation.row.impulse; }
         for row in &self.rows {
-            let entry = &mut contacts.current[row.pair].1.points[row.point];
-            let tangent = row.tangent.iter().fold(Vec3::ZERO, |v, t| v + t.row.jacobian[1].linear * t.row.impulse);
-            *entry = Impulse { feature: entry.feature, normal: row.normal.row.impulse, tangent };
+            let entry = &mut contacts.current[row.pair as usize].1.points[row.point as usize];
+            let tangent = (Vec3::ZERO + row.t1 * row.t_impulse[0]) + row.t2 * row.t_impulse[1];
+            *entry = Impulse { feature: entry.feature, normal: row.n_impulse, tangent };
         }
     }
 
     fn solve(&mut self, velocity: &mut Velocities, correction: &mut Velocities) {
         for (_, equation) in &self.external { equation.apply(equation.row.impulse, velocity); }
-        for row in &self.rows {
-            row.normal.apply(row.normal.row.impulse, velocity);
-            for t in &row.tangent { t.apply(t.row.impulse, velocity); }
+        for row in &self.rows { row.apply_warm(velocity); }
+        let use_row_gate = self.rows.len() >= ROW_GATE_THRESHOLD;
+        let use_pos_gate = self.pos_rows.len() >= ROW_GATE_THRESHOLD;
+        if use_row_gate || use_pos_gate {
+            let n_bodies = velocity.linear.len().max(correction.linear.len());
+            if self.body_ver.len() < n_bodies {
+                self.body_ver.resize(n_bodies, 0);
+            }
+            let max_bumps = ((self.rows.len() + self.external.len()) * (SWEEPS + POSITION_SWEEPS) * 2).max(64) as u32;
+            if self.ver_counter >= (u32::MAX >> 1).saturating_sub(max_bumps) {
+                self.body_ver.fill(0);
+                self.ver_counter = 1;
+            }
         }
-        for _ in 0..SWEEPS {
-            for (_, equation) in &mut self.external { equation.solve(velocity); }
+        if !use_row_gate {
+            for _ in 0..SWEEPS {
+                let mut changed = false;
+                for (_, equation) in &mut self.external { changed |= equation.solve(velocity).0; }
+                for row in &mut self.rows {
+                    changed |= row.solve(velocity).0;
+                }
+                if !changed { break; }
+            }
+        } else {
+            let body_ver = &mut self.body_ver;
+            let ver = &mut self.ver_counter;
+            // Sweep 0: evaluate every row and record compact 16-byte gates for already-converged rows.
+            let mut changed = false;
+            for (_, equation) in &mut self.external {
+                let (c, wrote) = equation.solve(velocity);
+                changed |= c;
+                if wrote {
+                    let [a, b] = equation.row.bodies;
+                    if equation.flags & DYN_A != 0 { *ver += 1; body_ver[a] = *ver; }
+                    if equation.flags & DYN_B != 0 { *ver += 1; body_ver[b] = *ver; }
+                }
+            }
+            self.gates.clear();
+            self.gates.reserve(self.rows.len());
             for row in &mut self.rows {
-                row.normal.solve(velocity);
-                let x = row.tangent[0].trial(velocity);
-                let y = row.tangent[1].trial(velocity);
-                let limit = row.friction * row.normal.row.impulse;
-                let len2 = x * x + y * y;
-                let scale = if len2 > limit * limit { limit / len2.sqrt() } else { 1.0 };
-                row.tangent[0].set(x * scale, velocity);
-                row.tangent[1].set(y * scale, velocity);
+                let [a, b] = row.bodies;
+                let (c, wrote) = row.solve(velocity);
+                if wrote {
+                    if row.flags & DYN_A != 0 { *ver += 1; body_ver[a as usize] = *ver; }
+                    if row.flags & DYN_B != 0 { *ver += 1; body_ver[b as usize] = *ver; }
+                }
+                changed |= c;
+                let (va, vb) = if !c && !wrote {
+                    (body_ver[a as usize], body_ver[b as usize])
+                } else {
+                    (UNVERIFIED, UNVERIFIED)
+                };
+                self.gates.push(RowGate { a, b, va, vb });
+            }
+            if changed {
+                for _ in 1..SWEEPS {
+                    let mut sweep_changed = false;
+                    for (_, equation) in &mut self.external {
+                        let (c, wrote) = equation.solve(velocity);
+                        sweep_changed |= c;
+                        if wrote {
+                            let [a, b] = equation.row.bodies;
+                            if equation.flags & DYN_A != 0 { *ver += 1; body_ver[a] = *ver; }
+                            if equation.flags & DYN_B != 0 { *ver += 1; body_ver[b] = *ver; }
+                        }
+                    }
+                    for (idx, gate) in self.gates.iter_mut().enumerate() {
+                        let a = gate.a as usize;
+                        let b = gate.b as usize;
+                        if gate.va == body_ver[a] && gate.vb == body_ver[b] {
+                            continue;
+                        }
+                        let row = &mut self.rows[idx];
+                        let (c, wrote) = row.solve(velocity);
+                        if wrote {
+                            if row.flags & DYN_A != 0 { *ver += 1; body_ver[a] = *ver; }
+                            if row.flags & DYN_B != 0 { *ver += 1; body_ver[b] = *ver; }
+                        }
+                        sweep_changed |= c;
+                        if !c && !wrote {
+                            gate.va = body_ver[a];
+                            gate.vb = body_ver[b];
+                        } else {
+                            gate.va = UNVERIFIED;
+                        }
+                    }
+                    if !sweep_changed { break; }
+                }
             }
         }
         // Split position impulses never contribute to published velocities or restitution.
-        for _ in 0..POSITION_SWEEPS {
-            for row in &mut self.rows {
-                if row.bias <= 0.0 { continue; }
-                let n = &row.normal;
-                let next = (row.correction + (row.bias - n.speed(correction)) * n.mass).max(0.0);
-                n.apply(next - row.correction, correction);
-                row.correction = next;
+        if !self.pos_rows.is_empty() {
+            if !use_pos_gate {
+                for _ in 0..POSITION_SWEEPS {
+                    let mut changed = false;
+                    for &idx in &self.pos_rows {
+                        let row = &mut self.rows[idx as usize];
+                        let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
+                        if next.to_bits() != row.correction.to_bits() {
+                            changed = true;
+                            row.apply_axis(row.normal, row.n_ang_r, next - row.correction, correction);
+                            row.correction = next;
+                        }
+                    }
+                    if !changed { break; }
+                }
+            } else {
+                let body_ver = &mut self.body_ver;
+                let ver = &mut self.ver_counter;
+                self.pos_gates.clear();
+                self.pos_gates.reserve(self.pos_rows.len());
+                let mut changed = false;
+                for &idx in &self.pos_rows {
+                    let row = &mut self.rows[idx as usize];
+                    let [a, b] = row.bodies;
+                    let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
+                    let bit_changed = next.to_bits() != row.correction.to_bits();
+                    let delta = next - row.correction;
+                    if bit_changed {
+                        changed = true;
+                        row.apply_axis(row.normal, row.n_ang_r, delta, correction);
+                        row.correction = next;
+                        if delta != 0.0 {
+                            if row.flags & DYN_A != 0 { *ver += 1; body_ver[a as usize] = *ver; }
+                            if row.flags & DYN_B != 0 { *ver += 1; body_ver[b as usize] = *ver; }
+                        }
+                    }
+                    let (va, vb) = if !bit_changed {
+                        (body_ver[a as usize], body_ver[b as usize])
+                    } else {
+                        (UNVERIFIED, UNVERIFIED)
+                    };
+                    self.pos_gates.push(PosGate { row: idx, a, b, va, vb });
+                }
+                if changed {
+                    for _ in 1..POSITION_SWEEPS {
+                        let mut sweep_changed = false;
+                        for gate in &mut self.pos_gates {
+                            let a = gate.a as usize;
+                            let b = gate.b as usize;
+                            if gate.va == body_ver[a] && gate.vb == body_ver[b] {
+                                continue;
+                            }
+                            let row = &mut self.rows[gate.row as usize];
+                            let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, correction)) * row.n_mass).max(0.0);
+                            let bit_changed = next.to_bits() != row.correction.to_bits();
+                            if bit_changed {
+                                sweep_changed = true;
+                                let delta = next - row.correction;
+                                row.apply_axis(row.normal, row.n_ang_r, delta, correction);
+                                row.correction = next;
+                                if delta != 0.0 {
+                                    if row.flags & DYN_A != 0 { *ver += 1; body_ver[a] = *ver; }
+                                    if row.flags & DYN_B != 0 { *ver += 1; body_ver[b] = *ver; }
+                                }
+                                gate.va = UNVERIFIED;
+                            } else {
+                                gate.va = body_ver[a];
+                                gate.vb = body_ver[b];
+                            }
+                        }
+                        if !sweep_changed { break; }
+                    }
+                }
             }
         }
     }
@@ -234,9 +1179,9 @@ impl Batch {
             equation.row.bodies = equation.row.bodies.map(&mut resolve);
         }
         for row in &mut self.equations.rows {
-            let pair = row.normal.row.bodies.map(&mut resolve);
-            row.normal.row.bodies = pair;
-            for tangent in &mut row.tangent { tangent.row.bodies = pair; }
+            let a = resolve(row.bodies[0] as usize) as u32;
+            let b = resolve(row.bodies[1] as usize) as u32;
+            row.bodies = [a, b];
         }
         self.velocity.linear.clear();
         self.velocity.spin.clear();
@@ -280,7 +1225,7 @@ impl Parallel {
         self.sizes.resize(bodies.pos.len(), 0);
         self.roots.clear();
         let mut root = |[a, b]: [usize; 2]| islands.root(if bodies.inv_mass[a] != 0.0 { a } else { b });
-        for pair in equations.rows.iter().map(|r| r.normal.row.bodies).chain(equations.external.iter().map(|(_, e)| e.row.bodies)) {
+        for pair in equations.rows.iter().map(|r| [r.bodies[0] as usize, r.bodies[1] as usize]).chain(equations.external.iter().map(|(_, e)| e.row.bodies)) {
             let id = root(pair);
             if self.sizes[id] == 0 { self.roots.push(id); }
             self.sizes[id] += 1;
@@ -306,12 +1251,18 @@ impl Parallel {
         let batches = &mut self.batches[..jobs];
         for batch in &mut *batches {
             batch.equations.rows.clear();
+            batch.equations.pos_rows.clear();
             batch.equations.external.clear();
         }
         for row in equations.rows.drain(..) {
-            let batch = self.assigned[root(row.normal.row.bodies)];
-            batches[batch].equations.rows.push(row);
+            let batch = self.assigned[root([row.bodies[0] as usize, row.bodies[1] as usize])];
+            let eqs = &mut batches[batch].equations;
+            if row.bias > 0.0 {
+                eqs.pos_rows.push(eqs.rows.len() as u32);
+            }
+            eqs.rows.push(row);
         }
+        equations.pos_rows.clear();
         for entry in equations.external.drain(..) {
             let batch = self.assigned[root(entry.1.row.bodies)];
             batches[batch].equations.external.push(entry);
@@ -375,5 +1326,181 @@ mod tests {
             })
         };
         assert_eq!(run(1), run(2));
+    }
+
+    #[test]
+    fn rigid_physics_uncoupled_external_register_pass_is_bit_identical_to_full_pgs() {
+        let world = InstanceId { index: 0, generation: 1 };
+        let make = |conveyor: Vec3| {
+            let mut bodies = Bodies::default();
+            // Static floor at body 0 (optionally moving as a conveyor)
+            bodies.add(world, &[InstanceId { index: 1, generation: 1 }], Body { mass: 100.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY }, true);
+            bodies.velocity.linear[0] = conveyor;
+            bodies.velocity.spin[0] = if conveyor == Vec3::ZERO { Vec3::ZERO } else { Vec3::new(0.0, 0.25, 0.0) };
+            let mut rows = Vec::new();
+            for i in 1..=200 {
+                let inertia = Mat3::from_cols(
+                    Vec3::new(3.0, 0.2, 0.0),
+                    Vec3::new(0.2, 2.5, -0.15),
+                    Vec3::new(0.0, -0.15, 4.0),
+                );
+                bodies.add(world, &[InstanceId { index: i as u32 + 1, generation: 1 }], Body { mass: 12.0 + (i % 5) as f32, centre: Vec3::new(i as f32 * 4.0, 3.0, 0.0), inertia }, false);
+                bodies.meta[i].prepared = true;
+                bodies.velocity.linear[i] = Vec3::new(14.5, -0.8, 0.3 * (i % 3) as f32);
+                bodies.velocity.spin[i] = Vec3::new(0.1, -0.4, 0.05);
+                // 6 walker-style rows per body: support on floor, 2 planar traction rows, 3 angular rows
+                let mut r0 = Row::point([0, i], [Vec3::new(i as f32 * 4.0, 0.0, 0.0), Vec3::new(0.0, -3.0, 0.0)], Vec3::Y, 0.2, [0.0, 500.0]);
+                r0.impulse = 8.0;
+                let mut r1 = Row::point([0, i], [Vec3::ZERO, Vec3::new(0.0, -2.5, 0.1)], Vec3::X, 16.0, [-30.0, 30.0]);
+                r1.impulse = 1.25;
+                let mut r2 = Row::point([0, i], [Vec3::ZERO, Vec3::new(0.1, -2.5, 0.0)], Vec3::Z, 0.0, [-30.0, 30.0]);
+                r2.impulse = -0.5;
+                let r3 = Row::single(i, Jacobian { linear: Vec3::ZERO, angular: Vec3::X }, 0.0, [-50.0, 50.0]);
+                let mut r4 = Row::single(i, Jacobian { linear: Vec3::ZERO, angular: Vec3::Y }, 0.6, [-12.0, 12.0]);
+                r4.impulse = 0.2;
+                let r5 = Row::single(i, Jacobian { linear: Vec3::ZERO, angular: Vec3::Z }, 0.0, [-50.0, 50.0]);
+                rows.extend([r0, r1, r2, r3, r4, r5]);
+            }
+            (bodies, rows)
+        };
+
+        for conveyor in [Vec3::ZERO, Vec3::new(5.0, 0.0, -2.0)] {
+            let (mut fast_bodies, mut fast_rows) = make(conveyor);
+            let (mut ref_bodies, mut ref_rows) = make(conveyor);
+            let mut islands = Islands::default();
+            islands.begin(fast_bodies.pos.len(), &fast_bodies.awake);
+            let mut solver = Solver::default();
+            solver.step(&mut fast_bodies, &mut Contacts::default(), &mut islands, &mut fast_rows, 1.0 / 240.0, Vec3::ZERO);
+
+            // Reference: full 12-sweep serial PGS through Equations without the fast path
+            let mut eqs = Equations::default();
+            for (index, row) in ref_rows.iter_mut().enumerate() {
+                let mut constraint = *row;
+                let [a, b] = constraint.bodies;
+                if a == b {
+                    let [first, second] = constraint.jacobian;
+                    constraint.jacobian = [Jacobian { linear: first.linear + second.linear, angular: first.angular + second.angular }, Jacobian::default()];
+                }
+                eqs.external.push((index, Equation::new(constraint, &ref_bodies)));
+            }
+            for (_, eq) in &eqs.external { eq.apply(eq.row.impulse, &mut ref_bodies.velocity); }
+            for _ in 0..SWEEPS {
+                for (_, eq) in &mut eqs.external { eq.solve(&mut ref_bodies.velocity); }
+            }
+            eqs.save(&mut Contacts::default(), &mut ref_rows);
+
+            for i in 0..fast_bodies.pos.len() {
+                assert_eq!(fast_bodies.velocity.linear[i].to_array().map(f32::to_bits), ref_bodies.velocity.linear[i].to_array().map(f32::to_bits));
+                assert_eq!(fast_bodies.velocity.spin[i].to_array().map(f32::to_bits), ref_bodies.velocity.spin[i].to_array().map(f32::to_bits));
+            }
+            for (got, want) in fast_rows.iter().zip(&ref_rows) {
+                assert_eq!(got.impulse.to_bits(), want.impulse.to_bits());
+            }
+        }
+    }
+
+    #[test]
+    fn rigid_physics_row_gate_matches_ungated_pgs_bit_for_bit() {
+        let world = InstanceId { index: 0, generation: 1 };
+        let build_scene = || {
+            let mut bodies = Bodies::default();
+            // Body 0: stationary floor, Body 1: moving conveyor
+            bodies.add(world, &[InstanceId { index: 1, generation: 1 }], Body { mass: 100.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY }, true);
+            bodies.add(world, &[InstanceId { index: 2, generation: 1 }], Body { mass: 100.0, centre: Vec3::new(0.0, 0.0, 10.0), inertia: Mat3::IDENTITY }, true);
+            bodies.velocity.linear[1] = Vec3::new(4.0, 0.0, -1.5);
+            for i in 2..62 {
+                let inertia = Mat3::from_cols(
+                    Vec3::new(1.5, 0.1, 0.0),
+                    Vec3::new(0.1, 2.0, -0.05),
+                    Vec3::new(0.0, -0.05, 1.2),
+                );
+                bodies.add(
+                    world,
+                    &[InstanceId { index: i as u32 + 1, generation: 1 }],
+                    Body { mass: 2.0 + (i % 4) as f32 * 0.5, centre: Vec3::new(i as f32 * 0.6, 1.5, 0.0), inertia },
+                    false,
+                );
+                bodies.meta[i].prepared = true;
+                // Only front bodies move initially; tail bodies rest at warm-started equilibrium.
+                if i < 12 {
+                    bodies.velocity.linear[i] = Vec3::new(2.5 - i as f32 * 0.2, -0.4, 0.1 * (i % 3) as f32);
+                    bodies.velocity.spin[i] = Vec3::new(0.0, 0.0, -0.8);
+                } else {
+                    bodies.velocity.linear[i] = Vec3::new(0.0, -0.8175, 0.0);
+                }
+            }
+            let mut eqs = Equations::default();
+            let dt = 1.0 / 240.0;
+            let mut pair_id = 0usize;
+            for i in 2..62 {
+                let floor = if i % 10 == 0 { 1 } else { 0 };
+                let normal = Vec3::Y;
+                let t1 = normal.any_orthonormal_vector();
+                let t2 = normal.cross(t1);
+                let pb = PairBuild::new(&bodies, floor, i, normal, t1, t2, 0.75, 0.0, normal.dot(Vec3::NEG_Y * 196.2 * dt), dt, pair_id);
+                pair_id += 1;
+                for pt in 0..2 {
+                    let off = Vec3::new(if pt == 0 { -0.15 } else { 0.15 }, -1.5, 0.0);
+                    let warm = if i >= 12 { Impulse { feature: pt as u32, normal: 0.85, tangent: Vec3::ZERO } } else { Impulse::default() };
+                    let depth = if i % 3 == 0 { 0.08 } else { 0.01 };
+                    let row = ContactRow::build(&pb, &bodies, [Vec3::ZERO, off], depth, warm, pt);
+                    if row.bias > 0.0 {
+                        eqs.pos_rows.push(eqs.rows.len() as u32);
+                    }
+                    eqs.rows.push(row);
+                }
+                if i + 1 < 62 {
+                    let normal = Vec3::X;
+                    let t1 = normal.any_orthonormal_vector();
+                    let t2 = normal.cross(t1);
+                    let pb = PairBuild::new(&bodies, i, i + 1, normal, t1, t2, 0.65, 0.1, 0.0, dt, pair_id);
+                    pair_id += 1;
+                    let row = ContactRow::build(&pb, &bodies, [Vec3::new(0.15, 0.4, 0.0), Vec3::new(-0.15, 0.4, 0.0)], 0.06, Impulse::default(), 0);
+                    if row.bias > 0.0 {
+                        eqs.pos_rows.push(eqs.rows.len() as u32);
+                    }
+                    eqs.rows.push(row);
+                }
+            }
+            // Add an external constraint coupling body 0 and body 6 to test external -> contact wake.
+            let mut ext = Row::point([0, 6], [Vec3::ZERO, Vec3::Y], Vec3::X, 1.0, [-10.0, 10.0]);
+            ext.impulse = 0.25;
+            eqs.external.push((0, Equation::new(ext, &bodies)));
+            (bodies, eqs)
+        };
+
+        let (mut gated_bodies, mut gated_eqs) = build_scene();
+        let (mut ref_bodies, mut ref_eqs) = build_scene();
+
+        gated_eqs.solve(&mut gated_bodies.velocity, &mut gated_bodies.correction);
+
+        // Reference: ungated 12 velocity sweeps + 4 position sweeps.
+        for (_, eq) in &ref_eqs.external { eq.apply(eq.row.impulse, &mut ref_bodies.velocity); }
+        for row in &ref_eqs.rows { row.apply_warm(&mut ref_bodies.velocity); }
+        for _ in 0..SWEEPS {
+            for (_, eq) in &mut ref_eqs.external { eq.solve(&mut ref_bodies.velocity); }
+            for row in &mut ref_eqs.rows { row.solve(&mut ref_bodies.velocity); }
+        }
+        for _ in 0..POSITION_SWEEPS {
+            for &idx in &ref_eqs.pos_rows {
+                let row = &mut ref_eqs.rows[idx as usize];
+                let next = (row.correction + (row.bias - row.speed_axis(row.normal, row.n_ang_j, &ref_bodies.correction)) * row.n_mass).max(0.0);
+                row.apply_axis(row.normal, row.n_ang_r, next - row.correction, &mut ref_bodies.correction);
+                row.correction = next;
+            }
+        }
+
+        for i in 0..gated_bodies.pos.len() {
+            assert_eq!(gated_bodies.velocity.linear[i].to_array().map(f32::to_bits), ref_bodies.velocity.linear[i].to_array().map(f32::to_bits), "linear mismatch body {i}");
+            assert_eq!(gated_bodies.velocity.spin[i].to_array().map(f32::to_bits), ref_bodies.velocity.spin[i].to_array().map(f32::to_bits), "spin mismatch body {i}");
+            assert_eq!(gated_bodies.correction.linear[i].to_array().map(f32::to_bits), ref_bodies.correction.linear[i].to_array().map(f32::to_bits), "corr linear mismatch body {i}");
+            assert_eq!(gated_bodies.correction.spin[i].to_array().map(f32::to_bits), ref_bodies.correction.spin[i].to_array().map(f32::to_bits), "corr spin mismatch body {i}");
+        }
+        for (i, (g, w)) in gated_eqs.rows.iter().zip(&ref_eqs.rows).enumerate() {
+            assert_eq!(g.n_impulse.to_bits(), w.n_impulse.to_bits(), "row {i} n_impulse");
+            assert_eq!(g.t_impulse[0].to_bits(), w.t_impulse[0].to_bits(), "row {i} t0");
+            assert_eq!(g.t_impulse[1].to_bits(), w.t_impulse[1].to_bits(), "row {i} t1");
+            assert_eq!(g.correction.to_bits(), w.correction.to_bits(), "row {i} corr");
+        }
     }
 }

@@ -70,7 +70,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::{frame, joints};
 use rbx_dom_weak::types::Variant;
 
-use crate::{ClassId, Engine, Hooks, InstanceId, NameId, Reflection, State, instance as core, reflection::EnumItemId, value::Value};
+use crate::{ClassId, Engine, Hooks, InstanceId, NameId, Reflection, State, reflection::EnumItemId, value::Value};
 
 /// Names and classes, resolved once at install.
 pub(super) struct Setup {
@@ -164,6 +164,12 @@ const STALE_STEP: u8 = 1;
 const STALE_MOTION: u8 = 2;
 
 impl Gravity {
+    /// Whether the physics step is currently publishing moves.
+    #[inline]
+    pub(crate) fn is_stepping(&self) -> bool {
+        self.stepping
+    }
+
     /// Whether physics has moved a part.
     pub fn moved(&self, id: InstanceId) -> bool {
         self.velocity.contains_key(&id)
@@ -253,17 +259,27 @@ pub fn install(engine: &Rc<Engine>) {
         }
     }));
     let reflection_for_property = engine.reflection.clone();
-    let mut watched = Vec::with_capacity(6);
-    watched.extend([setup.anchored, setup.cframe, setup.velocity]);
+    if legacy_flight {
+        let setup_anchored = setup.clone();
+        let reflection_anchored = reflection_for_property.clone();
+        hooks.add_property_hook_for(&[setup.anchored], Box::new(move |state, id, _| {
+            if in_workspace(state, &reflection_anchored, &setup_anchored, id) {
+                note(state, &reflection_anchored, &setup_anchored, id);
+            }
+        }));
+    }
+    let mut watched = Vec::with_capacity(5);
+    watched.extend([setup.cframe, setup.velocity]);
     watched.extend([setup.assembly_linear, setup.assembly_angular, setup.rot_velocity].into_iter().flatten());
-    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
-        if legacy_flight && name == setup.anchored && in_workspace(state, &reflection_for_property, &setup, id) {
-            note(state, &reflection_for_property, &setup, id);
-        } else if name == setup.cframe && !state.gravity.stepping && state.gravity.velocity.contains_key(&id) {
+    hooks.add_gravity_stepping_property_hook(&watched, Box::new(move |state, id, name| {
+        if state.gravity.stepping {
+            return;
+        }
+        if name == setup.cframe && state.gravity.velocity.contains_key(&id) {
             state.gravity.steered.insert(id);
-        } else if !state.gravity.stepping && (name == setup.velocity || Some(name) == setup.assembly_linear) {
+        } else if name == setup.velocity || Some(name) == setup.assembly_linear {
             assign(state, &reflection_for_property, &setup, id, name, false);
-        } else if !state.gravity.stepping && (Some(name) == setup.assembly_angular || Some(name) == setup.rot_velocity) {
+        } else if Some(name) == setup.assembly_angular || Some(name) == setup.rot_velocity {
             assign(state, &reflection_for_property, &setup, id, name, true);
         }
     }));
@@ -1135,55 +1151,82 @@ pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks,
     // (a step that moves the assembly leaves its parts for a client to work out again at their next placed read: placed_read)
     let moves = moved != Vec3::ZERO || turn != Quat::IDENTITY;
     state.gravity.stepping = true;
+    state.quiet_write = true;
+    let hook_cf = hooks.has_active_property_hooks(state, setup.cframe);
+    let hook_vel = hooks.has_active_property_hooks(state, setup.velocity);
+    let hook_al = setup.assembly_linear.is_some_and(|name| hooks.has_active_property_hooks(state, name));
+    let hook_aa = setup.assembly_angular.is_some_and(|name| hooks.has_active_property_hooks(state, name));
+    let hook_rv = setup.rot_velocity.is_some_and(|name| hooks.has_active_property_hooks(state, name));
+    let any_hooks = hook_cf || hook_vel || hook_al || hook_aa || hook_rv;
+    let has_joints = state.joints.has_components();
+    let placing_joints = has_joints && state.joints.is_placing();
+    let mut cframe_changed_count = 0u32;
+    let mut first_cframe_changed = part;
+    let mut frame_spare = state.gravity.frame_spare.take();
     for &other in component {
-        let cframe = frame::affine_of(state.dom.raw_get(other, setup.cframe));
-        let (target, velocity) = match centre {
-            Some(centre) => {
-                let target = Affine3A::from_translation(centre + moved) * Affine3A::from_quat(turn) * Affine3A::from_translation(-centre) * cframe;
-                let r = Vec3::from(target.translation) - (centre + moved);
-                (target, linear + omega.cross(r))
+        let (mask, velocity) = state.dom.write_part_motion(
+            other,
+            setup.cframe,
+            setup.velocity,
+            setup.assembly_linear,
+            setup.assembly_angular,
+            setup.rot_velocity,
+            moved,
+            turn,
+            centre,
+            linear,
+            omega,
+            &mut frame_spare,
+        );
+        if mask & crate::dom::MOTION_CFRAME != 0 {
+            if cframe_changed_count == 0 {
+                first_cframe_changed = other;
             }
-            None => (Affine3A::from_translation(moved) * cframe, linear),
-        };
-        let next = Variant::CFrame(frame::from_affine(&target));
-        let stored = match state.gravity.frame_spare.take() {
-            Some(mut spare) if Rc::strong_count(&spare) == 1 => {
-                *Rc::make_mut(&mut spare) = next;
-                spare
+            cframe_changed_count += 1;
+            super::broadphase::stored(state, reflection, other, setup.cframe);
+            if placing_joints {
+                joints::stored(state, other, setup.cframe);
             }
-            _ => Rc::new(next),
-        };
-        let previous = match state.dom.raw_get(other, setup.cframe) {
-            Some(Value::Dom(value)) if Rc::strong_count(value) == 1 => Some(value.clone()),
-            _ => None,
-        };
-        core::raw_set_unsignalled(state, reflection, hooks, other, setup.cframe, Value::Dom(stored));
-        state.gravity.frame_spare = previous;
-        core::raw_set_unsignalled(state, reflection, hooks, other, setup.velocity, frame::vector_value(velocity));
-        if let Some(name) = setup.assembly_linear {
-            core::raw_set_unsignalled(state, reflection, hooks, other, name, frame::vector_value(linear));
         }
-        for name in [setup.assembly_angular, setup.rot_velocity].into_iter().flatten() {
-            core::raw_set_unsignalled(state, reflection, hooks, other, name, frame::vector_value(omega));
+        if any_hooks && mask != 0 {
+            if hook_cf && mask & crate::dom::MOTION_CFRAME != 0 {
+                hooks.run_property_changed(state, other, setup.cframe);
+            }
+            if hook_vel && mask & crate::dom::MOTION_VELOCITY != 0 {
+                hooks.run_property_changed(state, other, setup.velocity);
+            }
+            if hook_al && mask & crate::dom::MOTION_ASSEMBLY_LINEAR != 0 && let Some(name) = setup.assembly_linear {
+                hooks.run_property_changed(state, other, name);
+            }
+            if hook_aa && mask & crate::dom::MOTION_ASSEMBLY_ANGULAR != 0 && let Some(name) = setup.assembly_angular {
+                hooks.run_property_changed(state, other, name);
+            }
+            if hook_rv && mask & crate::dom::MOTION_ROT_VELOCITY != 0 && let Some(name) = setup.rot_velocity {
+                hooks.run_property_changed(state, other, name);
+            }
         }
         state.gravity.velocity.insert(other, linear);
         if omega != Vec3::ZERO {
             state.gravity.spin.insert(other, omega);
-        } else {
+        } else if !state.gravity.spin.is_empty() {
             state.gravity.spin.remove(&other);
         }
         set_body(state, other, velocity, omega);
         state.gravity.moving.insert(other);
         if moves {
             state.gravity.stale.insert(other, STALE_STEP);
-        } else {
+        } else if !state.gravity.stale.is_empty() {
             state.gravity.stale.remove(&other);
         }
     }
+    state.gravity.frame_spare = frame_spare;
     state.joints.motion = true;
+    state.quiet_write = false;
     state.gravity.stepping = false;
     // (the centres of mass read since the last step, worked out again where the step left the parts)
-    joints::moved(state, part);
+    if has_joints {
+        joints::published_assembly(state, part, first_cframe_changed, cframe_changed_count);
+    }
 }
 
 /// BasePart's mass and impulses: Mass, AssemblyMass, AssemblyCenterOfMass and GetMass() read the masses above; ApplyImpulse,

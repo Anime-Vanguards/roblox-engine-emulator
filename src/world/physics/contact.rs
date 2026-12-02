@@ -57,12 +57,21 @@ pub(super) struct Contacts {
 
 impl Contacts {
     pub fn pairs(&mut self, pairs: &[Pair]) {
+        if pairs.len() == self.current.len() && pairs.iter().zip(&self.current).all(|(p, (c, _))| *p == *c) {
+            return;
+        }
         std::mem::swap(&mut self.current, &mut self.previous);
         self.current.clear();
+        self.current.reserve(pairs.len());
         let mut i = 0;
+        let prev_len = self.previous.len();
         for &pair in pairs {
-            while i < self.previous.len() && self.previous[i].0 < pair { i += 1; }
-            let cache = self.previous.get(i).filter(|(p, _)| *p == pair).map_or_else(Cache::default, |(_, c)| *c);
+            while i < prev_len && self.previous[i].0 < pair { i += 1; }
+            let cache = if i < prev_len && self.previous[i].0 == pair {
+                self.previous[i].1
+            } else {
+                Cache::default()
+            };
             self.current.push((pair, cache));
         }
     }

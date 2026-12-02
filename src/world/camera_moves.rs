@@ -497,7 +497,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors, camera_cla
     let (cframe, focus, finished) = (names.cframe, names.focus, names.finished);
     let mut hooks = engine.hooks.borrow_mut();
     // A script's write mid-tween: a CFrame becomes the end, a Focus ends it at the next render step
-    hooks.add_property_hook_for(&[cframe, focus], Box::new(move |state, id, name| {
+    hooks.add_camera_tween_property_hook(&[cframe, focus], Box::new(move |state, id, name| {
         if state.cameras.stepping || state.cameras.tweens.is_empty() || (name != cframe && name != focus) {
             return;
         }

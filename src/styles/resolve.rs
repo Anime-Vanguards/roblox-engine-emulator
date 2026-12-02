@@ -2358,7 +2358,7 @@ fn deliver(engine: &Engine, state: &mut State, buf: &mut PassScratch, server: bo
         }
     } else {
         let mut last_name = NameId::MAX;
-        let mut last_mask = 0u16;
+        let mut last_mask = 0u32;
         for change in changes {
             let names_slice = change.names(change_names);
             let pseudo_slice = change.pseudo(change_pseudo);

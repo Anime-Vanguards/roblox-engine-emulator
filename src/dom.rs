@@ -2863,6 +2863,242 @@ impl Dom {
     }
 }
 
+/// Bitmask returned by [`Dom::write_part_motion`] recording which properties changed.
+pub const MOTION_CFRAME: u8 = 1 << 0;
+pub const MOTION_VELOCITY: u8 = 1 << 1;
+pub const MOTION_ASSEMBLY_LINEAR: u8 = 1 << 2;
+pub const MOTION_ASSEMBLY_ANGULAR: u8 = 1 << 3;
+pub const MOTION_ROT_VELOCITY: u8 = 1 << 4;
+
+impl Dom {
+    /// Bulk-publishes a physics step's CFrame and velocity updates for one BasePart with a single
+    /// slot lookup, in-place `CFrame`/`Vector3` mutation when unshared, and a single version/log
+    /// update. Preserves exact `Dom::exchange` + `Dom::bump_version_of` semantics.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_part_motion(
+        &mut self,
+        id: InstanceId,
+        cframe_name: NameId,
+        vel_name: NameId,
+        asm_lin: Option<NameId>,
+        asm_ang: Option<NameId>,
+        rot_vel: Option<NameId>,
+        moved: glam::Vec3,
+        turn: glam::Quat,
+        centre: Option<glam::Vec3>,
+        linear: glam::Vec3,
+        omega: glam::Vec3,
+        frame_spare: &mut Option<Rc<rbx_dom_weak::types::Variant>>,
+    ) -> (u8, glam::Vec3) {
+        use rbx_dom_weak::types::{self as dom, Variant};
+
+        let slot = &mut self.slots[id.index as usize];
+        assert!(slot.generation == id.generation, "stale instance id");
+        let instance = slot.instance.as_mut().expect("stale instance id");
+        let class = instance.class;
+        let props = instance.props.own_mut();
+        let mut changed_mask = 0u8;
+
+        // 1. CFrame update (in-place when Rc::strong_count == 1, 3-add translation fast path when !centre)
+        let part_velocity = match props.binary_search_by_key(&cframe_name, |(n, _)| *n) {
+            Ok(index) => match &mut props[index].1 {
+                Value::Dom(rc) if matches!(&**rc, Variant::CFrame(_)) => {
+                    let old_cf = match &**rc {
+                        Variant::CFrame(cf) => *cf,
+                        _ => unreachable!(),
+                    };
+                    let (new_cf, pv) = match centre {
+                        Some(c) => {
+                            let cur = crate::world::frame::to_affine(&old_cf);
+                            let target = glam::Affine3A::from_translation(c + moved)
+                                * glam::Affine3A::from_quat(turn)
+                                * glam::Affine3A::from_translation(-c)
+                                * cur;
+                            let r = glam::Vec3::from(target.translation) - (c + moved);
+                            (crate::world::frame::from_affine(&target), linear + omega.cross(r))
+                        }
+                        None => {
+                            let mut cf = old_cf;
+                            cf.position.x += moved.x;
+                            cf.position.y += moved.y;
+                            cf.position.z += moved.z;
+                            (cf, linear)
+                        }
+                    };
+                    if new_cf != old_cf {
+                        if let Some(Variant::CFrame(slot_cf)) = Rc::get_mut(rc) {
+                            *slot_cf = new_cf;
+                        } else {
+                            let next = Variant::CFrame(new_cf);
+                            let stored = match frame_spare.take() {
+                                Some(mut spare) if Rc::strong_count(&spare) == 1 => {
+                                    *Rc::make_mut(&mut spare) = next;
+                                    spare
+                                }
+                                _ => Rc::new(next),
+                            };
+                            *rc = stored;
+                        }
+                        changed_mask |= MOTION_CFRAME;
+                    } else if let Some(Variant::CFrame(slot_cf)) = Rc::get_mut(rc) {
+                        *slot_cf = new_cf;
+                    }
+                    pv
+                }
+                stored => {
+                    let cur = crate::world::frame::affine_of(Some(stored));
+                    let (target, pv) = match centre {
+                        Some(c) => {
+                            let target = glam::Affine3A::from_translation(c + moved)
+                                * glam::Affine3A::from_quat(turn)
+                                * glam::Affine3A::from_translation(-c)
+                                * cur;
+                            let r = glam::Vec3::from(target.translation) - (c + moved);
+                            (target, linear + omega.cross(r))
+                        }
+                        None => (glam::Affine3A::from_translation(moved) * cur, linear),
+                    };
+                    let next = Variant::CFrame(crate::world::frame::from_affine(&target));
+                    let val = Value::Dom(match frame_spare.take() {
+                        Some(mut spare) if Rc::strong_count(&spare) == 1 => {
+                            *Rc::make_mut(&mut spare) = next;
+                            spare
+                        }
+                        _ => Rc::new(next),
+                    });
+                    let same = match &*stored {
+                        Value::Nil => false,
+                        old => old.same(&val),
+                    };
+                    let old = std::mem::replace(stored, val);
+                    if let Value::Dom(prev) = old
+                        && Rc::strong_count(&prev) == 1
+                    {
+                        *frame_spare = Some(prev);
+                    }
+                    if !same {
+                        changed_mask |= MOTION_CFRAME;
+                    }
+                    pv
+                }
+            },
+            Err(index) => {
+                let default = self.defaults.get(class, cframe_name);
+                let cur = crate::world::frame::affine_of(default);
+                let (target, pv) = match centre {
+                    Some(c) => {
+                        let target = glam::Affine3A::from_translation(c + moved)
+                            * glam::Affine3A::from_quat(turn)
+                            * glam::Affine3A::from_translation(-c)
+                            * cur;
+                        let r = glam::Vec3::from(target.translation) - (c + moved);
+                        (target, linear + omega.cross(r))
+                    }
+                    None => (glam::Affine3A::from_translation(moved) * cur, linear),
+                };
+                let next = Variant::CFrame(crate::world::frame::from_affine(&target));
+                let val = Value::Dom(match frame_spare.take() {
+                    Some(mut spare) if Rc::strong_count(&spare) == 1 => {
+                        *Rc::make_mut(&mut spare) = next;
+                        spare
+                    }
+                    _ => Rc::new(next),
+                });
+                let same = default.is_some_and(|old| old.same(&val));
+                props.insert(index, (cframe_name, val));
+                if !same {
+                    changed_mask |= MOTION_CFRAME;
+                }
+                pv
+            }
+        };
+
+        // 2. Velocity Vector3 updates (in-place when stored, skipping unchanged values)
+        let mut write_vec3 = |name: NameId, v: glam::Vec3, bit: u8| {
+            let target = dom::Vector3::new(v.x, v.y, v.z);
+            match props.binary_search_by_key(&name, |(n, _)| *n) {
+                Ok(idx) => match &mut props[idx].1 {
+                    Value::Vector3(old) => {
+                        if *old != target {
+                            changed_mask |= bit;
+                        }
+                        *old = target;
+                    }
+                    stored => {
+                        let val = Value::Vector3(target);
+                        let same = match &*stored {
+                            Value::Nil => false,
+                            old => old.same(&val),
+                        };
+                        *stored = val;
+                        if !same {
+                            changed_mask |= bit;
+                        }
+                    }
+                },
+                Err(idx) => {
+                    let val = Value::Vector3(target);
+                    let same = self.defaults.get(class, name).is_some_and(|old| old.same(&val));
+                    props.insert(idx, (name, val));
+                    if !same {
+                        changed_mask |= bit;
+                    }
+                }
+            }
+        };
+
+        write_vec3(vel_name, part_velocity, MOTION_VELOCITY);
+        if let Some(name) = asm_lin {
+            write_vec3(name, linear, MOTION_ASSEMBLY_LINEAR);
+        }
+        if let Some(name) = asm_ang {
+            write_vec3(name, omega, MOTION_ASSEMBLY_ANGULAR);
+        }
+        if let Some(name) = rot_vel {
+            write_vec3(name, omega, MOTION_ROT_VELOCITY);
+        }
+
+        if changed_mask != 0 {
+            let changes = changed_mask.count_ones();
+            instance.version = instance.version.wrapping_add(changes);
+            let indexed = instance.flags & flags::INDEXED != 0;
+            self.write_version = self.write_version.wrapping_add(u64::from(changes));
+            if !self.rig_watch.is_empty() {
+                if changed_mask & MOTION_CFRAME != 0 {
+                    self.touch_rigs_for_property(id, cframe_name);
+                }
+                if changed_mask & MOTION_VELOCITY != 0 {
+                    self.touch_rigs_for_property(id, vel_name);
+                }
+                if changed_mask & MOTION_ASSEMBLY_LINEAR != 0
+                    && let Some(name) = asm_lin
+                {
+                    self.touch_rigs_for_property(id, name);
+                }
+                if changed_mask & MOTION_ASSEMBLY_ANGULAR != 0
+                    && let Some(name) = asm_ang
+                {
+                    self.touch_rigs_for_property(id, name);
+                }
+                if changed_mask & MOTION_ROT_VELOCITY != 0
+                    && let Some(name) = rot_vel
+                {
+                    self.touch_rigs_for_property(id, name);
+                }
+            }
+            if indexed {
+                self.note_written_inner(id, false);
+            }
+            if !self.world_logs.is_empty() && self.logged_classes.get(class as usize).copied().unwrap_or(false) {
+                let home = self.home(id);
+                self.log_world(home, id, true);
+            }
+        }
+
+        (changed_mask, part_velocity)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
