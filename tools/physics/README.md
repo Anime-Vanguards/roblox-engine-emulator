@@ -67,6 +67,8 @@ Add `perf` to the header tags to include the scene in the default performance su
 
 Use `perf-cohorts=idle@1-70,walking@101-170` to report separate timing windows. The bounds are inclusive PH frame numbers. The JSON timing series contains `[PH frame, wall nanoseconds, simulated delta in seconds]`. Studio nanoseconds come from the recorded phase seconds. Ree releases with the host timer provide native nanoseconds. Each cohort uses its own elapsed and simulated time in each take before the runner compares medians.
 
+The fixture can store timing triples with Brotli compression. The score JSON expands every triple. An older timing fixture can recover its frame series from the local raw cache when its scenario, prelude, frame window and recorded totals agree.
+
 `perf measure-humanoid/walking-cost` reads two archived server takes and two archived client takes. Each contains nine 70-frame windows with workload and movement observations. Its timing fixture records the measured program’s source and prelude hashes separately from the scenario used for ree. The report compares those same 630 PH frames and retains the movement witness for each population. A pose scoreboard still needs its own full trace pair.
 
 The runner enables `--physics on` when the executable supports it. For `perf`, it sums the host time spent inside the solver across the declared frames. A skipped step contributes its measured entry cost. On older builds, ree repeats fresh scenes and reads wall milliseconds from the sampled physics zone. The ratio divides the median ree time by the median Roblox time. A ratio of 0.25 means four times as fast. Timing a diverged scene describes the work that build performed.

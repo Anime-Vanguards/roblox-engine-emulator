@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { gunzipSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 import { packColumns, unpackColumns } from "./columns.mjs";
 import { here, studio, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, parseTrace } from "./trace.mjs";
@@ -132,18 +132,52 @@ export function timingTakes(truth) {
 const numericColumn = column => Array.isArray(column) && column.every(v =>
 	Number.isFinite(v) || (Array.isArray(v) && v.length === 2 && Number.isFinite(v[0]) && Number.isSafeInteger(v[1]) && v[1] > 0));
 
+function mapTimings(truth, transform) {
+	const result = { ...truth };
+	for (const key of ["takes", "timingTakes"]) {
+		if (!truth[key]) continue;
+		result[key] = truth[key].map(t => Object.fromEntries(Object.entries(t).map(([role, v]) =>
+			[role, v.timing ? { ...v, timing: transform(v.timing) } : v])));
+	}
+	return result;
+}
+
 // Labels, events, notes and categories stay readable. The 64 two-take games fixtures used
 // 6.95 MB before encoding numeric columns and about 2.21 MB with their exact decimals restored.
 export function serializeFixture(truth) {
 	const plain = JSON.stringify(truth) + "\n";
 	if (truth.numericStorage === "plain" || Buffer.byteLength(plain) < compressionThreshold) return plain;
+	const series = [];
+	const compact = mapTimings(truth, t => {
+		if (!Array.isArray(t.series)) return t;
+		const { series: rows, ...timing } = t;
+		const seriesIndex = series.push(rows) - 1;
+		return { ...timing, seriesIndex };
+	});
+	if (series.length) compact.timingSeries = brotliCompressSync(Buffer.from(JSON.stringify(series)), {
+		params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
+	}).toString("base64");
 	const packed = packColumns(truth.columns);
-	if (!packed) return plain;
-	const compressed = JSON.stringify({ ...truth, format: 2, ...packed }) + "\n";
+	if (!packed && !series.length) return plain;
+	const compressed = JSON.stringify({ ...compact, ...(packed ? { format: 2, ...packed } : {}) }) + "\n";
 	return Buffer.byteLength(compressed) < 0.9 * Buffer.byteLength(plain) ? compressed : plain;
 }
 
 export function expandFixture(raw) {
+	if (Object.hasOwn(raw, "timingSeries")) {
+		const { timingSeries, ...stored } = raw;
+		const series = JSON.parse(brotliDecompressSync(Buffer.from(timingSeries, "base64"), { maxOutputLength: 256 * 1024 * 1024 }));
+		if (!Array.isArray(series)) throw new Error("invalid timing series table");
+		raw = mapTimings(stored, t => {
+			if (!Object.hasOwn(t, "seriesIndex")) return t;
+			const { seriesIndex, ...timing } = t, rows = series[seriesIndex];
+			if (!Number.isSafeInteger(seriesIndex) || !Array.isArray(rows) || rows.length !== t.frames ||
+				rows.some((r,i) => !Array.isArray(r) || r.length !== 3 || r[0] !== (t.from ?? 1) + i ||
+					!Number.isSafeInteger(r[1]) || r[1] < 0 || !Number.isFinite(r[2]) || r[2] <= 0))
+				throw new Error("invalid packed PH timing samples");
+			return { ...timing, series: rows };
+		});
+	}
 	if (raw.format === 2) {
 		const { floatColumns, ...truth } = raw;
 		return { ...truth, format, columns: unpackColumns(truth.columns, floatColumns) };
@@ -165,7 +199,8 @@ export function readTruth(s, compact = false) {
 	if (![format, 2].includes(truth.format) || truth.studio !== studio || truth.scenarioHash !== s.hash || truth.preludeHash !== preludeHash)
 		throw new Error(`stale truth (captured Studio ${truth.studio}, scenario ${truth.scenarioHash?.slice(0, 12)}, prelude ${truth.preludeHash?.slice(0, 12)})`);
 	if (!Array.isArray(truth.takes) || truth.takes.length < 2) throw new Error("incomplete truth");
-	if (compact && truth.format !== 2) {
+	if (compact && truth.numericStorage !== "plain" && (truth.format !== 2 ||
+		[...truth.takes, ...(truth.timingTakes ?? [])].some(t => Object.values(t).some(v => Array.isArray(v.timing?.series))))) {
 		const size = fs.statSync(file).size;
 		if (size >= compressionThreshold) {
 			const text = serializeFixture(expandFixture(truth));

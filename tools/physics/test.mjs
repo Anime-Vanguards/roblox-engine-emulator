@@ -171,6 +171,17 @@ test("cohorts align by PH frame and normalize each measured window by its own si
 	assert.throws(() => windowRate([[2,1,0],[3,1,0.01]], 2, 3), /invalid timing/);
 });
 
+test("stored timing triples round trip without pose columns and reject a broken window", () => {
+	const series = Array.from({ length: 240 }, (_, i) => [51+i, 300+(i%17)*100, 0.0166666675]);
+	const take = { server: { timing: { frames: 240, from: 51, series } } };
+	const raw = { format: 1, columns: [], takes: [take, take], timingTakes: [take, take] };
+	const disk = JSON.parse(serializeFixture(raw));
+	assert.equal(typeof disk.timingSeries, "string");
+	assert.deepEqual(expandFixture(disk), raw);
+	disk.takes[0].server.timing.from = 50;
+	assert.throws(() => expandFixture(disk), /invalid packed PH/);
+});
+
 test("shared captures keep every PostSimulation delta and identify a slow take", () => {
 	const atLimit = frameCadence("0.0166666675,0 0.0333333351,0.05", 2);
 	assert.deepEqual(atLimit.dt, [0.0166666675, 0.0333333351]);
