@@ -12,6 +12,7 @@ Each scenario builds the same scene in ree and in a playing Roblox client or ser
 | `node tools/physics/run.mjs explain seed/ball-drop` | Shows ree and each Roblox take side by side at the first difference. |
 | `node tools/physics/run.mjs perf` | Scores the corpus, measures tagged scenarios and obtains any missing Roblox timings in one exclusive session. |
 | `node tools/physics/run.mjs perf vehicles measure-contact/tower-mass` | Times named scenes or groups regardless of tags. It reuses exclusive Studio timings from fixtures or the local cache and queues one exclusive session for the missing measurements. |
+| `node tools/physics/run.mjs perf --ree-only group/name --json local.json` | Measures three one-worker ree runs locally. The JSON includes each role’s PH frame, wall time in nanoseconds, simulated delta and host conditions. This command uses only the ree executable and scenario source. |
 | `node tools/physics/run.mjs capture --perf seed/ball-drop` | Refreshes the exclusive Roblox timing measurements for that scenario. |
 | `node tools/physics/run.mjs compact` | Verifies the complete references, archives them by SHA-256, and repacks the repository’s CI selection. |
 | `node tools/physics/run.mjs restore group/name` | Rebuilds a fixture from its original raw cache. Existing takes must match every observation, event and cadence value. This can recover signed zeros from older fixtures without starting Studio. |

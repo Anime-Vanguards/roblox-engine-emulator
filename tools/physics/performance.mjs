@@ -65,6 +65,28 @@ function nativeSample(s, ree, scratch, extra) {
 	return Object.fromEntries(Object.entries(clocks).map(([side, clock]) => [side, { ...timingWindow(s, summary, side, clock), host }]));
 }
 
+function nativeSamplesBySide(s, ree, scratch, extra) {
+	const first = extra.includes("--physics") ? nativeSample(s, ree, scratch, extra) : null;
+	if (!first || (s.context === "loopback" && !Object.keys(first).length)) return {};
+	const runs = [first, nativeSample(s, ree, scratch, extra), nativeSample(s, ree, scratch, extra)];
+	if (s.context !== "loopback") return { [s.context]: runs };
+	return Object.fromEntries(Object.keys(first).map(side => [side, runs.map(run => run[side])]));
+}
+
+export function localPerformance(s, ree, scratch, extra) {
+	const samples = nativeSamplesBySide(s, ree, scratch, extra);
+	const roles = s.context === "loopback" ? ["server", "client"] : [s.context];
+	const bySide = {};
+	for (const side of roles) {
+		if (!samples[side]) throw new Error(`Use a ree release with per-frame ${side} physics timing.`);
+		const runs = samples[side];
+		const rates = runs.map(t => t.wall[side] / t.simulated);
+		bySide[side] = { reeMs: median(rates), reeRange: [Math.min(...rates), Math.max(...rates)],
+			host: timingHost(runs), samples: runs };
+	}
+	return { name: s.name, sourceHash: s.hash, context: s.context, firstPH: s.perfFrom, lastPH: s.frames, bySide };
+}
+
 function rates(ree, roblox) {
 	const reeMs = ree.length ? median(ree) : null, robloxMs = median(roblox);
 	return { reeMs, robloxMs, ratio: reeMs !== null && robloxMs > 0 ? reeMs / robloxMs : null,
@@ -88,8 +110,7 @@ export function performanceFromCohorts(s, evidence, ree, scratch, extra) {
 	const sides = {}, samples = {}, byTake = {};
 	for (const [side, recorded] of Object.entries(evidence.roles)) {
 		const run = { ...s, context: side, cohorts: evidence.cohorts };
-		const first = extra.includes("--physics") ? nativeSample(run, ree, scratch, extra) : null;
-		const emulated = first ? [first, nativeSample(run, ree, scratch, extra), nativeSample(run, ree, scratch, extra)] : [];
+		const emulated = nativeSamplesBySide(run, ree, scratch, extra)[side] ?? [];
 		const cohorts = cohortReport(evidence.cohorts, emulated, recorded);
 		function across(key, count) {
 			return Array.from({ length: count }, (_, i) => {
@@ -138,13 +159,7 @@ export function performance(s, truth, ree, scratch, extra) {
 		const { value, host } = measureRee(() => profile(repeats));
 		return { ...value, host };
 	}
-	const recorded = extra.includes("--physics") ? nativeSample(s, ree, scratch, extra) : null;
-	const host = {};
-	if (recorded && (s.context !== "loopback" || Object.keys(recorded).length)) {
-		const runs = [recorded, nativeSample(s, ree, scratch, extra), nativeSample(s, ree, scratch, extra)];
-		if (s.context === "loopback") for (const side of Object.keys(recorded)) host[side] = runs.map(t => t[side]);
-		else host[s.context] = runs;
-	}
+	const host = nativeSamplesBySide(s, ree, scratch, extra);
 	const sampledSides = sides.filter(side => !host[side]);
 	let sampled = [];
 	if (sampledSides.length) {

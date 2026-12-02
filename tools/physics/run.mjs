@@ -11,7 +11,7 @@ import { attestedSession, throughQueue } from "./capture.mjs";
 import { atomic, budget, bytes, bytesAsync, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
-import { performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
+import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, storedTiming, timingFlag } from "./timing-host.mjs";
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
 
@@ -43,7 +43,7 @@ function options(argv) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
-		if (["perf", "capture", "ci", "pending", "help", "decimal"].includes(key)) opts[key] = true;
+		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only"].includes(key)) opts[key] = true;
 		else if (["takes", "workers", "ree", "json", "explain", "out", "resume", "import-timing"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
@@ -52,6 +52,8 @@ function options(argv) {
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
+	if (opts["ree-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
+		throw new Error("Use perf --ree-only [group/name] with --json file to save the local PH timings.");
 	if (opts.restore && !opts.names.length) throw new Error("Choose the recordings to restore, e.g. node tools/physics/run.mjs restore seed/spinning-cube");
 	if (opts.decimal && (!opts.compact || !opts.names.length)) throw new Error("Use compact --decimal with the names of the fixtures to store as readable decimal JSON");
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
@@ -508,7 +510,7 @@ function explain(r) {
 export async function main(argv) {
 	const opts = options(argv);
 	if (opts.help) {
-		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use --capture to retake the full selection.");
+		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
 		return;
 	}
 	const requested = opts.explain ? [opts.explain] : opts.names;
@@ -554,6 +556,27 @@ export async function main(argv) {
 		}
 		if (opts.capture) { capture(items, opts, scratch); console.log("Next: " + command); return; }
 		const timed = new Set(opts.perf ? timingSelection(items, opts.names.length > 0) : []);
+		const ree = path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
+		if (opts["ree-only"]) {
+			const { active, build } = inspectReeBinary(ree, true);
+			if (!active) throw new Error("Use --ree with a release that supports --physics on and per-frame timing.");
+			fs.mkdirSync(path.join(scratch, "empty"));
+			const rows = [];
+			for (const s of timed) {
+				try { rows.push(localPerformance(s, ree, scratch, ["--physics", "on"])); }
+				catch (error) { rows.push({ name: s.name, sourceHash: s.hash, error: error.message }); }
+			}
+			const errors = rows.filter(r => r.error);
+			console.log(`${rows.length - errors.length} timed locally with one ree worker, ${errors.length} timing errors.`);
+			for (const row of rows) {
+				if (row.error) { console.error(row.name + ": " + row.error); continue; }
+				for (const [side, data] of Object.entries(row.bySide))
+					console.log(`${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
+			}
+			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ engine: "physics on", build, rows }) + "\n");
+			if (errors.length) process.exitCode = 1;
+			return;
+		}
 		const supplemental = new Map([...timed].map(s => [s, cohortEvidence(s)]));
 		for (const [s, evidence] of supplemental) {
 			if (evidence && !s.cohorts.length) s.cohorts = evidence.cohorts;
@@ -568,7 +591,6 @@ export async function main(argv) {
 			});
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
 		}
-		const ree = path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
 		const writeScoreboard = Boolean(opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json));
 		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
 		const { active, build } = inspectReeBinary(ree, !opts.ci && (needPrevious || Boolean(opts.json)));
