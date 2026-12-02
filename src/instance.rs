@@ -1160,21 +1160,39 @@ fn leaving_descendant_events(state: &mut State, reflection: &Reflection, hooks: 
 /// AncestryChanged of every instance of the moved subtree, children before the instance (post-order, measured in Studio
 /// with the others above: A1, A2, A, B1, B, C, U for U(A(A1, A2), B(B1), C)).
 /// The subtree's AncestryChanged events, in its post-order; a script among them that came to run starts or one that left stops
-/// right after its own (a 0.747 client and server queue a start there: scripts.rs). `old_chain` is the old parent's chain.
-fn fire_ancestry_changed(state: &mut State, root: InstanceId, new_parent: Option<InstanceId>, old_chain: &[InstanceId]) {
-    let scripts = crate::scripts::watching_move(state, root);
-    if state.ancestry_signals == 0 && !scripts {
+/// right after its own (a 0.747 client and server queue a start there: scripts.rs). `old_chain` and `new_chain` are the old and
+/// current parent chains of `root`.
+fn fire_ancestry_changed(
+    state: &mut State,
+    root: InstanceId,
+    new_parent: Option<InstanceId>,
+    old_chain: &[InstanceId],
+    new_chain: &[InstanceId],
+) {
+    let plan = crate::scripts::move_plan(state, root, old_chain, new_chain);
+    if state.ancestry_signals == 0 && plan.is_none() {
         return;
     }
     let parent = new_parent.map_or(Value::Nil, Value::Instance);
+    if state.dom.at(root).children.is_empty() {
+        if state.ancestry_signals > 0
+            && let Some(signal) = existing_event(state, root, K::AncestryChanged as NameId)
+        {
+            fire_measured(state, signal, vec![Value::Instance(root), parent], SignalKind::AncestryChanged);
+        }
+        if let Some(plan) = &plan {
+            crate::scripts::moved_with(state, root, root, plan);
+        }
+        return;
+    }
     for node in state.dom.subtree_post_order(root) {
         if state.ancestry_signals > 0
             && let Some(signal) = existing_event(state, node, K::AncestryChanged as NameId)
         {
             fire_measured(state, signal, vec![Value::Instance(root), parent.clone()], SignalKind::AncestryChanged);
         }
-        if scripts {
-            crate::scripts::moved(state, node, root, old_chain);
+        if let Some(plan) = &plan {
+            crate::scripts::moved_with(state, node, root, plan);
         }
     }
 }
@@ -1539,7 +1557,12 @@ fn reparent(
     } else if inside_before && !inside_after && state.collection.tools.has_held() {
         super::services::tools::left_data_model(state, reflection, hooks, id);
     }
-    fire_ancestry_changed(state, id, new_parent, &old_chain);
+    if unchanged_before && state.dom.structure_version == sv_after_reparent {
+        fire_ancestry_changed(state, id, new_parent, &old_chain, &new_chain);
+    } else {
+        let current_chain = ancestry(state, state.dom.at(id).parent);
+        fire_ancestry_changed(state, id, new_parent, &old_chain, &current_chain);
+    }
     // (the moved instance's own Changed("Parent") and Parent property signal come last: measured with the others)
     notify_changed_events(state, reflection, hooks, id, K::Parent as NameId, None);
     if let Some((primary, models)) = released {

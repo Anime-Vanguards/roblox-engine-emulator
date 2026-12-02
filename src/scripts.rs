@@ -181,6 +181,10 @@ pub fn install(engine: &Rc<Engine>) {
         let mut state = engine.state.borrow_mut();
         state.scripts.side = side;
         state.scripts.names = names;
+        if let Some(names) = names {
+            state.dom.count_of_class(names.script);
+            state.dom.count_of_class(names.local_script);
+        }
     }
     let Some(names) = names else { return };
     // An Enabled or Disabled write of a script: a start where it runs, a stop where it ran
@@ -338,6 +342,155 @@ fn is_script(state: &State, names: &Names, id: InstanceId) -> bool {
     class == names.script || class == names.local_script
 }
 
+/// Whether `at` (whose parent is `parent`) is a container for this side's container-bound scripts
+/// (`Need::Local` on a client, `Need::Legacy` on a server).
+#[inline]
+fn is_container(
+    state: &State,
+    names: &Names,
+    side: Side,
+    character: Option<InstanceId>,
+    at: InstanceId,
+    parent: Option<InstanceId>,
+) -> bool {
+    let class = state.dom.at(at).class;
+    match side {
+        Side::Client => {
+            Some(class) == names.replicated_first
+                || Some(at) == character
+                || ((class == names.player_gui || class == names.backpack || class == names.player_scripts)
+                    && state.scripts.local_player.is_some()
+                    && parent == state.scripts.local_player)
+        }
+        Side::Server => {
+            Some(at) == state.scripts.workspace
+                || Some(class) == names.server_script_service
+                || ((class == names.player_gui || class == names.backpack)
+                    && parent.is_some_and(|parent| state.dom.at(parent).class == names.player))
+        }
+    }
+}
+
+/// Walks an ancestor chain (nearest first) to check whether it reaches `game` and whether any
+/// strict ancestor below `game` is a container for `side`.
+#[inline]
+fn chain_status(
+    state: &State,
+    names: &Names,
+    side: Side,
+    game: InstanceId,
+    character: Option<InstanceId>,
+    chain: &[InstanceId],
+) -> (bool, bool) {
+    let mut contained = false;
+    for (index, &node) in chain.iter().enumerate() {
+        if node == game {
+            return (true, contained);
+        }
+        if !contained {
+            let parent = chain.get(index + 1).copied();
+            contained = is_container(state, names, side, character, node, parent);
+        }
+    }
+    (false, false)
+}
+
+/// Precomputed per-move ancestry facts for `root` (instance.rs `fire_ancestry_changed`), avoiding
+/// repeating `old_chain`/`new_chain` container and DataModel walks for every script in `root`'s subtree.
+pub(crate) struct MovePlan {
+    names: Names,
+    side: Side,
+    game: InstanceId,
+    character: Option<InstanceId>,
+    old_in_dm: bool,
+    new_in_dm: bool,
+    old_above: bool,
+    new_above: bool,
+    old_at_or_above: bool,
+    new_at_or_above: bool,
+}
+
+/// Computes the move plan for `root` once per reparent; `None` when no script in `root`'s subtree
+/// can change running state (lets `fire_ancestry_changed` skip walking the subtree when there are no
+/// `AncestryChanged` listeners).
+pub(crate) fn move_plan(
+    state: &State,
+    root: InstanceId,
+    old_chain: &[InstanceId],
+    new_chain: &[InstanceId],
+) -> Option<MovePlan> {
+    let scripts = &state.scripts;
+    if !scripts.watching() {
+        return None;
+    }
+    let (Some(names), Some(side), Some(game)) = (scripts.names, scripts.side, scripts.game) else {
+        return None;
+    };
+    let has_local = side == Side::Client && state.dom.tracked_count(names.local_script) > 0;
+    let has_script = state.dom.tracked_count(names.script) > 0;
+    if !has_local && !has_script {
+        return None;
+    }
+    let root_inst = state.dom.at(root);
+    let has_children = !root_inst.children.is_empty();
+    let root_is_script = root_inst.class == names.script || (side == Side::Client && root_inst.class == names.local_script);
+    if !has_children && !root_is_script {
+        return None;
+    }
+    let character = match (side, scripts.local_player) {
+        (Side::Client, Some(player)) if has_local && state.dom.get(player).is_some() => {
+            state.dom.raw_get(player, names.character).and_then(Value::as_instance)
+        }
+        _ => None,
+    };
+    let (old_in_dm, old_above) = chain_status(state, &names, side, game, character, old_chain);
+    let (new_in_dm, new_above) = chain_status(state, &names, side, game, character, new_chain);
+    if !old_in_dm && !new_in_dm {
+        return None;
+    }
+    let (old_at_or_above, new_at_or_above) = if has_children {
+        let old_root = old_in_dm && (old_above || is_container(state, &names, side, character, root, old_chain.first().copied()));
+        let new_root = new_in_dm && (new_above || is_container(state, &names, side, character, root, new_chain.first().copied()));
+        (old_root, new_root)
+    } else {
+        (old_above, new_above)
+    };
+    let root_can_change = root_is_script && (old_in_dm != new_in_dm || old_above != new_above);
+    let desc_can_change = has_children && (old_in_dm != new_in_dm || old_at_or_above != new_at_or_above);
+    if !root_can_change && !desc_can_change {
+        return None;
+    }
+    Some(MovePlan {
+        names,
+        side,
+        game,
+        character,
+        old_in_dm,
+        new_in_dm,
+        old_above,
+        new_above,
+        old_at_or_above,
+        new_at_or_above,
+    })
+}
+
+/// Whether any strict ancestor of `node` strictly below `root` is a container for `plan.side`.
+#[inline]
+fn below_has_container(state: &State, node: InstanceId, root: InstanceId, plan: &MovePlan) -> bool {
+    let mut cur = state.dom.at(node).parent;
+    while let Some(at) = cur {
+        if at == root || at == plan.game {
+            return false;
+        }
+        let parent = state.dom.at(at).parent;
+        if is_container(state, &plan.names, plan.side, plan.character, at, parent) {
+            return true;
+        }
+        cur = parent;
+    }
+    false
+}
+
 /// Whether a move of `root` can start or stop a script: one may be in its tree (instance.rs reparent, before it walks the tree)
 #[inline]
 pub fn watching_move(state: &State, root: InstanceId) -> bool {
@@ -345,9 +498,47 @@ pub fn watching_move(state: &State, root: InstanceId) -> bool {
     if !scripts.watching() {
         return false;
     }
-    let Some(names) = scripts.names else { return false };
+    let (Some(names), Some(side)) = (scripts.names, scripts.side) else { return false };
+    let has_any = state.dom.tracked_count(names.script) > 0 || (side == Side::Client && state.dom.tracked_count(names.local_script) > 0);
+    if !has_any {
+        return false;
+    }
     let instance = state.dom.at(root);
     !instance.children.is_empty() || instance.class == names.script || instance.class == names.local_script
+}
+
+/// `node` of a tree whose root just moved, using precomputed `plan` from [`move_plan`] (instance.rs
+/// `fire_ancestry_changed`: after the node's AncestryChanged, in the tree's post-order).
+pub(crate) fn moved_with(state: &mut State, node: InstanceId, root: InstanceId, plan: &MovePlan) {
+    if !is_script(state, &plan.names, node) {
+        return;
+    }
+    if state.dom.get(node).is_none() || !enabled(state, &plan.names, node) {
+        return;
+    }
+    let Some(need) = need(state, &plan.names, plan.side, node) else { return };
+    let (before, after) = match need {
+        Need::Anywhere => (plan.old_in_dm, plan.new_in_dm),
+        Need::Local | Need::Legacy => {
+            if node == root {
+                (plan.old_in_dm && plan.old_above, plan.new_in_dm && plan.new_above)
+            } else if plan.old_in_dm == plan.new_in_dm && plan.old_at_or_above == plan.new_at_or_above {
+                return;
+            } else {
+                let need_below = (plan.old_in_dm && !plan.old_at_or_above) || (plan.new_in_dm && !plan.new_at_or_above);
+                let below = need_below && below_has_container(state, node, root, plan);
+                (plan.old_in_dm && (plan.old_at_or_above || below), plan.new_in_dm && (plan.new_at_or_above || below))
+            }
+        }
+    };
+    if after == before {
+        return;
+    }
+    if after {
+        start(state, node);
+    } else {
+        stop(state, node, Stop::Left);
+    }
 }
 
 /// `node` of a tree whose root just moved from under `old_chain` (instance.rs reparent: after the node's AncestryChanged, in the
@@ -376,13 +567,25 @@ pub fn moved(state: &mut State, node: InstanceId, root: InstanceId, old_chain: &
 /// character's, or one out of the DataModel, starts nothing; one in the character already has started.
 pub fn character_changed(state: &mut State, player: InstanceId, character: Option<InstanceId>) {
     let scripts = &state.scripts;
-    let (Some(names), Some(Side::Client), Some(local), Some(character)) = (scripts.names, scripts.side, scripts.local_player, character) else { return };
-    if player != local || !scripts.watching() || state.dom.get(character).is_none() {
+    let (Some(names), Some(Side::Client), Some(local), Some(game), Some(character)) =
+        (scripts.names, scripts.side, scripts.local_player, scripts.game, character)
+    else {
+        return;
+    };
+    if player != local || !scripts.watching() || state.dom.tracked_count(names.local_script) == 0 || state.dom.get(character).is_none() {
+        return;
+    }
+    // Every strict descendant LocalScript of `character` is located iff `character` is `local`'s
+    // current Character and sits in the DataModel; check both once before walking descendants.
+    if state.dom.get(local).is_none()
+        || state.dom.raw_get(local, names.character).and_then(Value::as_instance) != Some(character)
+        || !state.dom.is_descendant_of(character, game)
+    {
         return;
     }
     let found = state.dom.descendants_where(character, |instance| instance.class == names.local_script);
     for script in found {
-        if enabled(state, &names, script) && !state.scripts.runs.contains_key(&script) && located(state, script, None) {
+        if enabled(state, &names, script) && !state.scripts.runs.contains_key(&script) {
             start(state, script);
         }
     }
