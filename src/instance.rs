@@ -731,6 +731,12 @@ fn notify_changed_events(state: &mut State, reflection: &Reflection, hooks: &Hoo
 /// NotifyChanged's hooks (the PropertyChanged hooks, rigid assemblies).
 fn notify_changed_hooks(state: &mut State, reflection: &Reflection, hooks: &Hooks, id: InstanceId, name: NameId, old: Option<Value>) {
     hooks.run_property_changed(state, id, name);
+    if name == K::Name as NameId
+        && !state.sched.child_waiters_empty()
+        && let Some(parent) = state.dom.at(id).parent
+    {
+        crate::scheduler::child_named(state, parent, id);
+    }
     // (CreateCollection's collections: services/collections.rs)
     if state.collection.handles.has_live() {
         super::services::collections::property_changed(state, reflection, id, name);
@@ -1531,6 +1537,9 @@ fn reparent(
         }
         for hook in &hooks.before_child_added {
             hook(state, hooks, id, old_parent, parent);
+        }
+        if !state.sched.child_waiters_empty() {
+            crate::scheduler::child_named(state, parent, id);
         }
         if is_any_tool {
             super::services::context_actions::tool_moved(state, reflection, id, parent, true);

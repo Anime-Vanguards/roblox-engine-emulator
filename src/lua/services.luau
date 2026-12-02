@@ -1546,28 +1546,29 @@ end))
 -- tools/parity/probes/loopback/remote_callback_errors.luau (its BindableFunction rows), engine_threads.luau. (Here at the end:
 -- the stubs above keep their line numbers.)
 local RunOwn = R.RunOwn
-local function Answer(Outcome)
-	if Outcome[1] then if Outcome.Crossed then R.CrossNext() end -- (a callback of another VM: the results' copy crosses, lua/vms.rs)
-		return table.unpack(Outcome, 2, Outcome.n)
+local function Finish(Ok, ...)
+	if Ok then
+		return ...
 	end
-	error(if type(Outcome[2]) == "string" then Outcome[2] else "", 0)
+	local Err = ...
+	error(if type(Err) == "string" then Err else "", 0)
 end
--- BindableFunction:Invoke: the caller waits for its callback to end (when it yielded, resumed at the next deferred point after
--- the callback's thread ends: R.Defer)
-R.InvokeOwn = function(Self, Callback, ...)
-	local Caller = coroutine.running()
-	local Outcome, Waiting
-	RunOwn(Self, Callback, function(Ended)
-		Outcome = Ended
-		if Waiting then
-			R.Defer(Caller)
-		end
-	end, ...)
-	if not Outcome then
-		Waiting = true
-		coroutine.yield()
+local function InvokeFinish(Done, ...)
+	if Done then
+		return Finish(...)
 	end
-	return Answer(Outcome)
+	return Finish(coroutine.yield())
+end
+-- BindableFunction:Invoke: the caller waits for its callback to end (when it yielded, resumed two deferred hops after
+-- the callback's thread ends via scheduler.rs InvokeHop -> InvokeResume)
+R.InvokeOwn = function(Self, Callback, ...)
+	return InvokeFinish(RunOwn(Self, Callback, coroutine.running(), ...))
+end
+local function ApartFinish(Done, ...)
+	if not Done then
+		error("thread is not yieldable", 0)
+	end
+	return Finish(...)
 end
 -- BindableFunction:Invoke from a thread that cannot yield (a metamethod, a sort comparator): the call returns what the
 -- callback returns when it ends without yielding, else raises `thread is not yieldable` while the callback goes on (a call with
@@ -1576,14 +1577,7 @@ R.InvokeApart = function(Self, Callback, ...)
 	if Self:GetActor() then
 		Charge(Cost.ActorInvoke)
 	end
-	local Outcome
-	RunOwn(Self, Callback, function(Ended)
-		Outcome = Ended
-	end, R.CopiedArguments(...))
-	if not Outcome then
-		error("thread is not yieldable", 0)
-	end
-	return R.InvokeCopied(Answer(Outcome))
+	return R.InvokeCopied(ApartFinish(RunOwn(Self, Callback, nil, R.CopiedArguments(...))))
 end
 
 -- A method's ContentId argument (a string, as it is): nil raises "Argument 1 missing or nil", anything else "Unable to cast <value>

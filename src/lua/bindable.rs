@@ -666,6 +666,37 @@ pub fn copied(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usize, 
 
 /// [`copied`], for a receiver in another VM than the sender's when `crossed` (lua/vms.rs: each function a new one that raises)
 pub fn copied_for(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usize, priced: bool, crossed: bool) -> Ret {
+    if values.is_empty() {
+        return Ok(values);
+    }
+    // Fast path when every value passes through without table/buffer/userdata copying or cross-VM wrapping.
+    if values.len() <= COPY_VALUES as usize
+        && values.iter().all(|value| match value {
+            LuaValue::Nil
+            | LuaValue::Boolean(_)
+            | LuaValue::Integer(_)
+            | LuaValue::Number(_)
+            | LuaValue::Vector(_)
+            | LuaValue::String(_) => true,
+            LuaValue::Function(_) => !crossed,
+            _ => false,
+        })
+    {
+        if priced {
+            let mut price = 0.0;
+            for value in values.iter() {
+                if let LuaValue::String(text) = value {
+                    price += STRING_SENT + text.as_bytes().len() as f64 * BYTE_SENT;
+                }
+            }
+            if price > 0.0 {
+                let price = 2.0 * price;
+                engine.state.borrow().sched.charge(price);
+                crate::boundary::add_cost(price);
+            }
+        }
+        return Ok(values);
+    }
     let mut out = LuaMultiValue::with_capacity(values.len());
     let mut tally = Tally::default();
     let (mut price, mut tables) = (0.0, 0);
@@ -844,17 +875,24 @@ pub(crate) fn callback_set(lua: &Lua, value: &LuaValue) -> LuaResult<()> {
 /// tools/parity/probes/loopback/remote_callback_threads.luau); `nested`: run inside the resumption running now (an Invoke from a
 /// script), else as a resumption of its own (a remote's call at the receive point); `current`: whether `target` still holds
 /// `callback` when a run returns (a remote's run keeps its thread only then).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback: LuaFunction, finished: LuaFunction, args: LuaMultiValue, nested: bool, current: &dyn Fn() -> bool) -> LuaResult<()> {
+/// Acquires (reusing when possible) the thread for `callback` on `target`, prepares cross-VM arguments, and runs it.
+fn start_own(
+    lua: &Lua,
+    engine: &Rc<Engine>,
+    target: &LuaValue,
+    callback: &LuaFunction,
+    mut args: LuaMultiValue,
+    nested: bool,
+) -> LuaResult<(Option<LuaTable>, u64, LuaThread, bool, crate::scheduler::Ran)> {
     ensure_callback_threads(lua)?;
     let (held, began, kept_thread) = {
         let threads = lua.app_data_ref::<CallbackThreads>().expect("callback threads");
         let began = threads.writes.get();
-        let held: Option<LuaTable> = threads.kept.raw_get(&callback)?;
+        let held: Option<LuaTable> = threads.kept.raw_get(callback)?;
         let kept_thread = match &held {
-            Some(held) => match held.raw_get::<Option<LuaThread>>(&target)? {
+            Some(held) => match held.raw_get::<Option<LuaThread>>(target)? {
                 Some(thread) => {
-                    held.raw_set(&target, LuaValue::Nil)?;
+                    held.raw_set(target, LuaValue::Nil)?;
                     Some(thread)
                 }
                 None => None,
@@ -863,18 +901,18 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
         };
         (held, began, kept_thread)
     };
-    let reused = kept_thread.and_then(|thread| super::globals::reuse_thread(lua, &thread, &callback).then_some(thread));
+    let reused = kept_thread.and_then(|thread| super::globals::reuse_thread(lua, &thread, callback).then_some(thread));
     let categories_active = super::globals::memory_categories_active();
     let thread = match reused {
         Some(thread) => {
             if categories_active {
-                let setter: Option<LuaThread> = lua.app_data_ref::<CallbackThreads>().expect("callback threads").setters.raw_get(&callback)?;
+                let setter: Option<LuaThread> = lua.app_data_ref::<CallbackThreads>().expect("callback threads").setters.raw_get(callback)?;
                 super::globals::memory_category_from(lua, &thread, setter.as_ref());
             }
             thread
         }
         None => {
-            let setter: Option<LuaThread> = lua.app_data_ref::<CallbackThreads>().expect("callback threads").setters.raw_get(&callback)?;
+            let setter: Option<LuaThread> = lua.app_data_ref::<CallbackThreads>().expect("callback threads").setters.raw_get(callback)?;
             let thread = lua.create_thread(callback.clone())?;
             // (its setter's script globals and owner tag: a 0.747 client's OnInvoke reads the setting script's, scripts.rs)
             crate::scripts::adopt_if(lua, &thread, setter.as_ref());
@@ -888,11 +926,37 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
     let crossed = nested
         && super::vms::split(engine)
         && super::vms::running_vm_for(engine, lua) != super::vms::thread_vm_for(engine, lua, &thread);
-    let mut args = args;
     if crossed {
         super::vms::cross_args(lua, engine, &mut args)?;
     }
-    let ran = if nested { crate::scheduler::resume_own(lua, engine, &thread, args, crate::scheduler::Report::Callback) } else { crate::scheduler::resume_apart(lua, engine, &thread, args, crate::scheduler::Report::Callback) };
+    let ran = if nested {
+        crate::scheduler::resume_own(lua, engine, &thread, args, crate::scheduler::Report::Callback)
+    } else {
+        crate::scheduler::resume_apart(lua, engine, &thread, args, crate::scheduler::Report::Callback)
+    };
+    Ok((held, began, thread, crossed, ran))
+}
+
+fn keep_returned_thread(lua: &Lua, target: &LuaValue, callback: &LuaFunction, held: Option<LuaTable>, began: u64, thread: &LuaThread) -> LuaResult<()> {
+    // SAFETY: `thread` returned cleanly; clear its stack so it reads "dead" and can be reused on the next run.
+    unsafe { mlua::ffi::lua_settop(thread.state(), 0) };
+    if !written_since(lua, target, began) {
+        let held = match held {
+            Some(held) => held,
+            None => {
+                let held = lua.create_table()?;
+                lua.app_data_ref::<CallbackThreads>().expect("callback threads").kept.raw_set(callback, &held)?;
+                held
+            }
+        };
+        held.raw_set(target, thread)?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback: LuaFunction, finished: LuaFunction, args: LuaMultiValue, nested: bool, current: &dyn Fn() -> bool) -> LuaResult<()> {
+    let (held, began, thread, crossed, ran) = start_own(lua, engine, &target, &callback, args, nested)?;
     match ran {
         crate::scheduler::Ran::Yielded => {
             engine.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::Invoke { finished, crossed });
@@ -900,22 +964,46 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
         }
         outcome => {
             if let crate::scheduler::Ran::Returned(_) = outcome {
-                // (dead, its stack empty: it reads "dead", and the next run may go on it)
-                unsafe { mlua::ffi::lua_settop(thread.state(), 0) };
-                if current() && !written_since(lua, &target, began) {
-                    let held = match held {
-                        Some(held) => held,
-                        None => {
-                            let held = lua.create_table()?;
-                            lua.app_data_ref::<CallbackThreads>().expect("callback threads").kept.raw_set(&callback, &held)?;
-                            held
-                        }
-                    };
-                    held.raw_set(&target, &thread)?;
+                if current() {
+                    keep_returned_thread(lua, &target, &callback, held, began, &thread)?;
+                } else {
+                    // SAFETY: `thread` returned cleanly; clear its stack so it reads "dead".
+                    unsafe { mlua::ffi::lua_settop(thread.state(), 0) };
                 }
             }
             finished.call(crate::scheduler::pack_outcome_for(lua, outcome, crossed)?)
         }
+    }
+}
+
+/// Direct `R.RunOwn(Self, Callback, Caller, ...)` for `BindableFunction:Invoke`: returns
+/// `(true, true, ...values)` on sync return, `(true, false, err)` on sync error, or `(false)` on
+/// yield (queueing `InvokeHop` -> `InvokeResume` directly to `caller` when the callback ends),
+/// avoiding the per-call Luau closure, Outcome table, `finished.call` re-entry, and `table.unpack`.
+pub(crate) fn run_own_direct(
+    lua: &Lua,
+    engine: &Rc<Engine>,
+    target: LuaValue,
+    callback: LuaFunction,
+    caller: Option<LuaThread>,
+    args: LuaMultiValue,
+) -> LuaResult<LuaMultiValue> {
+    let (held, began, thread, crossed, ran) = start_own(lua, engine, &target, &callback, args, true)?;
+    match ran {
+        crate::scheduler::Ran::Yielded => {
+            engine.state.borrow_mut().sched.await_end(&thread, crate::scheduler::ThreadEnd::InvokeCaller { caller, crossed });
+            Ok(LuaMultiValue::from_iter([LuaValue::Boolean(false)]))
+        }
+        crate::scheduler::Ran::Returned(mut values) => {
+            keep_returned_thread(lua, &target, &callback, held, began, &thread)?;
+            if crossed && values.iter().any(|value| matches!(value, LuaValue::Function(_) | LuaValue::Table(_))) {
+                super::vms::cross_next();
+            }
+            values.push_front(LuaValue::Boolean(true));
+            values.push_front(LuaValue::Boolean(true));
+            Ok(values)
+        }
+        crate::scheduler::Ran::Raised(err) => Ok(LuaMultiValue::from_iter([LuaValue::Boolean(true), LuaValue::Boolean(false), err])),
     }
 }
 

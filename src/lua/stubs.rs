@@ -699,9 +699,9 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let e = engine.clone();
     r.set(
         "GetCallback",
-        super::lua_fn(lua, move |_, (target, name): (LuaValue, String)| {
+        super::lua_fn(lua, move |_, (target, name): (LuaValue, LuaString)| {
             let id = instance_of(&target)?;
-            let Some(name) = e.reflection.name_id(&name) else { return Ok(LuaValue::Nil) };
+            let Some(name) = e.reflection.name_id_bytes(&name.as_bytes()) else { return Ok(LuaValue::Nil) };
             Ok(e.state.borrow().dom.at(id).callback(name).cloned().unwrap_or(LuaValue::Nil))
         })?,
     )?;
@@ -887,15 +887,15 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         None => run_as_slow,
     };
     r.set("RunAs", run_as)?;
-    // A BindableFunction's callback run on a thread of its own, its outcome handed to Finished (lua/bindable.rs run_own), priced
-    // as a client's Invoke: cost.rs BINDABLE_INVOKE
+    // A BindableFunction's callback run on a thread of its own, returning `(true, true, ...)` / `(true, false, err)` / `(false)`
+    // directly without a Luau closure or Outcome table (lua/bindable.rs run_own_direct), priced as a client's Invoke: cost.rs BINDABLE_INVOKE
     let e = engine.clone();
     r.set(
         "RunOwn",
-        super::lua_fn(lua, move |lua, (target, callback, finished, args): (LuaValue, LuaFunction, LuaFunction, LuaMultiValue)| {
+        super::lua_fn(lua, move |lua, (target, callback, caller, args): (LuaValue, LuaFunction, Option<LuaThread>, LuaMultiValue)| {
             e.state.borrow().sched.charge(crate::cost::BINDABLE_INVOKE);
             crate::boundary::add_cost(crate::cost::BINDABLE_INVOKE);
-            super::bindable::run_own(lua, &e, target, callback, finished, args, true, &|| true)
+            super::bindable::run_own_direct(lua, &e, target, callback, caller, args)
         })?,
     )?;
     // BindableFunction:Invoke's copies of its callback's results and of its arguments (lua/bindable.rs), whose tables
