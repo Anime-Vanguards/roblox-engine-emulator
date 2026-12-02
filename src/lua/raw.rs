@@ -405,6 +405,87 @@ fn member_ic_slot(class: ClassId, name: NameId) -> usize {
     ((class as usize).wrapping_mul(0x9e37_79b9) ^ (name as usize)) & MEMBER_IC_MASK
 }
 
+/// Single-ownership handle to the VM's registry-rooted bridge table (slot 1 transfers values between
+/// Rust/mlua and a Luau C stack with zero pcall or closure allocation). Holding an `Rc<BridgeSlot>`
+/// keeps the `LuaRegistryKey` alive so `registry_ref` cannot be unreffed or recycled while any holder
+/// (`Api` or `globals::ReuseBridge`) still uses it.
+pub(crate) struct BridgeSlot {
+    table: LuaTable,
+    registry_ref: c_int,
+    _key: LuaRegistryKey,
+}
+
+impl BridgeSlot {
+    fn new(lua: &Lua) -> LuaResult<Self> {
+        let table = lua.create_table()?;
+        let key = lua.create_registry_value(table.clone())?;
+        let registry_ref = key.id();
+        Ok(Self { table, registry_ref, _key: key })
+    }
+
+    #[inline]
+    pub(crate) fn registry_ref(&self) -> c_int {
+        self.registry_ref
+    }
+
+    /// Pushes an mlua value onto `state` through the bridge table (zero Luau heap allocations, zero pcall).
+    /// Returns `false` (leaving `state`'s stack height unchanged) if the stack cannot hold 3 slots or
+    /// storing into the bridge slot fails.
+    ///
+    /// # Safety
+    /// `state` must be a live thread of the VM that created this [`BridgeSlot`]. Stack capacity for
+    /// 3 slots is checked in-code.
+    #[must_use]
+    pub(crate) unsafe fn push<V: mlua::IntoLua>(&self, state: *mut ffi::lua_State, value: V) -> bool {
+        #[cfg(debug_assertions)]
+        let top_before = unsafe { ffi::lua_gettop(state) };
+        if unsafe { ffi::lua_checkstack(state, 3) } == 0 {
+            return false;
+        }
+        if self.table.raw_set(1, value).is_err() {
+            return false;
+        }
+        unsafe {
+            let kind = ffi::lua_rawgeti_(state, REGISTRY, self.registry_ref);
+            debug_assert_eq!(kind, ffi::LUA_TTABLE, "BridgeSlot registry ref must hold the bridge table");
+            ffi::lua_rawgeti_(state, -1, 1);
+            ffi::lua_pushnil(state);
+            ffi::lua_rawseti_(state, -3, 1);
+            ffi::lua_remove(state, -2);
+            #[cfg(debug_assertions)]
+            debug_assert_eq!(ffi::lua_gettop(state), top_before + 1, "BridgeSlot::push must grow stack by 1");
+        }
+        true
+    }
+
+    /// Pops the top value from `state` as an mlua value through the bridge table (zero pcall).
+    ///
+    /// # Safety
+    /// `state` must be a live thread of the VM that created this [`BridgeSlot`] with at least 1 value
+    /// on the stack. Stack capacity for 1 free slot is checked in-code.
+    pub(crate) unsafe fn pop(&self, state: *mut ffi::lua_State) -> LuaResult<LuaValue> {
+        #[cfg(debug_assertions)]
+        let top_before = unsafe { ffi::lua_gettop(state) };
+        #[cfg(debug_assertions)]
+        debug_assert!(top_before >= 1, "BridgeSlot::pop requires at least 1 value on the stack");
+        if unsafe { ffi::lua_checkstack(state, 1) } == 0 {
+            return Err(LuaError::StackError);
+        }
+        unsafe {
+            let kind = ffi::lua_rawgeti_(state, REGISTRY, self.registry_ref);
+            debug_assert_eq!(kind, ffi::LUA_TTABLE, "BridgeSlot registry ref must hold the bridge table");
+            ffi::lua_insert(state, -2);
+            ffi::lua_rawseti_(state, -2, 1);
+            ffi::lua_pop(state, 1);
+            #[cfg(debug_assertions)]
+            debug_assert_eq!(ffi::lua_gettop(state), top_before - 1, "BridgeSlot::pop must shrink stack by 1");
+        }
+        let value = self.table.raw_get(1);
+        let _ = self.table.raw_set(1, LuaValue::Nil);
+        value
+    }
+}
+
 /// Per-engine state of the raw Instance API (one per Lua state; payloads point at it).
 pub struct Api {
     engine: *const Engine,
@@ -418,8 +499,8 @@ pub struct Api {
     enum_ids: LuaTable,
     signals: LuaTable,
     functions: LuaTable,
-    /// Hands a stack value to Rust as an mlua value (slot 1)
-    bridge: LuaTable,
+    /// Shared registry-rooted bridge table (slot 1) owned alongside `globals::ReuseBridge`
+    bridge: Rc<BridgeSlot>,
     create: RefCell<Option<LuaFunction>>,
     /// Direct-mapped inline cache in front of `members` (avoids RefCell borrow + hash lookup on hits).
     member_ic: Box<[Cell<(u64, Member)>]>,
@@ -451,37 +532,20 @@ impl Api {
     ///
     /// # Safety
     /// `state` must be a live thread of this API's VM. Stack capacity for 3 slots is checked in-code.
+    #[must_use]
     pub(crate) unsafe fn push_bridged<V: mlua::IntoLua>(&self, state: *mut ffi::lua_State, value: V) -> bool {
-        if unsafe { ffi::lua_checkstack(state, 3) } == 0 {
-            return false;
-        }
-        if self.bridge.raw_set(1, value).is_err() {
-            return false;
-        }
-        unsafe {
-            ffi::lua_rawgeti_(state, REGISTRY, self.refs.bridge);
-            ffi::lua_rawgeti_(state, -1, 1);
-            ffi::lua_pushnil(state);
-            ffi::lua_rawseti_(state, -3, 1);
-            ffi::lua_remove(state, -2);
-        }
-        true
+        // SAFETY: caller guarantees `state` belongs to this API's VM; `self.bridge` owns its registry key.
+        unsafe { self.bridge.push(state, value) }
     }
 
     /// Pops the top value from `state` as an mlua value through the bridge table (zero pcall).
     ///
     /// # Safety
-    /// `state` must be a live thread of this API's VM with at least 1 value on the stack and 1 free stack slot.
+    /// `state` must be a live thread of this API's VM with at least 1 value on the stack. Stack capacity
+    /// for 1 free slot is checked in-code.
     pub(crate) unsafe fn pop_bridged(&self, state: *mut ffi::lua_State) -> LuaResult<LuaValue> {
-        unsafe {
-            ffi::lua_rawgeti_(state, REGISTRY, self.refs.bridge);
-            ffi::lua_insert(state, -2);
-            ffi::lua_rawseti_(state, -2, 1);
-            ffi::lua_pop(state, 1);
-        }
-        let value: LuaValue = self.bridge.raw_get(1)?;
-        let _ = self.bridge.raw_set(1, LuaValue::Nil);
-        Ok(value)
+        // SAFETY: caller guarantees `state` belongs to this API's VM and has at least 1 value on the stack.
+        unsafe { self.bridge.pop(state) }
     }
 
     /// Charges script work to the work clock (crate::cost).
@@ -624,7 +688,8 @@ pub fn api(engine: &Engine) -> Option<Rc<Api>> {
 /// Pushes an mlua value onto `state` through the engine's raw bridge table (zero pcall).
 ///
 /// # Safety
-/// `state` must be a live thread of `engine`'s VM with at least 2 free stack slots.
+/// `state` must be a live thread of `engine`'s VM. Stack capacity for 3 slots is checked in-code.
+#[must_use]
 pub(crate) unsafe fn push_bridged<V: mlua::IntoLua>(state: *mut ffi::lua_State, engine: &Engine, value: V) -> bool {
     let refs = engine.lua.borrow();
     let Some(api) = refs.raw.as_deref() else { return false };
@@ -635,7 +700,8 @@ pub(crate) unsafe fn push_bridged<V: mlua::IntoLua>(state: *mut ffi::lua_State, 
 /// Pops the top value from `state` as an mlua value through the engine's raw bridge table (zero pcall).
 ///
 /// # Safety
-/// `state` must be a live thread of `engine`'s VM with at least 1 value on the stack and 1 free stack slot.
+/// `state` must be a live thread of `engine`'s VM with at least 1 value on the stack. Stack capacity
+/// for 1 free slot is checked in-code.
 pub(crate) unsafe fn pop_bridged(state: *mut ffi::lua_State, engine: &Engine) -> Option<LuaResult<LuaValue>> {
     let refs = engine.lua.borrow();
     let api = refs.raw.as_deref()?;
@@ -724,8 +790,9 @@ pub fn install(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let (enum_ids, enum_ids_ref) = registry_table(lua, &mut keys, None)?;
     let (signals, signals_ref) = registry_table(lua, &mut keys, None)?;
     let (functions, functions_ref) = registry_table(lua, &mut keys, None)?;
-    let (bridge, bridge_ref) = registry_table(lua, &mut keys, None)?;
-    super::globals::install_reuse_bridge(lua, bridge.clone(), bridge_ref);
+    let bridge = Rc::new(BridgeSlot::new(lua)?);
+    let bridge_ref = bridge.registry_ref();
+    super::globals::install_reuse_bridge(lua, bridge.clone());
 
     // Fallbacks (mlua functions called from C): (value, message, level) / (message, level)
     let e = engine.clone();
@@ -1373,13 +1440,9 @@ unsafe fn push_value(state: *mut ffi::lua_State, api: &Api, dom_state: &State, _
                 crate::profiler::caches::miss(crate::profiler::caches::Cache::Values);
                 let Some(lua) = api.lua.try_upgrade() else { return false };
                 let Ok(converted) = super::convert::to_lua(&lua, api.engine(), value) else { return false };
-                if api.bridge.raw_set(1, converted).is_err() {
+                if !api.push_bridged(state, converted) {
                     return false;
                 }
-                ffi::lua_rawgeti_(state, REGISTRY, api.refs.bridge);
-                ffi::lua_rawgeti_(state, -1, 1);
-                ffi::lua_remove(state, -2);
-                let _ = api.bridge.raw_set(1, LuaValue::Nil);
             }
             Some(_) => return false,
         }
@@ -1761,15 +1824,19 @@ unsafe fn bridged_coerce(
     index: c_int,
 ) -> Option<Value> {
     unsafe {
-        ffi::lua_rawgeti_(state, REGISTRY, api.refs.bridge);
+        if ffi::lua_checkstack(state, 2) == 0 {
+            return None;
+        }
+        let kind = ffi::lua_rawgeti_(state, REGISTRY, api.bridge.registry_ref());
+        debug_assert_eq!(kind, ffi::LUA_TTABLE, "BridgeSlot registry ref must hold the bridge table");
         ffi::lua_pushvalue(state, index);
         ffi::lua_rawseti_(state, -2, 1);
         ffi::lua_pop(state, 1);
     }
     let lua = api.lua.try_upgrade()?;
-    let value: LuaValue = api.bridge.raw_get(1).ok()?;
+    let value: LuaValue = api.bridge.table.raw_get(1).ok()?;
     let coerced = super::convert::coerce(&lua, engine, info, &value).ok();
-    let _ = api.bridge.raw_set(1, LuaValue::Nil);
+    let _ = api.bridge.table.raw_set(1, LuaValue::Nil);
     coerced
 }
 

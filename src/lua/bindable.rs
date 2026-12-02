@@ -505,13 +505,31 @@ fn rebuild_with(lua: &Lua, sent: &Sent, crossed: bool) -> LuaResult<LuaValue> {
     })
 }
 
+/// Pushes an mlua value onto `state` through the raw bridge, returning `Err(LuaError::StackError)`
+/// instead of silently leaving the stack one slot short if the bridge push fails.
+///
+/// # Safety
+/// `state` must be a live thread of `engine`'s VM.
+#[inline]
+unsafe fn push_bridged_checked<V: mlua::IntoLua>(state: *mut ffi::lua_State, engine: &Engine, value: V) -> LuaResult<()> {
+    if unsafe { super::raw::push_bridged(state, engine, value) } {
+        Ok(())
+    } else {
+        Err(LuaError::StackError)
+    }
+}
+
 /// Pushes a rebuilt [`Sent`] directly onto `state`'s Luau stack without allocating per-entry mlua registry handles.
 ///
 /// # Safety
 /// `state` must be a live thread of `engine`'s VM and `engine`'s raw API must be installed.
 unsafe fn push_sent_on_stack(state: *mut ffi::lua_State, lua: &Lua, engine: &Engine, sent: &Sent, crossed: bool) -> LuaResult<()> {
+    #[cfg(debug_assertions)]
+    let top_before = unsafe { ffi::lua_gettop(state) };
     unsafe {
-        ffi::luaL_checkstack(state, 5, c"rebuild".as_ptr());
+        if ffi::lua_checkstack(state, 5) == 0 {
+            return Err(LuaError::StackError);
+        }
         match sent {
             Sent::Value(LuaValue::Function(_)) if crossed => super::vms::push_foreign(state),
             Sent::Value(LuaValue::Nil) => ffi::lua_pushnil(state),
@@ -525,18 +543,18 @@ unsafe fn push_sent_on_stack(state: *mut ffi::lua_State, lua: &Lua, engine: &Eng
             }
             Sent::Value(LuaValue::UserData(held)) if held.is::<super::shared_table::LSharedTable>() => {
                 let value = LuaValue::UserData(super::shared_table::fresh_handle(lua, held)?);
-                super::raw::push_bridged(state, engine, &value);
+                push_bridged_checked(state, engine, &value)?;
             }
             Sent::Value(LuaValue::UserData(held)) if held.is::<super::types::LInstanceHandle>() => {
                 let value = super::types::copy_instance_handle(lua, held)?;
-                super::raw::push_bridged(state, engine, &value);
+                push_bridged_checked(state, engine, &value)?;
             }
             Sent::Value(value) => {
                 if let Some(user) = super::users::of(value) {
                     let built = super::users::value(lua, user)?;
-                    super::raw::push_bridged(state, engine, &built);
+                    push_bridged_checked(state, engine, &built)?;
                 } else {
-                    super::raw::push_bridged(state, engine, value);
+                    push_bridged_checked(state, engine, value)?;
                 }
             }
             Sent::Buffer(bytes) => {
@@ -570,6 +588,8 @@ unsafe fn push_sent_on_stack(state: *mut ffi::lua_State, lua: &Lua, engine: &Eng
                 }
             }
         }
+        #[cfg(debug_assertions)]
+        debug_assert_eq!(ffi::lua_gettop(state), top_before + 1, "push_sent_on_stack must push exactly 1 value");
     }
     Ok(())
 }
@@ -901,7 +921,10 @@ pub(crate) fn run_own(lua: &Lua, engine: &Rc<Engine>, target: LuaValue, callback
 
 #[cfg(test)]
 mod tests {
-    use super::{COPY_BYTES, COPY_VALUES, Tally, too_large};
+    use mlua::{ffi, prelude::*};
+
+    use super::{COPY_BYTES, COPY_VALUES, Key, Sent, Tally, push_sent_on_stack, too_large};
+    use crate::{Engine, Options};
 
     /// A copy's tally passes the guard's last value and refuses the next, and refuses a byte past [`COPY_BYTES`] with or
     /// without a value; server.luau's walk keeps the same guard
@@ -917,5 +940,46 @@ mod tests {
         assert_eq!(tally.add(COPY_BYTES as usize + 1), Err(too_large(COPY_BYTES, "bytes")));
         let line = include_str!("server.luau").lines().find(|line| line.starts_with("local COPY_VALUES = ")).expect("server.luau's guard");
         assert_eq!(line.trim_end(), format!("local COPY_VALUES = {COPY_VALUES}"));
+    }
+
+    /// `globals::ReuseBridge` shares ownership of the bridge table's `LuaRegistryKey` via `Rc<BridgeSlot>`,
+    /// so dropping `raw::Api` while the VM lives cannot free or recycle the registry slot.
+    #[test]
+    fn reuse_bridge_survives_dropping_raw_api() {
+        let engine = Engine::new(Options::default()).expect("engine");
+        let lua = Lua::new();
+        crate::lua::start(&lua, &engine).expect("start");
+        let f1: LuaFunction = lua.load("return function(x) return x + 1 end").eval().expect("f1");
+        let f2: LuaFunction = lua.load("return function(x) return x * 10 end").eval().expect("f2");
+        let thread = lua.create_thread(f1).expect("thread");
+        assert_eq!(thread.resume::<i64>(2).expect("first run"), 3);
+        assert_eq!(thread.status(), LuaThreadStatus::Finished);
+
+        // Drop `raw::Api` while the VM stays alive, then churn registry slots so any unreffed slot would be recycled.
+        engine.lua.borrow_mut().raw = None;
+        let _decoys: Vec<LuaRegistryKey> = (0..64).map(|n| lua.create_registry_value(n).expect("decoy")).collect();
+
+        assert!(crate::lua::globals::reuse_thread(&lua, &thread, &f2));
+        assert_eq!(thread.resume::<i64>(4).expect("reused run"), 40);
+    }
+
+    /// When `raw::push_bridged` returns `false`, `push_sent_on_stack` surfaces `StackError` rather than
+    /// leaving a table construction one slot short.
+    #[test]
+    fn push_sent_on_stack_surfaces_push_bridged_failure() {
+        let engine = Engine::new(Options::default()).expect("engine");
+        let lua = Lua::new();
+        crate::lua::start(&lua, &engine).expect("start");
+        let f: LuaFunction = lua.load("return function() end").eval().expect("f");
+        let sent = Sent::Table(vec![(Key::Index(1), Sent::Value(LuaValue::Function(f)))]);
+
+        // Removing `raw::Api` makes `raw::push_bridged` return `false`.
+        engine.lua.borrow_mut().raw = None;
+        let state = lua.state();
+        let top = unsafe { ffi::lua_gettop(state) };
+        let result = unsafe { push_sent_on_stack(state, &lua, &engine, &sent, false) };
+        unsafe { ffi::lua_settop(state, top) };
+        assert!(matches!(result, Err(LuaError::StackError)), "expected StackError, got {result:?}");
+        assert_eq!(unsafe { ffi::lua_gettop(state) }, top);
     }
 }

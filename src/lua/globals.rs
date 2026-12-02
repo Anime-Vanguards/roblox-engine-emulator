@@ -146,16 +146,15 @@ pub(crate) fn memory_categories_active() -> bool {
     MEMORY_CATEGORIES_SET.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Per-VM bridge table registered by `raw::install` so [`reuse_thread`] pushes a function directly
-/// onto a finished thread's empty stack without `lua.exec_raw` (zero pcall / C-closure allocation).
-struct ReuseBridge {
-    table: LuaTable,
-    registry_ref: std::ffi::c_int,
-}
+/// Per-VM shared ownership handle to `raw::install`'s registry-rooted bridge table so [`reuse_thread`]
+/// pushes a function directly onto a finished thread's empty stack without `lua.exec_raw` (zero pcall /
+/// C-closure allocation). Holding `Rc<raw::BridgeSlot>` keeps the underlying `LuaRegistryKey` alive even
+/// if `raw::Api` is dropped or reinstalled while the VM lives.
+struct ReuseBridge(Rc<super::raw::BridgeSlot>);
 
 /// Registers `raw::install`'s registry-rooted bridge table on `lua` for [`reuse_thread`].
-pub(crate) fn install_reuse_bridge(lua: &Lua, table: LuaTable, registry_ref: std::ffi::c_int) {
-    lua.set_app_data(ReuseBridge { table, registry_ref });
+pub(crate) fn install_reuse_bridge(lua: &Lua, bridge: Rc<super::raw::BridgeSlot>) {
+    lua.set_app_data(ReuseBridge(bridge));
 }
 
 /// Puts `function` at the bottom of `thread`, a thread that returned (dead, its stack empty), so a resumption calls it as a new
@@ -166,20 +165,11 @@ pub(crate) fn reuse_thread(lua: &Lua, thread: &LuaThread, function: &LuaFunction
     }
     let thread_state = thread.state();
     if let Some(bridge) = lua.app_data_ref::<ReuseBridge>() {
-        // SAFETY: `thread_state` is a live Finished thread of `lua`'s VM (`ReuseBridge` lives in `lua`'s
-        // app_data and shares `raw::install`'s registry-rooted bridge table for the lifetime of the VM).
-        // `lua_gettop(thread_state) == 0` verifies the stack is empty and `lua_checkstack(thread_state, 3) != 0`
-        // reserves 3 slots for `[bridge, function, nil]`, clearing `bridge[1]` before removing `bridge`.
+        // SAFETY: `thread_state` is a live Finished thread of `lua`'s VM; `ReuseBridge` owns an
+        // `Rc<BridgeSlot>` keeping the registry ref rooted for as long as it is used. `lua_gettop == 0`
+        // ensures the stack is empty and `BridgeSlot::push` checks 3 free slots in-code.
         unsafe {
-            if mlua::ffi::lua_gettop(thread_state) == 0
-                && mlua::ffi::lua_checkstack(thread_state, 3) != 0
-                && bridge.table.raw_set(1, function).is_ok()
-            {
-                mlua::ffi::lua_rawgeti_(thread_state, mlua::ffi::LUA_REGISTRYINDEX, bridge.registry_ref);
-                mlua::ffi::lua_rawgeti_(thread_state, -1, 1);
-                mlua::ffi::lua_pushnil(thread_state);
-                mlua::ffi::lua_rawseti_(thread_state, -3, 1);
-                mlua::ffi::lua_remove(thread_state, -2);
+            if mlua::ffi::lua_gettop(thread_state) == 0 && bridge.0.push(thread_state, function) {
                 return thread.status() == LuaThreadStatus::Resumable;
             }
         }
