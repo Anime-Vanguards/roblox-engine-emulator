@@ -1,6 +1,6 @@
 Run `node tools/physics/run.mjs` from the ree checkout to score the physics scenarios.
 
-Each scenario builds the same scene in the ree emulator and in a playing Roblox client or server. A *take* is one Roblox recording. The checked-in fixtures contain at least two takes, so anyone with Node and a release build of ree can compare poses, velocities and events.
+Each scenario builds the same scene in ree and in a playing Roblox client or server. A *take* is one Roblox recording. The runner compares ree’s poses, velocities and events with at least two takes per captured scenario. The scoreboard tells you which recordings came from the checkout and which came from the shared archive.
 
 ## Commands
 
@@ -46,7 +46,7 @@ Client traces request the simulator’s 60 Hz frame clock. A free-falling part c
 
 Server and loopback traces use the normal clock as a fallback. Clients also fall back if Studio declines the 60 Hz clock or the free-flight check fails. A frame over 1/30 simulated second or 50 ms elapsed discards a fallback take and triggers up to three retries. Exclusive performance timings always use the normal clock and keep all frames. Each new take records its clock, role and simulated dt series. Raw intervals use wall time on the normal clock and game time on the frame clock. Earlier exclusive fixtures can lack the cadence series. To compare the spinning cube and free-fall substeps on both clocks in an exclusive session, use `node tools/physics/run.mjs clock --json clock.json`.
 
-If one of two takes succeeds and Studio shuts down cleanly, the runner caches the accepted take. Repeat the same capture command to record the missing take. To recover accepted takes from an earlier incomplete batch, use `capture --resume <diagnostics-directory>` with the path printed after `Capture diagnostics`. The command verifies native session health and source hashes, imports complete takes, and records the rest. Each pair uses the same clock, and each loopback take keeps its server and client together.
+If Studio stops partway through a batch, use `capture --resume <diagnostics-directory>` with the path printed after `Capture diagnostics`. The runner checks the source, clock and native session result before it imports a completed take. It can recover takes recorded before job timeout 623 when a companion ended with native status 64 and exit code 0. If the cache supplies both takes, recovery finishes locally. Any missing takes go back to Studio. Each pair uses the same clock, and each loopback take keeps its server and client together.
 
 Capture sessions disable working-set trimming. Normal-clock clients use the simulator?s default idle-parking clock during startup. Shared jobs get 300 wall-clock seconds per request. If a job exceeds that deadline (native 623), the runner verifies the Studio build, retains completed takes, and relaunches in the same reservation. Each new take records why its role used the selected clock. The diagnostics directory keeps the earlier native reports under `lost-sessions/`.
 
