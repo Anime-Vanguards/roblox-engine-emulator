@@ -2,6 +2,17 @@ use super::poly::Placed;
 use super::{ContactPoint, Manifold};
 use glam::{DVec2, DVec3, Vec3};
 
+pub(super) fn valid(shape: &super::Shape, pose: &super::Pose) -> bool {
+    let determinant = pose.rot.determinant();
+    if !pose.pos.is_finite() || determinant <= 0.0 || !determinant.is_finite() { return false; }
+    match shape {
+        super::Shape::Ball { r } => *r > 0.0 && r.is_finite(),
+        super::Shape::Cylinder { r, half_len } => *r > 0.0 && *half_len > 0.0 && r.is_finite() && half_len.is_finite(),
+        super::Shape::Box { half } | super::Shape::Wedge { half } | super::Shape::CornerWedge { half }
+        | super::Shape::Hull { scale: half, .. } => half.cmpgt(Vec3::ZERO).all() && half.is_finite(),
+    }
+}
+
 pub(super) fn flipped(hit: bool, out: &mut Manifold) -> bool {
     if hit {
         out.normal = -out.normal;
@@ -29,13 +40,13 @@ struct Candidates {
 
 impl Candidates {
     fn add(&mut self, pos: DVec3, depth: f64, id: u32) {
-        if depth < -self.margin - self.eps {
+        if !depth.is_finite() || !pos.is_finite() || depth < -self.margin - self.eps {
             return;
         }
         let point = Candidate { pos, depth, id };
         for p in &mut self.points[..self.len] {
-            if p.pos.distance_squared(pos) <= self.eps * self.eps {
-                if id < p.id {
+            if p.id == id || p.pos.distance_squared(pos) <= self.eps * self.eps {
+                if id < p.id || (id == p.id && depth > p.depth) {
                     *p = point;
                 }
                 return;
@@ -52,7 +63,12 @@ impl Candidates {
         if self.len <= 4 {
             return;
         }
-        let deepest = (0..self.len).max_by(|&a, &b| self.points[a].depth.total_cmp(&self.points[b].depth)).unwrap();
+        let patch = &self.points[..self.len];
+        let span = patch.iter().map(|p| p.pos.distance_squared(patch[0].pos)).fold(0.0, f64::max).sqrt();
+        let depth_band = 4.0 * f64::from(f32::EPSILON) * span;
+        let depth = patch.iter().map(|p| p.depth).fold(f64::NEG_INFINITY, f64::max);
+        let deepest = (0..self.len).filter(|&i| self.points[i].depth >= depth - depth_band)
+            .min_by_key(|&i| self.points[i].id).unwrap();
         let mut best = [0; 4];
         let mut area = -1.0;
         for i in 0..self.len - 2 {
@@ -71,7 +87,13 @@ impl Candidates {
                     // The largest cross product pairs the two diagonals of the quadrilateral.
                     let measure =
                         (a - b).cross(c - d).length_squared().max((a - c).cross(b - d).length_squared()).max((a - d).cross(b - c).length_squared());
-                    if measure > area {
+                    let area_band = 16.0 * f64::from(f32::EPSILON) * measure;
+                    let ids = |indices: [usize; 4]| {
+                        let mut ids = indices.map(|q| self.points[q].id);
+                        ids.sort_unstable();
+                        ids
+                    };
+                    if measure > area + area_band || ((measure - area).abs() <= area_band && ids([deepest, i, j, k]) < ids(best)) {
                         area = measure;
                         best = [deepest, i, j, k];
                     }
@@ -140,6 +162,38 @@ impl Patch<'_> {
             Self::Point(p, _) => (p, n),
         }
     }
+    fn stable_id(self, point: DVec3, id: u32) -> u32 {
+        if let Self::Disk { center, r, id: cap, .. } = self {
+            return if (point.distance(center) - r).abs() <= 16.0 * f64::from(f32::EPSILON) * r { cap + 8 } else { cap };
+        }
+        let Self::Face(p, face) = self else { return id };
+        if let super::Shape::Box { half } = p.shape {
+            let axis = face / 2;
+            let v = p.rot.transpose() * (point - p.center);
+            let mut feature = p.face_id(face);
+            for k in [(axis + 1) % 3, (axis + 2) % 3] {
+                if (v[k].abs() - f64::from(half[k])).abs() <= 16.0 * f64::from(f32::EPSILON * half[k]) {
+                    feature |= p.face_id(k * 2 + usize::from(v[k] < 0.0));
+                }
+            }
+            return feature;
+        }
+        let limit = 8.0 * f64::from(f32::EPSILON) * p.radius();
+        let ids = p.indices(face);
+        for &i in ids {
+            if p.vertex(i).distance_squared(point) <= limit * limit { return p.vertex_id(i); }
+        }
+        for (&i, &j) in ids.iter().zip(ids.iter().cycle().skip(1)) {
+            let start = p.vertex(i);
+            let e = p.vertex(j) - start;
+            let t = (point - start).dot(e) / e.length_squared();
+            if (0.0..=1.0).contains(&t) && (start + e * t).distance_squared(point) <= limit * limit {
+                return p.edge_id(i, j);
+            }
+        }
+        id
+    }
+
     fn edge_id(self, i: usize) -> u32 {
         match self {
             Self::Line { id, .. } => id,
@@ -169,9 +223,20 @@ impl Plane {
         let (start, normal) = patch.plane(self.n);
         p + self.n * (normal.dot(start - p) / normal.dot(self.n))
     }
+    // Distance along a projected ray to the rim of the actual (possibly tilted) cap.
+    fn disk_exit(&self, disk: Patch<'_>, q: DVec2, dir: DVec2) -> f64 {
+        let Patch::Disk { center, r, axis, .. } = disk else { unreachable!() };
+        let base = self.lift(q, disk) - center;
+        let tangent = self.u * dir.x + self.v * dir.y;
+        let ray = tangent - self.n * (axis.dot(tangent) / axis.dot(self.n));
+        let b = base.dot(ray);
+        let len2 = ray.length_squared();
+        (-b + (b*b + len2 * (r*r - base.length_squared())).max(0.0).sqrt()) / len2
+    }
+
     fn classify(&self, patch: Patch<'_>, q: DVec2) -> Option<u32> {
         if let Patch::Disk { center, r, id, .. } = patch {
-            let d = q.distance(self.flat(center));
+            let d = self.lift(q, patch).distance(center);
             return (d <= r + self.eps).then_some(if (d - r).abs() <= self.eps { id + 8 } else { id });
         }
         let count = patch.len();
@@ -190,6 +255,7 @@ impl Plane {
             let a = self.flat(patch.vertex(i).0);
             let e = self.flat(patch.vertex((i + 1) % count).0) - a;
             let length = e.length();
+            if length <= self.eps { continue; }
             let cross = orientation * e.perp_dot(q - a);
             if count > 2 && cross < -self.eps * length {
                 return None;
@@ -219,13 +285,20 @@ fn contains_projection(reference: Patch<'_>, incident: Patch<'_>, n: DVec3, eps:
 }
 
 pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f64, eps: f64, out: &mut Manifold) -> bool {
+    // An edge-on sheet projects to a segment. Its supporting edge or vertex has a unique lift along n.
+    let projectable = |patch, direction| match patch {
+        Patch::Face(p, f) if p.normal(f).dot(n).abs() < 1e-10 => poly_patch(p, direction, eps),
+        _ => patch,
+    };
+    let a = projectable(a, n);
+    let b = projectable(b, -n);
     let u = n.any_orthonormal_vector();
     let plane = Plane { n, u, v: n.cross(u), eps };
     let mut candidates = Candidates { points: [Candidate::default(); 9], len: 0, eps, margin };
     let mut emit = |q: DVec2, ia: u32, ib: u32, branch: u32| {
         let pa = plane.lift(q, a);
         let pb = plane.lift(q, b);
-        candidates.add((pa + pb) * 0.5, n.dot(pa - pb), feature_id(ia, ib) ^ branch.wrapping_mul(0x27d4_eb2d));
+        candidates.add((pa + pb) * 0.5, n.dot(pa - pb), feature_id(a.stable_id(pa, ia), b.stable_id(pb, ib)) ^ branch.wrapping_mul(0x27d4_eb2d));
     };
     for (reference, incident, reverse) in [(a, b, false), (b, a, true)] {
         if contains_projection(reference, incident, n, eps) {
@@ -262,27 +335,23 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
                 for i in 0..edges {
                     let start = plane.flat(other.vertex(i).0);
                     let end = plane.flat(other.vertex((i + 1) % count).0);
-                    let e = end - start;
-                    let len = e.length();
-                    if len <= eps {
-                        continue;
-                    }
-                    let axis = e / len;
-                    let along = (c - start).dot(axis);
-                    let foot = start + axis * along;
-                    let delta = r * r - foot.distance_squared(c);
-                    if delta < -eps * (2.0 * r + eps) {
-                        continue;
-                    }
+                    // Intersect in the plane of the actual cap; a tilted disk projects to an ellipse.
+                    let start3 = plane.lift(start, p);
+                    let edge3 = plane.lift(end, p) - start3;
+                    let len = edge3.length();
+                    if len <= eps { continue; }
+                    let along = (center - start3).dot(edge3 / len);
+                    let foot = start3 + edge3 * (along / len);
+                    let delta = r * r - foot.distance_squared(center);
+                    if delta < -eps * (2.0 * r + eps) { continue; }
                     let span = delta.max(0.0).sqrt();
                     for (branch, t) in [(5, along - span), (6, along + span)] {
                         if t >= -eps && t <= len + eps {
-                            submit(start + axis * t.clamp(0.0, len), id + 8, branch);
+                            submit(start + (end - start) * (t / len).clamp(0.0, 1.0), id + 8, branch);
                         }
                     }
-                    // A circular segment can contain no cardinal point. Keep its extremum as well as both chord ends.
-                    if let Some(d) = (foot - c).try_normalize() {
-                        submit(c + d * r, id + 8, 7 + i as u32);
+                    if let Some(d) = (foot - center).try_normalize() {
+                        submit(plane.flat(center + d * r), id + 8, 7 + i as u32);
                     }
                 }
             }
@@ -293,13 +362,35 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
         let cb = plane.flat(cb);
         let d = cb - ca;
         let len = d.length();
+        if let (Patch::Disk { axis: ax, tangent, .. }, Patch::Disk { axis: bx, .. }) = (a,b)
+            && (ax.cross(n).length_squared() > 1e-18 || bx.cross(n).length_squared() > 1e-18) {
+            let frame = plane.flat(tangent).normalize();
+            let between = d.try_normalize().unwrap_or(frame);
+            let span_a = plane.disk_exit(a, ca, between);
+            let span_b = plane.disk_exit(b, cb, -between);
+            let left = (-span_a).max(len - span_b);
+            let right = span_a.min(len + span_b);
+            if left <= right {
+                let center = ca + between * (0.5 * (left + right));
+                for (i,direction) in [frame, frame.perp(), -frame, -frame.perp()].into_iter().enumerate() {
+                    let step = plane.disk_exit(a,center,direction).min(plane.disk_exit(b,center,direction));
+                    let q = center + direction * step;
+                    if let (Some(i1),Some(i2)) = (plane.classify(a,q),plane.classify(b,q)) {
+                        emit(q,i1,i2,64+i as u32);
+                    }
+                }
+            }
+        }
         if len > eps && len <= ra + rb + eps && len + ra.min(rb) + eps >= ra.max(rb) {
             let t = 0.5 * (len + (ra - rb) * (ra + rb) / len);
             let h = (ra * ra - t * t).max(0.0).sqrt();
             let u = d / len;
             let mid = ca + u * t;
-            emit(mid + u.perp() * h, ia + 8, ib + 8, 20);
-            emit(mid - u.perp() * h, ia + 8, ib + 8, 21);
+            for (q, branch) in [(mid + u.perp() * h, 20), (mid - u.perp() * h, 21)] {
+                if plane.classify(a, q).is_some() && plane.classify(b, q).is_some() {
+                    emit(q, ia + 8, ib + 8, branch);
+                }
+            }
             for (p, ix) in [(ca + u * ra, 22), (cb - u * rb, 23)] {
                 if let (Some(aid), Some(bid)) = (plane.classify(a, p), plane.classify(b, p)) {
                     emit(p, aid, bid, ix);
@@ -330,9 +421,35 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
     candidates.write(n, origin, out)
 }
 
+/// Keep the certified deepest witness when a near-aligned cap supplies a wider contact patch.
+pub(super) fn expand(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f64, eps: f64, out: &mut Manifold) {
+    let mut wider = Manifold::default();
+    if !clip(a, b, n, origin, margin, eps, &mut wider) || wider.len <= out.len { return; }
+    let seed = *out.points[..usize::from(out.len)].iter().max_by(|a,b| a.depth.total_cmp(&b.depth)).unwrap();
+    let points = &wider.points[..usize::from(wider.len)];
+    let max_depth = points.iter().map(|p| p.depth).fold(f32::NEG_INFINITY, f32::max);
+    if f64::from(seed.depth - max_depth) > 1024.0 * eps {
+        if let Some(i) = points.iter().position(|p| p.id == seed.id) {
+            wider.points[i] = seed;
+        } else if wider.len < 4 {
+            wider.points[usize::from(wider.len)] = seed;
+            wider.len += 1;
+        } else {
+            // The nearest retained vertex covers the same region of the patch.
+            let i = (0..points.len()).min_by(|&i, &j| points[i].pos.distance_squared(seed.pos)
+                .total_cmp(&points[j].pos.distance_squared(seed.pos))).unwrap();
+            wider.points[i] = seed;
+        }
+    }
+    *out = wider;
+}
+
 pub(super) fn single(origin: Vec3, normal: DVec3, point: DVec3, depth: f64, id: u32, out: &mut Manifold) -> bool {
+    let pos = (origin.as_dvec3() + point).as_vec3();
+    let depth = depth as f32;
+    if !pos.is_finite() || !depth.is_finite() || !normal.is_finite() { out.len = 0; return false; }
     out.normal = normal.as_vec3();
-    out.points[0] = ContactPoint { pos: (origin.as_dvec3() + point).as_vec3(), depth: depth as f32, id };
+    out.points[0] = ContactPoint { pos, depth, id };
     out.len = 1;
     true
 }

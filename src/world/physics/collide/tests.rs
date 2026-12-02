@@ -489,3 +489,172 @@ fn convex_hull_validation_and_displaced_local_vertices() {
     near(m.points[0].depth, 0.02);
     near(m.normal.dot(n), 1.0);
 }
+
+#[test]
+fn tilted_cylinders_keep_surface_contacts_in_both_orders() {
+    let floor = block(8.0, 0.5, 8.0);
+    let rod = cylinder(1.0, 2.0);
+    for angle in [0.0, 1e-7, 1e-5, 0.001, 0.005] {
+        for upright in [false, true] {
+            let rot = Mat3::from_rotation_z(angle + if upright { std::f32::consts::FRAC_PI_2 } else { 0.0 });
+            let body = Pose { pos: Vec3::Y * (0.47 + if upright { 2.0 } else { 1.0 }), rot };
+            for reverse in [false, true] {
+                let mut m = Manifold::default();
+                let hit = if reverse {
+                    collide(&rod, &body, &floor, &Pose::IDENTITY, 0.0, &mut m)
+                } else {
+                    collide(&floor, &Pose::IDENTITY, &rod, &body, 0.0, &mut m)
+                };
+                assert!(hit);
+                assert_eq!(m.len, if upright { 4 } else { 2 }, "angle={angle} upright={upright} reverse={reverse}");
+                let n = if reverse { -m.normal } else { m.normal };
+                let mut lo = Vec3::splat(f32::INFINITY);
+                let mut hi = Vec3::splat(f32::NEG_INFINITY);
+                for pt in &m.points[..usize::from(m.len)] {
+                    near((pt.pos + n * (pt.depth * 0.5)).y, 0.5);
+                    let local = rot.transpose() * (pt.pos - n * (pt.depth * 0.5) - body.pos);
+                    if upright {
+                        near(local.x.abs(), 2.0);
+                    } else {
+                        near(local.y.hypot(local.z), 1.0);
+                    }
+                    lo = lo.min(local);
+                    hi = hi.max(local);
+                }
+                if upright {
+                    assert!((hi.y - lo.y).min(hi.z - lo.z) > 1.3);
+                } else {
+                    assert!(hi.x - lo.x > 3.9);
+                }
+            }
+        }
+        let other = Pose { pos: Vec3::X * 3.97, rot: Mat3::from_rotation_z(angle) };
+        let mut m = Manifold::default();
+        assert!(collide(&rod, &Pose::IDENTITY, &rod, &other, 0.0, &mut m));
+        assert_eq!(m.len, 4, "cap-on-cap angle={angle} {m:?}");
+    }
+}
+
+#[test]
+fn flush_box_ids_survive_translation_rotation_and_clipped_octagons() {
+    fn ids(a: &Shape, b: &Shape, p: Pose) -> [u32; 4] {
+        let mut m = Manifold::default();
+        assert!(collide(a, &Pose::IDENTITY, b, &p, 0.0, &mut m));
+        assert_eq!(m.len, 4, "{p:?}");
+        let mut ids = m.points.map(|p| p.id);
+        ids.sort_unstable();
+        assert!(ids.windows(2).all(|p| p[0] != p[1]));
+        ids
+    }
+    let lower = block(2.0, 0.6, 1.0);
+    for (width, yaw) in [(1.0, 0.0), (0.7, 0.0), (1.0, std::f32::consts::FRAC_PI_4)] {
+        let upper = block(2.0, 0.6, width);
+        let center = Vec3::Y * 1.19;
+        let turn = Mat3::from_rotation_y(yaw);
+        let base = ids(&lower, &upper, Pose { pos: center, rot: turn });
+        for i in 0..2000 {
+            let t = i as f32 * 0.718;
+            let (s, c) = t.sin_cos();
+            let p = Pose {
+                pos: center + Vec3::new(s, 0.0, c) * 1e-6,
+                rot: turn * Mat3::from_rotation_x(c * 1e-7) * Mat3::from_rotation_z(s * 1e-7),
+            };
+            assert_eq!(ids(&lower, &upper, p), base, "width={width} yaw={yaw} frame={i}");
+        }
+    }
+}
+
+#[test]
+fn turned_flat_bricks_keep_four_points_through_tilt_and_margin() {
+    let brick = block(2.0, 0.6, 1.0);
+    for angle in [std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_4] {
+        for i in 0..2000 {
+            let (s, c) = (i as f32 * 0.613).sin_cos();
+            let p = Pose {
+                pos: Vec3::Y * 1.19,
+                rot: Mat3::from_rotation_y(angle) * Mat3::from_rotation_x(s * 1e-5) * Mat3::from_rotation_z(c * 1e-5),
+            };
+            let mut m = Manifold::default();
+            assert!(collide(&brick, &Pose::IDENTITY, &brick, &p, 0.0, &mut m));
+            assert_eq!(m.len, 4, "angle={angle} frame={i}");
+            assert!(m.normal.y > 0.99999);
+        }
+    }
+    let p = Pose { pos: Vec3::Y * 1.22, rot: Mat3::from_rotation_z(0.001) };
+    let floor = block(8.0, 0.6, 8.0);
+    let mut m = Manifold::default();
+    assert!(collide(&floor, &Pose::IDENTITY, &brick, &p, 0.05, &mut m));
+    assert_eq!(m.len, 4);
+    assert!(m.points.iter().all(|q| q.depth < 0.0 && q.depth >= -0.05));
+}
+
+#[test]
+fn sheets_edge_on_floor_wedge_and_other_sheet_have_finite_witnesses() {
+    let hull = Arc::new(
+        Hull::from_points(&[Vec3::new(-1., 0., -1.), Vec3::new(1., 0., -1.), Vec3::new(1., 0., 1.), Vec3::new(-1., 0., 1.)]).unwrap(),
+    );
+    let sheet = Shape::Hull { hull, scale: Vec3::ONE };
+    let floor = block(3., 0.5, 3.);
+    let wedge = Shape::Wedge { half: Vec3::splat(1.) };
+    let edge = Mat3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y);
+    for (other, y, expected) in [(&floor, 1.49, 2u8), (&wedge, 0.8, 1), (&sheet, 0.0, 1)] {
+        let p = Pose { pos: Vec3::Y * y, rot: edge };
+        for reverse in [false, true] {
+            let mut m = Manifold::default();
+            let hit = if reverse {
+                collide(&sheet, &p, other, &Pose::IDENTITY, 0., &mut m)
+            } else {
+                collide(other, &Pose::IDENTITY, &sheet, &p, 0., &mut m)
+            };
+            assert!(hit && m.len >= expected);
+            for pt in &m.points[..usize::from(m.len)] {
+                assert!(pt.pos.is_finite() && pt.depth.is_finite());
+            }
+            if std::ptr::eq(other, &floor) {
+                assert_eq!(m.len, 2);
+                near(m.points[0].depth, 0.01);
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_poses_and_shape_dimensions_clear_prior_contacts_in_both_orders() {
+    let box_ = block(1., 1., 1.);
+    let hull = Arc::new(Hull::from_points(&[Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z]).unwrap());
+    let test = |s: &Shape, p: Pose| {
+        for reverse in [false, true] {
+            let mut m = Manifold { len: 4, ..Manifold::default() };
+            let hit = if reverse {
+                collide(s, &p, &box_, &Pose::IDENTITY, 0., &mut m)
+            } else {
+                collide(&box_, &Pose::IDENTITY, s, &p, 0., &mut m)
+            };
+            assert!(!hit && m.len == 0);
+        }
+    };
+    for bad in [0., -1., f32::INFINITY, f32::NAN] {
+        let h = Vec3::new(1., bad, 1.);
+        for s in [
+            Shape::Ball { r: bad },
+            Shape::Cylinder { r: 1., half_len: bad },
+            Shape::Box { half: h },
+            Shape::Wedge { half: h },
+            Shape::CornerWedge { half: h },
+            Shape::Hull { hull: hull.clone(), scale: h },
+        ] {
+            test(&s, Pose::IDENTITY);
+        }
+    }
+    for p in [
+        pose(Vec3::splat(f32::NAN)),
+        pose(Vec3::splat(f32::INFINITY)),
+        Pose { pos: Vec3::ZERO, rot: Mat3::ZERO },
+        Pose { pos: Vec3::ZERO, rot: Mat3::from_cols(Vec3::X, Vec3::Y, Vec3::splat(f32::NAN)) },
+    ] {
+        test(&box_, p);
+    }
+}
+
+#[path = "verification.rs"]
+mod verification;

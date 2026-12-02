@@ -48,17 +48,21 @@ pub(super) fn ball(r: f32, pa: &Pose, shape: &Shape, pb: &Pose, margin: f32, out
 }
 
 fn patch<'a>(p: Placed<'a>, n: DVec3) -> Patch<'a> {
+    support_patch(p, n, 1e-9, 1e-11)
+}
+
+fn support_patch<'a>(p: Placed<'a>, n: DVec3, cap_sine: f64, side_sine: f64) -> Patch<'a> {
     let (r, h) = dimensions(p);
     let x = p.rot.x_axis;
     let axial = n.dot(x);
     let radial = n - axial * x;
     let s = if axial >= 0.0 { 1.0 } else { -1.0 };
     let cap = if s > 0.0 { 0x100 } else { 0x200 };
-    if radial.length_squared() < 1e-18 {
+    if radial.length_squared() < cap_sine * cap_sine {
         return Patch::Disk { center: p.center + x * (s * h), axis: x * s, tangent: p.rot.y_axis, r, id: cap };
     }
     let along = p.center + radial.normalize() * r;
-    if axial.abs() < 1e-11 {
+    if axial.abs() < side_sine {
         return Patch::Line { ends: [along - x * h, along + x * h], ids: [0x208, 0x108], id: 0x300 };
     }
     Patch::Point(along + x * (s * h), cap + 8)
@@ -470,10 +474,34 @@ pub(super) fn collide(shape_a: &Shape, pa: &Pose, shape_b: &Shape, pb: &Pose, ma
     let a = Placed::new(shape_a, pa, pa.pos);
     let b = Placed::new(shape_b, pb, pa.pos);
     let margin = f64::from(margin);
+    let hit = narrow(a, b, pa, margin, out);
+    if hit && out.len < 4 {
+        // A cap or generator tilted up to 0.01 radians still spans a resting patch.
+        // Each added point is lifted to the actual surfaces and clipped by signed depth.
+        let n = out.normal.as_dvec3().normalize();
+        let ap = support_patch(a, n, 0.01, 0.01);
+        if !matches!(ap, Patch::Point(..)) {
+            let bp = if matches!(b.shape, Shape::Cylinder { .. }) {
+                support_patch(b, -n, 0.01, 0.01)
+            } else {
+                let f = b.best_face(-n);
+                if b.normal(f).dot(-n) < 0.99995 { return hit; }
+                Patch::Face(b, f)
+            };
+            if !matches!(bp, Patch::Point(..)) && (out.len == 1 || matches!((ap, bp), (Patch::Disk { .. }, Patch::Disk { .. }))) {
+                let eps = (a.radius() + b.radius()) * 2e-11;
+                contacts::expand(ap, bp, n, pa.pos, margin, eps, out);
+            }
+        }
+    }
+    hit
+}
+
+fn narrow(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, out: &mut Manifold) -> bool {
     let scale = a.radius() + b.radius();
     let eps = scale * 2e-11;
-    let round = matches!(shape_b, Shape::Cylinder { .. });
-    if let Shape::Box { half } = shape_b
+    let round = matches!(b.shape, Shape::Cylinder { .. });
+    if let Shape::Box { half } = b.shape
         && let Some(hit) = aligned_box(a, b, pa, *half, margin, eps, out)
     {
         return hit;

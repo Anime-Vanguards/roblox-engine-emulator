@@ -10,6 +10,20 @@ enum Axis {
     Edge,
 }
 
+/// An almost-flat incident face can supply multiple valid witnesses on an edge's separating normal.
+pub(super) fn flat_patch(a: Placed<'_>, b: Placed<'_>, n: DVec3, depth: f64, margin: f64, origin: glam::Vec3, out: &mut Manifold) -> bool {
+    let (fa, fb) = (a.best_face(n), b.best_face(-n));
+    if a.normal(fa).cross(n).length_squared() > 0.0001 || b.normal(fb).cross(n).length_squared() > 0.0001 {
+        return false;
+    }
+    let eps = (a.radius() + b.radius()) * 2e-11;
+    if !contacts::clip(Patch::Face(a, fa), Patch::Face(b, fb), n, origin, margin, eps, out) { return false; }
+    let deepest = out.points[..usize::from(out.len)].iter().map(|p| f64::from(p.depth)).fold(f64::NEG_INFINITY, f64::max);
+    if (deepest - depth).abs() <= 4.0 * f64::from(f32::EPSILON) * (a.radius() + b.radius()) { return true; }
+    out.len = 0;
+    false
+}
+
 pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
     let a = Placed::new(a, pa, pa.pos);
     let b = Placed::new(b, pb, pa.pos);
@@ -73,6 +87,7 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
         return false;
     }
     let (d, n, axis) = best;
+    if (d < -eps || matches!(axis, Axis::Edge)) && flat_patch(a, b, n, d, margin, pa.pos, out) { return true; }
     if d < -eps {
         // Common supporting features certify a plane gap directly, even when it is below float32 resolution.
         if contacts::clip(contacts::poly_patch(a, n, eps), contacts::poly_patch(b, -n, eps), n, pa.pos, margin, eps, out) {

@@ -31,6 +31,17 @@ fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
     first
 }
 
+// Classify a witness by both physical box features even when their edges are flush within f32 resolution.
+fn face_feature(half: Vec3, face: usize, sign: f32, vertex: Vec3) -> u32 {
+    let mut bits = mask(face, sign);
+    for k in [(face + 1) % 3, (face + 2) % 3] {
+        if (vertex[k].abs() - half[k]).abs() <= 16.0 * f32::EPSILON * half[k] {
+            bits |= mask(k, vertex[k]);
+        }
+    }
+    bits
+}
+
 fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold) -> Option<bool> {
     if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
         return None;
@@ -107,6 +118,17 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
             }
             let n = cross * (cross.dot(t).signum() / det.sqrt());
             let m = rt * (-n);
+            let scale = a.max_element() + b.max_element();
+            if (da[ia].min(db[ib]) - depth) <= 0.0001 * scale
+                && n.cross(Vec3::AXES[n.abs().max_position()]).length_squared() < 1e-6
+                && m.cross(Vec3::AXES[m.abs().max_position()]).length_squared() < 1e-6 {
+                let (sa, sb) = (Shape::Box { half: a }, Shape::Box { half: b });
+                let left = super::poly::Placed::new(&sa, pa, pa.pos);
+                let right = super::poly::Placed::new(&sb, pb, pa.pos);
+                if super::sat::flat_patch(left, right, (pa.rot * n).as_dvec3().normalize(), f64::from(depth), f64::from(margin), pa.pos, out) {
+                    return Some(true);
+                }
+            }
             let mut left = n.signum() * a;
             left[i] = 0.0;
             let mut right = m.signum() * b;
@@ -159,9 +181,8 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     let center = t + r.col(face) * (b[face] * dir[face].signum());
     let edge1 = r.col(j) * b[j];
     let edge2 = r.col(k) * b[k];
-    let incident_face = mask(face, dir[face]);
     for (q, (s, w)) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].into_iter().enumerate() {
-        poly[q] = ClipVertex { p: center + edge1 * s + edge2 * w, incident: incident_face | mask(j, s) | mask(k, w), reference: mask(axis, sign) };
+        poly[q].p = center + edge1 * s + edge2 * w;
     }
     for i in [(axis + 1) % 3, (axis + 2) % 3] {
         for side in [-1.0, 1.0] {
@@ -170,24 +191,16 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
             if count == 0 {
                 return None;
             }
-            let bit = mask(i, side);
             let mut last = poly[count - 1];
             let mut old = a[i] - side * last.p[i];
             for &cur in &poly[..count] {
                 let d = a[i] - side * cur.p[i];
                 if (d < 0.0 && old > 0.0) || (d > 0.0 && old < 0.0) {
-                    next[len] = ClipVertex {
-                        p: last.p + (cur.p - last.p) * (old / (old - d)),
-                        incident: last.incident & cur.incident,
-                        reference: (last.reference & cur.reference) | bit,
-                    };
+                    next[len].p = last.p + (cur.p - last.p) * (old / (old - d));
                     len += 1;
                 }
                 if d >= 0.0 {
                     next[len] = cur;
-                    if d == 0.0 {
-                        next[len].reference |= bit;
-                    }
                     len += 1;
                 }
                 last = cur;
@@ -200,7 +213,9 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     let mut deep = 0;
     let mut max_depth = f32::NEG_INFINITY;
     for i in 0..len {
-        let q = poly[i];
+        let mut q = poly[i];
+        q.reference = face_feature(a, axis, sign, q.p);
+        q.incident = face_feature(b, face, dir[face], r.transpose() * (q.p - t));
         let depth = a[axis] - q.p[axis] * sign;
         if depth < -margin {
             continue;
@@ -217,6 +232,10 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     }
     let mut indices = [0, 1, 2, 3];
     if num > 4 {
+        // Pick the same corner when the depths differ only by pose round-off.
+        let depth_band = 4.0 * f32::EPSILON * (a.max_element() + b.max_element());
+        deep = (0..num).filter(|&j| a[axis] - poly[j].p[axis] * sign >= max_depth - depth_band)
+            .min_by_key(|&j| if reverse { (poly[j].incident, poly[j].reference) } else { (poly[j].reference, poly[j].incident) }).unwrap_or(deep);
         let x = (axis + 1) % 3;
         let y = (axis + 2) % 3;
         let base = poly[deep].p;
@@ -316,17 +335,17 @@ pub(super) fn boxes(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &m
                 fa |= bit << (if signs[k] < 0.0 { 3 } else { 0 });
                 fb |= bit << (if signs[k] > 0.0 { 3 } else { 0 });
             } else if mask & bit == 0 {
-                if -a[k] >= delta[k] - b[k] {
+                if -a[k] >= delta[k] - b[k] - 16.0 * f32::EPSILON * a[k] {
                     fa |= bit << 3;
                 }
-                if delta[k] - b[k] >= -a[k] {
+                if delta[k] - b[k] >= -a[k] - 16.0 * f32::EPSILON * b[k] {
                     fb |= bit << 3;
                 }
             } else {
-                if a[k] <= delta[k] + b[k] {
+                if a[k] <= delta[k] + b[k] + 16.0 * f32::EPSILON * a[k] {
                     fa |= bit;
                 }
-                if delta[k] + b[k] <= a[k] {
+                if delta[k] + b[k] <= a[k] + 16.0 * f32::EPSILON * b[k] {
                     fb |= bit;
                 }
             }
