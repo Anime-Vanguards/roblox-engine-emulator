@@ -22,6 +22,7 @@
 | `characters/tipping-seat` | A seated rider stays with the seat as a hinge tips it forward. | `humanoid`, `seat`, `hinge`, `r6`, `chaotic` |
 | `games/balancing-tray` | A servo shuttle brakes under a three-block tower. The upper block topples while the bottom rides in a pocket. | `prismatic`, `stack`, `braking`, `chaotic` |
 | `games/block-extraction` | A lateral blow ejects the centre block from an alternating eight-layer tower. | `stack`, `friction`, `impulse`, `chaotic` |
+| `games/cargo-separation` | An airborne carrier releases a parcel. The parcel collides with the tray while its carrier continues through it. | `weld`, `free-flight`, `impulse`, `catch` |
 | `games/domino-fork` | A wide tile splits an incoming row into two rows. Both ends tip. | `domino`, `branch`, `contact`, `chaotic` |
 | `games/domino-lane` | One push travels through 18 upright tiles to the last tile. | `domino`, `chain`, `contact`, `chaotic` |
 | `games/domino-spiral` | A tile tips its neighbour along a tightening spiral that passes its starting point. | `domino`, `curve`, `contact`, `chaotic` |
