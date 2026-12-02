@@ -247,11 +247,15 @@ struct Player {
     speed: f64,
     /// A position written before the played part, read until the next step takes the playhead to the part's start
     held: Option<f64>,
+    /// Counts the playhead's jumps (a start, a hold, a seek): a recording's voice of it is written again ([`graph_voices`])
+    epoch: u32,
+    /// It stopped at its natural end (not by a Stop): a recording closes its voice with `end`
+    ended: bool,
 }
 
 impl Default for Player {
     fn default() -> Self {
-        Player { inside: false, load: Load::Idle, advancing: false, position: 0.0, at: 0.0, speed: 1.0, held: None }
+        Player { inside: false, load: Load::Idle, advancing: false, position: 0.0, at: 0.0, speed: 1.0, held: None, epoch: 0, ended: false }
     }
 }
 
@@ -272,8 +276,12 @@ type AudibilityFn = fn(&State, &Engine, InstanceId, InstanceId) -> f32;
 /// The audio graph's state (world/sound.rs Sounds::audio, made at install)
 pub(crate) struct Audio {
     names: Rc<Names>,
-    /// Wire, AudioPlayer, AudioEmitter, AudioListener: while the DOM has none of them, a move costs four counter reads ([`busy`])
+    /// Wire, AudioPlayer, AudioEmitter, AudioListener: while the DOM has none of them, a move costs four counter reads ([`relevant`])
     classes: [ClassId; 4],
+    /// AudioDeviceOutput, AudioFader and the effects' Bypass (what a recording's routes read: [`route`])
+    output: ClassId,
+    fader: ClassId,
+    bypass: Option<NameId>,
     pins: FxHashMap<ClassId, (&'static [&'static str], &'static [&'static str])>,
     wires: FxHashMap<InstanceId, Wiring>,
     later: Vec<Later>,
@@ -916,6 +924,10 @@ fn set_advancing(state: &mut State, names: &Names, id: InstanceId, on: bool) {
     }
     kept.at = now;
     kept.advancing = on;
+    kept.epoch = kept.epoch.wrapping_add(1);
+    if on {
+        kept.ended = false;
+    }
     put_player(state, id, kept);
 }
 
@@ -1220,6 +1232,8 @@ pub(crate) fn step(engine: &Rc<Engine>) -> bool {
             kept.advancing = false;
             kept.position = 0.0;
             kept.at = now;
+            kept.ended = true;
+            kept.epoch = kept.epoch.wrapping_add(1);
             put_player(state, id, kept);
             fired = true;
             core::raw_set_silent(state, reflection, id, names.time_position, Value::Number(0.0));
@@ -1260,6 +1274,208 @@ pub(crate) fn due(engine: &Engine) -> bool {
         || (!audio.swept && state.dom.tracked_count(names.wire) > 0)
 }
 
+// What a recording hears
+
+/// An AudioPlayer's voice as a recording hears it ([`graph_voices`]): what reaches an AudioDeviceOutput of it, flat and through
+/// emitters and listeners, with what it plays from now.
+pub(crate) struct GraphVoice {
+    pub player: InstanceId,
+    /// The sum over its flat paths to an output of each path's fader gains (a bypassed fader 1); None: no flat path
+    pub flat: Option<f64>,
+    /// Each ear's share of the source over its paths through an AudioEmitter heard by an AudioListener: each path's gains times
+    /// the audibility and the pan to the side the emitter is on (Sound's law); None: no such path
+    pub ears: Option<[f64; 2]>,
+    /// The classes of the effects on its paths that change the sound (not bypassed), in class order
+    pub effects: Vec<ClassId>,
+    pub asset: Str,
+    pub volume: f64,
+    pub speed: f64,
+    pub position: f64,
+    pub looped: bool,
+    pub playback_region: Option<[f64; 2]>,
+    pub loop_region: Option<[f64; 2]>,
+    /// [`Player::epoch`]: a change here is a jump of the playhead
+    pub epoch: u32,
+    /// Where it ends when it is not looped: its playback region's end, or its asset's length (infinite while loading)
+    pub until: f64,
+}
+
+/// The classes a path goes through unchanged (an emitter, a listener and an output are the route's own; anything with no output
+/// pin ends a path)
+fn is_effect(audio: &Audio, class: ClassId) -> bool {
+    let names = &audio.names;
+    class != names.emitter && class != names.listener && audio.pins.get(&class).is_some_and(|(inputs, outputs)| !inputs.is_empty() && !outputs.is_empty())
+}
+
+/// The pan of a mono source heard `x` along the listener's RightVector, at audibility `a`: (left, right), Sound's law (measured
+/// alike for an AudioEmitter heard by an AudioListener: agsl kit spatial.luau, 2 sessions)
+fn ears_of(a: f64, x: f64) -> [f64; 2] {
+    let r = (2.0 - x * x).max(0.0).sqrt();
+    [a * (r - x) / 2.0, a * (r + x) / 2.0]
+}
+
+/// Where along `listener`'s RightVector `emitter` is (unit direction; 0 at the listener)
+fn side_of(state: &State, engine: &Engine, audio: &Audio, emitter: InstanceId, listener: InstanceId) -> f64 {
+    let names = &audio.names;
+    let at = |node| audio.places.get(&node).copied().unwrap_or_else(|| place_of(state, engine, names, node));
+    let (Some(from), Some(to)) = (at(emitter), at(listener)) else { return 0.0 };
+    let offset = Vec3::from(from.translation) - Vec3::from(to.translation);
+    let distance = offset.length();
+    if distance <= 0.0 {
+        return 0.0;
+    }
+    let right = Vec3::from(to.matrix3.x_axis).normalize_or_zero();
+    f64::from((offset.dot(right) / distance).clamp(-1.0, 1.0))
+}
+
+/// What reaches an output of `player`: (flat gain, ears, effects) over its paths along Connected wires to AudioDeviceOutputs
+/// (module docs, "What a recording hears"); None when no path reaches one
+type Route = (Option<f64>, Option<[f64; 2]>, Vec<ClassId>);
+
+/// Each node's targets along Connected wires, in wire order (one map for every player of a sample)
+type Outgoing = FxHashMap<InstanceId, Vec<InstanceId>>;
+
+fn outgoing(state: &State, audio: &Audio) -> Outgoing {
+    let names = &audio.names;
+    let mut outgoing = Outgoing::default();
+    let mut wires: Vec<InstanceId> = audio.wires.iter().filter(|(_, wiring)| wiring.connected).map(|(&wire, _)| wire).collect();
+    wires.sort_unstable();
+    for wire in wires {
+        if let (Some(from), Some(to)) = (instance_of(state, wire, names.source_instance), instance_of(state, wire, names.target_instance)) {
+            outgoing.entry(from).or_default().push(to);
+        }
+    }
+    outgoing
+}
+
+fn route(state: &State, engine: &Engine, audio: &Audio, outgoing: &Outgoing, listeners: &[InstanceId], player: InstanceId) -> Option<Route> {
+    let names = &audio.names;
+    let (mut flat, mut ears, mut effects) = (None::<f64>, None::<[f64; 2]>, Vec::new());
+    // (node, the path's gain, the emitter-listener pair's (audibility, side) when it went through one, depth)
+    let mut stack = vec![(player, 1.0_f64, None::<(f64, f64)>, 0u32)];
+    while let Some((node, gain, heard, depth)) = stack.pop() {
+        if depth > 64 {
+            continue;
+        }
+        let class = state.dom.at(node).class;
+        let mut gain = gain;
+        if class == audio.output {
+            // (an output out of the DataModel plays nothing: agsl kit flat.luau)
+            if !in_data_model(state, node) {
+                continue;
+            }
+            match heard {
+                None => *flat.get_or_insert(0.0) += gain,
+                Some((a, x)) => {
+                    let [left, right] = ears_of(a, x);
+                    let sum = ears.get_or_insert([0.0; 2]);
+                    sum[0] += gain * left;
+                    sum[1] += gain * right;
+                }
+            }
+            continue;
+        }
+        if class == names.emitter {
+            let group = string_of(state, node, names.group);
+            for &listener in listeners {
+                if string_of(state, listener, names.group) == group {
+                    let a = f64::from(audibility(state, engine, node, listener));
+                    let x = side_of(state, engine, audio, node, listener);
+                    stack.push((listener, gain, Some((a, x)), depth + 1));
+                }
+            }
+            continue;
+        }
+        if node != player && class != names.listener {
+            let bypassed = audio.bypass.is_some_and(|bypass| state.dom.boolean(node, bypass) == Some(true));
+            if class == audio.fader {
+                if !bypassed {
+                    gain *= number_of(state, node, names.volume, 1.0);
+                }
+            } else if is_effect(audio, class) {
+                if !bypassed && !effects.contains(&class) {
+                    effects.push(class);
+                }
+            } else {
+                // (an analyzer, a recorder, a stream reader, ...: no output)
+                continue;
+            }
+        }
+        if let Some(next) = outgoing.get(&node) {
+            for &to in next.iter().rev() {
+                stack.push((to, gain, heard, depth + 1));
+            }
+        }
+    }
+    if flat.is_none() && ears.is_none() {
+        return None;
+    }
+    effects.sort_unstable();
+    Some((flat, ears, effects))
+}
+
+/// Whether any AudioPlayer exists (a recording with none asks nothing more)
+#[inline]
+pub(crate) fn any_players(state: &State) -> bool {
+    audio(state).is_some_and(|audio| state.dom.tracked_count(audio.names.player) > 0)
+}
+
+/// Whether `player` stopped at its natural end since it last started
+pub(crate) fn ended(state: &State, player: InstanceId) -> bool {
+    audio(state).and_then(|audio| audio.players.get(&player)).is_some_and(|kept| kept.ended)
+}
+
+/// The AudioPlayers a recording hears now, in the DOM's order: each playing in the DataModel with its asset loading or loaded,
+/// whose output reaches an AudioDeviceOutput ([`GraphVoice`])
+pub(crate) fn graph_voices(state: &State, engine: &Engine) -> Vec<GraphVoice> {
+    let Some(audio) = audio(state) else { return Vec::new() };
+    let names = &audio.names;
+    let mut voices = Vec::new();
+    // (the Connected wires' map and the listeners in the DataModel, once a sample: [`route`])
+    let mut wires: Option<(Outgoing, Vec<InstanceId>)> = None;
+    for id in all_of(state, names.player) {
+        let Some(kept) = audio.players.get(&id).copied() else { continue };
+        if !kept.advancing || !kept.inside || !is_playing(state, names, id) {
+            continue;
+        }
+        let (wires, listeners) = wires.get_or_insert_with(|| {
+            let listeners = if state.dom.tracked_count(names.listener) > 0 {
+                all_of(state, names.listener).into_iter().filter(|&listener| in_data_model(state, listener)).collect()
+            } else {
+                Vec::new()
+            };
+            (outgoing(state, audio), listeners)
+        });
+        let Some((flat, ears, effects)) = route(state, engine, audio, wires, listeners, id) else { continue };
+        let length = match kept.load {
+            Load::Ready(length) => length,
+            _ => 60_000.0,
+        };
+        let region = |name| match state.dom.raw_get(id, name) {
+            Some(Value::NumberRange(range)) => (f64::from(range.min), f64::from(range.max)),
+            _ => (0.0, 60_000.0),
+        };
+        let (playback, looped_part) = (region(names.playback_region), region(names.loop_region));
+        let held = |part: (f64, f64)| part.1 > part.0 && (part.0 > 0.0 || part.1 < length);
+        voices.push(GraphVoice {
+            player: id,
+            flat,
+            ears,
+            effects,
+            asset: asset_of(state, names, id),
+            volume: number_of(state, id, names.volume, 1.0),
+            speed: kept.speed,
+            position: read_position(state, names, id),
+            looped: state.dom.boolean(id, names.looping).unwrap_or(false),
+            playback_region: held(playback).then_some([playback.0, playback.1]),
+            loop_region: held(looped_part).then_some([looped_part.0, looped_part.1]),
+            epoch: kept.epoch,
+            until: if matches!(kept.load, Load::Ready(_)) { if held(playback) { playback.1.min(length) } else { length } } else { f64::INFINITY },
+        });
+    }
+    voices
+}
+
 // Install
 
 fn table_of(lua: &Lua, items: impl Iterator<Item = LuaValue>) -> LuaResult<LuaValue> {
@@ -1294,6 +1510,9 @@ pub(crate) fn install(engine: &Rc<Engine>) {
         state.sounds.audio = Some(Box::new(Audio {
             names: names.clone(),
             classes: [names.wire, names.player, names.emitter, names.listener],
+            output: reflection.class_id("AudioDeviceOutput").unwrap_or(ClassId::MAX),
+            fader: reflection.class_id("AudioFader").unwrap_or(ClassId::MAX),
+            bypass: reflection.name_id("Bypass"),
             pins: pins.clone(),
             wires: FxHashMap::default(),
             later: Vec::new(),
@@ -1459,6 +1678,7 @@ pub(crate) fn install(engine: &Rc<Engine>) {
             kept.position = at;
             kept.at = state.sched.time();
             kept.held = None;
+            kept.epoch = kept.epoch.wrapping_add(1);
             if let Load::Ready(length) = kept.load {
                 let start = window(state, &n, id, length).0.0;
                 if at < start {

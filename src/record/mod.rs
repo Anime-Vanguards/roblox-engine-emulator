@@ -438,6 +438,9 @@ struct SoundRow {
     loop_region: u32,
     /// `Inner::sound_places` index, or [`NO_INDEX`] on rows of a voice never heard from a part or an attachment
     place: u32,
+    /// `Inner::sound_graph` index ([`GraphExtra`]), or [`NO_INDEX`] on every row but those of an AudioPlayer's voice with `ears` or
+    /// `effects`
+    graph: u32,
     event: SoundEvent,
     local: bool,
     looped: bool,
@@ -510,6 +513,53 @@ struct RowPlace {
     kind: EmitterKind,
 }
 
+/// What an AudioPlayer's voice row carries beside a Sound's ([`graph_frame`]): `ears` (a spatial voice's share of the source in each
+/// ear) and `effects` (the classes on its paths a mixer does not play, comma-joined: `Inner::sound_strings` index, 0 for none).
+#[derive(Clone, Copy, PartialEq)]
+struct GraphExtra {
+    ears: Option<[f64; 2]>,
+    effects: u32,
+}
+
+/// What an open AudioPlayer voice's last row said ([`graph_frame`]): a change of any of it writes a `set`.
+#[derive(Clone, Copy, PartialEq)]
+struct GraphLast {
+    volume: f64,
+    group_volume: f64,
+    speed: f64,
+    looped: bool,
+    playback_region: Option<[f64; 2]>,
+    loop_region: Option<[f64; 2]>,
+    sound: u32,
+    sound_id: u32,
+    extra: GraphExtra,
+}
+
+/// An AudioPlayer's open voice: its flat part, or its part heard through emitters and listeners (`spatial`), from its first row
+/// until it stops or ends ([`graph_frame`]).
+struct GraphOpen {
+    player: InstanceId,
+    spatial: bool,
+    voice: u32,
+    /// services/audio.rs Player::epoch at its last row: another means the playhead jumped
+    epoch: u32,
+    last: GraphLast,
+    /// Where its last row put the playhead, and when (a closing row carries where it played to)
+    position: f64,
+    time: f64,
+    /// Where it ends unless looped ([`crate::services::audio::GraphVoice::until`]): an `end` row's playhead
+    until: f64,
+}
+
+/// An AudioPlayer's strings in the log ([`graph_frame`]): its full name and asset as interned, kept while the DOM's names and
+/// structure (`stamp`) and its asset stay what they were, so a sample does not build them again.
+struct GraphNames {
+    stamp: (u64, u32),
+    asset: Box<[u8]>,
+    sound: u32,
+    sound_id: u32,
+}
+
 #[cfg(test)]
 struct SoundRowSer<'a>(&'a SoundRow, &'a Inner);
 
@@ -539,7 +589,8 @@ impl Serialize for SoundRowSer<'_> {
         let (r, inner) = (self.0, self.1);
         let place = (r.place != NO_INDEX).then(|| &inner.sound_places[r.place as usize]);
         let placed = place.map_or(0, |place| if place.roll_off != NO_INDEX { 7 } else { 1 });
-        let mut row = serializer.serialize_struct("SoundRow", 14 + placed)?;
+        let graphed = if r.graph == NO_INDEX { 0 } else { 2 };
+        let mut row = serializer.serialize_struct("SoundRow", 14 + placed + graphed)?;
         row.serialize_field("time", &r.time)?;
         row.serialize_field("frame", &r.frame)?;
         row.serialize_field("event", r.event.as_str())?;
@@ -570,6 +621,16 @@ impl Serialize for SoundRowSer<'_> {
                 row.serialize_field("rollOffScale", &ro.scale)?;
                 row.serialize_field("dopplerScale", &ro.doppler)?;
                 row.serialize_field("distanceFactor", &ro.factor)?;
+            }
+        }
+        if r.graph != NO_INDEX {
+            let extra = inner.sound_graph[r.graph as usize];
+            if let Some(ears) = extra.ears {
+                row.serialize_field("ears", &ears)?;
+            }
+            if extra.effects != 0 {
+                let effects: Vec<&str> = inner.sound_strings.get(extra.effects).split(',').collect();
+                row.serialize_field("effects", &effects)?;
             }
         }
         row.end()
@@ -790,6 +851,12 @@ struct Inner {
     roll_off_version: u64,
     /// The open voices, by Sound, and the last voice number given
     voices: FxHashMap<InstanceId, Voice>,
+    /// The open voices of AudioPlayers heard through the audio graph, in the order they opened ([`graph_frame`]), and their rows'
+    /// `ears` / `effects` ([`GraphExtra`])
+    graph_open: Vec<GraphOpen>,
+    sound_graph: Vec<GraphExtra>,
+    /// Each heard AudioPlayer's strings ([`GraphNames`])
+    graph_names: FxHashMap<InstanceId, GraphNames>,
     /// Open voices whose `placed` is `Some(Some(_))` (lets `place_voices` return in O(1) for flat recordings)
     placed_voices: usize,
     /// The copies playing in a SoundGroup, in voice order ([`GroupedCopy`])
@@ -1670,6 +1737,7 @@ impl Inner {
             playback_region,
             loop_region,
             place,
+            graph: NO_INDEX,
             event: SoundEvent::Set,
             local: false,
             looped: heard.looped,
@@ -1845,6 +1913,7 @@ impl Inner {
             playback_region,
             loop_region,
             place,
+            graph: NO_INDEX,
             event,
             local: change == Change::Local,
             looped: heard.looped,
@@ -1895,6 +1964,43 @@ impl Inner {
         let (mode, min, max) = read_roll_off(state, reflection, names, id);
         let (scale, doppler, factor) = self.service_sound_settings(state);
         Some(Spot { kind, parent, position, mode, min, max, scale, doppler, factor })
+    }
+
+    /// The side-table index of an AudioPlayer row's `ears` / `effects` ([`GraphExtra`]), or [`NO_INDEX`] when it has neither (its
+    /// row is a Sound's in form)
+    fn push_graph(&mut self, extra: GraphExtra) -> u32 {
+        if extra.ears.is_none() && extra.effects == 0 {
+            return NO_INDEX;
+        }
+        if self.sound_graph.last() == Some(&extra) {
+            return self.sound_graph.len() as u32 - 1;
+        }
+        self.sound_graph.push(extra);
+        self.sound_graph.len() as u32 - 1
+    }
+
+    /// An AudioPlayer voice's row ([`graph_frame`])
+    fn push_graph_row(&mut self, time: f64, voice: u32, last: &GraphLast, position: f64, event: SoundEvent, graph: u32) {
+        let playback_region = self.push_region(last.playback_region.map(|[a, b]| (a, b)));
+        let loop_region = self.push_region(last.loop_region.map(|[a, b]| (a, b)));
+        self.sound_log.push(SoundRow {
+            time,
+            volume: last.volume,
+            group_volume: last.group_volume,
+            speed: last.speed,
+            position,
+            frame: 0,
+            voice,
+            sound: last.sound,
+            sound_id: last.sound_id,
+            playback_region,
+            loop_region,
+            place: NO_INDEX,
+            graph,
+            event,
+            local: false,
+            looped: last.looped,
+        });
     }
 
     /// A `set` that only places a heard voice anew (its emitter moved, its roll-off or SoundService's RolloffScale changed, it went
@@ -1986,6 +2092,7 @@ impl Inner {
             playback_region: last.playback_region,
             loop_region: last.loop_region,
             place,
+            graph: NO_INDEX,
             event: SoundEvent::Set,
             local: last.local,
             looped: last.looped,
@@ -2054,10 +2161,114 @@ fn sound_frame(inner: &mut Inner, state: &State, engine: &Engine, frame: u32) {
         }
     }
     place_voices(inner, state, engine);
+    graph_frame(inner, state, engine);
     for row in &mut inner.sound_log[inner.sound_framed..] {
         row.frame = frame;
     }
     inner.sound_framed = inner.sound_log.len();
+}
+
+/// The AudioPlayers heard through the audio graph at a sample (services/audio.rs graph_voices): each one's flat part and its part
+/// through emitters and listeners are voices of their own; one that starts writes a `play`, one whose gain, speed, loop, regions,
+/// asset, ears or effects changed or whose playhead jumped a `set`, one no longer heard a `stop` (an `end` at its natural end). A
+/// spatial part's row has `groupVolume` 0 and its `ears`, so a reader that knows no ears hears nothing of it. A recording without an
+/// AudioPlayer costs a counter read here, and its log is what it was.
+fn graph_frame(inner: &mut Inner, state: &State, engine: &Engine) {
+    if inner.graph_open.is_empty() && !crate::services::audio::any_players(state) {
+        return;
+    }
+    let reflection = &engine.reflection;
+    let voices = crate::services::audio::graph_voices(state, engine);
+    let time = round(state.sched.time_on_frames());
+    let by_player: FxHashMap<InstanceId, usize> = voices.iter().enumerate().map(|(index, voice)| (voice.player, index)).collect();
+    let heard = |player: InstanceId, spatial: bool| {
+        by_player.get(&player).is_some_and(|&index| if spatial { voices[index].ears.is_some() } else { voices[index].flat.is_some() })
+    };
+    // (those no longer heard close first, in the order they opened)
+    let open = std::mem::take(&mut inner.graph_open);
+    let mut kept = Vec::with_capacity(open.len());
+    for entry in open {
+        if heard(entry.player, entry.spatial) {
+            kept.push(entry);
+            continue;
+        }
+        let ended = crate::services::audio::ended(state, entry.player);
+        let event = if ended { SoundEvent::End } else { SoundEvent::Stop };
+        let graph = inner.push_graph(entry.last.extra);
+        let played = entry.position + (time - entry.time) * entry.last.speed;
+        let position = round(if ended { played.min(entry.until) } else { played });
+        inner.push_graph_row(time, entry.voice, &entry.last, position, event, graph);
+    }
+    inner.graph_open = kept;
+    let mut opened: FxHashMap<(InstanceId, bool), usize> =
+        inner.graph_open.iter().enumerate().map(|(index, entry)| ((entry.player, entry.spatial), index)).collect();
+    let stamp = (state.dom.structure_version, state.dom.name_version);
+    for voice in &voices {
+        // its strings, built again only when a name, the tree or its asset changed
+        let (sound, sound_id) = match inner.graph_names.get(&voice.player) {
+            Some(names) if names.stamp == stamp && *names.asset == *voice.asset.as_bytes() => (names.sound, names.sound_id),
+            _ => {
+                let sound = inner.sound_strings.intern_owned(state.dom.full_name(reflection, voice.player));
+                let sound_id = inner.sound_strings.intern(&String::from_utf8_lossy(voice.asset.as_bytes()));
+                inner.graph_names.insert(voice.player, GraphNames { stamp, asset: voice.asset.as_bytes().into(), sound, sound_id });
+                (sound, sound_id)
+            }
+        };
+        let effects = if voice.effects.is_empty() {
+            0
+        } else {
+            let joined = voice.effects.iter().map(|&class| reflection.class(class).name.to_string()).collect::<Vec<_>>().join(",");
+            inner.sound_strings.intern_owned(joined)
+        };
+        for spatial in [false, true] {
+            let Some(group_volume) = (if spatial { voice.ears.map(|_| 0.0) } else { voice.flat }) else { continue };
+            let ears = if spatial { voice.ears.map(|[left, right]| [round(left), round(right)]) } else { None };
+            let last = GraphLast {
+                volume: round(voice.volume),
+                group_volume: round(group_volume),
+                speed: round(voice.speed),
+                looped: voice.looped,
+                playback_region: voice.playback_region.map(|[a, b]| [round(a), round(b)]),
+                loop_region: voice.loop_region.map(|[a, b]| [round(a), round(b)]),
+                sound,
+                sound_id,
+                extra: GraphExtra { ears, effects },
+            };
+            let position = round(voice.position);
+            let (event, number) = match opened.get(&(voice.player, spatial)).map(|&index| &mut inner.graph_open[index]) {
+                None => {
+                    inner.last_voice += 1;
+                    opened.insert((voice.player, spatial), inner.graph_open.len());
+                    inner.graph_open.push(GraphOpen {
+                        player: voice.player,
+                        spatial,
+                        voice: inner.last_voice,
+                        epoch: voice.epoch,
+                        last,
+                        position,
+                        time,
+                        until: voice.until,
+                    });
+                    (SoundEvent::Play, inner.last_voice)
+                }
+                Some(entry) if entry.epoch != voice.epoch || entry.last != last => {
+                    (entry.epoch, entry.last, entry.position, entry.time, entry.until) = (voice.epoch, last, position, time, voice.until);
+                    (SoundEvent::Set, entry.voice)
+                }
+                Some(entry) => {
+                    // (no row: where it ends may be known only now its asset has loaded)
+                    entry.until = voice.until;
+                    continue;
+                }
+            };
+            let graph = inner.push_graph(last.extra);
+            inner.push_graph_row(time, number, &last, position, event, graph);
+        }
+    }
+    // (the strings of players no longer heard go)
+    if inner.graph_names.len() > voices.len() {
+        inner.graph_names.retain(|player, _| by_player.contains_key(player));
+    }
 }
 
 /// Where the heard voices are heard from at a sample (#80 D): each one heard from a part or an attachment, and each that moved in
@@ -5259,6 +5470,28 @@ impl SoundRowWriter {
                 buf.extend_from_slice(&self.roll_off_buf);
             }
         }
+        if row.graph != NO_INDEX {
+            let extra = inner.sound_graph[row.graph as usize];
+            if let Some([left, right]) = extra.ears {
+                buf.extend_from_slice(b",\"ears\":[");
+                write_json_f64(buf, left);
+                buf.push(b',');
+                write_json_f64(buf, right);
+                buf.push(b']');
+            }
+            if extra.effects != 0 {
+                buf.extend_from_slice(b",\"effects\":[");
+                for (index, name) in inner.sound_strings.get(extra.effects).split(',').enumerate() {
+                    if index > 0 {
+                        buf.push(b',');
+                    }
+                    buf.push(b'"');
+                    buf.extend_from_slice(name.as_bytes());
+                    buf.push(b'"');
+                }
+                buf.push(b']');
+            }
+        }
         buf.push(b'}');
     }
 }
@@ -5375,78 +5608,78 @@ mod sound_writer_tests {
             SoundRow {
                 time: 0.01667, volume: 0.5, group_volume: 1.0, speed: 1.0, position: 0.0,
                 frame: 1, voice: 1, sound: s_plain, sound_id: s_id,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX, graph: NO_INDEX,
                 event: SoundEvent::Play, local: false, looped: false,
             },
             // Same (time, frame), (group_volume, speed), and flat: exercises cache hits.
             SoundRow {
                 time: 0.01667, volume: 0.25, group_volume: 1.0, speed: 1.0, position: -0.0,
                 frame: 1, voice: 2, sound: s_escaped, sound_id: 0,
-                playback_region: r0, loop_region: r1, place: p_part,
+                playback_region: r0, loop_region: r1, place: p_part, graph: NO_INDEX,
                 event: SoundEvent::Set, local: true, looped: true,
             },
             // Same roll_off and time/frame: exercises roll_off cache hit.
             SoundRow {
                 time: 0.01667, volume: 1.0, group_volume: 1.0, speed: 1.0, position: 1.5,
                 frame: 1, voice: 3, sound: s_plain, sound_id: s_id,
-                playback_region: r0, loop_region: NO_INDEX, place: p_part,
+                playback_region: r0, loop_region: NO_INDEX, place: p_part, graph: NO_INDEX,
                 event: SoundEvent::Resume, local: false, looped: true,
             },
             // Changed (time, frame), (group_volume, speed), roll_off, and non-finite floats.
             SoundRow {
                 time: 0.03333, volume: f64::NAN, group_volume: 0.5, speed: 2.0, position: f64::INFINITY,
                 frame: 2, voice: 4, sound: s_plain, sound_id: s_id,
-                playback_region: NO_INDEX, loop_region: r1, place: p_att,
+                playback_region: NO_INDEX, loop_region: r1, place: p_att, graph: NO_INDEX,
                 event: SoundEvent::Pause, local: false, looped: false,
             },
             SoundRow {
                 time: 0.05, volume: 0.0, group_volume: 0.5, speed: 2.0, position: 12.34567,
                 frame: 3, voice: 5, sound: s_escaped, sound_id: s_id,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_null,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_null, graph: NO_INDEX,
                 event: SoundEvent::Stop, local: false, looped: false,
             },
             SoundRow {
                 time: 0.06667, volume: 0.5, group_volume: 1.0, speed: 1.0, position: 2.0,
                 frame: 4, voice: 6, sound: s_plain, sound_id: s_id,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: NO_INDEX, graph: NO_INDEX,
                 event: SoundEvent::End, local: false, looped: false,
             },
             // Voice 2 again: renamed (head misses), in attachment (SeenOnce), repeated (Cached build), repeated again (Cached hit), then moved to part (cache invalidated).
             SoundRow {
                 time: 0.08333, volume: 0.25, group_volume: 1.0, speed: 1.0, position: 0.5,
                 frame: 5, voice: 2, sound: s_plain, sound_id: 0,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att, graph: NO_INDEX,
                 event: SoundEvent::Set, local: true, looped: true,
             },
             SoundRow {
                 time: 0.08333, volume: 0.2, group_volume: 1.0, speed: 1.0, position: 0.5,
                 frame: 5, voice: 2, sound: s_plain, sound_id: 0,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att, graph: NO_INDEX,
                 event: SoundEvent::Set, local: true, looped: true,
             },
             SoundRow {
                 time: 0.08333, volume: 0.15, group_volume: 1.0, speed: 1.0, position: 0.5,
                 frame: 5, voice: 2, sound: s_plain, sound_id: 0,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_att, graph: NO_INDEX,
                 event: SoundEvent::Set, local: true, looped: true,
             },
             SoundRow {
                 time: 0.08333, volume: 0.1, group_volume: 1.0, speed: 1.0, position: 0.5,
                 frame: 5, voice: 2, sound: s_plain, sound_id: 0,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_part,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_part, graph: NO_INDEX,
                 event: SoundEvent::Set, local: true, looped: true,
             },
             // Voice 3 back in the part, its id gone (head misses on soundId alone), then flat (no emitter head)
             SoundRow {
                 time: 0.1, volume: 1.0, group_volume: 1.0, speed: 1.0, position: 1.6,
                 frame: 6, voice: 3, sound: s_plain, sound_id: 0,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_part,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_part, graph: NO_INDEX,
                 event: SoundEvent::Set, local: false, looped: true,
             },
             SoundRow {
                 time: 0.1, volume: 1.0, group_volume: 1.0, speed: 1.0, position: 1.6,
                 frame: 6, voice: 3, sound: s_plain, sound_id: 0,
-                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_null,
+                playback_region: NO_INDEX, loop_region: NO_INDEX, place: p_null, graph: NO_INDEX,
                 event: SoundEvent::Set, local: false, looped: true,
             },
         ];

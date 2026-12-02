@@ -836,3 +836,175 @@ return {{
     assert_eq!(brief(&rows(&client)), ["play 1 ClientOnly", "play 2 FromServer", "stop 2 FromServer"]);
     assert_eq!(brief(&rows(&server)), ["play 1 FromServer", "stop 1 FromServer"]);
 }
+
+/// The audio graph's helpers for a harness body: a node of a class in a parent with properties, a wire from one to another
+const GRAPH: &str = r#"
+local function Node(Class, Name, Parent, Props)
+	local N = Instance.new(Class)
+	N.Name = Name
+	for Key, Value in Props or {} do
+		N[Key] = Value
+	end
+	N.Parent = Parent or workspace
+	return N
+end
+local function Wire(From, To)
+	local W = Instance.new("Wire")
+	W.SourceInstance = From
+	W.TargetInstance = To
+	W.Parent = From
+	return W
+end
+local function Player(Id, Name, Volume)
+	local P = Node("AudioPlayer", Name, workspace, { Asset = Id, Volume = Volume or 1 })
+	while not P.IsReady do
+		task.wait()
+	end
+	return P
+end
+"#;
+
+/// Records a harness body with the graph's helpers too.
+fn record_graph(name: &str, body: &str, seconds: f64) -> Json {
+    let (events, _) = record_file(name, &format!("{PRELUDE}{GRAPH}\nreturn function(Context)\n{body}\nend\n"), seconds, &[]);
+    serde_json::from_str(&events).unwrap()
+}
+
+/// An AudioPlayer wired to an AudioDeviceOutput is a voice of the sound log: a flat one whose `groupVolume` is the sum over its
+/// paths of each path's fader gains (a bypassed fader counts 1, series faders multiply; agsl kit flat.luau, two sessions of a 0.747
+/// client), opened at the sample after its Play, `set` when a fader or its own values change and `stop` at its Stop; a player
+/// wired to an analyzer alone, or to an output out of the DataModel, writes nothing. A row without places has no new fields.
+#[test]
+fn a_wired_player_is_a_flat_voice_with_its_paths_gains() {
+    let events = record_graph(
+        "graph-flat",
+        r#"
+local Out = Node("AudioDeviceOutput", "Out", game:GetService("SoundService"))
+local A = Player(TWO, "Music", 0.5)
+local F1 = Node("AudioFader", "F1", workspace, { Volume = 0.5 })
+local F2 = Node("AudioFader", "F2", workspace, { Volume = 2, Bypass = true })
+Wire(A, F1)
+Wire(F1, F2)
+Wire(F2, Out)
+Wire(A, Out)
+local Quiet = Player(HALF, "Analyzed")
+Wire(Quiet, Node("AudioAnalyzer", "Analyzer"))
+local Away = Player(HALF, "Away")
+local Loose = Node("AudioDeviceOutput", "Loose")
+Wire(Away, Loose)
+Loose.Parent = nil
+A:Play()
+Quiet:Play()
+Away:Play()
+Frames(3)
+F1.Volume = 0.25
+Frames(3)
+F2.Bypass = false
+Frames(3)
+A.Volume = 1
+A.PlaybackSpeed = 1.5
+Frames(3)
+A:Stop()
+Frames(2)
+"#,
+        0.4,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Music", "set 1 Music", "set 1 Music", "set 1 Music", "stop 1 Music"]);
+    let gains: Vec<f64> = rows.iter().map(|row| number(row, "groupVolume")).collect();
+    assert_eq!(gains, [1.5, 1.25, 1.5, 1.5, 1.5]);
+    let volumes: Vec<f64> = rows.iter().map(|row| number(row, "volume")).collect();
+    assert_eq!(volumes, [0.5, 0.5, 0.5, 1.0, 1.0]);
+    near(number(&rows[3], "playbackSpeed"), 1.5, "speed");
+    assert_eq!(rows[0]["soundId"], "rbxassetid://9100000007");
+    assert_eq!(rows[0]["sound"], "Workspace.Music");
+    for row in &rows {
+        assert!(row.get("ears").is_none() && row.get("effects").is_none() && row.get("emitter").is_none(), "{row}");
+        assert!(number(row, "time") >= number(&rows[0], "time"));
+    }
+    // each row carries where the playhead is: one after another play on without a seam
+    for pair in rows.windows(2) {
+        let played = (number(&pair[1], "time") - number(&pair[0], "time")) * number(&pair[0], "playbackSpeed");
+        near(number(&pair[1], "timePosition"), number(&pair[0], "timePosition") + played, "seamless");
+    }
+    assert!(events.get("listener").is_none(), "{events}");
+}
+
+/// Through an AudioEmitter heard by an AudioListener a player is a voice of its own with `groupVolume` 0 and `ears`: each ear's share
+/// of the source, the audibility panned by Sound's law to the side the emitter is on (agsl kit spatial.luau): 10 studs to the right
+/// it is all in the right ear at `GetAudibilityFor`; moved, a `set` with its new shares. Effects on a path are named once each.
+/// Its natural end is an `end`.
+#[test]
+fn a_player_heard_through_an_emitter_has_ears() {
+    let events = record_graph(
+        "graph-ears",
+        r#"
+local Out = Node("AudioDeviceOutput", "Out", game:GetService("SoundService"))
+local LP = Node("Part", "LP", workspace, { Anchored = true, CFrame = CFrame.new() })
+local EP = Node("Part", "EP", workspace, { Anchored = true, CFrame = CFrame.new(10, 0, 0) })
+local E = Node("AudioEmitter", "E", EP)
+local L = Node("AudioListener", "L", LP)
+local Filter = Node("AudioFilter", "Filter")
+local A = Player(HALF, "Voice", 0.5)
+Wire(A, E)
+Wire(L, Filter)
+Wire(Filter, Out)
+A:Play()
+Frames(2)
+print("aud " .. E:GetAudibilityFor(L))
+EP.CFrame = CFrame.new(-10, 0, 0)
+Frames(2)
+print("aud2 " .. E:GetAudibilityFor(L))
+"#,
+        1.0,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Voice", "set 1 Voice", "end 1 Voice"]);
+    let audibility = |prefix: &str| -> f64 {
+        let line = events["output"].as_array().unwrap().iter().find(|line| line["message"].as_str().unwrap().starts_with(prefix)).unwrap();
+        line["message"].as_str().unwrap()[prefix.len()..].parse().unwrap()
+    };
+    let (right, left) = (audibility("aud "), audibility("aud2 "));
+    assert!(right > 0.0 && right < 1.0, "{right}");
+    for (row, [l, r]) in rows.iter().zip([[0.0, right], [left, 0.0]]) {
+        assert_eq!(number(row, "groupVolume"), 0.0);
+        near(row["ears"][0].as_f64().unwrap(), l, "left ear");
+        near(row["ears"][1].as_f64().unwrap(), r, "right ear");
+        assert_eq!(row["effects"], serde_json::json!(["AudioFilter"]));
+    }
+    near(number(&rows[2], "timePosition"), 0.5, "ends at the asset's end");
+}
+
+/// A player heard both flat and through an emitter is two voices (agsl kit spatial.luau "spatial + flat": the two add), and a
+/// bypassed effect is not named.
+#[test]
+fn flat_and_spatial_paths_are_two_voices() {
+    let events = record_graph(
+        "graph-both",
+        r#"
+local Out = Node("AudioDeviceOutput", "Out", game:GetService("SoundService"))
+local LP = Node("Part", "LP", workspace, { Anchored = true })
+local EP = Node("Part", "EP", workspace, { Anchored = true, CFrame = CFrame.new(0, 0, -10) })
+local E = Node("AudioEmitter", "E", EP)
+local L = Node("AudioListener", "L", LP)
+local Reverb = Node("AudioReverb", "Reverb", workspace, { Bypass = true })
+local A = Player(TWO, "Both")
+Wire(A, E)
+Wire(L, Out)
+Wire(A, Reverb)
+Wire(Reverb, Out)
+A:Play()
+Frames(3)
+A:Stop()
+Frames(1)
+"#,
+        0.3,
+    );
+    let rows = rows(&events);
+    assert_eq!(brief(&rows), ["play 1 Both", "play 2 Both", "stop 1 Both", "stop 2 Both"]);
+    assert_eq!(number(&rows[0], "groupVolume"), 1.0);
+    assert!(rows[0].get("ears").is_none());
+    let ears = &rows[1]["ears"];
+    near(ears[0].as_f64().unwrap(), ears[1].as_f64().unwrap(), "in front: centred");
+    assert!(rows.iter().all(|row| row.get("effects").is_none()), "{rows:?}");
+}
