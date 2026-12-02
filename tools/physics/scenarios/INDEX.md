@@ -194,6 +194,7 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | `overlap`, `recovery-clock` | Separation from shallow penetration and containment inside a wall, with a moving time reference |
 | `tower-mass` | Stack motion, drift and settling across mass ratios |
 | `sleep-speeds`, `sleep-writes`, `awake-count` | Residual motion, responses to writes and contact, awake counts for assemblies |
+| `sleep-free`, `sleep-gravity`, `sleep-joints` | Unsupported drift and spin, gravity changes on free and supported bodies, and sleep on a hinge or rope |
 | `thin-wall` | Crossing a wall across speeds, thicknesses, shapes and approach phases |
 | `moving-base` | Velocity-driven conveyors and supports moved by CFrame |
 
