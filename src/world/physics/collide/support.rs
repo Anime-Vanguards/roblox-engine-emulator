@@ -109,9 +109,15 @@ fn weighted(v: &[Vertex], w: [f64; 4]) -> (DVec3, DVec3) {
 }
 
 pub(super) fn query(a: Placed<'_>, b: Placed<'_>, margin: f64, separated: &mut bool) -> Option<Witness> {
-    let scale = a.radius() + b.radius();
-    let eps = (scale * 2e-12).max(1e-14);
-    let mut n = (b.center - a.center).normalize_or(DVec3::Y);
+    let eps = ((a.radius() + b.radius()) * 2e-12).max(1e-14);
+    for start in [(b.center - a.center).normalize_or(DVec3::Y), DVec3::X, DVec3::Y, DVec3::Z, DVec3::ONE.normalize()] {
+        let found = from_axis(a, b, margin, eps, start, separated);
+        if found.is_some() || *separated { return found; }
+    }
+    None
+}
+
+fn from_axis(a: Placed<'_>, b: Placed<'_>, margin: f64, eps: f64, mut n: DVec3, separated: &mut bool) -> Option<Witness> {
     let mut simplex = [Vertex::default(); 4];
     simplex[0] = support(a, b, n);
     let mut len = 1;
@@ -146,7 +152,11 @@ pub(super) fn query(a: Placed<'_>, b: Placed<'_>, margin: f64, separated: &mut b
             return None;
         }
         if distance - lower <= eps || simplex[..len].iter().any(|v| v.p.distance_squared(next.p) <= eps * eps * 0.01) {
-            return (distance <= margin + eps).then_some(Witness { a: wa, b: wb, n, depth: -distance });
+            if distance <= margin + eps {
+                return Some(Witness { a: wa, b: wb, n, depth: -distance });
+            }
+            // A repeated vertex gives an upper bound only. Try an enclosing tetrahedron, then a different starting axis.
+            return seed(a, b, &simplex[..len], eps).map(|tetra| epa(a, b, tetra, eps));
         }
         simplex[len] = next;
         len += 1;
@@ -228,16 +238,35 @@ fn result(f: Facet, faces: &[Facet], verts: &[Vertex], eps: f64) -> Witness {
     Witness { a, b, n: f.n, depth: f.h.max(0.0) }
 }
 
+const VERTICES: usize = 128;
+const FACES: usize = 2 * VERTICES;
+
+struct Polytope {
+    vertices: [Vertex; VERTICES],
+    faces: [Facet; FACES],
+    rim: [(usize,usize); FACES],
+}
+
+thread_local! {
+    static POLYTOPE: std::cell::RefCell<Polytope> = const { std::cell::RefCell::new(Polytope {
+        vertices: [Vertex { p:DVec3::ZERO, a:DVec3::ZERO, b:DVec3::ZERO }; VERTICES],
+        faces: [Facet { v:[0;3], n:DVec3::ZERO, h:0.0 }; FACES],
+        rim: [(0,0); FACES],
+    }) };
+}
+
 fn epa(a: Placed<'_>, b: Placed<'_>, seed: [Vertex; 4], eps: f64) -> Witness {
-    const VERTICES: usize = 128;
-    const FACES: usize = 2 * VERTICES;
-    let mut verts = [Vertex::default(); VERTICES];
+    // All reads are restricted to the live ranges. Each thread reuses the bounded work arrays.
+    POLYTOPE.with_borrow_mut(|work| expand_polytope(a, b, seed, eps, work))
+}
+
+fn expand_polytope(a: Placed<'_>, b: Placed<'_>, seed: [Vertex;4], eps:f64, work: &mut Polytope) -> Witness {
+    let Polytope { vertices: verts, faces, rim } = work;
     verts[..4].copy_from_slice(&seed);
     let inside = seed.iter().map(|s| s.p).sum::<DVec3>() * 0.25;
-    let mut faces = [Facet::default(); FACES];
     let mut len = 4;
     for (i, ids) in [[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]].into_iter().enumerate() {
-        faces[i] = facet(ids, &verts, inside).unwrap();
+        faces[i] = facet(ids, verts, inside).unwrap();
     }
     let eps = eps.max((a.radius() + b.radius()) * 1e-10);
     for next in 4..=VERTICES {
@@ -245,10 +274,9 @@ fn epa(a: Placed<'_>, b: Placed<'_>, seed: [Vertex; 4], eps: f64) -> Witness {
         let near = faces[id];
         let vertex = support(a, b, near.n);
         if near.n.dot(vertex.p) - near.h <= eps || next == VERTICES || verts[..next].iter().any(|v| v.p.distance_squared(vertex.p) <= eps * eps * 1e-4) {
-            return result(near, &faces[..len], &verts, eps);
+            return result(near, &faces[..len], verts, eps);
         }
         verts[next] = vertex;
-        let mut rim = [(0usize, 0usize); FACES];
         let mut edges = 0;
         let mut i = 0;
         while i < len {
@@ -264,7 +292,7 @@ fn epa(a: Placed<'_>, b: Placed<'_>, seed: [Vertex; 4], eps: f64) -> Witness {
                     rim[j] = rim[edges];
                 } else {
                     if edges == FACES {
-                        return result(near, &faces[..len], &verts, eps);
+                        return result(near, &faces[..len], verts, eps);
                     }
                     rim[edges] = edge;
                     edges += 1;
@@ -274,20 +302,20 @@ fn epa(a: Placed<'_>, b: Placed<'_>, seed: [Vertex; 4], eps: f64) -> Witness {
             faces[i] = faces[len];
         }
         if edges == 0 || len + edges > FACES {
-            return result(near, &faces[..len], &verts, eps);
+            return result(near, &faces[..len], verts, eps);
         }
         for &(i, j) in &rim[..edges] {
-            if let Some(f) = facet([i, j, next], &verts, inside) {
+            if let Some(f) = facet([i, j, next], verts, inside) {
                 // Growing a convex set cannot reduce its inradius. A nearly collinear horizon triangle can otherwise turn inside out.
                 if f.h < near.h - eps {
-                    return result(near, &faces[..len], &verts, eps);
+                    return result(near, &faces[..len], verts, eps);
                 }
                 faces[len] = f;
                 len += 1;
             }
         }
         if len == 0 {
-            return result(near, &[], &verts, eps);
+            return result(near, &[], verts, eps);
         }
     }
     unreachable!()

@@ -178,11 +178,13 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     let mut second = [ClipVertex::default(); 9];
     let (mut poly, mut next) = (&mut first, &mut second);
     let mut len = 4;
+    let mut nearest_edge = f32::INFINITY;
     let center = t + r.col(face) * (b[face] * dir[face].signum());
     let edge1 = r.col(j) * b[j];
     let edge2 = r.col(k) * b[k];
+    let incident_face = mask(face, dir[face]);
     for (q, (s, w)) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].into_iter().enumerate() {
-        poly[q].p = center + edge1 * s + edge2 * w;
+        poly[q] = ClipVertex { p: center + edge1 * s + edge2 * w, incident: incident_face | mask(j, s) | mask(k, w), reference: mask(axis, sign) };
     }
     for i in [(axis + 1) % 3, (axis + 2) % 3] {
         for side in [-1.0, 1.0] {
@@ -191,16 +193,25 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
             if count == 0 {
                 return None;
             }
+            let bit = mask(i, side);
             let mut last = poly[count - 1];
             let mut old = a[i] - side * last.p[i];
             for &cur in &poly[..count] {
                 let d = a[i] - side * cur.p[i];
+                nearest_edge = nearest_edge.min(d.abs());
                 if (d < 0.0 && old > 0.0) || (d > 0.0 && old < 0.0) {
-                    next[len].p = last.p + (cur.p - last.p) * (old / (old - d));
+                    next[len] = ClipVertex {
+                        p: last.p + (cur.p - last.p) * (old / (old - d)),
+                        incident: last.incident & cur.incident,
+                        reference: (last.reference & cur.reference) | bit,
+                    };
                     len += 1;
                 }
                 if d >= 0.0 {
                     next[len] = cur;
+                    if d == 0.0 {
+                        next[len].reference |= bit;
+                    }
                     len += 1;
                 }
                 last = cur;
@@ -212,10 +223,15 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     let mut num = 0;
     let mut deep = 0;
     let mut max_depth = f32::NEG_INFINITY;
+    // Provenance from the clipping edges already identifies ordinary intersections.
+    // Reclassify both surfaces only when an edge lay within the f32 feature band.
+    let near_edge = nearest_edge <= 16.0 * f32::EPSILON * (a.max_element() + b.max_element());
     for i in 0..len {
         let mut q = poly[i];
-        q.reference = face_feature(a, axis, sign, q.p);
-        q.incident = face_feature(b, face, dir[face], r.transpose() * (q.p - t));
+        if near_edge {
+            q.reference = face_feature(a, axis, sign, q.p);
+            q.incident = face_feature(b, face, dir[face], r.transpose() * (q.p - t));
+        }
         let depth = a[axis] - q.p[axis] * sign;
         if depth < -margin {
             continue;
@@ -232,10 +248,12 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     }
     let mut indices = [0, 1, 2, 3];
     if num > 4 {
-        // Pick the same corner when the depths differ only by pose round-off.
-        let depth_band = 4.0 * f32::EPSILON * (a.max_element() + b.max_element());
-        deep = (0..num).filter(|&j| a[axis] - poly[j].p[axis] * sign >= max_depth - depth_band)
-            .min_by_key(|&j| if reverse { (poly[j].incident, poly[j].reference) } else { (poly[j].reference, poly[j].incident) }).unwrap_or(deep);
+        // Use the physical feature order to resolve numerically tied depths in a flat patch.
+        if dir.cross(Vec3::AXES[face]).length_squared() < 1e-6 {
+            let band = 4.0 * f32::EPSILON * (a.max_element() + b.max_element());
+            deep = (0..num).filter(|&j| a[axis] - poly[j].p[axis] * sign >= max_depth - band)
+                .min_by_key(|&j| if reverse { (poly[j].incident, poly[j].reference) } else { (poly[j].reference, poly[j].incident) }).unwrap_or(deep);
+        }
         let x = (axis + 1) % 3;
         let y = (axis + 2) % 3;
         let base = poly[deep].p;

@@ -291,7 +291,11 @@ impl<'a> Placed<'a> {
                 3 => DVec3::new(-f64::from(half.y), half.x.into(), 0.0).normalize(),
                 _ => DVec3::new(0.0, half.z.into(), half.y.into()).normalize(),
             },
-            Shape::Hull { hull, scale } => (hull.normals[i] / scale.as_dvec3()).normalize(),
+            Shape::Hull { hull, scale } if scale.x == scale.y && scale.y == scale.z => hull.normals[i],
+            Shape::Hull { hull, scale } => {
+                let s = scale.as_dvec3();
+                (hull.normals[i] * DVec3::new(s.y * s.z, s.z * s.x, s.x * s.y)).normalize()
+            }
             _ => unreachable!(),
         };
         self.rot * v
@@ -419,42 +423,38 @@ impl<'a> Placed<'a> {
     }
 
     pub fn best_face(&self, dir: DVec3) -> usize {
-        (0..self.faces()).max_by(|&a, &b| self.normal(a).dot(dir).total_cmp(&self.normal(b).dot(dir))).unwrap()
+        (0..self.faces()).map(|i| (i,self.normal(i).dot(dir))).max_by(|a,b| a.1.total_cmp(&b.1)).unwrap().0
     }
 
     pub fn incident(&self, n: DVec3, eps: f64) -> usize {
         let height = self.support(n).dot(n);
         (0..self.faces())
             .filter(|&f| self.indices(f).iter().any(|&i| self.vertex(i).dot(n) >= height - eps))
-            .max_by(|&a, &b| self.normal(a).dot(n).total_cmp(&self.normal(b).dot(n)))
-            .unwrap()
+            .map(|i| (i,self.normal(i).dot(n))).max_by(|a,b| a.1.total_cmp(&b.1)).unwrap().0
     }
 
     /// The signed distance, nearest boundary point, outward normal and feature of that point.
     pub fn nearest(&self, p: DVec3) -> (f64, DVec3, DVec3, u32) {
         let mut face_index = 0;
+        let mut normal = DVec3::ZERO;
         let mut height = f64::NEG_INFINITY;
-        for i in 0..self.faces() {
-            let d = self.normal(i).dot(p - self.vertex(self.indices(i)[0]));
-            if d > height {
-                height = d;
-                face_index = i;
-            }
-        }
-        let normal = self.normal(face_index);
-        if height <= 0.0 && (self.faces() > 2 || self.on_face(face_index, p, 0.0)) {
-            return (height, p - normal * height, normal, self.face_id(face_index));
-        }
         for i in 0..self.faces() {
             let n = self.normal(i);
             let d = n.dot(p - self.vertex(self.indices(i)[0]));
-            if d < 0.0 {
-                continue;
+            if d > height {
+                height = d;
+                normal = n;
+                face_index = i;
             }
-            let q = p - n * d;
-            if self.on_face(i, q, 0.0) {
-                return (d, q, n, self.face_id(i));
+            if d >= 0.0 {
+                let q = p - n * d;
+                if self.on_face(i, q, n) {
+                    return (d, q, n, self.face_id(i));
+                }
             }
+        }
+        if height <= 0.0 && (self.faces() > 2 || self.on_face(face_index, p, normal)) {
+            return (height, p - normal * height, normal, self.face_id(face_index));
         }
         let mut best = (f64::INFINITY, DVec3::ZERO, 0);
         for &(i, j) in self.edges() {
@@ -482,13 +482,12 @@ impl<'a> Placed<'a> {
         (d, best.1, (p - best.1).normalize_or(normal), best.2)
     }
 
-    pub fn on_face(&self, i: usize, p: DVec3, eps: f64) -> bool {
+    fn on_face(&self, i: usize, p: DVec3, n: DVec3) -> bool {
         let indices = self.indices(i);
-        let n = self.normal(i);
         (0..indices.len()).all(|j| {
             let a = self.vertex(indices[j]);
             let e = self.vertex(indices[(j + 1) % indices.len()]) - a;
-            (e.cross(n)).dot(p - a) <= eps * e.length()
+            (e.cross(n)).dot(p - a) <= 0.0
         })
     }
 }

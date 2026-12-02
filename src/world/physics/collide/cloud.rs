@@ -4,11 +4,19 @@ use glam::{DVec2, DVec3, Vec3};
 use std::collections::BTreeMap;
 
 pub(super) fn outline(points: &[DVec3], indices: &[u32], normal: DVec3, tol: f64) -> Vec<u32> {
+    outline_with_projection(points, indices, normal, tol, false)
+}
+
+fn outline_with_projection(points: &[DVec3], indices: &[u32], normal: DVec3, tol: f64, grid_basis: bool) -> Vec<u32> {
+    let dominant = normal.abs().max_position();
     let u = normal.any_orthonormal_vector();
     let v = normal.cross(u);
     let at = |i: u32| {
         let p = points[i as usize];
-        DVec2::new(p.dot(u), p.dot(v))
+        if grid_basis {
+            // Dropping the dominant coordinate keeps exactly equal grid coordinates in the same sort column.
+            DVec2::new(p[(dominant+1)%3], p[(dominant+2)%3] * normal[dominant].signum())
+        } else { DVec2::new(p.dot(u), p.dot(v)) }
     };
     let mut ids = indices.to_vec();
     ids.sort_by(|&a, &b| {
@@ -60,6 +68,10 @@ impl Hull {
         if input.len() < 3 || input.iter().any(|p| !p.is_finite()) {
             return None;
         }
+        Self::build_cloud(input, false).or_else(|| Self::build_cloud(input, true))
+    }
+
+    fn build_cloud(input: &[Vec3], grid_basis: bool) -> Option<Self> {
         let mut verts = input.to_vec();
         verts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
         verts.dedup();
@@ -81,7 +93,7 @@ impl Hull {
         let d = farthest(&|v| n.dot(v - p[0]).abs());
         const TOL: f64 = 2e-8;
         if n.dot(p[d as usize] - p[0]).abs() <= TOL {
-            let loop_ids = outline(&p, &ids, n, TOL);
+            let loop_ids = outline_with_projection(&p, &ids, n, TOL, grid_basis);
             if loop_ids.len() < 3 {
                 return None;
             }
@@ -137,7 +149,7 @@ impl Hull {
                     coplanar.extend(f.v);
                 }
             }
-            polygons.push(outline(&p, &coplanar, seed.n, TOL));
+            polygons.push(outline_with_projection(&p, &coplanar, seed.n, TOL, grid_basis));
         }
         // Remove interior and collinear input samples from the support mapping.
         let mut remap = vec![u32::MAX; verts.len()];

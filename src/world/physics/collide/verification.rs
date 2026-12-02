@@ -137,3 +137,32 @@ fn signed_distance_witnesses_and_reversal_across_all_ordered_pairs() {
         }
     }
 }
+
+#[test]
+fn quantized_full_dimensional_clouds_retain_every_support_plane() {
+    let mut random = Random(0x9412_f9b0_c212_342d);
+    for case in 0..800 {
+        let extent = 1.0 + (case % 9) as f32;
+        let mut points = vec![Vec3::ZERO, Vec3::X * 0.25, Vec3::Y * 0.25, Vec3::Z * 0.25];
+        for i in 0..8 + case % 32 {
+            let value = |x: f32| ((x - 0.5) * extent * 2.0).round() * 0.25;
+            let mut p = Vec3::new(value(random.unit()), value(random.unit()), value(random.unit()));
+            if i % 4 == 0 {
+                p.z = p.x + p.y;
+            }
+            if i % 7 == 0 {
+                p.y = p.x;
+                p.z = -p.x;
+            }
+            if i % 11 == 0 {
+                p = points[points.len() / 2];
+            }
+            points.push(p);
+        }
+        let hull = Hull::from_points(&points).unwrap_or_else(|| panic!("quantized case {case}"));
+        for (f, n) in hull.faces().iter().zip(hull.normals()) {
+            let p = hull.vertices()[f[0] as usize].as_dvec3();
+            assert!(points.iter().all(|q| n.dot(q.as_dvec3() - p) <= 1e-8), "quantized case {case}");
+        }
+    }
+}

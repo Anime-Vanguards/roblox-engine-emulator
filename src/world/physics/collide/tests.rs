@@ -622,15 +622,18 @@ fn sheets_edge_on_floor_wedge_and_other_sheet_have_finite_witnesses() {
 fn invalid_poses_and_shape_dimensions_clear_prior_contacts_in_both_orders() {
     let box_ = block(1., 1., 1.);
     let hull = Arc::new(Hull::from_points(&[Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z]).unwrap());
+    let good = [
+        box_.clone(), Shape::Ball { r: 1.0 }, cylinder(1.0, 1.0), Shape::Wedge { half: Vec3::ONE },
+        Shape::CornerWedge { half: Vec3::ONE }, Shape::Hull { hull: hull.clone(), scale: Vec3::ONE },
+    ];
     let test = |s: &Shape, p: Pose| {
-        for reverse in [false, true] {
-            let mut m = Manifold { len: 4, ..Manifold::default() };
-            let hit = if reverse {
-                collide(s, &p, &box_, &Pose::IDENTITY, 0., &mut m)
-            } else {
-                collide(&box_, &Pose::IDENTITY, s, &p, 0., &mut m)
-            };
-            assert!(!hit && m.len == 0);
+        for other in &good {
+            for reverse in [false, true] {
+                let mut m = Manifold { len: 4, ..Manifold::default() };
+                let hit = if reverse { collide(s, &p, other, &Pose::IDENTITY, 0.0, &mut m) }
+                    else { collide(other, &Pose::IDENTITY, s, &p, 0.0, &mut m) };
+                assert!(!hit && m.len == 0);
+            }
         }
     };
     for bad in [0., -1., f32::INFINITY, f32::NAN] {
@@ -652,9 +655,51 @@ fn invalid_poses_and_shape_dimensions_clear_prior_contacts_in_both_orders() {
         Pose { pos: Vec3::ZERO, rot: Mat3::ZERO },
         Pose { pos: Vec3::ZERO, rot: Mat3::from_cols(Vec3::X, Vec3::Y, Vec3::splat(f32::NAN)) },
     ] {
-        test(&box_, p);
+        for shape in &good { test(shape, p); }
     }
 }
 
 #[path = "verification.rs"]
 mod verification;
+
+#[test]
+fn quantized_cloud_keeps_both_intersecting_coplanar_faces() {
+    // Removing any one input made the former constructor succeed or the cloud lose volume.
+    let points = [
+        Vec3::new(0.75, 0.75, 1.5),
+        Vec3::new(0.5, 1.0, 1.5),
+        Vec3::new(-1.0, 1.0, 0.0),
+        Vec3::new(-1.0, -0.75, -1.75),
+        Vec3::new(-0.5, -0.5, 0.5),
+        Vec3::new(0.0, 1.0, 1.0),
+        Vec3::new(-0.25, -0.75, 0.75),
+    ];
+    let hull = Hull::from_points(&points).expect("a full-dimensional quarter-stud grid cloud");
+    assert_eq!(hull.faces().len(), 6);
+    for (face, n) in hull.faces().iter().zip(hull.normals()) {
+        let a = hull.vertices()[face[0] as usize].as_dvec3();
+        assert!(points.iter().all(|p| n.dot(p.as_dvec3() - a) <= 1e-9));
+    }
+}
+
+#[test]
+fn nearly_parallel_curved_support_requires_a_separating_plane_to_reject_the_margin() {
+    let a = cylinder(5.0, 1.0);
+    let b = cylinder(1.0, 1.0);
+    for angle in [1e-7_f32, 1e-5, 0.001, 0.005] {
+        let rot = Mat3::from_rotation_z(angle);
+        let radius = angle.cos() + angle.sin();
+        for gap in [0.0001_f32, 0.02] {
+            let other = Pose { pos: Vec3::new(1.0 + radius + gap, 0.1, 0.0), rot };
+            let left = super::poly::Placed::new(&a, &Pose::IDENTITY, Vec3::ZERO);
+            let right = super::poly::Placed::new(&b, &other, Vec3::ZERO);
+            let mut separated = false;
+            assert!(super::support::query(left, right, f64::from(gap)*0.5, &mut separated).is_none());
+            assert!(separated, "angle={angle} gap={gap}");
+            separated = false;
+            let witness = super::support::query(left, right, f64::from(gap)*1.5, &mut separated).unwrap();
+            assert!(!separated);
+            assert!((witness.depth + f64::from(gap)).abs() < 5e-7 && witness.n.x > 0.99999);
+        }
+    }
+}
