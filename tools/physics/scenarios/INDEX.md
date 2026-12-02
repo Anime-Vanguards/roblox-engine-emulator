@@ -156,3 +156,5 @@ These probes use isolated geometry and sample each body's pose and velocities af
 | [Ground traction](measure-humanoid/traction-law.luau) | Walk acceleration across floor friction coefficients and weights, body properties, mass and gravity. |
 | [Air braking](measure-humanoid/air-braking.luau) | Airborne stopping, acceleration, reversal and steering over initial speeds, with a grounded jump control. |
 | [Ragdoll recovery](measure-humanoid/ragdoll-recovery.luau) | Recovery under walking, prescribed translation or spin, tilt and airborne motion. |
+| [Mass and gravity in traction](measure-humanoid/traction-inertia.luau) | Ground acceleration at three gravities on three floors with light, heavy and Massless-limb rigs. |
+| [Standing correction onset](measure-humanoid/standing-onset.luau) | Before-physics and after-physics samples around increases in HipHeight, with both simulation clocks. |
