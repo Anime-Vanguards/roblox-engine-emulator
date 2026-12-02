@@ -376,6 +376,7 @@
 | `movers/legacy-default-gains` | A BodyPosition moves and reverses a cube at default gains and at three lower damping values. | `movers`, `legacy`, `position`, `defaults` |
 | `movers/loaded-platform` | A velocity drive holds a platform against a diagonal load, takes a knockback impulse and switches to one-axis force limits. | `movers`, `linear-velocity`, `force`, `platform`, `knockback` |
 | `movers/look-at-goal` | Read the look-at goal and orientation as the constraint’s frame, mode and parent change. | `movers`, `align-orientation`, `look-at` |
+| `movers/offset-plane-response` | Measure plane and line velocity drives at the centre and at an offset on a corner wedge across force caps and physical rates. | `movers`, `linearvelocity`, `stepping` |
 | `movers/primary-axis-twist` | Measure free-axis spin with signed twist, different torque limits and a transverse kick. | `movers`, `align-orientation`, `twist` |
 | `movers/reaction-offsets` | Measure how offset attachments rotate both ends of a reacting alignment or line force. | `movers`, `align-position`, `line-force`, `reaction` |
 | `movers/rigid-position-size` | Measure rigid alignment travel on cubes and rectangular blocks with different masses, goal directions and attachment modes. | `movers`, `align-position`, `rigid`, `stepping` |
