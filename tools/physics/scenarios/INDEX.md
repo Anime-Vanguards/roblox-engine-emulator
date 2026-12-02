@@ -324,16 +324,24 @@
 | `measure-constraints/alignment-gains` | Repeated position and orientation steps test discrete drive gains at eight responsiveness settings. | `measurement`, `alignment`, `gain` |
 | `measure-constraints/animation-joint` | A dynamic animation joint and its kinematic control track translation and rotation with adjustable strengths and caps. | `measurement`, `animation`, `assembly` |
 | `measure-constraints/applied-forces` | Constant and inverse-square forces and torques drive centred and offset attachments in three reference frames. | `measurement`, `vector-force`, `torque`, `line-force` |
+| `measure-constraints/articulation-frames` | An oblique ball socket hits its swing and twist stops while a universal joint aligns initially parallel secondary axes. | `measurement`, `ball-socket`, `universal`, `joint-frame` |
 | `measure-constraints/attachment-reads` | Read both animation attachment frames before stepping and as their parts re-enter the world. | `measurement`, `animation`, `attachments`, `joint-list` |
 | `measure-constraints/axis-and-defaults` | Fresh torsion springs, rotated slider frames and a running winch expose default torque, axis alignment and live length. | `measurement`, `defaults`, `joint-frame`, `winch` |
 | `measure-constraints/body-position-startup` | A transverse force measures each cube’s physical steps as BodyPosition force, gain, speed, size and mass vary. | `measurement`, `legacy`, `body-position`, `stepping` |
+| `measure-constraints/chain-mass-ratio` | Two hanging chains take the same support displacement with tip-to-link mass ratios of 1 and 1,000. | `measurement`, `hinge`, `chain`, `mass-ratio` |
+| `measure-constraints/chain-start-collidable` | All 100 links of the swinging chain report their pose and velocity over its first twelve callbacks. | `measurement`, `hinge`, `chain` |
+| `measure-constraints/chain-start-free` | Each link reports the start of the contact-free server chain. | `measurement`, `hinge`, `chain` |
+| `measure-constraints/client/articulation-cadence` | Matched bare and instrumented chains of one to 64 links compare the physical step of the mechanism and a freely falling body. | `measurement`, `hinge`, `chain`, `cadence` |
+| `measure-constraints/client/chain-start-free` | Each link reports the same chain's start on the playing client. | `measurement`, `hinge`, `chain` |
 | `measure-constraints/control-edge-cases` | Taut winches reverse, ball sockets reach both twist stops, and legacy velocity drives step at low gain. | `measurement`, `winch`, `twist`, `legacy`, `step` |
 | `measure-constraints/driven-joints` | Hinge, prismatic and cylindrical joints run passive, motor and servo drives against limits and two payload masses. | `measurement`, `hinge`, `slider`, `cylinder` |
 | `measure-constraints/joint-axes` | Ball sockets, universal joints and plane constraints receive linear and angular launches on free and locked axes. | `measurement`, `ball-socket`, `universal`, `plane` |
+| `measure-constraints/joint-coordinate-reads` | Scripts read three joint coordinates immediately after editing their attachment frames, ancestry and enabled state. | `measurement`, `reads`, `hinge`, `prismatic`, `cylindrical` |
 | `measure-constraints/joint-membership` | Unequal-mass pairs record active state, joint-list order and assembly roots while their attachments change. | `measurement`, `attachments`, `assembly` |
 | `measure-constraints/legacy-movers` | Body movers record gain, saturation, force readbacks and the effect of detaching and reparenting their controller. | `measurement`, `legacy`, `body-mover` |
 | `measure-constraints/loaded-winch` | Compare cable take-up on an empty pan, a pan carrying loose cargo and the same cargo welded to its pan. | `measurement`, `rope`, `winch`, `contact` |
 | `measure-constraints/pair-collision` | Two falling blocks measure a named pair’s collision filter as its constraint switches on and off. | `measurement`, `no-collision` |
+| `measure-constraints/pivot-loads` | Short and long hanging chains record load, drift and velocity at three positions before and after the support moves. | `measurement`, `hinge`, `mass-ratio` |
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
 | `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
