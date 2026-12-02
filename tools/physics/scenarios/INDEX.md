@@ -339,6 +339,7 @@
 | `measure-constraints/control-edge-cases` | Taut winches reverse, ball sockets reach both twist stops, and legacy velocity drives step at low gain. | `measurement`, `winch`, `twist`, `legacy`, `step` |
 | `measure-constraints/driven-joints` | Hinge, prismatic and cylindrical joints run passive, motor and servo drives against limits and two payload masses. | `measurement`, `hinge`, `slider`, `cylinder` |
 | `measure-constraints/hidden-attachment-ends` | Paired hinges use queryable or fully hidden supports and welded followers through movement, disablement and reassignment. | `measurement`, `hinge`, `attachments`, `assembly` |
+| `measure-constraints/hidden-hinge-wake` | A hinge starts moving a resting welded carrier when enabled with queryable or hidden endpoints. | `measurement`, `hinge`, `attachments`, `assembly`, `sleep` |
 | `measure-constraints/joint-axes` | Ball sockets, universal joints and plane constraints receive linear and angular launches on free and locked axes. | `measurement`, `ball-socket`, `universal`, `plane` |
 | `measure-constraints/joint-coordinate-reads` | Scripts read three joint coordinates immediately after editing their attachment frames, ancestry and enabled state. | `measurement`, `reads`, `hinge`, `prismatic`, `cylindrical` |
 | `measure-constraints/joint-membership` | Unequal-mass pairs record active state, joint-list order and assembly roots while their attachments change. | `measurement`, `attachments`, `assembly` |
@@ -349,6 +350,7 @@
 | `measure-constraints/loaded-winch` | Compare cable take-up on an empty pan, a pan carrying loose cargo and the same cargo welded to its pan. | `measurement`, `rope`, `winch`, `contact` |
 | `measure-constraints/pair-collision` | Two falling blocks measure a named pair’s collision filter as its constraint switches on and off. | `measurement`, `no-collision` |
 | `measure-constraints/pivot-loads` | Short and long hanging chains record load, drift and velocity at three positions before and after the support moves. | `measurement`, `hinge`, `mass-ratio` |
+| `measure-constraints/pivot-startup-stride` | Two free bodies fall and translate while a hinge, socket or universal joint closes an initial gap. | `measurement`, `hinge`, `ball-socket`, `universal`, `cadence` |
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
 | `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
