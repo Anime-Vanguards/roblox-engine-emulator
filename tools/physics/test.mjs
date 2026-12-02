@@ -21,6 +21,24 @@ const lines = values => [...values, "PH-END " + values.length].join("\n");
 const trace = (values, frames = 2) => parseTrace(lines(values), frames);
 const cube = x => [row(0), row(1, x), row(2, x)];
 
+test("positive and negative zero retain their signs in constant and changing trace columns", () => {
+	const scene = { ...s, frames: 5 };
+	const captures = [["0", "-0", "-0", "-0", "0", "-0"], ["-0", "0", "0", "0", "-0", "0"]].map(values => {
+		const samples = values.flatMap((x, i) => [
+			row(i, x), row(i, "-0").replace("cube", "constant-negative"), row(i).replace("cube", "constant-positive"),
+		]);
+		return { studio, hash: s.hash, preludeHash, sides: { server: lines([...samples, "n1 label __ree_negative_zero__"]) } };
+	});
+	const original = fixture(scene, captures);
+	const stored = expandFixture(JSON.parse(serializeFixture(original)));
+	assert.deepStrictEqual(stored, original);
+	for (const [i, take] of decode(scene, stored, "server").entries()) {
+		const measured = parseTrace(captures[i].sides.server, scene.frames);
+		for (const [name, item] of measured.items) assert.deepStrictEqual([...take.items.get(name).rows], [...item.rows]);
+		assert.deepStrictEqual(take.notes, measured.notes);
+	}
+});
+
 test("the version reader identifies the selected executable and rejects a different build", () => {
 	assert.equal(readPeFileVersion(import.meta.filename), null);
 	if (process.platform !== "win32") return;

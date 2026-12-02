@@ -14,6 +14,16 @@ export const budget = 20_000_000;
 const format = 1;
 export const truthPath = s => path.join(expected, s.name + ".json");
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+const negativeZeroLiteral = JSON.rawJSON?.("-0");
+// JSON accepts -0, but its default writer emits 0. A column key must distinguish
+// the signs just as the stored fixture does, including when a whole column is constant.
+function traceJson(value) {
+	if (negativeZeroLiteral) return JSON.stringify(value, (_, v) => Object.is(v, -0) ? negativeZeroLiteral : v);
+	const ordinary = JSON.stringify(value);
+	let token = "__ree_negative_zero__";
+	while (ordinary.includes(token)) token += "_";
+	return JSON.stringify(value, (_, v) => Object.is(v, -0) ? token : v).replaceAll(JSON.stringify(token), "-0");
+}
 const locations = new WeakMap();
 export { atomic };
 export const referenceLocation = truth => locations.get(truth) ?? { storage: "repository", coverage: "full" };
@@ -34,11 +44,11 @@ export function bytes(dir = expected) {
 // Numeric columns stay readable in the fixture. A scalar repeats for the whole span;
 // [value, count] within a column repeats one value. Columns shared by two takes are kept once.
 function pack(values) {
-	if (values.every(v => v === values[0])) return values[0];
+	if (values.every(v => Object.is(v, values[0]))) return values[0];
 	const packed = [];
 	for (let i = 0; i < values.length;) {
 		let end = i + 1;
-		while (end < values.length && values[end] === values[i]) end++;
+		while (end < values.length && Object.is(values[end], values[i])) end++;
 		if (end - i >= 3) packed.push([values[i], end - i]);
 		else for (let j = i; j < end; j++) packed.push(values[i]);
 		i = end;
@@ -81,7 +91,7 @@ export function fixture(s, captures) {
 	const columns = [], byColumn = new Map(), traces = [], byTrace = new Map();
 	function column(values) {
 		const c = pack(values);
-		const key = JSON.stringify(c);
+		const key = traceJson(c);
 		if (!byColumn.has(key)) { byColumn.set(key, columns.length); columns.push(c); }
 		return byColumn.get(key);
 	}
@@ -149,16 +159,16 @@ export function serializeFullFixture(truth) {
 	const result = mapTimings(truth, timing => {
 		if (!Array.isArray(timing.series)) return timing;
 		const { series: rows, ...rest } = timing;
-		const key = JSON.stringify(rows);
+		const key = traceJson(rows);
 		if (!bySeries.has(key)) { bySeries.set(key, series.length); series.push(rows); }
 		return { ...rest, seriesIndex: bySeries.get(key) };
 	});
 	const { traces, ...metadata } = result;
 	const encoded = { ...metadata, format: 3, ...(cols ?? {}), ...(traces ? packRecords(traces) : {}) };
-	if (series.length) encoded.timingSeries = brotliCompressSync(Buffer.from(JSON.stringify(series)), {
+	if (series.length) encoded.timingSeries = brotliCompressSync(Buffer.from(traceJson(series)), {
 		params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
 	}).toString("base64");
-	return JSON.stringify(encoded) + "\n";
+	return traceJson(encoded) + "\n";
 }
 export const serializeFixture = serializeFullFixture;
 
@@ -220,11 +230,11 @@ export function readTruth(s, compact = false) {
 function portableTiming(takes) {
 	if (!takes.length) return undefined;
 	const data = JSON.parse(serializeFixture({ format: 1, columns: [], timingTakes: takes }));
-	return { data, sha256: digest(JSON.stringify(data)) };
+	return { data, sha256: digest(traceJson(data)) };
 }
 
 function timingFromManifest(manifest) {
-	if (manifest.timing && digest(JSON.stringify(manifest.timing.data)) !== manifest.timing.sha256) throw new Error("Corrupt portable physics timings");
+	if (manifest.timing && digest(traceJson(manifest.timing.data)) !== manifest.timing.sha256) throw new Error("Corrupt portable physics timings");
 	const timings = manifest.timing ? expandFixture(manifest.timing.data).timingTakes : [];
 	if (!Array.isArray(timings) || (manifest.updatedTiming && timings.length < 2)) throw new Error("invalid portable physics timings");
 	return { studio: manifest.studio, scenarioHash: manifest.scenarioHash, preludeHash: manifest.preludeHash, takes: [], timingTakes: timings };
@@ -271,7 +281,7 @@ function publish(s, truth) {
 		if (error instanceof ArchiveUnavailable) {
 			const manifest = read(truthPath(s));
 			if (truth.captureMode === "timing") {
-				writeBudgeted(truthPath(s), JSON.stringify({ ...manifest, timing: portableTiming(timingTakes(truth)), updatedTiming: true }) + "\n");
+				writeBudgeted(truthPath(s), traceJson({ ...manifest, timing: portableTiming(timingTakes(truth)), updatedTiming: true }) + "\n");
 				return;
 			}
 			previous = timingFromManifest(manifest);
@@ -302,9 +312,9 @@ function prepareFixture(s, truth, decimal = false) {
 	storeArchived(manifest, full);
 	const timings = timingTakes(truth);
 	if (timings.length) manifest.timing = portableTiming(timings);
-	const inline = decimal ? JSON.stringify({ ...truth, wireStorage: "decimal" }) + "\n" :
-		truth.numericStorage === "plain" ? JSON.stringify(truth) + "\n" : full;
-	const external = JSON.stringify(manifest) + "\n";
+	const inline = decimal ? traceJson({ ...truth, wireStorage: "decimal" }) + "\n" :
+		truth.numericStorage === "plain" ? traceJson(truth) + "\n" : full;
+	const external = traceJson(manifest) + "\n";
 	return { s, inline, external, extra: Buffer.byteLength(inline) - Buffer.byteLength(external),
 		required: decimal || s.name.startsWith("seed/") || protectedNames().has(s.name), timed: timings.length > 0 };
 }
@@ -392,7 +402,7 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 		raw.takeId ??= digest(JSON.stringify([sessionId, s.name, n]));
 		if (!/^[0-9a-f]{64}$/.test(raw.takeId)) throw new Error("invalid take identity");
 		const target = path.join(pending, raw.takeId + ".json");
-		if (!fs.existsSync(target)) atomic(target, JSON.stringify(raw));
+		if (!fs.existsSync(target)) atomic(target, traceJson(raw));
 		saved++;
 	}
 	return saved;
@@ -412,7 +422,7 @@ export function resumeTakes(s, scratch, count, cache, mode) {
 	}
 	const group = byClock.frame.length >= byClock.normal.length ? byClock.frame : byClock.normal;
 	const chosen = group.slice(0, count);
-	for (const [n, raw] of chosen.entries()) atomic(path.join(scratch, s.name, n + ".json"), JSON.stringify(raw));
+	for (const [n, raw] of chosen.entries()) atomic(path.join(scratch, s.name, n + ".json"), traceJson(raw));
 	return chosen.length;
 }
 
@@ -421,7 +431,7 @@ export function saveCaptures(s, dir, count, cache) {
 	const truth = fixture(s, raws);
 	if (cache) {
 		const folder = path.join(cache, studio, s.hash, preludeHash, randomUUID());
-		for (const [i, raw] of raws.entries()) atomic(path.join(folder, i + ".json"), JSON.stringify(raw));
+		for (const [i, raw] of raws.entries()) atomic(path.join(folder, i + ".json"), traceJson(raw));
 		atomic(path.join(folder, "complete.json"), JSON.stringify({ count, mode: raws[0].mode ?? "legacy-exclusive" }));
 	}
 	publish(s, truth);

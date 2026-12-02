@@ -93,7 +93,7 @@ const EXP_LO = new Int32Array(256);
 for (let b = 1; b < 255; b++) EXP_LO[b] = Math.floor((b - 127) * LOG10_2);
 
 function roundPrec9(f, u32, delta) {
-	if (f === 0 && delta === 0) return 0;
+	if (f === 0 && delta === 0) return f;
 	const neg = (u32 & 0x80000000) !== 0;
 	const ax = neg ? -f : f;
 	const biased = (u32 >>> 23) & 0xff;
