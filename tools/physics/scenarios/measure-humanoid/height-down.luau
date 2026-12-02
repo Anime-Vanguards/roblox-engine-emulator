@@ -1,4 +1,4 @@
--- physics: frames=199 context=server tags=humanoid,height,gravity,response studio-version=0.747
+-- physics: frames=92 context=server tags=humanoid,height,gravity,response studio-version=0.747
 local V = Vector3.new
 
 -- Coordinates are relative to the root. All limbs are plain Parts with fixed Motor6D offsets.
@@ -83,13 +83,13 @@ local function trial(prefix, fifteen, from, to, inputFrame)
 end
 for _, fifteen in { false, true } do
 	for _, heights in { { 5, 4 }, { 5, 3 }, { 7, 3 }, { 5, 5 }, { 5, 6 } } do
-		trial("normal", fifteen, heights[1], heights[2], 37)
-		trial("zero", fifteen, heights[1], heights[2], 119)
+		trial("normal", fifteen, heights[1], heights[2], 6)
+		trial("zero", fifteen, heights[1], heights[2], 51)
 	end
 end
-PH.at(108, function() workspace.Gravity = 0 end)
+PH.at(45, function() workspace.Gravity = 0 end)
 local rs = game:GetService("RunService")
-for _ = 1, 3 do rs.Heartbeat:Wait() end
+for _ = 1, 16 do rs.Heartbeat:Wait() end
 PH.watch(rs.PostSimulation, "dt")
-PH.run(199)
+PH.run(92)
 workspace.Gravity = initialGravity

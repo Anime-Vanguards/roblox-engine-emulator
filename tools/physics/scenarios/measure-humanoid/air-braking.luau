@@ -1,4 +1,4 @@
--- physics: frames=115 context=server tags=humanoid,walk,freefall,braking studio-version=0.747
+-- physics: frames=78 context=server tags=humanoid,walk,freefall,braking studio-version=0.747
 local V = Vector3.new
 
 -- Coordinates are relative to the root. All limbs are plain Parts with fixed Motor6D offsets.
@@ -98,4 +98,4 @@ trial("jump-hold", 16, Vector3.xAxis, 16, true)
 local rs = game:GetService("RunService")
 for _ = 1, 3 do rs.Heartbeat:Wait() end
 PH.watch(rs.PostSimulation, "dt")
-PH.run(115)
+PH.run(78)

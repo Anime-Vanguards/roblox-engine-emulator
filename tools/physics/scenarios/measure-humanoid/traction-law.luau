@@ -1,4 +1,4 @@
--- physics: frames=180 context=server tags=humanoid,walk,friction,gravity studio-version=0.747
+-- physics: frames=69 context=server tags=humanoid,walk,friction,gravity studio-version=0.747
 local V = Vector3.new
 
 -- Coordinates are relative to the root. All limbs are plain Parts with fixed Motor6D offsets.
@@ -100,11 +100,14 @@ trial("low-body-friction", Enum.Material.Concrete, 0.4, 1, 0.05, 1)
 trial("high-body-friction", Enum.Material.Concrete, 0.4, 1, 1, 1)
 trial("heavy", Enum.Material.Concrete, 0.4, 100, nil, nil, 1.4)
 trial("light", Enum.Material.Concrete, 0.4, 100, nil, nil, 0.35)
-for _, start in { 29, 119 } do
-	PH.at(start, function() for _, t in rigs do t.h:Move(Vector3.xAxis) end end)
-	PH.at(start + 35, function() for _, t in rigs do t.h:Move(Vector3.zero) end end)
+for j, start in { 6, 43 } do
+	PH.at(start, function()
+		PH.note("drive-" .. j, workspace.Gravity)
+		for _, t in rigs do t.h:Move(Vector3.xAxis) end
+	end)
+	PH.at(start + 22, function() for _, t in rigs do t.h:Move(Vector3.zero) end end)
 end
-PH.at(96, function()
+PH.at(31, function()
 	workspace.Gravity = 98.1
 	for _, t in rigs do
 		t.m:PivotTo(t.origin)
@@ -113,7 +116,7 @@ PH.at(96, function()
 	end
 end)
 local rs = game:GetService("RunService")
-for _ = 1, 3 do rs.Heartbeat:Wait() end
+for _ = 1, 16 do rs.Heartbeat:Wait() end
 PH.watch(rs.PostSimulation, "dt")
-PH.run(180)
+PH.run(69)
 workspace.Gravity = originalGravity

@@ -1,4 +1,4 @@
--- physics: frames=210 context=server tags=humanoid,floor,reach,jump studio-version=0.747
+-- physics: frames=106 context=server tags=humanoid,floor,reach,jump studio-version=0.747
 local V = Vector3.new
 
 -- Coordinates are relative to the root. All limbs are plain Parts with fixed Motor6D offsets.
@@ -74,7 +74,7 @@ local function trial(label, fifteen, clearance, mode, speed)
 		HipHeight = clearance - (if fifteen then 1 else 3), AutomaticScalingEnabled = false,
 		UseJumpPower = true, JumpPower = 50 })
 	watch(h, r, label)
-	if mode == "scan" then
+	if mode == "outward" or mode == "inward" then
 		local attachment = Instance.new("Attachment", r)
 		local hold = Instance.new("AlignPosition")
 		hold.Attachment0 = attachment
@@ -84,9 +84,10 @@ local function trial(label, fifteen, clearance, mode, speed)
 		hold.RigidityEnabled = true
 		hold.Parent = r
 		PH.trace(ground, label .. "-floor")
-		table.insert(scans, { floor = ground, cf = ground.CFrame })
+		table.insert(scans, { floor = ground, cf = ground.CFrame, root = r, humanoid = h,
+			label = label, outward = mode == "outward", lo = 0, hi = 16, mid = 8 })
 	else
-		PH.at(35, function()
+		PH.at(9, function()
 			if mode == "jump" then
 				h.Jump = true
 			elseif mode == "rise" then
@@ -101,19 +102,40 @@ end
 for _, fifteen in { false, true } do
 	local prefix = if fifteen then "r15" else "r6"
 	for _, clearance in { 3, 5 } do
-		trial(prefix .. "-scan-" .. clearance, fifteen, clearance, "scan", 0)
+		for _, side in { "outward", "inward" } do
+			trial(prefix .. "-" .. side .. "-" .. clearance, fifteen, clearance, side, 0)
+		end
 		trial(prefix .. "-jump-" .. clearance, fifteen, clearance, "jump", 0)
 	end
 	for _, speed in { 0, 25, 65 } do trial(prefix .. "-drop-" .. speed, fifteen, 3, "drop", speed) end
 	for _, speed in { 14, 40 } do trial(prefix .. "-rise-" .. speed, fifteen, 3, "rise", speed) end
 end
-for f = 31, 190 do
-	PH.at(f, function()
-		local drop = if f <= 110 then (f - 30) * 0.025 else (190 - f) * 0.025
-		for _, t in scans do t.floor.CFrame = t.cf - V(0, drop, 0) end
+-- For each trial, approach the candidate either from a supported floor or from open air.
+for trial = 1, 10 do
+	local start = 2 + (trial - 1) * 10
+	PH.at(start, function()
+		for _, t in scans do
+			t.floor.CFrame = t.cf - V(0, if t.outward then 0 else 16, 0)
+		end
+	end)
+	PH.at(start + 4, function()
+		for _, t in scans do
+			PH.note(t.label .. "-baseline", string.format("%d %s", trial, t.humanoid.FloorMaterial.Name))
+			t.mid = (t.lo + t.hi) / 2
+			t.floor.CFrame = t.cf - V(0, t.mid, 0)
+		end
+	end)
+	PH.at(start + 9, function()
+		for _, t in scans do
+			local material = t.humanoid.FloorMaterial
+			if material == Enum.Material.Metal then t.lo = t.mid else t.hi = t.mid end
+			PH.note(t.label .. "-bracket", string.format("%d %.7g %.7g %.7g %.9g %.9g %s %s",
+				trial, t.mid, t.lo, t.hi, t.root.Position.Y - (t.floor.Position.Y + 0.5),
+				t.root.AssemblyLinearVelocity.Y, material.Name, t.humanoid:GetState().Name))
+		end
 	end)
 end
 local rs = game:GetService("RunService")
-for _ = 1, 3 do rs.Heartbeat:Wait() end
+for _ = 1, 16 do rs.Heartbeat:Wait() end
 PH.watch(rs.PostSimulation, "dt")
-PH.run(210)
+PH.run(106)
