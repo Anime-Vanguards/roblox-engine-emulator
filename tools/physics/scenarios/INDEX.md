@@ -473,6 +473,8 @@ Each of the 24 probes also runs on the playing client from `measure-contact/clie
 | [Walking impulses and support reaction](measure-humanoid/impulse-transfer.luau) | Impulses during acceleration and reversal, and on riders above equal-mass or heavier mobile floors. |
 | [Truss jump release](measure-humanoid/truss-release.luau) | Jump vectors on two truss faces across gravity, jump settings and signed climb speeds. |
 | [Running speed at death](measure-humanoid/dead-speed-reentry.luau) | Outgoing speed and body collision flags across death and direct Running requests at zero health. |
+| [Freefall contact at corners](measure-humanoid/freefall-corners.luau) | Single exposed corners and four pegs with matched zero and high friction, with and without state evaluation. |
+| [Climbing gap elevation](measure-humanoid/climbing-gap-height.luau) | Move a narrow opening up the face of the same obstacle and vary the standing root height. |
 | [Climbing at torso and head seams](measure-humanoid/climbing-seams.luau) | Flush and separated blocks, a single slab, fixed and live R6 rigs, and a truss on the same approach. |
 | [Freefall on a wide floor](measure-humanoid/freefall-contact.luau) | Uncommanded floor-contact motion across rig shape, yaw, state evaluation, support offset and detached-body controls. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
