@@ -57,6 +57,8 @@
 //!   so its sample writes where each heard playhead is ([`sound_frame`]).
 //! - A part's or decal's Transparency is recorded as drawn, with its LocalTransparencyModifier, in the
 //!   scene file as in the playback.
+//! - A FaceControls' values (the face a client poses a dynamic head's mesh with) are followed as `set` actions or
+//!   tweens, the values it has when it appears among them: files keep none, so ror reads 0 for each until a set.
 //!
 //! Time `t` of frame `n` is `n / fps`; frame 0 is the world right after the harness started.
 
@@ -155,6 +157,20 @@ const VISUAL: &[(&str, &[(&str, Track)])] = {
         ("DoubleConstrainedValue", &[("Value", Plain)]),
         ("Attachment", &[("CFrame", Attachment)]),
         ("Bone", &[("Transform", Attachment)]),
+        // a dynamic head's face (a client poses the head's mesh from it: E18); files keep none of it
+        ("FaceControls", &[
+            ("ChinRaiserUpperLip", Plain), ("ChinRaiser", Plain), ("FlatPucker", Plain), ("Funneler", Plain), ("LowerLipSuck", Plain),
+            ("LipPresser", Plain), ("LipsTogether", Plain), ("MouthLeft", Plain), ("MouthRight", Plain), ("Pucker", Plain), ("UpperLipSuck", Plain),
+            ("LeftCheekPuff", Plain), ("LeftDimpler", Plain), ("LeftLipCornerDown", Plain), ("LeftLowerLipDepressor", Plain),
+            ("LeftLipCornerPuller", Plain), ("LeftLipStretcher", Plain), ("LeftUpperLipRaiser", Plain), ("RightCheekPuff", Plain),
+            ("RightDimpler", Plain), ("RightLipCornerDown", Plain), ("RightLowerLipDepressor", Plain), ("RightLipCornerPuller", Plain),
+            ("RightLipStretcher", Plain), ("RightUpperLipRaiser", Plain), ("JawDrop", Plain), ("JawLeft", Plain), ("JawRight", Plain),
+            ("Corrugator", Plain), ("LeftBrowLowerer", Plain), ("LeftOuterBrowRaiser", Plain), ("LeftNoseWrinkler", Plain),
+            ("LeftInnerBrowRaiser", Plain), ("RightBrowLowerer", Plain), ("RightOuterBrowRaiser", Plain), ("RightInnerBrowRaiser", Plain),
+            ("RightNoseWrinkler", Plain), ("EyesLookDown", Plain), ("EyesLookLeft", Plain), ("EyesLookUp", Plain), ("EyesLookRight", Plain),
+            ("LeftCheekRaiser", Plain), ("LeftEyeUpperLidRaiser", Plain), ("LeftEyeClosed", Plain), ("RightCheekRaiser", Plain),
+            ("RightEyeUpperLidRaiser", Plain), ("RightEyeClosed", Plain), ("TongueDown", Plain), ("TongueOut", Plain), ("TongueUp", Plain),
+        ]),
         ("Fire", &[("Enabled", Enabled), ("Size", Plain), ("Heat", Plain), ("Color", Plain), ("SecondaryColor", Plain), ("TimeScale", TimeScale)]),
         ("Smoke", &[("Enabled", Enabled), ("Size", Plain), ("Opacity", Plain), ("RiseVelocity", Plain), ("Color", Plain), ("TimeScale", TimeScale)]),
         ("Sparkles", &[("Enabled", Enabled), ("SparkleColor", Plain), ("TimeScale", TimeScale)]),
@@ -3294,6 +3310,17 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
         record.file.remove(&display);
         if let Some(value) = state.dom.raw_get(id, display).and_then(|raw| to_json(engine, raw)) {
             change(&mut record, display, Track::Plain, value, frame);
+        }
+    }
+    // a FaceControls' values are set by the playback at the frame it appears: the scene file keeps none (Roblox does
+    // not save them), so ror reads 0 for each until a set
+    if is_a(engine, class, "FaceControls") {
+        for prop in &plan.tracked {
+            if record.file.get(&prop.file_key).and_then(Json::as_f64).is_some_and(|value| value != 0.0)
+                && let Some(value) = record.file.remove(&prop.file_key)
+            {
+                change(&mut record, prop.file_key, Track::Plain, value, frame);
+            }
         }
     }
     // hidden in the file until it appears, then shown by the playback (a Lighting child is kept in the

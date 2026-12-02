@@ -4752,3 +4752,59 @@ fn kept_subtrees_record_what_listing_everything_records() {
     assert_eq!(playback, whole_playback);
     assert_eq!(scene, whole_scene);
 }
+
+/// A FaceControls' values (the face a client poses a dynamic head's mesh with, E18) reach the playback: files keep none (the
+/// scene file's FaceControls holds no value), so the values it has when it appears are `set` at that frame (those at 0 are
+/// not: ror reads 0), a later write is a `set`, and a value written every frame is keyed as a tween.
+#[test]
+fn a_recording_keeps_a_faces_values() {
+    let (playback, _, scene, _) = record(
+        r#"
+        local Head = Instance.new("MeshPart")
+        Head.Name = "Head"
+        Head.Anchored = true
+        local Face = Instance.new("FaceControls")
+        Face.JawDrop = 0.5
+        Face.Parent = Head
+        Head.Parent = workspace
+        task.delay(0.05, function()
+            Face.LeftEyeClosed = 1
+        end)
+        task.delay(0.1, function()
+            local Late = Instance.new("FaceControls")
+            Late.Name = "Late"
+            Late.Pucker = 0.25
+            Late.Parent = Head
+        end)
+        local Step = 0
+        game:GetService("RunService").Heartbeat:Connect(function()
+            Step += 1
+            Face.MouthLeft = Step / 20
+        end)
+        "#,
+        12,
+    );
+    let face = instance(&scene, &["Head", "FaceControls"]);
+    assert_eq!(face.class, "FaceControls");
+    assert!(!face.properties.contains_key(&rbx_dom_weak::ustr("JawDrop")), "{:?}", face.properties);
+    let sets = |target: &str| -> Vec<(f64, String, f64)> {
+        find(&playback["actions"], |a| a["target"] == target && a.get("set").is_some())
+            .iter()
+            .flat_map(|a| a["set"].as_object().unwrap().iter().map(|(k, v)| (a["at"].as_f64().unwrap(), k.clone(), v.as_f64().unwrap())))
+            .collect()
+    };
+    let face_sets: Vec<(f64, String, f64)> = sets("Head.FaceControls").into_iter().filter(|(_, name, _)| name != "MouthLeft").collect();
+    assert!(
+        face_sets.len() == 2
+            && face_sets[0] == (0.0, "JawDrop".to_string(), 0.5)
+            && face_sets[1].1 == "LeftEyeClosed"
+            && face_sets[1].2 == 1.0
+            && (face_sets[1].0 - 0.05).abs() < 0.02,
+        "{face_sets:?}"
+    );
+    let late = sets("Head.Late");
+    assert!(late.len() == 1 && late[0].1 == "Pucker" && late[0].2 == 0.25 && (late[0].0 - 0.1).abs() < 0.02, "{late:?}");
+    let tweens: Vec<&Json> = playback["tweens"].as_array().map(|tweens| tweens.iter().filter(|t| t["target"] == "Head.FaceControls" && t["property"] == "MouthLeft").collect()).unwrap_or_default();
+    let mouth_sets = sets("Head.FaceControls").into_iter().filter(|(_, name, _)| name == "MouthLeft").count();
+    assert!(!tweens.is_empty() || mouth_sets > 0, "MouthLeft is followed: {}", playback);
+}
