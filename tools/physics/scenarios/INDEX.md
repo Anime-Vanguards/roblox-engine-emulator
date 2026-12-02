@@ -135,6 +135,8 @@
 | `events/fall-height` | Follow free, anchored and welded parts across the height plane, including their containing models and retained references. | `fallen`, `limits` |
 | `events/fall-visual-members` | Follow both welded members through a height crossing or invalid motion, then read their retained poses after reparenting. | `fallen`, `assembly` |
 | `events/inertia` | Read the principal moments and inverse moments of nine free blocks, balls and cylinders. | `assembly`, `inertia` |
+| `events/filter-mask-contacts` | Follow sustained overlaps across used, unused and repeated mask writes on spinning or stationary singletons and welds. | `filters`, `touch`, `groups` |
+| `events/filter-switch-causes` | Record both touch endpoints while a local NoCollisionConstraint and collision groups change on separate frames. | `filters`, `touch`, `constraint` |
 | `events/invalid-publication` | Follow the pose, velocities and ancestry of a driven part through removal and reparenting. | `limits`, `removal` |
 | `events/invalid-writes` | Read the pose and velocities immediately after nonfinite assignments to free, anchored and corrected parts. | `limits`, `removal` |
 | `events/pair-filter` | Compare contact response and touch signals when collision groups or a NoCollisionConstraint change during contact. | `filters`, `touch` |
