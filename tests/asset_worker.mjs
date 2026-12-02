@@ -355,7 +355,6 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 		assert.equal(direct.cwd, env.RUR_STATE_DIR);
 		directByEnv.push(direct);
 	}
-	const seenPids = new Set();
 	const pidByEnv = [];
 	const applyEnv = ({ nodePath, value }) => {
 		env.NODE_PATH = nodePath;
@@ -380,8 +379,10 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 			if (started) await started.listening;
 			const pid = await warmService(ree, directory, [], started?.service.pid);
 			assert(pid, "a changed worker environment must select a new service");
-			assert(!seenPids.has(pid), "each environment must select a distinct service");
-			seenPids.add(pid);
+			// The automatic services all keep running, so each must have an id of its own. A manual service is stopped
+			// before the next one starts and Windows may give the next one its id (a CI run failed so); warmService has
+			// already checked that the service started for this environment did the job.
+			if (!manual) assert(!pidByEnv.includes(pid), "each environment must select a distinct service");
 			pidByEnv.push(pid);
 			const jobCounts = await serviceJobCounts(ree, directory);
 
