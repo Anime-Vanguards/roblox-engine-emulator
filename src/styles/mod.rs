@@ -294,7 +294,11 @@ pub(super) fn top_sheet(state: &State, names: &Names, mut at: Option<InstanceId>
 fn hierarchy_changed(state: &mut State, id: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
     lists::moved(state, id, old, new);
     // (a sheet out of the DataModel that moved, or whose ancestor did, may have come in: the rules a pass left are checked again)
-    if !state.styles.pass.away_sheets.is_empty() && !state.dom.at(id).children.is_empty() {
+    if !state.styles.pass.away_sheets.is_empty()
+        && new.is_some()
+        && !state.dom.at(id).children.is_empty()
+        && state.styles.names.is_some_and(|names| in_data_model_root(&state.dom, names.data_model, new))
+    {
         let dom = &state.dom;
         let pass = &mut state.styles.pass;
         let carried = pass.away_sheets.iter().any(|&sheet| {

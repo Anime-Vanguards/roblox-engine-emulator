@@ -1737,10 +1737,22 @@ impl Cx<'_> {
     /// any other rule keeps what it has, one of a sheet out of the DataModel until that sheet comes in (measured,
     /// style_selector_errors.luau: rules in a parentless sheet, in none, in a Folder, the Workspace or a StyleLink, link or no link)
     fn selector_errors(&mut self, state: &mut State, away: &mut FxHashSet<InstanceId>, away_sheets: &mut FxHashSet<InstanceId>, rules: &[InstanceId]) {
+        let mut last_sheet: Option<(InstanceId, bool)> = None;
+        let mut empty_str: Option<Str> = None;
+        let mut last_borrowed: Option<(&'static str, Str)> = None;
+        let mut hooks = None;
         for &rule in rules {
             let Some(selector) = self.composed.get(&rule) else { continue };
             let Some(sheet) = super::top_sheet(state, &self.names, Some(rule)) else { continue };
-            if !in_data_model(state, sheet, self.game) {
+            let in_dm = match last_sheet {
+                Some((cached, inside)) if cached == sheet => inside,
+                _ => {
+                    let inside = in_data_model(state, sheet, self.game);
+                    last_sheet = Some((sheet, inside));
+                    inside
+                }
+            };
+            if !in_dm {
                 away.insert(rule);
                 away_sheets.insert(sheet);
                 continue;
@@ -1750,11 +1762,104 @@ impl Cx<'_> {
             if !matches!(current, Some(Value::String(held)) if held.as_bytes() == text.as_bytes())
                 && !(text.is_empty() && current.is_none())
             {
-                let hooks = self.engine.hooks.borrow();
-                core::raw_set(state, self.reflection, &hooks, rule, self.names.selector_error, Value::String(Str::from(text)));
+                let value = error_str(&selector.error, &mut empty_str, &mut last_borrowed);
+                let hooks = hooks.get_or_insert_with(|| self.engine.hooks.borrow());
+                core::raw_set(state, self.reflection, hooks, rule, self.names.selector_error, Value::String(value));
             }
         }
     }
+}
+
+/// Converts a parsed selector error to a `Str`, reusing allocations for `""` and repeated static messages.
+#[inline]
+fn error_str(error: &Option<std::borrow::Cow<'static, str>>, empty: &mut Option<Str>, last: &mut Option<(&'static str, Str)>) -> Str {
+    match error {
+        None => empty.get_or_insert_with(Str::default).clone(),
+        Some(std::borrow::Cow::Borrowed(text)) => {
+            if let Some((cached, held)) = last
+                && std::ptr::eq(*cached, *text)
+            {
+                return held.clone();
+            }
+            let built = Str::from(*text);
+            *last = Some((*text, built.clone()));
+            built
+        }
+        Some(std::borrow::Cow::Owned(text)) => Str::from(text.as_str()),
+    }
+}
+
+/// Fast path for a frame with no active StyleLink, store entries, transitions or queries where only
+/// StyleRule.Selector edits are pending: checks leaf rules directly under a StyleSheet with zero
+/// AST/Cx/RuleCache allocation and returns any nested/non-leaf rules that need full composition.
+fn run_selectors_only(
+    engine: &Rc<Engine>,
+    state: &mut State,
+    names: &Names,
+    pass: &mut Pass,
+    game: InstanceId,
+    server: bool,
+    selectors: &FxHashSet<InstanceId>,
+) -> Vec<InstanceId> {
+    let mut complex: Vec<InstanceId> = Vec::new();
+    let mut last_sheet: Option<(InstanceId, bool)> = None;
+    let mut empty_str: Option<Str> = None;
+    let mut last_borrowed: Option<(&'static str, Str)> = None;
+    let mut hooks = None;
+    let mut held = false;
+    for &rule in selectors {
+        let Some(instance) = state.dom.get(rule) else { continue };
+        if instance.class != names.rule {
+            continue;
+        }
+        if instance.children.is_empty() {
+            let Some(parent) = instance.parent else { continue };
+            let Some(parent_inst) = state.dom.get(parent) else { continue };
+            let pclass = parent_inst.class;
+            if pclass == names.sheet {
+                let in_dm = match last_sheet {
+                    Some((cached, inside)) if cached == parent => inside,
+                    _ => {
+                        let inside = in_data_model(state, parent, game);
+                        last_sheet = Some((parent, inside));
+                        inside
+                    }
+                };
+                if !in_dm {
+                    pass.selectors_away.insert(rule);
+                    pass.away_sheets.insert(parent);
+                    continue;
+                }
+                let bytes = match state.dom.raw_get(rule, names.selector) {
+                    Some(Value::String(text)) => text.as_bytes(),
+                    _ => &[],
+                };
+                let error = selector::error_only(&engine.reflection, bytes);
+                let text = error.as_deref().unwrap_or("");
+                let current = state.dom.raw_get(rule, names.selector_error);
+                if !matches!(current, Some(Value::String(held)) if held.as_bytes() == text.as_bytes())
+                    && !(text.is_empty() && current.is_none())
+                {
+                    if server && !held {
+                        state.sched.hold(true);
+                        held = true;
+                    }
+                    let value = error_str(&error, &mut empty_str, &mut last_borrowed);
+                    let hooks = hooks.get_or_insert_with(|| engine.hooks.borrow());
+                    core::raw_set(state, &engine.reflection, hooks, rule, names.selector_error, Value::String(value));
+                }
+                continue;
+            }
+            if pclass != names.rule && pclass != names.folder && pclass != names.derive {
+                continue;
+            }
+        }
+        complex.push(rule);
+    }
+    if held {
+        state.sched.hold(false);
+    }
+    complex
 }
 
 /// The pass (scheduler.rs: a playing client's and edit mode's after the render-step bindings and tween step, a
@@ -1939,6 +2044,29 @@ fn run_pass_ready(engine: &Rc<Engine>, state_only: bool) {
             return;
         };
         let game = engine.world().game;
+        if !state_only
+            && !pass.live
+            && pass.store.is_empty()
+            && !pass.full
+            && !pass.links_dirty
+            && pass.roots.is_empty()
+            && pass.sheets.is_empty()
+            && !pass.moved
+            && pass.running.is_empty()
+            && state.styles.queries.calm()
+            && !pass.selectors.is_empty()
+        {
+            let mut selectors = std::mem::take(&mut pass.selectors);
+            let complex = run_selectors_only(engine, state, &names, &mut pass, game, server, &selectors);
+            selectors.clear();
+            if complex.is_empty() {
+                pass.selectors = selectors;
+                state.styles.pass = pass;
+                return;
+            }
+            selectors.extend(complex);
+            pass.selectors = selectors;
+        }
         // (the pseudo-instances' classes' defaults, which GetStyled and a transition read: made once, when styles are first used)
         if !pass.defaults {
             pass.defaults = true;
@@ -2254,17 +2382,26 @@ fn run(cx: &mut Cx, state: &mut State, pass: &mut Pass) {
     }
     pass.first_links = std::mem::take(&mut cx.first_links);
     // SelectorError of the rules written, and of the rules nested in them, that no cascade composed
-    for rule in selectors {
-        let mut stack = vec![rule];
-        while let Some(at) = stack.pop() {
-            if state.dom.get(at).is_none_or(|instance| instance.class != names.rule) {
-                continue;
+    if !selectors.is_empty() {
+        let mut selectors = selectors;
+        let mut rules = std::mem::take(&mut pass.rules);
+        let mut stack: Vec<InstanceId> = Vec::new();
+        for rule in selectors.drain() {
+            stack.push(rule);
+            while let Some(at) = stack.pop() {
+                let Some(instance) = state.dom.get(at) else { continue };
+                if instance.class != names.rule {
+                    continue;
+                }
+                let has_children = !instance.children.is_empty();
+                cx.selector(state, &mut rules, at);
+                if has_children {
+                    stack.extend(rules_of(state, at));
+                }
             }
-            let mut rules = std::mem::take(&mut pass.rules);
-            cx.selector(state, &mut rules, at);
-            pass.rules = rules;
-            stack.extend(rules_of(state, at));
         }
+        pass.rules = rules;
+        pass.selectors = selectors;
     }
 }
 

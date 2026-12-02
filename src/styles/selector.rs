@@ -25,6 +25,8 @@
 //! - A group's first segment is relative to the link's parent (the scope root): with no combinator or `>>` it is the root or
 //!   any descendant of it, with `>` the root or a child of it. No segment matches above the root.
 
+use std::borrow::Cow;
+
 use rbx_dom_weak::types as _;
 
 use crate::{ClassId, InstanceId, Reflection, State, value::Str};
@@ -113,7 +115,7 @@ impl Group {
 pub(crate) struct Selector {
     pub groups: Vec<Group>,
     /// The first error found (SelectorError), None for none
-    pub error: Option<String>,
+    pub error: Option<Cow<'static, str>>,
     /// No syntax error: the groups apply
     pub valid: bool,
     /// A group's element is only property comparators (`[Name=x]`): invalid as a rule's own selector, valid nested, merging
@@ -125,7 +127,7 @@ struct Parser<'a> {
     reflection: &'a Reflection,
     text: &'a [u8],
     at: usize,
-    error: Option<String>,
+    error: Option<Cow<'static, str>>,
     /// A segment of only property comparators was read (see [`Selector::nested_only`])
     bare: bool,
 }
@@ -138,7 +140,7 @@ fn space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn peek(&self) -> Option<u8> {
         self.text.get(self.at).copied()
     }
@@ -153,7 +155,7 @@ impl Parser<'_> {
         }
     }
 
-    fn ident(&mut self) -> Option<&[u8]> {
+    fn ident(&mut self) -> Option<&'a [u8]> {
         let start = self.at;
         while self.peek().is_some_and(ident_byte) {
             self.at += 1;
@@ -161,8 +163,14 @@ impl Parser<'_> {
         (self.at > start).then(|| &self.text[start..self.at])
     }
 
+    /// An identifier's ASCII text (every [`ident_byte`] is ASCII, so UTF-8 validation is infallible and allocation-free).
+    #[inline]
+    fn ident_str(&mut self) -> Option<&'a str> {
+        self.ident().and_then(|bytes| std::str::from_utf8(bytes).ok())
+    }
+
     /// A meaning error: kept if it is the first, the part dropped
-    fn note(&mut self, message: String) {
+    fn note(&mut self, message: Cow<'static, str>) {
         if self.error.is_none() {
             self.error = Some(message);
         }
@@ -186,11 +194,11 @@ impl Parser<'_> {
         }
     }
 
-    fn selector(&mut self) -> Result<Vec<Group>, String> {
+    fn selector(&mut self) -> Result<Vec<Group>, Cow<'static, str>> {
         self.skip_space();
         match self.peek() {
-            None => return Err(INVALID.into()),
-            Some(b',') => return Err(GROUPS_START.into()),
+            None => return Err(Cow::Borrowed(INVALID)),
+            Some(b',') => return Err(Cow::Borrowed(GROUPS_START)),
             _ => {}
         }
         let mut groups = Vec::new();
@@ -205,17 +213,17 @@ impl Parser<'_> {
                     self.at += 1;
                     self.skip_space();
                     if matches!(self.peek(), None | Some(b',')) {
-                        return Err(EMPTY_GROUP.into());
+                        return Err(Cow::Borrowed(EMPTY_GROUP));
                     }
                 }
-                Some(_) => return Err(EXPECTED_PART.into()),
+                Some(_) => return Err(Cow::Borrowed(EXPECTED_PART)),
             }
         }
         Ok(groups)
     }
 
     /// A group; None when a part's error left a segment empty (the group matches nothing)
-    fn group(&mut self) -> Result<Option<Group>, String> {
+    fn group(&mut self) -> Result<Option<Group>, Cow<'static, str>> {
         self.skip_space();
         let (mut combinator, mut explicit) = match self.combinator() {
             Some(combinator) => (combinator, true),
@@ -244,7 +252,7 @@ impl Parser<'_> {
 
     /// A segment, whether a pseudo segment was dropped whole (an unknown or refused class after `::`), and whether it is only
     /// property comparators at a group's start (a nested rule's, merging nothing: [`Selector::nested_only`])
-    fn segment(&mut self, combinator: Combinator, explicit: bool) -> Result<(Segment, bool, bool), String> {
+    fn segment(&mut self, combinator: Combinator, explicit: bool) -> Result<(Segment, bool, bool), Cow<'static, str>> {
         if combinator == Combinator::Pseudo {
             return self.pseudo_segment(explicit);
         }
@@ -255,18 +263,17 @@ impl Parser<'_> {
             self.skip_space();
             match self.peek() {
                 Some(byte) if ident_byte(byte) => {
-                    let name = self.ident().map(<[u8]>::to_vec).unwrap_or_default();
-                    let text = String::from_utf8_lossy(&name).into_owned();
-                    match self.reflection.class_id(&text) {
-                        None => self.note(format!("No class named `{text}` exists")),
-                        Some(_) if segment.class.is_some() => self.note(TWO_CLASSES.into()),
+                    let text = self.ident_str().unwrap_or("");
+                    match self.reflection.class_id(text) {
+                        None => self.note(Cow::Owned(format!("No class named `{text}` exists"))),
+                        Some(_) if segment.class.is_some() => self.note(Cow::Borrowed(TWO_CLASSES)),
                         Some(class) => segment.class = Some(class),
                     }
                     parts += 1;
                 }
                 Some(b'.') => {
                     self.at += 1;
-                    let Some(tag) = self.ident() else { return Err("Expected ident to follow `.`".into()) };
+                    let Some(tag) = self.ident() else { return Err(Cow::Borrowed("Expected ident to follow `.`")) };
                     let tag = Str::new(tag);
                     if !segment.tags.contains(&tag) {
                         segment.tags.push(tag);
@@ -275,10 +282,10 @@ impl Parser<'_> {
                 }
                 Some(b'#') => {
                     self.at += 1;
-                    let Some(name) = self.ident() else { return Err("Expected ident to follow `#`".into()) };
+                    let Some(name) = self.ident() else { return Err(Cow::Borrowed("Expected ident to follow `#`")) };
                     let name = Str::new(name);
                     if segment.name.is_some() {
-                        self.note(TWO_NAMES.into());
+                        self.note(Cow::Borrowed(TWO_NAMES));
                     } else {
                         segment.name = Some(name);
                     }
@@ -286,17 +293,16 @@ impl Parser<'_> {
                 }
                 Some(b':') if self.peek_at(1) != Some(b':') => {
                     self.at += 1;
-                    let Some(state) = self.ident().map(<[u8]>::to_vec) else { return Err("Expected ident to follow `:`".into()) };
-                    let lower = state.to_ascii_lowercase();
-                    match STATES.iter().position(|known| known.as_bytes() == lower.as_slice()) {
+                    let Some(state) = self.ident_str() else { return Err(Cow::Borrowed("Expected ident to follow `:`")) };
+                    match STATES.iter().position(|known| known.eq_ignore_ascii_case(state)) {
                         Some(index) => segment.states |= 1 << index,
-                        None => self.note(format!("Unknown state `{}`", String::from_utf8_lossy(&state))),
+                        None => self.note(Cow::Owned(format!("Unknown state `{state}`"))),
                     }
                     parts += 1;
                 }
                 Some(b'@') => {
                     self.at += 1;
-                    let Some(query) = self.ident() else { return Err("Expected ident to follow `@`".into()) };
+                    let Some(query) = self.ident() else { return Err(Cow::Borrowed("Expected ident to follow `@`")) };
                     let query = Str::new(query);
                     if !segment.queries.contains(&query) {
                         segment.queries.push(query);
@@ -320,7 +326,7 @@ impl Parser<'_> {
                 self.bare = true;
                 return Ok((segment, false, true));
             }
-            return Err(if comparators == 0 { EXPECTED_PART } else { INVALID }.into());
+            return Err(Cow::Borrowed(if comparators == 0 { EXPECTED_PART } else { INVALID }));
         }
         Ok((segment, false, false))
     }
@@ -328,31 +334,31 @@ impl Parser<'_> {
     /// A `::Class` segment: the class, then a name for a class that takes one ([`PSEUDO_NAMED`]); a name on another class, or a
     /// tag, a state, a query or a comparator, is a syntax error, and these come before the class's own error (measured,
     /// style_pseudo_edges.luau: `::Nope#B` reads ``Class `Nope` does not support named pseudo-elements``)
-    fn pseudo_segment(&mut self, explicit: bool) -> Result<(Segment, bool, bool), String> {
+    fn pseudo_segment(&mut self, explicit: bool) -> Result<(Segment, bool, bool), Cow<'static, str>> {
         let mut segment = Segment::new(Combinator::Pseudo, explicit);
-        let Some(name) = self.ident().map(<[u8]>::to_vec) else { return Err(EXPECTED_PART.into()) };
-        let text = String::from_utf8_lossy(&name).into_owned();
-        let (class, problem) = match self.reflection.class_id(&text) {
-            None => (None, Some(format!("No class named `{text}` exists"))),
-            Some(_) if !PSEUDO_CLASSES.contains(&text.as_str()) => (None, Some(format!("Class {text} is not allowed as a pseudo-selector"))),
+        let Some(text) = self.ident_str() else { return Err(Cow::Borrowed(EXPECTED_PART)) };
+        let (class, problem) = match self.reflection.class_id(text) {
+            None => (None, Some(Cow::Owned(format!("No class named `{text}` exists")))),
+            Some(_) if !PSEUDO_CLASSES.contains(&text) => (None, Some(Cow::Owned(format!("Class {text} is not allowed as a pseudo-selector")))),
             Some(class) => (Some(class), None),
         };
+        let named_ok = class.is_some() && PSEUDO_NAMED.contains(&text);
         loop {
             let before = self.at;
             self.skip_space();
             match self.peek() {
-                Some(b'#') if PSEUDO_NAMED.contains(&text.as_str()) && class.is_some() => {
+                Some(b'#') if named_ok => {
                     self.at += 1;
-                    let Some(name) = self.ident() else { return Err("Expected ident to follow `#`".into()) };
+                    let Some(name) = self.ident() else { return Err(Cow::Borrowed("Expected ident to follow `#`")) };
                     if segment.name.is_some() {
-                        self.note(TWO_NAMES.into());
+                        self.note(Cow::Borrowed(TWO_NAMES));
                     } else {
                         segment.name = Some(Str::new(name));
                     }
                 }
-                Some(b'#') => return Err(format!("Class `{text}` does not support named pseudo-elements")),
-                Some(b'.' | b'@' | b'[') => return Err(PSEUDO_PART.into()),
-                Some(b':') if self.peek_at(1) != Some(b':') => return Err(PSEUDO_PART.into()),
+                Some(b'#') => return Err(Cow::Owned(format!("Class `{text}` does not support named pseudo-elements"))),
+                Some(b'.' | b'@' | b'[') => return Err(Cow::Borrowed(PSEUDO_PART)),
+                Some(b':') if self.peek_at(1) != Some(b':') => return Err(Cow::Borrowed(PSEUDO_PART)),
                 _ => {
                     self.at = before;
                     break;
@@ -367,17 +373,17 @@ impl Parser<'_> {
     }
 
     /// A property comparator after its `[`: `[Name=value]` (a `$` before the name allowed), parsed and ignored
-    fn comparator(&mut self) -> Result<(), String> {
+    fn comparator(&mut self) -> Result<(), Cow<'static, str>> {
         self.skip_space();
         if self.peek() == Some(b'$') {
             self.at += 1;
         }
         if self.ident().is_none() {
-            return Err("Expected ident to follow '['".into());
+            return Err(Cow::Borrowed("Expected ident to follow '['"));
         }
         self.skip_space();
         if self.peek() != Some(b'=') {
-            return Err(COMPARATOR.into());
+            return Err(Cow::Borrowed(COMPARATOR));
         }
         self.at += 1;
         while let Some(byte) = self.peek() {
@@ -386,43 +392,249 @@ impl Parser<'_> {
                 return Ok(());
             }
         }
-        Err(COMPARATOR.into())
+        Err(Cow::Borrowed(COMPARATOR))
+    }
+
+    /// Zero-allocation error-only pass matching [`parse`] (`parse(reflection, text).error`) for top-level rules
+    /// whose SelectorError is updated without a StyleLink or cascade needing the parsed [`Group`] tree.
+    fn selector_error_only(&mut self) -> Result<Option<Cow<'static, str>>, Cow<'static, str>> {
+        self.skip_space();
+        match self.peek() {
+            None => return Err(Cow::Borrowed(INVALID)),
+            Some(b',') => return Err(Cow::Borrowed(GROUPS_START)),
+            _ => {}
+        }
+        let mut pseudo_err: Option<Cow<'static, str>> = None;
+        loop {
+            let group_pseudo = self.group_error_only()?;
+            if pseudo_err.is_none() {
+                pseudo_err = group_pseudo;
+            }
+            self.skip_space();
+            match self.peek() {
+                None => break,
+                Some(b',') => {
+                    self.at += 1;
+                    self.skip_space();
+                    if matches!(self.peek(), None | Some(b',')) {
+                        return Err(Cow::Borrowed(EMPTY_GROUP));
+                    }
+                }
+                Some(_) => return Err(Cow::Borrowed(EXPECTED_PART)),
+            }
+        }
+        Ok(pseudo_err)
+    }
+
+    fn group_error_only(&mut self) -> Result<Option<Cow<'static, str>>, Cow<'static, str>> {
+        self.skip_space();
+        let (mut combinator, mut explicit) = match self.combinator() {
+            Some(combinator) => (combinator, true),
+            None => (Combinator::Descendant, false),
+        };
+        let mut segments = 0usize;
+        let mut emptied = false;
+        let mut prev_pseudo: Option<ClassId> = None;
+        let mut first_pseudo_err: Option<Cow<'static, str>> = None;
+        loop {
+            self.skip_space();
+            let (class, dropped, is_empty, bare) = if combinator == Combinator::Pseudo {
+                let (class, dropped) = self.pseudo_segment_error_only()?;
+                (class, dropped, false, false)
+            } else {
+                let (is_empty, bare) = self.segment_error_only(explicit)?;
+                (None, false, is_empty, bare)
+            };
+            if !dropped {
+                emptied |= is_empty && !bare;
+                segments += 1;
+                if let Some(prev_class) = prev_pseudo
+                    && first_pseudo_err.is_none()
+                {
+                    let name = &*self.reflection.class(prev_class).name;
+                    first_pseudo_err = Some(Cow::Owned(match combinator {
+                        Combinator::Child => format!("Pseudo-element `::{name}` cannot contain children (>)."),
+                        Combinator::Descendant => format!("Pseudo-element `::{name}` cannot contain descendants (>>)."),
+                        Combinator::Pseudo => {
+                            let child = class.map_or("", |c| &*self.reflection.class(c).name);
+                            format!("Pseudo-element `::{child}` is not a valid child of `::{name}`.")
+                        }
+                    }));
+                }
+                prev_pseudo = if combinator == Combinator::Pseudo { class } else { None };
+            }
+            self.skip_space();
+            match self.combinator() {
+                Some(next) => {
+                    combinator = next;
+                    explicit = true;
+                }
+                None => break,
+            }
+        }
+        Ok((!emptied && segments > 0).then_some(first_pseudo_err).flatten())
+    }
+
+    fn segment_error_only(&mut self, explicit: bool) -> Result<(bool, bool), Cow<'static, str>> {
+        let (mut has_class, mut has_name, mut has_other) = (false, false, false);
+        let (mut parts, mut comparators) = (0usize, 0usize);
+        loop {
+            let before = self.at;
+            self.skip_space();
+            match self.peek() {
+                Some(byte) if ident_byte(byte) => {
+                    let text = self.ident_str().unwrap_or("");
+                    match self.reflection.class_id(text) {
+                        None => self.note(Cow::Owned(format!("No class named `{text}` exists"))),
+                        Some(_) if has_class => self.note(Cow::Borrowed(TWO_CLASSES)),
+                        Some(_) => has_class = true,
+                    }
+                    parts += 1;
+                }
+                Some(b'.') => {
+                    self.at += 1;
+                    if self.ident().is_none() {
+                        return Err(Cow::Borrowed("Expected ident to follow `.`"));
+                    }
+                    has_other = true;
+                    parts += 1;
+                }
+                Some(b'#') => {
+                    self.at += 1;
+                    if self.ident().is_none() {
+                        return Err(Cow::Borrowed("Expected ident to follow `#`"));
+                    }
+                    if has_name {
+                        self.note(Cow::Borrowed(TWO_NAMES));
+                    } else {
+                        has_name = true;
+                    }
+                    parts += 1;
+                }
+                Some(b':') if self.peek_at(1) != Some(b':') => {
+                    self.at += 1;
+                    let Some(state) = self.ident_str() else { return Err(Cow::Borrowed("Expected ident to follow `:`")) };
+                    if STATES.iter().any(|known| known.eq_ignore_ascii_case(state)) {
+                        has_other = true;
+                    } else {
+                        self.note(Cow::Owned(format!("Unknown state `{state}`")));
+                    }
+                    parts += 1;
+                }
+                Some(b'@') => {
+                    self.at += 1;
+                    if self.ident().is_none() {
+                        return Err(Cow::Borrowed("Expected ident to follow `@`"));
+                    }
+                    has_other = true;
+                    parts += 1;
+                }
+                Some(b'[') => {
+                    self.at += 1;
+                    self.comparator()?;
+                    comparators += 1;
+                }
+                _ => {
+                    self.at = before;
+                    break;
+                }
+            }
+        }
+        if parts == 0 {
+            if comparators > 0 && !explicit {
+                self.bare = true;
+                return Ok((true, true));
+            }
+            return Err(Cow::Borrowed(if comparators == 0 { EXPECTED_PART } else { INVALID }));
+        }
+        Ok((!has_class && !has_name && !has_other, false))
+    }
+
+    fn pseudo_segment_error_only(&mut self) -> Result<(Option<ClassId>, bool), Cow<'static, str>> {
+        let Some(text) = self.ident_str() else { return Err(Cow::Borrowed(EXPECTED_PART)) };
+        let (class, problem) = match self.reflection.class_id(text) {
+            None => (None, Some(Cow::Owned(format!("No class named `{text}` exists")))),
+            Some(_) if !PSEUDO_CLASSES.contains(&text) => (None, Some(Cow::Owned(format!("Class {text} is not allowed as a pseudo-selector")))),
+            Some(class) => (Some(class), None),
+        };
+        let named_ok = class.is_some() && PSEUDO_NAMED.contains(&text);
+        let mut has_name = false;
+        loop {
+            let before = self.at;
+            self.skip_space();
+            match self.peek() {
+                Some(b'#') if named_ok => {
+                    self.at += 1;
+                    if self.ident().is_none() {
+                        return Err(Cow::Borrowed("Expected ident to follow `#`"));
+                    }
+                    if has_name {
+                        self.note(Cow::Borrowed(TWO_NAMES));
+                    } else {
+                        has_name = true;
+                    }
+                }
+                Some(b'#') => return Err(Cow::Owned(format!("Class `{text}` does not support named pseudo-elements"))),
+                Some(b'.' | b'@' | b'[') => return Err(Cow::Borrowed(PSEUDO_PART)),
+                Some(b':') if self.peek_at(1) != Some(b':') => return Err(Cow::Borrowed(PSEUDO_PART)),
+                _ => {
+                    self.at = before;
+                    break;
+                }
+            }
+        }
+        if let Some(problem) = problem {
+            self.note(problem);
+        }
+        Ok((class, class.is_none()))
     }
 }
 
 /// Where a pseudo segment may not be: followed by another segment, or holding a tag, a state or a query; the first such error
-fn pseudo_error(reflection: &Reflection, group: &Group) -> Option<String> {
+fn pseudo_error(reflection: &Reflection, group: &Group) -> Option<Cow<'static, str>> {
     for (index, segment) in group.segments.iter().enumerate() {
         if segment.combinator != Combinator::Pseudo {
             continue;
         }
         let name = segment.class.map_or("", |class| &*reflection.class(class).name);
         if let Some(tag) = segment.tags.first() {
-            return Some(format!("Pseudo-element `::{name}` cannot contain tags (.{tag})."));
+            return Some(Cow::Owned(format!("Pseudo-element `::{name}` cannot contain tags (.{tag}).")));
         }
         if segment.states != 0 {
-            return Some(format!("Pseudo-element `::{name}` cannot contain states (:)."));
+            return Some(Cow::Owned(format!("Pseudo-element `::{name}` cannot contain states (:).")));
         }
         if let Some(query) = segment.queries.first() {
-            return Some(format!("Pseudo-element `::{name}` cannot contain queries (@{query})."));
+            return Some(Cow::Owned(format!("Pseudo-element `::{name}` cannot contain queries (@{query}).")));
         }
         if let Some(next) = group.segments.get(index + 1) {
-            return Some(match next.combinator {
+            return Some(Cow::Owned(match next.combinator {
                 Combinator::Child => format!("Pseudo-element `::{name}` cannot contain children (>)."),
                 Combinator::Descendant => format!("Pseudo-element `::{name}` cannot contain descendants (>>)."),
                 Combinator::Pseudo => {
                     let child = next.class.map_or("", |class| &*reflection.class(class).name);
                     format!("Pseudo-element `::{child}` is not a valid child of `::{name}`.")
                 }
-            });
+            }));
         }
     }
     None
 }
 
 /// The first pseudo-instance error of `groups` (a syntax error: the selector then matches nothing)
-fn check_pseudo(reflection: &Reflection, groups: &[Group]) -> Option<String> {
+fn check_pseudo(reflection: &Reflection, groups: &[Group]) -> Option<Cow<'static, str>> {
     groups.iter().find_map(|group| pseudo_error(reflection, group))
+}
+
+/// A selector's SelectorError alone without allocating [`Group`]/[`Segment`]/[`Str`] nodes.
+/// Returns the exact same `Option<Cow<'static, str>>` as `parse(reflection, text).error`.
+pub(crate) fn error_only(reflection: &Reflection, text: &[u8]) -> Option<Cow<'static, str>> {
+    let mut parser = Parser { reflection, text, at: 0, error: None, bare: false };
+    match parser.selector_error_only() {
+        Ok(Some(message)) => Some(parser.error.unwrap_or(message)),
+        Ok(None) if parser.bare => Some(parser.error.unwrap_or(Cow::Borrowed(INVALID))),
+        Ok(None) => parser.error,
+        Err(message) => Some(parser.error.unwrap_or(message)),
+    }
 }
 
 /// A selector as a rule's own Selector text gives it
@@ -432,7 +644,7 @@ pub(crate) fn parse(reflection: &Reflection, text: &[u8]) -> Selector {
         Ok(groups) => match check_pseudo(reflection, &groups) {
             Some(message) => Selector { groups: Vec::new(), error: Some(parser.error.unwrap_or(message)), valid: false, nested_only: false },
             // (a rule of its own matches nothing with it: `[Name=A]`, style_selectors.luau)
-            None if parser.bare => Selector { groups, error: Some(parser.error.unwrap_or_else(|| INVALID.into())), valid: false, nested_only: true },
+            None if parser.bare => Selector { groups, error: Some(parser.error.unwrap_or(Cow::Borrowed(INVALID))), valid: false, nested_only: true },
             None => Selector { groups, error: parser.error, valid: true, nested_only: false },
         },
         Err(message) => Selector { groups: Vec::new(), error: Some(parser.error.unwrap_or(message)), valid: false, nested_only: false },
@@ -444,21 +656,21 @@ pub(crate) fn compose(reflection: &Reflection, parent: &Selector, child: &Select
     // (an ancestor's syntax error first, the rule's own after it, then a merge's error before the rule's own meaning error:
     // measured, style_selector_errors.luau, a child of its own syntax error and one of `#Q#R` merged into `#A`)
     if !parent.valid {
-        return Selector { groups: Vec::new(), error: Some(ANCESTOR_INVALID.into()), valid: false, nested_only: false };
+        return Selector { groups: Vec::new(), error: Some(Cow::Borrowed(ANCESTOR_INVALID)), valid: false, nested_only: false };
     }
     if !child.valid && !child.nested_only {
         return child.clone();
     }
     // (a nested `[Name=x]`'s INVALID is its own parse's alone: nested it is no error)
     let own_error = if child.nested_only && child.error.as_deref() == Some(INVALID) { None } else { child.error.clone() };
-    let mut error: Option<String> = None;
-    let mut note = |message: String| {
+    let mut error: Option<Cow<'static, str>> = None;
+    let mut note = |message: Cow<'static, str>| {
         if error.is_none() {
             error = Some(message);
         }
     };
     let mut groups = Vec::with_capacity(parent.groups.len() * child.groups.len());
-    let mut syntax: Option<String> = None;
+    let mut syntax: Option<Cow<'static, str>> = None;
     for own in &child.groups {
         for base in &parent.groups {
             let first = &own.segments[0];
@@ -473,11 +685,11 @@ pub(crate) fn compose(reflection: &Reflection, parent: &Selector, child: &Select
             if last.combinator == Combinator::Pseudo && syntax.is_none() {
                 let name = last.class.map_or("", |class| &*reflection.class(class).name);
                 if let Some(tag) = first.tags.first() {
-                    syntax = Some(format!("Pseudo-element `::{name}` cannot contain tags (.{tag})."));
+                    syntax = Some(Cow::Owned(format!("Pseudo-element `::{name}` cannot contain tags (.{tag}).")));
                 } else if first.states != 0 {
-                    syntax = Some(format!("Pseudo-element `::{name}` cannot contain states (:)."));
+                    syntax = Some(Cow::Owned(format!("Pseudo-element `::{name}` cannot contain states (:).")));
                 } else if let Some(query) = first.queries.first() {
-                    syntax = Some(format!("Pseudo-element `::{name}` cannot contain queries (@{query})."));
+                    syntax = Some(Cow::Owned(format!("Pseudo-element `::{name}` cannot contain queries (@{query}).")));
                 }
                 if let Some(message) = &syntax {
                     note(message.clone());
@@ -485,7 +697,7 @@ pub(crate) fn compose(reflection: &Reflection, parent: &Selector, child: &Select
             }
             match (last.class, first.class) {
                 (Some(had), Some(class)) if had != class => {
-                    note(MERGE_CLASSES.into());
+                    note(Cow::Borrowed(MERGE_CLASSES));
                     last.class = Some(class);
                 }
                 (_, Some(class)) => last.class = Some(class),
@@ -493,7 +705,7 @@ pub(crate) fn compose(reflection: &Reflection, parent: &Selector, child: &Select
             }
             match (&last.name, &first.name) {
                 (Some(had), Some(name)) if had != name => {
-                    note(MERGE_NAMES.into());
+                    note(Cow::Borrowed(MERGE_NAMES));
                     last.name = Some(name.clone());
                 }
                 (_, Some(name)) => last.name = Some(name.clone()),
@@ -591,4 +803,72 @@ fn chain<E: Element>(state: &State, reflection: &Reflection, element: &E, segmen
         at = state.dom.at(ancestor).parent;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{error_only, parse};
+    use crate::Reflection;
+
+    #[test]
+    fn error_only_matches_parse_error_across_cases() {
+        let reflection = Reflection::load().expect("reflection");
+        let cases = [
+            "",
+            "   ",
+            ",",
+            ", Frame",
+            "Frame,",
+            "Frame,, TextLabel",
+            "Frame",
+            "#A1",
+            "Frame TextLabel",
+            "Frame #A #B",
+            "Bogus",
+            "Bogus Frame",
+            "Frame Bogus",
+            "Frame:Hover",
+            "Frame:HOVER:Press",
+            "Frame:Nope",
+            "Frame:Nope, ,",
+            "Frame.Tag#Name@Query",
+            "Frame.",
+            "Frame#",
+            "Frame:",
+            "Frame@",
+            "Frame > TextLabel >> ImageLabel",
+            "> Frame",
+            ">> Frame",
+            "[Name=A]",
+            "> [Name=A]",
+            "[Name=A], Frame",
+            "[$Token=1]",
+            "[=1]",
+            "[Name]",
+            "[Name=unclosed",
+            "Frame::UICorner",
+            "Frame::UIStroke#Border",
+            "Frame::UIStroke#A#B",
+            "Frame::UICorner#Border",
+            "Frame::Nope#Border",
+            "Frame::Frame",
+            "Frame::UICorner.Tag",
+            "Frame::UICorner:Hover",
+            "Frame::UICorner@Query",
+            "Frame::UICorner[X=1]",
+            "Frame::UICorner > TextLabel",
+            "Frame::UICorner >> TextLabel",
+            "Frame::UICorner::UIStroke",
+            "Bogus::UICorner > Frame",
+            "Frame::Bogus > TextLabel",
+            "Frame::UICorner::Bogus > TextLabel",
+            "Frame::",
+            "Frame !",
+        ];
+        for case in cases {
+            let full = parse(&reflection, case.as_bytes()).error;
+            let fast = error_only(&reflection, case.as_bytes());
+            assert_eq!(fast.as_deref(), full.as_deref(), "mismatch for selector {case:?}");
+        }
+    }
 }
