@@ -1569,7 +1569,7 @@ impl Cx<'_> {
             existing.link = wl.link;
             existing.active |= active;
             existing.values.clear();
-            existing.values.extend(own.drain(..));
+            existing.values.append(&mut own);
             existing.recompute_mask();
             if !existing.pseudo.is_empty() || !pseudo.is_empty() {
                 let new_len = pseudo.len();
@@ -1584,7 +1584,7 @@ impl Cx<'_> {
                         existing.pseudo[i].class = new_p.class;
                         existing.pseudo[i].name = new_p.name.take();
                         existing.pseudo[i].values.clear();
-                        existing.pseudo[i].values.extend(new_p.values.drain(..));
+                        existing.pseudo[i].values.append(&mut new_p.values);
                         self.buf.pseudo_pool.push(new_p.values);
                     } else {
                         existing.pseudo.push(new_p);
@@ -1597,8 +1597,20 @@ impl Cx<'_> {
                 pass.running.retain_for_instance(id, |_| false);
             }
             self.record_raw(id, None, Some((wl.link, &own, &pseudo)));
-            let values: Vec<(NameId, Value)> = if own.is_empty() { Vec::new() } else { own.drain(..).collect() };
-            let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() { Vec::new() } else { pseudo.drain(..).collect() };
+            let values: Vec<(NameId, Value)> = if own.is_empty() {
+                Vec::new()
+            } else {
+                let mut v = Vec::with_capacity(own.len());
+                v.append(&mut own);
+                v
+            };
+            let pseudo_vec: Vec<Pseudo> = if pseudo.is_empty() {
+                Vec::new()
+            } else {
+                let mut v = Vec::with_capacity(pseudo.len());
+                v.append(&mut pseudo);
+                v
+            };
             pass.store.insert(id, Entry::new(wl.link, values, pseudo_vec, active));
         }
         self.buf.own_buf = own;
@@ -1855,9 +1867,12 @@ fn run_selectors_only(
                 let error = selector::error_only(&engine.reflection, bytes);
                 let text = error.as_deref().unwrap_or("");
                 let current = state.dom.raw_get(rule, names.selector_error);
-                if !matches!(current, Some(Value::String(held)) if held.as_bytes() == text.as_bytes())
-                    && !(text.is_empty() && current.is_none())
-                {
+                let same = match current {
+                    Some(Value::String(held)) => held.as_bytes() == text.as_bytes(),
+                    None => text.is_empty(),
+                    _ => false,
+                };
+                if !same {
                     if server && !held {
                         state.sched.hold(true);
                         held = true;

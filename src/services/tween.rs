@@ -652,10 +652,10 @@ fn create(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, args: &super::Args) -
 
 /// Captures the start values (read when the playing phase begins).
 fn capture(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId) -> LuaResult<()> {
-    let (target, entries): (Option<InstanceId>, Vec<(LuaValue, Kind, String, LuaValue)>) = {
+    let (target, entries) = {
         let shared = tweens.borrow();
         let data = &shared.data[&tween];
-        (data.target, data.properties.iter().map(|p| (p.key.clone(), p.kind, p.script_type_name.clone(), p.goal.clone())).collect())
+        (data.target, data.properties.iter().map(|p| (p.key.clone(), p.kind, p.script_type_name.clone(), p.goal.clone())).collect::<Vec<_>>())
     };
     let Some(target) = target else { return Ok(()) };
     let mut start = Vec::with_capacity(entries.len());
@@ -789,7 +789,7 @@ fn write(lua: &Lua, engine: &Rc<Engine>, tweens: &Shared, tween: InstanceId, own
         let mut all_fast = !bundle_root;
         if all_fast {
             owned.for_each(|index| {
-                if !data.properties[index].fast_write.is_some_and(|fw| fw.class == target_class) {
+                if data.properties[index].fast_write.is_none_or(|fw| fw.class != target_class) {
                     all_fast = false;
                 }
             });
