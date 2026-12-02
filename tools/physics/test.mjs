@@ -4,9 +4,9 @@ import { studio, preludeHash, cohortRanges } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { decode, expandFixture, fixture, serializeFixture, timingTakes } from "./truth.mjs";
-import { regression, timingSelection } from "./run.mjs";
+import { regression, timingSelection, updateKnown } from "./run.mjs";
 import { timingWindow } from "./performance.mjs";
-import { attestStudio, witnessSteps, sameGravitySteps } from "./capture.mjs";
+import { attestStudio, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import fs from "node:fs";
@@ -56,6 +56,43 @@ test("component peaks keep the signed excess and the ordered Studio values at th
 	const item = compare(s, actual, [a,b]).items.cube;
 	assert.deepEqual(item.componentExcess, { px: { frame: 2, component: "px", excess: -3, ree: -2, roblox: [1, 2] } });
 	assert.deepEqual(compare(s, a, [a,b]).items.cube.componentExcess, {});
+});
+
+test("untagged towers compare the observed classes and count toppled and standing takes", () => {
+	const scene = { ...s, frames: 3 };
+	function tower(y, detour = 0) {
+		const samples = [];
+		for (let f = 0; f <= 3; f++) {
+			samples.push(`f${f} base 0 1 0 0 0 0 1 0 0 0 0 0 0`);
+			samples.push(`f${f} crown ${f === 1 ? detour : 0} ${f === 0 ? 19 : y} 0 0 0 0 1 0 0 0 0 0 0`);
+		}
+		return trace([...samples, "n3 base-height 1", "n3 top-height " + y], scene.frames);
+	}
+	const refs = [tower(1), tower(18.4), tower(18.6)];
+	const r = compare(scene, tower(18.5, 90), refs);
+	assert.equal(r.status, "within-spread");
+	assert.equal(r.items.crown.trajectoryFirstFrame, 1);
+	assert.equal(r.outcomeDistribution.reeClass, "standing");
+	assert.deepEqual(r.outcomeDistribution.classes.map(c => [c.label,c.takes]), [["toppled",[1]],["standing",[2,3]]]);
+	assert.equal(r.outcomeDistribution.targetTakes, 21);
+	assert.equal(r.outcomeDistribution.needsMoreTakes, true);
+	assert.equal(compare(scene, tower(9), refs).status, "diverged");
+});
+
+test("outcome scoring rejects an unobserved combination and handles different paths to one endpoint", () => {
+	function bodies(x,y) {
+		const first = [row(0), row(1,x), row(2,x)], second = [row(0),row(1,y),row(2,y)];
+		return trace([...first, ...second.map(v => v.replace("cube", "other"))]);
+	}
+	const split = compare(s, bodies(10,10), [bodies(0,10), bodies(10,0)]);
+	assert.equal(split.status, "diverged");
+	assert.equal(split.outcomeDistribution.reeClass, null);
+	const path = x => trace([row(0), row(1,x), row(2,0)]);
+	const end = compare(s, path(6), [path(-8),path(8)]);
+	assert.equal(end.status, "exact");
+	assert.equal(end.outcomeDistribution.reason, "trajectory spread");
+	assert.equal(end.outcomeDistribution.matchesObservedOutcomes, true);
+	assert.equal(compare(s, path(6), [path(0),path(0)]).status, "diverged");
 });
 
 test("events preserve multiplicity and align an omitted early firing", () => {
@@ -131,6 +168,18 @@ test("CI protects earlier matches and rejects a failed capture of a known gap", 
 	assert.equal(regression({ name: "new", status: "diverged" }, known, false), false);
 });
 
+test("refreshing the full scoreboard protects previous matches and promotes fixed gaps", () => {
+	const known = { matched: ["old"], gaps: { fixed: "old difference", missing: "known gap" } };
+	const first = { side: "server", label: "box", frame: 2, field: "rotation" };
+	const previous = { rows: [{ name: "prior", status: "exact" }] };
+	const rows = [{ name: "old", status: "diverged", first }, { name: "prior", status: "error" },
+		{ name: "fixed", status: "within-spread" }, { name: "missing", status: "error" },
+		{ name: "fresh", status: "diverged", first }];
+	const next = updateKnown(known, previous, rows);
+	assert.deepEqual(next, { matched: ["fixed", "old", "prior"], gaps: { fresh: "server box differs at frame 2 (rotation).", missing: "known gap" } });
+	assert.equal(regression(rows[0], next, true), true);
+});
+
 test("the native timing window excludes setup and settling, and counts skipped steps", () => {
 	const tagged = { ...s, tags: new Set(["perf"]) };
 	assert.deepEqual(timingSelection([s, tagged], true), [s, tagged]);
@@ -202,6 +251,15 @@ test("shared captures keep every PostSimulation delta and identify a slow take",
 	assert.throws(() => frameCadence("0.016,0.016", 2), /deltas/);
 	assert.throws(() => frameCadence("nan,0.016", 1), /invalid/);
 	assert.throws(() => frameCadence("0.016,", 1), /invalid/);
+});
+
+test("the spinning seed compares complete states at the same physical time on both clocks", () => {
+	const take = (positions, lastY = 0) => ({ sides: { client: lines(positions.map((x, i) =>
+		`f${i} Cube ${x} ${i === positions.length - 1 ? lastY : 0} 0 0 0 0 1 6 0 0 0 6 0`)) } });
+	const fixed = take([0,1,2,3]);
+	assert.deepEqual(seedClockComparison(3, take([0,2,2,3]), fixed), { distinctTimes: 2, sameFrame: 2, differences: [] });
+	assert.deepEqual(seedClockComparison(3, take([0,2,2,3], 1), fixed).differences,
+		[{ normalFrame: 3, fixedFrame: 3, fields: ["py"] }]);
 });
 
 test("the frame clock checks Heartbeat, cumulative physics time and gravity substeps independently", () => {

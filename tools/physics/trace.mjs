@@ -1,3 +1,5 @@
+import { endpointDistribution, rangeDistribution } from "./outcome-distribution.mjs";
+
 // Parse every transmitted record before comparing or publishing a take. The footer catches a
 // truncated transport even when the last surviving frame happens to contain a complete row.
 // Dense Float64Array backing avoids per-frame array/Map allocations during compare() while
@@ -667,12 +669,37 @@ function align(a, b) {
 	});
 }
 
-export function compare(s, actual, takes) {
+function endpointParts(traces, frames) {
+	const parts = [];
+	for (const label of keys(traces.slice(1).map(t => t.items))) {
+		if (!traces.slice(1).some(t => t.items.get(label)?.kind === "f")) continue;
+		const rows = traces.map(t => {
+			const item = t.items.get(label);
+			if (item?.kind !== "f") return null;
+			const b = ensureBacking(item, frames);
+			let first = b.first;
+			while (first <= frames && b.state[first] !== 2) first++;
+			const start = first <= frames ? rowToArray(b, first) : null, end = rowToArray(b, frames);
+			const resting = start && end && Math.hypot(...end.slice(7,10)) <= 0.01 && Math.hypot(...end.slice(10)) <= 0.01;
+			return { start, end, restAngle: resting ? angle4(...start.slice(3,7), ...end.slice(3,7)) : null };
+		});
+		const travel = Math.max(0, ...rows.slice(1).map(r => r?.start && r.end ? distanceArr(r.start, r.end, 0) : 0));
+		parts.push({ label, rows, threshold: Math.max(2, 0.1 * travel) });
+	}
+	return parts;
+}
+
+export function compare(s, actual, takes, retry) {
 	let grade = 0, first = null;
 	const items = Object.create(null), observations = [], eventDetails = [];
 	const totals = { matched: 0, missing: 0, extra: 0 };
 	const max = emptyErrors(), final = emptyErrors(), spread = emptyErrors();
-	const chaotic = s.tags.has("chaotic");
+	const traces = [actual, ...takes];
+	const parts = retry?.parts ?? endpointParts(traces, s.frames);
+	let distribution = retry?.distribution ?? endpointDistribution(parts, traces);
+	const chaotic = s.tags.has("chaotic") || Boolean(distribution);
+	const chosen = distribution?.classes.find(c => c.label === distribution.reeClass)?.takes;
+	const references = values => chosen ? chosen.map(n => values[n-1]) : values;
 	const numTakes = takes.length;
 	const frames = s.frames;
 
@@ -681,6 +708,11 @@ export function compare(s, actual, takes) {
 		if (level === 2 && (!first || frame < first.frame)) {
 			first = { frame, label, field, ree: value ?? null, roblox: truth.map(v => v ?? null) };
 		}
+	}
+
+	if (distribution?.classes.length > 1) {
+		assess(chosen ? 1 : 2, frames, distribution.trigger.label, "observed outcome", distribution.reeClass ?? "unobserved",
+			takes.map((_,i) => distribution.classes.find(c => c.takes.includes(i+1)).label));
 	}
 
 	const validIdx = new Int32Array(numTakes);
@@ -907,7 +939,7 @@ export function compare(s, actual, takes) {
 				stat.outcome = { ree: value, roblox: truth };
 				for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
 					const values = truth.map(t => t[name]);
-					const level = quantity(value[name], values);
+					const level = quantity(value[name], references(values));
 					if (level === 2) stat.firstFrame ??= frames;
 					assess(level, frames, label, name, value[name], values);
 				}
@@ -916,11 +948,14 @@ export function compare(s, actual, takes) {
 			for (let f = 0; f <= frames; f++) {
 				const row = rowToArray(a, f);
 				const truth = refs.map(r => rowToArray(r, f));
-				const level = rowFitGeneric("h", row, truth);
-				if (level === 2) stat.firstFrame ??= f;
-				const earliest = level === 2 && (!first || f < first.frame);
-				assess(level, f, label, "humanoid", row, truth);
-				if (earliest) { first.outside = []; rowFitGeneric("h", row, truth, first.outside); }
+				const scoped = distribution ? references(truth) : truth;
+				const level = rowFitGeneric("h", row, scoped);
+				if (!distribution || f === frames) {
+					if (level === 2) stat.firstFrame ??= f;
+					const earliest = level === 2 && (!first || f < first.frame);
+					assess(level, f, label, "humanoid", row, truth);
+					if (earliest) { first.outside = []; rowFitGeneric("h", row, scoped, first.outside); }
+				} else if (level === 2) stat.trajectoryFirstFrame ??= f;
 				const values = truth.filter(Array.isArray);
 				for (let i = 1; i < values.length; i++) for (let j = 0; j < i; j++) {
 					const sp = distanceArr(values[i], values[j], 2);
@@ -939,10 +974,10 @@ export function compare(s, actual, takes) {
 		const maps = [actual, ...takes].map(t => notesByFrame(t.notes.get(label) ?? []));
 		for (const f of keys(maps)) {
 			const [here, ...refs] = maps.map(m => m.get(f) ?? []);
-			assess(quantity(here.length, refs.map(r => r.length)), f, label, "note count", here.length, refs.map(r => r.length));
+			assess(quantity(here.length, references(refs).map(r => r.length)), f, label, "note count", here.length, refs.map(r => r.length));
 			for (const [i, value] of here.entries()) {
 				const values = refs.map(r => r[i] ?? null);
-				const level = noteFit(value, values.filter(v => v !== null));
+				const level = noteFit(value, references(values).filter(v => v !== null));
 				if (level === 2) observations.push({ frame: f, label, ree: value, roblox: values });
 				assess(level, f, label, "note", value, values);
 			}
@@ -961,17 +996,32 @@ export function compare(s, actual, takes) {
 			const byTake = refs.map(r => new Map(align(evFrames, r)));
 			const offsets = pairs.map(([i, j]) => evFrames[i] - refs[0][j]);
 			eventDetails.push({ label, value, offsets, missing, extra, roblox: refs });
-			const countGrade = quantity(evFrames.length, refs.map(r => r.length));
-			assess(countGrade, Math.min(missing[0] ?? Infinity, extra[0] ?? Infinity), label, "event count", evFrames.length, refs.map(r => r.length));
+			const countGrade = quantity(evFrames.length, references(refs).map(r => r.length));
+			assess(countGrade, Math.min(missing[0] ?? frames, extra[0] ?? frames), label, "event count", evFrames.length, refs.map(r => r.length));
 			evFrames.forEach((f, i) => {
 				const takeFrames = refs.map((r, k) => byTake[k].has(i) ? r[byTake[k].get(i)] : null);
 				const observed = takeFrames.filter(v => v !== null);
 				if (!observed.length) return;
 				if (!chaotic) assess(quantity(f, observed), Math.min(f, ...observed), label, "event frame", f, takeFrames);
 				const payloads = referenceEvents.map((list, k) => byTake[k].has(i) ? list[byTake[k].get(i)].value : null);
-				assess(noteFit(evts[i].value, payloads.filter(v => v !== null)), f, label, "event payload", evts[i].value, payloads);
+				assess(noteFit(evts[i].value, references(payloads).filter(v => v !== null)), f, label, "event payload", evts[i].value, payloads);
 			});
 		}
 	}
-	return { status: ["exact", "within-spread", "diverged"][grade], first, max, final, spread, items, events: totals, eventDetails, notes: observations };
+	if (!distribution) {
+		let trigger = null;
+		for (const p of parts) {
+			const width = items[p.label]?.spread.position;
+			if (width > p.threshold && (!trigger || width / p.threshold > trigger.spread / trigger.threshold))
+				trigger = { label: p.label, spread: width, threshold: p.threshold };
+		}
+		if (trigger) {
+			distribution = rangeDistribution(trigger, takes.length);
+			if (!chaotic) return compare(s, actual, takes, { parts, distribution });
+		}
+	}
+	return { status: ["exact", "within-spread", "diverged"][grade], first, max, final, spread, items, events: totals, eventDetails, notes: observations,
+		...(distribution ? { outcomeDistribution: { ...distribution,
+			reeClass: grade === 2 && distribution.reason !== "distinct endpoints" ? null : distribution.reeClass,
+			matchesObservedOutcomes: grade < 2 } } : {}) };
 }

@@ -127,7 +127,9 @@ export function fixture(s, captures) {
 export function timingTakes(truth) {
 	if (truth.timingTakes) return truth.timingTakes;
 	if (truth.captureMode === "trace" || !truth.takes.every(t => Object.values(t).every(v => v.timing))) return [];
-	return truth.takes.map(take => Object.fromEntries(Object.entries(take).map(([side, v]) => [side, { timing: v.timing, clock: v.clock ?? "normal", role: v.role ?? side }])));
+	return truth.takes.map(take => Object.fromEntries(Object.entries(take).map(([side, v]) => [side, {
+		timing: v.timing, clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { clockReason: v.clockReason } : {}),
+	}])));
 }
 
 const numericColumn = column => Array.isArray(column) && column.every(v =>

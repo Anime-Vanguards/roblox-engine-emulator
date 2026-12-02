@@ -148,8 +148,14 @@ function score(s, ran) {
 		return [k, values.length ? Math.max(...values) : null];
 	}));
 	const events = Object.fromEntries(["matched", "missing", "extra"].map(k => [k, results.reduce((sum,r) => sum + r.events[k], 0)]));
-	const clocks = truth.takes.map(t => Object.fromEntries(Object.entries(t).map(([side, v]) => [side, { clock: v.clock ?? "normal", role: v.role ?? side }])));
+	const clocks = truth.takes.map(t => Object.fromEntries(Object.entries(t).map(([side, v]) => [side, {
+		clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { reason: v.clockReason } : {}),
+	}])));
+	const distributions = results.map(r => r.outcomeDistribution).filter(Boolean);
+	const target = Math.max(truth.takes.length, ...distributions.map(d => d.targetTakes));
 	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: truth.takes.length, clocks,
+		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
+			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
 }
 
@@ -189,25 +195,49 @@ export function regression(row, known, active, previouslyMatched = false) {
 	return active && row.status === "error" && row.error !== "missing truth";
 }
 
+export function updateKnown(known, previous, rows) {
+	const matched = new Set(known.matched);
+	for (const r of [...(previous?.rows ?? []), ...rows]) if (passes(r.status)) matched.add(r.name);
+	const gaps = { ...known.gaps };
+	for (const r of rows) {
+		if (r.status !== "diverged" || !r.first) continue;
+		const f = r.first;
+		gaps[r.name] = `${f.side} ${f.label} differs at frame ${f.frame} (${f.field}).`;
+	}
+	for (const name of matched) delete gaps[name];
+	return { matched: [...matched].sort(), gaps: Object.fromEntries(Object.entries(gaps).sort(([a],[b]) => a.localeCompare(b, "en"))) };
+}
+
 function order(a, b) {
 	return statuses.indexOf(a.status) - statuses.indexOf(b.status) || (b.max?.position ?? 0) - (a.max?.position ?? 0) || a.name.localeCompare(b.name, "en");
+}
+
+function outcomeCounts(row) {
+	return Object.entries(row.sides ?? {}).flatMap(([side,r]) => {
+		const d = r.outcomeDistribution;
+		if (!d) return [];
+		const counts = d.classes.map(c => `${c.count} of ${d.total} ${c.label}`).join(", ");
+		return [row.context === "loopback" ? side + " " + counts : counts];
+	}).join(" / ");
 }
 
 function markdown(report) {
 	const { totals, engine } = report;
 	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors.`, "",
 		"Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. A dash means no measurement. The time ratio divides ree milliseconds per simulated second by Roblox’s. A diverged scene can do different work on the two engines.", "",
-		"| Scenario | Status | Takes | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time |",
-		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"];
+		"| Scenario | Status | Takes | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
+		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
 		const detail = r.error ? ` (${r.error.replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
 		const events = r.events;
-		out.push(`| ${r.name} | ${r.status}${detail} | ${r.takes ?? "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${fmt(r.perf?.ratio)} |`);
+		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. " : ". ") + "`" + r.sampling.command + "`" : "—";
+		out.push(`| ${r.name} | ${r.status}${detail} | ${r.takes ?? "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${fmt(r.perf?.ratio)} | ${sampling} |`);
 	}
 	return out.join("\n") + "\n";
 }
 
 function explain(r) {
+	if (r.sampling) console.log("Roblox outcomes: " + outcomeCounts(r));
 	if (!r.first) { console.log(r.name, r.status, r.error ?? ""); return; }
 	const d = r.first;
 	console.log(`\n${r.name}, frame ${d.frame} (${d.side}), ${d.label}, ${d.field}`);
@@ -239,6 +269,10 @@ export function main(argv) {
 			console.log(`Studio ${studio}: ${evidence.clock}, host ${fmt(evidence.idlePercent)}% idle before launch. ${evidence.reason || "Client and server reproduced the normal free-flight substeps."}`);
 			for (const [role, r] of Object.entries(evidence.roles ?? {}))
 				console.log(`${role}: ${r.fixed}/${r.intervals} fixed intervals, ${r.wrongDisplacement} incorrect displacements at 1/60 s`);
+			if (evidence.seed?.comparison) {
+				const c = evidence.seed.comparison;
+				console.log(`Spinning cube: ${c.distinctTimes} shared flight times, ${c.differences.length} differing states. Host idle: ${fmt(evidence.normalIdlePercent)}% normal, ${fmt(evidence.frameIdlePercent)}% frame clock.`);
+			}
 			console.log("Next: " + command + " capture");
 			return;
 		}
@@ -315,6 +349,11 @@ export function main(argv) {
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
 		if (opts.out || (!opts.ci && !opts.explain && !opts.names.length && !opts.json)) {
 			const out = path.resolve(opts.out || here);
+			if (out === here && !opts.names.length && !opts.explain && !opts.ci) {
+				const file = path.join(here, "known.json"), existing = read(file);
+				const next = updateKnown(existing, previous, rows);
+				if (JSON.stringify(next) !== JSON.stringify(existing)) atomic(file, JSON.stringify(next, null, 2) + "\n");
+			}
 			atomic(path.join(out, "scoreboard.md"), markdown(report));
 			atomic(path.join(out, "scoreboard.json"), JSON.stringify(report) + "\n");
 		}
@@ -338,7 +377,7 @@ export function main(argv) {
 		if (!opts.ci && worst) {
 			const missing = rows.find(r => /^(missing|stale) truth/.test(r.error ?? "") && !(opts.perf && r.perf?.ratio != null));
 			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : worst.first && !opts.explain ? " explain " + worst.name : " run";
-			console.log("Next: " + command + next);
+			console.log("Next: " + (opts.explain && rows[0].sampling?.needsMoreTakes ? rows[0].sampling.command : command + next));
 		}
 	} catch (error) {
 		if (opts.capture || opts.clock || (opts.perf && fs.existsSync(path.join(scratch, "capture.json")))) {

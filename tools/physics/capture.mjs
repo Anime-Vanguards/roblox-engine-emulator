@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { here, studio, preludeHash, factory, caseFunction, scenarios } from "./scenario.mjs";
-import { frameCadence } from "./trace.mjs";
+import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 
@@ -94,6 +94,23 @@ export function sameGravitySteps(normal, fixed) {
 		actual.every(step => control.some(reference => Math.abs(reference - step) <= 0.000031));
 }
 
+export function seedClockComparison(frames, normal, fixed) {
+	// This seed flies along +X at 6 studs/s. Equal X identifies the same elapsed physics time.
+	const rows = t => parseTrace(t.sides.client, frames).items.get("Cube").rows;
+	const byX = new Map([...rows(fixed)].map(([f,v]) => [v[0], { f, v }]));
+	const common = new Set(), differences = [];
+	let sameFrame = 0;
+	for (const [f, row] of rows(normal)) {
+		const reference = byX.get(row[0]);
+		if (!f || !reference?.f) continue;
+		common.add(row[0]);
+		if (f === reference.f) sameFrame++;
+		const fields = quantities.f.filter((_, i) => row[i] !== reference.v[i]);
+		if (fields.length) differences.push({ normalFrame: f, fixedFrame: reference.f, fields });
+	}
+	return { distinctTimes: common.size, sameFrame, differences };
+}
+
 async function selectClock(sim, clients, scratch, calibration) {
 	const evidence = { clock: "normal-fallback" };
 	const seed = calibration && scenarios().find(s => s.name === "seed/spinning-cube");
@@ -101,16 +118,23 @@ async function selectClock(sim, clients, scratch, calibration) {
 	let requested = false;
 	try {
 		if (calibration) {
+			const before = cpuTimes();
 			evidence.normalClients = await probe();
 			evidence.normalServer = await sim.run(1, serverCall("clock"), 30);
 			if (seed) evidence.seed = { name: seed.name, hash: seed.hash, normal: await take(sim, 1, seed, false) };
+			evidence.normalIdlePercent = percentIdle(before);
 		}
 		requested = true;
 		evidence.reply = await sim.run(1, requestScale(-1), 15);
 		if (!String(evidence.reply).startsWith("DONE\t")) throw new Error("SCALE returned " + evidence.reply);
+		const fixedStart = calibration && cpuTimes();
 		evidence.clients = await probe();
 		if (calibration) evidence.server = await sim.run(1, serverCall("clock"), 30);
-		if (seed) evidence.seed.frame = await take(sim, 1, seed, false);
+		if (seed) {
+			evidence.seed.frame = await take(sim, 1, seed, false);
+			evidence.seed.comparison = seedClockComparison(seed.frames, evidence.seed.normal, evidence.seed.frame);
+		}
+		if (calibration) evidence.frameIdlePercent = percentIdle(fixedStart);
 		const normal = calibration ? [...evidence.normalClients, evidence.normalServer] : [];
 		evidence.roles = {};
 		for (const [i, role] of [...evidence.clients, ...(evidence.server ? [evidence.server] : [])].entries()) {
@@ -148,6 +172,11 @@ async function selectClock(sim, clients, scratch, calibration) {
 
 function cpuTimes() {
 	return os.cpus().reduce((sum, { times }) => [sum[0] + times.idle, sum[1] + Object.values(times).reduce((a,b) => a + b, 0)], [0,0]);
+}
+
+function percentIdle(before) {
+	const after = cpuTimes();
+	return 100 * (after[0] - before[0]) / (after[1] - before[1]);
 }
 
 // The quantum accumulated by PostSimulation and elapsed host time are separate measurements.
@@ -404,10 +433,16 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const needsFrameClock = !timing && (calibration || items.some(s => s.context === "client"));
 	let idlePercent = null;
 	if (calibration) {
-		const before = cpuTimes();
-		await new Promise(resolve => setTimeout(resolve, 1500));
-		const after = cpuTimes();
-		idlePercent = 100 * (after[0] - before[0]) / (after[1] - before[1]);
+		// The exclusive queue drains compiler jobs before this point. Let their pages and
+		// remaining work settle, then record CPU idleness again during both measurements.
+		const until = Date.now() + 60_000;
+		let quiet = 0;
+		do {
+			const before = cpuTimes();
+			await new Promise(resolve => setTimeout(resolve, 2000));
+			idlePercent = percentIdle(before);
+			quiet = idlePercent >= 75 ? quiet + 1 : 0;
+		} while (quiet < 3 && Date.now() < until);
 	}
 	const clockId = randomUUID();
 	const sessionDir = path.join(scratch, "session");
@@ -423,14 +458,14 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	let completed = 0, lastProgress = Date.now();
 	let clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
 	const serverReason = "The deployed simulator cannot acknowledge individual ticks on a following server or lead a server-only session. This server or loopback trace uses the normal clock.";
-	async function record(s, n, clock) {
+	async function record(s, n, clock, initial) {
 		try {
 			const destination = path.join(scratch, s.name, n + ".json");
 			fs.mkdirSync(path.dirname(destination), { recursive: true });
 			const rejected = [];
 			let raw;
 			for (let attempt = 1; attempt <= 4; attempt++) {
-				const result = await take(sim, 1, s, timing);
+				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing);
 				let poor;
 				if (!timing) for (const [side, cadence] of Object.entries(result.cadence)) {
 					if (clock === "frame") {
@@ -467,6 +502,11 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 			const evidence = await selectClock(sim, clients, scratch, calibration);
 			clientClock = evidence.clock;
 			if (clientClock !== "frame") clientReason = evidence.reason;
+			if (calibration && clientClock === "frame" && evidence.seed?.frame) {
+				const seed = scenarios().find(s => s.name === evidence.seed.name);
+				await record(seed, 0, "frame", evidence.seed.frame);
+				await record(seed, 1, "frame");
+			}
 			if (evidence.restart) {
 				try { await sim.close(); } catch { /* The failed clock session supplied no takes. */ }
 				fs.renameSync(sessionDir, path.join(scratch, "clock-session"));
@@ -517,11 +557,15 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	// executable's version resource and reports native health independently of the Luau job.
 	const native = attestedSession(scratch, studioExe);
 	if (!timing) {
-		const { cacheDirectory, atomic } = await import("./truth.mjs");
+		const { cacheDirectory, atomic, keepAcceptedTakes } = await import("./truth.mjs");
 		const cache = cacheDirectory();
 		const file = path.join(scratch, "clock.json");
 		const evidence = JSON.parse(fs.readFileSync(file, "utf8"));
 		if (calibration) {
+			if (cache && evidence.seed && evidence.clock === "frame") {
+				const seed = scenarios().find(s => s.name === evidence.seed.name);
+				evidence.seed.cachedTakes = keepAcceptedTakes(seed, scratch, 2, cache, "trace", native.sessionId);
+			}
 			const trial = spawnSync(exe, ["session", place, "--studio", studioExe, "--clients", "0", "--trim-every-s", "0", "--idle-park-s", "0", "--session-dir", path.join(scratch, "server-only")],
 				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
 			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
