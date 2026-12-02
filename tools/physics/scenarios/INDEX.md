@@ -339,10 +339,10 @@
 | `measure-constraints/hidden-attachment-ends` | Paired hinges use queryable or fully hidden supports and welded followers through movement, disablement and reassignment. | `measurement`, `hinge`, `attachments`, `assembly` |
 | `measure-constraints/joint-axes` | Ball sockets, universal joints and plane constraints receive linear and angular launches on free and locked axes. | `measurement`, `ball-socket`, `universal`, `plane` |
 | `measure-constraints/joint-coordinate-reads` | Scripts read three joint coordinates immediately after editing their attachment frames, ancestry and enabled state. | `measurement`, `reads`, `hinge`, `prismatic`, `cylindrical` |
+| `measure-constraints/joint-membership` | Unequal-mass pairs record active state, joint-list order and assembly roots while their attachments change. | `measurement`, `attachments`, `assembly` |
 | `measure-constraints/joint-pair-contact` | Pairs of overlapping cubes record separation while a pivot is enabled, disabled, detached and reconnected. | `measurement`, `contact`, `hinge`, `ball-socket`, `universal` |
 | `measure-constraints/joint-pair-free-axes` | Pivot arms and free sliders compare collisions with their own support and with a separate wall. | `measurement`, `contact`, `hinge`, `ball-socket`, `universal`, `prismatic`, `cylindrical` |
 | `measure-constraints/joint-welded-contact` | Moving attachments onto welded markers tests which solid pair separates, reports touch signals and appears in an overlap query. | `measurement`, `contact`, `hinge`, `ball-socket`, `universal`, `touch`, `assembly` |
-| `measure-constraints/joint-membership` | Unequal-mass pairs record active state, joint-list order and assembly roots while their attachments change. | `measurement`, `attachments`, `assembly` |
 | `measure-constraints/legacy-movers` | Body movers record gain, saturation, force readbacks and the effect of detaching and reparenting their controller. | `measurement`, `legacy`, `body-mover` |
 | `measure-constraints/loaded-winch` | Compare cable take-up on an empty pan, a pan carrying loose cargo and the same cargo welded to its pan. | `measurement`, `rope`, `winch`, `contact` |
 | `measure-constraints/pair-collision` | Two falling blocks measure a named pair’s collision filter as its constraint switches on and off. | `measurement`, `no-collision` |
