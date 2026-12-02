@@ -224,8 +224,11 @@ fn face_contacts(a: Vec3, incident: Incident, face_normal: (usize, f32), pose: &
     let mut deep = 0;
     let mut max_depth = f32::NEG_INFINITY;
     // Provenance from the clipping edges already identifies ordinary intersections.
-    // Reclassify both surfaces only when an edge lay within the f32 feature band.
-    let near_edge = nearest_edge <= 16.0 * f32::EPSILON * (a.max_element() + b.max_element());
+    // A face-wide contact keeps its clipping features through a real tilt. If only
+    // the incident edge reaches the reference plane, its coincident end features still matter.
+    let roundoff = 16.0 * f32::EPSILON;
+    let near_edge = nearest_edge <= roundoff * (a.max_element() + b.max_element())
+        && (a[axis] - sign * center[axis] < -margin || dir.cross(Vec3::AXES[face]).length_squared() <= roundoff * roundoff);
     for i in 0..len {
         let mut q = poly[i];
         if near_edge {

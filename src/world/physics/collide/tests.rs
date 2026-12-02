@@ -565,6 +565,25 @@ fn flush_box_ids_survive_translation_rotation_and_clipped_octagons() {
 }
 
 #[test]
+fn a_tilted_stack_keeps_the_features_that_intersected() {
+    // Tower-twelve, layers 2 and 3 at fine tick 13, in the lower box's frame.
+    let layer = block(2.5, 0.625, 2.5);
+    let upper = Pose {
+        pos: Vec3::new(-0.0003044234, 1.2396504, 0.0010994141),
+        rot: Mat3::from_cols(
+            Vec3::new(0.9999998, 0.00054089003, -0.000050753384),
+            Vec3::new(-0.00054081035, 0.99999857, 0.0015575292),
+            Vec3::new(0.000051595795, -0.0015575013, 0.99999875),
+        ),
+    };
+    let mut m = Manifold::default();
+    assert!(collide(&layer, &Pose::IDENTITY, &layer, &upper, 0.0, &mut m));
+    assert_eq!(m.len, 4);
+    let features = [(6, 24), (3, 20), (2, 49), (10, 48)];
+    assert_eq!(m.points.map(|p| p.id), features.map(|(a, b)| super::contacts::feature_id(a, b)));
+}
+
+#[test]
 fn turned_flat_bricks_keep_four_points_through_tilt_and_margin() {
     let brick = block(2.0, 0.6, 1.0);
     for angle in [std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_4] {
@@ -602,6 +621,22 @@ fn nearly_flat_boxes_keep_the_winning_edge_at_an_unsupported_corner() {
             assert!(out.normal.y * sign > 0.99999);
             for p in &out.points[..usize::from(out.len)] { near(p.depth, 0.05); }
         }
+    }
+}
+
+#[test]
+fn the_full_width_of_a_straight_ledge_supports_an_overhanging_box() {
+    // Surface-motion-sorter, fine tick 310, just past the end of the belt.
+    let ledge = block(8.0, 0.3, 2.5);
+    let load = block(0.8, 0.8, 0.8);
+    let pose = Pose {
+        pos: Vec3::new(8.181358, 1.0944772, 0.000021),
+        rot: Mat3::from_rotation_z(-0.00079183) * Mat3::from_rotation_x(0.0000438),
+    };
+    for (a, pa, b, pb) in [(&ledge, Pose::IDENTITY, &load, pose), (&load, pose, &ledge, Pose::IDENTITY)] {
+        let mut m = Manifold::default();
+        assert!(collide(a, &pa, b, &pb, 0.0, &mut m));
+        assert_eq!(m.len, 4);
     }
 }
 

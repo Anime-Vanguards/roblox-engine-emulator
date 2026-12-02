@@ -16,11 +16,19 @@ pub(super) fn flat_patch(a: Placed<'_>, b: Placed<'_>, n: DVec3, depth: f64, mar
     if a.normal(fa).cross(n).length_squared() > 0.0001 || b.normal(fb).cross(n).length_squared() > 0.0001 {
         return false;
     }
-    // Keep the winning edge when two boxes touch only at the corners of their nearly parallel faces.
-    // A broad resting face supports the projected center of at least one of the boxes.
-    if depth > 0.0 && matches!(a.shape, Shape::Box { .. }) && matches!(b.shape, Shape::Box { .. })
+    if depth > 0.0 && let (Shape::Box { half: ha }, Shape::Box { half: hb }) = (a.shape, b.shape)
         && !a.on_face(fa, b.center, n) && !b.on_face(fb, a.center, -n) {
-        return false;
+        // Both centers overhang. A straight ledge can still support the entire incident
+        // width along one tangent. Two partial extents meet at their supporting edge.
+        let spans_width = |p: Placed<'_>, f: usize, h: DVec3, other: Placed<'_>, oh: DVec3| {
+            let axis = f / 2;
+            [(axis + 1) % 3, (axis + 2) % 3].into_iter().any(|i| {
+                let t = p.rot.col(i);
+                (other.center - p.center).dot(t).abs() + (other.rot.transpose() * t).abs().dot(oh) <= h[i]
+            })
+        };
+        let (ha, hb) = (ha.as_dvec3(), hb.as_dvec3());
+        if !spans_width(a, fa, ha, b, hb) && !spans_width(b, fb, hb, a, ha) { return false; }
     }
     let eps = (a.radius() + b.radius()) * 2e-11;
     if !contacts::clip(Patch::Face(a, fa), Patch::Face(b, fb), n, origin, margin, eps, out) { return false; }
