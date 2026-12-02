@@ -245,8 +245,8 @@ export function markdown(report) {
 	const summary = [
 		largest && `The largest position error among divergent scenes was ${fmt(largest.max.position)} studs in \`${largest.name}\`.`,
 		slowest && `Of ${timings.length} comparable single-worker timings, ${timings.filter(r => r.perf.ratio > 1 / 3).length} exceeded one third of Roblox’s time. The highest ratio was ${fmt(slowest.perf.ratio)}× in \`${slowest.name}\`.`,
-		heavy && `${heavy} scene timings had high host load.`,
-		unknown && `${unknown} scene timings lack recorded host conditions.`,
+		heavy && `High host load affected ${heavy} of the timed scenarios.`,
+		unknown && `Host conditions were unavailable for ${unknown} of the timed scenarios.`,
 	].filter(Boolean).join(" ");
 	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${totals.error} errors${missing ? " (" + missing + " missing captures)" : ""}.`, "",
 		...(summary ? [summary, ""] : []),
