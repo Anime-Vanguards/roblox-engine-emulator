@@ -213,6 +213,7 @@
 | `games/marble-switchback` | A marble rolls off an upper shelf, reverses on the middle shelf and reaches the catch tray. | `ramps`, `marble`, `transfer`, `chaotic` |
 | `games/mini-golf-bank` | A ball banks off a side rail and climbs an uphill green into a scoring zone. | `golf`, `bank`, `ramp`, `chaotic` |
 | `games/obstacle-lane` | Three walkers take a lane around two obstacles while rolling balls knock over props in the side aisle. | `humanoid`, `waypoints`, `props`, `rolling`, `chaotic` |
+| `games/peg-board` | Twenty-four marbles bounce through staggered rows of pegs into five bins. | `pegs`, `marbles`, `bins`, `chaotic` |
 | `games/pendulum-cradle` | Four paired-rope bobs transfer a released swing to the far bob. | `rope`, `pendulum`, `impact`, `chaotic` |
 | `games/platform-course` | A walker crosses a translating deck and a rotating platform to reach the finish pad. | `humanoid`, `obby`, `servo`, `rotor`, `chaotic` |
 | `games/pool-break` | The cue ball breaks a rack of fifteen balls on a table enclosed by four cushions. | `pool`, `impact`, `rail`, `chaotic` |
