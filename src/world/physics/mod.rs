@@ -411,8 +411,14 @@ fn thin_floor() -> bool {
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents. With
 /// `floor`, a Block collides at least [`COLLISION_MIN_HALF`] along each axis.
-fn part_colliders(state: &State, part: &query::Solid, floor: bool, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
-    if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, |shape, centre, half| emit(shape, Pose::IDENTITY, centre, half)) {
+fn part_colliders(state: &State, part: &query::Solid, floor: bool, emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+    // GetTouchingParts uses the established event geometry.
+    solver_colliders(state, part, false, floor, emit);
+}
+
+/// [`part_colliders`], with the Next Generation solver's mesh and union surfaces when `next_generation`.
+fn solver_colliders(state: &State, part: &query::Solid, next_generation: bool, floor: bool, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+    if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, next_generation, &mut emit) {
         return;
     }
     let mut half = crate::meshes_collision::box_half(state, part.part, part.half_extents());
@@ -627,7 +633,7 @@ impl Physics {
                 let (group, mask) = collision_filter(state, member, names.group, &masks);
                 let material = Material::from_properties(gravity::physical_properties(state, setup, member));
                 let entered = if can_touch { super::broadphase::entered_at(state, member) } else { 0 };
-                part_colliders(state, &solid, next_generation && thin_floor(), |shape, local, centre, half| {
+                solver_colliders(state, &solid, next_generation, next_generation && thin_floor(), |shape, local, centre, half| {
                     let at = frame.compose(local);
                     let extent = if let Shape::Ball { r } = &shape { *r } else { half.length() };
                     radius = radius.max((at.pos + at.rot * centre).length() + extent);
