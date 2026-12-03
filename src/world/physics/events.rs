@@ -89,6 +89,15 @@ impl Events {
         self.touches.check_part(part, placement);
     }
 
+    pub fn group_changed(&mut self, part: InstanceId) {
+        if self.touches.has_open(part) {
+            self.changed_parts.push(part);
+            self.reset_part(part);
+        } else {
+            self.touches.check_part(part, false);
+        }
+    }
+
     fn reset_part(&mut self, part: InstanceId) {
         self.touches.check_part(part, false);
         if let Some(links) = self.touches.adjacent.get(part.index as usize) {

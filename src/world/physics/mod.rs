@@ -246,6 +246,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         "CollisionGroup", "CollisionGroupId", "RootPriority"].into_iter().filter_map(|s| r.name_id(s)).collect();
     let name = r.name_id("Name");
     let size = r.name_id("Size");
+    let group_name = r.name_id("CollisionGroup");
     hooks.add_property_hook_for(&properties, Box::new(move |state, id, key| {
         let Some(scene) = &mut state.physics else { return };
         if key == anchored || key == scene.names.shape.cframe {
@@ -266,7 +267,11 @@ pub(super) fn install(engine: &Rc<Engine>) {
             return;
         };
         if (key == touch || key == query) && participation.enabled(&state.dom, id) { return; }
-        scene.events.property_written(id, key == scene.names.shape.cframe || Some(key) == size);
+        if Some(key) == group_name {
+            scene.events.group_changed(id);
+        } else {
+            scene.events.property_written(id, key == scene.names.shape.cframe || Some(key) == size);
+        }
         scene.bodies.meta[body].resized_asleep = Some(key) == size && scene.sleep.sleeping(body);
         if key == scene.names.shape.cframe && scene.bodies.meta[body].valid && super::frame::affine_of(state.dom.raw_get(id, key)).is_finite() {
             scene.note_pose(body);
