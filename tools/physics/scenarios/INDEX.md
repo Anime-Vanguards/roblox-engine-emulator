@@ -734,12 +734,14 @@
 | `solver-probes/hinge-actuators` | Drive hinged planks with a strong motor, a torque-limited motor and a servo in zero gravity. | `solver-probe`, `hinge`, `motor`, `servo` |
 | `solver-probes/hinge-limits` | Release hinged planks against limits of 30 degrees with limit restitution 0 and 0.5. | `solver-probe`, `hinge`, `limits` |
 | `solver-probes/incline` | Rest boxes on 20, 25 and 28 degree inclines and record sticking, creep, sliding and sleep. | `solver-probe`, `friction`, `sleep` |
+| `solver-probes/joint-bend` | Turn the base attachment of zero-gravity hinged and cylindrical cubes by 5 to 60 degrees to record how the position stage re-aligns a bent joint. | `solver-probe`, `hinge`, `cylindrical` |
 | `solver-probes/joint-gap` | Join free cube pairs by ball sockets that start 0.001 to 1 stud apart in zero gravity to check how the position stage closes the gap and its 0.3 stud per-step cap. | `solver-probe`, `ballsocket`, `position` |
 | `solver-probes/joint-offset` | Join free cube pairs by ball sockets whose attachments start apart and measure how the gap closes and the move splits by mass. | `solver-probe`, `ballsocket`, `position-stage` |
 | `solver-probes/joint-rows` | Excite one row family each of centre-attached ball sockets, hinges, prismatics and a rod with velocity writes, plus a hinge motor and limits. | `solver-probe`, `hinge`, `prismatic`, `rod` |
 | `solver-probes/low-bounce` | Write small downward velocities into resting balls of elasticity 0.5 and 1 to bracket the low-speed bounce cutoff. | `solver-probe`, `restitution` |
 | `solver-probes/movers` | Drive zero-gravity cubes with VectorForce, Torque, LinearVelocity, AlignPosition and AngularVelocity. | `solver-probe`, `movers` |
 | `solver-probes/movers-bounded` | Drive cubes with force- and torque-limited LinearVelocity, AngularVelocity and AlignPosition movers and strong ones for contrast. | `solver-probe`, `movers` |
+| `solver-probes/pen-recovery` | Create boxes 0.1 and 0.3 studs into their floors, one released late, to record penetration recovery in the position stage. | `solver-probe`, `penetration` |
 | `solver-probes/pendulum-rope` | Release a hinged plank, a ball on a taut rope and a ball falling into a slack rope to measure joint drift, damping and rope rest length. | `solver-probe`, `hinge`, `rope` |
 | `solver-probes/penetration` | Create boxes of three masses and balls overlapping a floor at several depths and measure the per-step penetration recovery. | `solver-probe`, `penetration` |
 | `solver-probes/position-shapes` | Create cubes, slabs, a cylinder, a wedge and balls 0.3 studs into a floor to check the position stage's mass and inertia weights. | `solver-probe`, `penetration` |
@@ -749,6 +751,7 @@
 | `solver-probes/rope-catch` | Catch zero-gravity cubes on slack and taut ropes at 5 studs/s to record the rope row's penalty, catch step and slack creep. | `solver-probe`, `rope` |
 | `solver-probes/sleep-fine` | Glide boxes at 0.318 to 0.33 studs/s and slow two others on low-friction floors to pin the sleep threshold and its repeated check. | `solver-probe`, `sleep` |
 | `solver-probes/sleep-threshold` | Glide boxes over a frictionless floor at 0.3 to 1 stud/s and spin balls at 0.1 to 0.3 rad/s to bracket the sleep thresholds. | `solver-probe`, `sleep` |
+| `solver-probes/slide-target` | Launch boxes at 5 to 30 studs/s by impulse to record the position stage's slip-speed-dependent contact target. | `solver-probe`, `friction`, `penetration` |
 | `solver-probes/springs` | Stretch balls on springs of stiffness 100, 10000 and 1000000 in zero gravity and compare their motion with backward Euler. | `solver-probe`, `spring` |
 | `solver-probes/stack-sleep` | Settle two-box stacks at density ratios 1, 10 and 100 and record when each falls asleep despite its reported creep. | `solver-probe`, `stacking`, `sleep` |
 | `solver-probes/stacks` | Settle stacks of five equal, five tenfold-denser and ten equal boxes and record compliance overlap and partial sleep. | `solver-probe`, `stacking`, `sleep` |
