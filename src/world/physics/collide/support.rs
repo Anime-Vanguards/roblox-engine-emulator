@@ -203,6 +203,14 @@ struct Facet {
     v: [usize; 3],
     n: DVec3,
     h: f64,
+    /// `verts[v[0]].p`, kept beside the plane so the visibility test reads one face record.
+    origin: DVec3,
+}
+
+/// `f64::total_cmp` as a signed integer order, so the nearest-face scan compares plain integers.
+fn order_key(h: f64) -> i64 {
+    let bits = h.to_bits() as i64;
+    bits ^ (((bits >> 63) as u64) >> 1) as i64
 }
 
 fn facet(v: [usize; 3], verts: &[Vertex], inside: DVec3) -> Option<Facet> {
@@ -213,7 +221,7 @@ fn facet(v: [usize; 3], verts: &[Vertex], inside: DVec3) -> Option<Facet> {
         v.swap(1, 2);
         n = -n;
     }
-    Some(Facet { v, n, h: n.dot(a) })
+    Some(Facet { v, n, h: n.dot(a), origin: a })
 }
 
 fn result(f: Facet, faces: &[Facet], verts: &[Vertex], eps: f64) -> Witness {
@@ -244,13 +252,16 @@ const FACES: usize = 2 * VERTICES;
 struct Polytope {
     vertices: [Vertex; VERTICES],
     faces: [Facet; FACES],
+    /// `order_key(faces[i].h)` for the live faces.
+    keys: [i64; FACES],
     rim: [(usize,usize); FACES],
 }
 
 thread_local! {
     static POLYTOPE: std::cell::RefCell<Polytope> = const { std::cell::RefCell::new(Polytope {
         vertices: [Vertex { p:DVec3::ZERO, a:DVec3::ZERO, b:DVec3::ZERO }; VERTICES],
-        faces: [Facet { v:[0;3], n:DVec3::ZERO, h:0.0 }; FACES],
+        faces: [Facet { v:[0;3], n:DVec3::ZERO, h:0.0, origin:DVec3::ZERO }; FACES],
+        keys: [0; FACES],
         rim: [(0,0); FACES],
     }) };
 }
@@ -261,16 +272,23 @@ fn epa(a: Placed<'_>, b: Placed<'_>, seed: [Vertex; 4], eps: f64) -> Witness {
 }
 
 fn expand_polytope(a: Placed<'_>, b: Placed<'_>, seed: [Vertex;4], eps:f64, work: &mut Polytope) -> Witness {
-    let Polytope { vertices: verts, faces, rim } = work;
+    let Polytope { vertices: verts, faces, keys, rim } = work;
     verts[..4].copy_from_slice(&seed);
     let inside = seed.iter().map(|s| s.p).sum::<DVec3>() * 0.25;
     let mut len = 4;
     for (i, ids) in [[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]].into_iter().enumerate() {
         faces[i] = facet(ids, verts, inside).unwrap();
+        keys[i] = order_key(faces[i].h);
     }
     let eps = eps.max((a.radius() + b.radius()) * 1e-10);
     for next in 4..=VERTICES {
-        let id = (0..len).min_by(|&i, &j| faces[i].h.total_cmp(&faces[j].h)).unwrap();
+        // The first face with the least height, as `min_by(total_cmp)` picks it.
+        let mut id = 0;
+        for i in 1..len {
+            if keys[i] < keys[id] {
+                id = i;
+            }
+        }
         let near = faces[id];
         let vertex = support(a, b, near.n);
         if near.n.dot(vertex.p) - near.h <= eps || next == VERTICES || verts[..next].iter().any(|v| v.p.distance_squared(vertex.p) <= eps * eps * 1e-4) {
@@ -281,7 +299,7 @@ fn expand_polytope(a: Placed<'_>, b: Placed<'_>, seed: [Vertex;4], eps:f64, work
         let mut i = 0;
         while i < len {
             let f = faces[i];
-            if f.n.dot(vertex.p - verts[f.v[0]].p) <= eps * 0.02 {
+            if f.n.dot(vertex.p - f.origin) <= eps * 0.02 {
                 i += 1;
                 continue;
             }
@@ -300,6 +318,7 @@ fn expand_polytope(a: Placed<'_>, b: Placed<'_>, seed: [Vertex;4], eps:f64, work
             }
             len -= 1;
             faces[i] = faces[len];
+            keys[i] = keys[len];
         }
         if edges == 0 || len + edges > FACES {
             return result(near, &faces[..len], verts, eps);
@@ -311,6 +330,7 @@ fn expand_polytope(a: Placed<'_>, b: Placed<'_>, seed: [Vertex;4], eps:f64, work
                     return result(near, &faces[..len], verts, eps);
                 }
                 faces[len] = f;
+                keys[len] = order_key(f.h);
                 len += 1;
             }
         }

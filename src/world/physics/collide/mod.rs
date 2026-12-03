@@ -1,3 +1,19 @@
+//! Narrowphase: contact manifolds for every ordered pair of collider shapes.
+//!
+//! # Changing contact rules
+//! Several places restate one rule for speed. Each must give the answer of the plain code bit for bit, and
+//! `differential.rs` (run by `cargo test`) compares the whole module with `reference/`, the narrowphase before these
+//! fast paths, on random, drifted, adversarial and boundary inputs. When you change a rule:
+//! - `reference/` is a verbatim copy of this module's arithmetic (types renamed). Apply the same change there, in the
+//!   same commit, so the differential test keeps comparing like with like.
+//! - `poly::Frame` stores `rot * local_normal(i)` and `rot.col(k) * half[k]` for boxes and wedges; `Placed::normal` and
+//!   `Placed::vertex` read them. A change to `local_normal`, `local_vertex` or the corner numbering changes both.
+//! - `contacts::Outline` memoizes `Patch::vertex`, `Patch::plane` and `Plane::flat` for one clip.
+//! - `cylinder::box_face_separates` and `cylinder::cylinders_apart` return misses before `narrow`, each proven against
+//!   the miss conditions of `aligned_box`, `plane`, `generators`, `cap_against_cylinder`, `inside_caps` and
+//!   `support::query`. A change to any of those, or to `eps`, must keep the proof in their comments true.
+//! - `support::expand_polytope` keeps `order_key(h)` beside each face for the nearest-face scan
+//!   (`min_by(total_cmp)`, first minimum).
 use std::sync::Arc;
 use glam::{Mat3, Vec3};
 
@@ -8,6 +24,10 @@ mod cylinder;
 mod poly;
 mod sat;
 mod support;
+#[cfg(test)]
+mod reference;
+#[cfg(test)]
+mod differential;
 #[cfg(test)]
 mod tests;
 

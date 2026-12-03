@@ -743,8 +743,9 @@ fn nearly_parallel_curved_support_requires_a_separating_plane_to_reject_the_marg
         let radius = angle.cos() + angle.sin();
         for gap in [0.0001_f32, 0.02] {
             let other = Pose { pos: Vec3::new(1.0 + radius + gap, 0.1, 0.0), rot };
-            let left = super::poly::Placed::new(&a, &Pose::IDENTITY, Vec3::ZERO);
-            let right = super::poly::Placed::new(&b, &other, Vec3::ZERO);
+            let (fa, fb) = (super::poly::Frame::new(&a, &Pose::IDENTITY), super::poly::Frame::new(&b, &other));
+            let left = super::poly::Placed::new(&a, &fa, &Pose::IDENTITY, Vec3::ZERO);
+            let right = super::poly::Placed::new(&b, &fb, &other, Vec3::ZERO);
             let mut separated = false;
             assert!(super::support::query(left, right, f64::from(gap)*0.5, &mut separated).is_none());
             assert!(separated, "angle={angle} gap={gap}");

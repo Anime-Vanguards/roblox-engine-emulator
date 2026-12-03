@@ -1,5 +1,5 @@
 use super::contacts::Patch;
-use super::poly::Placed;
+use super::poly::{Frame, Placed};
 use super::{Manifold, Pose, Shape, contacts};
 use glam::DVec3;
 
@@ -39,8 +39,9 @@ pub(super) fn flat_patch(a: Placed<'_>, b: Placed<'_>, n: DVec3, depth: f64, mar
 }
 
 pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
-    let a = Placed::new(a, pa, pa.pos);
-    let b = Placed::new(b, pb, pa.pos);
+    let (fa, fb) = (Frame::new(a, pa), Frame::new(b, pb));
+    let a = Placed::new(a, &fa, pa, pa.pos);
+    let b = Placed::new(b, &fb, pb, pa.pos);
     let margin = f64::from(margin);
     let scale = a.radius() + b.radius();
     let eps = scale * 2e-11;

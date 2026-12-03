@@ -1,7 +1,7 @@
 use super::contacts::{self, Patch};
-use super::poly::Placed;
+use super::poly::{Frame, Placed, orthonormal};
 use super::{Manifold, Pose, Shape, support};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
 fn dimensions(p: Placed<'_>) -> (f64, f64) {
     match p.shape {
@@ -32,7 +32,8 @@ fn signed_distance(p: Placed<'_>, point: DVec3) -> (f64, DVec3, u32) {
 }
 
 pub(super) fn ball(r: f32, pa: &Pose, shape: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
-    let p = Placed::new(shape, pb, pa.pos);
+    let frame = Frame::new(shape, pb);
+    let p = Placed::new(shape, &frame, pb, pa.pos);
     let (distance, outward, id) = if matches!(shape, Shape::Cylinder { .. }) {
         signed_distance(p, DVec3::ZERO)
     } else {
@@ -474,9 +475,17 @@ fn generator(a: Placed<'_>, b: Placed<'_>, axis: DVec3, initial: DVec3) -> Optio
 }
 
 pub(super) fn collide(shape_a: &Shape, pa: &Pose, shape_b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
-    let a = Placed::new(shape_a, pa, pa.pos);
-    let b = Placed::new(shape_b, pb, pa.pos);
+    let fa = Frame::new(shape_a, pa);
+    let a = Placed::new(shape_a, &fa, pa, pa.pos);
     let margin = f64::from(margin);
+    let rot_b = orthonormal(pb);
+    if let Shape::Box { half } = shape_b
+        && box_face_separates(a, rot_b, pb.pos.as_dvec3() - pa.pos.as_dvec3(), *half, margin)
+    {
+        return false;
+    }
+    let fb = Frame::with_rot(shape_b, rot_b);
+    let b = Placed::new(shape_b, &fb, pb, pa.pos);
     let hit = narrow(a, b, pa, margin, out);
     if hit && out.len < 4 {
         // A cap or generator tilted up to 0.01 radians still spans a resting patch.
@@ -500,6 +509,55 @@ pub(super) fn collide(shape_a: &Shape, pa: &Pose, shape_b: &Shape, pb: &Pose, ma
     hit
 }
 
+/// `limit` exceeds the miss threshold `margin + eps` of `narrow` by `1e-6 * scale` plus 1e-12 of the offset, more than
+/// the rounding of either computation of a support distance.
+fn reject_limit(scale: f64, delta: DVec3, margin: f64) -> f64 {
+    margin + scale * 2e-11 + scale * 1e-6 + delta.length() * 1e-12
+}
+
+/// Half-width of a cylinder's projection on the unit direction `n`.
+fn reach(p: Placed<'_>, n: DVec3) -> f64 {
+    let (r, h) = dimensions(p);
+    let c = p.rot.x_axis.dot(n);
+    h * c.abs() + r * (1.0 - c * c).max(0.0).sqrt()
+}
+
+/// A box face plane with the whole cylinder `a` beyond it by more than the reject limit. `narrow` then returns the miss
+/// before writing to `out`: `aligned_box` finds an axial or radial gap past `margin + eps` (the cylinder's extent along a
+/// box axis is at most its axial and radial reach), and otherwise `plane` meets a face deeper than `-margin - eps`.
+fn box_face_separates(a: Placed<'_>, rot: DMat3, center: DVec3, half: glam::Vec3, margin: f64) -> bool {
+    let h = half.as_dvec3();
+    let delta = center - a.center;
+    let limit = reject_limit(a.radius() + h.length(), delta, margin);
+    (0..3).any(|k| {
+        let axis = rot.col(k);
+        delta.dot(axis).abs() - h[k] - reach(a, axis) > limit
+    })
+}
+
+/// Two cylinders `generators` has not decided, separated along the centre line, either axis or their cross product by
+/// more than the reject limit, with neither between the other's caps (`inside_caps` computes the same clearance and
+/// returns `None`). The rest of `narrow` then returns the miss before writing to `out`: a `cap_against_cylinder` clip
+/// needs a support point of one inside the other's cap within `margin + 2 eps`, and GJK keeps its simplex inside the
+/// Minkowski difference, so it neither certifies a gap within `margin + eps` nor encloses the origin. A round pair
+/// with no witness is a miss.
+fn cylinders_apart(a: Placed<'_>, b: Placed<'_>, margin: f64) -> bool {
+    let delta = b.center - a.center;
+    let limit = reject_limit(a.radius() + b.radius(), delta, margin);
+    let (x, y) = (a.rot.x_axis, b.rot.x_axis);
+    let apart = [delta, x, y, x.cross(y)].into_iter().filter_map(DVec3::try_normalize)
+        .any(|n| delta.dot(n).abs() - reach(a, n) - reach(b, n) > limit);
+    // The clearance `inside_caps` computes, in its own arithmetic.
+    let outside_caps = |a: Placed<'_>, b: Placed<'_>| {
+        let (_, ha) = dimensions(a);
+        let x = a.rot.x_axis;
+        let left = x.dot(a.center - b.support(-x));
+        let right = x.dot(b.support(x) - a.center);
+        ha - left.max(right) < 0.0
+    };
+    apart && outside_caps(a, b) && outside_caps(b, a)
+}
+
 fn narrow(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, out: &mut Manifold) -> bool {
     let scale = a.radius() + b.radius();
     let eps = scale * 2e-11;
@@ -515,6 +573,9 @@ fn narrow(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, out: &mut Manifo
     if round {
         if let Some(hit) = generators(a, b, pa, margin, eps, out) {
             return hit;
+        }
+        if cylinders_apart(a, b, margin) {
+            return false;
         }
         if let Some(hit) = cap_against_cylinder(a, b, pa, margin, eps, out) {
             return hit;

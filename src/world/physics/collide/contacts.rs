@@ -214,19 +214,51 @@ struct Plane {
     eps: f64,
 }
 
+/// Vertices memoized per clip. Larger polygons (hull faces) read the rest straight from their patch.
+const MEMO: usize = 8;
+
+/// One clip's view of a patch: the values `Patch::vertex`, `Patch::plane` and `Plane::flat` return, each computed
+/// once by the same expression. `classify` reads them many times per clip.
+struct Outline<'a> {
+    patch: Patch<'a>,
+    len: usize,
+    plane: (DVec3, DVec3),
+    points: [(DVec3, u32); MEMO],
+    flats: [DVec2; MEMO],
+}
+
+impl<'a> Outline<'a> {
+    fn new(patch: Patch<'a>, plane: &Plane) -> Self {
+        let len = patch.len();
+        let mut outline = Self { patch, len, plane: patch.plane(plane.n), points: [(DVec3::ZERO, 0); MEMO], flats: [DVec2::ZERO; MEMO] };
+        for i in 0..len.min(MEMO) {
+            outline.points[i] = patch.vertex(i);
+            outline.flats[i] = plane.flat(outline.points[i].0);
+        }
+        outline
+    }
+    fn vertex(&self, i: usize) -> (DVec3, u32) {
+        if i < MEMO { self.points[i] } else { self.patch.vertex(i) }
+    }
+    fn flat(&self, plane: &Plane, i: usize) -> DVec2 {
+        if i < MEMO { self.flats[i] } else { plane.flat(self.patch.vertex(i).0) }
+    }
+}
+
 impl Plane {
     fn flat(&self, p: DVec3) -> DVec2 {
         DVec2::new(self.u.dot(p), self.v.dot(p))
     }
-    fn lift(&self, q: DVec2, patch: Patch<'_>) -> DVec3 {
+    /// `plane` is the patch's `Patch::plane(self.n)`.
+    fn lift(&self, q: DVec2, plane: (DVec3, DVec3)) -> DVec3 {
         let p = self.u * q.x + self.v * q.y;
-        let (start, normal) = patch.plane(self.n);
+        let (start, normal) = plane;
         p + self.n * (normal.dot(start - p) / normal.dot(self.n))
     }
     // Distance along a projected ray to the rim of the actual (possibly tilted) cap.
-    fn disk_exit(&self, disk: Patch<'_>, q: DVec2, dir: DVec2) -> f64 {
-        let Patch::Disk { center, r, axis, .. } = disk else { unreachable!() };
-        let base = self.lift(q, disk) - center;
+    fn disk_exit(&self, disk: &Outline<'_>, q: DVec2, dir: DVec2) -> f64 {
+        let Patch::Disk { center, r, axis, .. } = disk.patch else { unreachable!() };
+        let base = self.lift(q, disk.plane) - center;
         let tangent = self.u * dir.x + self.v * dir.y;
         let ray = tangent - self.n * (axis.dot(tangent) / axis.dot(self.n));
         let b = base.dot(ray);
@@ -234,26 +266,26 @@ impl Plane {
         (-b + (b*b + len2 * (r*r - base.length_squared())).max(0.0).sqrt()) / len2
     }
 
-    fn classify(&self, patch: Patch<'_>, q: DVec2) -> Option<u32> {
-        if let Patch::Disk { center, r, id, .. } = patch {
-            let d = self.lift(q, patch).distance(center);
+    fn classify(&self, outline: &Outline<'_>, q: DVec2) -> Option<u32> {
+        if let Patch::Disk { center, r, id, .. } = outline.patch {
+            let d = self.lift(q, outline.plane).distance(center);
             return (d <= r + self.eps).then_some(if (d - r).abs() <= self.eps { id + 8 } else { id });
         }
-        let count = patch.len();
+        let count = outline.len;
         for i in 0..count {
-            let (p, id) = patch.vertex(i);
-            if q.distance_squared(self.flat(p)) <= self.eps * self.eps {
+            let id = outline.vertex(i).1;
+            if q.distance_squared(outline.flat(self, i)) <= self.eps * self.eps {
                 return Some(id);
             }
         }
         if count == 1 {
             return None;
         }
-        let orientation = if patch.plane(self.n).1.dot(self.n) >= 0.0 { 1.0 } else { -1.0 };
+        let orientation = if outline.plane.1.dot(self.n) >= 0.0 { 1.0 } else { -1.0 };
         let mut boundary = None;
         for i in 0..(if count == 2 { 1 } else { count }) {
-            let a = self.flat(patch.vertex(i).0);
-            let e = self.flat(patch.vertex((i + 1) % count).0) - a;
+            let a = outline.flat(self, i);
+            let e = outline.flat(self, (i + 1) % count) - a;
             let length = e.length();
             if length <= self.eps { continue; }
             let cross = orientation * e.perp_dot(q - a);
@@ -261,10 +293,10 @@ impl Plane {
                 return None;
             }
             if cross.abs() <= self.eps * length && (q - a).dot(e) >= -self.eps * length && (q - a - e).dot(e) <= self.eps * length {
-                boundary = Some(patch.edge_id(i));
+                boundary = Some(outline.patch.edge_id(i));
             }
         }
-        if count == 2 { boundary } else { Some(boundary.unwrap_or(patch.base_id())) }
+        if count == 2 { boundary } else { Some(boundary.unwrap_or(outline.patch.base_id())) }
     }
 }
 
@@ -294,23 +326,24 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
     let b = projectable(b, -n);
     let u = n.any_orthonormal_vector();
     let plane = Plane { n, u, v: n.cross(u), eps };
+    let (oa, ob) = (Outline::new(a, &plane), Outline::new(b, &plane));
     let mut candidates = Candidates { points: [Candidate::default(); 9], len: 0, eps, margin };
     let mut emit = |q: DVec2, ia: u32, ib: u32, branch: u32| {
-        let pa = plane.lift(q, a);
-        let pb = plane.lift(q, b);
+        let pa = plane.lift(q, oa.plane);
+        let pb = plane.lift(q, ob.plane);
         candidates.add((pa + pb) * 0.5, n.dot(pa - pb), feature_id(a.stable_id(pa, ia), b.stable_id(pb, ib)) ^ branch.wrapping_mul(0x27d4_eb2d));
     };
-    for (reference, incident, reverse) in [(a, b, false), (b, a, true)] {
-        if contains_projection(reference, incident, n, eps) {
-            let face = reference.base_id();
-            for i in 0..incident.len() {
-                let (point, id) = incident.vertex(i);
-                if reverse { emit(plane.flat(point), id, face, 0); } else { emit(plane.flat(point), face, id, 0); }
+    for (reference, incident, reverse) in [(&oa, &ob, false), (&ob, &oa, true)] {
+        if contains_projection(reference.patch, incident.patch, n, eps) {
+            let face = reference.patch.base_id();
+            for i in 0..incident.len {
+                let (q, id) = (incident.flat(&plane, i), incident.vertex(i).1);
+                if reverse { emit(q, id, face, 0); } else { emit(q, face, id, 0); }
             }
             return candidates.write(n, origin, out);
         }
     }
-    for (p, other, reverse) in [(a, b, false), (b, a, true)] {
+    for (p, other, reverse) in [(&oa, &ob, false), (&ob, &oa, true)] {
         let mut submit = |q, id, branch| {
             if let Some(other_id) = plane.classify(other, q) {
                 if reverse {
@@ -320,24 +353,23 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
                 }
             }
         };
-        for i in 0..p.len() {
-            let (v, id) = p.vertex(i);
-            submit(plane.flat(v), id, 0);
+        for i in 0..p.len {
+            submit(p.flat(&plane, i), p.vertex(i).1, 0);
         }
-        if let Patch::Disk { center, axis, tangent, r, id } = p {
+        if let Patch::Disk { center, axis, tangent, r, id } = p.patch {
             let c = plane.flat(center);
             for (i, d) in [tangent, -tangent, axis.cross(tangent), -axis.cross(tangent)].into_iter().enumerate() {
                 submit(c + plane.flat(d) * r, id + 8, i as u32 + 1);
             }
-            if other.len() >= 2 {
-                let count = other.len();
+            if other.len >= 2 {
+                let count = other.len;
                 let edges = if count == 2 { 1 } else { count };
                 for i in 0..edges {
-                    let start = plane.flat(other.vertex(i).0);
-                    let end = plane.flat(other.vertex((i + 1) % count).0);
+                    let start = other.flat(&plane, i);
+                    let end = other.flat(&plane, (i + 1) % count);
                     // Intersect in the plane of the actual cap; a tilted disk projects to an ellipse.
-                    let start3 = plane.lift(start, p);
-                    let edge3 = plane.lift(end, p) - start3;
+                    let start3 = plane.lift(start, p.plane);
+                    let edge3 = plane.lift(end, p.plane) - start3;
                     let len = edge3.length();
                     if len <= eps { continue; }
                     let along = (center - start3).dot(edge3 / len);
@@ -366,16 +398,16 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
             && (ax.cross(n).length_squared() > 1e-18 || bx.cross(n).length_squared() > 1e-18) {
             let frame = plane.flat(tangent).normalize();
             let between = d.try_normalize().unwrap_or(frame);
-            let span_a = plane.disk_exit(a, ca, between);
-            let span_b = plane.disk_exit(b, cb, -between);
+            let span_a = plane.disk_exit(&oa, ca, between);
+            let span_b = plane.disk_exit(&ob, cb, -between);
             let left = (-span_a).max(len - span_b);
             let right = span_a.min(len + span_b);
             if left <= right {
                 let center = ca + between * (0.5 * (left + right));
                 for (i,direction) in [frame, frame.perp(), -frame, -frame.perp()].into_iter().enumerate() {
-                    let step = plane.disk_exit(a,center,direction).min(plane.disk_exit(b,center,direction));
+                    let step = plane.disk_exit(&oa,center,direction).min(plane.disk_exit(&ob,center,direction));
                     let q = center + direction * step;
-                    if let (Some(i1),Some(i2)) = (plane.classify(a,q),plane.classify(b,q)) {
+                    if let (Some(i1),Some(i2)) = (plane.classify(&oa,q),plane.classify(&ob,q)) {
                         emit(q,i1,i2,64+i as u32);
                     }
                 }
@@ -387,25 +419,25 @@ pub(super) fn clip(a: Patch<'_>, b: Patch<'_>, n: DVec3, origin: Vec3, margin: f
             let u = d / len;
             let mid = ca + u * t;
             for (q, branch) in [(mid + u.perp() * h, 20), (mid - u.perp() * h, 21)] {
-                if plane.classify(a, q).is_some() && plane.classify(b, q).is_some() {
+                if plane.classify(&oa, q).is_some() && plane.classify(&ob, q).is_some() {
                     emit(q, ia + 8, ib + 8, branch);
                 }
             }
             for (p, ix) in [(ca + u * ra, 22), (cb - u * rb, 23)] {
-                if let (Some(aid), Some(bid)) = (plane.classify(a, p), plane.classify(b, p)) {
+                if let (Some(aid), Some(bid)) = (plane.classify(&oa, p), plane.classify(&ob, p)) {
                     emit(p, aid, bid, ix);
                 }
             }
         }
-    } else if a.len() >= 2 && b.len() >= 2 {
-        let na = a.len();
-        let nb = b.len();
+    } else if oa.len >= 2 && ob.len >= 2 {
+        let na = oa.len;
+        let nb = ob.len;
         for i in 0..if na == 2 { 1 } else { na } {
-            let p = plane.flat(a.vertex(i).0);
-            let r = plane.flat(a.vertex((i + 1) % na).0) - p;
+            let p = oa.flat(&plane, i);
+            let r = oa.flat(&plane, (i + 1) % na) - p;
             for j in 0..if nb == 2 { 1 } else { nb } {
-                let q = plane.flat(b.vertex(j).0);
-                let s = plane.flat(b.vertex((j + 1) % nb).0) - q;
+                let q = ob.flat(&plane, j);
+                let s = ob.flat(&plane, (j + 1) % nb) - q;
                 let det = r.perp_dot(s);
                 if det.abs() <= 1e-14 * r.length() * s.length() {
                     continue;

@@ -123,8 +123,9 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
                 && n.cross(Vec3::AXES[n.abs().max_position()]).length_squared() < 1e-6
                 && m.cross(Vec3::AXES[m.abs().max_position()]).length_squared() < 1e-6 {
                 let (sa, sb) = (Shape::Box { half: a }, Shape::Box { half: b });
-                let left = super::poly::Placed::new(&sa, pa, pa.pos);
-                let right = super::poly::Placed::new(&sb, pb, pa.pos);
+                let (fa, fb) = (super::poly::Frame::new(&sa, pa), super::poly::Frame::new(&sb, pb));
+                let left = super::poly::Placed::new(&sa, &fa, pa, pa.pos);
+                let right = super::poly::Placed::new(&sb, &fb, pb, pa.pos);
                 if super::sat::flat_patch(left, right, (pa.rot * n).as_dvec3().normalize(), f64::from(depth), f64::from(margin), pa.pos, out) {
                     return Some(true);
                 }

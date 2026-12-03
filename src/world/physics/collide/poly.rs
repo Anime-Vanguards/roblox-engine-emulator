@@ -179,19 +179,90 @@ pub(super) fn face(i: usize) -> u32 {
     0x8000_0000 | i as u32
 }
 
+/// A body's orthonormal frame, with the face normals and scaled half-axes of a box or wedge computed once.
+/// `Placed::normal` and `Placed::vertex` read these instead of recomputing the same products on every call.
+pub(super) struct Frame {
+    rot: DMat3,
+    /// `rot * local_normal(i)` for a box, wedge or corner wedge.
+    normals: [DVec3; 6],
+    /// `rot.col(k) * half[k]`. A corner is the same product with signs flipped, and `x * -h` is `-(x * h)` exactly.
+    axes: [DVec3; 3],
+}
+
+/// The orthonormal basis every placement uses: the pose's X axis, then Z across X and Y.
+pub(super) fn orthonormal(pose: &Pose) -> DMat3 {
+    let x = pose.rot.x_axis.as_dvec3().normalize();
+    let z = x.cross(pose.rot.y_axis.as_dvec3()).normalize();
+    DMat3::from_cols(x, z.cross(x), z)
+}
+
+impl Frame {
+    pub fn new(shape: &Shape, pose: &Pose) -> Self {
+        Self::with_rot(shape, orthonormal(pose))
+    }
+
+    pub fn with_rot(shape: &Shape, rot: DMat3) -> Self {
+        let mut frame = Self { rot, normals: [DVec3::ZERO; 6], axes: [DVec3::ZERO; 3] };
+        if let Shape::Box { half } | Shape::Wedge { half } | Shape::CornerWedge { half } = shape {
+            let faces = if matches!(shape, Shape::Box { .. }) { 6 } else { 5 };
+            for (i, n) in frame.normals.iter_mut().enumerate().take(faces) {
+                *n = rot * local_normal(shape, i);
+            }
+            let h = half.as_dvec3();
+            frame.axes = [rot.x_axis * h.x, rot.y_axis * h.y, rot.z_axis * h.z];
+        }
+        frame
+    }
+}
+
+fn local_normal(shape: &Shape, i: usize) -> DVec3 {
+    match shape {
+        Shape::Box { .. } => [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z][i],
+        Shape::Wedge { half } => match i {
+            0 => DVec3::X,
+            1 => DVec3::NEG_X,
+            2 => DVec3::NEG_Y,
+            3 => DVec3::Z,
+            _ => DVec3::new(0.0, half.z.into(), -f64::from(half.y)).normalize(),
+        },
+        Shape::CornerWedge { half } => match i {
+            0 => DVec3::X,
+            1 => DVec3::NEG_Y,
+            2 => DVec3::NEG_Z,
+            3 => DVec3::new(-f64::from(half.y), half.x.into(), 0.0).normalize(),
+            _ => DVec3::new(0.0, half.z.into(), half.y.into()).normalize(),
+        },
+        Shape::Hull { hull, scale } if scale.x == scale.y && scale.y == scale.z => hull.normals[i],
+        Shape::Hull { hull, scale } => {
+            let s = scale.as_dvec3();
+            (hull.normals[i] * DVec3::new(s.y * s.z, s.z * s.x, s.x * s.y)).normalize()
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// The box corner a box, wedge or corner wedge vertex index names.
+fn corner(shape: &Shape, i: u32) -> u32 {
+    match (shape, i) {
+        (Shape::Wedge { .. }, 4) => 7,
+        (Shape::Wedge { .. }, 5) => 6,
+        (Shape::CornerWedge { .. }, 4) => 5,
+        _ => i,
+    }
+}
+
 /// All geometric arithmetic takes place relative to one body. A faraway world origin never enters a dot product.
 #[derive(Clone, Copy)]
 pub(super) struct Placed<'a> {
     pub shape: &'a Shape,
     pub rot: DMat3,
     pub center: DVec3,
+    frame: &'a Frame,
 }
 
 impl<'a> Placed<'a> {
-    pub fn new(shape: &'a Shape, pose: &Pose, origin: Vec3) -> Self {
-        let x = pose.rot.x_axis.as_dvec3().normalize();
-        let z = x.cross(pose.rot.y_axis.as_dvec3()).normalize();
-        Self { shape, rot: DMat3::from_cols(x, z.cross(x), z), center: pose.pos.as_dvec3() - origin.as_dvec3() }
+    pub fn new(shape: &'a Shape, frame: &'a Frame, pose: &Pose, origin: Vec3) -> Self {
+        Self { shape, rot: frame.rot, center: pose.pos.as_dvec3() - origin.as_dvec3(), frame }
     }
 
     pub fn radius(&self) -> f64 {
@@ -219,12 +290,7 @@ impl<'a> Placed<'a> {
             Shape::Hull { hull, scale } => return hull.vertices[i as usize].as_dvec3() * scale.as_dvec3(),
             _ => unreachable!(),
         };
-        let corner = match (self.shape, i) {
-            (Shape::Wedge { .. }, 4) => 7,
-            (Shape::Wedge { .. }, 5) => 6,
-            (Shape::CornerWedge { .. }, 4) => 5,
-            _ => i,
-        };
+        let corner = corner(self.shape, i);
         let front = corner & 3;
         DVec3::new(
             if front == 1 || front == 2 { half.x } else { -half.x },
@@ -233,8 +299,22 @@ impl<'a> Placed<'a> {
         )
     }
 
+    #[inline]
     pub fn vertex(&self, i: u32) -> DVec3 {
-        self.center + self.rot * self.local_vertex(i)
+        match self.shape {
+            Shape::Hull { hull, scale } => self.center + self.rot * (hull.vertices[i as usize].as_dvec3() * scale.as_dvec3()),
+            Shape::Box { .. } | Shape::Wedge { .. } | Shape::CornerWedge { .. } => {
+                // `rot * local_vertex(i)` term by term, in glam's order: ((x * lx) + (y * ly)) + (z * lz).
+                let corner = corner(self.shape, i);
+                let front = corner & 3;
+                let [x, y, z] = self.frame.axes;
+                let x = if front == 1 || front == 2 { x } else { -x };
+                let y = if corner >= 4 { y } else { -y };
+                let z = if front >= 2 { z } else { -z };
+                self.center + (x + y + z)
+            }
+            _ => self.center + self.rot * self.local_vertex(i),
+        }
     }
 
     pub fn vertex_id(&self, i: u32) -> u32 {
@@ -274,31 +354,13 @@ impl<'a> Placed<'a> {
         }
     }
 
+    #[inline]
     pub fn normal(&self, i: usize) -> DVec3 {
-        let v = match self.shape {
-            Shape::Box { .. } => [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z][i],
-            Shape::Wedge { half } => match i {
-                0 => DVec3::X,
-                1 => DVec3::NEG_X,
-                2 => DVec3::NEG_Y,
-                3 => DVec3::Z,
-                _ => DVec3::new(0.0, half.z.into(), -f64::from(half.y)).normalize(),
-            },
-            Shape::CornerWedge { half } => match i {
-                0 => DVec3::X,
-                1 => DVec3::NEG_Y,
-                2 => DVec3::NEG_Z,
-                3 => DVec3::new(-f64::from(half.y), half.x.into(), 0.0).normalize(),
-                _ => DVec3::new(0.0, half.z.into(), half.y.into()).normalize(),
-            },
-            Shape::Hull { hull, scale } if scale.x == scale.y && scale.y == scale.z => hull.normals[i],
-            Shape::Hull { hull, scale } => {
-                let s = scale.as_dvec3();
-                (hull.normals[i] * DVec3::new(s.y * s.z, s.z * s.x, s.x * s.y)).normalize()
-            }
-            _ => unreachable!(),
-        };
-        self.rot * v
+        match self.shape {
+            Shape::Hull { hull, scale } if scale.x == scale.y && scale.y == scale.z => self.rot * hull.normals[i],
+            Shape::Box { .. } | Shape::Wedge { .. } | Shape::CornerWedge { .. } if i < 6 => self.frame.normals[i],
+            _ => self.rot * local_normal(self.shape, i),
+        }
     }
 
     pub fn edges(&self) -> &[(u32, u32)] {
