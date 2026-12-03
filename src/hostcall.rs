@@ -683,6 +683,27 @@ mod tests {
         Link::new(host.address, b"tok".to_vec())
     }
 
+    /// A port of 127.0.0.1 that refuses dials, held until this is dropped. Windows retries a refused loopback dial for ~2 s, and a
+    /// port merely freed was given to the host of a test running beside the one dialling it in that time: the dial reached that
+    /// host and both tests failed (4 of 1,600 stressed runs, 2026-12-03). There a connected socket keeps the port (bound, not
+    /// listening), so no other socket of the process is given it; its fields drop in order, the accepted end first, so the port
+    /// keeps no TIME_WAIT. Elsewhere a refused dial fails at once, and the port is freed (a closing socket that holds it there
+    /// would refuse the test's own listener the port afterwards).
+    struct Refusing {
+        address: SocketAddr,
+        _hold: Option<(TcpStream, TcpStream, TcpListener)>,
+    }
+
+    fn refusing() -> Refusing {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        if !cfg!(windows) {
+            return Refusing { address: listener.local_addr().unwrap(), _hold: None };
+        }
+        let dialled = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        Refusing { address: dialled.local_addr().unwrap(), _hold: Some((accepted, dialled, listener)) }
+    }
+
     #[test]
     fn only_a_numeric_loopback_address_with_a_port_written_plainly_is_taken() {
         for good in ["127.0.0.1:5000", "127.1.2.3:1", "[::1]:65535"] {
@@ -778,13 +799,13 @@ mod tests {
     /// now (nothing proves it is the host)
     #[test]
     fn a_refused_connection_raises_and_nothing_dials_again() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        let refusing = refusing();
+        let address = refusing.address;
         let link = Link::new(address, b"tok".to_vec());
         let failure = link.call(b"x", None).result.unwrap_err();
         assert!(failure.message.starts_with(&format!("cannot connect to the host at {address} (REE_HOST_CALL): ")), "{}", failure.message);
         assert!(!failure.capped);
+        drop(refusing);
         let listener = TcpListener::bind(address).unwrap();
         listener.set_nonblocking(true).unwrap();
         let again = link.call(b"x", None).result.unwrap_err();
@@ -799,12 +820,12 @@ mod tests {
     /// session as it was ([`a_silent_host_holds_the_call_until_the_runs_deadline`]).
     #[test]
     fn a_dial_that_failed_at_its_deadline_ends_the_session() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        let refusing = refusing();
+        let address = refusing.address;
         let link = Link::new(address, b"tok".to_vec());
         let first = link.call(b"x", Some(Instant::now() + Duration::from_millis(300))).result.unwrap_err();
         assert!(first.capped || first.message.starts_with("cannot connect"), "{}", first.message);
+        drop(refusing);
         let listener = TcpListener::bind(address).unwrap();
         listener.set_nonblocking(true).unwrap();
         let started = Instant::now();
@@ -1059,8 +1080,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
     }
 
-    /// A call that waits for its turn behind a slow call on another thread ends at its own deadline, having sent nothing: the
-    /// connection stays, and the slow call gets its reply
     /// Calls waiting for their turn behind a call whose connection fails all hear that the session is gone, at once
     #[test]
     fn every_call_waiting_behind_a_lost_session_hears_it() {
@@ -1094,13 +1113,22 @@ mod tests {
         }
     }
 
+    /// A call that waits for its turn behind a slow call on another thread ends at its own deadline, having sent nothing: the
+    /// connection stays, and the slow call gets its reply. The waiting call starts once the host has the slow call's request,
+    /// and the host holds that reply until the waiting call has ended (a fixed 200 ms head start let a loaded machine start the
+    /// slow call after it: 15 of 960 stressed runs, 2026-12-03).
     #[test]
     fn a_call_waiting_for_its_turn_ends_at_its_own_deadline() {
-        let host = TestHost::start(|mut stream| {
+        let (holding, held) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let host = TestHost::start(move |mut stream| {
             let _ = read_frame(&mut stream, 64);
             while let Some(request) = read_frame(&mut stream, 64) {
                 if request == b"slow" {
-                    std::thread::sleep(Duration::from_millis(1500));
+                    holding.send(()).unwrap();
+                    // (bounded: a call that waited past its deadline for this reply shows as 10 s, not as a hang)
+                    let _ = released.lock().unwrap().recv_timeout(Duration::from_secs(10));
                 }
                 write_frame(&mut stream, &request);
             }
@@ -1111,11 +1139,13 @@ mod tests {
             let link = link.clone();
             std::thread::spawn(move || link.call(b"slow", None).result)
         };
-        std::thread::sleep(Duration::from_millis(200));
+        held.recv_timeout(Duration::from_secs(30)).expect("the host has the slow call's request");
         let started = Instant::now();
         let called = link.call(b"quick", Some(started + Duration::from_millis(300)));
+        let elapsed = started.elapsed();
+        release.send(()).unwrap();
         assert!(called.result.unwrap_err().capped);
-        assert!(started.elapsed() < Duration::from_millis(1000), "{:?}", started.elapsed());
+        assert!(elapsed < Duration::from_millis(1000), "{elapsed:?}");
         assert!(called.blocked >= Duration::from_millis(250), "the wait for its turn is blocked time: {:?}", called.blocked);
         assert_eq!(slow.join().unwrap().unwrap(), b"slow");
         assert_eq!(link.call(b"after", None).result.unwrap(), b"after", "the session goes on");
