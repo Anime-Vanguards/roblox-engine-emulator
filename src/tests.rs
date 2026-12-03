@@ -13866,6 +13866,40 @@ fn place_content_gives_lighting_its_time_of_day() {
     }
 }
 
+/// The Lighting of a place that saves none (or one without values) reads what a 0.747 server and client read at their scripts'
+/// first lines, before and after the load (roblox-sim, two sessions alike; kit issue-88-lighting): Brightness 1 (rbx-dom's
+/// default was 1.98125), LightingStyle Realistic and PrioritizeLightingQuality true (rbx-dom's Soft and false), ShadowColor
+/// (0.7, 0.7, 0.72) (none: black), and rbx-dom's for the rest. No child, no Clouds.
+#[test]
+fn a_lighting_no_place_saves_reads_a_clients_values() {
+    assert_script(r#"
+        local Lighting = game:GetService("Lighting")
+        local function f32(Value) return string.format("%.9g", Value) end
+        local function rgb(Value) return f32(Value.R) .. "," .. f32(Value.G) .. "," .. f32(Value.B) end
+        local Read = {
+            Brightness = f32(Lighting.Brightness), LightingStyle = tostring(Lighting.LightingStyle),
+            PrioritizeLightingQuality = tostring(Lighting.PrioritizeLightingQuality), ShadowColor = rgb(Lighting.ShadowColor),
+            GeographicLatitude = f32(Lighting.GeographicLatitude), ClockTime = f32(Lighting.ClockTime), TimeOfDay = Lighting.TimeOfDay,
+            Ambient = rgb(Lighting.Ambient), OutdoorAmbient = rgb(Lighting.OutdoorAmbient), ShadowSoftness = f32(Lighting.ShadowSoftness),
+            EnvironmentDiffuseScale = f32(Lighting.EnvironmentDiffuseScale), EnvironmentSpecularScale = f32(Lighting.EnvironmentSpecularScale),
+            GlobalShadows = tostring(Lighting.GlobalShadows), Outlines = tostring(Lighting.Outlines), ExposureCompensation = f32(Lighting.ExposureCompensation),
+            FogColor = rgb(Lighting.FogColor), FogStart = f32(Lighting.FogStart), FogEnd = f32(Lighting.FogEnd),
+            ColorShift_Top = rgb(Lighting.ColorShift_Top), ColorShift_Bottom = rgb(Lighting.ColorShift_Bottom),
+            Children = tostring(#Lighting:GetChildren()),
+        }
+        local Client = {
+            Brightness = "1", LightingStyle = "Enum.LightingStyle.Realistic", PrioritizeLightingQuality = "true",
+            ShadowColor = "0.699999988,0.699999988,0.720000029", GeographicLatitude = "41.7332993", ClockTime = "14", TimeOfDay = "14:00:00",
+            Ambient = "0.5,0.5,0.5", OutdoorAmbient = "0.5,0.5,0.5", ShadowSoftness = "0.5", EnvironmentDiffuseScale = "0",
+            EnvironmentSpecularScale = "0", GlobalShadows = "false", Outlines = "true", ExposureCompensation = "0", FogColor = "0.75,0.75,0.75",
+            FogStart = "0", FogEnd = "100000", ColorShift_Top = "0,0,0", ColorShift_Bottom = "0,0,0", Children = "0",
+        }
+        for Name, Value in Client do
+            assert(Read[Name] == Value, `{Name}: {Read[Name]}, a client reads {Value}`)
+        end
+    "#);
+}
+
 /// Place content's walk leaves out a link back up its way down, as a mount does.
 #[test]
 fn place_content_leaves_out_a_link_back_up_its_way_down() {

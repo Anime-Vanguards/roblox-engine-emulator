@@ -717,8 +717,12 @@ const EVENT_SUPPLEMENT: &[(&str, &[&str])] = &[
 // TeamColor White, measured in a 0.747 play session: services/teams.rs), and reads AgeChecked Unchecked, DeviceTrustLevel Pending,
 // FrustumStreaming Default and HasRobloxSubscription false (a 0.747 client's and server's player of an offline session:
 // tools/parity/probes/player_members.luau), and loads its avatar's appearance (CanLoadCharacterAppearance true: a joining player's,
-// tools/parity/probes/loopback/character_load.luau)
-fn default_supplement() -> [(&'static str, &'static str, Variant); 7] {
+// tools/parity/probes/loopback/character_load.luau). And where rbx-dom's differ from a client's: the Lighting of a place that saves
+// none, or saves one without values, reads Brightness 1, LightingStyle Realistic, PrioritizeLightingQuality true and ShadowColor
+// (0.7, 0.7, 0.72), where rbx-dom has 1.98125, Soft, false and none (roblox-sim 0.747, a Rojo-built place of each kind, its server at
+// its script's first line and its client at a ReplicatedFirst script's first line, at Loaded and 60 frames on, two sessions alike;
+// the rest of rbx-dom's Lighting is what they read: docs/engine.md "Lighting a place does not save")
+fn default_supplement() -> [(&'static str, &'static str, Variant); 11] {
     let first = || Variant::Enum(rbx_dom_weak::types::Enum::from_u32(0));
     [
         ("Player", "Neutral", Variant::Bool(true)),
@@ -728,6 +732,11 @@ fn default_supplement() -> [(&'static str, &'static str, Variant); 7] {
         ("Player", "FrustumStreaming", first()),
         ("Player", "HasRobloxSubscription", Variant::Bool(false)),
         ("Player", "CanLoadCharacterAppearance", Variant::Bool(true)),
+        ("Lighting", "Brightness", Variant::Float32(1.0)),
+        // (Enum.LightingStyle.Realistic)
+        ("Lighting", "LightingStyle", first()),
+        ("Lighting", "PrioritizeLightingQuality", Variant::Bool(true)),
+        ("Lighting", "ShadowColor", Variant::Color3(rbx_dom_weak::types::Color3::new(0.7, 0.7, 0.72))),
     ]
 }
 

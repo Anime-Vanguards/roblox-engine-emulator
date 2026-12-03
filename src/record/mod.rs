@@ -17,7 +17,10 @@
 //!   `ParticleEmitter:Emit(n)` and `Clear()` become actions at their frame; an instance reparented
 //!   inside the world a `parent` action.
 //! - Lighting's own properties play on ror's `Lighting`: every write of the run, its setup's at frame 0
-//!   (the engine's values before the run stand in for the place's, ror's stage); the skies, atmospheres and post effects a
+//!   (the engine's values before the run stand in for the place's, ror's stage). A run whose Lighting no place's stands for
+//!   (no Studio hierarchy; a Lighting holding no value, attribute or child a place gave it; no clouds in the Terrain:
+//!   [`unplaced_lighting`]) states it instead: the scene's root `Lighting`, as a place file holds one, as the first frame
+//!   found it (issue 88: ror drew such a run in its own default light); the skies, atmospheres and post effects a
 //!   run parents to Lighting are kept in the scene's `~Lighting` folder and parented into
 //!   `Lighting` while they are there (so are the post effects it parents to the CurrentCamera: Studio
 //!   draws them as it draws Lighting's). The place's own (ror's stage: `--lighting-from`'s) leave with
@@ -247,6 +250,10 @@ enum Walk {
 }
 /// The scene folder holding what the run parented to Lighting.
 const LIGHTING_FOLDER: &str = "~Lighting";
+/// The scene's Lighting, which states the run's Lighting as it started when nothing of a place stands for it
+/// ([`unplaced_lighting`]): a Lighting service at the root, as a place file holds one, which ror reads as the light its stage
+/// draws in and which the playback's `Lighting` path names.
+const LIGHTING: &str = "Lighting";
 /// The playback's target for the Terrain's Clouds: their path in a place, where ror keeps the clouds it
 /// draws (its stage's).
 const CLOUDS: &str = "Workspace.Terrain.Clouds";
@@ -929,6 +936,10 @@ struct Inner {
     ignored: FxHashSet<InstanceId>,
     /// Lighting, as the run started
     lighting_id: Option<InstanceId>,
+    /// Nothing of a place stands for the run's Lighting ([`unplaced_lighting`]): the scene states it ([`LIGHTING`])
+    states_lighting: bool,
+    /// The run's Lighting as the first sample found it, the scene's root [`LIGHTING`] when the recording states it
+    starting_lighting: Option<Vec<(Ustr, Variant)>>,
     /// Moves out of and into Lighting since the last sample: (instance, class, into Lighting)
     lighting_moves: Vec<(InstanceId, ClassId, bool)>,
     /// The place's own skies, atmospheres and post effects of a class taken out of Lighting and put
@@ -1010,6 +1021,12 @@ impl Recorder {
             state.ignored.extend(engine_state.dom.children_of(lighting).iter().copied());
             state.lighting_id = Some(lighting);
             state.lighting = Some(stage_record(lighting, engine_state.dom.at(lighting).class, "Lighting", "Lighting"));
+        }
+        // (a run whose Lighting no place stands for: the scene states it, and a world root of that name is renamed rather than
+        // named by the playback's Lighting path)
+        if state.lighting_id.is_some() && unplaced_lighting(engine) {
+            state.states_lighting = true;
+            state.names.entry(None).or_default().used.insert(LIGHTING.to_string());
         }
         // (so is the Terrain's Clouds', whenever the place's clouds are built or the run makes its own)
         let terrain_clouds = TerrainClouds::of(engine);
@@ -3456,6 +3473,14 @@ fn sample(inner: &mut Inner, engine: &Rc<Engine>) {
     let state = engine.state.borrow();
     let world = engine.world();
     let lighting = super::services::find_service(engine, world.game, "Lighting");
+    // (the run's Lighting as the first sample finds it, when the scene states it: what the harness's setup wrote is in it, as it
+    // is in the playback's sets at frame 0, and so is what a loopback client took from its server at the join)
+    if inner.states_lighting
+        && inner.starting_lighting.is_none()
+        && let Some(id) = lighting
+    {
+        inner.starting_lighting = Some(starting_lighting(inner, &state, engine, id));
+    }
     // (no parent changed anywhere since the last walk, no Adornee was written and the same camera is
     // drawn: the world holds what it held, where it was, so nothing appears, comes back, moves or leaves)
     stage_moves(inner, &state, engine);
@@ -4441,6 +4466,47 @@ fn stage_record(id: InstanceId, class: ClassId, class_name: &str, path: &str) ->
     }
 }
 
+/// Whether nothing of a place stands for the run's Lighting, which the recording then states ([`LIGHTING`]): the run has no
+/// Studio hierarchy snapshot, and its Lighting, as the place was mounted, holds nothing a place gives it (every value its class's
+/// default, no attribute, tag, child or value the engine does not model), nor does the Workspace's Terrain hold a Clouds. That is
+/// a run of a harness alone, of roots or a Rojo project that give Lighting nothing, or of a place that saves none or one at a new
+/// Lighting's values (a client of such a place reads ree's defaults, which are a 0.747 client's: reflection.rs
+/// `default_supplement`). Any other place's Lighting is ror's stage (`--lighting-from`), as before. A loopback run's place is its
+/// server's (a client has none of it before it joins); asked before the run's harness runs.
+fn unplaced_lighting(engine: &Rc<Engine>) -> bool {
+    let place = engine.peer_server().map_or_else(|| engine.clone(), |(_, server)| server);
+    let game = place.world().game;
+    let Some(lighting) = super::services::find_service(&place, game, "Lighting") else { return true };
+    let state = place.state.borrow();
+    if state.project.has_studio() {
+        return false;
+    }
+    let instance = state.dom.at(lighting);
+    let cold = instance.cold();
+    if !instance.children.is_empty() || !cold.attributes.is_empty() || !cold.tags.is_empty() || cold.unmodeled.is_some() {
+        return false;
+    }
+    let class = instance.class;
+    if instance.props.iter().any(|(name, value)| !crate::dom::compute_default(&place.reflection, class, name).is_some_and(|default| default.same(value))) {
+        return false;
+    }
+    let (Some(terrain), Some(clouds)) = (place.reflection.class_id("Terrain"), place.reflection.class_id("Clouds")) else { return true };
+    let workspace = place.world().workspace;
+    !state.dom.at(workspace).children.iter().any(|&child| state.dom.at(child).class == terrain && state.dom.at(child).children.iter().any(|&inside| state.dom.at(inside).class == clouds))
+}
+
+/// The scene's [`LIGHTING`]: Lighting's values as a place file holds them, those Studio's dump serializes (not ClockTime, a
+/// view of TimeOfDay, whose stored value ree never updates: TimeOfDay holds the time, as a place file's does), but those a place's
+/// own file would give it and a run does not (its UniqueId and HistoryId, written by the file that saved it) and its Technology
+/// (no script reads it, so no client's has been measured; ror draws by LightingStyle and keeps its own).
+fn starting_lighting(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId) -> Vec<(Ustr, Variant)> {
+    let class = state.dom.at(id).class;
+    let plan = snapshot_plan(inner, engine, class);
+    let (properties, _) = snapshot(state, engine, id, &plan);
+    let studio_serializes = |name: &str| engine.reflection.name_id(name).and_then(|name| engine.reflection.class_property(class, name)).is_none_or(|property| property.serialized);
+    properties.into_iter().filter(|(name, _)| !matches!(name.as_str(), "UniqueId" | "HistoryId" | "Technology") && studio_serializes(name.as_str())).collect()
+}
+
 // Output
 
 /// The scene: every record's copy as it appeared, parents first; references pointed at copies.
@@ -4528,6 +4594,10 @@ fn scene(inner: &Inner) -> Result<Vec<u8>, String> {
     if let Some((_, enabled, topbar)) = inner.core_gui.first() {
         let switches = inner.core_gui_items.iter().zip(enabled).map(|((_, name), &on)| (ustr(name), Variant::Bool(on))).chain([(ustr("TopbarEnabled"), Variant::Bool(*topbar))]);
         roots.push(dom.insert(root, InstanceBuilder::new("StarterGui").with_name(STARTER_GUI).with_properties(switches)));
+    }
+    // the run's Lighting as it started, when no place's stands for it (the playback's Lighting sets play on it)
+    if let Some(properties) = &inner.starting_lighting {
+        roots.push(dom.insert(root, InstanceBuilder::new("Lighting").with_name(LIGHTING).with_properties(properties.iter().cloned())));
     }
     let mut bytes = Vec::with_capacity(inner.records.len().saturating_mul(128));
     rbx_binary::to_writer(&mut bytes, &dom, &roots).map_err(|e| format!("scene.rbxm: {e}"))?;

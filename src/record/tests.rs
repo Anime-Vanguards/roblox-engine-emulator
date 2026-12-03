@@ -338,6 +338,105 @@ fn lighting_writes_before_the_first_frame_play_from_it() {
     assert!(summary["unsupported"].as_array().unwrap().is_empty(), "{summary}");
 }
 
+/// A run whose Lighting no place's stands for (a harness alone here) states it in the scene, as a place file holds a Lighting,
+/// as the first frame found it: a 0.747 client's values in a place that saves no Lighting (issue 88; reflection.rs
+/// `default_supplement`), with what the harness's setup wrote, and no Technology, UniqueId or HistoryId. ror drew such a
+/// recording in its own default light, where a ClockTime-6.5 sun stood 42 degrees off the run's (latitude 0 against 41.7333).
+/// The playback's sets play on it; a world root named Lighting gives the name up. A place's Lighting (a value, a child, an
+/// attribute, or clouds in the Terrain) is ror's stage (`--lighting-from`), and the scene holds none, as before.
+#[test]
+fn a_run_that_no_place_lights_states_its_lighting() {
+    let source = r#"
+        local Lighting = game:GetService("Lighting")
+        Lighting.ClockTime = 6.5
+        local Root = Instance.new("Model")
+        Root.Name = "Lighting"
+        Root.Parent = workspace
+        task.delay(0.04, function()
+            Lighting.Brightness = 3
+        end)
+    "#;
+    let (playback, _, scene, _, _) = record_with(source, 6, false);
+    let roots: Vec<&rbx_dom_weak::Instance> = scene.root().children().iter().map(|r| scene.get_by_ref(*r).unwrap()).collect();
+    let lightings: Vec<&&rbx_dom_weak::Instance> = roots.iter().filter(|root| root.class == "Lighting").collect();
+    assert_eq!(lightings.len(), 1, "{:?}", roots.iter().map(|root| (&root.class, &root.name)).collect::<Vec<_>>());
+    let lighting = lightings[0];
+    assert_eq!(lighting.name, "Lighting");
+    assert!(lighting.children().is_empty());
+    let value = |name: &str| lighting.properties.get(&rbx_dom_weak::ustr(name)).cloned();
+    let grey = Variant::Color3(rbx_dom_weak::types::Color3::new(0.5, 0.5, 0.5));
+    let expected = [
+        ("GeographicLatitude", Variant::Float32(41.7333)),
+        ("TimeOfDay", Variant::String("06:30:00".into())),
+        ("Brightness", Variant::Float32(1.0)),
+        ("Ambient", grey.clone()),
+        ("OutdoorAmbient", grey),
+        ("EnvironmentDiffuseScale", Variant::Float32(0.0)),
+        ("EnvironmentSpecularScale", Variant::Float32(0.0)),
+        ("ShadowSoftness", Variant::Float32(0.5)),
+        ("GlobalShadows", Variant::Bool(false)),
+        ("ExposureCompensation", Variant::Float32(0.0)),
+        ("LightingStyle", Variant::Enum(rbx_dom_weak::types::Enum::from_u32(0))),
+        ("PrioritizeLightingQuality", Variant::Bool(true)),
+    ];
+    for (name, want) in expected {
+        assert_eq!(value(name), Some(want), "{name}");
+    }
+    // (ClockTime is a view of TimeOfDay, which a place file holds: ror reads a ClockTime first, and a stale one put it at midnight)
+    let mut names: Vec<&str> = lighting.properties.keys().map(|name| name.as_str()).collect();
+    names.sort_unstable();
+    for absent in ["Technology", "UniqueId", "HistoryId", "ClockTime", "ShadowColor"] {
+        assert_eq!(value(absent), None, "{absent}: {names:?}");
+    }
+    assert_eq!(instance(&scene, &["Lighting~2"]).class, "Model", "a world root named Lighting gives the name up");
+    // a run that writes no time holds the class default's
+    let (_, _, quiet, _, _) = record_with("", 1, false);
+    let quiet = instance(&quiet, &["Lighting"]);
+    assert_eq!(quiet.properties.get(&rbx_dom_weak::ustr("TimeOfDay")), Some(&Variant::String("14:00:00".into())));
+    assert_eq!(quiet.properties.get(&rbx_dom_weak::ustr("ClockTime")), None);
+    let sets = |property: &str| -> Vec<(f64, Json)> {
+        find(&playback["actions"], |a| a["target"] == "Lighting" && !a["set"][property].is_null()).iter().map(|a| (a["at"].as_f64().unwrap(), a["set"][property].clone())).collect()
+    };
+    assert_eq!(sets("ClockTime"), [(0.0, json!(6.5))], "the setup's write plays at frame 0 as before");
+    let brightness = sets("Brightness");
+    assert!(brightness.len() == 1 && brightness[0].0 > 0.0 && brightness[0].1 == json!(3.0), "{brightness:?}");
+
+    // a place's Lighting is ror's stage
+    let lighting_of = |engine: &Engine| crate::services::find_service(engine, engine.world().game, "Lighting").expect("Lighting");
+    // (what a place gives, and how the engine gets it before the run)
+    type Placed<'a> = (&'a str, &'a dyn Fn(&Engine));
+    let placed: [Placed; 4] = [
+        ("a value", &|engine: &Engine| {
+            let lighting = lighting_of(engine);
+            let name = engine.reflection.name_id("GeographicLatitude").unwrap();
+            crate::instance::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, lighting, name, crate::value::Value::Number(27.13));
+        }),
+        ("a child", &|engine: &Engine| {
+            let lighting = lighting_of(engine);
+            let hooks = engine.hooks.borrow();
+            let mut state = engine.state.borrow_mut();
+            let sky = crate::instance::create_named(&mut state, &engine.reflection, engine.reflection.class_id("Sky").unwrap(), "Sky");
+            crate::instance::set_parent(&mut state, &engine.reflection, &hooks, sky, Some(lighting)).expect("parent");
+        }),
+        ("an attribute", &|engine: &Engine| {
+            let lighting = lighting_of(engine);
+            crate::instance::set_attribute(&mut engine.state.borrow_mut(), &engine.reflection, lighting, crate::value::Str::from("Mood"), crate::value::Value::Number(1.0));
+        }),
+        ("the Terrain's clouds", &|engine: &Engine| {
+            let terrain = crate::world::terrain(engine, engine.world().workspace).expect("Terrain");
+            let mut state = engine.state.borrow_mut();
+            let clouds = crate::instance::create_named(&mut state, &engine.reflection, engine.reflection.class_id("Clouds").unwrap(), "Clouds");
+            state.dom.attach(clouds, terrain);
+        }),
+    ];
+    for (what, prepare) in placed {
+        let (playback, _, scene, _, _) = record_prepared(Options { mode: "play".into(), ..Options::default() }, source, 6, false, |engine| prepare(engine));
+        assert!(scene.descendants().all(|instance| instance.class != "Lighting"), "{what}: the scene holds no Lighting");
+        assert_eq!(instance(&scene, &["Lighting"]).class, "Model", "{what}: the world root keeps its name");
+        assert!(find(&playback["actions"], |a| a["target"] == "Lighting" && a["set"]["ClockTime"] == json!(6.5)).len() == 1, "{what}: the setup's write plays");
+    }
+}
+
 /// The Terrain's Clouds play on `Workspace.Terrain.Clouds` as Lighting's own properties play on
 /// `Lighting`: the place's (a Studio-only placeholder, at the engine's defaults) stand in for the clouds
 /// the renderer's stage draws, so every write of the run plays, its setup's at frame 0, a write of the
@@ -2319,8 +2418,9 @@ fn a_scene_of_clones_is_the_same_bytes_each_time() {
     let first = scene();
     assert_eq!(first, scene(), "the same scene bytes");
     let dom = rbx_binary::from_reader(first.as_slice()).expect("scene.rbxm");
-    // (the copies: the scene's roots but its Players, which holds the local player, and its StarterGui, the core GUI switches)
-    let ids: std::collections::HashSet<String> = dom.root().children().iter().map(|r| dom.get_by_ref(*r).unwrap()).filter(|root| !matches!(root.class.as_str(), "Players" | "StarterGui")).map(|root| format!("{:?}", root.properties.get(&"UniqueId".into()))).collect();
+    // (the copies: the scene's roots but its Players, which holds the local player, its StarterGui, the core GUI switches, and its
+    // Lighting, the run's, which no place lights: written without a UniqueId)
+    let ids: std::collections::HashSet<String> = dom.root().children().iter().map(|r| dom.get_by_ref(*r).unwrap()).filter(|root| !matches!(root.class.as_str(), "Players" | "StarterGui" | "Lighting")).map(|root| format!("{:?}", root.properties.get(&"UniqueId".into()))).collect();
     assert_eq!(ids.len(), 3, "each copy has its own UniqueId: {ids:?}");
 }
 

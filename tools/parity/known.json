@@ -1067,10 +1067,6 @@
 			"why": "read-only property: NumPlayers / PreferredPlayers count the joined player (1) and ClassicChat reads true in a client and a server; ree counts 0 while it has a LocalPlayer and reads false"
 		},
 		{
-			"line": "service Lighting.",
-			"why": "read-only property: LightingStyle / PrioritizeLightingQuality are the capture place's settings (Realistic, true), not a default; ree reads the defaults"
-		},
-		{
 			"line": "service GuiService.IsWindows",
 			"why": "read-only property: IsWindows is the capture machine's platform (true); ree's client profile says false"
 		},

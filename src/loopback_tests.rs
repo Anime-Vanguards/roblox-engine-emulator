@@ -1747,6 +1747,54 @@ return {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A loopback client's recording states the run's Lighting (issue 88) as the client read it at its first frame, where no
+/// place's stands for it: its server's values, which it took at the join (a write of the server's harness before it among
+/// them), so ror draws the sun its scripts read. Whether a place's does is the server's place (the client has none of it
+/// before the join): a Rojo project giving Lighting a value is ror's stage, and the scene holds no Lighting, as before.
+#[test]
+fn a_loopback_clients_recording_states_the_lighting_it_starts_with() {
+    use rbx_dom_weak::types::Variant;
+    let dir = scratch("starting-lighting");
+    let harness = dir.join("Light.luau");
+    std::fs::write(
+        &harness,
+        r##"
+local Lighting = game:GetService("Lighting")
+return {
+	Server = function(Context)
+		Lighting.ClockTime = 6.5
+	end,
+	Client = function(Context)
+		print("client", Lighting.ClockTime, Lighting.GeographicLatitude)
+	end,
+}
+"##,
+    )
+    .unwrap();
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let place = dir.join("place");
+    std::fs::create_dir_all(&place).unwrap();
+    std::fs::write(place.join("default.project.json"), r#"{ "name": "Lit", "tree": { "$className": "DataModel", "Lighting": { "$properties": { "GeographicLatitude": 27.13 } } } }"#).unwrap();
+    let record = |out: &Path, project: &[&str]| -> rbx_dom_weak::WeakDom {
+        let mut words: Vec<String> = ["--harness", &harness.to_string_lossy(), "--seconds", "0.1", "--run-context", "loopback", "--out", &out.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+        words.extend(project.iter().map(|s| s.to_string()));
+        let summary = run::record(&run::parse(&words, true).unwrap(), &Host::default()).unwrap();
+        assert_eq!(summary["status"], "ok", "{summary}");
+        rbx_binary::from_reader(std::fs::read(out.join("scene.rbxm")).unwrap().as_slice()).unwrap()
+    };
+    let lighting = |scene: &rbx_dom_weak::WeakDom| -> Option<(Option<Variant>, Option<Variant>)> {
+        let found = scene.root().children().iter().map(|r| scene.get_by_ref(*r).unwrap()).find(|instance| instance.class == "Lighting")?;
+        let value = |name: &str| found.properties.get(&rbx_dom_weak::ustr(name)).cloned();
+        Some((value("TimeOfDay"), value("GeographicLatitude")))
+    };
+    let unplaced = record(&dir.join("unplaced"), &["--roots", &empty.to_string_lossy()]);
+    assert_eq!(lighting(&unplaced), Some((Some(Variant::String("06:30:00".into())), Some(Variant::Float32(41.7333)))), "the server's values the client took at the join");
+    let placed = record(&dir.join("placed"), &["--rojo", &place.join("default.project.json").to_string_lossy()]);
+    assert_eq!(lighting(&placed), None, "a place's Lighting is the stage's");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A MeshPart from a model file reaches the client's recording with the file's InitialSize, which ror scales its mesh by
 /// (Size / InitialSize), whichever way it came: in the client's first copy of the world (mounted, or cloned by the server
 /// before the join), as a new tree after it (cloned, or made before and moved in), and cloned by the client from its copy; from
