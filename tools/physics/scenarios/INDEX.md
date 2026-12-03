@@ -819,6 +819,8 @@
 | [fuzz/body-gyro-350-r0-6f53376a](fuzz/body-gyro-350-r0-6f53376a.luau) | Give a unit cube a one-degree BodyGyro target about X with damping zero and measure its first X spin. |
 | [fuzz/linear-velocity-384](fuzz/linear-velocity-384.luau) | Apply a plane LinearVelocity at an offset on a unit cube rolled seven degrees and measure the first Y spin. |
 | [fuzz/torque-560](fuzz/torque-560.luau) | Apply unit X torque to a 0.2-stud cube in zero gravity and measure its first angular velocity at creation residue two. |
+| [fuzz/first-spin-650](fuzz/first-spin-650.luau) | Measure the first Z spin of a 0.2 × 0.5 × 1 stud block under off-centre BodyThrust at NextGen client creation residue two. |
+| [fuzz/first-spin-742](fuzz/first-spin-742.luau) | Measure the first Y spin of a unit cube with an AngularVelocity target of +1 rad/s and MaxTorque 29 at NextGen client creation residue two. |
 | [fuzz/body-thrust-375](fuzz/body-thrust-375.luau) | Apply unit thrust at an offset on a free 0.2-stud cube and measure its first translation and Z spin at server creation residue zero. |
 
 ## Contact measurements
