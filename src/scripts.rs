@@ -230,6 +230,11 @@ pub fn set_world(state: &mut State, game: InstanceId, workspace: InstanceId, loc
     scripts.local_player = local_player;
 }
 
+/// The Workspace and the local player, as [`set_world`] gave them
+pub(crate) fn world_of(state: &State) -> (Option<InstanceId>, Option<InstanceId>) {
+    (state.scripts.workspace, state.scripts.local_player)
+}
+
 /// The run starts (a harness's call, a loopback side's boot): scripts that come to run from now on start, and those that leave
 /// stop. What the mount put where scripts run is the harness's to start.
 pub fn open(state: &mut State) {

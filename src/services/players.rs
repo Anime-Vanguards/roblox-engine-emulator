@@ -498,6 +498,12 @@ pub(crate) fn set_character(state: &mut State, reflection: &Reflection, hooks: &
     // (a client's character sounds come and go with the Character: world/character_sounds.rs)
     if !state.collection.departures.server {
         crate::world::character_sounds::changed(state);
+        // (and its camera takes its own character: world/camera.rs)
+        if let Some(added) = added
+            && crate::scripts::world_of(state).1 == Some(player)
+        {
+            crate::world::camera::character_came(state, reflection, hooks, added);
+        }
     }
     if takes_out
         && let Some(old) = old

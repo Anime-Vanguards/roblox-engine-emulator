@@ -1,0 +1,13 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-03
+client: loaded: Custom the new Humanoid
+client: Custom with part: Custom the new Humanoid
+client: Custom with none: Custom the new Humanoid
+client: Fixed with humanoid: Fixed an old Humanoid
+client: Fixed with part: Fixed Pointer
+client: Attach with humanoid: Attach the new Humanoid
+client: Watch with part: Watch Pointer
+client: Track with humanoid: Track the new Humanoid
+client: Follow with humanoid: Follow the new Humanoid
+client: Orbital with humanoid: Orbital an old Humanoid
+client: Scriptable with humanoid: Scriptable an old Humanoid

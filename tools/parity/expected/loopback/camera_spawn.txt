@@ -1,0 +1,14 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
+# captured: 2026-12-03
+client: start: Fixed nil
+client: character Player
+client: +0 CameraSubject Humanoid in Player
+client: +0 CameraType Custom
+client: character Player
+client: +0 CameraSubject Humanoid in Player
+client: first: Custom Humanoid in Player
+client: set by the script: Scriptable Pointer in Workspace
+client: second: Scriptable Pointer in Workspace
+client: unset: Scriptable Pointer in Workspace
+client: no humanoid: Scriptable Pointer in Workspace
+client: third: Scriptable Pointer in Workspace

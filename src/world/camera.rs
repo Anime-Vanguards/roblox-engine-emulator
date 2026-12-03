@@ -674,3 +674,37 @@ pub fn install(engine: &Rc<Engine>) {
         }));
     }
 }
+
+/// A client's camera when its own character comes (measured, a 0.747 playing client: tools/parity/probes/loopback/camera_spawn.luau,
+/// camera_respawn.luau, three captures each): when the local player's Character becomes a model holding a Humanoid, a
+/// CurrentCamera with no CameraSubject takes the Humanoid as its subject, then CameraType Custom (the first spawn: the camera
+/// starts Fixed with none); one whose CameraType is Custom, Attach, Track or Follow takes the new Humanoid as its subject and
+/// keeps its type; Fixed, Watch, Orbital and Scriptable keep both, whatever the subject (an old Humanoid or a part). Each change
+/// fires its Changed events after the Character's, at that frame. A model with no Humanoid, and Character nil, change nothing.
+/// It is the engine's own, with or without Roblox's camera scripts (a place's own empty PlayerModule saw it too).
+pub(crate) fn character_came(state: &mut crate::State, reflection: &crate::reflection::Reflection, hooks: &crate::Hooks, character: InstanceId) {
+    let (Some(workspace), Some(current), Some(subject), Some(camera_type), Some(humanoid_class)) = (
+        crate::scripts::world_of(state).0,
+        reflection.name_id("CurrentCamera"),
+        reflection.name_id("CameraSubject"),
+        reflection.name_id("CameraType"),
+        reflection.class_id("Humanoid"),
+    ) else {
+        return;
+    };
+    let Some(camera) = state.dom.raw_get(workspace, current).and_then(Value::as_instance).filter(|&camera| state.dom.get(camera).is_some()) else { return };
+    let Some(humanoid) = state.dom.find_child_of_class(character, humanoid_class) else { return };
+    let has_subject = state.dom.raw_get(camera, subject).and_then(Value::as_instance).is_some_and(|held| state.dom.get(held).is_some());
+    if !has_subject {
+        core::raw_set(state, reflection, hooks, camera, subject, Value::Instance(humanoid));
+        if let Some(custom) = reflection.enum_item("CameraType", "Custom") {
+            core::raw_set(state, reflection, hooks, camera, camera_type, Value::EnumItem(custom));
+        }
+        return;
+    }
+    let kind = state.dom.raw_get(camera, camera_type).and_then(Value::as_enum);
+    let follows = ["Custom", "Attach", "Track", "Follow"].iter().any(|name| kind.is_some() && kind == reflection.enum_item("CameraType", name));
+    if follows {
+        core::raw_set(state, reflection, hooks, camera, subject, Value::Instance(humanoid));
+    }
+}
