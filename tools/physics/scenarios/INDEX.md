@@ -455,6 +455,66 @@
 | `nextgen-edge/weld-admission` | Measure the first frame after a preconfigured weld enters Workspace with its endpoints already moving relative to one another. | `weld`, `edit` |
 | `nextgen-edge/weld-in-flight-destroy` | Join two differently moving parts during free flight and destroy the weld eight frames later. | `weld`, `edit` |
 | `nextgen-edge/weld-in-flight-disable` | Join two differently moving parts during free flight and disable the weld eight frames later. | `weld`, `edit` |
+| `nextgen-edge2/basis-scaled` | Record the accepted axes of a finite, non-orthonormal transform and the response after release. | `client`, `transform`, `degenerate` |
+| `nextgen-edge2/basis-shear` | Record the accepted axes of a finite, non-orthonormal transform and the response after release. | `client`, `transform`, `degenerate` |
+| `nextgen-edge2/contact-destroy-slider` | Measure contact continuity when a sliding body is destroyed. | `contact`, `lifecycle`, `touch` |
+| `nextgen-edge2/contact-reparent-in-world` | Measure contact continuity when a sliding body moves between Workspace parents. | `contact`, `lifecycle`, `touch` |
+| `nextgen-edge2/contact-replace-slider` | Measure contact continuity when a clone replaces a sliding body. | `contact`, `lifecycle`, `touch` |
+| `nextgen-edge2/contact-support-out-back` | Measure contact continuity when the support exits Workspace for one frame. | `contact`, `lifecycle`, `touch` |
+| `nextgen-edge2/friction-rough-at-start` | Slide a falling cube onto a floor and keep high friction throughout. | `material`, `contact` |
+| `nextgen-edge2/friction-rough-before` | Slide a falling cube onto a floor and change friction on PH5. | `material`, `contact` |
+| `nextgen-edge2/friction-rough-during` | Slide a falling cube onto a floor and change friction on PH18. | `material`, `contact` |
+| `nextgen-edge2/friction-smooth-during` | Slide a falling cube onto a floor and change friction on PH18. | `material`, `contact` |
+| `nextgen-edge2/gravity-pulse-cancel-client` | Measure two gravity writes in one callback on a moving client part. | `gravity`, `edit` |
+| `nextgen-edge2/gravity-pulse-cancel-server` | Measure two gravity writes in one callback on a moving server part. | `gravity`, `edit` |
+| `nextgen-edge2/gravity-step-down-client` | Measure a four-frame low-gravity interval on a moving client part. | `gravity`, `edit` |
+| `nextgen-edge2/gravity-step-down-server` | Measure a four-frame low-gravity interval on a moving server part. | `gravity`, `edit` |
+| `nextgen-edge2/group-move-both` | Change both group memberships while preserving the collidable pair during contact. | `contact`, `filter` |
+| `nextgen-edge2/group-move-support` | Change the supporting part’s group during contact. | `contact`, `filter`, `touch` |
+| `nextgen-edge2/group-pair-off-on` | Change the group-pair collision flag during contact. | `contact`, `filter`, `touch` |
+| `nextgen-edge2/hinge-after-limit` | Tighten both hinge limits to 20 degrees after the arm crosses 23 degrees. | `constraint`, `edit` |
+| `nextgen-edge2/hinge-before-limit` | Tighten both hinge limits to 20 degrees after the arm crosses 14 degrees. | `constraint`, `edit` |
+| `nextgen-edge2/hinge-pause-at-limit` | Tighten both hinge limits to 20 degrees after the arm crosses 23 degrees. Disable the hinge for the crossing frame. | `constraint`, `edit` |
+| `nextgen-edge2/impact-ratio-dense-base` | Drop the upper cube across a four-stud gap with upper-to-lower mass ratio 0.0100. | `contact`, `mass` |
+| `nextgen-edge2/impact-ratio-dense-top` | Drop the upper cube across a four-stud gap with upper-to-lower mass ratio 100. | `contact`, `mass` |
+| `nextgen-edge2/impact-ratio-equal` | Drop the upper cube across a four-stud gap with upper-to-lower mass ratio 1.00. | `contact`, `mass` |
+| `nextgen-edge2/impact-ratio-million-base` | Drop the upper cube across a four-stud gap with upper-to-lower mass ratio 0.00000100. | `contact`, `mass` |
+| `nextgen-edge2/impact-ratio-million-top` | Drop the upper cube across a four-stud gap with upper-to-lower mass ratio 1.00e+6. | `contact`, `mass` |
+| `nextgen-edge2/impact-ratio-thousand-base` | Drop the upper cube across a four-stud gap with a lower-to-upper mass ratio of 1,000. | `contact`, `mass` |
+| `nextgen-edge2/impact-ratio-thousand-top` | Drop the upper cube across a four-stud gap with upper-to-lower mass ratio 1.00e+3. | `contact`, `mass` |
+| `nextgen-edge2/material-density-slide` | Change the density of a client-local cube while sliding on its support. | `client`, `material`, `contact` |
+| `nextgen-edge2/material-friction-weight` | Change the friction weight of a client-local cube while sliding on its support. | `client`, `material`, `contact` |
+| `nextgen-edge2/material-reset` | Change the physical properties of a client-local cube while sliding on its support. | `client`, `material`, `contact` |
+| `nextgen-edge2/ownership-auto-server` | Trace both roles through auto server on a moving assembly. | `ownership`, `replication` |
+| `nextgen-edge2/ownership-handoff-auto` | Trace both roles through handoff auto on a moving assembly. | `ownership`, `replication` |
+| `nextgen-edge2/ownership-handoff-return` | Trace both roles through handoff return on a moving assembly. | `ownership`, `replication` |
+| `nextgen-edge2/ownership-server-control` | Trace both roles through server control on a moving assembly. | `ownership`, `replication` |
+| `nextgen-edge2/recover-angular-infinity` | Read an invalid AssemblyAngularVelocity on an unparented part and restore finite state before admitting the body to Workspace. | `property`, `recovery`, `degenerate` |
+| `nextgen-edge2/recover-linear-nan` | Read an invalid AssemblyLinearVelocity on an unparented part and restore finite state before admitting the body to Workspace. | `property`, `recovery`, `degenerate` |
+| `nextgen-edge2/recover-next-frame-linear-nan` | Hold the detached part for one callback, record its AssemblyLinearVelocity readback and admit it only after finite repair. | `property`, `recovery`, `degenerate` |
+| `nextgen-edge2/recover-next-frame-pose-infinity` | Hold the detached part for one callback, record its CFrame readback and admit it only after finite repair. | `property`, `recovery`, `degenerate` |
+| `nextgen-edge2/recover-pose-infinity` | Read an invalid CFrame on an unparented part and restore finite state before admitting the body to Workspace. | `property`, `recovery`, `degenerate` |
+| `nextgen-edge2/recover-pose-nan` | Read an invalid CFrame on an unparented part and restore finite state before admitting the body to Workspace. | `property`, `recovery`, `degenerate` |
+| `nextgen-edge2/shape-tiny-ball` | Record accepted dimensions and the first landing height for a tiny ball. | `client`, `geometry`, `contact` |
+| `nextgen-edge2/shape-tiny-cylinder-axis` | Record accepted dimensions and the first landing height for a tiny cylinder axis. | `client`, `geometry`, `contact` |
+| `nextgen-edge2/shape-zero-ball` | Record accepted dimensions and the first landing height for a zero ball. | `client`, `geometry`, `contact` |
+| `nextgen-edge2/shape-zero-cylinder-axis` | Record accepted dimensions and the first landing height for a zero cylinder axis. | `client`, `geometry`, `contact` |
+| `nextgen-edge2/sleep-opposed-next` | Measure the response of a settled cube to opposed angular impulses one callback apart. | `sleep`, `impulse` |
+| `nextgen-edge2/sleep-opposed-same` | Measure the response of a settled cube to opposed angular impulses in one callback. | `sleep`, `impulse` |
+| `nextgen-edge2/sleep-single-kick` | Measure the response of a settled cube to one angular impulse. | `sleep`, `impulse` |
+| `nextgen-edge2/spin-shape-ball-x` | Compare free spheres across two angular-rate transitions after a PH5 spin write. | `spin`, `rate`, `geometry` |
+| `nextgen-edge2/spin-shape-cube-x` | Compare free cubes spinning about X at six speeds from 46.4 to 100 rad/s. | `spin`, `rate`, `geometry` |
+| `nextgen-edge2/spin-shape-rod-x` | Compare free cuboids spinning about X at six speeds from 46.4 to 100 rad/s. | `spin`, `rate`, `geometry` |
+| `nextgen-edge2/spin-shape-rod-y` | Compare free cuboids spinning about Y at six speeds from 46.4 to 100 rad/s. | `spin`, `rate`, `geometry` |
+| `nextgen-edge2/startup-contact-settle` | Compare the first impact and resting height of two unequal cubes under each startup solver setting. | `startup`, `solver`, `contact` |
+| `nextgen-edge2/startup-slack-to-taut` | Compare the velocity and extension when a moving body exhausts the slack in a rope under each startup solver setting. | `startup`, `solver`, `rope` |
+| `nextgen-edge2/stream-focus-near` | Observe client arrival of a distant support with replication focus beside it. | `startup`, `streaming`, `replication` |
+| `nextgen-edge2/stream-focus-far` | Observe client arrival of a distant support with replication focus 4,096 studs away. | `startup`, `streaming`, `replication` |
+| `nextgen-edge2/weld-massless-root-after` | Toggle the welded tip’s Massless flag after an offset impulse with root priority 10. | `weld`, `mass`, `impulse` |
+| `nextgen-edge2/weld-massless-root-before` | Toggle the welded tip’s Massless flag before an offset impulse with root priority 10. | `weld`, `mass`, `impulse` |
+| `nextgen-edge2/weld-massless-tip-after` | Toggle the welded tip’s Massless flag after an offset impulse with root priority -10. | `weld`, `mass`, `impulse` |
+| `nextgen-edge2/weld-massless-tip-before` | Toggle the welded tip’s Massless flag before an offset impulse with root priority -10. | `weld`, `mass`, `impulse` |
+| `nextgen-edge2/weld-reroot-impulse-short` | Measure the first step after applying an offset impulse to a welded tip and making it Massless in the same callback. | `weld`, `mass`, `impulse` |
 | `nextgen-mech/axial-pulse-1` | An axial impulse enters a free 1-body control in zero gravity. | `island`, `rod` |
 | `nextgen-mech/axial-pulse-2` | An axial impulse enters a free 2-body rod train in zero gravity. | `island`, `rod` |
 | `nextgen-mech/axial-pulse-3` | An axial impulse enters a free 3-body rod train in zero gravity. | `island`, `rod` |
