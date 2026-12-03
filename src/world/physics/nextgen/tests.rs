@@ -249,7 +249,7 @@ fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
     contacts.pairs(&[Pair(bodies.meta[base].shapes.start, bodies.meta[load].shapes.start)]);
     islands.begin(bodies.meta.len(), &[load]);
     let tick = Substep { index: 124, dt: 1.0 / 240.0, gravity };
-    super::NextGen::default().step(bodies, &mut contacts, &mut islands, &mut [], tick);
+    super::NextGen::default().step(bodies, &mut contacts, &mut islands, &mut [], &[], tick);
     let correction = bodies.correction.linear[load].y * dt;
     assert!((correction - 0.000_316_221_44).abs() < 0.0000006, "{correction}");
     assert!((bodies.velocity.linear[load].y + 0.081_831_93).abs() < 0.000002);
