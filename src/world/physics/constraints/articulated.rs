@@ -1,19 +1,22 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::{Rc, Weak}};
 use glam::{Affine3A, Mat3};
 use rustc_hash::FxHashMap;
 use crate::{Engine, InstanceId, State, reflection::{ClassId, NameId}, value::Value, world::{self, frame, joints}};
 use super::super::{collide::Pose, rows::{self, BodyChange, BodyChangeKind, BodyId, Connection, Row, Source, Step}};
-use super::{Inputs, Keys, Pair, Rows, Warm, ball_socket::BallSocket, cylindrical::Cylindrical, hinge::Hinge,
+use super::{Inputs, Keys, Pair, Rows, Warm, distance::{DistanceKind, DistanceJoint}, ball_socket::BallSocket, cylindrical::Cylindrical, hinge::Hinge,
     prismatic::Prismatic, universal::Universal};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Kind { Hinge, Socket, Slider, Cylinder, Universal }
+pub(super) enum Kind { Hinge, Socket, Slider, Cylinder, Universal, Distance(DistanceKind) }
 
-pub(super) const CLASSES: [(&str, Kind); 5] = [("HingeConstraint", Kind::Hinge), ("BallSocketConstraint", Kind::Socket),
-    ("PrismaticConstraint", Kind::Slider), ("CylindricalConstraint", Kind::Cylinder), ("UniversalConstraint", Kind::Universal)];
+pub(super) const CLASSES: &[(&str, Kind)] = &[("HingeConstraint", Kind::Hinge), ("BallSocketConstraint", Kind::Socket),
+    ("PrismaticConstraint", Kind::Slider), ("CylindricalConstraint", Kind::Cylinder), ("UniversalConstraint", Kind::Universal),
+    ("RodConstraint", Kind::Distance(DistanceKind::Rod)), ("RopeConstraint", Kind::Distance(DistanceKind::Rope)),
+    ("SpringConstraint", Kind::Distance(DistanceKind::Spring)), ("TorsionSpringConstraint", Kind::Distance(DistanceKind::Torsion)),
+    ("PlaneConstraint", Kind::Distance(DistanceKind::Plane))];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Settings { Hinge(Hinge), Socket(BallSocket), Slider(Prismatic), Cylinder(Cylindrical), Universal(Universal) }
+enum Settings { Hinge(Hinge), Socket(BallSocket), Slider(Prismatic), Cylinder(Cylindrical), Universal(Universal), Distance(DistanceJoint) }
 
 impl Kind {
     fn read(self, input: &Inputs<'_>) -> Settings {
@@ -23,6 +26,7 @@ impl Kind {
             Self::Slider => Settings::Slider(Prismatic::read(input)),
             Self::Cylinder => Settings::Cylinder(Cylindrical::read(input)),
             Self::Universal => Settings::Universal(Universal::read(input)),
+            Self::Distance(kind) => Settings::Distance(kind.read(input)),
         }
     }
 }
@@ -90,6 +94,8 @@ struct Joint {
     bodies: [Option<BodyId>; 2],
     running_slot: Option<usize>,
     pending_bind: bool,
+    winch_dt: f32,
+    winch_speed: f32,
     recovering_birth: bool,
 }
 
@@ -106,11 +112,19 @@ impl Joint {
         }
     }
 
-    fn cold_pivot_requests_fine_step(&self, step: &Step<'_>, bodies: [BodyId; 2]) -> bool {
+    fn cold_joint_requests_fine_step(&self, step: &Step<'_>, bodies: [BodyId; 2]) -> bool {
+        let target = match self.settings {
+            Settings::Distance(DistanceJoint::Rod { length, .. }) => Some(length),
+            Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_) => None,
+            _ => return false,
+        };
         let [Some(a), Some(b)] = self.ends.map(|end| {
             step.part_pose(end.part).map(|p| p.pos + p.rot * end.local.pos)
         }) else { return false };
-        let gap_squared = a.distance_squared(b);
+        let separation_squared = a.distance_squared(b);
+        // The signed 0.749 rod-start-threshold sweeps cross the same boundary
+        // in compression and extension as a pivot does at an open gap.
+        let gap_squared = target.map_or(separation_squared, |length| (separation_squared.sqrt() - length).powi(2));
         // Studio 0.749 pivot-rate-gap. At the first coarse boundary after one fine start,
         // signed 0.1875-stud gaps stayed coarse and 0.19 went fine. With three fine starts
         // the bracket moved to [0.785, 0.7875]. Each preceding capped pin correction
@@ -158,6 +172,26 @@ impl Joint {
             Settings::Slider(j) => j.emit(&pair, &mut rows),
             Settings::Cylinder(j) => j.emit(&pair, &mut rows),
             Settings::Universal(j) => j.emit(&pair, &mut rows),
+            Settings::Distance(j) => {
+                // In Studio 0.749 rod-coincident both mobile ends leave the world
+                // with NaN position and velocity. An anchored end stays in place.
+                if matches!(j, DistanceJoint::Rod { .. }) && pair.gap() == glam::Vec3::ZERO {
+                    for body in [a, b] {
+                        if step.inverse_mass(body) > 0.0 { step.invalidate_rotation_at_writeback(body); }
+                    }
+                    return;
+                }
+                j.emit(&pair, &mut rows, self.winch_speed);
+                let first = base + rows.warm.start;
+                let emitted = &mut rows.output[first..];
+                if matches!(j, DistanceJoint::Rod { .. } | DistanceJoint::Rope { winch: None, .. })
+                    && let Some(axial) = emitted.first() {
+                    step.distance_geometry(first, pair.distance_geometry(axial.target));
+                }
+                for row in emitted.iter_mut() { row.impulse = rows.warm.impulses[usize::from(row.block)]; }
+                rows.warm.impulses.fill(0.0);
+                rows.warm.count = emitted.len();
+            }
         }
         let emitted = &mut rows.output[base + rows.warm.start..];
         pair.apply_fixed_motion(emitted);
@@ -181,6 +215,7 @@ struct Registry {
     changed_users: Vec<InstanceId>,
     running: Vec<usize>,
     emitted: Vec<usize>,
+    winches: Vec<InstanceId>,
 }
 
 impl Registry {
@@ -303,6 +338,7 @@ impl Registry {
     fn remove(&mut self, state: &mut State, id: InstanceId) {
         if let Some(slot) = self.index.remove(&id) {
             self.joints[slot].wake(state);
+            self.winches.retain(|&owner| owner != id);
             self.forget_ends(state, slot);
             self.joints.swap_remove(slot);
             if let Some(other) = self.joints.get(slot) {
@@ -313,32 +349,68 @@ impl Registry {
     }
 
     fn update(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
+        if matches!(kind, Kind::Distance(_)) && !state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
+            self.remove(state, id);
+            return;
+        }
         let Some(ends) = self.keys.endpoints(state, engine, id) else {
             self.remove(state, id);
             return;
         };
         let settings = kind.read(&Inputs { keys: &self.keys, state, id });
-        if let Some(&slot) = self.index.get(&id) {
+        let new_connection = if let Some(&slot) = self.index.get(&id) {
             let changed_ends = self.joints[slot].ends != ends;
             if !changed_ends && self.joints[slot].settings == settings { return; }
             self.joints[slot].wake(state);
             let changed_parts = self.joints[slot].ends.map(|e| e.part) != ends.map(|e| e.part);
             if changed_parts { self.forget_ends(state, slot); }
             let joint = &mut self.joints[slot];
-            if changed_ends { joint.warm = Warm::default(); }
-            if joint.ends.map(|e| (e.part, e.attachment)) != ends.map(|e| (e.part, e.attachment)) { joint.active = false; }
+            // In both slack-winch takes the old passive rope stops reporting
+            // Active on the winch edit, then reports Active after the next step.
+            let winch_changed = matches!((joint.settings, settings),
+                (Settings::Distance(DistanceJoint::Rope { winch: old, .. }),
+                 Settings::Distance(DistanceJoint::Rope { winch: new, .. })) if old.is_some() != new.is_some());
+            if changed_ends || winch_changed { joint.warm = Warm::default(); }
+            if winch_changed || joint.ends.map(|e| (e.part, e.attachment)) != ends.map(|e| (e.part, e.attachment)) {
+                joint.active = false;
+            }
             joint.ends = ends;
             joint.settings = settings;
             joint.wake(state);
+            if winch_changed && matches!(settings, Settings::Distance(DistanceJoint::Rope { winch: Some(_), .. }))
+                && let Some(scene) = &mut state.physics {
+                // In both 0.749 winch-endpoint-clock takes, the moving late
+                // arm goes from one coarse to four fine starts at PH65.
+                for end in ends {
+                    if let Some(body) = scene.bodies.endpoint_body(end.part) { scene.note_rate_write(body); }
+                }
+            }
             if changed_parts { self.track_ends(state, slot); }
             else if changed_ends { self.mark(id); }
+            changed_parts
         } else {
             self.index.insert(id, self.joints.len());
             let joint = Joint { id, ends, settings, active: false, warm: Warm::default(),
-                bodies: [None; 2], running_slot: None, pending_bind: false, recovering_birth: false };
+                bodies: [None; 2], running_slot: None, pending_bind: false, recovering_birth: false, winch_dt: 1.0 / 240.0, winch_speed: 0.0 };
             joint.wake(state);
             self.joints.push(joint);
             self.track_ends(state, self.joints.len() - 1);
+            true
+        };
+        if let Settings::Distance(DistanceJoint::Rope { winch, length, .. }) = settings {
+            // Both already-moving ends in rope-mixed-starts switch to fine
+            // starts on the PH30 connection. The rope first pulls at PH31.
+            if new_connection && state.physics.as_ref().is_some_and(|scene|
+                matches!(ends.map(|end| scene.bodies.endpoint_body(end.part)),
+                    [Some(a), Some(b)] if a != b && scene.bodies.inv_mass[a] > 0.0 && scene.bodies.inv_mass[b] > 0.0)) {
+                for end in ends { rows::hold_fine_after_edit(state, end.part); }
+            }
+            if winch.is_some_and(|m| m.running(length)) {
+                if !self.winches.contains(&id) { self.winches.push(id); }
+            } else {
+                self.winches.retain(|&owner| owner != id);
+                self.joints[self.index[&id]].winch_speed = 0.0;
+            }
         }
     }
 
@@ -412,6 +484,57 @@ impl Registry {
     }
 }
 
+#[derive(Clone)]
+pub(in crate::world::physics) struct MechanicalLinks {
+    registry: Rc<RefCell<Registry>>,
+    engine: Weak<Engine>,
+}
+
+impl MechanicalLinks {
+    pub fn solver_changed(&self, state: &mut State) {
+        if let Some(engine) = self.engine.upgrade() { self.registry.borrow_mut().update_all(state, &engine); }
+    }
+
+    pub fn has_winches(&self) -> bool { !self.registry.borrow().winches.is_empty() }
+
+    pub fn advance_winches(&self, scene: &mut super::super::Physics, state: &mut State, schedule: rows::Schedule, fixed: bool) -> bool {
+        let mut registry = self.registry.borrow_mut();
+        let Registry { keys, winches, index, joints, .. } = &mut *registry;
+        let mut woke = false;
+        winches.retain(|id| {
+            let joint = &mut joints[index[id]];
+            let Settings::Distance(DistanceJoint::Rope { ref mut length, winch: Some(motor), .. }) = joint.settings else { return false };
+            let [Some(a), Some(b)] = joint.bodies else { return true };
+            let bodies = &mut scene.bodies;
+            if !bodies.live(a) || !bodies.live(b) { return true; }
+            if fixed || bodies.inv_mass[a] == 0.0 { joint.winch_dt = 1.0 / 240.0; }
+            else if let Some(ticks) = bodies.meta[a].clock().starting(schedule.first + schedule.slice) {
+                joint.winch_dt = ticks as f32 / 240.0;
+            }
+            let previous = *length;
+            joint.winch_speed = motor.advance(length, joint.winch_dt);
+            if *length == previous {
+                joint.winch_speed = 0.0;
+                return false;
+            }
+            state.dom.at_mut(*id).store(keys.distance.length, Value::Number(f64::from(*length)));
+            if *length < previous && motor.pulls() && (scene.sleep.sleeping(a) || scene.sleep.sleeping(b)) {
+                let points = joint.ends.map(|end| bodies.endpoint_pose(end.part).map(|p| p.compose(end.local).pos));
+                if let [Some(p), Some(q)] = points && p.distance_squared(q) >= *length * *length {
+                    for body in [a, b] {
+                        if bodies.inv_mass[body] > 0.0 { woke |= scene.sleep.wake(bodies, body, &mut scene.events); }
+                    }
+                }
+            }
+            // Use this last bound velocity on its own solve. The next world
+            // start clears it when the drum reaches its target.
+            true
+        });
+        scene.sleep_changed |= woke;
+        woke
+    }
+}
+
 struct Articulations(Rc<RefCell<Registry>>);
 
 impl Source for Articulations {
@@ -440,12 +563,21 @@ impl Source for Articulations {
     fn nextgen_motion_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
         rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
         self.0.borrow_mut().connections(step, out, |joint, bodies| {
+            let rod = matches!(joint.settings, Settings::Distance(DistanceJoint::Rod { .. }));
+            let cable = matches!(joint.settings, Settings::Distance(DistanceJoint::Rope { winch: None, .. }));
+            if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
+            // Both rope-shorten takes use the whole coarse catch impulse, then
+            // a quarter of its pose correction and three fine corrections.
+            if cable {
+                if established { corrections.linear.push(bodies); }
+                return;
+            }
             // Studio 0.749 pivot-rate-gap. A cold mechanism can still be recovering on
             // its second callback. After that recovery ends, an attachment edit uses
             // the actual solved translation of either end (pivot-mature-travel).
-            if joint.is_pivot() && (!established || joint.recovering_birth) {
-                joint.recovering_birth = joint.cold_pivot_requests_fine_step(step, bodies);
+            if (joint.is_pivot() || rod) && (!established || joint.recovering_birth) {
+                joint.recovering_birth = joint.cold_joint_requests_fine_step(step, bodies);
                 if joint.recovering_birth { rates.push((bodies, 1)); }
             }
             // Studio 0.749 articulated-stop-edits: the same mature rule distinguishes
@@ -479,14 +611,23 @@ impl Source for Articulations {
         let mut registry = self.0.borrow_mut();
         let Registry { joints, emitted, .. } = &mut *registry;
         for slot in emitted.drain(..) {
-            joints[slot].warm.solved(rows);
+            let joint = &mut joints[slot];
+            let warm = &mut joint.warm;
+            if matches!(joint.settings, Settings::Distance(_)) {
+                for row in &rows[warm.start..warm.start + warm.count] { warm.impulses[usize::from(row.block)] = row.impulse; }
+            } else { warm.solved(rows); }
         }
     }
 }
 
 pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
     let reflection = &engine.reflection;
-    let classes: Vec<_> = CLASSES.iter().filter_map(|&(name, kind)| Some((reflection.class_id(name)?, kind))).collect();
+    let mut classes: Vec<_> = CLASSES.iter().filter_map(|&(name, kind)| Some((reflection.class_id(name)?, kind))).collect();
+    if let Some(base) = reflection.class_id("PlaneConstraint") {
+        for class in &reflection.classes {
+            if class.id != base && class.is_a(base) { classes.push((class.id, Kind::Distance(DistanceKind::Plane))); }
+        }
+    }
     let mut kinds = vec![None; reflection.classes.len()];
     let mut state = engine.state.borrow_mut();
     for &(class, kind) in &classes {
@@ -496,18 +637,23 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
     let properties = keys.properties();
     let registry = Rc::new(RefCell::new(Registry { keys, kinds, classes, joints: Vec::new(), index: FxHashMap::default(),
         pending: Vec::new(), part_users: FxHashMap::default(), body_users: Vec::new(), awake: Vec::new(), binding: Vec::new(),
-        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new() }));
+        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new(), winches: Vec::new() }));
+    if let Some(scene) = &mut state.physics {
+        scene.mechanical_links = Some(MechanicalLinks { registry: registry.clone(), engine: Rc::downgrade(engine) });
+    }
     registry.borrow_mut().update_all(&mut state, engine);
     drop(state);
     if let Some(active) = reflection.name_id("Active") {
         let mut behaviors = engine.behaviors.borrow_mut();
-        for &(class, _) in &registry.borrow().classes {
+        for &(class, kind) in &registry.borrow().classes {
             let registry = registry.clone();
             behaviors.add_getter(class, active, crate::services::getter(move |_, engine, id| {
+                let mut state = engine.state.borrow_mut();
+                if matches!(kind, Kind::Distance(_)) && !state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
+                    return Ok(mlua::Value::Boolean(state.dom.boolean(id, active).unwrap_or_default()));
+                }
                 let mut registry = registry.borrow_mut();
-                let active = registry.index.get(&id).copied().is_some_and(|i| {
-                    registry.joints[i].check_active(&mut engine.state.borrow_mut(), engine)
-                });
+                let active = registry.index.get(&id).copied().is_some_and(|i| registry.joints[i].check_active(&mut state, engine));
                 Ok(mlua::Value::Boolean(active))
             }));
         }

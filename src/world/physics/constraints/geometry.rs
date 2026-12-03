@@ -1,5 +1,5 @@
 use glam::{Mat3, Quat, Vec3};
-use super::super::{collide::Pose, rows::{BodyId, Jacobian, Row, Step}};
+use super::super::{collide::Pose, rows::{BodyId, DistanceGeometry, Jacobian, Row, Step}};
 use super::{Coordinate, Limits};
 
 const FREE: [f32; 2] = [f32::NEG_INFINITY, f32::INFINITY];
@@ -139,6 +139,11 @@ impl Pair {
 
     pub fn gap(&self) -> Vec3 { self.frames[1].pos - self.frames[0].pos }
 
+    pub fn distance_geometry(&self, target: f32) -> DistanceGeometry {
+        DistanceGeometry { gap: self.gap(), arms: std::array::from_fn(|i| self.frames[i].pos - self.centres[i]),
+            motion: self.velocities, target }
+    }
+
     pub fn relative_spin(&self) -> Vec3 { self.velocities[1].1 - self.velocities[0].1 }
 
     pub fn velocity(&self, row: &Row) -> f32 {
@@ -152,6 +157,11 @@ impl Pair {
         row.bodies[1] = self.bodies[1];
         row.jacobian[1].angular = axis;
         row
+    }
+
+    pub fn point(&self, axis: Vec3) -> Row {
+        let offsets = [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]];
+        Row::point(self.bodies, offsets, axis, 0.0, FREE)
     }
 
     pub fn rail_row(&self, axis: Vec3) -> Row {

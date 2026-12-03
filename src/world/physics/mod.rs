@@ -189,6 +189,7 @@ pub(crate) struct Physics {
     solver_override: Option<bool>,
     /// The place's saved `Workspace.NextGenerationPhysicsSolver`: 0 Default, 1 Disabled, 2 Enabled.
     place_solver: u32,
+    mechanical_links: Option<constraints::MechanicalLinks>,
     fallen: fallen::FallenParts,
     sources: rows::Sources,
     foci: Vec<gravity::Focus>,
@@ -196,6 +197,7 @@ pub(crate) struct Physics {
     mass_parts: gravity::MassParts,
     timings: Option<Vec<StepTiming>>,
 }
+
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,7 +230,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
-        nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
+        nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, mechanical_links: None, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r), handed_over: 0,
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
     }));
@@ -441,7 +443,10 @@ fn motion_input(input: Input) -> Input {
 
 /// Mirror the place's saved `Workspace.NextGenerationPhysicsSolver` (RolloutState: 0 Default, 1 Disabled, 2 Enabled).
 pub(crate) fn set_place_solver(state: &mut State, value: u32) {
-    if let Some(scene) = &mut state.physics { scene.place_solver = value; }
+    let Some(scene) = &mut state.physics else { return };
+    let before = scene.next_generation();
+    scene.place_solver = value;
+    if before != scene.next_generation() && let Some(links) = scene.mechanical_links.clone() { links.solver_changed(state); }
 }
 
 impl Physics {
@@ -711,6 +716,7 @@ impl Physics {
             || !self.pending.items.is_empty() || !self.reframed.is_empty() || !self.fallen.invalid_mass.items.is_empty()
             || !self.bodies.awake.is_empty() || !self.bodies.changes.is_empty() || self.sources.pending()
             || !self.bodies.endpoints.pending.is_empty() || !self.bodies.endpoints.changed.is_empty() || self.broad.pivots.has_changes()
+            || self.next_generation() && self.mechanical_links.as_ref().is_some_and(constraints::MechanicalLinks::has_winches)
     }
 
     fn edits(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup) {
@@ -1479,8 +1485,17 @@ impl Physics {
         removed
     }
 
-    fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, schedule: rows::Schedule, steady_scene: bool) {
-        let (dt, steps) = (schedule.frame_dt, schedule.count);
+    fn prepare_winch_wake(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>) {
+        self.sources.clear_rows();
+        self.gather(state, setup, frame, true);
+        self.sources.notify(state, &mut self.bodies, &self.broad, frame.schedule);
+        self.sources.connect(state, &self.bodies, frame.schedule);
+        self.mechanism_rates(state, frame);
+        self.sources.world_clock.reset(frame.fixed);
+    }
+
+    fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, mut schedule: rows::Schedule, steady_scene: bool) {
+        let mut dt = schedule.frame_dt;
         let workspace = engine.world().workspace;
         if let Some(value) = state.dom.number(workspace, self.names.gravity).map(|g| g as f32).filter(|g| g.is_finite()) { self.gravity = value; }
         let g = Vec3::NEG_Y * self.gravity;
@@ -1505,20 +1520,32 @@ impl Physics {
             self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None, next_generation.then_some(&*state));
             self.events.changed_parts.clear();
         }
+        let next_generation = self.next_generation();
+        let fixed = self.fixed(state, workspace);
+        let winches = self.mechanical_links.as_ref().filter(|w| next_generation && w.has_winches()).cloned();
+        let mut first_winch_paid = false;
         if self.bodies.awake.is_empty() {
             self.rate_writes.clear();
             self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
-            self.events.finish(state, &self.bodies, &self.sleep);
-            return;
+            let crossing = winches.as_ref().and_then(|w| schedule.idle_starts(fixed).iter().find(|&slice| {
+                w.advance_winches(self, state, rows::Schedule { slice, ..schedule }, fixed)
+            }));
+            let Some(slice) = crossing else {
+                self.events.finish(state, &self.bodies, &self.sleep);
+                return;
+            };
+            first_winch_paid = true;
+            schedule.first += slice;
+            schedule.count -= slice;
+            dt = schedule.count as f32 / 240.0;
         }
+        let steps = schedule.count;
         let stream = gravity::reach(state, &engine.reflection, setup, engine, &mut self.foci);
-        let next_generation = self.next_generation();
         self.sources.next_generation = next_generation;
         self.bodies.next_generation = next_generation;
         self.nextgen.frame = state.sched.frame;
         self.nextgen.world_phase = self.clock.origin;
         let h: f32 = 1.0 / 240.0;
-        let fixed = self.fixed(state, workspace);
         let air = self.names.fluid.air(state, workspace);
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule, air };
         if next_generation { self.apply_rate_writes(schedule.first); }
@@ -1530,6 +1557,10 @@ impl Physics {
         self.gather(state, setup, frame, false);
         self.mechanism_rates(state, frame);
         self.sources.world_clock.reset(fixed);
+        if !first_winch_paid && let Some(w) = &winches && self.sources.world_clock.starts(&self.bodies, schedule).contains(0)
+            && w.advance_winches(self, state, schedule, fixed) {
+            self.prepare_winch_wake(state, setup, frame);
+        }
         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
         if steps > 0 { self.sources.emit(state, &self.bodies, &self.broad, schedule); }
         let before = self.bodies.awake.len();
@@ -1539,7 +1570,7 @@ impl Physics {
             for &id in &self.bodies.awake[before..] { self.islands.activate(id); }
         }
         let mut emit_mask = self.sources.emission_mask(&self.bodies, schedule);
-        if !self.broad.pairs.is_empty() || !self.broad.held.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0 || !self.sources.invalid_rotations.get_mut().is_empty() {
+        if !self.broad.pairs.is_empty() || !self.broad.held.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0 || winches.is_some() || !self.sources.invalid_rotations.get_mut().is_empty() {
             // Studio 0.747 roll-spin: the decay of a sphere spinning against a plane was 0.0512949 to 0.0512953 per second.
             let decay = gravity::physical_spin_damping(h);
             let half_decay = gravity::physical_spin_damping(2.0 * h);
@@ -1559,11 +1590,18 @@ impl Physics {
                     emit_mask = self.sources.emission_mask(&self.bodies, schedule);
                 }
                 let driven = substep != 0 && self.driven_starts(schedule);
-                let emit = driven || emit_mask & (1 << (tick.index & 3)) != 0;
+                let winch_woke = substep != 0 && winches.as_ref().is_some_and(|w| {
+                    self.sources.world_clock.starts(&self.bodies, schedule).contains(substep) && w.advance_winches(self, state, schedule, fixed)
+                });
+                if winch_woke {
+                    self.prepare_winch_wake(state, setup, remaining);
+                    emit_mask = self.sources.emission_mask(&self.bodies, schedule);
+                }
+                let emit = driven || winch_woke || emit_mask & (1 << (tick.index & 3)) != 0;
                 if substep != 0 && !emit { self.sources.clear_rows(); }
                 if substep != 0 && (emit || escaped) {
                     let already_awake = self.bodies.awake.len();
-                    if escaped { self.gather(state, setup, remaining, true); }
+                    if escaped && !winch_woke { self.gather(state, setup, remaining, true); }
                     if emit {
                         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
                         self.sources.emit(state, &self.bodies, &self.broad, schedule);

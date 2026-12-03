@@ -22,6 +22,7 @@ pub(super) struct StopNames {
 }
 
 pub(super) struct Keys {
+    pub distance: super::distance::DistanceKeys,
     pub ends: [NameId; 2],
     pub enabled: NameId,
     pub anchored: NameId,
@@ -55,6 +56,7 @@ impl Keys {
         let hinge_stops = StopNames { enabled: n("LimitsEnabled"), lower: n("LowerAngle"), upper: n("UpperAngle"), bounce: n("Restitution") };
         Self { ends: [n("Attachment0"), n("Attachment1")], enabled: n("Enabled"), anchored: n("Anchored"), cframe: n("CFrame"), transform: n("Transform"),
             part_motion: [n("Velocity"), n("RotVelocity"), n("AssemblyLinearVelocity"), n("AssemblyAngularVelocity")],
+            distance: super::distance::DistanceKeys::new(r),
             hinge, slide, cylinder, hinge_stops, slide_stops: StopNames { lower: n("LowerLimit"), upper: n("UpperLimit"), ..hinge_stops },
             cylinder_stops: StopNames { enabled: n("AngularLimitsEnabled"), bounce: n("AngularRestitution"), ..hinge_stops },
             twist_stops: StopNames { enabled: n("TwistLimitsEnabled"), lower: n("TwistLowerAngle"), upper: n("TwistUpperAngle"), ..hinge_stops },
@@ -64,7 +66,8 @@ impl Keys {
     }
 
     pub fn properties(&self) -> Vec<NameId> {
-        let mut names = vec![self.enabled, self.anchored, self.cframe, self.transform, self.inclination, self.friction, self.max_angle];
+        let mut names = self.distance.properties().to_vec();
+        names.extend([self.enabled, self.anchored, self.cframe, self.transform, self.inclination, self.friction, self.max_angle]);
         names.extend(self.ends);
         names.extend(self.part_motion);
         for d in [self.hinge, self.slide, self.cylinder] {
