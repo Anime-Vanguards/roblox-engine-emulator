@@ -91,6 +91,13 @@ impl Alignment {
                     } else if kind == AlignType::Perpendicular {
                         // The perpendicular arm of 0.747 alignment has C=0.841003 and K=0.391161 at R=10.
                         (normal * (angle - std::f32::consts::FRAC_PI_2), At::Angular, Mat3::from_cols(normal, Vec3::ZERO, Vec3::ZERO), 1, -1.0)
+                    } else if step.next_generation && !self.rigid {
+                        // 0.749 primary-axis-twist, PH3–7: both driven tangents follow the virtual
+                        // PD with 2*tan(angle/2), including after reversing the initial twist.
+                        let [_, tangent, other] = position_axes(x);
+                        let denominator = 1.0 + x.dot(y);
+                        let error = if denominator > 0.0 { axis * (2.0 / denominator) } else { normal * angle };
+                        (error, At::Angular, Mat3::from_cols(tangent, other, y), 2, -1.0)
                     } else {
                         // On the resumed 0.747 primary-parallel arm, the spin tangent to the
                         // cone was zero within 0.000015 rad/s while spin about the goal remained.
@@ -129,7 +136,13 @@ impl Alignment {
             }
             return;
         }
-        let relative = motion.relative_speed();
+        let mut relative = motion.relative_speed();
+        // 0.749 align-incoming-speed: the radial controller kept +3 studs/s toward
+        // the goal and started from zero at −3, including on an already running drive.
+        if step.next_generation && matches!((&self.goal, self.limit), (Goal::Position { .. }, Limit::Magnitude(_)))
+            && error.dot(relative) < 0.0 {
+            relative = Vec3::ZERO;
+        }
         // At R = 150 and 200, two physical steps per frame predicted the measured
         // position acceleration to 0.00034% and 0.00009% RMS in the held-out take.
         let ticks = ((dt * 240.0).round() as usize).max(1);
@@ -137,6 +150,8 @@ impl Alignment {
             // Studio 0.747 control-edge-cases: one P,D update per physical step predicts
             // the 36 held-out Adaptive intervals to 0.000112 rad/s². Four Fixed steps
             // reproduce the other clock. Spin about the sightline remains free.
+            // Both 0.749 look-at-goal and control-edge-cases pairs fit the single
+            // update within 4.3e-7 rad/s at PH3–14.
             let transverse = relative - basis.z_axis * basis.z_axis.dot(relative);
             transverse + (self.p * error - self.d * transverse) * dt
         } else { controller(error, relative, self.p, self.d, sign, dt / ticks as f32, ticks) };
@@ -150,12 +165,15 @@ impl Alignment {
             Limit::PerAxis(Vec3::splat(force)).drive(step, rows, motion, &axes, Vec3::X * speed, dt);
             return;
         }
-        let command = if matches!(at, At::Angular) && dimensions == 2 {
+        let command = if matches!(at, At::Angular) && dimensions == 2 && !step.next_generation {
             Vec3::X * basis.x_axis.dot(wanted).clamp(-self.speed, self.speed)
+        } else if matches!(at, At::Angular) && dimensions == 2 {
+            let transverse = Vec3::new(basis.x_axis.dot(wanted), basis.y_axis.dot(wanted), 0.0);
+            transverse.clamp_length_max(self.speed)
         } else {
             basis.transpose() * wanted.clamp_length_max(self.speed)
         };
-        if !step.next_generation && let (Some(previous), Limit::Magnitude(torque)) = (self.twist_impulse, self.limit) {
+        if let (Some(previous), Limit::Magnitude(torque)) = (self.twist_impulse, self.limit) {
             // Studio 0.747 movers/primary-axis-twist: both tangents reached 16 together.
             // On signed cubes and a 2 × 4 × 6 body, axial friction used about 2% of the
             // preceding physical step’s resultant tangent impulse, opposing either twist sign.

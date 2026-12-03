@@ -72,6 +72,38 @@ fn movers_nextgen_bounded_and_external_on_the_same_clock() {
 }
 
 #[test]
+fn nextgen_primary_parallel_tracks_both_transverse_speeds() {
+    // Both 0.749 primary-axis-twist takes agree with this projected PH2→3 update
+    // to 1.4e-7 rad/s for either sign of the initial twist.
+    play_with_solver(r#"
+        local p, first = body(V(0,100,0))
+        p.CFrame = CFrame.new(0,100,0) * CFrame.Angles(0,0,0.25)
+        local c = Instance.new("AlignOrientation")
+        c.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        c.AlignType = Enum.AlignType.PrimaryAxisParallel
+        c.Attachment0 = first
+        c.CFrame = CFrame.identity
+        c.MaxTorque, c.MaxAngularVelocity, c.Responsiveness = 1e5,100,10
+        c.Parent = p
+        p.AssemblyAngularVelocity = V(2,1,-0.4)
+        step:Wait()
+        step:Wait()
+        local axis = p.CFrame.XVector
+        local error = 2*axis:Cross(X)/(1+axis:Dot(X))
+        local spin = p.AssemblyAngularVelocity
+        local target = spin-axis*axis:Dot(spin)
+        for _ = 1,4 do
+            local acceleration = 25*error-10*target
+            error -= target/240
+            target += acceleration/240
+        end
+        step:Wait()
+        local actual = p.AssemblyAngularVelocity
+        near(actual-axis*axis:Dot(actual),target)
+    "#, false, Some(crate::PhysicsSolver::NextGeneration));
+}
+
+#[test]
 fn movers_velocity_limits_free_axes_and_reaction() {
     play(r#"
         local p,a = body()
