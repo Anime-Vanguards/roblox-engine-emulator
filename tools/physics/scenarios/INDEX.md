@@ -523,11 +523,13 @@
 | `solver-probes/client-chain-impulse` | Run the chain impulse probe on a playing client. | `solver-probe`, `chain`, `client` |
 | `solver-probes/client-friction` | Run the friction probe on a playing client. | `solver-probe`, `friction`, `client` |
 | `solver-probes/constraint-families` | Hang cubes on a limited prismatic, a rod, a rope and a damped spring to record each constraint family's behaviour. | `solver-probe`, `prismatic`, `rod`, `rope`, `spring` |
+| `solver-probes/domino-line` | Topple a line of ten dominoes to record island membership and the switch between direct and iterative linear solvers. | `solver-probe`, `dominoes` |
 | `solver-probes/friction` | Launch boxes across floors of three friction values, a weighted mix and three directions to measure the friction cone. | `solver-probe`, `friction` |
 | `solver-probes/friction-irls` | Launch balls at 5, 20 and 60 studs/s on floors of three friction values to record the reweighted friction bound of a sliding contact. | `solver-probe`, `friction` |
 | `solver-probes/hinge-actuators` | Drive hinged planks with a strong motor, a torque-limited motor and a servo in zero gravity. | `solver-probe`, `hinge`, `motor`, `servo` |
 | `solver-probes/hinge-limits` | Release hinged planks against limits of 30 degrees with limit restitution 0 and 0.5. | `solver-probe`, `hinge`, `limits` |
 | `solver-probes/incline` | Rest boxes on 20, 25 and 28 degree inclines and record sticking, creep, sliding and sleep. | `solver-probe`, `friction`, `sleep` |
+| `solver-probes/joint-gap` | Join free cube pairs by ball sockets that start 0.001 to 1 stud apart in zero gravity to check how the position stage closes the gap and its 0.3 stud per-step cap. | `solver-probe`, `ballsocket`, `position` |
 | `solver-probes/joint-offset` | Join free cube pairs by ball sockets whose attachments start apart and measure how the gap closes and the move splits by mass. | `solver-probe`, `ballsocket`, `position-stage` |
 | `solver-probes/joint-rows` | Excite one row family each of centre-attached ball sockets, hinges, prismatics and a rod with velocity writes, plus a hinge motor and limits. | `solver-probe`, `hinge`, `prismatic`, `rod` |
 | `solver-probes/low-bounce` | Write small downward velocities into resting balls of elasticity 0.5 and 1 to bracket the low-speed bounce cutoff. | `solver-probe`, `restitution` |
@@ -539,6 +541,7 @@
 | `solver-probes/rate-bands` | Launch boxes of three sizes at 30 to 160 studs/s and spin balls at 40 to 100 rad/s to check the 60/120/240 Hz rate rules. | `solver-probe`, `stepping` |
 | `solver-probes/rest-creep` | Rest three box masses and a ball exactly on a floor and record the resting creep and the frame each falls asleep. | `solver-probe`, `rest`, `sleep` |
 | `solver-probes/rolling` | Launch balls at 20 studs/s on floors of friction 0.5 and 0.2 and record slip, roll-up and rolling decay. | `solver-probe`, `rolling`, `friction` |
+| `solver-probes/rope-catch` | Catch zero-gravity cubes on slack and taut ropes at 5 studs/s to record the rope row's penalty, catch step and slack creep. | `solver-probe`, `rope` |
 | `solver-probes/sleep-fine` | Glide boxes at 0.318 to 0.33 studs/s and slow two others on low-friction floors to pin the sleep threshold and its repeated check. | `solver-probe`, `sleep` |
 | `solver-probes/sleep-threshold` | Glide boxes over a frictionless floor at 0.3 to 1 stud/s and spin balls at 0.1 to 0.3 rad/s to bracket the sleep thresholds. | `solver-probe`, `sleep` |
 | `solver-probes/springs` | Stretch balls on springs of stiffness 100, 10000 and 1000000 in zero gravity and compare their motion with backward Euler. | `solver-probe`, `spring` |
