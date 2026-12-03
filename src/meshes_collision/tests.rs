@@ -476,6 +476,7 @@ fn two_authored_blocks_keep_their_visual_mass_at_each_fidelity() {
     }
 }
 
+const SHEET_HULL: &str = "Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE=";
 const UNION_DEFAULT: &str = "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT";
 
 #[test]
@@ -708,6 +709,69 @@ fn every_piece_from_the_authored_collision_files_constructs_a_hull() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn nextgen_sheet_overlaps_use_the_rounded_surface_in_both_query_orders() {
+    for solver in [crate::PhysicsSolver::Legacy, crate::PhysicsSolver::NextGeneration] {
+        let engine = Engine::new(Options {
+            mode: "play".into(),
+            physics: true,
+            physics_solver: Some(solver),
+            ..Options::default()
+        }).unwrap();
+        let lua = Lua::new();
+        lua::start(&lua, &engine).unwrap();
+        let initial = dom::Vector3::new(6.0, 0.001, 3.0);
+        let saved = |data| InstanceBuilder::new("MeshPart")
+            .with_property("PhysicalConfigData", dom::SharedString::new(base64::decode(data).unwrap()))
+            .with_property("InitialSize", initial).with_property("Size", initial);
+        let flat = "Q1NHUEhTCAAAAAIAKLUv/SC0vQEAmAB4QMDAvwAAQEA/AgwBAwIBDMAQgHByc3sQb2DgHYP307izPxQZyNcCgJWsoDK95IBhzTkBOQ==";
+        let model = WeakDom::new(InstanceBuilder::new("DataModel").with_child(saved(SHEET_HULL)).with_child(saved(flat)));
+        let ids = crate::project::convert_instances(&engine, &model, model.root().children(), Some(engine.world().workspace));
+        let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+            engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+        let environment = lua::modules::environment(&lua, &engine, script).unwrap();
+        let check = lua.load(r#"
+            return function(mesh, flat, cooked)
+                mesh.Anchored, mesh.CFrame, mesh.Size = true, CFrame.identity, Vector3.new(6,.5,3)
+                local ball = Instance.new("Part")
+                ball.Shape, ball.Size, ball.Anchored = Enum.PartType.Ball, Vector3.one*.1, true
+                ball.Parent = workspace
+                local function include(other)
+                    local p = OverlapParams.new()
+                    p.FilterType, p.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {other}
+                    return p
+                end
+                local target, reverse = include(mesh), include(ball)
+                for _, row in {{60.07,true},{60.12,false},{65,false},{74.98,false}} do
+                    ball.Position = Vector3.yAxis * row[1]
+                    local expected = cooked and row[2]
+                    assert((workspace:GetPartsInPart(ball,target)[1] == mesh) == expected,
+                        string.format("ball input at Y=%g, cooked=%s", row[1], tostring(cooked)))
+                    assert((workspace:GetPartsInPart(mesh,reverse)[1] == ball) == expected,
+                        string.format("mesh input at Y=%g, cooked=%s", row[1], tostring(cooked)))
+                end
+                local ray = RaycastParams.new()
+                ray.FilterType, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {mesh}
+                local hit = assert(workspace:Raycast(Vector3.yAxis*80, -Vector3.yAxis*10, ray))
+                assert(math.abs(hit.Position.Y - 75) < .00002)
+                if cooked then
+                    flat.Anchored, flat.Size = true, Vector3.new(6,.05,3)
+                    local sheet = include(flat)
+                    for _, angle in {0,.55} do
+                        flat.CFrame = CFrame.Angles(0,0,angle)
+                        ball.Position = flat.CFrame:PointToWorldSpace(Vector3.new(0,.075,.375))
+                        assert((workspace:GetPartsInPart(ball,sheet)[1] == flat) == (angle ~= 0))
+                        assert((workspace:GetPartsInPart(flat,reverse)[1] == ball) == (angle ~= 0))
+                    end
+                end
+            end
+        "#).set_environment(environment).eval::<mlua::Function>().unwrap();
+        let mesh = lua::instance_value(&lua, &engine, ids[0]).unwrap();
+        let flat = lua::instance_value(&lua, &engine, ids[1]).unwrap();
+        check.call::<()>((mesh, flat, solver == crate::PhysicsSolver::NextGeneration)).unwrap();
     }
 }
 

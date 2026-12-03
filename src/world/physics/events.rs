@@ -2,9 +2,25 @@ use std::collections::VecDeque;
 use glam::Vec3;
 use rustc_hash::{FxHashMap, FxHashSet};
 use crate::{ClassId, Engine, InstanceId, NameId, Reflection, State, instance, signal::SignalId, value::Value, world::joints};
-use super::{Substep, body::Bodies, broad::{Broad, Pair}, collide::{self, Manifold}, sleep::Sleep};
+use super::{Substep, body::Bodies, broad::{Broad, Pair}, collide::{self, Manifold, Pose, Shape}, sleep::Sleep};
 
 type PartPair = (InstanceId, InstanceId);
+
+fn sensor_meets_bounds(state: &State, bodies: &Bodies, a: &super::body::Collider, b: &super::body::Collider) -> bool {
+    use crate::world::{frame, query};
+    let (ball, radius, mesh) = match (&a.shape, &b.shape) {
+        (Shape::Ball { r }, Shape::CookedHull { .. }) => (a, *r, b),
+        (Shape::CookedHull { .. }, Shape::Ball { r }) => (b, *r, a),
+        _ => return true,
+    };
+    // Sample the part's simulation pose; a script sees its last published pose until writeback.
+    let body = Pose { pos: bodies.pos[mesh.body], rot: bodies.rot_mat[mesh.body] };
+    let part = body.compose(bodies.part_pose[mesh.part_index]);
+    let size = state.dom.raw_get(mesh.part, crate::K::Size as NameId).and_then(frame::vector_of).unwrap_or(Vec3::ONE);
+    let solid = query::Solid { part: mesh.part, frame: glam::Affine3A::from_mat3_translation(part.rot, part.pos),
+        shape: query::Shape::Box(size * 0.5) };
+    query::sphere_meets_mesh_at(state, ball.pose.pos, radius, &solid)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TouchSample { Start, Step, Published }
@@ -209,7 +225,7 @@ impl Events {
         }
     }
 
-    pub fn sample(&mut self, bodies: &Bodies, broad: &Broad, frame: u64, sample: TouchSample, tick: Option<Substep>) {
+    pub fn sample(&mut self, bodies: &Bodies, broad: &Broad, frame: u64, sample: TouchSample, tick: Option<Substep>, nextgen: Option<&State>) {
         let mut manifold = Manifold::default();
         let parts = |p: &Pair| p.touch_order(bodies).map(|s| s.part);
         for pieces in broad.touch_pairs.chunk_by(|x, y| parts(x) == parts(y)) {
@@ -221,6 +237,10 @@ impl Events {
             let can_report = a.can_touch && b.can_touch;
             if !can_report && self.touches.find([first_part, second_part]).is_none() { continue; }
             let sensor = !a.collidable || !b.collidable || !a.allows(b) || broad.exclusions.contains(first_part, second_part);
+            if sensor && nextgen.is_some_and(|state| !sensor_meets_bounds(state, bodies, a, b)) {
+                self.touches.gap((first_part, second_part), f32::NEG_INFINITY, frame, true, can_report);
+                continue;
+            }
             // Studio 0.747 welded glider: the 60 Hz body already overlaps on fine ticks
             // 313–315, but the first Touched and contact solve both use tick 316.
             // Studio 0.749 NextGen, events/touch-substep-onset, -start and -late (2 takes per world phase; blocks and balls,
@@ -739,7 +759,7 @@ pub(super) fn install(engine: &std::rc::Rc<crate::Engine>) {
                 let state = engine.state.borrow();
                 let own = query::solid(&state, engine, part);
                 // Studio 0.747: at Size.X = 128 a saved tetrahedron reports a touching block at local X = 90.
-                let (centre, half) = query::mesh_reach(&state, &own).unwrap_or_else(|| query::world_reach(&own));
+                let (centre, half) = query::touch_reach(&state, &own);
                 (own, centre, half)
             };
             // part_world, client and server 0.747: two freshly anchored overlapping blocks
@@ -756,7 +776,7 @@ pub(super) fn install(engine: &std::rc::Rc<crate::Engine>) {
                     // A zero gap returns no parts, while 0.01 studs of overlap does.
                     let reported = own_collide && entry.can_collide || own_touch && state.dom.boolean(*other, touch) != Some(false)
                         && (own_interest || scene.events.interested.contains(other));
-                    if reported && parts_overlap(&state, &entry.solid, &own) {
+                    if reported && parts_overlap(&state, &entry.solid, &own, scene.next_generation()) {
                         found.push(*other);
                     }
                 }
@@ -770,18 +790,27 @@ pub(super) fn install(engine: &std::rc::Rc<crate::Engine>) {
 /// misses the corner of its rectangular bounds. The tangency control in touch-query is empty, and an overlap must exceed
 /// [`QUERY_OVERLAP`](crate::world::query::QUERY_OVERLAP) (Studio 0.749 fuzz-nextgen-cuts/query-exit: a ball flush with a
 /// cylinder's side or a wedge's bottom turned 90 degrees is not touching).
-fn parts_overlap(state: &State, a: &crate::world::query::Solid, b: &crate::world::query::Solid) -> bool {
+pub(in crate::world) fn parts_overlap(state: &State, a: &crate::world::query::Solid, b: &crate::world::query::Solid, next_generation: bool) -> bool {
+    if next_generation && !crate::world::query::sphere_meets_mesh_bounds(state, a, b) { return false; }
     let pose = |s: &crate::world::query::Solid| collide::Pose {
         pos: Vec3::from(s.frame.translation), rot: glam::Mat3::from(s.frame.matrix3),
     };
     let (a_pose, b_pose) = (pose(a), pose(b));
     let mut manifold = Manifold::default();
     let mut overlap = false;
-    super::part_colliders(state, a, false, |a, local_a, _, _| {
+    super::solver_colliders(state, a, next_generation, false, |a, local_a, _, _| {
         let pa = a_pose.compose(local_a);
-        super::part_colliders(state, b, false, |b, local_b, _, _| {
-            if !overlap && collide::collide(&a, &pa, &b, &b_pose.compose(local_b), 0.0, &mut manifold) {
-                overlap = manifold.points[..manifold.len as usize].iter().any(|point| point.depth > crate::world::query::QUERY_OVERLAP);
+        super::solver_colliders(state, b, next_generation, false, |b, local_b, _, _| {
+            if overlap { return; }
+            let pb = b_pose.compose(local_b);
+            if collide::collide(&a, &pa, &b, &pb, 0.0, &mut manifold) {
+                // Studio 0.749 tilted sheets: a synchronous sphere query near a flat
+                // mesh face first reports overlap at about 0.0002 stud of penetration.
+                // Every other pair must overlap by more than QUERY_OVERLAP: flush parts are not touching.
+                let min_depth = if matches!((&a, &b),
+                    (Shape::Ball { .. }, Shape::CookedHull { .. }) |
+                    (Shape::CookedHull { .. }, Shape::Ball { .. })) { 0.0002 } else { crate::world::query::QUERY_OVERLAP };
+                overlap = manifold.points[..manifold.len as usize].iter().any(|point| point.depth > min_depth);
             }
         });
     });
@@ -974,13 +1003,13 @@ mod tests {
         let mut broad = Broad::default();
         let tick = |index| Some(Substep { index, dt: 1.0 / 240.0, gravity: Vec3::ZERO });
         broad.touch_pairs.push(Pair(0, 1));
-        events.sample(&bodies, &broad, 78, TouchSample::Start, tick(312));
+        events.sample(&bodies, &broad, 78, TouchSample::Start, tick(312), None);
         bodies.shapes[1].pose.pos.y = 0.75;
-        for fine in 313..316 { events.sample(&bodies, &broad, 78, TouchSample::Step, tick(fine)); }
-        events.sample(&bodies, &broad, 78, TouchSample::Published, None);
+        for fine in 313..316 { events.sample(&bodies, &broad, 78, TouchSample::Step, tick(fine), None); }
+        events.sample(&bodies, &broad, 78, TouchSample::Published, None, None);
         events.touches.finish(78, |_| true);
         assert!(events.touches.transitions.is_empty());
-        events.sample(&bodies, &broad, 79, TouchSample::Start, tick(316));
+        events.sample(&bodies, &broad, 79, TouchSample::Start, tick(316), None);
         assert_eq!(events.touches.transitions, [(true, (part(1), part(2)), BOTH_ENDS)]);
     }
 

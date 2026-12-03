@@ -409,14 +409,9 @@ fn thin_floor() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_THIN_FLOOR").is_none_or(|v| v != "0"))
 }
 
-/// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents. With
-/// `floor`, a Block collides at least [`COLLISION_MIN_HALF`] along each axis.
-fn part_colliders(state: &State, part: &query::Solid, floor: bool, emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
-    // GetTouchingParts uses the established event geometry.
-    solver_colliders(state, part, false, floor, emit);
-}
-
-/// [`part_colliders`], with the Next Generation solver's mesh and union surfaces when `next_generation`.
+/// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents, with the
+/// Next Generation solver's mesh and union surfaces when `next_generation`. With `floor`, a Block collides at least
+/// [`COLLISION_MIN_HALF`] along each axis.
 fn solver_colliders(state: &State, part: &query::Solid, next_generation: bool, floor: bool, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
     if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, next_generation, &mut emit) {
         return;
@@ -1582,7 +1577,8 @@ impl Physics {
         self.events.glimpsed.clear();
         if !self.events.changed_parts.is_empty() {
             self.broad.changed_touches(&self.bodies, &self.sleep, &self.events.changed_parts, self.events.touch_groups(state, workspace));
-            self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None);
+            let next_generation = self.next_generation();
+            self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None, next_generation.then_some(&*state));
             self.events.changed_parts.clear();
         }
         let next_generation = self.next_generation();
@@ -1728,7 +1724,7 @@ impl Physics {
                 if !self.broad.touch_pairs.is_empty() {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
                     self.events.substep = substep;
-                    self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick));
+                    self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick), next_generation.then_some(&*state));
                 }
                 if next_generation {
                     self.nextgen.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, self.sources.distances.get_mut(), tick);
@@ -1846,7 +1842,7 @@ impl Physics {
         }
         if !self.broad.touch_pairs.is_empty() {
             self.events.substep = usize::MAX;
-            self.events.sample(b, &self.broad, state.sched.frame, events::TouchSample::Published, None);
+            self.events.sample(b, &self.broad, state.sched.frame, events::TouchSample::Published, None, next_generation.then_some(&*state));
         }
         for id in self.sources.invalid_rotations.get_mut().drain(..) {
             b.meta[id].invalid_rotation = true;
