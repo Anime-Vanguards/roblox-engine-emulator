@@ -1,0 +1,32 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+serial sort-synchronize ran
+serial sort-desynchronize error thread is not yieldable
+serial sort-task.wait error thread is not yieldable
+serial sort-CreateEditableMeshAsync-none error Argument 1 missing or nil
+serial sort-CreateEditableMeshAsync-table error Unable to cast Array to Content
+serial gsub-synchronize ran
+serial gsub-desynchronize error thread is not yieldable
+serial gsub-task.wait error thread is not yieldable
+serial gsub-CreateEditableMeshAsync-none error Argument 1 missing or nil
+serial gsub-CreateEditableMeshAsync-table error Unable to cast Array to Content
+serial index-synchronize ran
+serial index-desynchronize error thread is not yieldable
+serial index-task.wait error thread is not yieldable
+serial index-CreateEditableMeshAsync-none error Argument 1 missing or nil
+serial index-CreateEditableMeshAsync-table error Unable to cast Array to Content
+parallel sort-synchronize error thread is not yieldable
+parallel sort-desynchronize ran
+parallel sort-task.wait error thread is not yieldable
+parallel sort-CreateEditableMeshAsync-none error Function AssetService.CreateEditableMeshAsync is not safe to call in parallel
+parallel sort-CreateEditableMeshAsync-table error Function AssetService.CreateEditableMeshAsync is not safe to call in parallel
+parallel gsub-synchronize error thread is not yieldable
+parallel gsub-desynchronize ran
+parallel gsub-task.wait error thread is not yieldable
+parallel gsub-CreateEditableMeshAsync-none error Function AssetService.CreateEditableMeshAsync is not safe to call in parallel
+parallel gsub-CreateEditableMeshAsync-table error Function AssetService.CreateEditableMeshAsync is not safe to call in parallel
+parallel index-synchronize error thread is not yieldable
+parallel index-desynchronize ran
+parallel index-task.wait error thread is not yieldable
+parallel index-CreateEditableMeshAsync-none error Function AssetService.CreateEditableMeshAsync is not safe to call in parallel
+parallel index-CreateEditableMeshAsync-table error Function AssetService.CreateEditableMeshAsync is not safe to call in parallel

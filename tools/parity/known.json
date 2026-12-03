@@ -551,6 +551,32 @@
 			"why": "a thread's memory category starts as its script's Name: the capture's server Script is named ParityProbe and its client job has no script (`=` and its chunk name), where ree runs the probe as a script named after it (lines after a reset or a start read show it)"
 		}
 	],
+	"parallel_yield_refused": [
+		{
+			"line": "parallel sort-CreateEditableMeshAsync-none ",
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+		},
+		{
+			"line": "parallel sort-CreateEditableMeshAsync-table ",
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+		},
+		{
+			"line": "parallel gsub-CreateEditableMeshAsync-none ",
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+		},
+		{
+			"line": "parallel gsub-CreateEditableMeshAsync-table ",
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+		},
+		{
+			"line": "parallel index-CreateEditableMeshAsync-none ",
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+		},
+		{
+			"line": "parallel index-CreateEditableMeshAsync-table ",
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+		}
+	],
 	"part_rules": [
 		{
 			"line": "obstacle move touching ",
