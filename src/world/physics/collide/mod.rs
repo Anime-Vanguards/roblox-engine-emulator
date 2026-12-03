@@ -22,6 +22,8 @@ mod boxes;
 mod contacts;
 mod cylinder;
 mod poly;
+mod proximity;
+pub(crate) use proximity::{closest_features, point_cast, point_cast_axis, proximity, query_primitive, Proximity};
 mod sat;
 mod support;
 #[cfg(test)]

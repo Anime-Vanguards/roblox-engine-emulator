@@ -14922,6 +14922,7 @@ fn only_mass_contributors_can_supply_a_partial_mesh_record() {
         if contributes { assert!(mass.is_nan()); } else { assert_eq!(mass, 8.0); }
         let mut state = engine.state.borrow_mut();
         let assembly = super::joints::assembly_parts(&mut state, &engine.reflection, mesh);
-        assert_eq!(super::gravity::has_partial_mesh_mass(&state, state.gravity.setup.as_ref().unwrap(), &assembly), contributes);
+        let body = super::gravity::body_of(&state, state.gravity.setup.as_ref().unwrap(), &assembly);
+        assert_eq!(body.mass.is_nan(), contributes);
     }
 }

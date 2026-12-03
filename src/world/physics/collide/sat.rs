@@ -164,7 +164,7 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
     contacts::single(pa.pos, n, (wa + wb - n * d) * 0.5, d, id, out)
 }
 
-fn closest(a: Placed<'_>, b: Placed<'_>) -> (DVec3, DVec3, u32) {
+pub(super) fn closest(a: Placed<'_>, b: Placed<'_>) -> (DVec3, DVec3, u32) {
     let mut best = (f64::INFINITY, DVec3::ZERO, DVec3::ZERO, 0);
     let mut keep = |p: DVec3, q: DVec3, i: u32, j: u32| {
         let d = p.distance_squared(q);

@@ -13,6 +13,7 @@ use crate::project::Unmodeled;
 use crate::world::{frame, physics::collide::{Hull, Shape}};
 
 mod created;
+pub(crate) mod query;
 pub(crate) mod ray;
 mod saved;
 use created::{Created, Fidelity};
@@ -298,9 +299,13 @@ impl Meshes {
         parts[index] = Some(source);
     }
 
+    fn is_mesh(&self, state: &State, part: InstanceId) -> bool {
+        self.reflection.class(state.dom.at(part).class).is_a(self.triangle_mesh)
+    }
+
     fn source(&self, state: &State, part: InstanceId) -> Option<Rc<Source>> {
+        if !self.is_mesh(state, part) { return None; }
         let object = state.dom.at(part);
-        if !self.reflection.class(object.class).is_a(self.triangle_mesh) { return None; }
         if let Some(Some(source)) = self.parts.borrow().get(part.index as usize) { return Some(source.clone()); }
         let Some(file) = object.cold().unmodeled.as_ref() else {
             return Some(self.empty.get_or_init(|| Source::new(Input::Empty)).clone());
@@ -375,8 +380,6 @@ pub(crate) fn mass(state: &State, part: InstanceId, size: Vec3, density: f32) ->
     Some(mass.scaled(size, scale, density, original.cmpeq(Vec3::ZERO).any()))
 }
 
-/// Called after an assembly's mass calculation if it produced NaN. A partial saved record has
-/// no usable inertia for the acceleration/torque methods in the playing client.
 pub(crate) fn has_partial_mass(state: &State, parts: impl Iterator<Item = InstanceId>) -> bool {
     let Some(meshes) = &state.mesh_collision else { return false };
     let cached = meshes.parts.borrow();
@@ -397,6 +400,12 @@ pub(crate) fn query_bounds(state: &State, part: InstanceId, size: Vec3) -> Optio
             (centre.is_finite() && extent.is_finite()).then_some((centre, extent))
         }
     }
+}
+
+/// The spatial index reads a mesh's stored header on its first filing. Until a mesh has
+/// appeared, a world of primitive parts can keep its existing cast for the whole traversal.
+pub(crate) fn has_indexed_meshes(state: &State) -> bool {
+    state.mesh_collision.as_ref().is_some_and(|meshes| meshes.empty.get().is_some() || !meshes.parts.borrow().is_empty())
 }
 
 pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(Rc<[Piece]>, Vec3)> {

@@ -1,9 +1,11 @@
 use super::*;
+use crate::world::physics::collide::Pose;
 use crate::{Options, lua};
 use mlua::Lua;
 use rbx_dom_weak::{InstanceBuilder, WeakDom, types as dom};
 
 pub(crate) const SHEET_HULL: &str = "Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE=";
+const UNION_DEFAULT: &str = "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT";
 
 fn tetra(engine: &Engine, class: &str, with_mass: bool) -> InstanceId {
     tetra_center(engine, class, with_mass, Vec3::splat(0.5))
@@ -371,6 +373,37 @@ fn flat_mesh_mass_uses_the_physical_thickness_scale_and_the_collision_volume_lim
 }
 
 #[test]
+fn the_arms_of_a_tilted_concave_mesh_are_solid_and_its_inside_corner_is_open() {
+    // All six Precise sites on the tilted L repeated in both 0.747 query-cross takes.
+    let rotation = Mat3::from_rotation_x(0.29) * Mat3::from_rotation_y(-0.31) * Mat3::from_rotation_z(0.23);
+    let outline = [(-2.0,-2.0),(2.0,-2.0),(2.0,-1.0),(-1.0,-1.0),(-1.0,2.0),(-2.0,2.0)];
+    let cap = |y| outline.map(|(x,z)| rotation * Vec3::new(x,y,z));
+    let (low, high) = (cap(-0.5), cap(0.5));
+    let mut triangles = Vec::new();
+    for i in 1..outline.len()-1 {
+        triangles.push([low[0], low[i], low[i+1]]);
+        triangles.push([high[0], high[i+1], high[i]]);
+    }
+    for i in 0..outline.len() {
+        let j = (i + 1) % outline.len();
+        triangles.push([low[i], high[i], high[j]]);
+        triangles.push([low[i], high[j], low[j]]);
+    }
+    let mesh = Created::new(triangles.into_iter(), Fidelity::Precise);
+    let pieces = mesh.pieces().unwrap();
+    let ball = Shape::Ball { r: 0.06 };
+    for (x,z,expected) in [(-1.6,1.0,true),(1.0,-1.6,true),(-1.6,-1.6,true),(0.0,0.0,false),(-0.7,-0.7,false),(2.5,2.5,false)] {
+        let pose = Pose { pos: rotation * Vec3::new(x,0.0,z), ..Pose::IDENTITY };
+        let hit = pieces.iter().any(|piece| {
+            let hull = Shape::Hull { hull: piece.hull.clone(), scale: Vec3::ONE };
+            crate::world::physics::collide::proximity(&ball, &pose, glam::DVec3::ZERO, &hull, &Pose::IDENTITY)
+                .is_some_and(|p| p.distance <= 0.0)
+        });
+        assert_eq!(hit, expected, "site ({x},{z})");
+    }
+}
+
+#[test]
 fn an_open_triangle_uses_its_area_centroid_and_normal_thickness() {
     let triangle = [Vec3::new(-3.0, -1.0, -1.5), Vec3::new(-3.0, -1.0, 1.5), Vec3::new(3.0, 1.0, -1.5)];
     let shape = Created::new([triangle].into_iter(), Fidelity::Default);
@@ -514,6 +547,58 @@ fn workspace_rays_hit_the_saved_mesh_surface_beyond_the_parts_bounds() {
                 local h = assert(workspace:Raycast(Vector3.new(0.7, -dy, 0.2), Vector3.yAxis * dy * 2, p))
                 assert(math.abs(h.Position.Y) < 0.00001 and h.Normal.Y * dy < -0.99999)
             end
+            for _, dx in {-1,1} do
+                local h = assert(workspace:Raycast(Vector3.new(-dx * 10, 0, .2), Vector3.xAxis * dx * 20, p))
+                assert(math.abs(h.Position.X + dx * 3) < 0.00001)
+                assert((h.Normal + Vector3.xAxis * dx).Magnitude < 0.00001)
+            end
+            assert(workspace:Raycast(Vector3.new(-10, .02, .2), Vector3.xAxis * 20, p) == nil)
+            flat.Size = Vector3.new(2,.05,1)
+            for _, run in {.25,2,12} do
+                local start = Vector3.new(1 + run, .00025, .08)
+                local path = -Vector3.xAxis * run * 2
+                local h = assert(workspace:Raycast(start, path, p))
+                local s = assert(workspace:Spherecast(start, 0, path, p))
+                assert(math.abs(h.Position.Y) < 1e-6 and math.abs(s.Position.Y) < 1e-6)
+                assert(math.abs(h.Distance - (start - h.Position).Magnitude) < 1e-6)
+                local ny = if run == .25 then .0009999996 elseif run == 2 then .002052542 else .01231439
+                assert(math.abs(h.Normal.Y - ny) < .00004 and math.abs(s.Normal.Y - ny) < .00004)
+                assert(workspace:Raycast(Vector3.new(1 + run, .0005, .08), path, p) == nil)
+            end
+            -- The two 0.747 takes hit the leading edge and rejected the shared triangle diagonal.
+            for _, row in {{2, 2, -.19, .00034, .00036}, {36, 2, .04, .00222, .00224}, {24, .25, .18, .00088, .00091}} do
+                local span, run, z = row[1], row[2], row[3]
+                flat.Size = Vector3.new(span, .05, span*.5)
+                local path = -Vector3.xAxis*run*2
+                for _, offset in {row[4], -row[4], row[5], -row[5]} do
+                    local start = Vector3.new(span*.5+run, offset, span*z)
+                    local ray, point = workspace:Raycast(start,path,p), workspace:Spherecast(start,0,path,p)
+                    if math.abs(offset) == row[4] then
+                        assert(ray and point and math.abs(ray.Position.X-span*.5) < .0001 and math.abs(point.Distance-run) < .0001)
+                    else
+                        assert(ray == nil and point == nil)
+                    end
+                end
+            end
+            for _, span in {6,36} do
+                flat.Size = Vector3.new(span,.05,span*.5)
+                for _, offset in {0,.00032,.005} do
+                    local start = Vector3.new(span*.38,offset,span*.04)
+                    local path = -Vector3.xAxis*(span+24)
+                    assert(workspace:Raycast(start,path,p) == nil)
+                    assert(workspace:Spherecast(start,0,path,p) == nil)
+                end
+            end
+            local asset = game:GetService("AssetService")
+            local edit = asset:CreateEditableMesh()
+            local a,b,c = edit:AddVertex(Vector3.new(-3,0,-1.5)),edit:AddVertex(Vector3.new(-3,0,1.5)),edit:AddVertex(Vector3.new(3,0,1.5))
+            edit:AddTriangle(a,b,c)
+            local tri = asset:CreateMeshPartAsync(Content.fromObject(edit), {CollisionFidelity=Enum.CollisionFidelity.Default})
+            tri.Anchored, tri.CFrame, tri.Size, tri.Parent = true, CFrame.identity, Vector3.new(36,.05,18), workspace
+            p.FilterDescendantsInstances = {tri}
+            local grazed = assert(workspace:Spherecast(Vector3.new(30,.0011,1.44),0,-60*Vector3.xAxis,p))
+            assert(math.abs(grazed.Distance-27.12) < .00005 and math.abs(grazed.Position.X-2.88) < .00005)
+            assert((grazed.Normal-Vector3.new(.447214,.0002375,-.894427)).Magnitude < .00005)
             p.FilterDescendantsInstances = {tetra}
             tetra.Anchored, tetra.CFrame = true, CFrame.identity
             local sample = assert(workspace:Raycast(Vector3.new(1.3, 5, 0.2), -Vector3.yAxis * 10, p))
@@ -524,4 +609,143 @@ fn workspace_rays_hit_the_saved_mesh_surface_beyond_the_parts_bounds() {
     "#).set_environment(env).eval::<mlua::Function>().unwrap();
     let instance = |id| lua::instance_value(&lua, &engine, id).unwrap();
     check.call::<()>((instance(ids[0]), instance(ids[1]), instance(tetra))).unwrap();
+}
+
+#[test]
+fn spatial_queries_meet_the_saved_tetrahedron_beyond_its_part_box() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let mesh = tetra(&engine, "MeshPart", true);
+    let probe = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let environment = lua::modules::environment(&lua, &engine, probe).unwrap();
+    let check = lua.load(r#"
+        return function(mesh)
+            mesh.Anchored, mesh.CFrame = true, CFrame.identity
+            local part = Instance.new("Part")
+            part.Size, part.Anchored, part.Parent = Vector3.one * .3, true, workspace
+            local params = RaycastParams.new()
+            params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {mesh}
+            local overlap = OverlapParams.new()
+            overlap.FilterType, overlap.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {mesh}
+            local origin, path = Vector3.new(1.3, 9, .2), Vector3.new(0, -18, 0)
+            local outward = Vector3.one.Unit
+            local function expect(hit, distance, point, normal)
+                assert(hit and hit.Instance == mesh, "missing tetrahedron")
+                assert(math.abs(hit.Distance - distance) < 1e-4, tostring(hit.Distance))
+                assert((hit.Position - point).Magnitude < 1e-4, tostring(hit.Position))
+                assert((hit.Normal - normal).Magnitude < 1e-4, tostring(hit.Normal))
+            end
+            part.CFrame = CFrame.new(origin)
+            expect(workspace:Raycast(origin, path, params), 8.5, Vector3.new(1.3, .5, .2), outward)
+            expect(workspace:Spherecast(origin, .15, path, params), 8.240193, Vector3.new(1.213398, .673204, .113400), outward)
+            local corner = Vector3.new(1.15, .8, .05)
+            expect(workspace:Blockcast(part.CFrame, part.Size, path, params), 8.05, corner, outward)
+            expect(workspace:Shapecast(part, path, params), 8.05, corner, outward)
+            expect(workspace:Raycast(Vector3.new(0,9,0),path,params), 7, Vector3.new(0,2,0), Vector3.yAxis)
+            expect(workspace:Raycast(Vector3.new(8,0,.1), Vector3.xAxis * -16, params), 6.1,
+                Vector3.new(1.9,0,.1), Vector3.new(1,0,1).Unit)
+            part.Position = Vector3.new(-.6, 0, -.6)
+            assert(workspace:Raycast(part.Position+Vector3.yAxis*9, path, params) == nil)
+            local targetOnly = RaycastParams.new()
+            targetOnly.FilterType, targetOnly.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {part}
+            for _, row in {{0, 0, .130435, .130435},{1.3, .2, 1.260870, .304348}} do
+                part.Position = Vector3.new(row[1], -6, row[2])
+                local h = assert(workspace:Shapecast(mesh, -Vector3.yAxis*12, targetOnly))
+                assert(h.Instance == part and (h.Position-Vector3.new(row[3], -5.85, row[4])).Magnitude < .00002, tostring(h.Position))
+            end
+            mesh.Size = Vector3.new(128,2,2)
+            for _, row in {{90,true},{-40,false}} do
+                local point = Vector3.new(row[1], .25, .15)
+                assert((workspace:GetPartBoundsInBox(CFrame.new(point), part.Size, overlap)[1] == mesh) == row[2])
+                assert((workspace:GetPartBoundsInRadius(point, .2, overlap)[1] == mesh) == row[2])
+            end
+        end
+    "#).set_environment(environment).eval::<mlua::Function>().unwrap();
+    check.call::<()>(lua::instance_value(&lua, &engine, mesh).unwrap()).unwrap();
+}
+
+#[test]
+fn reparenting_restores_a_partial_mesh_as_a_query_target() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let mesh = tetra_center(&engine, "MeshPart", true, Vec3::NAN);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let start = lua.load(r#"
+        return function(mesh)
+            workspace.Gravity = 0
+            mesh.Anchored, mesh.CanCollide, mesh.CFrame = true, true, CFrame.identity
+            local part = Instance.new("Part")
+            part.Size, part.Anchored, part.Position, part.Parent = Vector3.one * .3, true, Vector3.new(.4,.1,.4), workspace
+            local rays, incoming, outgoing = RaycastParams.new(), OverlapParams.new(), OverlapParams.new()
+            for _, params in {rays, incoming} do
+                params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {mesh}
+            end
+            outgoing.FilterType, outgoing.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {part}
+            local function expect(visible)
+                local hit = workspace:Raycast(Vector3.new(.4,9,.4), -Vector3.yAxis * 18, rays)
+                assert((hit ~= nil) == visible)
+                if hit then assert(math.abs(hit.Distance - 7.800003) < 1e-4) end
+                assert((workspace:GetPartsInPart(part, incoming)[1] == mesh) == visible)
+                assert(workspace:GetPartsInPart(mesh, outgoing)[1] == part)
+            end
+            expect(true)
+            mesh.Anchored = false
+            expect(true)
+            return function()
+                assert(mesh.Parent == nil and mesh.AssemblyRootPart == nil)
+                mesh.Anchored, mesh.CFrame = true, CFrame.identity
+                expect(false)
+                mesh.Parent = workspace
+                expect(true)
+            end
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    let after_step = start.call::<mlua::Function>(lua::instance_value(&lua, &engine, mesh).unwrap()).unwrap();
+    crate::world::physics::step(&engine, 1.0 / 60.0);
+    after_step.call::<()>(()).unwrap();
+}
+
+#[test]
+fn compound_ray_starts_and_shapecast_overrides_use_the_saved_pieces() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let size = dom::Vector3::new(6.0, 3.0, 3.0);
+    let mesh = InstanceBuilder::new("UnionOperation")
+        .with_property("PhysicalConfigData", dom::SharedString::new(base64::decode(UNION_DEFAULT).unwrap()))
+        .with_property("Size", size).with_property("InitialSize", size);
+    let model = WeakDom::new(InstanceBuilder::new("DataModel").with_child(mesh));
+    let ids = crate::project::convert_instances(&engine, &model, model.root().children(), Some(engine.world().workspace));
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load(r#"
+        return function(union)
+            union.Anchored, union.CFrame = true, CFrame.identity
+            local only = RaycastParams.new()
+            only.FilterType, only.FilterDescendantsInstances = Enum.RaycastFilterType.Include, {union}
+            for _, site in {Vector3.new(-2,-.5,-.5),Vector3.new(-1,-.5,-.5),Vector3.new(-.9999,-.5,-.5),Vector3.new(-2,.5001,-.5)} do
+                local path = (Vector3.new(2.5,.75,1)-site)*1.5
+                assert(workspace:Raycast(site,path,only) == nil)
+                assert(workspace:Spherecast(site,0,path,only).Instance == union)
+            end
+            local cf = CFrame.new(-1.05,2,-.5)*CFrame.Angles(.21,.43,-.14)
+            local target = Instance.new("Part")
+            target.Anchored, target.Position, target.Parent = true, Vector3.new(80,40,120), workspace
+            for _, kind in {"Block","Ball","Cylinder","Wedge","CornerWedge"} do
+                target.Shape = Enum.PartType[kind]
+                for _, row in {{Vector3.zero, 1.5},{Vector3.new(.3,0,0), 1.497199},{Vector3.new(.3,0,.4), 1.463973}} do
+                    local expected = if kind == "Ball" then 1.5 elseif kind == "Cylinder" and row[1].X > 0 then 1.497199 else row[2]
+                    local h = assert(workspace:Shapecast(target, -Vector3.yAxis*4, only, cf, row[1]), kind)
+                    assert(math.abs(h.Distance - expected) < .0001, string.format("%s: %.8f vs %.8f", kind, h.Distance, expected))
+                end
+            end
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    check.call::<()>(lua::instance_value(&lua, &engine, ids[0]).unwrap()).unwrap();
 }

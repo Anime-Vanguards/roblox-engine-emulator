@@ -108,6 +108,84 @@ fn weighted(v: &[Vertex], w: [f64; 4]) -> (DVec3, DVec3) {
     v.iter().zip(w).fold((DVec3::ZERO, DVec3::ZERO), |(a, b), (p, t)| (a + p.a * t, b + p.b * t))
 }
 
+/// Single-precision interpolation of an edge is observable on a parallel cast. For a
+/// six-stud sheet the nearest Z coordinate differs by 1.34e-7 studs in both native takes.
+fn point_witness(simplex: &[Vertex], point: glam::Vec3, weights: [f64; 4]) -> glam::Vec3 {
+    let mut active = simplex.iter().zip(weights).filter(|(_, w)| *w > 0.0);
+    let Some((a, _)) = active.next() else { return point };
+    let a = a.b.as_vec3();
+    let Some((b, _)) = active.next() else { return a };
+    if active.next().is_none() {
+        let edge = b.b.as_vec3() - a;
+        let length = edge.length_squared();
+        if length == 0.0 { return a; }
+        return a + edge * ((point - a).dot(edge) / length).clamp(0.0, 1.0);
+    }
+    simplex.iter().zip(weights).map(|(vertex, w)| vertex.b.as_vec3() * w as f32).sum()
+}
+
+/// Carry the convex target simplex across advances. The last separating axis gives the
+/// measured approaching normal at an edge, including rays parallel to an explicit sheet.
+pub(super) fn point_cast(target: Placed<'_>, start: DVec3, path: DVec3) -> Option<(f64, DVec3, DVec3)> {
+    let (start, path) = (start.as_vec3(), path.as_vec3());
+    let mut time = 0.0;
+    let mut point = start;
+    let mut axis = start - target.support(-path.as_dvec3()).as_vec3();
+    let mut outward = glam::Vec3::ZERO;
+    let mut simplex = [Vertex::default(); 4];
+    let mut len = 0;
+    for _ in 0..64 {
+        let surface = target.support(axis.as_dvec3()).as_vec3();
+        let separation = axis.dot(point - surface);
+        let mut advanced = false;
+        if separation > 0.0 {
+            let toward = -axis.dot(path);
+            if toward <= 0.0 { return None; }
+            let next = time + separation / toward;
+            if next >= 1.0 || !next.is_finite() { return None; }
+            if next > time {
+                time = next;
+                point = start + path * time;
+                outward = axis;
+                advanced = true;
+            }
+        }
+        let repeated = simplex[..len].iter().any(|vertex| vertex.b == surface.as_dvec3());
+        if !repeated {
+            if len == simplex.len() { return None; }
+            simplex[len].b = surface.as_dvec3();
+            len += 1;
+        }
+        for vertex in &mut simplex[..len] {
+            vertex.p = (point - vertex.b.as_vec3()).as_dvec3();
+        }
+        let hit = |witness: glam::Vec3| (time > 0.0).then(|| (f64::from(time), outward.as_dvec3(), witness.as_dvec3()));
+        if len == 4 && let Some(weights) = tetra(simplex[0].p, simplex[1].p, simplex[2].p, simplex[3].p) {
+            return hit(point_witness(&simplex, point, weights));
+        }
+        let projection = closest(&simplex[..len]);
+        let witness = point_witness(&simplex[..len], point, projection.weights);
+        axis = point - witness;
+        // The small-sheet and solid 0.747 cutoffs bracket sqrt(f32::EPSILON) within
+        // 1.2e-8 studs. A repeated support with no separating gap also accepts the last
+        // witness: single-precision interpolation makes this visible on larger sheets.
+        if axis.length_squared() <= f32::EPSILON || (repeated && separation <= 0.0 && !advanced) {
+            return hit(witness);
+        }
+        if repeated && !advanced { return None; }
+        let mut count = 0;
+        for i in 0..len {
+            if projection.weights[i] > 0.0 {
+                simplex[count] = simplex[i];
+                count += 1;
+            }
+        }
+        if count == 0 { return None; }
+        len = count;
+    }
+    None
+}
+
 pub(super) fn query(a: Placed<'_>, b: Placed<'_>, margin: f64, separated: &mut bool) -> Option<Witness> {
     let eps = ((a.radius() + b.radius()) * 2e-12).max(1e-14);
     for start in [(b.center - a.center).normalize_or(DVec3::Y), DVec3::X, DVec3::Y, DVec3::Z, DVec3::ONE.normalize()] {

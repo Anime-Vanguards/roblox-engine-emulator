@@ -174,6 +174,8 @@ impl Created {
                         pieces.push(piece);
                     } else if let Some(prisms) = self.extruded_pieces(component, &points) {
                         pieces.extend(prisms);
+                    } else if let Some(tetrahedra) = self.star_pieces(component, &points) {
+                        pieces.extend(tetrahedra);
                     } else {
                         pieces.extend(component.faces.iter().filter_map(|&f| Piece::new(&self.faces[f].map(|i| self.points[i]))));
                     }
@@ -207,6 +209,58 @@ impl Created {
                 if let Some(prism) = Piece::new(&vertices) { pieces.push(prism); }
             }
             if !pieces.is_empty() { return Some(pieces); }
+        }
+        None
+    }
+
+    /// A closed shell visible from an interior point is the union of the tetrahedra from
+    /// that point to its boundary triangles. Testing each oriented plane keeps a hole or
+    /// a reentrant corner out of the solid when the input has no such point.
+    fn star_pieces(&self, component: &Component, vertices: &[Vec3]) -> Option<Vec<Piece>> {
+        if !component.closed { return None; }
+        let origin = vertices.first()?.as_dvec3();
+        let mut min = DVec3::splat(f64::INFINITY);
+        let mut max = DVec3::splat(f64::NEG_INFINITY);
+        for &vertex in vertices {
+            let local = vertex.as_dvec3() - origin;
+            min = min.min(local);
+            max = max.max(local);
+        }
+        let span = (max - min).max_element();
+        let triangle = |i: usize| self.faces[i].map(|v| self.points[v].as_dvec3() - origin);
+        let volume: f64 = component.faces.iter().map(|&i| {
+            let [a, b, c] = triangle(i);
+            a.dot(b.cross(c))
+        }).sum();
+        if volume == 0.0 || !volume.is_finite() { return None; }
+        let mut planes = Vec::with_capacity(component.faces.len());
+        for &i in &component.faces {
+            let [a, b, c] = triangle(i);
+            if let Some(normal) = (b - a).cross(c - a).try_normalize() {
+                let outward = normal * volume.signum();
+                planes.push((outward, outward.dot(a), i));
+            }
+        }
+        // Project onto the half spaces with a small interior margin. Accept the float32
+        // point that the hull constructor will use only after checking every plane again.
+        for fraction in [0.02, 0.001, 1e-6] {
+            let margin = span * fraction;
+            let mut center = (min + max) * 0.5;
+            for _ in 0..64 {
+                for &(normal, offset, _) in &planes {
+                    let excess = normal.dot(center) - offset + margin;
+                    if excess > 0.0 { center -= normal * excess; }
+                }
+                let point = (center + origin).as_vec3();
+                let rounded = point.as_dvec3() - origin;
+                if planes.iter().all(|&(n, d, _)| n.dot(rounded) - d <= -margin * 0.25) {
+                    return planes.iter().map(|&(_, _, i)| {
+                        let [a, b, c] = self.faces[i].map(|v| self.points[v]);
+                        let tetrahedron = Piece::new(&[point, a, b, c])?;
+                        (tetrahedron.hull.faces().len() > 2).then_some(tetrahedron)
+                    }).collect();
+                }
+            }
         }
         None
     }

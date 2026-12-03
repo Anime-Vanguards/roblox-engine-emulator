@@ -64,6 +64,20 @@ pub struct Hull {
 }
 
 impl Hull {
+    /// A primitive projected onto two positive cast axes has a two-sided polygon boundary.
+    pub(super) fn query_sheet(mut points: Vec<DVec3>, normal: DVec3) -> Self {
+        points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
+        points.dedup();
+        let indices: Vec<_> = (0..points.len() as u32).collect();
+        let vertices: Vec<_> = cloud::outline(&points, &indices, normal, 0.0).into_iter().map(|i| points[i as usize].as_vec3()).collect();
+        let face: Vec<_> = (0..vertices.len() as u32).collect();
+        let back = face.iter().copied().rev().collect();
+        let edges = face.iter().copied().zip(face.iter().copied().cycle().skip(1)).collect();
+        let bounds = vertices.iter().fold(DVec3::ZERO, |b, p| b.max(p.as_dvec3().abs()));
+        Self::with_boundary(vertices, vec![face, back], vec![normal, -normal], edges, bounds)
+    }
+
+
     pub fn vertices(&self) -> &[Vec3] {
         &self.vertices
     }

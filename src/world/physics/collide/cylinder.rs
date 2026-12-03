@@ -10,7 +10,7 @@ fn dimensions(p: Placed<'_>) -> (f64, f64) {
     }
 }
 
-fn signed_distance(p: Placed<'_>, point: DVec3) -> (f64, DVec3, u32) {
+pub(super) fn signed_distance(p: Placed<'_>, point: DVec3) -> (f64, DVec3, u32) {
     let (r, h) = dimensions(p);
     let q = p.rot.transpose() * (point - p.center);
     let s = q.x.signum();

@@ -270,7 +270,7 @@ impl<'a> FloorRay<'a> {
         match self {
             Self::Mesh { part, half } => {
                 let solid = query::Solid { part: *part, frame: Affine3A::IDENTITY, shape: query::Shape::Box(*half) };
-                crate::meshes_collision::ray::intersect(state, &solid, origin, direction)
+                crate::meshes_collision::ray::intersect(state, &solid, origin, direction).map(|hit| (hit.time, hit.local_normal))
             }
             Self::Primitive(shape) => ray(shape, origin, direction),
         }

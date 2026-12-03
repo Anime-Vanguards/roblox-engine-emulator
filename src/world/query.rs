@@ -5,7 +5,7 @@
 //!
 //! Fidelity: parts are their collision shapes where Roblox's are simple (Block a box, Ball a
 //! sphere of the smallest axis, Cylinder along X, a wedge and a corner wedge their own: world/convex.rs; a TrussPart is its box,
-//! measured), and their oriented bounding box otherwise (MeshParts, unions: no mesh geometry is loaded). Terrain holds
+//! measured). With physics enabled, casts use the scaled convex pieces of a MeshPart or union. Terrain holds
 //! no voxels and is never hit. GetPartBoundsInBox, GetPartBoundsInRadius and the Region3 queries meet a wedge's box (measured). Casts follow Roblox's documented rules: nothing a ray starts inside
 //! or a shape starts overlapping is hit, parts with CanQuery and CanCollide both off are skipped (CanQuery off alone hides
 //! nothing: measured), RespectCanCollide skips parts with CanCollide off, and a part whose collision group does not collide with
@@ -30,6 +30,7 @@ use rbx_dom_weak::types as dom;
 
 use super::broadphase::{self, Entry};
 use super::convex;
+use crate::meshes_collision::query::Sweep;
 use super::grid::{self, Passed, Walked};
 use super::{cframe_arg, cframe_name, frame, vector_arg};
 use crate::{
@@ -98,6 +99,20 @@ pub struct Hit {
     pub position: Vec3,
     pub normal: Vec3,
     pub distance: f32,
+}
+
+/// A mesh ray can meet an edge slightly off its line. For such hits the client reports
+/// the convex target witness and measures distance from the origin to that point.
+pub(crate) struct RaySurface {
+    pub time: f32,
+    pub local_normal: Vec3,
+    pub position: Option<Vec3>,
+}
+
+impl From<(f32, Vec3)> for RaySurface {
+    fn from((time, local_normal): (f32, Vec3)) -> Self {
+        Self { time, local_normal, position: None }
+    }
 }
 
 /// Which parts a query sees (RaycastParams / OverlapParams): a part passes both of the params'
@@ -915,29 +930,30 @@ pub fn ray_cylinder(o: Vec3, d: Vec3, half_length: f32, radius: f32) -> Option<(
 /// `except`'s: the parts it enters in the order its walk of the grid gave them, the nearest kept, the first of equals (a client's
 /// cast takes the first of exact ties in its walk: measured, tools/parity/probes/grid_order.luau "ties").
 pub fn cast_ray<'a>(near: impl IntoIterator<Item = (InstanceId, &'a Entry)>, sees: impl Fn(InstanceId, &Entry) -> bool, origin: Vec3, direction: Vec3, grow: f32, except: Option<InstanceId>) -> Option<Hit> {
-    cast_ray_by(near, sees, origin, direction, grow, except, |solid| ray_solid(solid, origin, direction, grow))
+    cast_ray_by(near, sees, origin, direction, grow, except, |solid| ray_solid(solid, origin, direction, grow).map(RaySurface::from))
 }
 
 fn cast_ray_by<'a>(
     near: impl IntoIterator<Item = (InstanceId, &'a Entry)>, sees: impl Fn(InstanceId, &Entry) -> bool,
-    origin: Vec3, direction: Vec3, grow: f32, except: Option<InstanceId>, intersect: impl Fn(&Solid) -> Option<(f32, Vec3)>,
+    origin: Vec3, direction: Vec3, grow: f32, except: Option<InstanceId>, intersect: impl Fn(&Solid) -> Option<RaySurface>,
 ) -> Option<Hit> {
     let mut best: Option<Hit> = None;
     for (part, entry) in near {
         if except == Some(part) {
             continue;
         }
-        let Some((t, local_normal)) = intersect(&entry.solid) else { continue };
+        let Some(RaySurface { time: t, local_normal, position: witness }) = intersect(&entry.solid) else { continue };
         let hull = entry.solid.hull().is_some();
         // (a client reads a wedge's Distance off the hit's float position: 10.79999 for a hit at z 296.79999 from 286)
-        let distance = if hull && grow == 0.0 { (origin + direction * t - origin).length() } else { direction.length() * t };
+        let distance = if let Some(position) = witness { origin.distance(position) }
+            else if hull && grow == 0.0 { (origin + direction * t - origin).length() } else { direction.length() * t };
         if best.is_some_and(|hit| hit.distance <= distance) || !sees(part, entry) {
             continue;
         }
         let normal = entry.solid.frame.transform_vector3(local_normal).normalize_or(Vec3::Y);
         // a swept sphere touches the surface one radius short of its centre (worked in doubles against a wedge's shape, whose
         // contact a client puts at the float nearest its own)
-        let position = if hull && grow > 0.0 {
+        let position = if let Some(position) = witness { position } else if hull && grow > 0.0 {
             (origin.as_dvec3() + direction.as_dvec3() * f64::from(t) - normal.as_dvec3() * f64::from(grow)).as_vec3()
         } else {
             origin + direction * t - normal * grow
@@ -1063,6 +1079,11 @@ fn box_contact(moving: &Oriented, signed: Vec3, normal: Vec3, other: &Oriented) 
         position += *axis * along;
     }
     Some(position)
+}
+
+/// The same pair of rectangular faces gives the same contact position for a part or a mesh.
+pub(crate) fn box_hit_position(moving: &Affine3A, signed: Vec3, normal: Vec3, target: &Affine3A, half: Vec3) -> Option<Vec3> {
+    box_contact(&Oriented::of(moving, signed.abs()), signed, normal, &Oriented::of(target, half))
 }
 
 /// The closest part of `near` that `sees` lets through a box (`frame`, `size`) swept along `direction` touches, `except` aside:
@@ -1562,11 +1583,11 @@ fn cast_counts<'a>(state: &State, near: impl IntoIterator<Item = (InstanceId, &'
 /// hit and by [`cast_counts`] for what its path (along `direction`, `enter` the shape's entry test) meets. It takes in
 /// `world`'s parts ([`take_in_of`]); a WorldModel outside the DataModel has none.
 #[allow(clippy::too_many_arguments)]
-fn cast_and_count(engine: &Engine, world: InstanceId, filter: &Filter, direction: Vec3, enter: impl Fn(&Entry, f32) -> Option<f32>, swept: Option<(Vec3, Vec3)>, cast: impl FnOnce(&State, &[(InstanceId, Entry)]) -> Option<Hit>) -> (Option<Hit>, (usize, usize)) {
+fn cast_and_count(engine: &Engine, world: InstanceId, filter: &Filter, direction: Vec3, enter: impl Fn(&Entry, f32) -> Option<f32>, swept: Option<(Vec3, Vec3)>, moving: Sweep<'_>, cast: impl Fn(&State, &[(InstanceId, Entry)]) -> Option<Hit>) -> (Option<Hit>, (usize, usize)) {
     let Some(index) = take_in_of(engine, world) else { return (None, (0, 0)) };
     let then = |near: &[(InstanceId, Entry)]| {
         let state = engine.state.borrow();
-        let hit = cast(&state, near);
+        let hit = moving.cast(&state, near, direction, |part, entry| filter.sees(&state, part, entry), |parts| cast(&state, parts));
         let (met, admitted, walks) = cast_counts(&state, near.iter().map(|(part, entry)| (*part, entry)), filter, hit.map(|hit| hit.distance), direction.length(), &enter, |_, _| 1);
         drop(state);
         charge_query(engine, walks);
@@ -1589,16 +1610,17 @@ fn raycast(engine: &Engine, world: InstanceId, filter: &Filter, origin: Vec3, di
     let (hit, counts, walk) = walk_ray(engine, index, origin, reach, |near, passed| {
         let state = engine.state.borrow();
         let parts = || near.iter().map(|(part, entry, _)| (*part, entry));
+        let meshes = crate::meshes_collision::has_indexed_meshes(&state);
         let intersect = |solid: &Solid| {
-            if state.mesh_collision.is_some() {
+            if meshes {
                 crate::meshes_collision::ray::intersect(&state, solid, origin, reach)
             } else {
-                ray_solid(solid, origin, reach, 0.0)
+                ray_solid(solid, origin, reach, 0.0).map(RaySurface::from)
             }
         };
         let hit = cast_ray_by(parts(), |part, entry| filter.sees(&state, part, entry), origin, reach, 0.0, None, intersect);
         let enter = |entry: &Entry, grow| {
-            if grow == 0.0 { intersect(&entry.solid) } else { ray_solid(&entry.solid, origin, reach, grow) }.map(|(t, _)| t)
+            if grow == 0.0 { intersect(&entry.solid).map(|h| h.time) } else { ray_solid(&entry.solid, origin, reach, grow).map(|(t, _)| t) }
         };
         let (met, admitted, walks) = cast_counts(&state, parts(), filter, hit.map(|hit| hit.distance), reach.length(), enter, |entry, until| ray_checks(entry, origin, reach, until));
         (hit, (met, admitted, walks), ray_walk(near, passed, hit, reach, intersect))
@@ -1621,7 +1643,7 @@ pub(crate) struct RayWalk {
 
 /// [`RayWalk`] for a ray walk's parts and cells ([`walk_ray`]) and its hit: a part counts when the ray enters the cell that first
 /// holds it before the hit
-fn ray_walk(near: &[(InstanceId, Entry, u32)], passed: &[Passed], hit: Option<Hit>, direction: Vec3, intersect: impl Fn(&Solid) -> Option<(f32, Vec3)>) -> RayWalk {
+fn ray_walk(near: &[(InstanceId, Entry, u32)], passed: &[Passed], hit: Option<Hit>, direction: Vec3, intersect: impl Fn(&Solid) -> Option<RaySurface>) -> RayWalk {
     let length = direction.length();
     let reach = hit.map_or(1.0, |hit| if length > 0.0 { f64::from(hit.distance / length) } else { 0.0 });
     let before = |cell: u32| passed.get(cell as usize).is_some_and(|cell| cell.enter <= reach);
@@ -1630,7 +1652,7 @@ fn ray_walk(near: &[(InstanceId, Entry, u32)], passed: &[Passed], hit: Option<Hi
         if !before(*cell) {
             continue;
         }
-        if intersect(&entry.solid).is_some_and(|(t, _)| f64::from(t) <= reach) {
+        if intersect(&entry.solid).is_some_and(|h| f64::from(h.time) <= reach) {
             met_cells.insert(*cell);
         } else {
             missed += 1;
@@ -1689,10 +1711,10 @@ fn walk_cost(walked: Walked, missed: usize) -> f64 {
 /// The parts `filter` sees that `keep` holds for, in the order the walk of `world`'s grid gives them (a client's order: world/grid.rs
 /// walk_box), at most MaxParts of them: those of the walk over the box `center` +- `extent` (every part for none), the box clamped
 /// to its centre +- [`CLAMP`] for the walk and the test alike (a part kept must also meet the clamped box). What the walk cost a
-/// client is charged with `walked_price` ([`walk_cost`]: GetPartBoundsInBox, GetPartBoundsInRadius as a box of 2r), as is each part
+/// client is charged with `bounds_query` ([`walk_cost`]: GetPartBoundsInBox, GetPartBoundsInRadius as a box of 2r), as is each part
 /// the box meets but CanQuery and CanCollide leave out (cost.rs QUERY_UNQUERYABLE) and each the filter leaves out (QUERY_FILTERED_PART). It takes
 /// in `world`'s parts ([`take_in_of`]).
-fn overlapping(engine: &Engine, world: InstanceId, filter: Filter, center: Vec3, extent: Option<Vec3>, walked_price: bool, keep: impl Fn(&Solid) -> bool) -> Vec<InstanceId> {
+fn overlapping(engine: &Engine, world: InstanceId, filter: Filter, center: Vec3, extent: Option<Vec3>, bounds_query: bool, keep: impl Fn(&State, &Solid) -> bool) -> Vec<InstanceId> {
     let Some(index) = take_in_of(engine, world) else {
         keep_filter(engine, filter);
         return Vec::new();
@@ -1702,7 +1724,10 @@ fn overlapping(engine: &Engine, world: InstanceId, filter: Filter, center: Vec3,
         let (mut seconds, mut missed) = (0.0, 0usize);
         let mut parts = Vec::new();
         for (part, entry) in near {
-            if !keep(&entry.solid) || clamp.is_some_and(|(lo, hi)| !meets(&entry.solid, lo, hi)) {
+            if !keep(&state, &entry.solid) || clamp.is_some_and(|(lo, hi)| {
+                let bounds = if bounds_query { mesh_bounds(&state, &entry.solid) } else { None };
+                !meets(&bounds.unwrap_or(entry.solid), lo, hi)
+            }) {
                 missed += 1;
                 continue;
             }
@@ -1727,14 +1752,14 @@ fn overlapping(engine: &Engine, world: InstanceId, filter: Filter, center: Vec3,
             let (lo, hi, cut) = clamped(center, extent);
             walk_box(engine, index, lo, hi, grid::UNANCHORED, |near, walked| {
                 let (parts, seconds, missed) = test(near, cut.then_some((lo, hi)));
-                (parts, seconds + if walked_price { walk_cost(walked, missed) } else { 0.0 })
+                (parts, seconds + if bounds_query { walk_cost(walked, missed) } else { 0.0 })
             })
         }
         None => {
             // (an infinite radius takes every part, and costs a client the walk of a box clamped on every side, as a box that reaches
             // everywhere does: measured, cost.rs QUERY_WIDE_PART)
             let walked = match extent {
-                Some(extent) if walked_price && !extent.is_nan() => {
+                Some(extent) if bounds_query && !extent.is_nan() => {
                     let (lo, hi, _) = clamped(center, Vec3::splat(f32::INFINITY));
                     walk_box(engine, index, lo, hi, grid::UNANCHORED, |_, walked| walk_cost(walked, 0))
                 }
@@ -1801,7 +1826,7 @@ pub fn install(engine: &Rc<Engine>) {
         let grow = radius;
         let swept = (center.min(center + direction) - Vec3::splat(grow), center.max(center + direction) + Vec3::splat(grow));
         let enter = |entry: &Entry, extra: f32| ray_solid(&entry.solid, center, direction, grow + extra).map(|(t, _)| t);
-        let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, Some(swept), |state, near| cast_ray(near.iter().map(|(part, entry)| (*part, entry)), |part, entry| filter.sees(state, part, entry), center, direction, grow, None));
+        let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, Some(swept), Sweep::Sphere(center, grow), |state, near| cast_ray(near.iter().map(|(part, entry)| (*part, entry)), |part, entry| filter.sees(state, part, entry), center, direction, grow, None));
         charge_cast(engine, counts, crate::cost::SPHERE_MET, crate::cost::SPHERE_CROSSED, 0);
         keep_filter(engine, filter);
         hit_values(lua, engine, hit)
@@ -1827,7 +1852,7 @@ pub fn install(engine: &Rc<Engine>) {
         let swept = box_extent(&frame, size).map(|extent| (center.min(center + direction) - extent, center.max(center + direction) + extent));
         let moving = Oriented::of(&unit_frame(&frame), (size * 0.5).abs());
         let enter = |entry: &Entry, extra: f32| sweep_boxes(&moving, direction, &Oriented::of(&entry.solid.frame, entry.solid.half_extents() + Vec3::splat(extra))).map(|(t, _)| t);
-        let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, swept, |state, near| cast_box(near, |part, entry| filter.sees(state, part, entry), &frame, size, direction, None));
+        let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, swept, Sweep::Block(&unit_frame(&frame), size), |state, near| cast_box(near, |part, entry| filter.sees(state, part, entry), &frame, size, direction, None));
         charge_cast(engine, counts, crate::cost::BLOCK_MET, crate::cost::BLOCK_CROSSED, 0);
         keep_filter(engine, filter);
         hit_values(lua, engine, hit)
@@ -1866,7 +1891,7 @@ pub fn install(engine: &Rc<Engine>) {
         if !finite_path(frame::translation(&frame), direction) {
             return missed(lua, engine, world, filter);
         }
-        let cast = {
+        let (cast, mesh_bounds) = {
             let state = engine.state.borrow();
             let mut cast = solid(&state, engine, part);
             if let Some(frame) = frame_override {
@@ -1875,20 +1900,20 @@ pub fn install(engine: &Rc<Engine>) {
             if let Some(size) = size_override {
                 cast.shape = shape_of(&state, engine, part, size);
             }
-            cast
+            (cast, mesh_reach(&state, &cast))
         };
         // the part being cast is never hit (documented); what it holds can be
         let center = frame::translation(&cast.frame);
         // (it stops at its hit as the other casts do: measured; the parts tied with the hit at a Blockcast's price, borrowed; what its
         // path meets counted by its own sweep, a ball's or a box's, as its hit is found; the walk over its swept box)
-        let (_, reach) = world_reach(&cast);
-        let swept = (center + reach).is_finite().then(|| (center.min(center + direction) - reach, center.max(center + direction) + reach));
+        let (middle, reach) = mesh_bounds.unwrap_or_else(|| world_reach(&cast));
+        let swept = (middle + reach).is_finite().then(|| (middle.min(middle + direction) - reach, middle.max(middle + direction) + reach));
         let moving = Oriented::of(&cast.frame, cast.half_extents());
         let enter = |entry: &Entry, extra: f32| match cast.shape {
             Shape::Ball(radius) => ray_solid(&entry.solid, center, direction, radius + extra).map(|(t, _)| t),
             _ => sweep_boxes(&moving, direction, &Oriented::of(&entry.solid.frame, entry.solid.half_extents() + Vec3::splat(extra))).map(|(t, _)| t),
         };
-        let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, swept, |state, near| match cast.shape {
+        let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, swept, Sweep::Part(&cast), |state, near| match cast.shape {
             Shape::Ball(radius) => cast_ray(near.iter().map(|(part, entry)| (*part, entry)), |part, entry| filter.sees(state, part, entry), center, direction, radius, Some(part)),
             Shape::Wedge(_) | Shape::CornerWedge(_) => cast_polytope(near, |part, entry| filter.sees(state, part, entry), &cast.polytope(), direction, Some(part)),
             _ => cast_box(near, |part, entry| filter.sees(state, part, entry), &cast.frame, cast.half_extents() * 2.0, direction, Some(part)),
@@ -1918,7 +1943,7 @@ pub fn install(engine: &Rc<Engine>) {
         let extent = box_extent(&frame, size);
         // (a box reaching the clamp on an axis reaches everywhere: each part it lists costs a client more, cost.rs QUERY_WIDE_PART)
         let wide = extent.is_none_or(|extent| extent.cmpge(Vec3::splat(CLAMP)).any());
-        let parts = overlapping(engine, world, filter, frame::translation(&frame), extent, true, |s| overlaps_box(s, &frame, size));
+        let parts = overlapping(engine, world, filter, frame::translation(&frame), extent, true, |state, s| overlaps_box(&mesh_bounds(state, s).unwrap_or(*s), &frame, size));
         charge_query(engine, parts.len() as f64 * (crate::cost::QUERY_BOX_PART + if wide { crate::cost::QUERY_WIDE_PART } else { 0.0 }));
         parts_table(lua, engine, parts)
     })));
@@ -1933,7 +1958,7 @@ pub fn install(engine: &Rc<Engine>) {
             charge_query(engine, if center.is_finite() { crate::cost::QUERY_SIDE_NOT_FINITE } else { crate::cost::QUERY_NOT_FINITE });
             return found_nothing(lua, engine, world, filter);
         }
-        let parts = overlapping(engine, world, filter, center, sphere_extent(radius as f32), true, |s| overlaps_sphere(s, center, radius as f32));
+        let parts = overlapping(engine, world, filter, center, sphere_extent(radius as f32), true, |state, s| overlaps_sphere(&mesh_bounds(state, s).unwrap_or(*s), center, radius as f32));
         // (a radius reaching the clamp reaches everywhere, an infinite one too: cost.rs QUERY_WIDE_PART)
         let wide = !((radius as f32) < CLAMP);
         charge_query(engine, parts.len() as f64 * (crate::cost::QUERY_RADIUS_PART + if wide { crate::cost::QUERY_WIDE_PART } else { 0.0 }));
@@ -1954,7 +1979,7 @@ pub fn install(engine: &Rc<Engine>) {
         let extent = extent.map(|extent| extent + Vec3::splat(PART_QUERY_GROWTH));
         // (its own fitted prices cover its walk: QUERY_PART_EXACT, QUERY_PART_SIZE; not measured apart; each part met as its own
         // shape, a wedge's too: overlaps_part)
-        let parts = overlapping(engine, world, filter, center, extent, false, |s| s.part != part && overlaps_part(s, &query));
+        let parts = overlapping(engine, world, filter, center, extent, false, |_, s| s.part != part && overlaps_part(s, &query));
         // (its own work grows with the query part's box: cost.rs QUERY_PART_SIZE)
         let box_size = query.half_extents() * 2.0;
         let area = 2.0 * (box_size.x * box_size.y + box_size.y * box_size.z + box_size.z * box_size.x);
