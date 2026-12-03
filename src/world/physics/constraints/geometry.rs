@@ -27,6 +27,7 @@ pub(super) struct Warm {
     pub start: usize,
     pub count: usize,
     pub impulses: [f32; 5],
+    pub impulse_dt: f32,
     previous_scalars: u16,
     scalars: u16,
     scalar_impulses: [f32; Scalar::Friction as usize + 1],

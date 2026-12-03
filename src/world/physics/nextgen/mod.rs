@@ -498,6 +498,7 @@ impl NextGen {
             if solved[0] && solved[1] { islands.join(i, j); }
         }
         contacts.retained.retain(|entry| !entry.used);
+        debug_assert!(distances.windows(2).all(|pair| pair[0].0 < pair[1].0));
         let mut pivot = 0u8;
         let mut distance_index = 0;
         for (index, row) in rows.iter_mut().enumerate() {
@@ -545,7 +546,8 @@ impl NextGen {
                 angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
                 write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
-            eq.lagged = (f64::from(row.impulse) / f64::from(dt)).abs();
+            let cached_dt = if row.impulse_dt > 0.0 { row.impulse_dt } else { dt };
+            eq.lagged = (f64::from(row.impulse) / f64::from(cached_dt)).abs();
             let h = f64::from(dt);
             if let Some(force) = row.force {
                 // Backward Euler of f = −k·(x + h·J v) − d·J v: impulse h·f, Hessian weight h·(d + h·k).
@@ -566,7 +568,7 @@ impl NextGen {
                 // A one-sided row (a limit, a taut rope) behaves as a contact's normal: slack, it keeps its penalty in
                 // the matrix and applies no force.
                 eq.kind = Kind::Normal;
-                if row.warm_start_normal { eq.mu = f64::from(row.impulse.clamp(0.0, row.max_impulse)); }
+                if row.warm_start_normal { eq.mu = (eq.lagged * h).min(eq.hi); }
             } else if row.min_impulse == f32::NEG_INFINITY && row.max_impulse == 0.0 {
                 // The same row authored from the other side: solve it flipped.
                 eq.kind = Kind::Normal;
@@ -837,6 +839,7 @@ impl NextGen {
             // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
             let linear_stats = Self::newton(local, eqs, &self.distances, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, &self.pivots, dt);
             point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
+            // A distance row limits the whole island step, including contacts sharing that island.
             let fraction = distance::step_fraction(&self.distances, eqs, &self.grad, &self.delta, dt);
             if fraction == 0.0 {
                 self.delta.fill(0.0);
@@ -885,7 +888,11 @@ impl NextGen {
                     let (a, b) = (eqs.get(e + 1).map_or(0.0, |t| t.mu), eqs.get(e + 2).map_or(0.0, |t| t.mu));
                     impulse.tangent = (t1 * a as f32 + t2 * b as f32) / dt32;
                 }
-                Write::Row(index) | Write::Distance { row: index, .. } => rows[index as usize].impulse = (eqs[e].sign * eqs[e].mu) as f32,
+                Write::Row(index) | Write::Distance { row: index, .. } => {
+                    let row = &mut rows[index as usize];
+                    row.impulse = (eqs[e].sign * eqs[e].mu) as f32;
+                    if row.warm_start_normal { row.impulse_dt = dt32; }
+                }
                 Write::None => {}
             }
         }

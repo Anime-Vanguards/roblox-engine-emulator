@@ -305,7 +305,7 @@ fn passive_cable_carries_the_catch_impulse_into_the_next_velocity_solve() {
     use super::super::rows::{self, Connection, Jacobian, Row, Source, Step};
     use glam::Vec3;
 
-    struct Release { part: crate::InstanceId, warm: bool, cap: f32, emitted: bool }
+    struct Release { part: crate::InstanceId, warm: bool, cap: f32, previous_ticks: u8, emitted: bool }
     impl Source for Release {
         fn active(&self) -> bool { !self.emitted }
         fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
@@ -320,6 +320,7 @@ fn passive_cable_carries_the_catch_impulse_into_the_next_velocity_solve() {
             let mut row = Row::single(id, jacobian, 0.0, [0.0, self.cap]);
             if self.cap.is_infinite() { row.penalty_scale = Some(20.0); }
             row.impulse = 5.0;
+            row.impulse_dt = f32::from(self.previous_ticks) / 240.0;
             row.warm_start_normal = self.warm;
             out.push(row);
             self.emitted = true;
@@ -329,17 +330,18 @@ fn passive_cable_carries_the_catch_impulse_into_the_next_velocity_solve() {
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         workspace.Gravity = 0
-        for i, name in {"Warm", "Cold", "Winch", "ReducedCap"} do
+        for i, name in {"Warm", "Cold", "Winch", "ReducedCap", "CoarseCatch", "HalfWinch"} do
             local p = Instance.new("Part")
             p.Name, p.Size, p.Position = name, Vector3.one, Vector3.new(0, 100, i * 10)
             p.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
             p.CanCollide, p.Parent = false, workspace
         end
     "#);
-    for (name, warm, cap) in [("Warm", true, f32::INFINITY), ("Cold", false, f32::INFINITY),
-        ("Winch", true, 10.0), ("ReducedCap", true, 0.05)] {
+    for (name, warm, cap, previous_ticks) in [("Warm", true, f32::INFINITY, 1), ("Cold", false, f32::INFINITY, 1),
+        ("Winch", true, 10.0, 1), ("ReducedCap", true, 0.05, 1),
+        ("CoarseCatch", true, f32::INFINITY, 4), ("HalfWinch", true, 3.0, 2)] {
         let part = engine.state.borrow().dom.find_child(engine.world().workspace, name.as_bytes()).unwrap();
-        rows::register(&engine, Release { part, warm, cap, emitted: false });
+        rows::register(&engine, Release { part, warm, cap, previous_ticks, emitted: false });
     }
     frames(&vm, &engine, 1);
     // Both Studio density controls give 5/21 on the first Newton iteration,
@@ -347,8 +349,10 @@ fn passive_cable_carries_the_catch_impulse_into_the_next_velocity_solve() {
     run(&vm, &engine, r#"
         assert(math.abs(workspace.Warm.AssemblyLinearVelocity.X - 0.1776700) < 0.000002)
         assert(workspace.Cold.AssemblyLinearVelocity.X == 0)
+        assert(math.abs(workspace.CoarseCatch.AssemblyLinearVelocity.X - 0.1776700 / 4) < 0.000002)
         local carry = (250 / 251)^6 / 251
         assert(math.abs(workspace.Winch.AssemblyLinearVelocity.X - 5 * carry) < 0.000002)
+        assert(math.abs(workspace.HalfWinch.AssemblyLinearVelocity.X - 2.5 * carry) < 0.000002)
         assert(math.abs(workspace.ReducedCap.AssemblyLinearVelocity.X - 0.05 * carry) < 0.000002)
     "#);
 }

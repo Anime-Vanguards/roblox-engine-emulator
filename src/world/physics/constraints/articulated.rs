@@ -188,7 +188,10 @@ impl Joint {
                     && let Some(axial) = emitted.first() {
                     step.distance_geometry(first, pair.distance_geometry(axial.target));
                 }
-                for row in emitted.iter_mut() { row.impulse = rows.warm.impulses[usize::from(row.block)]; }
+                for row in emitted.iter_mut() {
+                    row.impulse = rows.warm.impulses[usize::from(row.block)];
+                    if row.warm_start_normal { row.impulse_dt = rows.warm.impulse_dt; }
+                }
                 rows.warm.impulses.fill(0.0);
                 rows.warm.count = emitted.len();
             }
@@ -614,7 +617,10 @@ impl Source for Articulations {
             let joint = &mut joints[slot];
             let warm = &mut joint.warm;
             if matches!(joint.settings, Settings::Distance(_)) {
-                for row in &rows[warm.start..warm.start + warm.count] { warm.impulses[usize::from(row.block)] = row.impulse; }
+                for row in &rows[warm.start..warm.start + warm.count] {
+                    warm.impulses[usize::from(row.block)] = row.impulse;
+                    if row.warm_start_normal { warm.impulse_dt = row.impulse_dt; }
+                }
             } else { warm.solved(rows); }
         }
     }
