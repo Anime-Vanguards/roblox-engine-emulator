@@ -70,6 +70,7 @@ impl Pivot {
             let index = index as usize;
             let head = &rows[index];
             if !head.pivot_start || head.error.is_none() { continue; }
+            // Row::pivot supplies these exact signed world axes. Rotated row bases keep their original Jacobians.
             if !block.iter().enumerate().all(|(axis, eq)| {
                 matches!(eq.write, Write::Row(i) if i as usize == index + axis)
                     && eq.kind == Kind::Bounded && eq.owner == block[0].owner && eq.block == block[0].block

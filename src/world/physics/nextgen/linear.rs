@@ -10,10 +10,11 @@ pub(super) fn step_fraction(descent: f64, work: [f64; 3]) -> f64 {
     if !descent.is_finite() || descent <= 0.0 || !work.iter().all(|v| v.is_finite()) { return 0.0; }
     let [quadratic, cubic, quartic] = work;
     let mut s = 1.0;
-    while s * (quadratic + s * (cubic + s * quartic)) > (1.0 - 0.5 * s) * descent {
+    for _ in 0..=40 {
+        if s * (quadratic + s * (cubic + s * quartic)) <= (1.0 - 0.5 * s) * descent { return s; }
         s *= 0.5;
     }
-    s
+    0.0
 }
 
 /// Solve the symmetric positive definite `a` x = b in place (b becomes x) by Cholesky. `n` is the order, `a` row-major.
@@ -165,6 +166,12 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nextgen_backtracking_discards_an_unresolvable_direction() {
+        assert_eq!(step_fraction(1e-200, [1e200, 0.0, 0.0]), 0.0);
+        assert_eq!(step_fraction(1.0, [0.0, 0.0, 1.0]), 0.5);
+    }
 
     #[test]
     fn nextgen_block_inverse_matches_six_full_solves() {
