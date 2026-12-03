@@ -1633,6 +1633,14 @@ fn called_by_name(lua: &Lua, method: &str) -> bool {
     }
 }
 
+/// The count a method a client binds the Luau way checks first, in its own words: fewer than `count` arguments after self raise `text`,
+/// nil itself counting as one (measured in a 0.747 playing client and a server: tools/parity/probes/argument_checks_emulated.luau:
+/// "EditableMesh function: expects 1 argument" for the GetFace*, GetVertex* and Get*With* lists, "... 2 arguments" for SetFaceNormals,
+/// SetFaceColors and SetFaceUVs, "SetFaceVertices: expects 3 arguments", BatchGetValues' and BatchSetValues' own)
+fn own_count(args: &Args, count: usize, text: &'static str) -> Result<(), Flow> {
+    if args.len() <= count { Err(err(text)) } else { Ok(()) }
+}
+
 /// Argument `at` (1 is the first after self) of a method a client binds the Luau way (AddFace, GetFacesWith*,
 /// GetVerticesWith*): a number, rounded half away from zero to an int64, else "invalid argument #<at + 1> (int64 expected,
 /// got <typeof>)" from the calling line, " to '<method>'" after the number when the method was read as a value (measured in a
@@ -2378,7 +2386,9 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // Faces: a list per corner, 3 or 4
     for (name, kind) in [("GetFaceVertices", VERTEX), ("GetFaceNormals", NORMAL), ("GetFaceColors", COLOR), ("GetFaceUVs", UV)] {
         add(name, method(move |lua, engine, id, args| {
-            let f = id_arg(lua, engine, args, 1, FACE)?;
+            own_count(args, 1, "EditableMesh function: expects 1 argument")?;
+            let f = luau_int64(lua, engine, args, 1, name)?;
+            check_kind(f, FACE)?;
             with_mesh(engine, id, false, |m| {
                 let face = *m.faces.get(m.faces.at(FACE, f)?).expect("live");
                 Ok(values([ids_value(lua, (0..face.len()).map(|corner| corner_id(m, &face, corner, kind)))?]))
@@ -2389,7 +2399,9 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // "SetFaceVertices: second argument should be an array", another count "SetFaceVertices: only 3 or 4 vertices supported";
     // every id checked before any is set, a value that is no number reading as 0; see Mesh::set_face_vertices)
     add("SetFaceVertices", method(|lua, engine, id, args| {
-        let f = id_arg(lua, engine, args, 1, FACE)?;
+        own_count(args, 2, "SetFaceVertices: expects 3 arguments")?;
+        let f = luau_int64(lua, engine, args, 1, "SetFaceVertices")?;
+        check_kind(f, FACE)?;
         let LuaValue::Table(table) = args.get(2) else { return Err(err("SetFaceVertices: second argument should be an array")) };
         let items = sequence(table);
         with_mesh(engine, id, true, |m| {
@@ -2413,7 +2425,9 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // vertex's corners)
     for (name, kind) in [("SetFaceNormals", NORMAL), ("SetFaceColors", COLOR), ("SetFaceUVs", UV)] {
         add(name, method(move |lua, engine, id, args| {
-            let f = id_arg(lua, engine, args, 1, FACE)?;
+            own_count(args, 2, "EditableMesh function: expects 2 arguments")?;
+            let f = luau_int64(lua, engine, args, 1, name)?;
+            check_kind(f, FACE)?;
             let LuaValue::Table(table) = args.get(2) else { return Err(err("EditableMesh function: second argument should be a table")) };
             let items = sequence(table);
             with_mesh(engine, id, true, |m| {
@@ -2587,8 +2601,10 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     }));
 
     // BatchSetValues / BatchGetValues: positions, normals, uvs, colours by their ids
+    // (the count, then the ids, in their own words: measured, own_count)
     add("BatchSetValues", method(|_, engine, id, args| {
-        let LuaValue::Table(ids) = args.get(1) else { return Err(err("BatchSetValues: table of ids expected")) };
+        own_count(args, 2, "BatchSetValues: expects 2 arguments (ids, values)")?;
+        let LuaValue::Table(ids) = args.get(1) else { return Err(err("BatchSetValues: ids must be an array")) };
         let LuaValue::Table(items) = args.get(2) else { return Err(err("BatchSetValues: table of values expected")) };
         let ids: Vec<i64> = ids.sequence_values::<f64>().filter_map(Result::ok).map(id_of_number).collect();
         let items: Vec<LuaValue> = items.sequence_values::<LuaValue>().filter_map(Result::ok).collect();
@@ -2628,6 +2644,10 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         })
     }));
     add("BatchGetValues", method(|lua, engine, id, args| {
+        own_count(args, 1, "BatchGetValues: expects 1 argument (ids)")?;
+        if !matches!(args.get(1), LuaValue::Table(_)) {
+            return Err(err("BatchGetValues: ids must be an array"));
+        }
         let ids = ids_of(args.get(1));
         let out = lua.create_table()?;
         with_mesh(engine, id, false, |m| {
@@ -2879,7 +2899,9 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // measured in a 0.747 client, tools/parity/probes/editable_mesh_vertex_batch.luau)
     for (name, kind) in [("GetVertexFaces", FACE), ("GetVertexNormals", NORMAL), ("GetVertexColors", COLOR), ("GetVertexUVs", UV)] {
         add(name, method(move |lua, engine, id, args| {
-            let v = id_arg(lua, engine, args, 1, VERTEX)?;
+            own_count(args, 1, "EditableMesh function: expects 1 argument")?;
+            let v = luau_int64(lua, engine, args, 1, name)?;
+            check_kind(v, VERTEX)?;
             with_mesh(engine, id, false, |m| {
                 let v = m.positions.at(VERTEX, v)?;
                 let ids: Vec<f64> = m.corners_of(v).into_iter().map(|(f, corner)| vertex_corner_id(m, f, corner, kind)).collect();
@@ -3094,6 +3116,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         ("GetVerticesWithColor", COLOR, false),
     ] {
         add(name, method(move |lua, engine, id, args| {
+            own_count(args, 1, "EditableMesh function: expects 1 argument")?;
             let a = luau_int64(lua, engine, args, 1, name)?;
             check_kind(a, kind)?;
             let ids = with_mesh(engine, id, false, |m| {

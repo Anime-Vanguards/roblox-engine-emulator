@@ -87,6 +87,48 @@
 			"why": "the client capture runs the probe as a job with no script (a LocalScript's or a Script's thread starts with its script's Name, as the server measured): its ConnectParallel outside an Actor reads \"Function Event.ConnectParallel can only be used inside scripts\", a script's \"Event.ConnectParallel: The calling script must be rooted under an Actor.\""
 		}
 	],
+	"argument_checks_emulated": [
+		{
+			"line": "AssetService.CreateEditableImage |",
+			"why": "ree's EditableImage and EditableMesh are Instances (typeof \"Instance\"), a client's Objects (typeof \"Object\"): the calls that run answer ok(Object) there; the arguments' casts match (EDITABLE-OBJECT-TYPEOF)"
+		},
+		{
+			"line": "AssetService.CreateEditableMesh |",
+			"why": "ree's EditableImage and EditableMesh are Instances (typeof \"Instance\"), a client's Objects (typeof \"Object\"): the calls that run answer ok(Object) there; the arguments' casts match (EDITABLE-OBJECT-TYPEOF)"
+		},
+		{
+			"line": "CollectionService.AddTag |",
+			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where ree raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
+		},
+		{
+			"line": "CollectionService.HasTag |",
+			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where ree raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
+		},
+		{
+			"line": "CollectionService.RemoveTag |",
+			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where ree raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
+		},
+		{
+			"line": "EditableImage.ReadPixelsBuffer |",
+			"why": "a client binds ReadPixelsBuffer and WritePixelsBuffer the Luau way: \"EditableImage:ReadPixelsBuffer expects 2 arguments\" (3 for WritePixelsBuffer), then each argument in turn (\"invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)\"); ree's Luau behaviour indexes what it is given (ARGS-PIXEL-BUFFERS)"
+		},
+		{
+			"line": "EditableImage.WritePixelsBuffer |",
+			"why": "a client binds ReadPixelsBuffer and WritePixelsBuffer the Luau way: \"EditableImage:ReadPixelsBuffer expects 2 arguments\" (3 for WritePixelsBuffer), then each argument in turn (\"invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)\"); ree's Luau behaviour indexes what it is given (ARGS-PIXEL-BUFFERS)"
+		},
+		{
+			"line": "Instance.FindFirstChild |",
+			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); ree's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
+		},
+		{
+			"line": "Instance.FindFirstChildWhichIsA |",
+			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); ree's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
+		},
+		{
+			"line": "Instance.findFirstChild |",
+			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); ree's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
+		}
+	],
 	"assembly_motion": [
 		{
 			"line": "pairs joined X1 root=X2 linear=0 -2.24999976 -2 angular=0 0 0.75 velocity=0 -4.5 -2 rotvelocity=0 0 0.75",

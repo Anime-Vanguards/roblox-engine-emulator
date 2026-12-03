@@ -1,0 +1,168 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+AnimationController.LoadAnimation | c0: Argument 1 missing or nil | n1: LoadAnimation requires an Animation object | b1: Unable to cast value to Object
+AnimationTrack.AdjustSpeed | c0: ok() | n1: ok() | b1: Unable to cast Array to float
+AnimationTrack.AdjustWeight | c0: ok() | n2: Unable to cast Array to float | b2: Unable to cast Array to float | n1: ok() | b1: Unable to cast Array to float
+AnimationTrack.GetTargetInstance | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil
+AnimationTrack.Play | c0: ok() | n3: Unable to cast Array to float | b3: Unable to cast Array to float | n2: Unable to cast Array to float | b2: Unable to cast Array to float | n1: ok() | b1: Unable to cast Array to float
+AnimationTrack.SetTargetInstance | c0: Argument 2 missing or nil | n2: Argument 1 missing or nil | b2: Unable to cast value to Object | n1: Argument 1 missing or nil
+AnimationTrack.Stop | c0: ok() | n1: ok() | b1: Unable to cast Array to float
+Animator.LoadAnimation | c0: Argument 1 missing or nil | n1: LoadAnimation requires an Animation object | b1: Unable to cast value to Object
+AssetService.CreateEditableImage | c0: ok(Object) | n1: ok(Object) | b1: Unable to cast double to Dictionary
+AssetService.CreateEditableMesh | c0: ok(Object) | n1: ok(Object) | b1: Unable to cast double to Dictionary
+AssetService.CreateDataModelContentAsync | c0: Argument 1 missing or nil | n2: Unable to cast double to Content | b2: Unable to cast double to Dictionary | n1: Argument 1 missing or nil | b1: Unable to cast double to Content
+AssetService.CreateEditableImageAsync | c0: Argument 1 missing or nil | n2: Unable to cast double to Content | b2: Unable to cast double to Dictionary | n1: Argument 1 missing or nil | b1: Unable to cast double to Content
+AssetService.CreateMeshPartAsync | c0: Argument 1 missing or nil | n2: Unable to cast double to Content | b2: Unable to cast double to Dictionary | n1: Argument 1 missing or nil | b1: Unable to cast double to Content
+AssetService.CreateSurfaceAppearanceAsync | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Dictionary
+AudioPlayer.Cancel | c0: ok(boolean) | n1: ok(boolean) | b1: Unable to cast Array to int64
+AudioPlayer.Play | c0: ok(nil) | n1: ok(nil) | b1: Unable to cast Array to double
+AudioPlayer.Stop | c0: ok(nil) | n1: ok(nil) | b1: Unable to cast Array to double
+BasePart.ApplyAngularImpulse | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+BasePart.ApplyImpulse | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+BasePart.ApplyImpulseAtPosition | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector3 | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+BasePart.CanCollideWith | c0: Argument 1 missing or nil | n1: CanCollideWith expects a BasePart argument. | b1: Unable to cast value to Object
+BasePart.Resize | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to int | n1: Argument 1 missing or nil | b1: Unable to cast string to NormalId
+BasePart.resize | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to int | n1: Argument 1 missing or nil | b1: Unable to cast string to NormalId
+CollectionService.AddTag | c0: Argument 1 missing or nil | n2: ok() | n1: ok() | b1: ok()
+CollectionService.GetCollections | c0: Argument 1 missing or nil | n1: ok(table) | b1: Unable to cast value to Object
+CollectionService.HasTag | c0: Argument 1 missing or nil | n2: ok(boolean) | n1: ok(boolean) | b1: ok(boolean)
+CollectionService.RemoveTag | c0: Argument 1 missing or nil | n2: ok() | n1: ok() | b1: ok()
+ContentProvider.PreloadAsync | c0: Argument 1 missing or nil | n2: Unable to cast double to Array | b2: Unable to cast double to Function | n1: Argument 1 missing or nil | b1: Unable to cast double to Array
+DataModel.BindToClose | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Function
+Debris.AddItem | c0: Argument 1 missing or nil | n2: Unable to cast value to Object | b2: Unable to cast Array to double | n1: ok() | b1: Unable to cast value to Object
+Debris.addItem | c0: Argument 1 missing or nil | n2: Unable to cast value to Object | b2: Unable to cast Array to double | n1: ok() | b1: Unable to cast value to Object
+EditableImage.DrawCircle | c0: Argument 5 missing or nil | n7: Unable to cast string to AntiAliasing | b7: Unable to cast string to ImageAlphaType | n6: Unable to cast string to ImageCombineType | b6: Unable to cast string to AntiAliasing | n5: Argument 5 missing or nil | b5: Unable to cast string to ImageCombineType | n4: Argument 4 missing or nil | b4: Unable to cast Array to float | n3: Argument 3 missing or nil | b3: Unable to cast Array to Color3 | n2: Argument 2 missing or nil | b2: Unable to cast Array to int | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector2
+EditableImage.DrawImage | c0: Argument 3 missing or nil | n4: Unable to cast string to ImageCombineType | b4: Unable to cast string to ImageAlphaType | n3: Argument 3 missing or nil | b3: Unable to cast string to ImageCombineType | n2: Unable to cast double to Vector2 | b2: Unable to cast value to Object | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector2
+EditableImage.DrawImageProjected | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast double to Dictionary | n2: Argument 2 missing or nil | b2: Unable to cast double to Dictionary | n1: EditableImage::DrawImageProjected Param ProjectionParams, is missing Direction | b1: Unable to cast value to Object
+EditableImage.DrawImageTransformed | c0: Argument 4 missing or nil | n5: Unable to cast value to Object | b5: Unable to cast double to Dictionary | n4: Unable to cast Array to float | b4: Unable to cast value to Object | n3: Argument 3 missing or nil | b3: Unable to cast Array to float | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector2 | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector2
+EditableImage.DrawLine | c0: Argument 5 missing or nil | n7: Unable to cast string to AntiAliasing | b7: Unable to cast string to ImageAlphaType | n6: Unable to cast string to ImageCombineType | b6: Unable to cast string to AntiAliasing | n5: Argument 5 missing or nil | b5: Unable to cast string to ImageCombineType | n4: Argument 4 missing or nil | b4: Unable to cast Array to float | n3: Argument 3 missing or nil | b3: Unable to cast Array to Color3 | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector2 | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector2
+EditableImage.DrawRectangle | c0: Argument 5 missing or nil | n6: Unable to cast string to ImageCombineType | b6: Unable to cast string to ImageAlphaType | n5: Argument 5 missing or nil | b5: Unable to cast string to ImageCombineType | n4: Argument 4 missing or nil | b4: Unable to cast Array to float | n3: Argument 3 missing or nil | b3: Unable to cast Array to Color3 | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector2 | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector2
+EditableImage.ReadPixelsBuffer | c0: EditableImage:ReadPixelsBuffer expects 2 arguments | n2: invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number) | b2: invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number) | n1: invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got nil) | b1: invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)
+EditableImage.SampleImageProjected | c0: Argument 4 missing or nil | n4: Argument 4 missing or nil | b4: Unable to cast double to Dictionary | n3: Argument 3 missing or nil | b3: Unable to cast double to Dictionary | n2: Unable to cast value to Object | b2: Unable to cast value to Object | n1: EditableImage::DrawImageProjected Param ProjectionParams, is missing Direction | b1: Unable to cast value to Object
+EditableImage.WritePixelsBuffer | c0: EditableImage:WritePixelsBuffer expects 3 arguments | n3: invalid argument #2 to 'WritePixelsBuffer' (Vector2 expected, got number) | b3: invalid argument #2 to 'WritePixelsBuffer' (Vector2 expected, got number) | n2: invalid argument #2 to 'WritePixelsBuffer' (Vector2 expected, got number) | b2: invalid argument #2 to 'WritePixelsBuffer' (Vector2 expected, got number) | n1: invalid argument #2 to 'WritePixelsBuffer' (Vector2 expected, got nil) | b1: invalid argument #2 to 'WritePixelsBuffer' (Vector2 expected, got number)
+EditableMesh.AddColor | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to float | n1: Argument 1 missing or nil | b1: Unable to cast Array to Color3
+EditableMesh.AddNormal | c0: ok(number) | n1: ok(number) | b1: Unable to cast double to Vector3
+EditableMesh.AddTriangle | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast Array to int64 | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.AddUV | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector2
+EditableMesh.AddVertex | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+EditableMesh.BatchGetValues | c0: BatchGetValues: expects 1 argument (ids) | n1: BatchGetValues: ids must be an array | b1: BatchGetValues: ids must be an array
+EditableMesh.BatchSetValues | c0: BatchSetValues: expects 2 arguments (ids, values) | n2: BatchSetValues: ids must be an array | b2: BatchSetValues: ids must be an array | n1: BatchSetValues: ids must be an array | b1: BatchSetValues: ids must be an array
+EditableMesh.GetAdjacentFaces | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetAdjacentVertices | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetBoneCFrame | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetBoneIsVirtual | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetBoneName | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetBoneParent | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetColor | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetColorAlpha | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetFaceColors | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFaceColors' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFaceColors' (int64 expected, got table)
+EditableMesh.GetFaceNormals | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFaceNormals' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFaceNormals' (int64 expected, got table)
+EditableMesh.GetFaceUVs | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFaceUVs' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFaceUVs' (int64 expected, got table)
+EditableMesh.GetFaceVertices | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFaceVertices' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFaceVertices' (int64 expected, got table)
+EditableMesh.GetFacesWithAttribute | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetFacesWithColor | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFacesWithColor' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFacesWithColor' (int64 expected, got table)
+EditableMesh.GetFacesWithNormal | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFacesWithNormal' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFacesWithNormal' (int64 expected, got table)
+EditableMesh.GetFacesWithUV | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetFacesWithUV' (int64 expected, got nil) | b1: invalid argument #2 to 'GetFacesWithUV' (int64 expected, got table)
+EditableMesh.GetNormal | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetPosition | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetUV | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVertexBoneWeights | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVertexBones | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVertexColors | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVertexColors' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVertexColors' (int64 expected, got table)
+EditableMesh.GetVertexFaceColor | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVertexFaceNormal | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVertexFaceUV | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVertexFaces | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVertexFaces' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVertexFaces' (int64 expected, got table)
+EditableMesh.GetVertexNormals | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVertexNormals' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVertexNormals' (int64 expected, got table)
+EditableMesh.GetVertexUVs | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVertexUVs' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVertexUVs' (int64 expected, got table)
+EditableMesh.GetVerticesWithAttribute | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.GetVerticesWithColor | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVerticesWithColor' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVerticesWithColor' (int64 expected, got table)
+EditableMesh.GetVerticesWithNormal | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVerticesWithNormal' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVerticesWithNormal' (int64 expected, got table)
+EditableMesh.GetVerticesWithUV | c0: EditableMesh function: expects 1 argument | n1: invalid argument #2 to 'GetVerticesWithUV' (int64 expected, got nil) | b1: invalid argument #2 to 'GetVerticesWithUV' (int64 expected, got table)
+EditableMesh.RemoveBone | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.RemoveFace | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.ResetNormal | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetBoneCFrame | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to CoordinateFrame | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetBoneIsVirtual | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to bool | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetBoneName | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetBoneParent | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetColor | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to Color3 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetColorAlpha | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast Array to float | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetFaceColors | c0: EditableMesh function: expects 2 arguments | n2: invalid argument #2 to 'SetFaceColors' (int64 expected, got table) | b2: invalid argument #2 to 'SetFaceColors' (int64 expected, got table) | n1: invalid argument #2 to 'SetFaceColors' (int64 expected, got nil) | b1: invalid argument #2 to 'SetFaceColors' (int64 expected, got table)
+EditableMesh.SetFaceNormals | c0: EditableMesh function: expects 2 arguments | n2: invalid argument #2 to 'SetFaceNormals' (int64 expected, got table) | b2: invalid argument #2 to 'SetFaceNormals' (int64 expected, got table) | n1: invalid argument #2 to 'SetFaceNormals' (int64 expected, got nil) | b1: invalid argument #2 to 'SetFaceNormals' (int64 expected, got table)
+EditableMesh.SetFaceUVs | c0: EditableMesh function: expects 2 arguments | n2: invalid argument #2 to 'SetFaceUVs' (int64 expected, got table) | b2: invalid argument #2 to 'SetFaceUVs' (int64 expected, got table) | n1: invalid argument #2 to 'SetFaceUVs' (int64 expected, got nil) | b1: invalid argument #2 to 'SetFaceUVs' (int64 expected, got table)
+EditableMesh.SetFaceVertices | c0: SetFaceVertices: expects 3 arguments | n2: invalid argument #2 to 'SetFaceVertices' (int64 expected, got table) | b2: invalid argument #2 to 'SetFaceVertices' (int64 expected, got table) | n1: invalid argument #2 to 'SetFaceVertices' (int64 expected, got nil) | b1: invalid argument #2 to 'SetFaceVertices' (int64 expected, got table)
+EditableMesh.SetFacsBonePose | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast double to CoordinateFrame | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast string to FacsActionUnit
+EditableMesh.SetNormal | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector3 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetPosition | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector3 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetUV | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Vector2 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetVertexBoneWeights | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Array | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetVertexBones | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Array | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetVertexFaceColor | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast Array to int64 | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetVertexFaceNormal | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast Array to int64 | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EditableMesh.SetVertexFaceUV | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast Array to int64 | n2: Argument 2 missing or nil | b2: Unable to cast Array to int64 | n1: Argument 1 missing or nil | b1: Unable to cast Array to int64
+EncodingService.CompressBuffer | c0: Argument 2 missing or nil | n3: Unable to cast string to CompressionAlgorithm | b3: Unable to cast Array to int | n2: Argument 2 missing or nil | b2: Unable to cast string to CompressionAlgorithm | n1: Argument 1 missing or nil | b1: Argument 1 missing or nil
+EncodingService.DecompressBuffer | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast string to CompressionAlgorithm | n1: Argument 1 missing or nil | b1: Argument 1 missing or nil
+EncodingService.GetDecompressedBufferSize | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast string to CompressionAlgorithm | n1: Argument 1 missing or nil | b1: Argument 1 missing or nil
+GeneratedFolder.SetPrimaryPart | c0: Argument 1 missing or nil | n1: ok() | b1: Unable to cast value to Object
+HttpService.GenerateGUID | c0: ok(string) | n1: ok(string) | b1: Unable to cast Array to bool
+HttpService.JSONEncode | c0: Argument 1 missing or nil | n1: ok(string)
+Humanoid.LoadAnimation | c0: Argument 1 missing or nil | n1: LoadAnimation requires an Animation object | b1: Unable to cast value to Object
+Humanoid.loadAnimation | c0: Argument 1 missing or nil | n1: LoadAnimation requires an Animation object | b1: Unable to cast value to Object
+InsertService.CreateMeshPartAsync | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast string to RenderFidelity | n2: Argument 2 missing or nil | b2: Unable to cast string to CollisionFidelity | n1: Argument 1 missing or nil | b1: Unable to cast double to ContentId
+Instance.FindFirstChild | c0: Argument 1 missing or nil | n2: Argument 1 missing or nil | b2: Unable to cast Array to bool | n1: Argument 1 missing or nil
+Instance.FindFirstChildWhichIsA | c0: Argument 1 missing or nil | n2: Argument 1 missing or nil | b2: Unable to cast Array to bool | n1: Argument 1 missing or nil
+Instance.findFirstChild | c0: Argument 1 missing or nil | n2: Argument 1 missing or nil | b2: Unable to cast Array to bool | n1: Argument 1 missing or nil
+Lighting.SetMinutesAfterMidnight | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to double
+Lighting.setMinutesAfterMidnight | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to double
+LogService.GetLogger | c0: missing argument #2 to 'GetLogger' (string expected) | n1: invalid argument #2 to 'GetLogger' (string expected, got nil)
+MeshPart.ApplyMesh | c0: Argument 1 missing or nil | n1: ApplyMesh requires an MeshPart object | b1: Unable to cast value to Object
+Model.MoveTo | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+Model.ScaleTo | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to float
+Model.TranslateBy | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+Model.move | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+Model.moveTo | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+ParticleEmitter.Emit | c0: ok() | n1: ok() | b1: Unable to cast Array to int
+Path2D.GetControlPoint | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int
+Path2D.GetPositionOnCurve | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to float
+Path2D.GetPositionOnCurveArcLength | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to float
+Path2D.GetTangentOnCurve | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to float
+Path2D.GetTangentOnCurveArcLength | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to float
+Path2D.InsertControlPoint | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Path2DControlPoint | n1: Argument 1 missing or nil | b1: Unable to cast Array to int
+Path2D.RemoveControlPoint | c0: Argument 1 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast Array to int
+Path2D.UpdateControlPoint | c0: Argument 2 missing or nil | n2: Argument 2 missing or nil | b2: Unable to cast double to Path2DControlPoint | n1: Argument 1 missing or nil | b1: Unable to cast Array to int
+PhysicsService.CollisionGroupContainsPart | c0: Argument 2 missing or nil | n2: Argument 1 missing or nil | b2: Unable to cast value to Object | n1: Argument 1 missing or nil
+Players.GetPlayerFromCharacter | c0: Argument 1 missing or nil | n1: ok(nil) | b1: Unable to cast value to Object
+Players.playerFromCharacter | c0: Argument 1 missing or nil | n1: ok(nil) | b1: Unable to cast value to Object
+RemoteEvent.FireClient | c0: Argument 1 missing or nil | n2: Unable to cast value to Object | n1: ok() | b1: Unable to cast value to Object
+RemoteFunction.InvokeClient | c0: Argument 1 missing or nil | n2: Unable to cast value to Object | n1: Argument 1 missing or nil | b1: Unable to cast value to Object
+RunService.BindToAnimation | c0: Argument 1 missing or nil | n3: Unable to cast string to StepFrequency | b3: Unable to cast Array to int | n2: Unable to cast double to Function | b2: Unable to cast string to StepFrequency | n1: Argument 1 missing or nil | b1: Unable to cast double to Function
+RunService.BindToAnimationParallel | c0: Argument 1 missing or nil | n3: Unable to cast string to StepFrequency | b3: Unable to cast Array to int | n2: Unable to cast double to Function | b2: Unable to cast string to StepFrequency | n1: Argument 1 missing or nil | b1: Unable to cast double to Function
+RunService.BindToRenderStep | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast double to Function | n2: Argument 2 missing or nil | b2: Unable to cast Array to int | n1: Argument 1 missing or nil
+RunService.BindToSimulation | c0: Argument 1 missing or nil | n3: Unable to cast string to StepFrequency | b3: Unable to cast Array to int | n2: Unable to cast double to Function | b2: Unable to cast string to StepFrequency | n1: Argument 1 missing or nil | b1: Unable to cast double to Function
+RunService.BindToSimulationParallel | c0: Argument 1 missing or nil | n3: Unable to cast string to StepFrequency | b3: Unable to cast Array to int | n2: Unable to cast double to Function | b2: Unable to cast string to StepFrequency | n1: Argument 1 missing or nil | b1: Unable to cast double to Function
+SoundService.PlayLocalSound | c0: Argument 1 missing or nil | n1: SoundService:PlayLocalSound expects a Sound object. | b1: Unable to cast value to Object
+TextService.GetTextSize | c0: Argument 4 missing or nil | n4: Argument 4 missing or nil | b4: Unable to cast double to Vector2 | n3: Argument 3 missing or nil | b3: Unable to cast string to Font | n2: Argument 2 missing or nil | b2: Unable to cast Array to int | n1: Argument 1 missing or nil
+TweenService.GetValue | c0: Argument 3 missing or nil | n3: Argument 3 missing or nil | b3: Unable to cast string to EasingDirection | n2: Argument 2 missing or nil | b2: Unable to cast string to EasingStyle | n1: Argument 1 missing or nil | b1: Unable to cast Array to float
+TweenService.SmoothDamp | c0: Argument 4 missing or nil | n6: Unable to cast Array to float | b6: Unable to cast Array to float | n5: Unable to cast Array to float | b5: Unable to cast Array to float | n4: Argument 4 missing or nil | b4: Unable to cast Array to float | n3: Argument 3 missing or nil | n2: Argument 2 missing or nil | n1: Argument 1 missing or nil
+UnreliableRemoteEvent.FireClient | c0: Argument 1 missing or nil | n2: Unable to cast value to Object | n1: ok() | b1: Unable to cast value to Object
+WireframeHandleAdornment.AddText | c0: Argument 2 missing or nil | n3: Argument 2 missing or nil | b3: Unable to cast Array to int | n2: Argument 2 missing or nil | n1: Argument 1 missing or nil | b1: Unable to cast double to Vector3
+valid AdjustSpeed float: ok()
+valid AdjustWeight float float: ok()
+valid Stop float: ok()
+valid AddItem Instance double: ok()
+valid SetMinutesAfterMidnight double: ok()
+valid GenerateGUID bool: ok(string)
+valid FindFirstChild string bool: ok(Instance)
+valid FindFirstChildWhichIsA string bool: ok(Instance)
+valid MoveTo Vector3: ok()
+valid TranslateBy Vector3: ok()
+valid ApplyImpulse Vector3: ok()
+valid Resize NormalId int: ok(boolean)
+valid GetPlayerFromCharacter Instance: ok(nil)
+valid GetPlayerFromCharacter nil: ok(nil)
+valid GetValue float EasingStyle EasingDirection: ok(number)
+valid GetTextSize string int Font Vector2: ok(Vector2)
+valid CollisionGroupContainsPart string Instance: ok(boolean)
+valid CanCollideWith Instance: CanCollideWith expects both parts to be descendants of the same WorldRoot.
+valid JSONEncode Variant: ok(string)

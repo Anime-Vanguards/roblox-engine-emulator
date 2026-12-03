@@ -2370,6 +2370,14 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
                 if let Err(refused) = crate::loopback::wire::capture_all(lua, engine, &arguments, args.0.len()) {
                     return refused.raise();
                 }
+                // (FireClient's player is cast next, a parentless remote's too: no argument at all "Argument 1 missing or nil", a value
+                // no Instance "Unable to cast value to Object"; measured, a 0.747 playing client: argument_checks_emulated.luau)
+                if skip == 2 {
+                    if args.len() < 2 {
+                        return super::lua::raise("Argument 1 missing or nil");
+                    }
+                    super::lua::arguments::object_cast(engine, args.get(1))?;
+                }
                 if engine.state.borrow().dom.at(id).parent.is_none() {
                     return Ok(none());
                 }
@@ -2427,13 +2435,20 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
         // JSONEncode / JSONDecode as a playing client runs them (json.rs), and the disabled requests; their errors carry
         // no position, as Roblox raises them
         if let Some(n) = name(reflection, "JSONEncode") {
-            behaviors.add_method(http, n, method(|lua, engine, _, args| match json::encode_counted(lua, engine, args.get(1)) {
-                Ok(encoded) => {
-                    // (priced by what it wrote: cost.rs json)
-                    engine.state.borrow().sched.charge(json::priced(encoded.result.len(), encoded.values, false));
-                    Ok(values([string_value(lua, &encoded.result)?]))
+            // (no argument at all raises "Argument 1 missing or nil", where nil itself encodes: measured, a 0.747 playing client and a
+            // server, tools/parity/probes/argument_checks_emulated.luau)
+            behaviors.add_method(http, n, method(|lua, engine, _, args| {
+                if args.len() < 2 {
+                    return super::lua::raise("Argument 1 missing or nil");
                 }
-                Err(refused) => refused.raise(),
+                match json::encode_counted(lua, engine, args.get(1)) {
+                    Ok(encoded) => {
+                        // (priced by what it wrote: cost.rs json)
+                        engine.state.borrow().sched.charge(json::priced(encoded.result.len(), encoded.values, false));
+                        Ok(values([string_value(lua, &encoded.result)?]))
+                    }
+                    Err(refused) => refused.raise(),
+                }
             }));
         }
         if let Some(n) = name(reflection, "JSONDecode") {

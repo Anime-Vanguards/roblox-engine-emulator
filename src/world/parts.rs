@@ -614,7 +614,11 @@ pub fn install(engine: &Rc<Engine>) {
         }));
     }
     add(base_part, "CanCollideWith", method(move |_, engine, id, args| {
-        let Some(other) = object_argument(args, 1)? else { return raise("Argument 1 missing or nil") };
+        // (nil itself: "CanCollideWith expects a BasePart argument.", measured, a 0.747 playing client and a server,
+        // tools/parity/probes/argument_checks_emulated.luau)
+        let Some(other) = object_argument(args, 1)? else {
+            return raise(if args.len() < 2 { "Argument 1 missing or nil" } else { "CanCollideWith expects a BasePart argument." });
+        };
         Ok(values([LuaValue::Boolean(can_collide_with(engine, id, other)?)]))
     }));
     add(base_part, "GetClosestPointOnSurface", method(|lua, engine, id, args| {

@@ -931,6 +931,11 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         let values: Vec<LuaValue> = values.collect();
         crate::loopback::wire::capture_all(lua, &e, &values, height).map(|_| LuaMultiValue::new()).or_else(super::bindable::Refused::raise)
     })?)?;
+    // An Object parameter's cast, for the Luau remotes that cast their player after their arguments' copy (arguments.rs object_cast)
+    let e = engine.clone();
+    r.set("ObjectCast", super::wrapped(lua, engine, "ObjectCast", move |_, values| {
+        super::arguments::object_cast(&e, &values.into_iter().next().unwrap_or(LuaValue::Nil)).map(|_| LuaMultiValue::new())
+    })?)?;
     let e = engine.clone();
     r.set("CopiedArguments", super::wrapped(lua, engine, "CopiedArguments", move |lua, values| {
         let height = values.len() + 1;

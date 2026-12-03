@@ -1584,8 +1584,8 @@ local function IsPlayer(Value)
 end
 
 for _, Class in { "RemoteEvent", "UnreliableRemoteEvent" } do
-	Method(Class, "FireClient", function(Self, Player, ...)
-		R.Sendable(select("#", ...) + 2, ...) if Self.Parent and not IsPlayer(Player) then -- (the arguments first; a parentless remote checks nothing: remote_call_order.luau)
+	Method(Class, "FireClient", function(Self, ...)
+		local Player = ... R.Sendable(select("#", ...) + 1, select(2, ...)) if select("#", ...) == 0 then error("Argument 1 missing or nil", 0) end R.ObjectCast(Player) if Self.Parent and not IsPlayer(Player) then -- (the arguments, the player's cast (argument_checks_emulated.luau); a parentless remote checks nothing more: remote_call_order.luau)
 			error("FireClient: player argument must be a Player object", 0)
 		end
 		if Self.Parent then Missing(Class, "FireClient") end
@@ -1599,7 +1599,7 @@ Method("RemoteFunction", "InvokeServer", function(Self, ...)
 	R.Sendable(select("#", ...) + 1, ...) if Self.Parent then error("InvokeServer can only be called from the client", 0) end if not coroutine.isyieldable() then error("thread is not yieldable", 0) end return coroutine.yield() -- (the arguments, the side, then the refusal; a parentless one waits: remote_call_order.luau)
 end)
 Method("RemoteFunction", "InvokeClient", function(Self, Player, ...)
-	R.Sendable(select("#", ...) + 2, ...) if Player == nil then error("Argument 1 missing or nil", 0) elseif not IsPlayer(Player) then -- (the arguments, the player, then the refusal: remote_call_order.luau)
+	R.Sendable(select("#", ...) + 2, ...) if Player == nil then error("Argument 1 missing or nil", 0) elseif R.ObjectCast(Player) or not IsPlayer(Player) then -- (the arguments, the player, then the refusal: remote_call_order.luau, argument_checks_emulated.luau)
 		error("Argument 1 is invalid: expected 'Player' instance type", 0)
 	end
 	if not coroutine.isyieldable() then error("thread is not yieldable", 0) end if not Self.Parent then return coroutine.yield() end if Player.Parent == Players then Missing("RemoteFunction", "InvokeClient")

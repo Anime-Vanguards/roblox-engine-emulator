@@ -2052,7 +2052,7 @@ end)
 Method("RemoteFunction", "InvokeClient", function(Self, Player, ...)
 	R.Sendable(select("#", ...) + 2, ...) if Player == nil then
 		error("Argument 1 missing or nil", 0)
-	elseif typeof(Player) ~= "Instance" or not Player:IsA("Player") then
+	elseif R.ObjectCast(Player) or typeof(Player) ~= "Instance" or not Player:IsA("Player") then -- (a value no Instance: "Unable to cast value to Object", argument_checks_emulated.luau)
 		error("Argument 1 is invalid: expected 'Player' instance type", 0)
 	elseif Self.Parent then
 		error("InvokeClient can only be called from the server", 0)
@@ -2234,7 +2234,7 @@ Method("CollectionService", "GetCollection", function(_, ...)
 	return {}
 end)
 Method("CollectionService", "GetCollections", function(_, ...)
-	CastAll({ { "Instance" } }, ...)
+	-- (cast as a client casts it, nil itself taken: lua/arguments.rs CHECKED_EMULATED)
 	return R.CollectionHandles((...))
 end)
 
@@ -2252,9 +2252,9 @@ end)
 local Loggers = {}
 local LoggerKinds = { Info = "info", Warn = "warn", Error = "error" }
 local LoggerTypes = { [Enum.MessageType.MessageOutput] = "print", [Enum.MessageType.MessageInfo] = "info", [Enum.MessageType.MessageWarning] = "warn", [Enum.MessageType.MessageError] = "error" }
-Method("LogService", "GetLogger", function(_, Name)
-	if type(Name) ~= "string" and type(Name) ~= "number" then
-		error("missing argument #2 to 'GetLogger' (string expected)", ScriptLevel(2))
+Method("LogService", "GetLogger", function(_, ...)
+	local Name = ... if type(Name) ~= "string" and type(Name) ~= "number" then -- (nil itself is "invalid argument", measured: argument_checks_emulated.luau)
+		error(if select("#", ...) == 0 then "missing argument #2 to 'GetLogger' (string expected)" else `invalid argument #2 to 'GetLogger' (string expected, got {typeof(Name)})`, ScriptLevel(2))
 	end
 	Name = tostring(Name)
 	local Found = Loggers[Name]
@@ -2456,8 +2456,8 @@ Method("Beam", "SetTextureOffset", function(_, ...)
 	CastAll({ { "float", 0 } }, ...)
 end)
 -- (a GeneratedFolder has no PrimaryPart to read)
-Method("GeneratedFolder", "SetPrimaryPart", function(_, ...)
-	CastAll({ { "Instance" } }, ...)
+Method("GeneratedFolder", "SetPrimaryPart", function()
+	-- (cast as a client casts it, nil itself taken: lua/arguments.rs CHECKED_EMULATED)
 end)
 -- (a Dialog's players are those talking with it: the Dialog GUI's, so none)
 Method("Dialog", "GetCurrentPlayers", function()

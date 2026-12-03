@@ -156,6 +156,11 @@ pub fn install(lua: &Lua, engine: &Rc<Engine>, side: Side) -> LuaResult<()> {
         if let Some(fire_client) = name("FireClient") {
             behaviors.add_method(class, fire_client, crate::services::method(move |lua, engine, id, args| {
                 let captured = captured(lua, engine, args, 2)?;
+                // (the player's cast, as a client's and a server's: argument_checks_emulated.luau)
+                if args.len() < 2 {
+                    return raise("Argument 1 missing or nil");
+                }
+                crate::lua::arguments::object_cast(engine, args.get(1))?;
                 if parentless(engine, id) {
                     return Ok(none());
                 }
@@ -347,6 +352,8 @@ fn invoke(lua: &Lua, engine: &Rc<Engine>, side: Side, args: Args) -> Ret {
     let captured = wire::capture_iter(lua, engine, args.0.iter().skip(skip), height).or_else(bindable::Refused::raise)?;
     let player = if client_call { None } else { is_player(engine, args.get(2)) };
     if !client_call && player.is_none() {
+        // (a value no Instance: "Unable to cast value to Object", argument_checks_emulated.luau)
+        crate::lua::arguments::object_cast(engine, args.get(2))?;
         return raise(if args.get(2).is_nil() { "Argument 1 missing or nil" } else { "Argument 1 is invalid: expected 'Player' instance type" });
     }
     let parented = !parentless(engine, remote);

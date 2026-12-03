@@ -1889,6 +1889,11 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }
     if let (Some(service), Some(member)) = (reflection.class_id("SoundService"), reflection.name_id("PlayLocalSound")) {
         behaviors.add_method(service, member, method(|_, engine, _, args| {
+            // (nil itself: "SoundService:PlayLocalSound expects a Sound object.", measured, a 0.747 playing client:
+            // tools/parity/probes/argument_checks_emulated.luau)
+            if args.len() >= 2 && args.get(1).is_nil() {
+                return crate::lua::raise("SoundService:PlayLocalSound expects a Sound object.");
+            }
             play_local(engine, args);
             Ok(none())
         }));

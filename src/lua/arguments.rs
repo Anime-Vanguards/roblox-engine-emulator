@@ -1,6 +1,7 @@
 //! What a client checks of a reflected method's arguments before the method does anything, for the methods ree has no behaviour
 //! of its own for (lua/instance.rs unimplemented_function) and the stand-ins that take whatever they are given
-//! ([`CHECKED_STAND_INS`]). The methods ree emulates cast their own.
+//! ([`CHECKED_STAND_INS`]), and before the emulated methods whose behaviours cast less than a client does ([`CHECKED_EMULATED`]).
+//! The other methods ree emulates cast their own.
 //!
 //! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2), alike on the two: every method
 //! data/reflection.json lists that takes arguments and could be reached (969 of 1,022), called with nothing, and parameter by
@@ -29,6 +30,7 @@
 
 use std::rc::Rc;
 
+use lune_roblox::datatypes::types as lune;
 use mlua::prelude::*;
 
 use super::{
@@ -44,7 +46,7 @@ pub(crate) const METHOD_ARGUMENTS: &[(&str, &str, &str, &str)] = include!("metho
 
 /// The stand-ins of the engine's own Rust and Luau, which answer without looking at what they are given, or at less of it than a client
 /// does: their calls are checked as an unemulated method's are. A host's layer that replaces one takes its calls as they come
-/// (services::Behaviors). The emulated methods are not among them: those cast their own arguments.
+/// (services::Behaviors). The emulated methods are [`CHECKED_EMULATED`].
 pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("AssetService", "LoadAssetAsync"),
     ("BadgeService", "GetBadgeInfoAsync"), ("BadgeService", "UserHasBadgeAsync"),
@@ -75,10 +77,64 @@ pub(crate) const CHECKED_STAND_INS: &[(&str, &str)] = &[
     ("UserService", "GetUserInfosByUserIdsAsync"),
 ];
 
-/// Whether the calls of a behaviour for `method` are checked for it: one of [`CHECKED_STAND_INS`], or a method the run's side refuses
-/// (lua/sides.rs)
+/// The emulated methods whose behaviours cast less of their arguments than a client does: their calls are checked as an unemulated
+/// method's are, then the behaviour runs with them (measured in a 0.747 playing client and a server, alike, two captures of each:
+/// tools/parity/probes/argument_checks_emulated.luau). Sorted by the two names. A host's layer that replaces one takes its calls as
+/// they come.
+pub(crate) const CHECKED_EMULATED: &[(&str, &str)] = &[
+    ("AnimationController", "LoadAnimation"),
+    ("AnimationTrack", "AdjustSpeed"), ("AnimationTrack", "AdjustWeight"), ("AnimationTrack", "GetTargetInstance"), ("AnimationTrack", "Play"),
+    ("AnimationTrack", "SetTargetInstance"), ("AnimationTrack", "Stop"),
+    ("Animator", "LoadAnimation"),
+    ("AssetService", "CreateDataModelContentAsync"), ("AssetService", "CreateEditableImage"), ("AssetService", "CreateEditableImageAsync"),
+    ("AssetService", "CreateEditableMesh"), ("AssetService", "CreateMeshPartAsync"), ("AssetService", "CreateSurfaceAppearanceAsync"),
+    ("AudioPlayer", "Cancel"), ("AudioPlayer", "Play"), ("AudioPlayer", "Stop"),
+    ("BasePart", "ApplyAngularImpulse"), ("BasePart", "ApplyImpulse"), ("BasePart", "ApplyImpulseAtPosition"), ("BasePart", "CanCollideWith"),
+    ("BasePart", "Resize"), ("BasePart", "resize"),
+    ("CollectionService", "GetCollections"),
+    ("ContentProvider", "PreloadAsync"),
+    ("DataModel", "BindToClose"),
+    ("Debris", "AddItem"), ("Debris", "addItem"),
+    ("EditableImage", "DrawCircle"), ("EditableImage", "DrawImage"), ("EditableImage", "DrawImageProjected"), ("EditableImage", "DrawImageTransformed"),
+    ("EditableImage", "DrawLine"), ("EditableImage", "DrawRectangle"), ("EditableImage", "SampleImageProjected"),
+    ("EditableMesh", "AddColor"), ("EditableMesh", "AddNormal"), ("EditableMesh", "AddTriangle"), ("EditableMesh", "AddUV"), ("EditableMesh", "AddVertex"),
+    ("EditableMesh", "GetAdjacentFaces"), ("EditableMesh", "GetAdjacentVertices"), ("EditableMesh", "GetBoneCFrame"), ("EditableMesh", "GetBoneIsVirtual"),
+    ("EditableMesh", "GetBoneName"), ("EditableMesh", "GetBoneParent"), ("EditableMesh", "GetColor"), ("EditableMesh", "GetColorAlpha"),
+    ("EditableMesh", "GetFacesWithAttribute"), ("EditableMesh", "GetNormal"), ("EditableMesh", "GetPosition"), ("EditableMesh", "GetUV"),
+    ("EditableMesh", "GetVertexBoneWeights"), ("EditableMesh", "GetVertexBones"), ("EditableMesh", "GetVertexFaceColor"),
+    ("EditableMesh", "GetVertexFaceNormal"), ("EditableMesh", "GetVertexFaceUV"), ("EditableMesh", "GetVerticesWithAttribute"),
+    ("EditableMesh", "RemoveBone"), ("EditableMesh", "RemoveFace"), ("EditableMesh", "ResetNormal"), ("EditableMesh", "SetBoneCFrame"),
+    ("EditableMesh", "SetBoneIsVirtual"), ("EditableMesh", "SetBoneName"), ("EditableMesh", "SetBoneParent"), ("EditableMesh", "SetColor"),
+    ("EditableMesh", "SetColorAlpha"), ("EditableMesh", "SetFacsBonePose"), ("EditableMesh", "SetNormal"), ("EditableMesh", "SetPosition"),
+    ("EditableMesh", "SetUV"), ("EditableMesh", "SetVertexBoneWeights"), ("EditableMesh", "SetVertexBones"), ("EditableMesh", "SetVertexFaceColor"),
+    ("EditableMesh", "SetVertexFaceNormal"), ("EditableMesh", "SetVertexFaceUV"),
+    ("EncodingService", "CompressBuffer"), ("EncodingService", "DecompressBuffer"), ("EncodingService", "GetDecompressedBufferSize"),
+    ("GeneratedFolder", "SetPrimaryPart"),
+    ("HttpService", "GenerateGUID"),
+    ("Humanoid", "LoadAnimation"),
+    ("InsertService", "CreateMeshPartAsync"),
+    ("Lighting", "SetMinutesAfterMidnight"),
+    ("MeshPart", "ApplyMesh"),
+    ("Model", "MoveTo"), ("Model", "ScaleTo"), ("Model", "TranslateBy"), ("Model", "move"),
+    ("ParticleEmitter", "Emit"),
+    ("Path2D", "GetControlPoint"), ("Path2D", "GetPositionOnCurve"), ("Path2D", "GetPositionOnCurveArcLength"), ("Path2D", "GetTangentOnCurve"),
+    ("Path2D", "GetTangentOnCurveArcLength"), ("Path2D", "InsertControlPoint"), ("Path2D", "RemoveControlPoint"), ("Path2D", "UpdateControlPoint"),
+    ("PhysicsService", "CollisionGroupContainsPart"),
+    ("Players", "GetPlayerFromCharacter"),
+    ("RunService", "BindToAnimation"), ("RunService", "BindToAnimationParallel"), ("RunService", "BindToRenderStep"), ("RunService", "BindToSimulation"),
+    ("RunService", "BindToSimulationParallel"),
+    ("SoundService", "PlayLocalSound"),
+    ("TextService", "GetTextSize"),
+    ("TweenService", "GetValue"), ("TweenService", "SmoothDamp"),
+    ("WireframeHandleAdornment", "AddText"),
+];
+
+/// Whether the calls of a behaviour for `method` are checked for it: one of [`CHECKED_STAND_INS`] or [`CHECKED_EMULATED`], or a method
+/// the run's side refuses (lua/sides.rs)
 pub(crate) fn is_checked_stand_in(engine: &Engine, class: &str, method: &str) -> bool {
-    CHECKED_STAND_INS.contains(&(class, method)) || sides::refused(engine, class, method).is_some()
+    CHECKED_STAND_INS.contains(&(class, method))
+        || CHECKED_EMULATED.binary_search(&(class, method)).is_ok()
+        || sides::refused(engine, class, method).is_some()
 }
 
 /// Marks the core's Rust behaviours whose calls are checked for them ([`is_checked_stand_in`]), before a host's layers, whose
@@ -86,7 +142,7 @@ pub(crate) fn is_checked_stand_in(engine: &Engine, class: &str, method: &str) ->
 pub(crate) fn check_stand_ins(engine: &Engine) {
     let mut behaviors = engine.behaviors.borrow_mut();
     let refused = sides::methods().filter(|&(class, method)| sides::refused(engine, class, method).is_some());
-    for (class, method) in CHECKED_STAND_INS.iter().copied().chain(refused) {
+    for (class, method) in CHECKED_STAND_INS.iter().chain(CHECKED_EMULATED).copied().chain(refused) {
         if let (Some(class), Some(method)) = (engine.class_id(class), engine.reflection.name_id(method)) {
             behaviors.check_arguments(class, method);
         }
@@ -282,7 +338,7 @@ impl Signature {
                 match value {
                     LuaValue::String(_) => true,
                     LuaValue::Number(_) | LuaValue::Integer(_) => !self.yields,
-                    _ => typeof_value(engine, value) == "Content",
+                    _ => is_datatype(engine, value, "Content"),
                 },
                 "Content",
             ),
@@ -293,7 +349,7 @@ impl Signature {
             Kind::Datatype(of, name, text) => (
                 match value {
                     LuaValue::String(value) => text.takes(&value.as_bytes()),
-                    _ => typeof_value(engine, value) == of,
+                    _ => is_datatype(engine, value, of),
                 },
                 name,
             ),
@@ -536,6 +592,13 @@ fn number_length(text: &[u8]) -> usize {
     }
 }
 
+/// What an Object parameter of a method that does not yield takes: nil, an Instance, or a value a client casts to null; anything else
+/// raises "Unable to cast value to Object". For the behaviours that cast their own player after their arguments' copy, as a client
+/// casts it (the remotes' FireClient and InvokeClient: tools/parity/probes/argument_checks_emulated.luau)
+pub(crate) fn object_cast(engine: &Engine, value: &LuaValue) -> Result<(), Flow> {
+    if value.is_nil() || super::instance_id(value).is_some() || null(engine, value) { Ok(()) } else { raise("Unable to cast value to Object") }
+}
+
 /// [`convert::int64_argument`]'s cast, named `name`; a User parameter takes a User too (lua/users.rs)
 fn whole(engine: &Engine, value: &LuaValue, name: &str) -> Result<(), Flow> {
     match value {
@@ -544,6 +607,21 @@ fn whole(engine: &Engine, value: &LuaValue, name: &str) -> Result<(), Flow> {
         LuaValue::String(_) if convert::int64_argument(engine, value, 0).is_ok() => Ok(()),
         _ => raise(format!("Unable to cast {} to {name}", cast_name(engine, value))),
     }
+}
+
+/// Whether `value`'s typeof is `of`: the common datatypes by their own type (an emulated method's Vector3, Vector2, Color3, CFrame,
+/// UDim2 and Content arguments, in loops that draw or build meshes), anything else by asking typeof, which calls into Luau
+fn is_datatype(engine: &Engine, value: &LuaValue, of: &str) -> bool {
+    let quick = match (value, of) {
+        (LuaValue::Vector(_), _) => Some(of == "Vector3"),
+        (LuaValue::UserData(data), "Vector2") => data.is::<lune::Vector2>().then_some(true),
+        (LuaValue::UserData(data), "Color3") => data.is::<lune::Color3>().then_some(true),
+        (LuaValue::UserData(data), "CFrame") => data.is::<lune::CFrame>().then_some(true),
+        (LuaValue::UserData(data), "UDim2") => data.is::<lune::UDim2>().then_some(true),
+        (LuaValue::UserData(data), "Content") => data.is::<super::types::LContent>().then_some(true),
+        _ => None,
+    };
+    quick.unwrap_or_else(|| typeof_value(engine, value) == of)
 }
 
 /// A value's name in "Unable to cast <value> to <type>"
@@ -618,10 +696,11 @@ mod tests {
         }
     }
 
-    /// Every stand-in whose arguments are checked is a method the table lists parameters of
+    /// Every stand-in or emulated method whose arguments are checked is a method the table lists parameters of
     #[test]
     fn checked_stand_ins_have_parameters() {
-        for &(class, method) in CHECKED_STAND_INS {
+        assert!(CHECKED_EMULATED.is_sorted(), "CHECKED_EMULATED is looked up by its order");
+        for &(class, method) in CHECKED_STAND_INS.iter().chain(CHECKED_EMULATED) {
             let at = METHOD_ARGUMENTS.binary_search_by(|&(a, b, ..)| (a, b).cmp(&(class, method))).unwrap_or_else(|_| panic!("{class}.{method} is not listed"));
             assert!(METHOD_ARGUMENTS[at].2.split_whitespace().any(|word| word != "yields"), "{class}.{method}");
         }
@@ -640,6 +719,32 @@ mod tests {
         let (class, name) = (engine.class_id("UserInputService").unwrap(), reflection.name_id("IsKeyDown").unwrap());
         engine.behaviors.borrow_mut().add_method(class, name, Rc::new(|_, _, _, _| Ok(super::super::none())));
         assert!(!checked("UserInputService", "IsKeyDown"));
+    }
+
+    /// The datatypes [`is_datatype`] knows by their own type are those typeof names so
+    #[test]
+    fn quick_datatypes_are_what_typeof_says() {
+        let engine = crate::Engine::new(crate::Options::default()).unwrap();
+        let lua = Lua::new();
+        crate::lua::start(&lua, &engine).unwrap();
+        // (a script's environment, which has the datatypes)
+        let script = {
+            let mut state = engine.state.borrow_mut();
+            let class = engine.reflection.class_id("ModuleScript").unwrap();
+            crate::instance::create_named(&mut state, &engine.reflection, class, "Test")
+        };
+        let values: Vec<LuaValue> = lua
+            .load("return Vector3.one, Vector2.one, Color3.new(), CFrame.identity, UDim2.new(), Content.fromUri('rbxassetid://1'), UDim.new(), Vector3int16.new(), Rect.new(), NumberRange.new(1), 5, 'x', {}, Instance.new('Folder')")
+            .set_environment(super::super::modules::environment(&lua, &engine, script).unwrap())
+            .eval::<LuaMultiValue>()
+            .unwrap()
+            .into_iter()
+            .collect();
+        for value in &values {
+            for of in ["Vector3", "Vector2", "Color3", "CFrame", "UDim2", "Content", "UDim", "Vector3int16", "Rect"] {
+                assert_eq!(is_datatype(&engine, value, of), typeof_value(&engine, value) == of, "{} as {of}", typeof_value(&engine, value));
+            }
+        }
     }
 
     /// How far C's strtod reads (measured: tools/parity/probes/argument_checks.luau)
