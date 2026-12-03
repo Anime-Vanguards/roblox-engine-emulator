@@ -68,12 +68,18 @@
 pub mod encode;
 pub mod prepare;
 pub mod run;
+mod stream;
+
+pub use stream::Streamed;
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod sound_log_tests;
+
+#[cfg(test)]
+mod stream_tests;
 
 use std::{cell::RefCell, path::Path, rc::{Rc, Weak}, sync::Arc};
 
@@ -982,6 +988,10 @@ struct Inner {
     core_gui: Vec<(u32, Vec<bool>, bool)>,
     /// The CoreGuiType items the switches are kept for (All left out: it turns them all on or off)
     core_gui_items: Vec<(crate::reflection::EnumItemId, String)>,
+    /// A frame has been sampled
+    sampled_once: bool,
+    /// Streaming ([`Recorder::stream`]): how much of the recording the takes handed over
+    stream: Option<Box<stream::Stream>>,
 }
 
 /// Records the Workspace of one engine (create it before the run builds anything, then call
@@ -1189,6 +1199,10 @@ impl Recorder {
         crate::timing::time("frames: sample: meshes", || crate::meshes::flush(engine));
         let mut inner = self.inner.borrow_mut();
         inner.frame = frame;
+        inner.sampled_once = true;
+        if inner.stream.is_some() {
+            stream::clock_frame(&mut inner, engine, frame);
+        }
         if inner.frame_work.is_some() {
             let total = engine.state.borrow().sched.work_total();
             if let Some(work) = inner.frame_work.as_mut() {
@@ -1214,7 +1228,11 @@ impl Recorder {
             },
             || {
                 let t0 = profiling.then(std::time::Instant::now);
-                let pb = playback(inner_ref);
+                // (a streaming recorder writes what its takes handed over: stream.rs)
+                let pb = match inner_ref.stream.as_deref() {
+                    Some(stream) => stream::playback(inner_ref, stream),
+                    None => playback(inner_ref),
+                };
                 (pb, t0.map_or(0.0, |t| t.elapsed().as_secs_f64()))
             },
         );
@@ -4525,7 +4543,12 @@ fn scene(inner: &Inner) -> Result<Vec<u8>, String> {
     let mut unique_ids: FxHashSet<dom::UniqueId> = FxHashSet::default();
     let mut next_index = 0u32;
     let unique_id_key = ustr("UniqueId");
-    for record in &inner.records {
+    // (a streaming recorder's own roots come after its first take's records, where its takes put them: stream.rs)
+    let tail_at = inner.stream.as_ref().and_then(|stream| stream.first_take).unwrap_or(inner.records.len());
+    for (index, record) in inner.records.iter().enumerate() {
+        if index == tail_at {
+            roots.extend(file_roots(inner).into_iter().map(|builder| dom.insert(root, builder)));
+        }
         let parent = match record.parent {
             Some(index) => refs[index],
             None if record.lighting_child => *lighting_folder.get_or_insert_with(|| {
@@ -4590,18 +4613,26 @@ fn scene(inner: &Inner) -> Result<Vec<u8>, String> {
             }
         }
     }
-    // the core GUI switches as the first sample found them
-    if let Some((_, enabled, topbar)) = inner.core_gui.first() {
-        let switches = inner.core_gui_items.iter().zip(enabled).map(|((_, name), &on)| (ustr(name), Variant::Bool(on))).chain([(ustr("TopbarEnabled"), Variant::Bool(*topbar))]);
-        roots.push(dom.insert(root, InstanceBuilder::new("StarterGui").with_name(STARTER_GUI).with_properties(switches)));
-    }
-    // the run's Lighting as it started, when no place's stands for it (the playback's Lighting sets play on it)
-    if let Some(properties) = &inner.starting_lighting {
-        roots.push(dom.insert(root, InstanceBuilder::new("Lighting").with_name(LIGHTING).with_properties(properties.iter().cloned())));
+    if tail_at >= inner.records.len() {
+        roots.extend(file_roots(inner).into_iter().map(|builder| dom.insert(root, builder)));
     }
     let mut bytes = Vec::with_capacity(inner.records.len().saturating_mul(128));
     rbx_binary::to_writer(&mut bytes, &dom, &roots).map_err(|e| format!("scene.rbxm: {e}"))?;
     Ok(bytes)
+}
+
+/// The scene file's own roots after the records: the core GUI switches as the first sample found them, and the run's Lighting
+/// as it started, when no place's stands for it (the playback's Lighting sets play on it).
+fn file_roots(inner: &Inner) -> Vec<InstanceBuilder> {
+    let mut roots = Vec::new();
+    if let Some((_, enabled, topbar)) = inner.core_gui.first() {
+        let switches = inner.core_gui_items.iter().zip(enabled).map(|((_, name), &on)| (ustr(name), Variant::Bool(on))).chain([(ustr("TopbarEnabled"), Variant::Bool(*topbar))]);
+        roots.push(InstanceBuilder::new("StarterGui").with_name(STARTER_GUI).with_properties(switches));
+    }
+    if let Some(properties) = &inner.starting_lighting {
+        roots.push(InstanceBuilder::new("Lighting").with_name(LIGHTING).with_properties(properties.iter().cloned()));
+    }
+    roots
 }
 
 /// How far a motion track's line may stray from a dropped key's position, in studs. A fixed distance: a bound that
