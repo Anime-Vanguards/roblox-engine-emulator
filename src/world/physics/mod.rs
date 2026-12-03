@@ -173,6 +173,7 @@ pub(crate) struct Physics {
     events: events::Events,
     solver: Solver,
     nextgen: nextgen::NextGen,
+    nextgen_sleep: nextgen::SleepChecks,
     /// `Some(true)` forces the Next Generation solver, `Some(false)` the legacy one (`Options::physics_solver`).
     solver_override: Option<bool>,
     /// The place's saved `Workspace.NextGenerationPhysicsSolver`: 0 Default, 1 Disabled, 2 Enabled.
@@ -216,7 +217,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, gravity: 196.2, clock,
         bodies: Bodies::default(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
-        nextgen: nextgen::NextGen::new(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
+        nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
     }));
@@ -285,7 +286,13 @@ pub(super) fn install(engine: &Rc<Engine>) {
         } else {
             scene.events.property_written(id, key == scene.names.shape.cframe || Some(key) == size);
         }
-        scene.bodies.meta[body].resized_asleep = Some(key) == size && scene.sleep.sleeping(body);
+        let resized_asleep = Some(key) == size && scene.sleep.sleeping(body);
+        let m = &scene.bodies.meta[body];
+        let keep_resize_asleep = resized_asleep && scene.next_generation() && !m.reframe
+            && (m.keep_resize_asleep || !scene.bodies.parts[m.parts.clone()].iter().any(|part|
+                scene.pending.seen.get(part.index as usize) == Some(&Some(*part))));
+        scene.bodies.meta[body].resized_asleep = resized_asleep;
+        scene.bodies.meta[body].keep_resize_asleep = keep_resize_asleep;
         if key == scene.names.shape.cframe && scene.bodies.meta[body].valid && super::frame::affine_of(state.dom.raw_get(id, key)).is_finite() {
             scene.note_pose(body);
         } else if Some(key) != name || scene.bodies.meta[body].parts.len() > 1 {
@@ -684,13 +691,29 @@ impl Physics {
                 if let Some(id) = previous && self.bodies.meta[id].root == root { reuse = Some(id); }
             }
             if has_member {
-                if let Some(id) = reuse { self.reserved[id] = true; }
+                if let Some(id) = reuse {
+                    self.reserved[id] = true;
+                    let m = &mut self.bodies.meta[id];
+                    if m.keep_resize_asleep {
+                        let physical = next.iter().copied().filter(|&part| flags.member(&state.dom, part, root, anchored));
+                        m.keep_resize_asleep = !anchored && m.member_count() == next.len()
+                            && physical.eq(self.bodies.parts[m.parts.clone()].iter().copied());
+                    }
+                }
                 self.next.push((world, next, reuse));
             }
         }
         self.broad.wake.clear();
         for &id in &self.retiring {
             let meta = &self.bodies.meta[id];
+            // Both sizes of the resting box in nextgen-edge kept their pose and velocity
+            // through PH90. Rebuild its shapes without announcing a wake on the size write.
+            if self.reserved[id] && meta.keep_resize_asleep && self.sleep.sleeping(id) {
+                let first = self.broad.wake.len();
+                self.broad.wake_neighbours(&self.bodies, id);
+                self.broad.wake.extract_if(first.., |other| *other == id).for_each(drop);
+                continue;
+            }
             let members = &self.bodies.parts[meta.parts.clone()];
             self.events.woke(members);
             // Studio 0.747 events/removal-phase: the mover's invalid pose was published on
@@ -720,8 +743,17 @@ impl Physics {
         }
         self.reframed.retain(|&id| self.bodies.meta[id].valid);
         let mut next = std::mem::take(&mut self.next);
+        let mut resized_sleeper = false;
         for (world, parts, reuse) in next.drain(..) {
+            let retained = reuse.filter(|&id| self.bodies.meta[id].keep_resize_asleep && self.sleep.sleeping(id))
+                .map(|id| (self.bodies.velocity.linear[id], self.bodies.velocity.spin[id]));
             let id = self.assemble(engine, state, setup, world, &parts, reuse);
+            if let Some((linear, spin)) = retained {
+                self.bodies.velocity.linear[id] = linear;
+                self.bodies.velocity.spin[id] = spin;
+                self.sleep.changed.push(id);
+                resized_sleeper = true;
+            }
             self.bodies.endpoints.mark_root(self.bodies.meta[id].root);
             self.bodies.notice(id, if reuse.is_some() { rows::BodyChangeKind::Changed } else { rows::BodyChangeKind::Added });
             if !initial {
@@ -740,6 +772,10 @@ impl Physics {
         self.contacts.finish_edits();
         self.sleep.reserve(self.bodies.meta.len());
         self.broad.reserve(self.bodies.shapes.len());
+        if resized_sleeper {
+            self.bodies.compact_awake(&self.sleep);
+            self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
+        }
         if initial { self.broad.topology(&self.bodies); }
         self.dirty = false;
     }
@@ -984,6 +1020,7 @@ impl Physics {
     }
 
     fn gather(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>, updated: bool) {
+        let next_generation = self.next_generation();
         loop {
             // A linked awake body wakes its partner. Leave unrelated sleeping mechanisms alone.
             let mut woke = false;
@@ -993,8 +1030,10 @@ impl Physics {
                 if bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held { continue; }
                 let active = |id| bodies.inv_mass[id] > 0.0 && !self.sleep.sleeping(id);
                 if !active(a) && !active(b) { continue; }
-                for id in [a, b] {
-                    if self.sleep.sleeping(id) { woke |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
+                for (id, other) in [(a, b), (b, a)] {
+                    if self.sleep.sleeping(id) && (!next_generation || Sleep::moving_joint_neighbor(&self.bodies, other)) {
+                        woke |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
+                    }
                 }
             }
             self.sleep_changed |= woke;
@@ -1005,6 +1044,12 @@ impl Physics {
                 self.sleep_changed = false;
             }
             self.broad.find(&self.bodies, frame.dt, solver::MARGIN, updated.then_some(frame.gravity), self.events.touch_groups(state, frame.workspace));
+            if next_generation && !self.broad.wake.is_empty() {
+                self.broad.wake.clear();
+                for &pair in &self.broad.pairs {
+                    if let Some(id) = self.sleep.impacted_assembly(&self.bodies, pair, frame.dt, updated) { self.broad.wake.push(id); }
+                }
+            }
             if self.broad.wake.is_empty() { break; }
             for &id in &self.broad.wake {
                 self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
@@ -1032,6 +1077,7 @@ impl Physics {
     }
 
     fn row_endpoints(&mut self) -> bool {
+        let next_generation = self.next_generation();
         let b = &mut self.bodies;
         let mut woke = false;
         self.sources.point_starts.clear();
@@ -1043,10 +1089,12 @@ impl Physics {
             if !b.live(a) || !b.live(c) { continue; }
             if b.meta[a].world != b.meta[c].world || b.meta[a].held || b.meta[c].held { continue; }
             if !b.meta[a].prepared && !b.meta[c].prepared { continue; }
-            for id in [a, c] {
+            for (id, other) in [(a, c), (c, a)] {
                 if b.inv_mass[id] == 0.0 { continue; }
                 b.meta[id].near = true;
-                if self.sleep.sleeping(id) { woke |= self.sleep.wake(b, id, &mut self.events); }
+                if self.sleep.sleeping(id) && (!next_generation || Sleep::moving_joint_neighbor(b, other)) {
+                    woke |= self.sleep.wake(b, id, &mut self.events);
+                }
             }
         }
         self.sleep_changed |= woke;
@@ -1449,7 +1497,11 @@ impl Physics {
             b.meta[id].quiet = 0.0;
         }
         if steps > 0 { self.sources.record_support(b); }
-        self.sleep_changed |= if next_generation { nextgen::sleep(&mut self.sleep, b, &mut self.islands, dt, g) } else { self.sleep.finish(b, &mut self.islands, dt, g) };
+        self.sleep_changed |= if next_generation {
+            self.nextgen_sleep.finish(&mut self.sleep, b, schedule)
+        } else {
+            self.sleep.finish(b, &mut self.islands, dt, g)
+        };
         self.events.finish(state, b, &self.sleep);
         let height = self.fallen.height(state, workspace);
         let hooks = engine.hooks.borrow();
@@ -1467,7 +1519,7 @@ impl Physics {
                 b.place_shapes(id);
                 continue;
             }
-            if self.sleep.sleeping(id) && !b.meta[id].contact && !b.meta[id].constrained {
+            if !next_generation && self.sleep.sleeping(id) && !b.meta[id].contact && !b.meta[id].constrained {
                 // The first zero-velocity sample of sleep-free had no additional displacement.
                 b.pos[id] = b.meta[id].start;
                 if b.rot[id] != b.meta[id].start_rot { b.orientation(id, b.meta[id].start_rot); }

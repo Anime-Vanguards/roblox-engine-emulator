@@ -16,6 +16,8 @@
 //! The Newton systems are solved per body (one body), as a coupled pair (two) or by preconditioned conjugate residuals
 //! over the whole island (three or more), as the trace names them.
 mod linear;
+mod sleep;
+pub(super) use sleep::SleepChecks;
 #[cfg(test)]
 mod tests;
 mod trace;
@@ -1182,28 +1184,4 @@ impl NextGen {
         (0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect()
     }
 
-}
-
-/// Sleep (spec §9, §13): an island sleeps once every member has moved at most 0.320 stud/s and turned at most
-/// 0.263 rad/s per step for the 31 frames since it was created or woken (0.322 stud/s and 0.273 rad/s stay awake).
-/// A sleeping body keeps reporting its last velocity.
-pub(super) const SLEEP_LINEAR: f32 = 0.321;
-pub(super) const SLEEP_ANGULAR: f32 = 0.268;
-pub(super) const SLEEP_TIME: f32 = 30.5 / 60.0;
-
-pub(super) fn sleep(sleep: &mut super::sleep::Sleep, bodies: &mut Bodies, islands: &mut Islands, dt: f32, gravity: Vec3) -> bool {
-    for &id in &bodies.awake {
-        let m = &mut bodies.meta[id];
-        // The check is on the step's displacement, not the reported velocity: a 100:1 stack whose top reported
-        // 0.66 stud/s of creep moved 1e-3 stud per step and slept (spec §12.6).
-        let moved = (bodies.pos[id] - m.start).length() / dt;
-        let turned = (bodies.rot[id] * m.start_rot.conjugate()).normalize().to_axis_angle().1;
-        let turned = turned.min(std::f32::consts::TAU - turned) / dt;
-        let free_rest = gravity == Vec3::ZERO;
-        let rest = !m.held && (m.contact || m.constrained || free_rest) && moved <= SLEEP_LINEAR && turned <= SLEEP_ANGULAR;
-        m.quiet = if rest { m.quiet + dt } else { 0.0 };
-        let root = islands.root(id);
-        islands.quiet[root] &= m.quiet >= SLEEP_TIME;
-    }
-    sleep.put_quiet_islands_to_sleep(bodies, islands, true)
 }

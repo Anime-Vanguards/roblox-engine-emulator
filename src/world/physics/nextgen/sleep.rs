@@ -1,0 +1,253 @@
+use glam::Vec3;
+use super::super::{body::Bodies, rows::Schedule, sleep::Sleep};
+
+const START_TICKS: usize = 120;
+const GLIDE: f32 = 0.321;
+const BALL_RIM: f32 = 0.263;
+const ACCELERATION: f32 = 0.24;
+
+#[derive(Clone, Copy, Default)]
+struct History {
+    root: Option<crate::InstanceId>,
+    next_tick: Option<usize>,
+    age: usize,
+    next_check: usize,
+    drift: Vec3,
+    turn: Vec3,
+    linear_change: Vec3,
+    spin_change: Vec3,
+}
+
+#[derive(Default)]
+pub(in super::super) struct SleepChecks {
+    bodies: Vec<History>,
+}
+
+impl SleepChecks {
+    pub fn finish(&mut self, sleep: &mut Sleep, bodies: &mut Bodies, frame: Schedule) -> bool {
+        if self.bodies.len() < bodies.meta.len() { self.bodies.resize(bodies.meta.len(), History::default()); }
+        let mut changed = false;
+        for index in 0..bodies.awake.len() {
+            let id = bodies.awake[index];
+            let m = &bodies.meta[id];
+            let history = &mut self.bodies[id];
+            if m.first || m.held || history.root != Some(m.root) || history.next_tick != Some(frame.first) { *history = History::default(); }
+            if m.held { continue; }
+            history.root = Some(m.root);
+            history.next_tick = Some(frame.first.wrapping_add(frame.count));
+            let intervals = m.clock().intervals(frame.first, frame.count);
+            let Some((last_stride, _)) = intervals.into_iter().rev().find(|&(_, count)| count != 0) else { continue; };
+            let ticks: usize = intervals.into_iter().map(|(stride, count)| stride * count).sum();
+            let starts: usize = intervals.into_iter().map(|(_, count)| count).sum();
+            history.age = history.age.saturating_add(ticks);
+            let last_start = history.age - last_stride;
+            let dt = ticks as f32 / 240.0;
+            let multiplier = (ticks as f32) * 0.25;
+            // Studio 0.749, solver-probes/stack-sleep: the 100:1 box sleeps with 0.661 stud/s
+            // retained velocity. Motion comes from the corrected pose. Physical acceleration
+            // comes from velocity change: the 0.3924 stud/s² glide stays awake until it stops.
+            // In no-collision-resting-pair an awake box kicked at 240 Hz sleeps 14 frames
+            // later. The same impact history decays more slowly on the 60 Hz clock.
+            let motion_weight = if starts == 1 { 0.30 } else { 1.0 - 0.70_f32.powi(starts as i32) };
+            let turn_weight = if ticks == 4 { 0.125 } else { 1.0 - 0.875_f32.powf(multiplier) };
+            let displacement = (bodies.pos[id] - m.start) / dt;
+            let rotation = bodies.rot[id] * m.start_rot.conjugate();
+            let turn = if rotation.w < 0.0 { -rotation } else { rotation };
+            let turn = Vec3::new(turn.x, turn.y, turn.z) * (2.0 / dt);
+            history.drift = history.drift.lerp(displacement, motion_weight);
+            history.turn = history.turn.lerp(turn, turn_weight);
+            // The 100:1 box takes three fine starts and one coarse start at birth.
+            // Filtering velocity changes gives 0.161 stud/s² at its PH30 check. Filtering
+            // acceleration before the rate change gives 0.410 and misses its sleep.
+            let linear_change = bodies.velocity.linear[id] - m.last_linear;
+            let spin_change = bodies.velocity.spin[id] - m.last_spin;
+            for (stride, count) in intervals {
+                if count == 0 { continue; }
+                let fraction = stride as f32 / ticks as f32;
+                let weight = if count == 1 { 0.10 } else { 1.0 - 0.90_f32.powi(count as i32) };
+                history.linear_change = history.linear_change.lerp(linear_change * fraction, weight);
+                history.spin_change = history.spin_change.lerp(spin_change * fraction, weight);
+            }
+            // The phase-zero impulse integrates its 31st step at age 120. A body can take
+            // seven fine ticks in one callback at birth or when its write hold ends.
+            let deadline = history.next_check.max(START_TICKS - 1);
+            if last_start < deadline { continue; }
+            let period = 2 * last_stride;
+            history.next_check = last_start.saturating_add(period - (last_start - deadline) % period);
+            // The diameter 1, 2 and 4 ball sweeps in measure-contact/sleep-speeds separate rim
+            // speed from angular velocity. A cube's stored radius includes its corner.
+            let rim_limit = if matches!(m.flight_shape, super::super::FlightShape::Ball) { BALL_RIM } else { 0.42 };
+            let change_limit = ACCELERATION * (last_stride as f32 / 240.0);
+            // A support removed on PH56 leaves a frozen body with a final free step at
+            // -0.4004 stud/s under gravity 24. The preceding impact and gravity enter the
+            // same signed history, even on a step without a contact.
+            if history.drift.length_squared() <= GLIDE * GLIDE
+                && history.turn.length_squared() * m.radius.powi(2) <= rim_limit * rim_limit
+                && history.linear_change.length_squared() <= change_limit * change_limit
+                && history.spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit {
+                sleep.sleep_assembly(bodies, id);
+                *history = History::default();
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Engine, InstanceId, Options, PhysicsSolver, RunContext, lua, scheduler, world::{gravity::Body, tests::run}};
+    use glam::Mat3;
+
+    fn test_world(phase: u8) -> (mlua::Lua, std::rc::Rc<Engine>) {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        lua::start(&vm, &engine).unwrap();
+        super::super::super::set_test_clock(&engine, Some(phase), None);
+        (vm, engine)
+    }
+
+    #[test]
+    fn nextgen_sleep_keeps_the_loaded_box_velocity_after_the_mixed_birth_step() {
+        let (vm, engine) = test_world(1);
+        run(&vm, &engine, r#"
+            for i, density in {1, 1, 100} do
+                local p = Instance.new("Part")
+                p.Name = ({"Floor", "Lower", "Upper"})[i]
+                p.Size = if i == 1 then Vector3.new(8, 2, 8) else Vector3.one * 2
+                p.Position = Vector3.new(0, 2 * i - 3, 0)
+                p.Anchored = i == 1
+                p.CustomPhysicalProperties = PhysicalProperties.new(density, 0.5, 0, 1, 1)
+                p.Parent = workspace
+            end
+        "#);
+        for _ in 0..30 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            local p = workspace.Upper
+            assert(math.abs(p.AssemblyLinearVelocity.Y + 0.6612) < 0.001)
+            p:SetAttribute("Rest", p.CFrame)
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, "assert(workspace.Upper.CFrame == workspace.Upper:GetAttribute('Rest'))");
+    }
+
+    #[test]
+    fn nextgen_sleep_resize_updates_mass_and_keeps_the_resting_body_asleep() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(48,2,48), Vector3.new(0,-1,0), workspace
+            for i, name in {"Grow","Shrink"} do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Parent = name, Vector3.new(2,2,2), Vector3.new(0,1,i*8), workspace
+            end
+        "#);
+        for _ in 1..70 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            for _, p in {workspace.Grow,workspace.Shrink} do
+                p:SetAttribute("Rest",p.CFrame)
+                p:SetAttribute("Velocity",p.AssemblyLinearVelocity)
+                p:SetAttribute("OldMass",p.AssemblyMass)
+                p.Size = Vector3.new(2, if p.Name == "Grow" then 4 else 1, 2)
+            end
+        "#);
+        for _ in 70..=90 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            for _, p in {workspace.Grow,workspace.Shrink} do
+                assert(p.CFrame == p:GetAttribute("Rest"))
+                assert(p.AssemblyLinearVelocity == p:GetAttribute("Velocity"))
+                assert(p.AssemblyMass ~= p:GetAttribute("OldMass"))
+            end
+            workspace.Shrink:ApplyImpulse(Vector3.new(8,0,0))
+            local p = workspace.Grow
+            p.Position += Vector3.new(0,10,0)
+            p.Size = Vector3.new(2,2,2)
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            assert(workspace.Shrink.Position.X > 0)
+            assert(workspace.Grow.AssemblyLinearVelocity.Y < -1)
+            assert(workspace:GetNumAwakeParts() == 2)
+        "#);
+    }
+
+    #[test]
+    fn nextgen_sleep_after_an_impulse_keeps_the_phase_zero_final_pose() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            for i, name in {"Below", "Above"} do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.CanCollide = name, Vector3.new(2, 2, 2), Vector3.new(0, 60, i * 8), false
+                p.Parent = workspace
+            end
+        "#);
+        for frame in 1..=80 {
+            if frame == 7 {
+                run(&vm, &engine, r#"
+                    local a, b = workspace.Below, workspace.Above
+                    a:ApplyImpulse(Vector3.new(a.AssemblyMass * 0.320, 0, 0))
+                    b:ApplyImpulse(Vector3.new(b.AssemblyMass * 0.322, 0, 0))
+                "#);
+            }
+            scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            if frame == 30 {
+                run(&vm, &engine, "assert(math.abs(workspace.Below.Position.X - 0.128000006) < 1e-6)");
+            }
+            if matches!(frame, 31 | 32 | 80) {
+                run(&vm, &engine, r#"
+                    local p = workspace.Below
+                    assert(math.abs(p.Position.X - 0.133333340) < 1e-6, tostring(p.Position.X))
+                    assert(math.abs(p.AssemblyLinearVelocity.X - 0.319999993) < 1e-7)
+                "#);
+            }
+        }
+        run(&vm, &engine, "assert(math.abs(workspace.Above.Position.X - 0.397133023) < 1e-6)");
+    }
+
+    #[test]
+    fn nextgen_sleep_uses_corrected_motion_and_checks_again_after_the_first_window() {
+        let world = InstanceId { index: 0, generation: 1 };
+        let mut bodies = Bodies::default();
+        let mut membership = Sleep::default();
+        let mut checks = SleepChecks::default();
+        for index in 1..=4 {
+            let part = InstanceId { index, generation: 1 };
+            let body = Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(16.0 / 3.0)) };
+            let id = bodies.add(world, &[part], body, false);
+            bodies.meta[id].stride = 4;
+            bodies.meta[id].contact = true;
+            bodies.meta[id].first = false;
+        }
+        membership.reserve(4);
+        for frame in 0..48 {
+            let schedule = Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 };
+            // A supported box creeps toward the support in the velocity stage. The pose
+            // stage cancels most of that motion, as in the Studio 100:1 stack.
+            for id in 0..4 {
+                if membership.sleeping(id) { continue; }
+                let speed = [0.320, 0.322, 0.05, if frame < 32 { 0.4 } else { 0.2 }][id];
+                let reported = if id == 2 { 0.661 } else { speed };
+                bodies.meta[id].start = bodies.pos[id];
+                bodies.meta[id].last_linear = Vec3::X * reported;
+                bodies.pos[id] += Vec3::X * (speed / 60.0);
+                bodies.velocity.linear[id] = Vec3::X * reported;
+            }
+            checks.finish(&mut membership, &mut bodies, schedule);
+            bodies.compact_awake(&membership);
+            if frame == 29 { assert_eq!(bodies.awake.len(), 4); }
+            if frame == 30 {
+                assert!(membership.sleeping(0) && membership.sleeping(2));
+                assert!(!membership.sleeping(1) && !membership.sleeping(3));
+                assert_eq!(bodies.velocity.linear[2].x, 0.661);
+            }
+        }
+        assert!(membership.sleeping(3));
+        assert!(!membership.sleeping(1));
+    }
+}
