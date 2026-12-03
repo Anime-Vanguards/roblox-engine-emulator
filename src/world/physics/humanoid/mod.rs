@@ -881,7 +881,7 @@ pub(in crate::world) fn observe_replica(engine: &Engine, state: &mut State, id: 
     let names = &control.names;
     let scene = state.physics.as_deref()?;
     let schedule = rows::Schedule { first: scene.clock.next, count: 0, slice: 0, frame_dt: 0.0 };
-    let step = Step::new(state, &scene.bodies, &scene.broad, &scene.sources.world_clock, &scene.sources.invalid_rotations, schedule, scene.next_generation());
+    let step = Step::new(state, &scene.bodies, &scene.broad, &scene.sources.world_clock, &scene.sources.distances, &scene.sources.invalid_rotations, schedule, scene.next_generation());
     let body = step.body(root)?;
     let pose = frame::affine_of(state.dom.raw_get(root, scene.names.shape.cframe));
     let pose = Pose { pos: pose.translation.into(), rot: pose.matrix3.into() };

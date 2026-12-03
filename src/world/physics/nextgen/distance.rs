@@ -1,0 +1,98 @@
+use glam::DVec3;
+use super::{Eq, FIXED, Kind, Local, NextGen, point::AngularPoint};
+use crate::world::physics::rows::DistanceGeometry;
+
+pub(super) struct ActiveDistance {
+    at: usize,
+    geometry: DistanceGeometry,
+    axis: DVec3,
+    inverse_radius: f64,
+    sign: f64,
+    start_j: [[f64; 6]; 2],
+    start_target: f64,
+}
+
+impl ActiveDistance {
+    pub(super) fn new(at: usize, geometry: &DistanceGeometry, eq: &Eq) -> Self {
+        let gap = geometry.gap.as_dvec3();
+        let inverse_radius = gap.length_recip();
+        Self { at, geometry: *geometry, axis: gap * inverse_radius, inverse_radius,
+            sign: if eq.kind == Kind::Normal { -1.0 } else { 1.0 },
+            start_j: eq.j, start_target: eq.target }
+    }
+
+    pub(super) fn update(&self, local: &Local, eqs: &mut [Eq], dt: f64) {
+        let eq = &mut eqs[self.at];
+        let mut relative = DVec3::ZERO;
+        let mut rotational = DVec3::ZERO;
+        let points: [_; 2] = std::array::from_fn(|side| {
+            let (velocity, spin) = if eq.local[side] == FIXED {
+                let (v, w) = self.geometry.motion[side];
+                (v.as_dvec3(), w.as_dvec3())
+            } else {
+                let v = local.v[eq.local[side] as usize];
+                (DVec3::new(v[0], v[1], v[2]), DVec3::new(v[3], v[4], v[5]))
+            };
+            let arm = self.geometry.arms[side].as_dvec3();
+            let point = AngularPoint::new(arm, spin, dt);
+            let motion = velocity + spin.cross(arm);
+            let sign = if side == 0 { -1.0 } else { 1.0 };
+            relative += sign * motion;
+            rotational += sign * point.quadratic;
+            point
+        });
+        let (gradient, radial) = radial_motion(self.axis, self.inverse_radius, relative, dt);
+        for (side, point) in points.iter().enumerate() {
+            if eq.local[side] == FIXED { continue; }
+            let sign = if side == 0 { -self.sign } else { self.sign };
+            let arm = self.geometry.arms[side].as_dvec3();
+            let angular = point.angular_impulse(self.axis) + arm.cross(gradient - self.axis);
+            eq.j[side][..3].copy_from_slice(&(sign * gradient).to_array());
+            eq.j[side][3..].copy_from_slice(&(sign * angular).to_array());
+        }
+        // Jv is the derivative evaluated at this iterate. Shift the target so
+        // Jv - target evaluates the signed change of radius at the same iterate.
+        let speed = radial + self.axis.dot(rotational);
+        eq.target = NextGen::jv(local, eq, &local.v) - self.sign * speed + f64::from(self.geometry.target);
+    }
+
+    pub(super) fn restore(&self, eqs: &mut [Eq]) {
+        eqs[self.at].j = self.start_j;
+        eqs[self.at].target = self.start_target;
+    }
+}
+
+/// Second-order distance derivative measured on the centred rod and single-bob hangers.
+fn radial_motion(axis: DVec3, inverse_radius: f64, velocity: DVec3, dt: f64) -> (DVec3, f64) {
+    let radial = axis.dot(velocity);
+    let transverse = velocity - radial * axis;
+    let scale = dt * inverse_radius;
+    (axis + scale * transverse, radial + 0.5 * scale * transverse.length_squared())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swinging_bob_uses_the_second_order_distance_derivative() {
+        // The centre-hanger and paired-hanger controls each have one coarse
+        // start at PH2. Positions are relative to the pin at (0, 15, 0).
+        let gap = DVec3::new(-4.21989584, 9.41497612 - 15.0, 0.0);
+        let free = DVec3::new(1.5753262, -1.1917305 - 196.2 / 60.0, 0.0);
+        let observed = DVec3::new(3.1402998, -2.34977531, 0.0);
+        let (gradient, elongation) = radial_motion(gap.normalize(), gap.length_recip(), observed, 1.0 / 60.0);
+        assert!(elongation.abs() < 0.000002);
+        assert!((free - observed).normalize().distance(gradient.normalize()) < 0.000002);
+        assert!(gap.normalize().dot(observed).abs() > 0.018);
+    }
+
+    #[test]
+    fn pure_axial_motion_keeps_its_signed_speed_at_large_radius() {
+        for speed in [-5.0, 0.0, 5.0] {
+            let (axis, radial_speed) = radial_motion(DVec3::X, 0.00001, DVec3::X * speed, 1.0 / 240.0);
+            assert_eq!(axis, DVec3::X);
+            assert!((radial_speed - speed).abs() < 1e-12);
+        }
+    }
+}

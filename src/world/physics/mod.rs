@@ -1612,7 +1612,7 @@ impl Physics {
                     self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick), next_generation.then_some(&*state));
                 }
                 if next_generation {
-                    self.nextgen.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, tick);
+                    self.nextgen.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, self.sources.distances.get_mut(), tick);
                     let contacts = !self.contacts.current.is_empty();
                     if !fixed && (contacts || !self.sources.correction_rates.inputs.is_empty())
                         && self.sources.correction_rates.promote(b, &mut self.islands, &self.rate_members, tick, contacts) {

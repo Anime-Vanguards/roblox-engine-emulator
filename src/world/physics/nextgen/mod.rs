@@ -21,10 +21,11 @@ pub(super) use sleep::SleepChecks;
 mod point;
 #[cfg(test)]
 mod tests;
+mod distance;
 mod trace;
 
 use glam::{Mat3, Vec3};
-use super::{Substep, body::{Bodies, BodyId}, collide::{collide, Manifold}, contact::Contacts, island::Islands, rows::Row,
+use super::{Substep, body::{Bodies, BodyId}, collide::{collide, Manifold}, contact::Contacts, island::Islands, rows::{DistanceGeometry, Row},
     solver::{MARGIN, SLOP}};
 
 /// `Workspace.NextGenerationPhysicsSolver = Default` selects the legacy solver until Roblox's rollout phase 2
@@ -131,7 +132,7 @@ struct Eq {
 }
 
 #[derive(Clone, Copy)]
-enum Write { None, Point { pair: u32, point: u8, t1: Vec3, t2: Vec3 }, Row(u32) }
+enum Write { None, Point { pair: u32, point: u8, t1: Vec3, t2: Vec3 }, Row(u32), Distance { row: u32, geometry: usize } }
 
 /// The island's Hessian as 6x6 blocks: one per body and one per pair of bodies a row couples.
 #[derive(Default)]
@@ -195,7 +196,7 @@ impl Blocks {
 
     /// The nominal weights of a row (or of a tangent pair, on its first row).
     fn nominal(eq: &Eq) -> [f64; 3] {
-        if eq.curved { return [0.0; 3]; }
+        if eq.curved || matches!(eq.write, Write::Distance { .. }) { return [0.0; 3]; }
         match eq.kind {
             Kind::Tangent => [eq.k, 0.0, eq.k],
             Kind::TangentSecond => [0.0; 3],
@@ -331,6 +332,7 @@ pub(super) struct NextGen {
     counts: Vec<u32>,
     local: Local,
     pivots: Vec<point::Pivot>,
+    distances: Vec<distance::ActiveDistance>,
     grad: Vec<f64>,
     delta: Vec<f64>,
     dense: Vec<f64>,
@@ -396,7 +398,7 @@ impl NextGen {
         linear + spin.cross(offset)
     }
 
-    pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], tick: Substep) {
+    pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], distances: &[(usize, DistanceGeometry)], tick: Substep) {
         self.eqs.clear();
         let gravity = tick.gravity;
         let mut manifold = Manifold::default();
@@ -497,6 +499,7 @@ impl NextGen {
         }
         contacts.retained.retain(|entry| !entry.used);
         let mut pivot = 0u8;
+        let mut distance_index = 0;
         for (index, row) in rows.iter_mut().enumerate() {
             // A pivot's three world-axis point rows (Row::pivot) start from the multiplier they carried: Studio 0.749's
             // hundred-link chain matches its PCR counts on starts 2–4 only with the previous force (NEXTGEN-MEASURE,
@@ -504,6 +507,11 @@ impl NextGen {
             if row.pivot_start { pivot = 3; }
             let in_pivot = pivot > 0;
             pivot = pivot.saturating_sub(1);
+            let write = if distances.get(distance_index).is_some_and(|(slot, _)| *slot == index) {
+                let geometry = distance_index;
+                distance_index += 1;
+                Write::Distance { row: index as u32, geometry }
+            } else { Write::Row(index as u32) };
             let [a, b] = row.bodies;
             if !row.valid() || !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
                 || !bodies.meta[a].prepared && !bodies.meta[b].prepared || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
@@ -536,7 +544,7 @@ impl NextGen {
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
                 angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
-                write: Write::Row(index as u32), magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
+                write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
             eq.lagged = (f64::from(row.impulse) / f64::from(dt)).abs();
             let h = f64::from(dt);
             if let Some(force) = row.force {
@@ -544,7 +552,7 @@ impl NextGen {
                 let (k, d) = (f64::from(force.stiffness), f64::from(force.damping));
                 eq.kind = Kind::Force;
                 eq.positional = false;
-                eq.k = h * (d + h * k);
+                eq.k = if row.clamped_extension { h * d } else { h * (d + h * k) };
                 eq.alpha = h * k * f64::from(force.extension);
                 eq.target = 0.0;
                 eq.hi = f64::from(force.max_force).abs() * h;
@@ -554,10 +562,11 @@ impl NextGen {
                 eq.kind = Kind::Prescribed;
                 eq.shift = 0.0;
                 eq.positional = false;
-            } else if row.min_impulse == 0.0 && row.max_impulse == f32::INFINITY {
+            } else if row.min_impulse == 0.0 && (row.max_impulse == f32::INFINITY || row.warm_start_normal) {
                 // A one-sided row (a limit, a taut rope) behaves as a contact's normal: slack, it keeps its penalty in
                 // the matrix and applies no force.
                 eq.kind = Kind::Normal;
+                if row.warm_start_normal { eq.mu = f64::from(row.impulse.clamp(0.0, row.max_impulse)); }
             } else if row.min_impulse == f32::NEG_INFINITY && row.max_impulse == 0.0 {
                 // The same row authored from the other side: solve it flipped.
                 eq.kind = Kind::Normal;
@@ -590,7 +599,7 @@ impl NextGen {
         self.partition(bodies, tick);
         for i in 0..self.order.len() {
             let island = self.order[i] as usize;
-            self.solve_island(bodies, contacts, rows, island, gravity);
+            self.solve_island(bodies, contacts, rows, distances, island, gravity);
         }
         self.solves += self.groups.sizes().len() as u64;
         if let Some(trace) = &mut self.trace { trace.flush(); }
@@ -734,7 +743,7 @@ impl NextGen {
         }
     }
 
-    fn solve_island(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, rows: &mut [Row], island: usize, gravity: Vec3) {
+    fn solve_island(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, rows: &mut [Row], geometries: &[(usize, DistanceGeometry)], island: usize, gravity: Vec3) {
         let Island { bodies: (b0, b1), eqs: (e0, e1), stride, solve, index, has_pivot } = self.islands[island];
         let dt = stride as f64 / FINE;
         let dt32 = stride as f32 / 240.0;
@@ -757,6 +766,14 @@ impl NextGen {
         local.v.extend_from_slice(&local.v0);
         let eqs = &mut self.eqs[e0 as usize..e1 as usize];
         Self::mark_magnitude_groups(eqs, rows);
+        self.distances.clear();
+        if !geometries.is_empty() {
+            for (index, eq) in eqs.iter().enumerate() {
+                if let Write::Distance { geometry, .. } = eq.write {
+                    self.distances.push(distance::ActiveDistance::new(index, &geometries[geometry].1, eq));
+                }
+            }
+        }
         // Joint and mover rows share a block penalty: PenaltyScaling·μ̄ with μ̄ = rows / trace(J M⁻¹ Jᵀ) over the rows
         // a source emitted together for one pair (NEXTGEN-MEASURE §13: 249.99 on ball-socket, hinge, prismatic, rod,
         // motor, servo and mover rows). A block is a run of rows with the same owner and bodies.
@@ -811,6 +828,7 @@ impl NextGen {
             let rows_listed = trace.take_rows();
             trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap, rows_listed)
         });
+        for distance in &self.distances { distance.update(local, eqs, dt); }
         for iteration in 0..iterations {
             let before = log.as_ref().map(|_| Self::objective(local, eqs, &local.v, dt));
             let stats = log.as_ref().map(|_| Self::kkt(local, eqs, dt));
@@ -823,6 +841,7 @@ impl NextGen {
                 for (x, d) in v.iter_mut().zip(delta) { *x += d; }
             }
             for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
+            for distance in &self.distances { distance.update(local, eqs, dt); }
             Self::dual_update(local, eqs);
             if let (Some(log), Some(before), Some(stats)) = (log.as_mut(), before, stats) {
                 let after = Self::objective(local, eqs, &local.v, dt);
@@ -833,6 +852,7 @@ impl NextGen {
             }
         }
         for pivot in &self.pivots { pivot.restore(eqs, rows); }
+        for distance in &self.distances { distance.restore(eqs); }
         // Position stage: one Newton step from no displacement, mass^0.3 weights, the measured stiffness per row.
         let mut position = vec![[0.0f64; 6]; 0];
         let any_shift = eqs.iter().any(|eq| eq.shift != 0.0 || eq.positional || (!eq.joint && eq.kind == Kind::Normal));
@@ -859,7 +879,7 @@ impl NextGen {
                     let (a, b) = (eqs.get(e + 1).map_or(0.0, |t| t.mu), eqs.get(e + 2).map_or(0.0, |t| t.mu));
                     impulse.tangent = (t1 * a as f32 + t2 * b as f32) / dt32;
                 }
-                Write::Row(index) => rows[index as usize].impulse = (eqs[e].sign * eqs[e].mu) as f32,
+                Write::Row(index) | Write::Distance { row: index, .. } => rows[index as usize].impulse = (eqs[e].sign * eqs[e].mu) as f32,
                 Write::None => {}
             }
         }
@@ -948,7 +968,7 @@ impl NextGen {
                     let eq = &mut eqs[e];
                     let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
                     let y = eq.mu - eq.k * c;
-                    if eq.kind == Kind::Normal {
+                    if eq.kind == Kind::Normal && (eq.hi == f64::INFINITY || y <= eq.hi) {
                         eq.p = y.max(0.0);
                         eq.h = [eq.k, 0.0, 0.0];
                     } else if y > eq.lo && y < eq.hi {
@@ -1158,7 +1178,7 @@ impl NextGen {
                 Kind::Normal => {
                     let eq = &mut eqs[e];
                     let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
-                    eq.mu = (eq.mu - eq.k * c).max(0.0);
+                    eq.mu = (eq.mu - eq.k * c).max(0.0).min(eq.hi);
                     e += 1;
                 }
                 Kind::Bounded => {

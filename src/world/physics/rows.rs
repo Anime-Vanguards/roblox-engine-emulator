@@ -31,6 +31,19 @@ pub struct Connection {
     pub bodies: [BodyId; 2],
 }
 
+/// Attachment geometry for the velocity solve of an axial rod or taut cable.
+#[derive(Clone, Copy)]
+pub struct DistanceGeometry {
+    /// Vector between the attachment points, from end zero to end one.
+    pub gap: Vec3,
+    /// Attachment offsets from the corresponding centres of mass.
+    pub arms: [Vec3; 2],
+    /// Start motion of each end. The solver uses these values for prescribed ends.
+    pub motion: [(Vec3, Vec3); 2],
+    /// Signed row target before the prescribed ends' motion is folded into the row.
+    pub target: f32,
+}
+
 /// Established connections whose solved translations or rotations can raise their rate.
 #[derive(Default)]
 pub struct CorrectionRateInputs {
@@ -502,6 +515,11 @@ pub struct Row {
     pub min_impulse: f32,
     pub max_impulse: f32,
     pub impulse: f32,
+    /// Seed a Next Generation positive normal row with its previous solved impulse.
+    /// A passive cable keeps this multiplier across its catch and clears it when slack.
+    pub warm_start_normal: bool,
+    /// A spring outside its travel range holds extension fixed while solving damping implicitly.
+    pub clamped_extension: bool,
     /// One for scalar rows, two or three on the first row of a vector limit, zero on its remaining rows.
     pub(super) magnitude_axes: u8,
     /// Next Generation solver: the row's signed position error C at the start pose, in studs or radians, such that
@@ -549,14 +567,14 @@ impl Row {
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
             position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
-            error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None }
+            warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
-            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None }
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None }
     }
 
     /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.
@@ -590,11 +608,21 @@ pub struct Step<'a> {
     geometry_ready: OnceCell<()>,
     sole_source: bool,
     invalid_rotations: &'a RefCell<Vec<BodyId>>,
+    distances: &'a RefCell<Vec<(usize, DistanceGeometry)>>,
 }
 
 impl<'a> Step<'a> {
-    pub(super) fn new(state: &'a State, bodies: &'a Bodies, broad: &'a Broad, world_clock: &'a WorldClock, invalid_rotations: &'a RefCell<Vec<BodyId>>, schedule: Schedule, next_generation: bool) -> Self {
-        Self { state, bodies, broad, world_clock, invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, geometry_ready: OnceCell::new(), sole_source: false, next_generation }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(state: &'a State, bodies: &'a Bodies, broad: &'a Broad, world_clock: &'a WorldClock, distances: &'a RefCell<Vec<(usize, DistanceGeometry)>>,
+        invalid_rotations: &'a RefCell<Vec<BodyId>>, schedule: Schedule, next_generation: bool) -> Self {
+        Self { state, bodies, broad, world_clock, distances, invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, geometry_ready: OnceCell::new(), sole_source: false, next_generation }
+    }
+
+    /// Associate an axial row with the two attachments used by its velocity derivative.
+    pub fn distance_geometry(&self, row: usize, geometry: DistanceGeometry) {
+        let mut distances = self.distances.borrow_mut();
+        debug_assert!(distances.last().is_none_or(|(index, _)| *index < row));
+        distances.push((row, geometry));
     }
 
     pub fn body(&self, part: InstanceId) -> Option<BodyId> { self.bodies.endpoint_body(part) }
@@ -817,6 +845,7 @@ pub(super) struct Sources {
     pub requested_rates: Vec<([BodyId; 2], usize)>,
     pub correction_rates: super::rate::CorrectionRates,
     pub invalid_rotations: RefCell<Vec<BodyId>>,
+    pub distances: RefCell<Vec<(usize, DistanceGeometry)>>,
     pub next_generation: bool,
 }
 
@@ -824,13 +853,14 @@ impl Sources {
     pub fn clear_rows(&mut self) {
         self.rows.clear();
         self.point_starts.clear();
+        self.distances.get_mut().clear();
     }
 
     pub fn notify(&mut self, state: &State, bodies: &mut Bodies, broad: &Broad, schedule: Schedule) {
         if bodies.changes.iter().any(|e| matches!(e.kind, BodyChangeKind::Removed | BodyChangeKind::Changed)) {
             self.clear_rows();
         }
-        let step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
+        let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         if !bodies.changes.is_empty() {
             for source in &mut self.list[..self.initialized] { source.bodies_changed(&step, &bodies.changes); }
         }
@@ -857,7 +887,7 @@ impl Sources {
         self.correction_rates.inputs.angular.clear();
         self.correction_rates.inputs.initially_fine.clear();
         self.correction_rates.inputs.awake.clear();
-        let step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
+        let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if !source.active() { continue; }
             if self.next_generation {
@@ -877,7 +907,7 @@ impl Sources {
         self.clear_rows();
         self.ends.clear();
         let sole_source = self.list.iter().filter(|source| source.active()).take(2).count() == 1;
-        let mut step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
+        let mut step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         step.sole_source = sole_source;
         for source in &mut self.list {
             if source.active() { source.emit(&step, &mut self.rows); }
