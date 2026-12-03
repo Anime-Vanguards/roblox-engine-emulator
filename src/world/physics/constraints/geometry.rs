@@ -442,6 +442,30 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_large_stop_edits_use_the_measured_pose_response() {
+        let mut pair = pair();
+        let mut output = Vec::new();
+        for (ticks, degrees) in [(1, 15.0_f32), (4, 60.0)] {
+            pair.ticks = ticks;
+            pair.dt = ticks as f32 / 240.0;
+            for sign in [-1.0, 1.0] {
+                output.clear();
+                let mut warm = Warm::default();
+                let mut rows = Rows { output: &mut output, warm: &mut warm };
+                let rail = Coordinate::slide(&pair);
+                rail.limit(&pair, 3.0, sign, 0.0, Scalar::LinearUpper, &mut rows);
+                let hinge = Coordinate::angle(&pair, Mat3::IDENTITY);
+                hinge.limit(&pair, 85.0_f32.to_radians(), sign, 0.0, Scalar::AngularUpper, &mut rows);
+                let distance = 0.7 * (3.0 - 0.05);
+                assert_eq!(output[0].error, Some(sign * distance));
+                assert_eq!(output[0].position_cap, Some(distance));
+                assert!((output[1].error.unwrap() - sign * degrees.to_radians().sin()).abs() < 1e-6);
+                assert!(output.iter().all(|row| row.target == 0.0));
+            }
+        }
+    }
+
+    #[test]
     fn nextgen_articulated_stops_rebound_at_the_first_outside_start_and_keep_distinct_motor_bounds() {
         let limits = Limits { lower: -0.1, upper: 0.1, restitution: 0.5 };
         let motor = Drive::Motor { velocity: 3.0, effort: 12.0, acceleration: f32::INFINITY };

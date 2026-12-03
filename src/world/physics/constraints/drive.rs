@@ -94,8 +94,17 @@ impl Coordinate {
         // above-margin angular rebounds within 5.4e-8 rad after the solve.
         // jc_pLimit's 0.166667-stud start removes 0.0116202 at its 0.1 stop.
         let correction = if self.angular {
-            (excess - 1.0_f32.to_radians()).clamp(0.0, std::f32::consts::FRAC_PI_2).sin().min(pair.angular_step())
-        } else { (0.7 * (excess - 0.05).max(0.0)).min(0.3) };
+            // Studio 0.749 articulated-stop-edits: an 85° hinge, twist or cone
+            // closes by 41.8958° on the r3 edit. Cap the angle before taking its sine.
+            let cap = 15.0_f32.to_radians() * pair.ticks as f32;
+            (excess - 1.0_f32.to_radians()).clamp(0.0, cap).sin()
+        } else {
+            // Both rail classes close 2.72668 studs of a three-stud overrun on
+            // that edit. A stop removes 70% beyond its allowance at each solve.
+            let correction = 0.7 * (excess - 0.05).max(0.0);
+            row.position_cap = Some(correction);
+            correction
+        };
         row.error = Some(sign * correction);
         rows.scalar(row, scalar);
     }
