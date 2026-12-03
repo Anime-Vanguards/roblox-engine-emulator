@@ -561,6 +561,13 @@
 | `nextgen-mech/spring-buffer-stop` | Two coupled carts roll into a guided spring buffer. The buffer must catch both carts before returning. | `game`, `rod`, `spring` |
 | `nextgen-mech/taut-drop-control` | A unit payload hangs exactly one rope length below a fixed point at the first gravity step. | `rope`, `load` |
 | `nextgen-mech/three-line-catch` | A falling payload exhausts three unequal tethers in sequence. The shortest tether releases after the catch. | `rope`, `load` |
+| `nextgen-mech-fix/bridge-single-panel-release` | A rolling rider crosses one hinged deck panel whose end hanger releases at PH43. | `bridge`, `hinge`, `rope`, `control` |
+| `nextgen-mech-fix/centered-ball-pin` | The centered lead ball hits one standing pin from the two-ball bowling wave. | `control` |
+| `nextgen-mech-fix/cradle-tangent-start` | One bob starts directly below its pin with a sideways velocity along the tangent. | `cradle`, `rope`, `control` |
+| `nextgen-mech-fix/one-crown-impact` | The pyramid’s crown cube and falling bead retain their original sizes and offset. | `control` |
+| `nextgen-mech-fix/one-feeder-parcel` | One parcel settles onto the moving feeder from the conveyor merge. | `control` |
+| `nextgen-mech-fix/one-slab-support` | One off-center slab rests on a single foot that is removed at PH15. | `control` |
+| `nextgen-mech-fix/slot-single-edge` | The central support withdraws from a cube with one touching floor edge and open space on the other side. | `contact`, `edge`, `control` |
 | `nextgen-mech-games/belt-train-transfer` | A closed hinged belt around powered and passive rollers carries a loose parcel. | `belt`, `pulley`, `hinge`, `chaotic` |
 | `nextgen-mech-games/bowling-second-ball` | A second ball enters a four-pin cluster before the first scatter has settled. | `bowling`, `contact`, `chaotic` |
 | `nextgen-mech-games/bowling-single-pin` | The bowling spare retains the near pin and the same angled ball with its far pin removed. | `bowling`, `contact`, `control` |
