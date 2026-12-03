@@ -741,6 +741,8 @@
 | `solver-probes/low-bounce` | Write small downward velocities into resting balls of elasticity 0.5 and 1 to bracket the low-speed bounce cutoff. | `solver-probe`, `restitution` |
 | `solver-probes/movers` | Drive zero-gravity cubes with VectorForce, Torque, LinearVelocity, AlignPosition and AngularVelocity. | `solver-probe`, `movers` |
 | `solver-probes/movers-bounded` | Drive cubes with force- and torque-limited LinearVelocity, AngularVelocity and AlignPosition movers and strong ones for contrast. | `solver-probe`, `movers` |
+| `solver-probes/pair-order-34` | Create two overlapping seeded boxes in the order 3 then 4 to record the zero-impulse rounding of a two-body contact solve in creation order. | `solver-probe`, `determinism` |
+| `solver-probes/pair-order-43` | Create the same two boxes in the order 4 then 3 to show that body order alone changes the rounding bits of the same contact. | `solver-probe`, `determinism` |
 | `solver-probes/pen-recovery` | Create boxes 0.1 and 0.3 studs into their floors, one released late, to record penetration recovery in the position stage. | `solver-probe`, `penetration` |
 | `solver-probes/pendulum-rope` | Release a hinged plank, a ball on a taut rope and a ball falling into a slack rope to measure joint drift, damping and rope rest length. | `solver-probe`, `hinge`, `rope` |
 | `solver-probes/penetration` | Create boxes of three masses and balls overlapping a floor at several depths and measure the per-step penetration recovery. | `solver-probe`, `penetration` |
