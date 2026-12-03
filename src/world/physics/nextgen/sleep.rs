@@ -81,15 +81,20 @@ impl SleepChecks {
             if last_start < deadline { continue; }
             let period = 2 * last_stride;
             history.next_check = last_start.saturating_add(period - (last_start - deadline) % period);
-            // The diameter 1, 2 and 4 ball sweeps in measure-contact/sleep-speeds separate rim
-            // speed from angular velocity. A cube's stored radius includes its corner.
-            let rim_limit = if matches!(m.flight_shape, super::super::FlightShape::Ball) { BALL_RIM } else { 0.42 };
+            // Studio 0.749: the side-2 cube and diameter-2 ball both sleep at 0.263 rad/s.
+            // A cube's stored radius reaches its corner; its measured spin limit scales
+            // with half its side. The side-1 and side-4 controls distinguish the two radii.
+            let turn_limit_sq = match m.flight_shape {
+                super::super::FlightShape::Ball => BALL_RIM * BALL_RIM,
+                super::super::FlightShape::Cube { .. } => 3.0 * BALL_RIM * BALL_RIM,
+                _ => 0.42 * 0.42,
+            };
             let change_limit = ACCELERATION * (last_stride as f32 / 240.0);
             // A support removed on PH56 leaves a frozen body with a final free step at
             // -0.4004 stud/s under gravity 24. The preceding impact and gravity enter the
             // same signed history, even on a step without a contact.
             if history.drift.length_squared() <= GLIDE * GLIDE
-                && history.turn.length_squared() * m.radius.powi(2) <= rim_limit * rim_limit
+                && history.turn.length_squared() * m.radius.powi(2) <= turn_limit_sq
                 && history.linear_change.length_squared() <= change_limit * change_limit
                 && history.spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit {
                 sleep.sleep_assembly(bodies, id);
@@ -256,6 +261,36 @@ mod tests {
                 "#);
             }
         }
+    }
+
+    #[test]
+    fn nextgen_sleep_spinning_cubes_use_their_half_side() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            for i, arm in {{1,.5}, {2,.27}, {2,.3}, {4,.15}} do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position = "Spin"..i, Vector3.one*arm[1], Vector3.zAxis*(16*i)
+                p.CanCollide, p.Parent = false, workspace
+                p.AssemblyAngularVelocity = Vector3.xAxis*arm[2]
+            end
+        "#);
+        for _ in 0..31 { scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            for i=1,4 do
+                local p = workspace["Spin"..i]
+                p:SetAttribute("Rest",p.CFrame)
+                p:SetAttribute("Omega",p.AssemblyAngularVelocity)
+            end
+        "#);
+        for _ in 31..144 { scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            for i=1,4 do
+                local p = workspace["Spin"..i]
+                assert((p.CFrame == p:GetAttribute("Rest")) == (i <= 2),p.Name)
+                if i <= 2 then assert(p.AssemblyAngularVelocity == p:GetAttribute("Omega")) end
+            end
+        "#);
     }
 
     #[test]
