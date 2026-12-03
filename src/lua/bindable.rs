@@ -1055,6 +1055,29 @@ mod tests {
         assert_eq!(thread.resume::<i64>(4).expect("reused run"), 40);
     }
 
+    /// Dropping `raw::Api` while its VM stays open, as the tests here do, takes the Instance destructor with it (raw.rs `impl
+    /// Drop for Api`): the VM frees its Instances (game, workspace) at its close, and their destructor wrote into the freed Api.
+    #[test]
+    fn dropping_raw_api_with_its_vm_open_takes_the_instance_destructor() {
+        let engine = Engine::new(Options::default()).expect("engine");
+        let lua = Lua::new();
+        crate::lua::start(&lua, &engine).expect("start");
+        let game = crate::lua::instance_value(&lua, &engine, engine.world().game).expect("game");
+        assert!(crate::lua::instance_id(&game).is_some());
+        let destructor = || unsafe { ffi::lua_getuserdatadtor(lua.state(), crate::lua::raw::INSTANCE_TAG) };
+        assert!(destructor().is_some());
+        engine.lua.borrow_mut().raw = None;
+        let detached = destructor().is_none();
+        if !detached {
+            // (closing the VM would free its Instances into the freed Api: the test fails rather than corrupting the heap)
+            std::mem::forget((game, lua));
+            panic!("the Instance destructor outlived its Api");
+        }
+        drop(game);
+        lua.gc_collect().expect("collect");
+        drop(lua);
+    }
+
     /// When `raw::push_bridged` returns `false`, `push_sent_on_stack` surfaces `StackError` rather than
     /// leaving a table construction one slot short.
     #[test]

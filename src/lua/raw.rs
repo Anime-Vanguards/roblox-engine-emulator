@@ -497,6 +497,8 @@ impl BridgeSlot {
 pub struct Api {
     engine: *const Engine,
     lua: mlua::WeakLua,
+    /// The VM's main thread, for [`Api`]'s drop (used only while `lua` upgrades)
+    main: *mut ffi::lua_State,
     /// Whether `useratom` maps strings to this reflection's NameIds
     atoms: bool,
     refs: Refs,
@@ -522,6 +524,23 @@ pub struct Api {
     muted: Rc<Cell<u32>>,
     touched: Rc<RefCell<crate::cost::Touched>>,
     _keys: Vec<LuaRegistryKey>,
+}
+
+/// Every Instance userdata reaches its Api through a raw pointer ([`Payload`]`::api`), and the VM runs [`instance_dtor`] on each
+/// one it frees, so the destructor goes with the Api. An Emulator closes its VM before the engine's teardown drops the Api, but
+/// a VM that outlives it (lua/bindable.rs's tests drop `raw` with their VM open) would otherwise free its Instances into the
+/// freed Api: each wrote a borrow flag and a count there, over memory the heap had since handed to another thread (a test
+/// binary's heap corruption and access violations, 2026-12-03). The destructor is the VM's, so a VM has one Api ([`install`]
+/// runs once per VM). An Api dropped while its VM closes cannot tell (the VM no longer upgrades); none is, because the VM's app
+/// data holds its engine until after `lua_close`.
+impl Drop for Api {
+    fn drop(&mut self) {
+        if self.lua.try_upgrade().is_some() {
+            // SAFETY: the VM upgrades, so it has not begun to close and `main` is its main thread. A tag's destructor is a field
+            // of the VM's global state. No mlua call: one locks, and an Api dropped inside a collection step would panic there.
+            unsafe { ffi::lua_setuserdatadtor(self.main, INSTANCE_TAG, None) };
+        }
+    }
 }
 
 impl Api {
@@ -855,9 +874,12 @@ pub fn install(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
 
     let atoms = Arc::ptr_eq(ATOM_REFLECTION.get_or_init(|| engine.reflection.clone()), &engine.reflection);
     let moved: Rc<RefCell<Vec<Moved>>> = Rc::default();
+    // SAFETY: `lua` is open; its main thread lives as long as it does
+    let main = unsafe { ffi::lua_mainthread(lua.state()) };
     let api = Rc::new(Api {
         engine: Rc::as_ptr(engine),
         lua: lua.weak(),
+        main,
         atoms,
         refs,
         instances,
