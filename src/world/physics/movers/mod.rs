@@ -49,6 +49,10 @@ enum Drive { Velocity(Velocity), Alignment(Alignment), Gyro(Gyro), Force(Force),
 
 impl Drive {
     fn read(kind: Kind, p: &Props<'_>) -> Self {
+        // Studio 0.749 Primal FLog, ng-row-kinds-long (d5809f329aaf), callbacks 11–43:
+        // above the one-row marker, BodyVelocity and BodyPosition each added three linear
+        // rows in one bounded constraint. BodyAngularVelocity and BodyGyro did the same
+        // on the angular axes. BodyForce and BodyThrust added zero rows or implicit forces.
         match kind {
             Kind::LinearVelocity | Kind::AngularVelocity | Kind::BodyVelocity | Kind::BodyAngularVelocity => Self::Velocity(Velocity::read(kind, p)),
             Kind::AlignPosition | Kind::AlignOrientation | Kind::BodyPosition => Self::Alignment(Alignment::read(kind, p)),
