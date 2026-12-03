@@ -1,0 +1,7 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+number between true other false
+x between true other false
+y between true other false
+plain between true other false
+end 0 0 0 0

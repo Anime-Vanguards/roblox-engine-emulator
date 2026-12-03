@@ -387,3 +387,31 @@ fn cframe_stores_follow_a_client() {
     done(&lines);
 }
 
+/// A tween through subnormal values: a server's step flushes them (the value stays where it was while the step's product is
+/// subnormal, then reads 0), a client's render step keeps them (tools/parity/probes/tween_subnormal.luau).
+#[test]
+fn a_server_tween_flushes_subnormals() {
+    let source = r#"
+        local Start = math.ldexp(1, -1021)
+        local V = Instance.new("NumberValue")
+        V.Value = Start
+        local Between = false
+        game:GetService("RunService").Heartbeat:Connect(function()
+            if V.Value > 0 and V.Value < Start then Between = true end
+        end)
+        local T = game:GetService("TweenService"):Create(V, TweenInfo.new(0.25, Enum.EasingStyle.Linear), { Value = 0 })
+        T:Play()
+        T.Completed:Wait()
+        print("between " .. tostring(Between) .. " end " .. tostring(V.Value))
+        print("done")
+    "#;
+    // (a build without the float mode keeps subnormals everywhere: lua/float_mode.rs supported)
+    if !crate::lua::float_mode::supported() {
+        return;
+    }
+    let server_lines = run(server(), source, 1.0);
+    done(&server_lines);
+    assert!(server_lines.iter().any(|line| line == "print: between false end 0"), "{server_lines:?}");
+    let client_lines = run(play(), source, 1.0);
+    assert!(client_lines.iter().any(|line| line == "print: between true end 0"), "{client_lines:?}");
+}

@@ -57,6 +57,19 @@ pub fn supported() -> bool {
 /// data file's numbers as `rojo build` reads them, project/data_files.rs) gives that tool's answer when a script's call reaches it.
 /// The caller's mode is put back after `f`, also when it panics.
 pub fn default_mode<R>(f: impl FnOnce() -> R) -> R {
+    in_mode(0, f)
+}
+
+/// Runs `f` in the mode scripts flush in (flush-to-zero on, denormals-are-zero off): engine Rust outside a script's call that a
+/// server runs flushed, its tween step (services/tween.rs: a server's tween writes no subnormal value, where a client's render step
+/// keeps them; measured, Studio 0.747, two sessions each: tools/parity/probes/tween_subnormal.luau). The caller's mode is put back
+/// after `f`, also when it panics; elsewhere than x86-64 ([`supported`]) `f` runs as it is.
+pub fn flushing<R>(f: impl FnOnce() -> R) -> R {
+    in_mode(0x8000, f)
+}
+
+/// Runs `f` with MXCSR's flush-to-zero and denormals-are-zero bits (0x8040) set to `bits`, the caller's put back after it
+fn in_mode<R>(bits: u32, f: impl FnOnce() -> R) -> R {
     #[cfg(target_arch = "x86_64")]
     {
         /// MXCSR's flush-to-zero and denormals-are-zero bits
@@ -71,14 +84,17 @@ pub fn default_mode<R>(f: impl FnOnce() -> R) -> R {
         let mut saved: u32 = 0;
         // SAFETY: stores the mode register into a local
         unsafe { std::arch::asm!("stmxcsr [{}]", in(reg) &mut saved, options(nostack, preserves_flags)) };
-        if saved & FLUSHING != 0 {
-            let default = saved & !FLUSHING;
+        if saved & FLUSHING != bits {
+            let mode = (saved & !FLUSHING) | bits;
             let _restore = Restore(saved);
-            // SAFETY: clears the two bits Rust's code generation assumes clear
-            unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &default, options(nostack, readonly, preserves_flags)) };
+            // SAFETY: sets only the two bits the scripts' float mode is made of (Rust's code generation assumes them clear, and
+            // a script's call already runs Rust with flush-to-zero on: the module's documentation)
+            unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &mode, options(nostack, readonly, preserves_flags)) };
             return f();
         }
     }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = bits;
     f()
 }
 
