@@ -468,7 +468,7 @@ A `Sound` loads its `SoundId` while it is in the DataModel and plays on ree's cl
 ## What is not simulated
 
 - Particle/trail/beam visual simulation happens in `ror`, not `ree` (`ree` records emits, switches, and transforms).
-- With physics off, free assemblies follow the existing free-fall rules. With physics on, the engine also resolves rigid-body contacts. [Physics](engine.md#physics)
+- With physics off, free assemblies follow the existing free-fall rules. With physics on (`--physics on` or `REE_PHYSICS=1`; early, off by default), the engine simulates rigid bodies as Roblox's current default solver does, measured on Studio 0.747: contacts, joints, constraints, movers and touch events. Roblox's Next Generation Physics Solver (the Studio beta) is not emulated yet. [Physics](engine.md#physics)
 - Spatial queries treat `Block` as box, `Ball` as sphere, `Cylinder` as cylinder, and all other parts (`MeshPart`, unions, wedges) as oriented bounding boxes.
 - Rigid joint kinematics (`Weld`, `Motor6D` + `Transform`, `WeldConstraint`, etc.) **are** simulated—moving a `HumanoidRootPart` moves the attached rig ([engine.md](engine.md)).
 
