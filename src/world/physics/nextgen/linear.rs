@@ -1,12 +1,19 @@
 //! The linear solves inside each Newton step, chosen by island size as Roblox's solver trace names them
 //! (Studio 0.749, spec/nextgen-solver.md §2): a direct solve per body (`Direct_BlockDiagonal`), a direct solve of the
-//! coupled pair (`Direct_TwoBody`), and diagonally preconditioned conjugate residuals over the whole island for three or
-//! more bodies (`Iterative_PCR`, `Iterative_PCR_SIMD`), stopping at relative 0.01 or absolute 0.001.
+//! coupled pair (`Direct_TwoBody`), and block-Jacobi preconditioned conjugate residuals over the whole island for three
+//! or more bodies (`Iterative_PCR`, `Iterative_PCR_SIMD`), stopping at relative 0.01 or absolute 0.001.
 
 /// Solve the symmetric positive definite `a` x = b in place (b becomes x) by Cholesky. `n` is the order, `a` row-major.
 /// Returns false when the matrix is not positive definite; b is then left as it was.
 pub(super) fn cholesky(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
     debug_assert!(a.len() >= n * n && b.len() >= n);
+    if !factor(a, n) { return false; }
+    substitute(a, b, n);
+    true
+}
+
+/// Factor `a` in place into its Cholesky factor L (lower triangle); false when it is not positive definite.
+fn factor(a: &mut [f64], n: usize) -> bool {
     for j in 0..n {
         let mut d = a[j * n + j];
         for k in 0..j { d -= a[j * n + k] * a[j * n + k]; }
@@ -19,6 +26,11 @@ pub(super) fn cholesky(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
             a[i * n + j] = s / d;
         }
     }
+    true
+}
+
+/// Solve L Lᵀ x = b in place with the factor from [`factor`].
+fn substitute(a: &[f64], b: &mut [f64], n: usize) {
     for i in 0..n {
         let mut s = b[i];
         for k in 0..i { s -= a[i * n + k] * b[k]; }
@@ -29,7 +41,6 @@ pub(super) fn cholesky(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
         for k in i + 1..n { s -= a[k * n + i] * b[k]; }
         b[i] = s / a[i * n + i];
     }
-    true
 }
 
 /// Scratch for the preconditioned conjugate residual method, reused across steps.
@@ -57,10 +68,11 @@ pub(super) struct PcrResult {
 }
 
 impl Pcr {
-    /// Solve A x = b with x starting at zero, A given by `apply(x, y)` (y = A x) and its inverse diagonal `inv_diag`.
-    /// Stops when the preconditioned residual norm falls to `relative` of its start or to `absolute`, or after `cap`
-    /// iterations, with at least one.
-    pub fn solve(&mut self, n: usize, b: &[f64], inv_diag: &[f64], x: &mut [f64], stop: Stop, mut apply: impl FnMut(&[f64], &mut [f64])) -> PcrResult {
+    /// Solve A x = b with x starting at zero, A given by `apply(x, y)` (y = A x) and the preconditioner by
+    /// `precondition(r, z)` (z = D⁻¹ r, D symmetric positive definite). Stops when the preconditioned residual norm falls
+    /// to `relative` of its start or to `absolute`, or after `cap` iterations, with at least one.
+    pub fn solve(&mut self, n: usize, b: &[f64], x: &mut [f64], stop: Stop, precondition: impl Fn(&[f64], &mut [f64]),
+        mut apply: impl FnMut(&[f64], &mut [f64])) -> PcrResult {
         let Stop { relative, absolute, cap } = stop;
         for v in [&mut self.r, &mut self.z, &mut self.p, &mut self.ap, &mut self.az, &mut self.mz] {
             v.clear();
@@ -68,7 +80,7 @@ impl Pcr {
         }
         x[..n].fill(0.0);
         self.r.copy_from_slice(&b[..n]);
-        for ((z, r), d) in self.z.iter_mut().zip(&self.r).zip(inv_diag) { *z = r * d; }
+        precondition(&self.r, &mut self.z);
         // Roblox's stop rule (NEXTGEN-MEASURE, all 2,114 logged Newton solves of six chains): the preconditioned residual
         // ‖D⁻¹r‖₂ at 0.01 of its start or 0.001, after at least one iteration.
         let norm = |z: &[f64]| z.iter().map(|a| a * a).sum::<f64>().sqrt();
@@ -83,7 +95,7 @@ impl Pcr {
         let mut iterations = 0;
         while iterations < cap {
             iterations += 1;
-            for ((m, a), d) in self.mz.iter_mut().zip(&self.ap).zip(inv_diag) { *m = a * d; }
+            precondition(&self.ap, &mut self.mz);
             let denominator = dot(&self.ap, &self.mz);
             if denominator <= 0.0 || !denominator.is_finite() { break; }
             let alpha = rz / denominator;
@@ -108,6 +120,23 @@ impl Pcr {
     }
 }
 
+/// The inverse of a symmetric positive definite 6x6 block (row-major), by Cholesky; None when it is not definite.
+pub(super) fn invert6(block: &[f64; 36]) -> Option<[f64; 36]> {
+    // One factor, six substitutions (bit-identical to six full solves).
+    let mut lower = *block;
+    if !factor(&mut lower, 6) { return None; }
+    let mut inverse = [0.0; 36];
+    for c in 0..6 {
+        let mut e = [0.0; 6];
+        e[c] = 1.0;
+        substitute(&lower, &mut e, 6);
+        for r in 0..6 { inverse[r * 6 + c] = e[r]; }
+    }
+    // Exactly symmetric, so the preconditioned recurrences see a symmetric D⁻¹.
+    for r in 0..6 { for c in r + 1..6 { let m = 0.5 * (inverse[r * 6 + c] + inverse[c * 6 + r]); inverse[r * 6 + c] = m; inverse[c * 6 + r] = m; } }
+    Some(inverse)
+}
+
 #[inline]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     let mut s = [0.0f64; 4];
@@ -125,6 +154,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nextgen_block_inverse_matches_six_full_solves() {
+        let mut block = [0.0; 36];
+        for r in 0..6 { for c in 0..6 { block[r * 6 + c] = ((r + 1) * (c + 1)) as f64 + if r == c { 0.125 } else { 0.0 }; } }
+        let inverse = invert6(&block).unwrap();
+        for c in 0..6 {
+            let mut a = block;
+            let mut e = [0.0; 6];
+            e[c] = 1.0;
+            assert!(cholesky(&mut a, &mut e, 6));
+            for r in 0..6 {
+                let symmetric = 0.5 * (e[r] + { let mut b = block; let mut f = [0.0; 6]; f[r] = 1.0; cholesky(&mut b, &mut f, 6); f[c] });
+                assert_eq!(inverse[r * 6 + c].to_bits(), symmetric.to_bits());
+            }
+        }
+        let mut singular = block;
+        singular[0] = -1.0;
+        assert!(invert6(&singular).is_none());
+    }
+
+    #[test]
     fn nextgen_cholesky_and_pcr_solve_the_same_spd_system() {
         // A tridiagonal chain with a stiff coupling, as a hanging joint chain gives.
         let n = 12;
@@ -139,7 +188,8 @@ mod tests {
         assert!(cholesky(&mut dense, &mut x, n));
         let inv_diag: Vec<f64> = (0..n).map(|i| 1.0 / a[i * n + i]).collect();
         let mut y = vec![0.0; n];
-        let result = Pcr::default().solve(n, &b, &inv_diag, &mut y, Stop { relative: 1e-12, absolute: 0.0, cap: 200 }, |v, out| {
+        let precondition = |r: &[f64], z: &mut [f64]| for i in 0..n { z[i] = r[i] * inv_diag[i]; };
+        let result = Pcr::default().solve(n, &b, &mut y, Stop { relative: 1e-12, absolute: 0.0, cap: 200 }, precondition, |v, out| {
             for i in 0..n { out[i] = (0..n).map(|k| a[i * n + k] * v[k]).sum(); }
         });
         assert!(result.iterations <= n + 1, "{} iterations", result.iterations);

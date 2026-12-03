@@ -71,7 +71,7 @@ const BOUNCE_FLOOR: f32 = 1.0;
 const FINE: f64 = 240.0;
 const FIXED: u32 = u32::MAX;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Normal,
     Tangent,
@@ -788,7 +788,10 @@ impl NextGen {
         }
         let coupled = eqs.iter().any(|eq| eq.local[0] != FIXED && eq.local[1] != FIXED && eq.local[0] != eq.local[1]);
         let solver = match n { _ if !coupled => trace::Solver::BlockDiagonal, 2 => trace::Solver::TwoBody, 3 => trace::Solver::Pcr, _ => trace::Solver::PcrSimd };
-        let mut log = self.trace.as_ref().map(|_| trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap));
+        let mut log = self.trace.as_mut().map(|trace| {
+            let rows_listed = trace.take_rows();
+            trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap, rows_listed)
+        });
         for iteration in 0..iterations {
             let before = log.as_ref().map(|_| Self::objective(local, eqs, &local.v, dt));
             let stats = log.as_ref().map(|_| Self::kkt(local, eqs, dt));
@@ -805,6 +808,7 @@ impl NextGen {
                 let error = eqs.iter().filter(|eq| eq.kind != Kind::TangentSecond && eq.kind != Kind::Tangent)
                     .map(|eq| (Self::jv(local, eq, &local.v) - eq.target).abs() * dt).fold(0.0, f64::max);
                 log.iteration(iteration, stats, linear_stats, solver, before, after, error);
+                log.row_state(local, eqs);
             }
         }
         // Position stage: one Newton step from no displacement, mass^0.3 weights, the measured stiffness per row.
@@ -1021,16 +1025,35 @@ impl NextGen {
             }
             return (0, 0.0, gradient);
         }
+        // Block-Jacobi: each body's own 6x6 block inverted, cross terms between its linear and angular velocity included.
+        // CONSTRAINTS-A, Studio 0.749 s41 hundred-link chain: the first Newton solve takes 3 PCR iterations, inertial
+        // energy .0117910754 and residual .00330725618 in Roblox's trace; the block preconditioner gives 3 / .0117911 /
+        // .0033058 and the scalar diagonal 8 / .0094937 / .0006934. Hanging chains, whose joints lie on the centre line,
+        // can't tell the two apart (spec §12.4).
         diag.clear();
-        diag.resize(dof, 0.0);
+        diag.resize(36 * n, 0.0);
         for l in 0..n {
-            for c in 0..6 {
-                let d = blocks.diag[l][c * 7];
-                diag[6 * l + c] = if d > 0.0 { 1.0 / d } else { 0.0 };
-            }
+            let block = &blocks.diag[l];
+            let inverse = linear::invert6(block).unwrap_or_else(|| {
+                let mut scalar = [0.0; 36];
+                for c in 0..6 { let d = block[c * 7]; scalar[c * 7] = if d > 0.0 { 1.0 / d } else { 0.0 }; }
+                scalar
+            });
+            diag[36 * l..36 * l + 36].copy_from_slice(&inverse);
         }
         let stop = linear::Stop { relative: LINEAR_RELATIVE, absolute: LINEAR_ABSOLUTE, cap };
-        let result = pcr.solve(dof, rhs, diag, delta, stop, |x, y| blocks.product(n, x, y));
+        let inverse: &[f64] = diag;
+        let precondition = |r: &[f64], z: &mut [f64]| {
+            for l in 0..n {
+                let m = &inverse[36 * l..36 * l + 36];
+                let r = &r[6 * l..6 * l + 6];
+                for row in 0..6 {
+                    let k = &m[6 * row..6 * row + 6];
+                    z[6 * l + row] = k[0] * r[0] + k[1] * r[1] + k[2] * r[2] + k[3] * r[3] + k[4] * r[4] + k[5] * r[5];
+                }
+            }
+        };
+        let result = pcr.solve(dof, rhs, delta, stop, precondition, |x, y| blocks.product(n, x, y));
         (result.iterations, result.residual, gradient)
     }
 

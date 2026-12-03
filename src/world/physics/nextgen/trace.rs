@@ -1,9 +1,11 @@
 //! The solver trace: with `REE_PHYSICS_SOLVER_TRACE=<file>`, every island step appends one JSON line with the quantities
 //! Roblox's own trace logs (`DFFlagDebugSimPrimalConvergenceLogging` / `ObjectiveLogging`): dt, bodies, rows, budgets, the
 //! linear solver and its iterations, the KKT residuals and the objective terms per dual iteration, and the step's end.
-//! It changes no result.
+//! With `REE_PHYSICS_SOLVER_TRACE_ROWS=<n>` the first n island steps also list every row (owner, block, bodies, axis
+//! kind), its signed residual `Jv − target + αμ` and multiplier after each dual iteration, and its position-stage input
+//! shift beside the moved `J·dx`. It changes no result.
+use super::{Eq, Kind, Local, NextGen, FIXED};
 use std::io::Write as _;
-use super::{Eq, Kind, Local, FIXED};
 
 #[derive(Clone, Copy)]
 pub(super) enum Solver { BlockDiagonal, TwoBody, Pcr, PcrSimd }
@@ -21,13 +23,22 @@ impl Solver {
 
 pub(super) struct Trace {
     out: std::io::BufWriter<std::fs::File>,
+    rows_left: u64,
 }
 
 impl Trace {
     pub fn from_environment() -> Option<Self> {
         let path = std::env::var_os("REE_PHYSICS_SOLVER_TRACE")?;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
-        Some(Self { out: std::io::BufWriter::new(file) })
+        let rows_left = std::env::var("REE_PHYSICS_SOLVER_TRACE_ROWS").ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        Some(Self { out: std::io::BufWriter::new(file), rows_left })
+    }
+
+    /// Whether this island step lists its rows (the first `REE_PHYSICS_SOLVER_TRACE_ROWS` steps).
+    pub fn take_rows(&mut self) -> bool {
+        if self.rows_left == 0 { return false; }
+        self.rows_left -= 1;
+        true
     }
 
     pub fn write(&mut self, mut step: serde_json::Value, solve: u64) {
@@ -41,6 +52,7 @@ impl Trace {
 pub(super) struct Step {
     value: serde_json::Value,
     its: Vec<serde_json::Value>,
+    rows: bool,
 }
 
 fn json(x: f64) -> serde_json::Value {
@@ -49,22 +61,56 @@ fn json(x: f64) -> serde_json::Value {
 
 impl Step {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(frame: u64, phase: u8, island: usize, dt: f64, bodies: usize, eqs: &[Eq], masses: &[f64], al: usize, linear: usize) -> Self {
+    pub fn new(frame: u64, phase: u8, island: usize, dt: f64, bodies: usize, eqs: &[Eq], masses: &[f64], al: usize, linear: usize,
+        rows_listed: bool) -> Self {
         let mut rows = [0usize; 3];
+        // A contact point counts as one constraint, and so does each joint row block: a hinge's point and bend blocks
+        // are two, as Roblox's trace counts them (s41 hundred-link chain: 200 constraints for 100 hinges).
         let mut constraints = 0;
+        let mut group = None;
         for eq in eqs {
             if eq.angular { rows[1] += 1 } else { rows[0] += 1 }
-            if eq.kind == Kind::Normal { rows[2] += 1; constraints += 1; }
+            if eq.kind == Kind::Normal { rows[2] += 1; }
+            if eq.joint {
+                let key = (eq.owner, eq.block);
+                if group != Some(key) { constraints += 1; group = Some(key); }
+            } else {
+                group = None;
+                if eq.kind == Kind::Normal { constraints += 1; }
+            }
         }
-        constraints += eqs.iter().filter(|eq| eq.joint).count();
         let total: f64 = masses.iter().sum();
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             "solver": "nextgen", "phase": phase, "f": frame, "island": island, "dt": dt, "bodies": bodies, "constraints": constraints,
             "rows": { "linear": rows[0], "angular": rows[1], "unilateral": rows[2] },
             "mass": { "total": total, "min": masses.iter().copied().fold(f64::INFINITY, f64::min), "max": masses.iter().copied().fold(0.0, f64::max) },
             "stages": { "velocity": { "budgets": { "al": al, "newton": 1, "linear": linear } } },
         });
-        Self { value, its: Vec::with_capacity(al) }
+        if rows_listed {
+            value["rowList"] = eqs.iter().enumerate().map(|(index, eq)| {
+                let bodies = eq.body.map(|b| if b == FIXED { serde_json::Value::Null } else { b.into() });
+                serde_json::json!({
+                "row": index,
+                "owner": eq.owner.map(|id| format!("{}:{}", id.index, id.generation)),
+                "block": eq.block, "joint": eq.joint, "angular": eq.angular,
+                "kind": format!("{:?}", eq.kind),
+                "bodies": bodies,
+                "rho": json(eq.rho), "alpha": json(eq.alpha), "k": json(eq.k), "target": json(eq.target),
+                "shift": json(eq.shift), "lo": json(eq.lo), "hi": json(eq.hi),
+                })
+            }).collect();
+        }
+        Self { value, its: Vec::with_capacity(al), rows: rows_listed }
+    }
+
+    /// After a dual iteration: every row's signed residual and multiplier, when this step lists its rows.
+    pub fn row_state(&mut self, local: &Local, eqs: &[Eq]) {
+        if !self.rows { return; }
+        let Some(last) = self.its.last_mut() else { return };
+        last["rows"] = serde_json::json!({
+            "residual": eqs.iter().map(|eq| json(NextGen::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu)).collect::<Vec<_>>(),
+            "mu": eqs.iter().map(|eq| json(eq.mu)).collect::<Vec<_>>(),
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -102,6 +148,21 @@ impl Step {
             "budgets": { "al": 1, "newton": 1 },
             "inertial_term_after": json(inertial * scale), "shift_squared_half": json(before * scale), "max_error_after": json(after),
         });
+        if self.rows {
+            // Per row: the input shift (stud) and the J·dx the position step moved it by.
+            let moved: Vec<_> = eqs.iter().map(|eq| {
+                let mut moved = 0.0;
+                for side in 0..2 {
+                    if eq.local[side] == FIXED { continue; }
+                    let l = eq.local[side] as usize;
+                    for c in 0..6 { moved += eq.j[side][c] * shift[l][c]; }
+                }
+                json(moved)
+            }).collect();
+            self.value["stages"]["position"]["rows"] = serde_json::json!({
+                "shift": eqs.iter().map(|eq| json(eq.shift)).collect::<Vec<_>>(), "moved": moved,
+            });
+        }
     }
 
     pub fn finish(mut self, local: &Local, shift: &[[f64; 6]], dt: f64) -> serde_json::Value {
