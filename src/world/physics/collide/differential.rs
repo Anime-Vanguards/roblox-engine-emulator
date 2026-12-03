@@ -72,7 +72,7 @@ struct Hulls {
     extent: Vec<f32>,
 }
 
-fn shapes(s: &Spec, h: &Hulls) -> (base::Shape, live::Shape) {
+fn shapes(s: &Spec, h: &Hulls, cooked: bool) -> (base::Shape, live::Shape) {
     let d = s.d;
     match s.kind {
         Kind::Ball => (base::Shape::Ball { r: d.x }, live::Shape::Ball { r: d.x }),
@@ -80,6 +80,10 @@ fn shapes(s: &Spec, h: &Hulls) -> (base::Shape, live::Shape) {
         Kind::Cyl => (base::Shape::Cylinder { r: d.y, half_len: d.x }, live::Shape::Cylinder { r: d.y, half_len: d.x }),
         Kind::Wedge => (base::Shape::Wedge { half: d }, live::Shape::Wedge { half: d }),
         Kind::Corner => (base::Shape::CornerWedge { half: d }, live::Shape::CornerWedge { half: d }),
+        Kind::Hull if cooked && d.is_finite() && !d.cmplt(Vec3::ZERO).any() => (
+            base::Shape::cooked_hull(h.base[s.hull].clone(), d).unwrap(),
+            live::Shape::cooked_hull(h.live[s.hull].clone(), d).unwrap(),
+        ),
         Kind::Hull => (
             base::Shape::Hull { hull: h.base[s.hull].clone(), scale: d },
             live::Shape::Hull { hull: h.live[s.hull].clone(), scale: d },
@@ -136,9 +140,9 @@ fn describe(c: &Case) -> String {
     )
 }
 
-fn run_base(c: &Case, h: &Hulls) -> Result<Out, ()> {
-    let (sa, _) = shapes(&c.a, h);
-    let (sb, _) = shapes(&c.b, h);
+fn run_base(cooked: bool, c: &Case, h: &Hulls) -> Result<Out, ()> {
+    let (sa, _) = shapes(&c.a, h, cooked);
+    let (sb, _) = shapes(&c.b, h, cooked);
     let (pa, pb) = (base::Pose { pos: c.pa.0, rot: c.pa.1 }, base::Pose { pos: c.pb.0, rot: c.pb.1 });
     catch_unwind(AssertUnwindSafe(|| {
         let mut m = base::Manifold::default();
@@ -148,9 +152,9 @@ fn run_base(c: &Case, h: &Hulls) -> Result<Out, ()> {
     .map_err(|_| ())
 }
 
-fn run_live(c: &Case, h: &Hulls) -> Result<Out, ()> {
-    let (_, sa) = shapes(&c.a, h);
-    let (_, sb) = shapes(&c.b, h);
+fn run_live(cooked: bool, c: &Case, h: &Hulls) -> Result<Out, ()> {
+    let (_, sa) = shapes(&c.a, h, cooked);
+    let (_, sb) = shapes(&c.b, h, cooked);
     let (pa, pb) = (live::Pose { pos: c.pa.0, rot: c.pa.1 }, live::Pose { pos: c.pb.0, rot: c.pb.1 });
     catch_unwind(AssertUnwindSafe(|| {
         let mut m = live::Manifold::default();
@@ -349,9 +353,16 @@ struct Stats {
 
 impl Stats {
     fn check(&mut self, c: &Case, h: &Hulls, cls: &str) -> Result<Out, ()> {
+        if matches!(c.a.kind, Kind::Hull) || matches!(c.b.kind, Kind::Hull) {
+            let _ = self.compare(c, h, cls, true);
+        }
+        self.compare(c, h, cls, false)
+    }
+
+    fn compare(&mut self, c: &Case, h: &Hulls, cls: &str, cooked: bool) -> Result<Out, ()> {
         self.total += 1;
-        let expected = run_base(c, h);
-        let got = run_live(c, h);
+        let expected = run_base(cooked, c, h);
+        let got = run_live(cooked, c, h);
         let key = match (&expected, &got) {
             (Ok(x), Ok(y)) if x == y => None,
             (Err(()), Err(())) => None,
@@ -362,7 +373,8 @@ impl Stats {
             _ => Some("value bits"),
         };
         if let Some(key) = key {
-            let entry = self.diffs.entry(format!("{key} {cls} {:?}-{:?}", c.a.kind, c.b.kind)).or_default();
+            let surface = if cooked { "cooked" } else { "sharp" };
+            let entry = self.diffs.entry(format!("{key} {cls} {surface} {:?}-{:?}", c.a.kind, c.b.kind)).or_default();
             entry.0 += 1;
             if entry.1.len() < 3 {
                 entry.1.push(format!("{}\n      reference {:?}\n      live      {:?}", describe(c), expected, got));
@@ -404,7 +416,7 @@ fn worker(seed: u64, n: u64, h: &Hulls, want: &[String]) -> Stats {
                 }
                 let mut t = c;
                 t.pb.0 = c.pa.0 + dir * mid;
-                match run_base(&t, h) {
+                match run_base(false, &t, h) {
                     Ok(o) if o.hit && o.len > 0 => lo = mid,
                     Ok(_) => hi = mid,
                     Err(()) => {
@@ -570,7 +582,7 @@ fn overflowing_sizes_return_like_the_reference() {
     ] {
         for (ra, rb) in [(rot, Mat3::IDENTITY), (Mat3::IDENTITY, rot), (Mat3::IDENTITY, Mat3::IDENTITY)] {
             let c = Case { a, b, pa: (pa, ra), pb: (pb, rb), margin: 0.0 };
-            let (expected, got) = (run_base(&c, &hulls), run_live(&c, &hulls));
+            let (expected, got) = (run_base(false, &c, &hulls), run_live(false, &c, &hulls));
             assert!(got.is_ok(), "live panics: {}", describe(&c));
             assert_eq!(expected, got, "{}", describe(&c));
         }

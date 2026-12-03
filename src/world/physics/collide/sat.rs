@@ -42,7 +42,10 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
     let (fa, fb) = (Frame::new(a, pa), Frame::new(b, pb));
     let a = Placed::new(a, &fa, pa, pa.pos);
     let b = Placed::new(b, &fb, pb, pa.pos);
-    let margin = f64::from(margin);
+    narrow(a, b, f64::from(margin), pa.pos, out)
+}
+
+pub(super) fn narrow(a: Placed<'_>, b: Placed<'_>, margin: f64, origin: glam::Vec3, out: &mut Manifold) -> bool {
     let scale = a.radius() + b.radius();
     let eps = scale * 2e-11;
     let boxes = match (a.shape, b.shape) {
@@ -123,10 +126,10 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
         return false;
     }
     let (d, n, axis) = best;
-    if (d < -eps || matches!(axis, Axis::Edge)) && flat_patch(a, b, n, d, margin, pa.pos, out) { return true; }
+    if (d < -eps || matches!(axis, Axis::Edge)) && flat_patch(a, b, n, d, margin, origin, out) { return true; }
     if d < -eps {
         // Common supporting features certify a plane gap directly, even when it is below float32 resolution.
-        if contacts::clip(contacts::poly_patch(a, n, eps), contacts::poly_patch(b, -n, eps), n, pa.pos, margin, eps, out) {
+        if contacts::clip(contacts::poly_patch(a, n, eps), contacts::poly_patch(b, -n, eps), n, origin, margin, eps, out) {
             return true;
         }
         // SAT gaps are distances between supporting planes. Near two separated corners the Euclidean gap is larger.
@@ -136,14 +139,14 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
             return false;
         }
         let normal = if distance < scale * 8e-8 || n.dot(wb - wa) <= 0.0 { n } else { (wb - wa) / distance };
-        return contacts::single(pa.pos, normal, (wa + wb) * 0.5, -distance, id, out);
+        return contacts::single(origin, normal, (wa + wb) * 0.5, -distance, id, out);
     }
     let (ap, bp) = match axis {
         Axis::A(i) => (Patch::Face(a, i), Patch::Face(b, b.incident(-n, eps))),
         Axis::B(i) => (Patch::Face(a, a.incident(n, eps)), Patch::Face(b, i)),
         Axis::Edge => (contacts::poly_patch(a, n, eps), contacts::poly_patch(b, -n, eps)),
     };
-    if contacts::clip(ap, bp, n, pa.pos, margin, eps, out) {
+    if contacts::clip(ap, bp, n, origin, margin, eps, out) {
         return true;
     }
     // At an edge tie the selected faces can have disjoint projections. The separating translation still fixes the normal exactly.
@@ -158,10 +161,10 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
             return false;
         }
         if gap > eps {
-            return contacts::single(pa.pos, delta / gap, (wa + wb) * 0.5, -gap, id, out);
+            return contacts::single(origin, delta / gap, (wa + wb) * 0.5, -gap, id, out);
         }
     }
-    contacts::single(pa.pos, n, (wa + wb - n * d) * 0.5, d, id, out)
+    contacts::single(origin, n, (wa + wb - n * d) * 0.5, d, id, out)
 }
 
 pub(super) fn closest(a: Placed<'_>, b: Placed<'_>) -> (DVec3, DVec3, u32) {
