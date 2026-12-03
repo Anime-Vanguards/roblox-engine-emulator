@@ -215,6 +215,8 @@ pub struct Joints {
     /// Those joints by the parts they named when last indexed (candidates: a joint's current Part0
     /// and Part1 are checked when it is used), each part's in the order they were indexed under it
     by_part: FxHashMap<InstanceId, PartJoints>,
+    /// Sequence of observed releases of welded parts while physics is enabled.
+    release_sequence: u64,
     /// Each indexed joint's parts and its place in each one's list
     indexed: FxHashMap<InstanceId, Indexed>,
     /// How many times the dom's log of homes was taken ([`take_homes`])
@@ -254,6 +256,8 @@ pub struct Joints {
     /// The components found, by each of their parts ([`component`]), kept until something they depend on changes ([`stored`],
     /// [`drop_component`])
     components: FxHashMap<InstanceId, Rc<Component>>,
+    /// Reused while reducing one assembly's member masses through its joint tree.
+    compound: RefCell<super::gravity::CompoundMass>,
     /// What a property written to a part means to its kept component ([`stored`]), by name id: [`Watch`]
     watch: Vec<u8>,
     /// The assemblies an Anchored write took out of its part's kept component, with the part and whether the component was
@@ -397,6 +401,8 @@ impl Joints {
 /// client looks only at a part's joints that are in one: 4,096 joints outside every world cost a walk one look.
 #[derive(Default)]
 struct PartJoints {
+    /// Zero until an anchored member is released. Dropped with the part's joint list.
+    released: u64,
     slots: Vec<Option<InstanceId>>,
     /// The places whose joint has a home, in blocks of 4,096: a word saying which of the block's words hold any, then its words,
     /// 64 places a word ([`BLOCK`])
@@ -619,6 +625,12 @@ struct Node {
     part: InstanceId,
     /// Parent edge in the assembly tree (none for the root)
     parent: Option<Edge>,
+}
+
+impl Node {
+    fn parent_frame(&self, state: &State, setup: &Setup) -> Option<(usize, Affine3A)> {
+        self.parent.as_ref().map(|edge| (edge.parent, across_edge(state, setup, edge)))
+    }
 }
 
 /// The parts linked to each other now, as a walk from one of them found them ([`component`]), kept for each of its parts until
@@ -1053,11 +1065,17 @@ const REFRESHED_CENTRES: usize = 8;
 /// after it read back 1.99999988 for 2, which a quotient does not round to). About the root, so far from the origin the float's step
 /// does not show (3e-5 studs at 400 up) and every part of an assembly reads the same centre; the plain average when the parts weigh
 /// nothing. World/gravity.rs body_of works the same out, from the same points.
-pub(crate) fn mass_centre<I: Iterator<Item = (glam::Vec3, f32)> + Clone>(points: I) -> (f32, glam::Vec3) {
+pub(crate) fn mass_centre<I: Iterator<Item = (glam::Vec3, f32)> + Clone>(state: &State, points: I) -> (f32, glam::Vec3) {
     let mass: f32 = points.clone().map(|(_, mass)| mass).sum();
     let origin = points.clone().next().map(|(at, _)| at).unwrap_or(glam::Vec3::ZERO);
     let offset = if mass > 0.0 {
-        points.map(|(at, part_mass)| (at - origin) * part_mass).sum::<glam::Vec3>() * (1.0 / mass)
+        // A Massless follower's saved centre can be NaN. Its zero weight contributes no offset.
+        points.map(|(at, part_mass)| {
+            if part_mass == 0.0 && state.mesh_collision.is_some() { glam::Vec3::ZERO } else { (at - origin) * part_mass }
+        }).sum::<glam::Vec3>() * (1.0 / mass)
+    } else if mass.is_nan() && state.mesh_collision.is_some() {
+        // Both welded members report the root's centre before an invalid assembly leaves its world.
+        glam::Vec3::ZERO
     } else {
         let count = points.clone().count();
         points.map(|(at, _)| at - origin).sum::<glam::Vec3>() / count.max(1) as f32
@@ -2507,7 +2525,7 @@ pub(crate) fn check_index(state: &mut State, reflection: &Reflection) -> Result<
         }
         if found.settled.get() {
             for assembly in &tree.list {
-                let relative = relatives(state, reflection, &setup, assembly);
+                let relative = relatives(state, &setup, assembly);
                 let root = cframe_of(state, &setup, assembly.nodes[0].part);
                 for (index, node) in assembly.nodes.iter().enumerate().skip(1) {
                     if !settled(&cframe_of(state, &setup, node.part), &(root * relative[index])) {
@@ -2928,12 +2946,29 @@ pub(crate) fn root_first(state: &State, reflection: &Reflection, a: InstanceId, 
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct SiblingOrder {
+    pub(super) priority: i64,
+    pub(super) released: u64,
+}
+
+fn sibling_order(state: &State, setup: &Setup, part: InstanceId) -> SiblingOrder {
+    SiblingOrder {
+        priority: root_priority(state, setup, part),
+        released: state.joints.by_part.get(&part).map_or(0, |p| p.released),
+    }
+}
+
+fn root_priority(state: &State, setup: &Setup, part: InstanceId) -> i64 {
+    state.dom.number(part, setup.root_priority).unwrap_or(0.0) as i64
+}
+
 /// The root a part would be among unanchored parts: (not Massless, RootPriority, size score). The score is the largest
 /// face's area, not rounded, times the seats' and names' weights (measured in Studio 0.746 through AssemblyRootPart: a
 /// 4 x 4.0001 face beats a 4 x 4 one, a 1 x 1 HumanoidRootPart ties a face of 10, a Torso one of 5, a Seat one of 20).
 fn root_rank(state: &State, reflection: &Reflection, setup: &Setup, part: InstanceId) -> (bool, i64, f32) {
     let massless = state.dom.boolean(part, setup.massless) == Some(true);
-    let priority = state.dom.number(part, setup.root_priority).unwrap_or(0.0) as i64;
+    let priority = root_priority(state, setup, part);
     let (x, y, z) = match state.dom.raw_get(part, setup.size) {
         Some(Value::Vector3(v)) => (v.x, v.y, v.z),
         _ => (0.0, 0.0, 0.0),
@@ -3496,7 +3531,7 @@ fn kept_body(
         }
         // (the root's walk, kept through the link changes since: the masses are added again from the first part they changed, nothing
         // walked)
-        if !centre
+        if !centre && state.mesh_collision.is_none()
             && let Some(root) = found.single_root().or_else(|| found.kept_root(part))
             && let Some(body) = bodies.get_mut(&root)
         {
@@ -3507,18 +3542,19 @@ fn kept_body(
     }
     let order = members(state, reflection, setup, found, part);
     let root = order[0];
-    let points: Vec<(glam::Vec3, f32)> = order
-        .iter()
-        .map(|&other| {
+    let mut points = Vec::with_capacity(order.len());
+    let rooted = joined_centre(state, reflection, setup, found, &order, |at, mass| points.push((at, mass)));
+    let (total, at, offset) = rooted.unwrap_or_else(|| {
+        points.extend(order.iter().map(|&other| {
             let point = point(state, other);
             (point.0, counted(point, other == root))
-        })
-        .collect();
-    let (total, offset) = mass_centre(points.iter().copied());
-    let at = points[0].0 + offset;
+        }));
+        let (total, offset) = mass_centre(state, points.iter().copied());
+        (total, points[0].0 + offset, offset)
+    });
     // (every assembly of a component that holds an anchored part hangs from one)
     let mass = if free { total } else { f32::INFINITY };
-    let centred = order.iter().zip(&points).any(|(&other, &(at, _))| at != glam::Vec3::from(cframe_of(state, setup, other).translation));
+    let centred = rooted.is_none() && order.iter().zip(&points).any(|(&other, &(at, _))| at != glam::Vec3::from(cframe_of(state, setup, other).translation));
     let mut memo = found.memo.borrow_mut();
     memo.centred |= centred;
     let placed = memo.placed;
@@ -3533,7 +3569,7 @@ fn kept_body(
         memo.reads.push(part);
     }
     // (a free assembly's mass reads keep the walk from its root, the order its parts are summed in, for the link changes to come)
-    if free {
+    if free && rooted.is_none() {
         let kept = memo.bodies.len();
         match memo.bodies.get_mut(&root) {
             Some(body) => {
@@ -3571,6 +3607,31 @@ pub fn assembly_parts(state: &mut State, reflection: &Reflection, part: Instance
     }
 }
 
+fn tree_for_frames(state: &mut State, reflection: &Reflection, part: InstanceId) -> Option<(Rc<Setup>, Rc<Assemblies>)> {
+    let setup = setup_of(state)?;
+    ensure_scanned(state, reflection, &setup);
+    let found = component(state, reflection, &setup, part)?;
+    let tree = assemblies_of(state, reflection, &setup, &found, part, None, true);
+    Some((setup, tree))
+}
+
+/// Visits each member with its parent's index and the child frame relative to that parent.
+/// The root is first and has no edge. Siblings follow the order of the parent's joint list.
+pub(super) fn visit_assembly_edges(
+    state: &mut State, reflection: &Reflection, part: InstanceId,
+    mut visit: impl FnMut(&State, InstanceId, Option<(usize, Affine3A)>, SiblingOrder),
+) {
+    if let Some((setup, tree)) = tree_for_frames(state, reflection, part)
+        && let Some((assembly, ..)) = tree.of(part)
+    {
+        for node in &assembly.nodes {
+            visit(state, node.part, node.parent_frame(state, &setup), sibling_order(state, &setup, node.part));
+        }
+    } else {
+        visit(state, part, None, SiblingOrder::default());
+    }
+}
+
 /// The parts of the assembly `part` is in, its root first ([`assembly_parts`]), and its centre of mass's offset from the root
 /// ([`assembly_body`]'s, from the memo): what a velocity write converts the assembly's velocity through (world/gravity.rs assign).
 /// It pays for nothing, as the write's own price stands; a part linked to no other is its own, its offset zero.
@@ -3591,11 +3652,41 @@ pub fn assembly_offset(state: &mut State, reflection: &Reflection, part: Instanc
     let Some(found) = component(state, reflection, &setup, part) else { return (Rc::from([part]), glam::Vec3::ZERO) };
     let order = members(state, reflection, &setup, &found, part);
     let root = order[0];
-    let (_, offset) = mass_centre(order.iter().map(|&other| {
+    if let Some((_, _, offset)) = joined_centre(state, reflection, &setup, &found, &order, |_, _| {}) {
+        return (order, offset);
+    }
+    let (_, offset) = mass_centre(state, order.iter().map(|&other| {
         let point = point(state, other);
         (point.0, counted(point, other == root))
     }));
     (order, offset)
+}
+
+fn joined_centre(
+    state: &mut State, reflection: &Reflection, setup: &Setup, found: &Component,
+    order: &[InstanceId], member: impl FnMut(glam::Vec3, f32),
+) -> Option<(f32, glam::Vec3, glam::Vec3)> {
+    if state.mesh_collision.is_none() || order.len() == 1 { return None; }
+    let tree = assemblies_of(state, reflection, setup, found, order[0], None, true);
+    let (assembly, ..) = tree.of(order[0])?;
+    Some(centre_from_joint_frames(state, setup, assembly, member))
+}
+
+/// Each subtree passes its centre through its parent joint. The world velocity offset starts at the root part's own centre of mass.
+fn centre_from_joint_frames(
+    state: &State, setup: &Setup, assembly: &Assembly, mut member: impl FnMut(glam::Vec3, f32),
+) -> (f32, glam::Vec3, glam::Vec3) {
+    let mut compound = state.joints.compound.borrow_mut();
+    compound.clear();
+    for (index, node) in assembly.nodes.iter().enumerate() {
+        let own = super::gravity::part_local_point(state, node.part);
+        let mass = counted(own, index == 0);
+        compound.push(node.parent_frame(state, setup), own.0, mass, sibling_order(state, setup, node.part));
+        member(own.0, mass);
+    }
+    let (mass, centre, offset) = compound.reduce();
+    let root = cframe_of(state, setup, assembly.nodes[0].part);
+    (mass, root.transform_point3(centre), root.transform_vector3(offset))
 }
 
 /// Works out again the stale centres of mass of `found` read since its last move, up to [`REFRESHED_CENTRES`] of them, from the
@@ -3619,6 +3710,16 @@ fn refresh_centres(state: &State, setup: &Setup, found: &Component) {
             continue;
         }
         let (Some(order), Some(&total)) = (members.get(&part), mass.get(&part)) else { continue };
+        if state.mesh_collision.is_some() && order.len() > 1 {
+            let tree = found.tree.borrow();
+            let Some((assembly, ..)) = tree.as_ref().and_then(|tree| tree.of(part)) else { continue };
+            let (_, at, offset) = centre_from_joint_frames(state, setup, assembly, |_, _| {});
+            entry.at = at;
+            entry.offset = offset;
+            entry.placed = *placed;
+            left -= 1;
+            continue;
+        }
         points_buf.clear();
         let mut all_present = true;
         for other in order.iter() {
@@ -3631,7 +3732,7 @@ fn refresh_centres(state: &State, setup: &Setup, found: &Component) {
         if !all_present {
             continue;
         }
-        let (again, offset) = mass_centre(points_buf.iter().copied());
+        let (again, offset) = mass_centre(state, points_buf.iter().copied());
         debug_assert!(total.is_infinite() || again.to_bits() == total.to_bits(), "a refreshed mass is the kept one");
         entry.at = points_buf[0].0 + offset;
         entry.offset = offset;
@@ -3730,10 +3831,20 @@ pub fn assembly_size(state: &mut State, reflection: &Reflection, part: InstanceI
 /// mass reads inf with an anchored part), sets the assemblies aside for the write's price ([`reanchored`]) and counts the part as
 /// anchored or not; a root rank's input forgets the whole component.
 #[inline]
-pub fn stored(state: &mut State, id: InstanceId, name: NameId) {
+pub fn stored(state: &mut State, id: InstanceId, name: NameId, old: Option<&Value>) {
     let what = state.joints.watch.get(name as usize).copied().unwrap_or(0);
     if what == 0 {
         return;
+    }
+    if what == watch::ANCHORED && state.mesh_collision.is_some()
+        && let Some(part) = state.joints.by_part.get_mut(&id)
+    {
+        if state.dom.boolean(id, name) == Some(true) {
+            part.released = 0;
+        } else if matches!(old, Some(Value::Bool(true))) {
+            state.joints.release_sequence += 1;
+            part.released = state.joints.release_sequence;
+        }
     }
     part_input(state, id, what);
 }
@@ -4023,7 +4134,7 @@ fn settle_with_skip(
     tolerant: bool,
     skip_place_memo: bool,
 ) -> (usize, usize, bool) {
-    let relative = relatives(state, reflection, setup, assembly);
+    let relative = relatives(state, setup, assembly);
     // The root is never placed through the joints: a Motor6D.Transform set since the parts were
     // last placed would swing it (an anchored root too) about the moved part. It is stored as a
     // client stores a part's CFrame: `before`'s transposed inverse squares any stretch the root
@@ -4081,7 +4192,7 @@ impl std::ops::Index<usize> for SmallRelatives {
 }
 
 /// Each node's CFrame relative to its assembly's root, through the joints from the root.
-fn relatives(state: &State, _reflection: &Reflection, setup: &Setup, assembly: &Assembly) -> SmallRelatives {
+fn relatives(state: &State, setup: &Setup, assembly: &Assembly) -> SmallRelatives {
     let len = assembly.nodes.len();
     if len <= 32 {
         let mut buf = [Affine3A::IDENTITY; 32];
@@ -6494,6 +6605,36 @@ pub fn step_motors(engine: &Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn welded_mass_adds_the_root_after_its_children_on_each_link_edit() {
+        let engine = Engine::new(crate::Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        crate::world::tests::run(&vm, &engine, r#"
+            local root = Instance.new("Part")
+            root.Size = Vector3.new(64, 64, 32)
+            root.CustomPhysicalProperties = PhysicalProperties.new(1, .5, 0)
+            root.RootPriority, root.Parent = 100, workspace
+            local function child(x)
+                local p = Instance.new("Part")
+                p.Size = Vector3.new(.125, .125, .32)
+                p.CustomPhysicalProperties = root.CustomPhysicalProperties
+                p.Position, p.Parent = Vector3.new(x, 0, 0), workspace
+                local weld = Instance.new("WeldConstraint")
+                weld.Part0, weld.Part1, weld.Parent = root, p, root
+                return p, weld
+            end
+            local first = child(1)
+            local second, weld = child(2)
+            assert(root.AssemblyMass == 131072.015625, tostring(root.AssemblyMass))
+            assert(second.AssemblyMass == root.AssemblyMass)
+            weld.Enabled = false
+            assert(first.AssemblyMass == 131072, tostring(first.AssemblyMass))
+            weld.Enabled = true
+            assert(second.AssemblyMass == 131072.015625, tostring(second.AssemblyMass))
+        "#);
+    }
 
     /// A panic in work that raises a joint count (lua/raw.rs guard turns it into an error its script catches) leaves the count as it
     /// was: a hook that panics while a Position write rewrites the hub's weld (quiet), while a C0 write's settle places the welded

@@ -1007,7 +1007,7 @@ impl Physics {
                     assembly = joints::assembly_parts(state, frame.reflection, m.root);
                     &assembly
                 };
-                Some(gravity::body_for_torque(state, setup, members, &mut self.mass_parts))
+                Some(gravity::body_for_blast(state, setup, members, &mut self.mass_parts))
             } else if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO {
                 // Script reads use the stored part frames. Recompute the same world inertia for a thrown spinning assembly.
                 if m.visual_parts != 0 {

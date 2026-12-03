@@ -587,7 +587,7 @@ fn store(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameI
         }
         state.dom.touch_rigs_for_property(id, name);
         // (what a kept assembly was worked out from: world/joints.rs stored)
-        super::world::joints::stored(state, id, name);
+        super::world::joints::stored(state, id, name, Some(&old));
         // (a part's place in its world's spatial grid, filed again at the write: world/broadphase.rs stored)
         super::world::broadphase::stored(state, reflection, id, name);
         state.dom.bump_version_of(id, name);

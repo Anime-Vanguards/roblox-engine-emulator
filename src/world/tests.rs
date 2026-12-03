@@ -14889,6 +14889,37 @@ fn a_moving_assemblys_first_placed_read_in_a_frame_walks_its_path() {
 }
 
 #[test]
+fn releasing_welded_siblings_in_a_different_order_changes_the_assembly_sum() {
+    check_with(Options { physics: true, mode: "play".into(), ..Default::default() }, r#"
+        local unit = PhysicalProperties.new(1, .5, 0)
+        local function block(mass, priority)
+            local p = Instance.new("Part")
+            p.Size = Vector3.new(mass, 1, 1)
+            p.CustomPhysicalProperties, p.Anchored, p.RootPriority = unit, true, priority
+            p.Parent = workspace
+            return p
+        end
+        local root = block(4/3, 100)
+        local children = {}
+        for i, mass in {6.25, 4/3, 9.5, 2.7588963508605957} do
+            local p = block(mass, -10*i)
+            local link = Instance.new("WeldConstraint")
+            link.Part0, link.Part1, link.Parent = root, p, root
+            children[i] = p
+        end
+        -- Four-child captures on 0.749 give these two adjacent floats.
+        for _, case in {{{1,2,3,4}, 21.17556381225586}, {{1,3,2,4}, 21.175561904907227}} do
+            for _, p in children do p.Anchored = true end
+            root.Anchored = true
+            for _, i in case[1] do children[i].Anchored = false end
+            root.Anchored = false
+            children[1].Anchored = false
+            assert(root.AssemblyMass == case[2], tostring(root.AssemblyMass))
+        end
+    "#, 0.2);
+}
+
+#[test]
 fn only_mass_contributors_can_supply_a_partial_mesh_record() {
     use rbx_dom_weak::{InstanceBuilder, WeakDom, types::Vector3};
 

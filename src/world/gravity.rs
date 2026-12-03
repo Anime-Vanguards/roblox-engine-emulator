@@ -61,6 +61,9 @@
 //! With physics enabled, part_body uses a mesh's saved mass properties or those of its EditableMesh.
 //! A mesh-less part and a saved mesh without mass fields take their mass and inertia from Size.
 
+mod compound;
+pub(super) use compound::CompoundMass;
+
 use std::rc::Rc;
 
 use mlua::prelude::*;
@@ -702,12 +705,18 @@ fn massless(state: &State, setup: &Setup, part: InstanceId) -> bool {
     setup.massless.is_some_and(|name| state.dom.boolean(part, name) == Some(true))
 }
 
-/// The assembly uses the world position of the local centre from [`part_body`], the mass, and the Massless flag.
-fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
+/// A part's own mass centre, mass and Massless flag before any joint or world transform.
+pub(super) fn part_local_point(state: &State, part: InstanceId) -> joints::Point {
+    let setup = state.gravity.setup.as_ref().expect("installed gravity");
     let (mass, _, centre) = part_body::<false>(state, setup, part);
+    (centre, mass, massless(state, setup, part))
+}
+
+fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
+    let (centre, mass, massless) = part_local_point(state, part);
     let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
     let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
-    (point, mass, massless(state, setup, part))
+    (point, mass, massless)
 }
 
 /// Convert an offset from the root's centre of mass into an offset from the root's part position.
@@ -819,14 +828,14 @@ fn scaled_inertia(unit: Vec3, size: Vec3) -> Vec3 {
 }
 
 /// Both 0.747 events/inertia takes give 0.006868132390 about X for the density-0.7 brick.
-/// Expanding the determinant along X preserves that float32 result for the inverse tensor.
+/// The rotated branch in welded-mesh-roots distinguishes the first row from the first column by one float step.
 fn inverse_inertia(inertia: Mat3) -> Mat3 {
     let cofactors = Mat3::from_cols(
         inertia.y_axis.cross(inertia.z_axis),
         inertia.z_axis.cross(inertia.x_axis),
         inertia.x_axis.cross(inertia.y_axis),
     );
-    let determinant = inertia.x_axis.dot(cofactors.x_axis);
+    let determinant = inertia.row(0).dot(cofactors.row(0));
     cofactors.transpose() * determinant.recip()
 }
 
@@ -836,15 +845,6 @@ pub(super) struct Body {
     pub mass: f32,
     pub centre: Vec3,
     pub inertia: Mat3,
-}
-
-/// Assembly order puts the root first. Only the root and non-Massless members can make
-/// the assembly's inertia unavailable through their saved partial mass record.
-pub(super) fn has_partial_mesh_mass(state: &State, setup: &Setup, assembly: &[InstanceId]) -> bool {
-    let contributors = assembly.iter().enumerate().filter_map(|(i, &part)| {
-        (i == 0 || !massless(state, setup, part)).then_some(part)
-    });
-    crate::meshes_collision::has_partial_mass(state, contributors)
 }
 
 /// A body's moment falls with the fifth power of its linear size. The paired
@@ -876,7 +876,40 @@ pub(super) fn local_mass(state: &State, setup: &Setup, index: usize, part: Insta
     if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<false>(state, setup, part) }
 }
 
-pub(super) fn body_for_torque(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts) -> Body {
+fn mass_part(at: Affine3A, (mass, own, centre): LocalMass) -> (Affine3A, Vec3, f32, Mat3) {
+    let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
+    (at, point, mass, own)
+}
+
+#[derive(Default)]
+pub(super) struct TorqueParts {
+    compound: CompoundMass,
+    tensors: Vec<Mat3>,
+}
+
+pub(super) fn body_for_torque(state: &mut State, reflection: &Reflection, setup: &Setup, assembly: &[InstanceId], parts: &mut TorqueParts) -> Body {
+    let Some(&root) = assembly.first() else { return body_properties::<true>(state, &[]); };
+    let root_frame = frame::affine_of(state.dom.raw_get(root, setup.cframe));
+    if assembly.len() == 1 {
+        return body_properties::<true>(state, &[mass_part(root_frame, part_body::<true>(state, setup, root))]);
+    }
+
+    parts.compound.clear();
+    parts.tensors.clear();
+    joints::visit_assembly_edges(state, reflection, root, |state, part, edge, order| {
+        let (mass, own, centre) = if edge.is_some() && massless(state, setup, part) {
+            (0.0, Mat3::ZERO, Vec3::ZERO)
+        } else { part_body::<true>(state, setup, part) };
+        parts.compound.push(edge, centre, mass, order);
+        parts.tensors.push(own);
+    });
+    let (mass, centre, _) = parts.compound.reduce();
+    let inertia = parts.compound.inertia(&mut parts.tensors);
+    let rotation = Mat3::from(root_frame.matrix3);
+    Body { mass, centre: root_frame.transform_point3(centre), inertia: rotation * inertia * rotation.transpose() }
+}
+
+pub(super) fn body_for_blast(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts) -> Body {
     body_with_scratch(state, setup, assembly, parts, |i, p| {
         if i > 0 && massless(state, setup, p) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<true>(state, setup, p) }
     })
@@ -884,29 +917,32 @@ pub(super) fn body_for_torque(state: &State, setup: &Setup, assembly: &[Instance
 
 pub(super) fn body_with_scratch(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts,
     local: impl Fn(usize, InstanceId) -> LocalMass) -> Body {
-    let sample = |index, part| {
-        let (mass, own, centre) = local(index, part);
-        let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
-        let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
-        (at, point, mass, own)
-    };
-    let single;
-    let parts: &[_] = if let [part] = assembly {
-        single = [sample(0, *part)];
-        &single
-    } else {
-        parts.clear();
-        parts.extend(assembly.iter().enumerate().map(|(i, &part)| sample(i, part)));
-        parts
-    };
-    let (mass, offset) = joints::mass_centre(parts.iter().map(|(_, point, part_mass, _)| (*point, *part_mass)));
-    let centre = parts.first().map_or(Vec3::ZERO, |(_, point, ..)| *point) + offset;
+    let sample = |i, part| mass_part(frame::affine_of(state.dom.raw_get(part, setup.cframe)), local(i, part));
+    if let [root] = assembly { return body_properties::<false>(state, &[sample(0, *root)]); }
+    parts.clear();
+    parts.extend(assembly.iter().enumerate().map(|(i, &part)| sample(i, part)));
+    body_properties::<false>(state, parts)
+}
+
+/// Mass, centre and inertia expressed in the common frame of the supplied poses.
+fn body_properties<const TORQUE: bool>(state: &State, parts: &[(Affine3A, Vec3, f32, Mat3)]) -> Body {
+    let (mass, offset) = joints::mass_centre(state, parts.iter().map(|(_, point, part_mass, _)| (*point, *part_mass)));
+    let origin = parts.first().map_or(Vec3::ZERO, |(_, point, ..)| *point);
+    let centre = origin + offset;
     let mut inertia = Mat3::ZERO;
     for (at, point, part_mass, own) in parts.iter() {
         let rotation = Mat3::from(at.matrix3);
-        inertia += rotation * *own * rotation.transpose();
-        let r = *point - centre;
-        inertia += (Mat3::IDENTITY * r.length_squared() - Mat3::from_cols(r * r.x, r * r.y, r * r.z)) * *part_mass;
+        let rotated = rotation * *own * rotation.transpose();
+        if TORQUE {
+            // In both massless-members takes the complete welded tetrahedron reads I*(1,2,-3)
+            // as (8.2380943,38.761906,-62.428574). The shift uses the root-relative centre.
+            let r = (*point - origin) - offset;
+            inertia += compound::shifted(rotated, r, *part_mass);
+        } else {
+            inertia += rotated;
+            let r = *point - centre;
+            inertia += (Mat3::IDENTITY * r.length_squared() - Mat3::from_cols(r * r.x, r * r.y, r * r.z)) * *part_mass;
+        }
     }
     Body { mass, centre, inertia }
 }
@@ -1684,7 +1720,7 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             cframe_changed_count += 1;
             super::broadphase::stored(state, reflection, other, setup.cframe);
             if placing_joints {
-                joints::stored(state, other, setup.cframe);
+                joints::stored(state, other, setup.cframe, None);
             }
         }
         if any_hooks && mask != 0 {
@@ -1774,10 +1810,15 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
                 match root {
                     Some(root) if state.dom.boolean(root, setup.anchored) != Some(true) => {
                         let parts = joints::assembly_parts(&mut state, &engine.reflection, id);
-                        let body = if engine.options.physics {
-                            body_for_torque(&state, &setup, &parts, &mut Vec::new())
-                        } else { body_of(&state, &setup, &parts) };
-                        if body.mass.is_nan() && has_partial_mesh_mass(&state, &setup, &parts) { None } else { Some(body.inertia) }
+                        let inertia = if engine.options.physics {
+                            let body = body_for_torque(&mut state, &engine.reflection, &setup, &parts, &mut TorqueParts::default());
+                            // A welded partial record gives both methods the identity tensor, even on a
+                            // Massless follower. A lone partial record still gives NaN before retirement.
+                            if parts.len() > 1 && (!body.inertia.is_finite() || parts[1..].iter().any(|&part| {
+                                massless(&state, &setup, part) && !part_body::<true>(&state, &setup, part).1.is_finite()
+                            })) { Mat3::IDENTITY } else { body.inertia }
+                        } else { body_of(&state, &setup, &parts).inertia };
+                        Some(inertia)
                     }
                     _ => None,
                 }
@@ -1836,7 +1877,19 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             } else {
                 None
             };
-            let centre = at.map(|_| assembly(engine, &setup, id, true).centre);
+            let centre = at.map(|_| {
+                if !engine.options.physics { return assembly(engine, &setup, id, true).centre; }
+                // The impulse uses the centre of the physical body at its published poses.
+                let mut state = engine.state.borrow_mut();
+                let parts = joints::assembly_parts(&mut state, &engine.reflection, id);
+                let root = parts[0];
+                let points = parts.iter().map(|&part| {
+                    let (at, mass, massless) = part_point(&state, &setup, part);
+                    (at, if part != root && massless { 0.0 } else { mass })
+                });
+                let origin = part_point(&state, &setup, root).0;
+                origin + joints::mass_centre(&state, points).1
+            });
             let mut state = engine.state.borrow_mut();
             if let Some(pending) = pending_impulse(&mut state, &engine.reflection, &setup, id) {
                 match (kind, at, centre) {

@@ -188,6 +188,9 @@ fn a_partial_saved_mass_record_is_nan_before_and_after_parenting() {
             assert(p.Mass ~= p.Mass and p.AssemblyMass ~= p.AssemblyMass)
             assert(p.AssemblyCenterOfMass.X ~= p.AssemblyCenterOfMass.X)
             assert(p.Position == Vector3.zero)
+            local torque = p:AngularAccelerationToTorque(Vector3.xAxis)
+            local accel = p:TorqueToAngularAcceleration(Vector3.xAxis)
+            assert(torque.X ~= torque.X and accel.X ~= accel.X)
             return function()
                 local position = p.Position
                 assert(position.X ~= position.X and position.Y ~= position.Y and position.Z ~= position.Z)
@@ -199,6 +202,142 @@ fn a_partial_saved_mass_record_is_nan_before_and_after_parenting() {
     let after_step = inspect.call::<mlua::Function>(lua::instance_value(&lua, &engine, part).unwrap()).unwrap();
     crate::world::physics::step(&engine, 1.0 / 60.0);
     after_step.call::<()>(()).unwrap();
+}
+
+#[test]
+fn a_welded_partial_mass_uses_the_root_centre_and_identity_for_torque_reads() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let partial = tetra_center(&engine, "MeshPart", true, Vec3::NAN);
+    let complete = tetra(&engine, "MeshPart", true);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load(r#"
+        return function(mesh, complete)
+            local root = Instance.new("Part")
+            local unit = PhysicalProperties.new(1, .5, 0)
+            root.Size, root.CustomPhysicalProperties, root.RootPriority = Vector3.one * 2, unit, 100
+            root.Position, root.Parent = Vector3.new(12, 160, 40), workspace
+            for _, p in {mesh, complete} do
+                p.Anchored, p.Massless, p.RootPriority, p.CustomPhysicalProperties = false, true, -100, unit
+                p.Position = root.Position + Vector3.xAxis * 3
+            end
+            local w = Instance.new("WeldConstraint")
+            w.Part0, w.Part1, w.Parent = root, mesh, root
+            local probe, spin = Vector3.new(1,2,-3), Vector3.new(.25,-.5,.75)
+            for _, excluded in {true,false} do
+                mesh.Massless = excluded
+                for _, p in {root, mesh} do
+                    assert(p.AssemblyRootPart == root)
+                    assert(p:AngularAccelerationToTorque(probe, spin) == probe)
+                    assert(p:TorqueToAngularAcceleration(probe, spin) == probe)
+                    assert(p.AssemblyCenterOfMass == root.Position)
+                    if excluded then assert(p.AssemblyMass == 8) else assert(p.AssemblyMass ~= p.AssemblyMass) end
+                end
+                if excluded then assert(mesh.Mass == 0) else assert(mesh.Mass ~= mesh.Mass) end
+            end
+            w.Part1 = complete
+            assert((root:AngularAccelerationToTorque(probe) - probe * (16/3)).Magnitude < .00001)
+            complete.Massless = false
+            assert(root:AngularAccelerationToTorque(probe, spin) == Vector3.new(8.910714149475098,35.92142868041992,-64.54643249511719))
+            assert(complete:TorqueToAngularAcceleration(probe, spin) == Vector3.new(.12044187635183334,.25310057401657104,-.02966410294175148))
+            root.CustomPhysicalProperties = PhysicalProperties.new(0/0, .5, 0)
+            assert(root.AssemblyCenterOfMass == root.Position)
+            assert(complete:TorqueToAngularAcceleration(probe, spin) == probe)
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    let instance = |id| lua::instance_value(&lua, &engine, id).unwrap();
+    check.call::<()>((instance(partial), instance(complete))).unwrap();
+}
+
+#[test]
+fn a_rotated_weld_uses_the_stored_joint_frame_for_inertia() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let part = tetra(&engine, "MeshPart", true);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load(r#"
+        return function(mesh)
+            local root = Instance.new("Part")
+            local unit = PhysicalProperties.new(1, .5, 0)
+            root.Size, root.CustomPhysicalProperties, root.RootPriority = Vector3.one * 2, unit, 100
+            root.Anchored, mesh.Anchored = true, true
+            root.CFrame, root.Parent = CFrame.new(8192,7563,-8954) * CFrame.Angles(.27,-.63,.18), workspace
+            mesh.CustomPhysicalProperties, mesh.RootPriority = unit, -100
+            mesh.CFrame = root.CFrame * CFrame.new(3,0,0)
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = root, mesh, root
+            root.Anchored, mesh.Anchored = false, false
+            local probe, spin = Vector3.new(1,2,-3), Vector3.new(.25,-.5,.75)
+            for _, p in {root, mesh} do
+                assert(p.AssemblyRootPart == root)
+                assert(p.AssemblyCenterOfMass == Vector3.new(8192.3447265625,7563.0634765625,-8953.6298828125))
+                assert(p:AngularAccelerationToTorque(probe, spin) == Vector3.new(36.86104202270508,39.492576599121094,-51.25652313232422))
+                assert(p:TorqueToAngularAcceleration(probe, spin) == Vector3.new(-.2656157910823822,.2331739068031311,-.08789476752281189))
+            end
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    check.call::<()>(lua::instance_value(&lua, &engine, part).unwrap()).unwrap();
+}
+
+#[test]
+fn a_welded_tetrahedron_accumulates_child_tensors_in_each_parent_frame() {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let part = tetra(&engine, "MeshPart", true);
+    let script = crate::instance::create_named(&mut engine.state.borrow_mut(), &engine.reflection,
+        engine.reflection.class_id("ModuleScript").unwrap(), "Test");
+    let env = lua::modules::environment(&lua, &engine, script).unwrap();
+    let check = lua.load(r#"
+        return function(mesh)
+            local unit = PhysicalProperties.new(1, .5, 0)
+            local first = CFrame.new(2.1875,-.40625,2.6875) * CFrame.Angles(-.17,.23,.34)
+            local last = CFrame.new(-1.125,2.75,.5625) * CFrame.Angles(.41,-.16,.22)
+            local function join(a, b)
+                local weld = Instance.new("WeldConstraint")
+                weld.Part0, weld.Part1, weld.Parent = a, b, a
+            end
+            local distant = CFrame.new(8192,7563,-8954) * CFrame.Angles(.27,-.63,.18)
+            local probe, spin = Vector3.new(1,2,-3), Vector3.new(.25,-.5,.75)
+            for _, row in {
+                { chain = true, pose = CFrame.identity,
+                    spinning = Vector3.new(40.9832687, 44.5910263, -65.7045975),
+                    inverse = Vector3.new(0.00472650491, 0.0948998332, -0.145118311), inverseSpin = Vector3.new(0.00191228418, 0.284989268, -0.0325538367) },
+                { chain = false, pose = CFrame.identity,
+                    spinning = Vector3.new(66.6430588, 29.6715927, -88.7479172),
+                    inverse = Vector3.new(-0.109740749, 0.202318579, -0.167730242), inverseSpin = Vector3.new(0.0267995633, 0.487108231, -0.0739025325) },
+                { chain = false, pose = distant,
+                    spinning = Vector3.new(57.2053299, 11.8638687, -57.0454216),
+                    inverse = Vector3.new(-0.0892909542, 0.292015493, -0.268342286), inverseSpin = Vector3.new(0.0972736552, 0.35870114, -0.273627043) },
+            } do
+                local root, middle, leaf = mesh:Clone(), Instance.new("Part"), mesh:Clone()
+                for _, part in {root, middle, leaf} do
+                    part.Anchored, part.CanCollide, part.CustomPhysicalProperties, part.Parent = true, false, unit, workspace
+                end
+                root.CFrame, root.RootPriority = row.pose, 100
+                middle.Size, middle.CFrame, middle.RootPriority = Vector3.new(1.25,2.5,2), row.pose * first, -50
+                local parent = if row.chain then middle else root
+                leaf.CFrame, leaf.RootPriority = parent.CFrame * last, -100
+                join(root, middle)
+                join(parent, leaf)
+                leaf.Anchored, middle.Anchored, root.Anchored = false, false, false
+                for _, part in {root, middle, leaf} do
+                    assert(part.AssemblyRootPart == root)
+                    assert(part:AngularAccelerationToTorque(probe, spin) == row.spinning)
+                    assert(part:TorqueToAngularAcceleration(probe) == row.inverse)
+                    assert(part:TorqueToAngularAcceleration(probe, spin) == row.inverseSpin)
+                end
+                root:Destroy(); middle:Destroy(); leaf:Destroy()
+            end
+        end
+    "#).set_environment(env).eval::<mlua::Function>().unwrap();
+    check.call::<()>(lua::instance_value(&lua, &engine, part).unwrap()).unwrap();
 }
 
 #[test]

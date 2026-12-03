@@ -380,13 +380,6 @@ pub(crate) fn mass(state: &State, part: InstanceId, size: Vec3, density: f32) ->
     Some(mass.scaled(size, scale, density, original.cmpeq(Vec3::ZERO).any()))
 }
 
-pub(crate) fn has_partial_mass(state: &State, parts: impl Iterator<Item = InstanceId>) -> bool {
-    let Some(meshes) = &state.mesh_collision else { return false };
-    let cached = meshes.parts.borrow();
-    parts.filter_map(|part| cached.get(part.index as usize)?.as_ref()?.mass.get()?.as_ref())
-        .any(|mass| mass.moments.volume.is_nan())
-}
-
 /// The saved bounds can extend many grid cells past the part's nominal box.
 pub(crate) fn query_bounds(state: &State, part: InstanceId, size: Vec3) -> Option<(Vec3, Vec3)> {
     let meshes = state.mesh_collision.as_ref()?;
