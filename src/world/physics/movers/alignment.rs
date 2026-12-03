@@ -127,13 +127,16 @@ impl Alignment {
                 return;
             }
             if step.next_generation {
-                // Studio 0.749: four starts (one coarse, three fine) moved the
-                // 30° goal by 11.9263°, with zero angular velocity.
                 // In the 0.749 rigidModes trace, Parallel closed 0.40374 radians
-                // toward a 0.4-radian goal in one fine start. LookAt also closed
-                // over 0.5 radians. AllAxes and Perpendicular advanced 3° per start.
+                // toward a 0.4-radian goal in one fine start. LookAt closed over 0.5.
                 let full_error = matches!(self.goal, Goal::Orientation { kind: AlignType::Parallel | AlignType::LookAt, .. });
-                let correction = if full_error { error } else { error.clamp_length_max(3.0_f32.to_radians()) };
+                let correction = if matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. }) {
+                    // The initial AllAxes residual is sin(12°) on a coarse start and
+                    // sin(3°) on a fine start. At 0.0351083 rad it is 0.7 sin(angle).
+                    let angle = error.length().min(std::f32::consts::FRAC_PI_2);
+                    let cap = (720.0_f32.to_radians() * dt).sin();
+                    error.normalize_or_zero() * (0.7 * angle.sin()).min(cap)
+                } else if full_error { error } else { error.clamp_length_max(3.0_f32.to_radians()) };
                 for &axis in &axes[..dimensions] {
                     let mut row = motion.row(axis, 0.0, [f32::NEG_INFINITY, f32::INFINITY]);
                     row.error = Some(-axis.dot(correction));
