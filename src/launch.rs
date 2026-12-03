@@ -6,7 +6,7 @@
 //!   [--mount Service/Name=<dir|file>]... [--instance Service/Name=<ClassName>]...
 //!   [--rojo <file.project.json> [--rojo-at Service/Name]]
 //!   [--snapshot <place.rbxl|.rbxlx|Service.rbxm|.rbxmx|.rbx>]... [--snapshot-dir <dir>] [--no-snapshots] [--viewport WxH]
-//!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play] [--physics on|off]
+//!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play] [--physics on|off] [--physics-solver legacy|nextgen]
 //!   [--run-context client|server|loopback] [--client-profile <preset|file.json|{json}>]... [--player Name]
 //!   [--device desktop|touch|gamepad|phone] [--place-id N] [--streaming R] [--offline] [--native] [--verbose]
 //!   [--repo <dir>]
@@ -160,6 +160,7 @@ pub struct Args {
     pub scale: Option<f64>,
     pub mode: Option<String>,
     pub physics: Option<bool>,
+    pub physics_solver: Option<crate::PhysicsSolver>,
     pub run_context: Option<String>,
     pub studio: Option<bool>,
     /// `--identity <2|4|5>`: the script identity the harness's own code runs at, and in a play run at 4 or 5 its VM, the Studio VM
@@ -220,6 +221,7 @@ impl Args {
                 "off" => false,
                 _ => return Err("--physics must be on or off".into()),
             }),
+            "--physics-solver" => self.physics_solver = Some(crate::PhysicsSolver::parse(&need()?).ok_or("--physics-solver must be legacy or nextgen")?),
             "--run-context" => self.run_context = Some(need()?),
             "--studio" => {
                 self.studio = Some(match need()?.as_str() {
@@ -378,6 +380,7 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         run_context,
         studio: args.studio.unwrap_or(true),
         physics: args.physics.unwrap_or(defaults.physics),
+        physics_solver: args.physics_solver.or(defaults.physics_solver),
         identity: args.identity.unwrap_or(2),
         explicit_identity: args.identity.is_some(),
         load_module: args.load_module,
@@ -616,6 +619,9 @@ mod tests {
         assert!(prepared.options.physics);
         assert_eq!(parse(&split_equals(&["--physics=off".into()])).unwrap().physics, Some(false));
         assert!(parse(&["--physics".into(), "invalid".into()]).unwrap_err().contains("--physics must be on or off"));
+        assert_eq!(parse(&["--physics-solver".into(), "nextgen".into()]).unwrap().physics_solver, Some(crate::PhysicsSolver::NextGeneration));
+        assert_eq!(parse(&split_equals(&["--physics-solver=legacy".into()])).unwrap().physics_solver, Some(crate::PhysicsSolver::Legacy));
+        assert!(parse(&["--physics-solver".into(), "primal".into()]).unwrap_err().contains("--physics-solver must be legacy or nextgen"));
         assert_eq!(prepared.options.profile.device.viewport(), (800.0, 600.0));
         assert!(prepared.roots.is_empty(), "mounts without roots: no implicit project");
         assert!(matches!(&prepared.mounts[0].target, project::MountTarget::Path(path) if Path::new(path).is_absolute()));

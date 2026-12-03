@@ -146,6 +146,9 @@ pub struct Options {
     pub mode: String,
     /// Simulate rigid-body contacts during play. A host may override the REE_PHYSICS default.
     pub physics: bool,
+    /// Force a physics solver whatever the place's `Workspace.NextGenerationPhysicsSolver` says (`--physics-solver`,
+    /// default from `REE_PHYSICS_SOLVER=legacy|nextgen`); `None` follows the place
+    pub physics_solver: Option<PhysicsSolver>,
     /// Whose side scripts run on: a playing client (the default, with its local player) or a Studio
     /// Play-mode server (`--run-context server`: no local player, the server-only services)
     pub run_context: RunContext,
@@ -209,6 +212,7 @@ impl Default for Options {
             clips_descendants_supports_rotation: true,
             mode: "edit".into(),
             physics: std::env::var_os("REE_PHYSICS").is_some_and(|value| value == "1"),
+            physics_solver: std::env::var("REE_PHYSICS_SOLVER").ok().and_then(|value| PhysicsSolver::parse(&value)),
             run_context: RunContext::Client,
             studio: true,
             identity: 2,
@@ -405,6 +409,25 @@ pub struct LogEntry {
     pub kind: &'static str,
     pub text: Rc<str>,
     pub timestamp: f64,
+}
+
+/// The rigid-body solver a play run uses ([`Options::physics_solver`]). Roblox selects it with the place's
+/// `Workspace.NextGenerationPhysicsSolver`; `Default` means the legacy solver until Roblox makes the new one the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhysicsSolver {
+    Legacy,
+    NextGeneration,
+}
+
+impl PhysicsSolver {
+    /// `legacy` or `nextgen`
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim() {
+            "legacy" => Some(Self::Legacy),
+            "nextgen" => Some(Self::NextGeneration),
+            _ => None,
+        }
+    }
 }
 
 /// The side a run's scripts are on ([`Options::run_context`]).

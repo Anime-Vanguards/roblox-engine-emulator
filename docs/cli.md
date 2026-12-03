@@ -242,6 +242,8 @@ Options accept `--key value` or `--key=value` (required for negative numbers).
 
 Play runs accept `--physics on|off`. The default is off. Set `REE_PHYSICS=1` to enable it by default, or `REE_PHYSICS=0` to disable it. An explicit flag takes precedence. [Physics](engine.md#physics)
 
+`--physics-solver legacy|nextgen` forces a physics solver whatever the place's `Workspace.NextGenerationPhysicsSolver` says; `REE_PHYSICS_SOLVER` sets the default. [Physics](engine.md#physics)
+
 - **Project & roots (`src/launch.rs`):** `--roots "<dir>;<dir>"` (Rojo service roots; omit to run harness + mounts only), `--project <dir>`, and `--place <name>`.
 - **Rojo project file:** `--rojo <file.project.json>` mounts the place a Rojo project file describes, instead of `--roots` (the two are refused together; `--mount` / `--instance` still apply, after it). Works for `run`, `record`, `serve --warm` and through `--service`.
   - A `"$className": "DataModel"` tree mounts each node's `$path` (a folder or file, relative to the project file) at the node's instance path, so `ReplicatedStorage.Shared`, `ServerScriptService.Server` and `StarterPlayer.StarterPlayerScripts.Client` hold what Rojo would put there. Files mount as they do below a `--roots` folder: `*.server.luau` / `*.client.luau` scripts, `init` files, `.model.json`, `.rbxm` / `.rbxmx`, JSON, TOML and YAML modules, `.meta.json` files beside them, and a folder's own `default.project.json`. The project file itself, like every JSON file Rojo reads, may use JSONC (comments, trailing commas, unquoted keys).

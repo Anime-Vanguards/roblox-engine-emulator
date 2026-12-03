@@ -4820,23 +4820,31 @@ pub fn convert_model(engine: &Engine, dom: &WeakDom, parent: Option<InstanceId>)
     convert_instances(engine, dom, dom.root().children(), parent)
 }
 
-fn workspace_stepping(reflection: &Reflection, source: &rbx_dom_weak::Instance) -> Option<EnumItemId> {
-    if source.class.as_str() != "Workspace" { return None; }
-    let property = "PhysicsSteppingMethod";
-    let rbx_dom_weak::types::Variant::Enum(item) = source.properties.get(&rbx_dom_weak::ustr(property))? else { return None };
-    dom_enum_value(reflection, "Workspace", property, item.to_u32())?.as_enum()
+/// The saved Workspace's PhysicsSteppingMethod and its NextGenerationPhysicsSolver RolloutState value (0 Default,
+/// 1 Disabled, 2 Enabled), which the engine's reflection has no member for: Studio 0.749 saves it as an enum token.
+fn workspace_stepping(reflection: &Reflection, source: &rbx_dom_weak::Instance) -> (Option<EnumItemId>, Option<u32>) {
+    if source.class.as_str() != "Workspace" { return (None, None); }
+    let item = |property: &str| match source.properties.get(&rbx_dom_weak::ustr(property)) {
+        Some(rbx_dom_weak::types::Variant::Enum(item)) => Some(item.to_u32()),
+        _ => None,
+    };
+    let stepping = item("PhysicsSteppingMethod").and_then(|item| dom_enum_value(reflection, "Workspace", "PhysicsSteppingMethod", item)?.as_enum());
+    (stepping, item("NextGenerationPhysicsSolver"))
 }
 
-fn mount_stepping(engine: &Engine, target: InstanceId, method: Option<EnumItemId>) {
+fn mount_stepping(engine: &Engine, target: InstanceId, (method, solver): (Option<EnumItemId>, Option<u32>)) {
     if engine.options.physics && target == engine.world().workspace && let Some(method) = method
         && let Some(name) = engine.reflection.name_id("PhysicsSteppingMethod") {
         core::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, target, name, Value::EnumItem(method));
+    }
+    if engine.options.physics && target == engine.world().workspace && let Some(solver) = solver {
+        crate::world::physics::set_place_solver(&mut engine.state.borrow_mut(), solver);
     }
 }
 
 struct SnapshotRoot {
     name: String,
-    stepping: Option<EnumItemId>,
+    stepping: (Option<EnumItemId>, Option<u32>),
     class: String,
     as_root: ModelPlan,
     as_children: Option<ModelPlan>,

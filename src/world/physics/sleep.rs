@@ -83,6 +83,29 @@ impl Sleep {
         }
     }
 
+    /// Put every awake body of each quiet island to sleep. The Next Generation solver keeps its last velocity reading.
+    pub fn put_quiet_islands_to_sleep(&mut self, bodies: &mut Bodies, islands: &mut Islands, keep_velocity: bool) -> bool {
+        let mut changed = false;
+        for &id in &bodies.awake {
+            let root = islands.root(id);
+            if islands.quiet[root] {
+                self.group[id] = root;
+                self.changed.push(id);
+                self.next[id] = self.head[root];
+                self.head[root] = id;
+                if bodies.observed {
+                    bodies.changes.push(super::rows::BodyChange { body: id, root: bodies.meta[id].root, kind: super::rows::BodyChangeKind::Slept });
+                }
+                if !keep_velocity {
+                    bodies.velocity.linear[id] = Vec3::ZERO;
+                    bodies.velocity.spin[id] = Vec3::ZERO;
+                }
+                changed = true;
+            }
+        }
+        changed
+    }
+
     pub fn finish(&mut self, bodies: &mut Bodies, islands: &mut Islands, dt: f32, gravity: Vec3) -> bool {
         for &id in &bodies.awake {
             let m = &mut bodies.meta[id];

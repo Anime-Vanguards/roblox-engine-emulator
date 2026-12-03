@@ -9,6 +9,7 @@ pub(crate) mod events;
 mod island;
 mod ldl;
 mod movers;
+mod nextgen;
 mod parallel;
 mod rate;
 pub mod rows;
@@ -158,6 +159,11 @@ pub(crate) struct Physics {
     contacts: Contacts,
     events: events::Events,
     solver: Solver,
+    nextgen: nextgen::NextGen,
+    /// `Some(true)` forces the Next Generation solver, `Some(false)` the legacy one (`Options::physics_solver`).
+    solver_override: Option<bool>,
+    /// The place's saved `Workspace.NextGenerationPhysicsSolver`: 0 Default, 1 Disabled, 2 Enabled.
+    place_solver: u32,
     fallen: fallen::FallenParts,
     sources: rows::Sources,
     foci: Vec<gravity::Focus>,
@@ -196,7 +202,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
         pending: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, gravity: 196.2, clock,
         bodies: Bodies::default(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
-        islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(), sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
+        islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
+        nextgen: nextgen::NextGen::new(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
     }));
@@ -352,7 +359,18 @@ fn motion_input(input: Input) -> Input {
         twist: finite(input.twist), blast_twist: finite(input.blast_twist), ..input }
 }
 
+/// Mirror the place's saved `Workspace.NextGenerationPhysicsSolver` (RolloutState: 0 Default, 1 Disabled, 2 Enabled).
+pub(crate) fn set_place_solver(state: &mut State, value: u32) {
+    if let Some(scene) = &mut state.physics { scene.place_solver = value; }
+}
+
 impl Physics {
+    /// Whether this world steps with the Next Generation solver: the host's override, else the place's setting, with
+    /// `Default` resolved through `nextgen::DEFAULT_IS_NEXTGEN`.
+    fn next_generation(&self) -> bool {
+        self.solver_override.unwrap_or(match self.place_solver { 2 => true, 1 => false, _ => nextgen::DEFAULT_IS_NEXTGEN })
+    }
+
     fn withdraw_published(&mut self, body: body::BodyId) {
         self.bodies.meta[body].publish_awake(&mut self.awake_parts, 0);
     }
@@ -390,6 +408,7 @@ impl Physics {
     pub(crate) fn geometry_changed(&mut self) { self.masks_changed = true; }
 
     fn note_pose(&mut self, id: body::BodyId) {
+        if self.bodies.inv_mass[id] > 0.0 && self.next_generation() { self.nextgen.written.push(id); }
         if !self.bodies.meta[id].reframe {
             self.bodies.meta[id].reframe = true;
             self.reframed.push(id);
@@ -411,6 +430,7 @@ impl Physics {
             self.note_pose(id);
         } else {
             self.bodies.meta[id].refresh = true;
+            if self.next_generation() { self.nextgen.written.push(id); }
             self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
         }
     }
@@ -975,7 +995,10 @@ impl Physics {
                 islands.join(a, c);
             }
         }
-        if !self.broad.pairs.is_empty() { self.select_contact_rates(frame); }
+        if !self.broad.pairs.is_empty() {
+            if self.next_generation() { self.nextgen.contact_rates(&mut self.bodies, &mut self.islands, &self.broad.pairs, frame.schedule.first); }
+            else { self.select_contact_rates(frame); }
+        }
         let b = &mut self.bodies;
         let islands = &mut self.islands;
         for connection in &self.sources.connections {
@@ -1155,11 +1178,14 @@ impl Physics {
             self.events.changed_parts.clear();
         }
         if self.bodies.awake.is_empty() {
+            self.nextgen.written.clear();
             self.sources.notify(state, &mut self.bodies, schedule);
             self.events.finish(state, &self.bodies, &self.sleep);
             return;
         }
         let stream = gravity::reach(state, &engine.reflection, setup, engine, &mut self.foci);
+        let next_generation = self.next_generation();
+        self.nextgen.frame = state.sched.frame;
         let h: f32 = 1.0 / 240.0;
         let fixed = self.fixed(state, workspace);
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule };
@@ -1248,7 +1274,11 @@ impl Physics {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
                     self.events.sample(b, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, sample, Some(tick));
                 }
-                self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, &self.sources.point_starts, tick);
+                if next_generation {
+                    self.nextgen.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, tick);
+                } else {
+                    self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, &self.sources.point_starts, tick);
+                }
                 if emit || substep == 0 { self.sources.solved(); }
                 for i in 0..b.awake.len() {
                     let id = b.awake[i];
@@ -1292,7 +1322,7 @@ impl Physics {
             b.meta[id].recheck = false;
             b.meta[id].quiet = 0.0;
         }
-        self.sleep_changed |= self.sleep.finish(b, &mut self.islands, dt, g);
+        self.sleep_changed |= if next_generation { nextgen::sleep(&mut self.sleep, b, &mut self.islands, dt, g) } else { self.sleep.finish(b, &mut self.islands, dt, g) };
         self.events.finish(state, b, &self.sleep);
         let height = self.fallen.height(state, workspace);
         let hooks = engine.hooks.borrow();
@@ -1348,6 +1378,7 @@ impl Physics {
             m.first = false;
         }
         if self.sleep_changed { b.compact_awake(&self.sleep); }
+        self.nextgen.written.clear();
     }
 }
 
