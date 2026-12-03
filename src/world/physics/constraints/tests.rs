@@ -50,6 +50,85 @@ fn nextgen_pivot_gap_selects_its_own_startup_rate() {
     }
 }
 
+#[test]
+fn nextgen_mature_pivots_promote_at_the_measured_signed_gap() {
+    use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
+
+    // Studio 0.749 pivot-mature-rate and pivot-rate-gap. At a mature coarse start,
+    // every ±0.55 gap stayed coarse and every ±0.60 gap went fine after the solve.
+    for (phase, pose, effort, moment) in [(0, 4, 7, 22), (1, 4, 4, 16), (2, 2, 5, 9), (3, 3, 6, 15)] {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(phase), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 96
+            for _, kind in {"Hinge", "BallSocket", "Universal"} do
+                for _, gap in {-0.60, -0.55, 0.55, 0.60} do
+                    local joint = Instance.new(kind .. "Constraint")
+                    for side = 0, 1 do
+                        local p = Instance.new("Part")
+                        p.Size, p.CanCollide, p.Position = Vector3.one, false, Vector3.new(0, 4, 0)
+                        p:SetAttribute("Fine", math.abs(gap) > 0.55)
+                        p.Parent = workspace
+                        p.AssemblyLinearVelocity = Vector3.zAxis * 12
+                        local a = Instance.new("Attachment", p)
+                        if side == 0 then joint.Attachment0 = a else
+                            if kind == "Universal" then a.CFrame = CFrame.Angles(0, 0, math.pi / 2) end
+                            joint.Attachment1 = a
+                        end
+                    end
+                    joint:SetAttribute("Edit", gap)
+                    joint.Parent = workspace
+                end
+            end
+        "#);
+        for frame in 1..=24 {
+            if frame == 9 {
+                run(&vm, &engine, r#"
+                    for _, j in workspace:GetChildren() do
+                        local edit = j:GetAttribute("Edit")
+                        if edit then j.Attachment1.Position = Vector3.xAxis * edit end
+                    end
+                "#);
+            }
+            if matches!(frame, 9 | 10 | 24) {
+                run(&vm, &engine, r#"
+                    for _, p in workspace:GetChildren() do
+                        if p:GetAttribute("Fine") ~= nil then
+                            p:SetAttribute("From", p.Position)
+                            p:SetAttribute("Vy", p.AssemblyLinearVelocity.Y)
+                        end
+                    end
+                "#);
+            }
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            if matches!(frame, 9 | 10 | 24) {
+                let (p, g, m) = if frame == 9 { (pose, effort, moment) } else { (4, 4, 10) };
+                run(&vm, &engine, &format!(r#"
+                    local count = 0
+                    for _, body in workspace:GetChildren() do
+                        local fine = body:GetAttribute("Fine")
+                        if fine ~= nil then
+                            local delta = body.Position - body:GetAttribute("From")
+                            local vy = body:GetAttribute("Vy")
+                            local ticks = if fine then {p} else 4
+                            assert(math.abs(delta.Z * 20 - ticks) < 0.0001, "r{phase} PH{frame} travel")
+                            assert(math.abs((vy - body.AssemblyLinearVelocity.Y)*2.5 - (if fine then {g} else 4)) < 0.0001,
+                                "r{phase} PH{frame} gravity")
+                            assert(math.abs((vy*ticks/240 - delta.Y)*600 - (if fine then {m} else 16)) < 0.002,
+                                "r{phase} PH{frame} vertical displacement")
+                            count += 1
+                        end
+                    end
+                    assert(count == 24)
+                "#));
+            }
+        }
+    }
+}
+
 fn check(source: &str) {
     check_solver(None, source);
 }

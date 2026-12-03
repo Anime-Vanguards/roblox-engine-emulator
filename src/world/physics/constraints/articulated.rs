@@ -90,22 +90,23 @@ struct Joint {
     bodies: [Option<BodyId>; 2],
     running_slot: Option<usize>,
     pending_bind: bool,
+    recovering_birth: bool,
 }
 
 impl Joint {
+    fn is_pivot(&self) -> bool {
+        matches!(self.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_))
+    }
+
     fn edit_pivot(&self, state: &mut State, added: bool) {
         // Studio 0.747 joint-pair-free-axes and joint-welded-contact: direct
         // pivots suppress contact. A welded neighbour or a rail still collides.
-        if matches!(self.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_))
-            && let Some(scene) = &mut state.physics {
+        if self.is_pivot() && let Some(scene) = &mut state.physics {
             scene.broad.pivots.edit(self.ends.map(|end| end.part), added);
         }
     }
 
-    fn pivot_requests_fine_step(&self, step: &Step<'_>, bodies: [BodyId; 2]) -> bool {
-        if !matches!(self.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_)) {
-            return false;
-        }
+    fn cold_pivot_requests_fine_step(&self, step: &Step<'_>, bodies: [BodyId; 2]) -> bool {
         let [Some(a), Some(b)] = self.ends.map(|end| {
             step.part_pose(end.part).map(|p| p.pos + p.rot * end.local.pos)
         }) else { return false };
@@ -183,16 +184,14 @@ struct Registry {
 }
 
 impl Registry {
-    fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>, mut rates: Option<&mut Vec<([BodyId; 2], usize)>>) {
+    fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>, mut on_pair: impl FnMut(&mut Joint, [BodyId; 2])) {
         self.bind(step);
         for &slot in &self.running {
-            let joint = &self.joints[slot];
+            let joint = &mut self.joints[slot];
             if let [Some(a), Some(b)] = joint.bodies {
                 let bodies = [a, b];
                 out.push(Connection { owner: joint.id, bodies });
-                if let Some(requests) = rates.as_deref_mut() && joint.pivot_requests_fine_step(step, bodies) {
-                    requests.push((bodies, 1));
-                }
+                on_pair(joint, bodies);
             }
         }
     }
@@ -224,6 +223,7 @@ impl Registry {
         }
         for body in joint.bodies.into_iter().flatten() { self.body_users[body].retain(|&id| id != joint.id); }
         joint.bodies = [None; 2];
+        joint.recovering_birth = false;
         self.set_running(slot, false);
     }
 
@@ -335,7 +335,7 @@ impl Registry {
         } else {
             self.index.insert(id, self.joints.len());
             let joint = Joint { id, ends, settings, active: false, warm: Warm::default(),
-                bodies: [None; 2], running_slot: None, pending_bind: false };
+                bodies: [None; 2], running_slot: None, pending_bind: false, recovering_birth: false };
             joint.wake(state);
             self.joints.push(joint);
             self.track_ends(state, self.joints.len() - 1);
@@ -434,11 +434,23 @@ impl Source for Articulations {
     }
 
     fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
-        self.0.borrow_mut().connections(step, out, None);
+        self.0.borrow_mut().connections(step, out, |_, _| {});
     }
 
-    fn nextgen_connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>, rates: &mut Vec<([BodyId; 2], usize)>) {
-        self.0.borrow_mut().connections(step, out, Some(rates));
+    fn nextgen_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut Vec<[BodyId; 2]>) {
+        self.0.borrow_mut().connections(step, out, |joint, bodies| {
+            if !joint.is_pivot() { return; }
+            let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
+            // Studio 0.749 pivot-rate-gap. A cold mechanism can still be recovering on
+            // its second callback. After that recovery ends, an attachment edit uses
+            // the actual solved translation of either end (pivot-mature-travel).
+            if !established || joint.recovering_birth {
+                joint.recovering_birth = joint.cold_pivot_requests_fine_step(step, bodies);
+                if joint.recovering_birth { rates.push((bodies, 1)); }
+            }
+            if established && !joint.recovering_birth { corrections.push(bodies); }
+        });
     }
 
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
