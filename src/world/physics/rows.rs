@@ -390,6 +390,9 @@ pub struct Row {
     /// Next Generation solver: the block's PenaltyScaling, `None` for 250 (DebugSimPrimalPenaltyScaling); a rope row
     /// uses 20 (DebugSimPrimalPenaltyScalingRope; CONSTRAINTS-B: ρh² = 20·μ).
     pub penalty_scale: Option<f32>,
+    /// Next Generation solver: the block's PenaltyScaling in the position stage, on the m^0.3 pose weights; `None`
+    /// uses `penalty_scale`. Rope measured 20·μ in the velocity stage and 2·A in the position stage (CONSTRAINTS-B).
+    pub position_penalty_scale: Option<f32>,
     /// Next Generation solver: the most of `error` the position stage corrects in one step. `None` caps a linear row at
     /// 0.3 stud and leaves an angular row uncapped; a PlaneConstraint's rows are uncapped (CONSTRAINTS-B: a 4-stud
     /// offset left 4/251 after one solve).
@@ -421,14 +424,14 @@ impl Row {
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
             position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
-            error: None, block: 0, penalty_scale: None, position_cap: None, force: None }
+            error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
-            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_cap: None, force: None }
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None }
     }
 
     /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.

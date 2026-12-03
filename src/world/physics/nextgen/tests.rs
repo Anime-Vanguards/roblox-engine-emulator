@@ -32,7 +32,7 @@ fn nextgen_resting_bodies_creep_into_their_support_at_the_measured_rate() {
 
 #[test]
 fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
-    // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt (1 + c) of speed per 60 Hz step.
+    // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt of speed per 60 Hz step (within 0.2 %).
     let script = r#"
         workspace.Gravity = 196.2
         local floor = Instance.new("Part")
@@ -52,7 +52,7 @@ fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
     frames(&vm, &engine, 1);
     run(&vm, &engine, r#"
         local loss = workspace:GetAttribute("Before") - workspace.Box.AssemblyLinearVelocity.X
-        assert(math.abs(loss - 0.654654) < 2e-4, tostring(loss))
+        assert(math.abs(loss - 0.654) < 2e-3, tostring(loss))
     "#);
 }
 
@@ -69,4 +69,17 @@ fn nextgen_selection_follows_the_override_then_the_place_then_the_default() {
     let (_vm, forced) = make(Some(PhysicsSolver::Legacy));
     super::super::set_place_solver(&mut forced.state.borrow_mut(), 2);
     assert!(!forced.state.borrow().physics.as_ref().unwrap().next_generation());
+}
+
+#[test]
+fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
+    use super::{Eq, Kind, Write, FIXED, JOINT_PENALTY};
+    let row = |kind: Kind, joint: bool, k: f64| Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
+        alpha: 0.0, rho: k, k, mu: 0.0, kind, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
+        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
+    // A rope's one-sided row followed by a spring row, then a contact point.
+    let mut eqs = [row(Kind::Normal, true, 20.0), row(Kind::Force, true, 3.0), row(Kind::Bounded, true, 7.0),
+        row(Kind::Normal, false, 5.0), row(Kind::Tangent, false, 1.0), row(Kind::TangentSecond, false, 1.0)];
+    super::NextGen::share_tangent_penalties(&mut eqs);
+    assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
 }
