@@ -163,10 +163,12 @@ impl Pair {
         let offsets = [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]];
         let error = self.gap();
         if self.next_generation {
-            // Studio 0.749 joint-offset: a two-stud gap closes at most 0.3
-            // stud per physical start. Both ends retain zero physical speed.
-            let error = error.clamp_length_max(0.3);
-            for (row, distance) in Row::pivot(self.bodies, offsets).into_iter().zip(error.to_array()) {
+            // Studio 0.749 joint-offset and universal-constraint-279: using
+            // the midpoint of the gap predicts the first equal-mass endpoint
+            // at 0.59682181 stud (face pivots) and 0.59730969 (centred pivots).
+            let midpoint = [offsets[0] + 0.5 * error, offsets[1] - 0.5 * error];
+            let error = error.clamp_length_max(72.0 * self.dt);
+            for (row, distance) in Row::pivot(self.bodies, midpoint).into_iter().zip(error.to_array()) {
                 rows.lock_error(row, POINT, distance);
             }
             return;
@@ -197,7 +199,7 @@ impl Pair {
     pub fn rail(&self, rows: &mut Rows<'_>) {
         let reference = self.frames[0].rot;
         if self.next_generation {
-            let transverse = self.gap().reject_from_normalized(reference.x_axis).clamp_length_max(0.3);
+            let transverse = self.gap().reject_from_normalized(reference.x_axis).clamp_length_max(72.0 * self.dt);
             for axis in [reference.y_axis, reference.z_axis] {
                 rows.lock_error(self.rail_row(axis), POINT, transverse.dot(axis));
             }
@@ -267,15 +269,18 @@ impl Pair {
         // The 8° control retained 0.181724° at the first callback and
         // 0.054645° after the next coarse step. Physical spin stayed zero.
         let (axis, angle) = delta.to_axis_angle();
+        let cap = 3.0_f32.to_radians() * self.ticks as f32;
+        let travel = if angle > cap { cap.sin() } else { 0.7 * angle.sin() };
         if self.next_generation {
-            let turn = axis * angle.min(self.angular_step());
+            // Studio 0.749 driven-joints: the coarse 15° attachment edit
+            // turns 11.865001°, i.e. sin(12°)*250/251 radians. The next
+            // four fine starts take the body to 14.995883°.
+            let turn = axis * travel;
             for normal in [reference.x_axis, reference.y_axis, reference.z_axis] {
                 rows.lock_error(self.angular(normal), ALIGNMENT, turn.dot(normal));
             }
             return;
         }
-        let cap = 3.0_f32.to_radians() * self.ticks as f32;
-        let travel = if angle > cap { cap.sin() } else { 0.7 * angle.sin() };
         let speed = -axis * (travel * (1.0 + JOINT_COMPLIANCE) / (1.001 * self.dt));
         for normal in [reference.x_axis, reference.y_axis, reference.z_axis] {
             rows.lock(self.angular(normal), speed.dot(normal));
@@ -371,6 +376,8 @@ mod tests {
         assert!((error - Vec3::new(0.0, 0.18, 0.24)).length() < 1e-6);
         assert_eq!(output[3].error, Some(0.0));
         assert!((output[4].error.unwrap() - 3.0_f32.to_radians()).abs() < 1e-7);
+        assert_eq!(output[0].jacobian[0].angular, (0.5 * pair.gap()).cross(-Vec3::X));
+        assert_eq!(output[0].jacobian[1].angular, (0.5 * pair.gap()).cross(Vec3::X));
     }
 
     #[test]
