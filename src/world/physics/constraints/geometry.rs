@@ -9,11 +9,46 @@ const FREE: [f32; 2] = [f32::NEG_INFINITY, f32::INFINITY];
 // in joint-axes fell by a factor of about 1e-5 on each subsequent step.
 const JOINT_COMPLIANCE: f32 = 1.0e-5;
 
+// Studio 0.749, solver-probes/joint-rows: the three point rows share
+// 250 * rows / trace(J M^-1 J^T). The alignment and each bounded actuator
+// or stop have independent penalties and lagged impulses (spec §13.2).
+const POINT: u16 = 0;
+const ALIGNMENT: u16 = 1;
+
+#[derive(Clone, Copy)]
+#[repr(u16)]
+pub(super) enum Scalar {
+    LinearMotor, AngularMotor, LinearUpper, LinearLower, AngularUpper, AngularLower,
+    ConeUpper, ConeYUpper, ConeYLower, ConeZUpper, ConeZLower, Friction,
+}
+
 #[derive(Default)]
 pub(super) struct Warm {
     pub start: usize,
     pub count: usize,
     pub impulses: [f32; 5],
+    previous_scalars: u16,
+    scalars: u16,
+    scalar_impulses: [f32; Scalar::Friction as usize + 1],
+}
+
+impl Warm {
+    pub fn begin(&mut self, start: usize) {
+        self.start = start;
+        self.count = 0;
+        self.scalars = 0;
+    }
+
+    pub fn solved(&mut self, rows: &[Row]) {
+        let rows = &rows[self.start..];
+        for (impulse, row) in self.impulses.iter_mut().zip(&rows[..self.count]) { *impulse = row.impulse; }
+        if self.scalars != 0 {
+            for row in &rows[self.count..self.count + self.scalars.count_ones() as usize] {
+                self.scalar_impulses[(row.block - 2) as usize] = row.impulse;
+            }
+        }
+        self.previous_scalars = self.scalars;
+    }
 }
 
 pub(super) struct Rows<'a> {
@@ -27,8 +62,26 @@ impl Rows<'_> {
     fn lock(&mut self, mut row: Row, correction: f32) {
         row.compliance = JOINT_COMPLIANCE;
         row.position_target = Some(correction);
+        self.structural(row);
+    }
+
+    fn lock_error(&mut self, mut row: Row, block: u16, error: f32) {
+        row.block = block;
+        row.error = Some(error);
+        self.structural(row);
+    }
+
+    fn structural(&mut self, mut row: Row) {
         row.impulse = self.warm.impulses[self.warm.count];
         self.warm.count += 1;
+        self.push(row);
+    }
+
+    pub fn scalar(&mut self, mut row: Row, scalar: Scalar) {
+        row.block = 2 + scalar as u16;
+        let bit = 1 << (scalar as u16);
+        if self.warm.previous_scalars & bit != 0 { row.impulse = self.warm.scalar_impulses[scalar as usize]; }
+        self.warm.scalars |= bit;
         self.push(row);
     }
 }
@@ -40,6 +93,7 @@ pub(super) struct Pair {
     velocities: [(Vec3, Vec3); 2],
     prescribed: Option<usize>,
     pub dt: f32,
+    pub next_generation: bool,
     pub ticks: usize,
     pose_fraction: f32,
 }
@@ -64,7 +118,7 @@ impl Pair {
             }
         }
         Some(Self { frames, bodies, centres, velocities, prescribed,
-            dt: cadence.dt, ticks, pose_fraction: 1.0 - (1.0_f32 / 9.0).powi(ticks as i32) })
+            dt: cadence.dt, next_generation: step.next_generation, ticks, pose_fraction: 1.0 - (1.0_f32 / 9.0).powi(ticks as i32) })
     }
 
     pub fn apply_fixed_motion(&self, rows: &mut [Row]) {
@@ -108,6 +162,15 @@ impl Pair {
     pub fn pin(&self, rows: &mut Rows<'_>) {
         let offsets = [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]];
         let error = self.gap();
+        if self.next_generation {
+            // Studio 0.749 joint-offset: a two-stud gap closes at most 0.3
+            // stud per physical start. Both ends retain zero physical speed.
+            let error = error.clamp_length_max(0.3);
+            for (row, distance) in Row::pivot(self.bodies, offsets).into_iter().zip(error.to_array()) {
+                rows.lock_error(row, POINT, distance);
+            }
+            return;
+        }
         let target = if offsets == [Vec3::ZERO; 2] {
             // Studio 0.747: 54 centred hinge, socket and universal reads at one- and
             // two-stud gaps fit this relative travel within 1.23e-7 stud. With both
@@ -133,6 +196,13 @@ impl Pair {
 
     pub fn rail(&self, rows: &mut Rows<'_>) {
         let reference = self.frames[0].rot;
+        if self.next_generation {
+            let transverse = self.gap().reject_from_normalized(reference.x_axis).clamp_length_max(0.3);
+            for axis in [reference.y_axis, reference.z_axis] {
+                rows.lock_error(self.rail_row(axis), POINT, transverse.dot(axis));
+            }
+            return;
+        }
         for axis in [reference.y_axis, reference.z_axis] {
             rows.lock(self.rail_row(axis), self.correction(self.gap().dot(axis), false));
         }
@@ -156,6 +226,13 @@ impl Pair {
     }
 
     pub fn lock_universal_angle(&self, axis: Vec3, error: f32, rows: &mut Rows<'_>) {
+        if self.next_generation {
+            // 0.749 universal-constraint-279: four fine corrections turn
+            // each equal end 5.976096 degrees, i.e. 3 degrees * 250/251 per pair and tick.
+            let cap = self.angular_step();
+            rows.lock_error(self.angular(axis), ALIGNMENT, error.clamp(-cap, cap));
+            return;
+        }
         // Studio 0.747: in 18 equal-free centred universal captures, four fine
         // ticks rotated each end 5.99400579 degrees. The reported spin stayed zero.
         let target = if self.frames[0].pos == self.centres[0] && self.frames[1].pos == self.centres[1] {
@@ -168,6 +245,13 @@ impl Pair {
 
     pub fn align_axis(&self, reference: Mat3, rows: &mut Rows<'_>) {
         let (axis, angle) = cross_axis(reference.x_axis, self.frames[1].rot.x_axis, 1e-6, || reference.y_axis);
+        if self.next_generation {
+            let turn = axis * angle.min(self.angular_step());
+            for normal in [reference.y_axis, reference.z_axis] {
+                rows.lock_error(self.angular(normal), ALIGNMENT, turn.dot(normal));
+            }
+            return;
+        }
         let turn = axis * angle;
         for normal in [reference.y_axis, reference.z_axis] {
             self.lock_angular(normal, turn.dot(normal), rows);
@@ -183,6 +267,13 @@ impl Pair {
         // The 8° control retained 0.181724° at the first callback and
         // 0.054645° after the next coarse step. Physical spin stayed zero.
         let (axis, angle) = delta.to_axis_angle();
+        if self.next_generation {
+            let turn = axis * angle.min(self.angular_step());
+            for normal in [reference.x_axis, reference.y_axis, reference.z_axis] {
+                rows.lock_error(self.angular(normal), ALIGNMENT, turn.dot(normal));
+            }
+            return;
+        }
         let cap = 3.0_f32.to_radians() * self.ticks as f32;
         let travel = if angle > cap { cap.sin() } else { 0.7 * angle.sin() };
         let speed = -axis * (travel * (1.0 + JOINT_COMPLIANCE) / (1.001 * self.dt));
@@ -191,13 +282,35 @@ impl Pair {
         }
     }
 
+    pub fn angular_step(&self) -> f32 { 3.0_f32.to_radians() * self.ticks as f32 }
+
     pub fn cone(&self, maximum: f32, restitution: f32, rows: &mut Rows<'_>) {
         // Studio 0.747, joint-axes: for both the socket and the universal joint
         // a 30-degree cone settled at 31 degrees; restitution .75 returned .750.
         if maximum >= std::f32::consts::PI { return; }
         let a = self.frames[0].rot;
         let b = self.frames[1].rot;
-        let (axis, angle) = cross_axis(a.x_axis, b.x_axis, 1e-6, || a.y_axis);
+        let (axis, angle) = cross_axis(a.x_axis, b.x_axis, 1e-6, || {
+            if self.next_generation && a.x_axis.dot(b.x_axis) > 0.0 {
+                self.relative_spin().reject_from_normalized(a.x_axis).try_normalize().unwrap_or(a.y_axis)
+            } else { a.y_axis }
+        });
+        if self.next_generation {
+            if maximum == 0.0 {
+                // At the cone apex the normal is undefined. Constrain each of
+                // its two tangent directions even when both axes start aligned.
+                for (normal, upper, lower) in [(a.y_axis, Scalar::ConeYUpper, Scalar::ConeYLower),
+                    (a.z_axis, Scalar::ConeZUpper, Scalar::ConeZLower)] {
+                    let at = Coordinate { row: self.angular(normal), value: (axis * angle).dot(normal), angular: true };
+                    at.limit(self, at.value, 1.0, restitution, upper, rows);
+                    at.limit(self, -at.value, -1.0, restitution, lower, rows);
+                }
+            } else {
+                let at = Coordinate { row: self.angular(axis), value: angle, angular: true };
+                at.limit(self, angle - maximum, 1.0, restitution, Scalar::ConeUpper, rows);
+            }
+            return;
+        }
         if maximum == 0.0 {
             for normal in [a.y_axis, a.z_axis] {
                 let mut row = self.angular(normal);
@@ -228,4 +341,74 @@ pub(super) fn angle(reference: Mat3, other: Mat3) -> f32 {
 
 pub(super) fn position(frames: [Pose; 2]) -> f32 {
     (frames[1].pos - frames[0].pos).dot(frames[0].rot.x_axis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::Drive;
+
+    fn pair() -> Pair {
+        Pair { frames: [Pose::IDENTITY; 2], bodies: [0, 1], centres: [Vec3::ZERO; 2],
+            velocities: [(Vec3::ZERO, Vec3::ZERO); 2], prescribed: None, dt: 1.0 / 240.0,
+            next_generation: true, ticks: 1, pose_fraction: 8.0 / 9.0 }
+    }
+
+    #[test]
+    fn nextgen_articulated_blocks_keep_all_point_and_alignment_axes() {
+        let mut pair = pair();
+        pair.frames[1].pos = Vec3::new(0.0, 0.6, 0.8);
+        pair.frames[1].rot = Mat3::from_rotation_z(0.4);
+        let mut output = Vec::new();
+        let mut warm = Warm::default();
+        let mut rows = Rows { output: &mut output, warm: &mut warm };
+        pair.pin(&mut rows);
+        pair.align_axis(Mat3::IDENTITY, &mut rows);
+        assert_eq!(output.len(), 5);
+        assert!(output[..3].iter().all(|row| row.block == POINT && row.target == 0.0));
+        assert!(output[3..].iter().all(|row| row.block == ALIGNMENT && row.target == 0.0));
+        let error = Vec3::from_array(std::array::from_fn(|i| output[i].error.unwrap()));
+        assert!((error - Vec3::new(0.0, 0.18, 0.24)).length() < 1e-6);
+        assert_eq!(output[3].error, Some(0.0));
+        assert!((output[4].error.unwrap() - 3.0_f32.to_radians()).abs() < 1e-7);
+    }
+
+    #[test]
+    fn nextgen_articulated_stops_rebound_at_the_first_outside_start_and_keep_distinct_motor_bounds() {
+        let limits = Limits { lower: -0.1, upper: 0.1, restitution: 0.5 };
+        let motor = Drive::Motor { velocity: 3.0, effort: 12.0, acceleration: f32::INFINITY };
+        let mut pair = pair();
+        let mut warm = Warm::default();
+        let mut output = Vec::new();
+        for sign in [1.0, -1.0] {
+            output.clear();
+            warm.begin(0);
+            pair.frames[1].pos.x = 0.09 * sign;
+            pair.velocities[1].0.x = 4.0 * sign;
+            limits.emit(&Coordinate::slide(&pair), &pair, &mut Rows { output: &mut output, warm: &mut warm });
+            assert!(output.is_empty(), "the previous step may cross the bound at full speed");
+            pair.frames[1].pos.x = 0.11 * sign;
+            let axis = Coordinate::slide(&pair);
+            axis.drive(&pair, motor, Some(limits), &mut Rows { output: &mut output, warm: &mut warm });
+            assert_eq!(output.len(), 2);
+            let [drive, stop] = [output[0], output[1]];
+            assert_ne!(drive.block, stop.block);
+            assert_eq!((drive.min_impulse, drive.max_impulse), (-12.0 * pair.dt, 12.0 * pair.dt));
+            assert_eq!((drive.target, drive.error), (3.0, None));
+            assert_eq!((stop.target, stop.error.unwrap().abs()), (-2.0 * sign, 0.0));
+            assert_eq!(if sign > 0.0 { stop.max_impulse } else { stop.min_impulse }, 0.0);
+            assert_eq!(stop.impulse, 0.0);
+            output[1].impulse = -sign;
+            warm.solved(&output);
+        }
+        output.clear();
+        pair.frames[1].pos.x = -0.19;
+        Coordinate::slide(&pair).drive(&pair, Drive::Free, Some(limits), &mut Rows { output: &mut output, warm: &mut warm });
+        assert!((output[0].error.unwrap() + 0.028).abs() < 1e-6);
+        assert_eq!(output[0].impulse, 1.0);
+        output.clear();
+        pair.frames[1].pos.x = 0.0;
+        Coordinate::slide(&pair).drive(&pair, Drive::Free, Some(limits), &mut Rows { output: &mut output, warm: &mut warm });
+        assert!(output.is_empty());
+    }
 }

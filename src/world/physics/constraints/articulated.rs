@@ -119,8 +119,7 @@ impl Joint {
     }
 
     fn emit(&mut self, step: &Step<'_>, output: &mut Vec<Row>, base: usize) {
-        self.warm.count = 0;
-        self.warm.start = output.len() - base;
+        self.warm.begin(output.len() - base);
         let [Some(a), Some(b)] = self.bodies else { return };
         let Some(pair) = Pair::new(step, [a, b], self.ends.map(|end| end.part), self.ends.map(|end| end.local)) else { return };
         self.active = true;
@@ -422,9 +421,7 @@ impl Source for Articulations {
         let mut registry = self.0.borrow_mut();
         let Registry { joints, emitted, .. } = &mut *registry;
         for slot in emitted.drain(..) {
-            let joint = &mut joints[slot];
-            let warm = &mut joint.warm;
-            for (impulse, row) in warm.impulses.iter_mut().zip(&rows[warm.start..warm.start + warm.count]) { *impulse = row.impulse; }
+            joints[slot].warm.solved(rows);
         }
     }
 }

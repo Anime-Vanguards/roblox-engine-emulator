@@ -1,6 +1,7 @@
 use glam::{Mat3, Quat};
 use super::super::rows::Row;
 use super::{Pair, Rows, angle, position};
+use super::geometry::Scalar;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Drive {
@@ -32,6 +33,13 @@ impl Limits {
     pub fn emit(&self, at: &Coordinate, pair: &Pair, rows: &mut Rows<'_>) {
         if at.angular && self.upper - self.lower >= std::f32::consts::TAU { return; }
         let value = self.value(at);
+        if pair.next_generation {
+            let (upper, lower) = if at.angular { (Scalar::AngularUpper, Scalar::AngularLower) }
+                else { (Scalar::LinearUpper, Scalar::LinearLower) };
+            at.limit(pair, value - self.upper, 1.0, self.restitution, upper, rows);
+            at.limit(pair, self.lower - value, -1.0, self.restitution, lower, rows);
+            return;
+        }
         if self.upper == self.lower {
             let mut row = at.row;
             row.position_target = Some(pair.correction(value - self.lower, at.angular));
@@ -73,6 +81,25 @@ pub(super) struct Coordinate {
 }
 
 impl Coordinate {
+    pub fn limit(&self, pair: &Pair, excess: f32, sign: f32, restitution: f32, scalar: Scalar, rows: &mut Rows<'_>) {
+        let mut row = self.row;
+        let outward = sign * pair.velocity(&row);
+        // Studio 0.749, s23 jc_hLimitR: 4.7721° crosses the 5° bound at
+        // full speed. The next start at 5.9645° rebounds from 4.9947 to
+        // 2.4973 rad/s, inside the separate pose allowance of one degree.
+        if excess < 0.0 { return; }
+        row.target = -sign * restitution * outward.max(0.0);
+        if sign > 0.0 { row.max_impulse = 0.0; } else { row.min_impulse = 0.0; }
+        // In both servo-and-stops takes, the sine predicts all six
+        // above-margin angular rebounds within 5.4e-8 rad after the solve.
+        // jc_pLimit's 0.166667-stud start removes 0.0116202 at its 0.1 stop.
+        let correction = if self.angular {
+            (excess - 1.0_f32.to_radians()).clamp(0.0, std::f32::consts::FRAC_PI_2).sin().min(pair.angular_step())
+        } else { (0.7 * (excess - 0.05).max(0.0)).min(0.3) };
+        row.error = Some(sign * correction);
+        rows.scalar(row, scalar);
+    }
+
     pub fn slide(pair: &Pair) -> Self {
         Self { row: pair.rail_row(pair.frames[0].rot.x_axis), value: position(pair.frames), angular: false }
     }
@@ -111,6 +138,9 @@ impl Coordinate {
                 // Studio 0.747, driven-joints: four 1/240-s controller updates
                 // predicted both R=45 servos within 0.00080% RMS acceleration.
                 // The physical step advances at the final command.
+                // Studio 0.749, s23 jc_hServo: this also reproduces all 14
+                // physical starts within 2.4e-7 rad/s, including the two
+                // unsaturated coarse commands of 1.929827 and 1.690088 rad/s.
                 let h = pair.dt / pair.ticks as f32;
                 for _ in 0..pair.ticks {
                     let acceleration = 0.25 * response * response * error - response * command;
@@ -125,7 +155,9 @@ impl Coordinate {
             row.min_impulse = -budget;
             row.max_impulse = budget;
             row.target = command;
-            rows.push(row);
+            if pair.next_generation {
+                rows.scalar(row, if self.angular { Scalar::AngularMotor } else { Scalar::LinearMotor });
+            } else { rows.push(row); }
         }
         if let Some(bounds) = limits { bounds.emit(self, pair, rows); }
     }

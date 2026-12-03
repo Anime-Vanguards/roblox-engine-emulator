@@ -1,4 +1,5 @@
 use super::{Coordinate, Inputs, Limits, Pair, Rows};
+use super::geometry::Scalar;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct BallSocket {
@@ -33,7 +34,7 @@ impl BallSocket {
             let mut row = pair.angular(direction);
             row.min_impulse = -budget;
             row.max_impulse = budget;
-            rows.push(row);
+            if pair.next_generation { rows.scalar(row, Scalar::Friction); } else { rows.push(row); }
         }
     }
 }

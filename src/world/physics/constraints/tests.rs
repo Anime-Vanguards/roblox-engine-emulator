@@ -1,6 +1,10 @@
 use crate::{Options, world::tests::check_with};
 
 fn check(source: &str) {
+    check_solver(None, source);
+}
+
+fn check_solver(solver: Option<crate::PhysicsSolver>, source: &str) {
     let setup = r#"
         workspace.Gravity = 0
         local post = game:GetService("RunService").PostSimulation
@@ -23,7 +27,35 @@ fn check(source: &str) {
             return a, b, joint, u, v
         end
     "#;
-    check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, &format!("{setup}\n{source}"), 4.0);
+    check_with(Options { physics: true, physics_solver: solver, mode: "play".into(), ..Options::default() }, &format!("{setup}\n{source}"), 4.0);
+}
+
+#[test]
+fn nextgen_articulated_joints_recover_gaps_without_physical_speed_and_drive_the_free_axes() {
+    check_solver(Some(crate::PhysicsSolver::NextGeneration), r#"
+        local names = {"HingeConstraint", "BallSocketConstraint", "PrismaticConstraint", "CylindricalConstraint", "UniversalConstraint"}
+        local joints, bodies = {}, {}
+        for i, name in names do
+            local a, b, j, _, end1 = pair(name, true)
+            a.Position, b.Position = Vector3.new(0, 40, 10*i), Vector3.new(0, 40.2, 10*i)
+            if name == "UniversalConstraint" then end1.CFrame = CFrame.Angles(math.pi/2, 0, 0) end
+            joints[i], bodies[i] = j, b
+        end
+        step(8)
+        for i, b in bodies do
+            assert(joints[i].Active)
+            near(b.Position.Y, 40, 1e-4)
+            near(b.AssemblyLinearVelocity.Magnitude, 0, 1e-5)
+        end
+        joints[1].ActuatorType, joints[1].AngularVelocity, joints[1].MotorMaxTorque = Enum.ActuatorType.Motor, 3, 1e6
+        joints[3].ActuatorType, joints[3].Velocity, joints[3].MotorMaxForce = Enum.ActuatorType.Motor, 2, 1e6
+        joints[4].AngularActuatorType, joints[4].AngularVelocity, joints[4].MotorMaxTorque = Enum.ActuatorType.Motor, -3, 1e6
+        step(8)
+        near(bodies[1].AssemblyAngularVelocity.X, 3, 1e-4)
+        near(bodies[3].AssemblyLinearVelocity.X, 2, 1e-4)
+        near(bodies[4].AssemblyAngularVelocity.X, -3, 1e-4)
+        assert(joints[3].CurrentPosition > 0)
+    "#);
 }
 
 #[test]
