@@ -501,6 +501,7 @@ impl Physics {
     fn assemble(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup,
         world: InstanceId, parts: &[InstanceId], reuse: Option<body::BodyId>) -> body::BodyId {
         let root = parts[0];
+        let next_generation = self.next_generation();
         let flags = self.names.participation;
         let anchored = state.dom.boolean(root, flags.anchored) == Some(true);
         self.members.clear();
@@ -511,12 +512,16 @@ impl Physics {
         let p = &mut self.pieces;
         p.clear();
         p.masses.extend(parts.iter().enumerate().map(|(i, &part)| gravity::local_mass(state, setup, i, part)));
-        let mass = if carries_visuals {
+        let mut mass = if carries_visuals {
             // A joint-carried visual can still contribute to its carrier's mass and inertia.
             gravity::body_with_scratch(state, setup, assembly, &mut self.mass_parts, |i, part| gravity::local_mass(state, setup, i, part))
         } else {
             gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| p.masses[i])
         };
+        if next_generation && !anchored && assembly.len() > 1
+            && let Some(grouped) = joints::solver_mass(state, &engine.reflection, root, setup) {
+            mass.mass = grouped;
+        }
         let valid = Bodies::valid(&mass);
         let names = &self.names;
         let masks = crate::services::physics::contact_masks(engine, state, world);
@@ -876,6 +881,7 @@ impl Physics {
 
     fn update_poses(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup) {
         if self.reframed.is_empty() { return; }
+        let next_generation = self.next_generation();
         if self.sleep_changed {
             self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
             self.sleep_changed = false;
@@ -896,12 +902,16 @@ impl Physics {
             let range = b.meta[id].parts.clone();
             let parts = &b.parts[range.clone()];
             let masses = &b.part_mass[range.clone()];
-            let body = if b.meta[id].visual_parts != 0 && !b.meta[id].anchored {
+            let mut body = if b.meta[id].visual_parts != 0 && !b.meta[id].anchored {
                 let assembly = joints::assembly_parts(state, &engine.reflection, b.meta[id].root);
                 gravity::body_with_scratch(state, setup, &assembly, &mut self.mass_parts, |i, part| gravity::local_mass(state, setup, i, part))
             } else {
                 gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| masses[i])
             };
+            if next_generation && !b.meta[id].anchored && (b.meta[id].visual_parts != 0 || parts.len() > 1)
+                && let Some(grouped) = joints::solver_mass(state, &engine.reflection, b.meta[id].root, setup) {
+                body.mass = grouped;
+            }
             if !Bodies::valid(&body) {
                 self.pending.add(parts[0]);
                 self.broad.remove(b.meta[id].shapes.clone());
@@ -1001,7 +1011,7 @@ impl Physics {
             m.last_spin = input.spin;
             m.start = b.pos[id];
             m.start_rot = b.rot[id];
-            let body = if input.blast_twist != Vec3::ZERO {
+            let mut body = if input.blast_twist != Vec3::ZERO {
                 let assembly;
                 let members = if m.visual_parts == 0 { parts } else {
                     assembly = joints::assembly_parts(state, frame.reflection, m.root);
@@ -1019,6 +1029,9 @@ impl Physics {
             } else { None };
             let body_rot = b.rot[id];
             let m = &mut b.meta[id];
+            if next_generation && (m.visual_parts != 0 || parts.len() > 1) && let Some(body) = &mut body {
+                body.mass = m.mass;
+            }
             let single = if m.visual_parts == 0 && let [(mass, inertia, _)] = &b.part_mass[m.parts.clone()] {
                 let isotropic = input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x));
                 // A NextGen anisotropic part turns by the implicit trapezoid from its stored frame (gravity::trapezoid_step).

@@ -10026,6 +10026,58 @@ fn a_spinning_part_turns_about_its_centre_and_slows() {
 }
 
 #[test]
+fn nextgen_unit_impulses_use_the_welded_body_mass_after_pose_and_joint_edits() {
+    // Two 0.749 server takes measured the same unit-impulse response before and after the RootJoint split.
+    let options = Options { physics: true, physics_solver: Some(crate::PhysicsSolver::NextGeneration),
+        mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() };
+    check_with_phase(options, Some(2), r#"
+        workspace.Gravity = 0
+        local model = Instance.new("Model")
+        local function part(name, size, offset, solid)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = name, size, Vector3.new(2, 40, 0) + offset
+            p.CanCollide, p.Parent = solid, model
+            return p
+        end
+        local function join(a, b)
+            local joint = Instance.new("Motor6D")
+            joint.Part0, joint.Part1 = a, b
+            joint.C0 = a.CFrame:ToObjectSpace(b.CFrame)
+            joint.Parent = a
+            return joint
+        end
+        local torsoSize = Vector3.new(2, 2, 1)
+        local limbSize = Vector3.new(1, 2, 1)
+        local root = part("HumanoidRootPart", torsoSize, Vector3.zero, false)
+        root.RootPriority = 127
+        local torso = part("Torso", torsoSize, Vector3.zero, true)
+        local rootJoint = join(root, torso)
+        join(torso, part("Head", Vector3.new(2, 1, 1), Vector3.new(0, 1.5, 0), true))
+        join(torso, part("Left Arm", limbSize, Vector3.new(-1.5, 0, 0), false))
+        join(torso, part("Right Arm", limbSize, Vector3.new(1.5, 0, 0), false))
+        join(torso, part("Left Leg", limbSize, Vector3.new(-0.5, -2, 0), false))
+        join(torso, part("Right Leg", limbSize, Vector3.new(0.5, -2, 0), false))
+        model.PrimaryPart, model.Parent = root, workspace
+        local step = game:GetService("RunService").PostSimulation
+        local function impulse(p, mass, response)
+            p.AssemblyLinearVelocity, p.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+            step:Wait()
+            assert(p.AssemblyMass == mass)
+            p:ApplyImpulse(Vector3.xAxis)
+            step:Wait()
+            assert(p.AssemblyLinearVelocity == Vector3.xAxis * response, tostring(p.AssemblyLinearVelocity))
+        end
+        step:Wait()
+        impulse(root, 12.600000381469727, 0.079365074634552)
+        root.CFrame += Vector3.yAxis
+        impulse(root, 12.600000381469727, 0.079365074634552)
+        rootJoint:Destroy()
+        impulse(root, 2.799999952316284, 0.357142865657806)
+        impulse(torso, 9.800000190734863, 0.102040812373161)
+    "#, 0.4);
+}
+
+#[test]
 fn a_parts_mass_is_its_volume_times_its_density() {
     // Measured in a playing client (notes/macro bodyprobe.luau)
     check_running(

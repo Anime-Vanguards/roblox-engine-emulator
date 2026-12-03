@@ -3467,13 +3467,7 @@ pub type Point = (glam::Vec3, f32, bool);
 /// `centre`: whether the centre is asked for (a mass alone is answered while only the parts moved). The first such read after a
 /// link change pays for working the body out again, as a client's does ([`pay_body`]).
 pub fn assembly_body(state: &mut State, reflection: &Reflection, part: InstanceId, centre: bool, point: impl Fn(&State, InstanceId) -> Point) -> (f32, glam::Vec3) {
-    let found = match setup_of(state) {
-        Some(setup) => {
-            ensure_scanned(state, reflection, &setup);
-            component(state, reflection, &setup, part).map(|found| (setup, found))
-        }
-        None => None,
-    };
+    let found = body_component(state, reflection, part);
     pay_body(state, part, found.as_ref().map(|(_, found)| &**found), centre);
     let Some((setup, found)) = found else {
         let (at, mass, _) = point(state, part);
@@ -3482,6 +3476,20 @@ pub fn assembly_body(state: &mut State, reflection: &Reflection, part: InstanceI
     };
     let (mass, at, _) = kept_body(state, reflection, &setup, &found, part, centre, centre, &point);
     (mass, at)
+}
+
+fn body_component(state: &mut State, reflection: &Reflection, part: InstanceId) -> Option<(Rc<Setup>, Rc<Component>)> {
+    let setup = setup_of(state)?;
+    ensure_scanned(state, reflection, &setup);
+    component(state, reflection, &setup, part).map(|found| (setup, found))
+}
+
+/// Read a free weld's cached scalar mass without charging a script for a property read.
+pub(super) fn solver_mass(state: &mut State, reflection: &Reflection, root: InstanceId, gravity: &super::gravity::Setup) -> Option<f32> {
+    let (setup, found) = body_component(state, reflection, root)?;
+    if !found.anchored.borrow().is_empty() { return None; }
+    let point = |s: &State, part| super::gravity::part_point(s, gravity, part);
+    Some(kept_body(state, reflection, &setup, &found, root, false, false, &point).0)
 }
 
 /// The parts of the assembly `part` is in, in `found`: its root first, each after its parent, as [`assemblies_of`]' tree holds them,

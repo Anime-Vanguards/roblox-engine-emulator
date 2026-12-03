@@ -712,7 +712,7 @@ pub(super) fn part_local_point(state: &State, part: InstanceId) -> joints::Point
     (centre, mass, massless(state, setup, part))
 }
 
-fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
+pub(super) fn part_point(state: &State, setup: &Setup, part: InstanceId) -> joints::Point {
     let (centre, mass, massless) = part_local_point(state, part);
     let at = frame::affine_of(state.dom.raw_get(part, setup.cframe));
     let point = if centre == Vec3::ZERO { Vec3::from(at.translation) } else { at.transform_point3(centre) };
