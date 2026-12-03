@@ -1,5 +1,5 @@
 # engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-19
+# captured: 2026-12-03
 first call of a face: dead error Typesetting is not enabled in this DataModel
 first call returned: error Typesetting is not enabled in this DataModel
 the same face again: dead error Typesetting is not enabled in this DataModel
@@ -104,6 +104,26 @@ face Bangers.json Bold Italic measures as Enum.Font.Bangers
 face Arial.json Regular Italic measures as Enum.Font.Arial
 face Roboto.json Bold Normal measures as Enum.Font.Roboto
 FredokaOne Bold: error Typesetting is not enabled in this DataModel
+face Montserrat.json SemiBold error Typesetting is not enabled in this DataModel
+face GothamSSm.json SemiBold error Typesetting is not enabled in this DataModel
+face Roboto.json Bold error Typesetting is not enabled in this DataModel
+face SourceSansPro.json Heavy error Typesetting is not enabled in this DataModel
+face Roboto.json ExtraBold Normal measures as Roboto.json Bold Normal true
+face Roboto.json ExtraLight Normal measures as Roboto.json Regular Normal true
+face Roboto.json Thin Normal measures as Roboto.json Regular Normal true
+face SourceSansPro.json ExtraBold Normal measures as SourceSansPro.json Bold Normal true
+face GrenzeGotisch.json SemiBold Italic measures as GrenzeGotisch.json Bold Normal true
+face Montserrat.json Regular Normal measures as GothamSSm.json Regular Normal true
+face LegacyArimo.json Bold Normal measures as Arimo.json Bold Normal true
+face BuilderMono.json Regular Normal measures as Inconsolata.json Regular Normal true
+family "roboto.json" error Typesetting is not enabled in this DataModel
+family "ROBOTO.JSON" error Typesetting is not enabled in this DataModel
+family "Roboto.json " error Typesetting is not enabled in this DataModel
+family "../families/Roboto.json" error Typesetting is not enabled in this DataModel
+family "Roboto" error Typesetting is not enabled in this DataModel
+family "Gotham.json" error Typesetting is not enabled in this DataModel
+family "SourceSans.json" error Typesetting is not enabled in this DataModel
+a family with no scheme: error Typesetting is not enabled in this DataModel
 size 8 error Typesetting is not enabled in this DataModel
 size 10 error Typesetting is not enabled in this DataModel
 size 13 error Typesetting is not enabled in this DataModel

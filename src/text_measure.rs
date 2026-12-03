@@ -9,10 +9,11 @@
 //! TextService:GetTextBoundsAsync (a GetTextBoundsParams: Text, Font, Size, Width, RichText) is the same measurement of a Font face
 //! (measured in a playing client, Studio 0.747, tools/parity/probes/text_bounds.luau): the bounds of an Enum.Font face are what
 //! GetTextSize answers for it, with Width as the frame's width (none when not above 0), but for SourceSansItalic, which GetTextSize
-//! measures upright. A face no Enum.Font names measures as the one data/text-faces.json says (tools/text-faces.mjs: a family without the
-//! weight or style asked picks a face it has); a face of its own the tables lack, an unknown family and rich text markup are measured
-//! as the nearest face, SourceSans and plain text, and reported missing. A client loads a face on its first call, which yields (the
-//! faces it starts with do not); a server has no typesetting, so GetTextBoundsAsync raises and GetTextSize answers (0, 0).
+//! measures upright. Every other face of the family files a client has measures as data/text-faces.json says (tools/text-faces.mjs):
+//! as an Enum.Font face, or with a table of its own fitted as data/text-advances.json's are. A family file a client lacks raises
+//! "Temp read failed." once its load is done; a cloud family (`rbxassetid://`) and rich text markup are measured as SourceSans and
+//! plain text, and reported missing. A client loads a face on its first call, which yields (the faces it starts with do not); a
+//! server has no typesetting, so GetTextBoundsAsync raises and GetTextSize answers (0, 0).
 
 use std::{
     cell::RefCell,
@@ -26,7 +27,7 @@ use serde::Deserialize;
 
 use crate::{
     Engine, K, NameId, Value,
-    lua::{Args, Flow, Ret, convert, raise, types::font_to_enum, values},
+    lua::{Args, Flow, Ret, convert, raise, values},
     scheduler::JobTarget,
     services::{Behaviors, FIRST, method, strings},
     value::FontValue,
@@ -111,53 +112,132 @@ fn sized() -> &'static Sized {
     })
 }
 
-/// data/text-faces.json (tools/text-faces.mjs, a sweep of every weight and style of the families Enum.Font names, in a playing
-/// client): per family file, `"<FontWeight> <FontStyle>"` of a face no Enum.Font names and the Enum.Font face it measures as (`same`),
-/// or the one nearest in its widths when it measures as none (`near`, which also holds SourceSansItalic's face: the tables hold
-/// GetTextSize's upright answer for it).
+/// data/text-faces.json (tools/text-faces.mjs, a sweep of every weight and style of the family files a playing client has, Studio
+/// 0.747): the family files (`families`), and per family file `"<FontWeight> <FontStyle>"` of a face no Enum.Font names and the
+/// Enum.Font face it measures as (`same`), or the table of `tables` it measures with when it measures as none (`own`, which also
+/// holds SourceSansItalic's face: the tables hold GetTextSize's upright answer for it). A family without the weight or style asked
+/// measures as the face it has that a client picks: Bold (from SemiBold up) or Regular, in the style asked, else the other.
 #[derive(Deserialize)]
 struct FaceFile {
+    families: Vec<String>,
     same: HashMap<String, HashMap<String, String>>,
-    near: HashMap<String, HashMap<String, String>>,
+    own: HashMap<String, HashMap<String, String>>,
+    tables: HashMap<String, Font>,
 }
 
-fn face_file() -> &'static FaceFile {
-    static FACES: OnceLock<FaceFile> = OnceLock::new();
-    FACES.get_or_init(|| serde_json::from_slice(include_bytes!("../data/text-faces.json")).expect("data/text-faces.json"))
+/// How a face of a family file measures: with `table`, loading the face `load` when it measures as another (an Enum.Font face's own,
+/// `"<family> <weight> <style>"`), else the face asked.
+struct Measured {
+    table: String,
+    load: Option<String>,
 }
 
-/// How GetTextBoundsAsync measures a Font face: with the tables of the Enum.Font face `table`; `exact` when the face measures as that
-/// one (else it is the nearest, or SourceSans for a family the tables do not know), and `load`, the face the client loads for it.
+/// data/text-faces.json, and each family file's 18 faces (by [`slot`]) as they measure: an Enum.Font face the tables hold with its
+/// own table, a `same` face with the one it measures as, an `own` face with its table (SourceSansItalic's too).
+struct Faces {
+    file: FaceFile,
+    families: HashMap<String, [Option<Measured>; 18]>,
+}
+
+const WEIGHTS: [&str; 9] = ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Heavy"];
+
+/// A face's place among its family's 18: FontWeight by FontStyle
+fn slot(weight: &str, style: &str) -> Option<usize> {
+    let style = match style {
+        "Normal" => 0,
+        "Italic" => 1,
+        _ => return None,
+    };
+    WEIGHTS.iter().position(|name| *name == weight).map(|weight| weight * 2 + style)
+}
+
+fn faces() -> &'static Faces {
+    static FACES: OnceLock<Faces> = OnceLock::new();
+    FACES.get_or_init(|| {
+        let file: FaceFile = serde_json::from_slice(include_bytes!("../data/text-faces.json")).expect("data/text-faces.json");
+        #[derive(Deserialize)]
+        struct Enums {
+            #[serde(rename = "fromEnum")]
+            from_enum: HashMap<String, (String, String, String)>,
+        }
+        let enums: Enums = serde_json::from_slice(crate::data::FONT_ENUMS).expect("data/font-enums.json");
+        let mut families: HashMap<String, [Option<Measured>; 18]> = file.families.iter().map(|family| (family.clone(), Default::default())).collect();
+        let mut put = |family: &str, face: Option<usize>, measured: Measured| {
+            if let (Some(slots), Some(face)) = (families.get_mut(family), face) {
+                slots[face] = Some(measured);
+            }
+        };
+        // (a face two Enum.Font names share measures as the first by name: put last)
+        let mut named: Vec<_> = enums.from_enum.iter().filter(|(name, _)| fonts().contains_key(name.as_str())).collect();
+        named.sort_by(|a, b| b.0.cmp(a.0));
+        for (name, (family, weight, style)) in named {
+            put(family, slot(weight, style), Measured { table: name.clone(), load: None });
+        }
+        for (family, faces) in &file.same {
+            for (face, name) in faces {
+                let load = enums.from_enum.get(name).map(|(family, weight, style)| format!("{family} {weight} {style}"));
+                let (weight, style) = face.split_once(' ').unwrap_or_default();
+                put(family, slot(weight, style), Measured { table: name.clone(), load });
+            }
+        }
+        for (family, faces) in &file.own {
+            for (face, name) in faces {
+                let (weight, style) = face.split_once(' ').unwrap_or_default();
+                put(family, slot(weight, style), Measured { table: name.clone(), load: None });
+            }
+        }
+        Faces { file, families }
+    })
+}
+
+/// How GetTextBoundsAsync measures a Font face: with the table `table` (an Enum.Font face's, or one of data/text-faces.json's; none
+/// for a family file a client does not have, an `rbxasset://` path or no scheme, whose load fails); `exact` unless it is a cloud
+/// family, which this engine cannot download (measured as SourceSans), and `load`, the face the client loads for it.
 pub struct Face {
-    pub table: String,
+    pub table: Option<&'static str>,
     pub exact: bool,
     pub load: String,
 }
 
 pub fn face(engine: &Engine, font: &FontValue) -> Face {
     let reflection = &engine.reflection;
-    let family = font.family.to_str_lossy();
-    let key = format!("{} {}", reflection.enum_item_info(font.weight).name, reflection.enum_item_info(font.style).name);
-    let own = || format!("{family} {key}");
-    let file = face_file();
-    if let Some(name) = file.near.get(&*family).and_then(|faces| faces.get(&key)) {
-        return Face { table: name.clone(), exact: false, load: own() };
+    let named = font.family.to_str_lossy();
+    let (weight, style) = (&*reflection.enum_item_info(font.weight).name, &*reflection.enum_item_info(font.style).name);
+    let own = || format!("{named} {weight} {style}");
+    let Some((_, slots)) = family_file(&named) else {
+        let cloud = !named.starts_with("rbxasset://") && named.contains("://");
+        return Face { table: cloud.then_some("SourceSans"), exact: !cloud, load: own() };
+    };
+    match slot(weight, style).and_then(|face| slots[face].as_ref()) {
+        // (a face measuring as another loads that one: FredokaOne Bold needs no load once FredokaOne has one)
+        Some(measured) => Face { table: Some(&measured.table), exact: true, load: measured.load.clone().unwrap_or_else(own) },
+        // (none: data/text-faces.json names every face of a family file)
+        None => Face { table: Some("SourceSans"), exact: false, load: own() },
     }
-    if let Some(item) = font_to_enum(engine, font) {
-        let name = &*reflection.enum_item_info(item).name;
-        if fonts().contains_key(name) {
-            return Face { table: name.to_string(), exact: true, load: own() };
+}
+
+/// The family file a family names, and its faces, read as a client reads an `rbxasset://` path on Windows: the file's name in any
+/// case, `\` as `/`, empty and `.` parts skipped, `..` a step back, spaces at the end dropped (measured, Studio 0.747:
+/// "roboto.json", "Roboto.json ", "../families/Roboto.json", "fonts//families" and "fontsamilies" read Roboto; "RBXASSET://"
+/// and "Roboto" raise).
+fn family_file(named: &str) -> Option<(&'static str, &'static [Option<Measured>; 18])> {
+    let families = &faces().families;
+    if let Some((family, slots)) = families.get_key_value(named) {
+        return Some((family, slots));
+    }
+    let path = named.strip_prefix("rbxasset://")?.trim_end_matches(' ').replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
         }
     }
-    if let Some(name) = file.same.get(&*family).and_then(|faces| faces.get(&key)) {
-        // (the client loads the face it measures as: FredokaOne Bold needs no load once FredokaOne has one)
-        let load = match reflection.font_enum_faces.get(name.as_str()) {
-            Some((family, weight, style)) => format!("{family} {weight} {style}"),
-            None => own(),
-        };
-        return Face { table: name.clone(), exact: true, load };
-    }
-    Face { table: "SourceSans".to_string(), exact: false, load: own() }
+    let path = parts.join("/");
+    families.iter().find(|(family, _)| family["rbxasset://".len()..].eq_ignore_ascii_case(&path)).map(|(family, slots)| (family.as_str(), slots))
 }
 
 /// The faces a playing client has loaded: the Enum.Font faces it starts with (a call from a metamethod, which cannot yield, measured
@@ -247,8 +327,9 @@ fn shape(font: &Font, column: Option<usize>, paragraph: &str, size: f64, lettere
     pens.push(pen);
 }
 
-/// (width, height) of `text` at `size` in `font` (an Enum.Font item's name) inside a frame `limit` wide, as a playing client lays it
-/// out (Studio 0.747, roblox-sim: 24,000 texts of FredokaOne, and sweeps of SourceSans, GothamBold, Arial and Legacy). Each paragraph
+/// (width, height) of `text` at `size` in `font` (an Enum.Font item's name, or a table of data/text-faces.json) inside a frame `limit`
+/// wide, as a playing client lays it out (Studio 0.747, roblox-sim: 24,000 texts of FredokaOne, and sweeps of SourceSans, GothamBold,
+/// Arial and Legacy). Each paragraph
 /// (a newline ends one) is laid out on one line, kerned, and broken greedily: a line's width is the distance from its first cluster's
 /// pen position to the next line's, so the kern across a break counts on the line before it. A cluster that does not fit goes to the
 /// next line, after the spaces before it when the clusters from there to it fit a line of their own (the spaces before the break do
@@ -258,7 +339,8 @@ fn shape(font: &Font, column: Option<usize>, paragraph: &str, size: f64, lettere
 pub fn measure(font: &str, text: &str, size: f64, limit: f64) -> (f64, f64) {
     let table = fonts();
     let column = column(font, size);
-    let Some(font) = table.get(font).or_else(|| table.get("SourceSans")) else { return (0.0, size) };
+    // (a face's table only when no Enum.Font's has the name: GetTextSize never parses data/text-faces.json)
+    let Some(font) = table.get(font).or_else(|| faces().file.tables.get(font)).or_else(|| table.get("SourceSans")) else { return (0.0, size) };
     let line_height = match column {
         Some(column) => sized().heights[column],
         None => (font.height * size + 1e-6).floor(),
@@ -376,8 +458,23 @@ fn get_text_bounds(lua: &Lua, engine: &Rc<Engine>, service: crate::InstanceId, a
         return raise("Font with empty asset ID passed to TextService:GetTextBoundsAsync()");
     }
     let face = face(engine, &font);
+    let Some(table) = face.table else {
+        // A family file the client does not have: its load fails, so the first call raises once the load is done (here at the next
+        // resumption point) and every later call at once; a first call that cannot yield raises "thread is not yieldable", and the
+        // load goes on (measured, Studio 0.747: text_bounds.luau, and a sweep of 22 family texts)
+        if loaded(engine, &face.load) {
+            return raise("Temp read failed.");
+        }
+        let thread = lua.current_thread();
+        crate::lua::refuse_unyieldable(&thread, crate::lua::NOT_YIELDABLE)?;
+        // (resumed with a protocol error, which the call raises: lua/cfunction.rs rust_continue, lua/raw.rs namecall_continue)
+        let failed = Value::String("Temp read failed.".into());
+        let raised = vec![Value::Lua(Box::new(crate::lua::signal_marker())), Value::Number(1.0), failed, Value::Number(0.0)];
+        engine.state.borrow_mut().sched.defer(JobTarget::Thread(thread), raised);
+        return Err(Flow::Yield);
+    };
     if !face.exact {
-        let missing = format!("GetTextBoundsAsync of {} (a face the text tables lack; measured as {})", face.load, face.table);
+        let missing = format!("GetTextBoundsAsync of {} (a cloud family this engine cannot download; measured as {table})", face.load);
         engine.missing(Some(lua), "TextService", &missing);
     }
     if rich && text.contains(['<', '&']) {
@@ -388,7 +485,7 @@ fn get_text_bounds(lua: &Lua, engine: &Rc<Engine>, service: crate::InstanceId, a
     // (Size stores 1 to 100, whole: convert::number_for; a value from elsewhere measures within them)
     let size = if size.is_nan() { 1.0 } else { size.trunc().clamp(1.0, 100.0) };
     let limit = if width > 0.0 { width } else { f64::INFINITY };
-    let (x, y) = measure(&face.table, &text, size, limit);
+    let (x, y) = measure(table, &text, size, limit);
     let bounds = Value::Vector2(rbx_dom_weak::types::Vector2::new(x as f32, y as f32));
     if loaded(engine, &face.load) {
         return Ok(values([convert::to_lua(lua, engine, &bounds)?]));
@@ -403,28 +500,116 @@ fn get_text_bounds(lua: &Lua, engine: &Rc<Engine>, service: crate::InstanceId, a
 
 #[cfg(test)]
 mod tests {
-    use super::{face_file, fonts, measure};
+    use super::{faces, family_file, fonts, measure};
 
-    /// data/text-faces.json names only faces the tables hold, and no face twice; FredokaOne has one face (every weight and style
-    /// measures as it), GothamSSm's SemiBold is a face of its own (measured as no Enum.Font face).
+    /// data/text-faces.json names only tables it or data/text-advances.json holds, each face of the 45 family files a client has once
+    /// (with the Enum.Font faces, all 18), and its own tables by names no Enum.Font has. FredokaOne has one face (every weight and
+    /// style measures as it); GothamSSm is Montserrat, whose SemiBold is a face of its own; a weight a family lacks measures as its
+    /// Bold (from SemiBold up) or Regular, in the style asked, else the other (SourceSansPro ExtraBold is SourceSansBold, where the
+    /// family has Black; GrenzeGotisch has no italic).
     #[test]
     fn text_faces_measure_as_faces_the_tables_hold() {
-        let file = face_file();
-        for (family, faces) in file.same.iter().chain(&file.near) {
-            for (face, name) in faces {
-                assert!(fonts().contains_key(name), "{family} {face}: {name}");
-            }
+        let file = &faces().file;
+        assert_eq!(file.families.len(), 45);
+        for (family, slots) in &faces().families {
+            assert!(slots.iter().all(Option::is_some), "{family}");
         }
         for (family, faces) in &file.same {
-            for face in faces.keys() {
-                assert!(!file.near.get(family).is_some_and(|near| near.contains_key(face)), "{family} {face} is in both");
+            for (face, name) in faces {
+                assert!(fonts().contains_key(name), "{family} {face}: {name}");
+                assert!(!file.own.get(family).is_some_and(|own| own.contains_key(face)), "{family} {face} is in both");
             }
         }
+        for (family, faces) in &file.own {
+            for (face, name) in faces {
+                assert!(file.tables.contains_key(name), "{family} {face}: {name}");
+            }
+        }
+        for family in file.same.keys().chain(file.own.keys()) {
+            assert!(file.families.contains(family), "{family}");
+        }
+        for (name, table) in &file.tables {
+            assert!(!fonts().contains_key(name.as_str()), "{name}");
+            assert_eq!((table.a.len(), table.c.len()), (95, 95), "{name}");
+        }
+        let faces = |family: &str| file.same.get(family).map_or(0, |faces| faces.len()) + file.own.get(family).map_or(0, |faces| faces.len());
+        assert_eq!(faces("rbxasset://fonts/families/Montserrat.json"), 18);
         let fredoka = &file.same["rbxasset://fonts/families/FredokaOne.json"];
         assert_eq!(fredoka.len(), 17);
         assert!(fredoka.values().all(|name| name == "FredokaOne"));
-        assert_eq!(file.near["rbxasset://fonts/families/GothamSSm.json"]["SemiBold Normal"], "GothamBold");
-        assert_eq!(file.near["rbxasset://fonts/families/SourceSansPro.json"]["Regular Italic"], "SourceSansLight");
+        let own = |family: &str, face: &str| file.own[&format!("rbxasset://fonts/families/{family}.json")][face].as_str();
+        let same = |family: &str, face: &str| file.same[&format!("rbxasset://fonts/families/{family}.json")][face].as_str();
+        assert_eq!(own("GothamSSm", "SemiBold Normal"), "GothamSSm SemiBold Normal");
+        assert_eq!(own("Montserrat", "SemiBold Normal"), "GothamSSm SemiBold Normal");
+        assert_eq!(same("Montserrat", "Bold Normal"), "GothamBold");
+        assert_eq!(own("SourceSansPro", "Regular Italic"), "SourceSansPro Regular Italic");
+        assert_eq!(same("SourceSansPro", "ExtraBold Normal"), "SourceSansBold");
+        assert_eq!(same("SourceSansPro", "Thin Normal"), "SourceSans");
+        assert_eq!(own("GrenzeGotisch", "SemiBold Italic"), "GrenzeGotisch Bold Normal");
+        assert_eq!(own("Roboto", "Bold Normal"), own("Roboto", "SemiBold Normal"));
+    }
+
+    /// A playing client's GetTextBoundsAsync of faces of their own (Studio 0.747, roblox-sim, 2026-12-03, two takes alike), each of
+    /// which ree measured as the nearest Enum.Font face before. Their tables read 6,515 of the 8,928 sample strings exactly, 95 % within
+    /// 3 px (as data/text-advances.json reads Studio's: no kerning), and every line's height. `(family, face, text, size, width, height)`.
+    const OWN_FACES: &[(&str, &str, &str, f64, f64, f64)] = &[
+        ("GothamSSm", "SemiBold Normal", "Hello", 36.0, 82.0, 36.0),
+        ("GothamSSm", "SemiBold Normal", "The quick brown fox jumps over the lazy dog", 8.0, 171.0, 8.0),
+        ("GothamSSm", "SemiBold Normal", "Join Match", 20.0, 97.0, 20.0),
+        ("Montserrat", "SemiBold Normal", "Join Match", 20.0, 97.0, 20.0),
+        ("GothamSSm", "Regular Italic", "Hello", 36.0, 78.0, 36.0),
+        ("GothamSSm", "Regular Italic", "Join Match", 20.0, 99.0, 20.0),
+        ("Roboto", "Bold Normal", "Hello", 20.0, 43.0, 20.0),
+        ("Roboto", "Bold Normal", "Level 12 - Wave 30/40", 14.0, 125.0, 14.0),
+        ("Roboto", "ExtraBold Normal", "Join Match", 36.0, 160.0, 36.0),
+        ("SourceSansPro", "Regular Italic", "Hello", 20.0, 35.0, 20.0),
+        ("SourceSansPro", "Regular Italic", "Level 12 - Wave 30/40", 20.0, 142.0, 20.0),
+        ("SourceSansPro", "Heavy Normal", "Hello", 36.0, 69.0, 36.0),
+        ("SourceSansPro", "Heavy Normal", "Level 12 - Wave 30/40", 14.0, 108.0, 14.0),
+        ("SourceSansPro", "Heavy Normal", "Join Match", 20.0, 82.0, 20.0),
+        ("BuilderSans", "SemiBold Normal", "Hello", 36.0, 69.0, 36.0),
+        ("BuilderSans", "SemiBold Normal", "Join Match", 20.0, 85.0, 20.0),
+        ("Nunito", "Bold Normal", "Level 12 - Wave 30/40", 14.0, 120.0, 14.0),
+        ("Nunito", "Bold Normal", "Join Match", 20.0, 74.0, 20.0),
+    ];
+
+    #[test]
+    fn faces_of_their_own_measure_as_a_client_measures_them() {
+        let file = &faces().file;
+        for &(family, face, text, size, width, height) in OWN_FACES {
+            let table = &file.own[&format!("rbxasset://fonts/families/{family}.json")][face];
+            let (x, y) = measure(table, text, size, 1e5);
+            assert!((x - width).abs() <= 3.0, "{family} {face} {text:?} at {size}: width {x}, a client {width}");
+            assert_eq!(y, height, "{family} {face} {text:?} at {size}");
+        }
+    }
+
+    /// A family file is found as a client reads the path on Windows (Studio 0.747): any case, `\` and `//` as `/`, `..` and the
+    /// spaces at the end; not with another scheme's case or without the scheme.
+    #[test]
+    fn family_files_are_read_as_a_client_reads_their_paths() {
+        let roboto = Some("rbxasset://fonts/families/Roboto.json");
+        for named in [
+            "rbxasset://fonts/families/Roboto.json",
+            "rbxasset://fonts/families/roboto.json",
+            "rbxasset://fonts/families/ROBOTO.JSON",
+            "rbxasset://fonts/families/Roboto.json ",
+            "rbxasset://fonts/families/../families/Roboto.json",
+            "rbxasset://fonts//families/Roboto.json",
+            "rbxasset://fonts\\families\\Roboto.json",
+        ] {
+            assert_eq!(family_file(named).map(|(family, _)| family), roboto, "{named}");
+        }
+        for named in [
+            "rbxasset://fonts/families/Roboto",
+            "RBXASSET://fonts/families/Roboto.json",
+            "Roboto",
+            "rbxasset://fonts/families/Gotham.json",
+            "rbxasset://fonts/families/NoSuchFamily.json",
+            "rbxasset://fonts/Roboto-Regular.ttf",
+        ] {
+            assert!(family_file(named).is_none(), "{named}");
+        }
     }
 
     /// Studio's answers (an empty test place, 2026-10-23, the text_advances probe): single lines at sizes 14 and 20 in an unbounded

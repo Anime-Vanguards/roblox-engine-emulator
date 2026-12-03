@@ -402,11 +402,19 @@ unsafe fn raise_at(state: *mut ffi::lua_State, level: c_int) -> ! {
 }
 
 /// After a protocol yield: the values the thread was resumed with are the stack (grown over them first, as raw.rs's namecall
-/// continuation does), and they are the call's results.
+/// continuation does), and they are the call's results, or a protocol error the call raises once resumed (a load that failed
+/// while it waited: text_measure.rs), as raw.rs's namecall continuation reads them. (Only four values can be one: a resumption
+/// with any other count, task.wait's every frame, pays a compare.)
 unsafe extern "C-unwind" fn rust_continue(state: *mut ffi::lua_State, _status: c_int) -> c_int {
     unsafe {
         ffi::lua_rawcheckstack(state, 1);
-        ffi::lua_gettop(state)
+        let count = ffi::lua_gettop(state);
+        if count == 4 && ffi::lua_tolightuserdata(state, 1) == super::signal_marker_ptr() && ffi::lua_tonumberx(state, 2, std::ptr::null_mut()) as c_int == 1 {
+            let level = ffi::lua_tonumberx(state, 4, std::ptr::null_mut()) as c_int;
+            ffi::lua_settop(state, 3);
+            raise_at(state, level)
+        }
+        count
     }
 }
 

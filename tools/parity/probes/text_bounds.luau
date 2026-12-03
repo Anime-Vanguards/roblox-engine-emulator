@@ -190,6 +190,33 @@ for _, Entry in Faces do
 end
 print("FredokaOne Bold:", Bounds(Params("Hello world", Font.new(Families .. "FredokaOne.json", Enum.FontWeight.Bold), 20)))
 
+-- Faces of their own, a weight a family lacks (Bold from SemiBold up, else Regular), and the family files a client has, their
+-- paths read as Windows reads them
+for _, Entry in { { "Montserrat.json", "SemiBold" }, { "GothamSSm.json", "SemiBold" }, { "Roboto.json", "Bold" }, { "SourceSansPro.json", "Heavy" } } do
+	print("face", Entry[1], Entry[2], Bounds(Params("Hello world, Level 12", Font.new(Families .. Entry[1], Enum.FontWeight[Entry[2]]), 20)))
+end
+for _, Pair in {
+	{ "Roboto.json ExtraBold Normal", "Roboto.json Bold Normal" },
+	{ "Roboto.json ExtraLight Normal", "Roboto.json Regular Normal" },
+	{ "Roboto.json Thin Normal", "Roboto.json Regular Normal" },
+	{ "SourceSansPro.json ExtraBold Normal", "SourceSansPro.json Bold Normal" },
+	{ "GrenzeGotisch.json SemiBold Italic", "GrenzeGotisch.json Bold Normal" },
+	{ "Montserrat.json Regular Normal", "GothamSSm.json Regular Normal" },
+	{ "LegacyArimo.json Bold Normal", "Arimo.json Bold Normal" },
+	{ "BuilderMono.json Regular Normal", "Inconsolata.json Regular Normal" },
+} do
+	local Faces = {}
+	for Index, Name in Pair do
+		local Family, Weight, Style = string.match(Name, "^(%S+) (%S+) (%S+)$")
+		Faces[Index] = Font.new(Families .. Family, Enum.FontWeight[Weight], Enum.FontStyle[Style])
+	end
+	print("face", Pair[1], "measures as", Pair[2], Signature(Faces[1]) == Signature(Faces[2]))
+end
+for _, Family in { "roboto.json", "ROBOTO.JSON", "Roboto.json ", "../families/Roboto.json", "Roboto", "Gotham.json", "SourceSans.json" } do
+	print("family", `"{Family}"`, Bounds(Params("Hello world", Font.new(Families .. Family), 20)))
+end
+print("a family with no scheme:", Bounds(Params("Hi", Font.new("Roboto"))))
+
 -- FredokaOne: sizes, widths that wrap, texts
 local Fredoka = Font.fromEnum(Enum.Font.FredokaOne)
 for _, Size in { 8, 10, 13, 15, 16, 24, 36, 48, 100 } do

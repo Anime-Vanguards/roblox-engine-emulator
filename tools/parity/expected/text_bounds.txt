@@ -1,5 +1,5 @@
 # engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-19
+# captured: 2026-12-03
 first call of a face: suspended pending
 first call returned: 38 20
 the same face again: dead 38 20
@@ -104,6 +104,26 @@ face Bangers.json Bold Italic measures as Enum.Font.Bangers
 face Arial.json Regular Italic measures as Enum.Font.Arial
 face Roboto.json Bold Normal measures as no Enum.Font face
 FredokaOne Bold: 94 20
+face Montserrat.json SemiBold 180 20
+face GothamSSm.json SemiBold 180 20
+face Roboto.json Bold 168 20
+face SourceSansPro.json Heavy 156 20
+face Roboto.json ExtraBold Normal measures as Roboto.json Bold Normal true
+face Roboto.json ExtraLight Normal measures as Roboto.json Regular Normal true
+face Roboto.json Thin Normal measures as Roboto.json Regular Normal false
+face SourceSansPro.json ExtraBold Normal measures as SourceSansPro.json Bold Normal true
+face GrenzeGotisch.json SemiBold Italic measures as GrenzeGotisch.json Bold Normal true
+face Montserrat.json Regular Normal measures as GothamSSm.json Regular Normal true
+face LegacyArimo.json Bold Normal measures as Arimo.json Bold Normal true
+face BuilderMono.json Regular Normal measures as Inconsolata.json Regular Normal true
+family "roboto.json" 88 20
+family "ROBOTO.JSON" 88 20
+family "Roboto.json " 88 20
+family "../families/Roboto.json" 88 20
+family "Roboto" error Temp read failed.
+family "Gotham.json" error Temp read failed.
+family "SourceSans.json" error Temp read failed.
+a family with no scheme: error Temp read failed.
 size 8 18 8
 size 10 22 10
 size 13 29 13

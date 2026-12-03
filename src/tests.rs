@@ -7553,15 +7553,21 @@ fn text_service_measures_text_bounds_without_a_text_layer() {
         "#,
     );
     assert!(output.contains(&"print: measured".to_string()), "{output:?}");
-    // a face of its own the tables lack is measured as the nearest and said; the faces above were all measurable
+    // a face of its own measures with its table (GothamSSm SemiBold: a client reads "Hello world, Level 12" 180 px wide at 20, where
+    // ree measured it as GothamBold, 181, and said so); a cloud family is measured as SourceSans and said; the faces above were all
+    // measurable
     assert!(engine.state.borrow().output.missing.is_empty(), "{:?}", engine.state.borrow().output.missing);
-    run(
+    let output = run(
         &lua,
         &engine,
         r#"
         local Params = Instance.new("GetTextBoundsParams")
-        Params.Text = "Hello"
+        Params.Text = "Hello world, Level 12"
         Params.Font = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
+        print("SemiBold", game:GetService("TextService"):GetTextBoundsAsync(Params))
+        Params.Font = Font.fromEnum(Enum.Font.GothamBold)
+        print("GothamBold", game:GetService("TextService"):GetTextBoundsAsync(Params))
+        Params.Font = Font.new("rbxassetid://12187365364")
         game:GetService("TextService"):GetTextBoundsAsync(Params)
         Params.Font = Font.fromEnum(Enum.Font.SourceSans)
         Params.RichText = true
@@ -7569,14 +7575,91 @@ fn text_service_measures_text_bounds_without_a_text_layer() {
         game:GetService("TextService"):GetTextBoundsAsync(Params)
         "#,
     );
+    let printed: Vec<&str> = output.iter().filter_map(|line| line.strip_prefix("print: ")).filter(|line| *line != "measured").collect();
+    assert_eq!(printed, ["SemiBold 180, 20", "GothamBold 181, 20"]);
     let missing: Vec<String> = engine.state.borrow().output.missing.iter().map(|(name, _)| name.clone()).collect();
     assert_eq!(
         missing,
         [
-            "TextService.GetTextBoundsAsync of rbxasset://fonts/families/GothamSSm.json SemiBold Normal (a face the text tables lack; measured as GothamBold)",
+            "TextService.GetTextBoundsAsync of rbxassetid://12187365364 Regular Normal (a cloud family this engine cannot download; measured as SourceSans)",
             "TextService.GetTextBoundsAsync of rich text markup (measured as plain text)",
         ]
     );
+}
+
+/// A family file a client does not have (an `rbxasset://` path to none, or no scheme) raises "Temp read failed." once its load is
+/// done: the first call yields, then raises, and later calls raise at once; a first call that cannot yield raises "thread is not
+/// yieldable" (measured in a playing client, Studio 0.747: tools/parity/probes/text_bounds.luau). ree measured it as SourceSans.
+#[test]
+fn text_bounds_of_a_family_file_a_client_lacks_raise() {
+    let (lua, engine) = start();
+    let output = run(
+        &lua,
+        &engine,
+        r#"
+        local TextService = game:GetService("TextService")
+        local function Params(Family)
+            local Made = Instance.new("GetTextBoundsParams")
+            Made.Text = "Hi"
+            Made.Font = Font.new(Family)
+            return Made
+        end
+        local function FromMetamethod(Family)
+            local Meta = setmetatable({}, { __index = function()
+                return TextService:GetTextBoundsAsync(Params(Family))
+            end })
+            local Ok, Result = pcall(function()
+                return Meta.Bounds
+            end)
+            return if Ok then tostring(Result) else Result
+        end
+        local function Call(Family, ByValue)
+            local Result = "pending"
+            local Thread = coroutine.create(function()
+                local Ok, Answer
+                if ByValue then
+                    Ok, Answer = pcall(TextService.GetTextBoundsAsync, TextService, Params(Family))
+                else
+                    Ok, Answer = pcall(function()
+                        return TextService:GetTextBoundsAsync(Params(Family))
+                    end)
+                end
+                Result = if Ok then tostring(Answer) else "error " .. Answer
+            end)
+            coroutine.resume(Thread)
+            return coroutine.status(Thread), function()
+                return Result
+            end
+        end
+        local Missing = "rbxasset://fonts/families/NoSuchFamily.json"
+        local Status, Later = Call(Missing)
+        local ByValue, ValueLater = Call("Roboto", true)
+        local Case, CaseLater = Call("rbxasset://fonts/families/roboto.json")
+        print("metamethod", FromMetamethod("rbxasset://fonts/families/Gotham.json"))
+        task.defer(function()
+            print("first", Status, Later())
+            print("by value", ByValue, ValueLater())
+            print("case", Case, CaseLater())
+            local Again, AgainLater = Call(Missing)
+            print("again", Again, AgainLater())
+            print("metamethod again", FromMetamethod("rbxasset://fonts/families/Gotham.json"))
+        end)
+        "#,
+    );
+    let printed: Vec<&str> = output.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    assert_eq!(
+        printed,
+        [
+            "metamethod thread is not yieldable",
+            "first suspended error Temp read failed.",
+            "by value suspended error Temp read failed.",
+            "case suspended 17, 20",
+            "again dead error Temp read failed.",
+            "metamethod again Temp read failed.",
+        ],
+        "{output:?}"
+    );
+    assert!(engine.state.borrow().output.missing.is_empty(), "{:?}", engine.state.borrow().output.missing);
 }
 
 /// The first GetTextBoundsAsync of a face a client has not loaded yields while it loads, and a call that cannot yield (from a
