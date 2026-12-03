@@ -514,6 +514,18 @@
 | `sleep/wake-touch` | Send a moving block into a sleeping box and record its contacts and awake count. | `sleep`, `awake-count` |
 | `sleep/wake-velocity` | Write horizontal velocity to a settled box and record when it wakes and sleeps again. | `sleep`, `awake-count` |
 | `sleep/welded-awake-count` | Move one welded pair in zero gravity and compare the reported awake count with the two traced parts. | `sleep`, `awake-count`, `weld` |
+| `solver-probes/bounce` | Drop balls of eight elasticities and heights on an inelastic floor to measure the Next Generation solver's restitution and contact compliance. | `solver-probe`, `restitution` |
+| `solver-probes/chain-impulse` | Strike the bottom of hanging 20- and 40-link ball-socket chains and record how far the impulse travels in one step. | `solver-probe`, `ballsocket`, `chain` |
+| `solver-probes/friction` | Launch boxes across floors of three friction values, a weighted mix and three directions to measure the friction cone. | `solver-probe`, `friction` |
+| `solver-probes/incline` | Rest boxes on 20, 25 and 28 degree inclines and record sticking, creep, sliding and sleep. | `solver-probe`, `friction`, `sleep` |
+| `solver-probes/joint-offset` | Join free cube pairs by ball sockets whose attachments start apart and measure how the gap closes and the move splits by mass. | `solver-probe`, `ballsocket`, `position-stage` |
+| `solver-probes/pendulum-rope` | Release a hinged plank, a ball on a taut rope and a ball falling into a slack rope to measure joint drift, damping and rope rest length. | `solver-probe`, `hinge`, `rope` |
+| `solver-probes/penetration` | Create boxes of three masses and balls overlapping a floor at several depths and measure the per-step penetration recovery. | `solver-probe`, `penetration` |
+| `solver-probes/rest-creep` | Rest three box masses and a ball exactly on a floor and record the resting creep and the frame each falls asleep. | `solver-probe`, `rest`, `sleep` |
+| `solver-probes/sleep-threshold` | Glide boxes over a frictionless floor at 0.3 to 1 stud/s and spin balls at 0.1 to 0.3 rad/s to bracket the sleep thresholds. | `solver-probe`, `sleep` |
+| `solver-probes/springs` | Stretch balls on springs of stiffness 100, 10000 and 1000000 in zero gravity and compare their motion with backward Euler. | `solver-probe`, `spring` |
+| `solver-probes/stacks` | Settle stacks of five equal, five tenfold-denser and ten equal boxes and record compliance overlap and partial sleep. | `solver-probe`, `stacking`, `sleep` |
+| `solver-probes/unload` | Remove a heavy box from a light box at frame 40 and record the light box's response to the lost load. | `solver-probe`, `stacking`, `warm-start` |
 | `stacking/heavy-on-light` | Drop a block of density 100 on an equal-volume block of density 0.1. | `stacking`, `mass-ratio`, `stack`, `chaotic` |
 | `stacking/light-on-heavy` | Drop a block of density 0.1 on an equal-volume block of density 100. | `stacking`, `mass-ratio`, `stack` |
 | `stacking/moderate-ratio` | Drop a block of density 10 on an equal-volume block of density 1. | `stacking`, `mass-ratio`, `stack` |
