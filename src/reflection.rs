@@ -898,6 +898,11 @@ pub const CAPABILITY_WRITES: &[(&str, &str, &str)] = &[("BaseScript", "RunContex
 pub const CAPABILITY_EVENTS: &[(&str, &str, &str)] = &[
     ("InputContext", "InputActionsChanged", "RobloxScript"),
     ("InputAction", "InputBindingsChanged", "RobloxScript"),
+    // (a client's settings menu's: tools/parity/probes/player_scripts_modes.luau)
+    ("PlayerScripts", "ComputerCameraMovementModeRegistered", "RobloxScript"),
+    ("PlayerScripts", "ComputerMovementModeRegistered", "RobloxScript"),
+    ("PlayerScripts", "TouchCameraMovementModeRegistered", "RobloxScript"),
+    ("PlayerScripts", "TouchMovementModeRegistered", "RobloxScript"),
     ("ScriptContext", "ErrorDetailed", "RobloxScript"),
 ];
 

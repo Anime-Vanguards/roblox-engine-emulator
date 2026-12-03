@@ -1,0 +1,58 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+ComputerCameraMovementMode event RBXScriptSignal connect error The current thread cannot connect 'ComputerCameraMovementModeRegistered' (lacking capability RobloxScript)
+ComputerCameraMovementMode list error The current thread cannot call 'GetRegisteredComputerCameraMovementModes' (lacking capability RobloxScript)
+ComputerCameraMovementMode clear ok 
+ComputerCameraMovementMode register Follow ok 
+ComputerCameraMovementMode register Classic ok 
+ComputerCameraMovementMode register Follow ok 
+ComputerCameraMovementMode register Default ok 
+ComputerCameraMovementMode register CameraToggle ok 
+ComputerCameraMovementMode name ok 
+ComputerCameraMovementMode number ok 
+ComputerCameraMovementMode big number error Unable to cast double to ComputerCameraMovementMode
+ComputerCameraMovementMode other enum error Unable to cast KeyCode to ComputerCameraMovementMode
+ComputerCameraMovementMode table error Unable to cast Array to ComputerCameraMovementMode
+ComputerCameraMovementMode nothing error Argument 1 missing or nil
+ComputerCameraMovementMode clear with argument ok 
+ComputerMovementMode event RBXScriptSignal connect error The current thread cannot connect 'ComputerMovementModeRegistered' (lacking capability RobloxScript)
+ComputerMovementMode list error The current thread cannot call 'GetRegisteredComputerMovementModes' (lacking capability RobloxScript)
+ComputerMovementMode clear ok 
+ComputerMovementMode register KeyboardMouse ok 
+ComputerMovementMode register ClickToMove ok 
+ComputerMovementMode register KeyboardMouse ok 
+ComputerMovementMode name ok 
+ComputerMovementMode number ok 
+ComputerMovementMode big number error Unable to cast double to ComputerMovementMode
+ComputerMovementMode other enum error Unable to cast KeyCode to ComputerMovementMode
+ComputerMovementMode table error Unable to cast Array to ComputerMovementMode
+ComputerMovementMode nothing error Argument 1 missing or nil
+ComputerMovementMode clear with argument ok 
+TouchCameraMovementMode event RBXScriptSignal connect error The current thread cannot connect 'TouchCameraMovementModeRegistered' (lacking capability RobloxScript)
+TouchCameraMovementMode list error The current thread cannot call 'GetRegisteredTouchCameraMovementModes' (lacking capability RobloxScript)
+TouchCameraMovementMode clear ok 
+TouchCameraMovementMode register Classic ok 
+TouchCameraMovementMode register Orbital ok 
+TouchCameraMovementMode register Classic ok 
+TouchCameraMovementMode name ok 
+TouchCameraMovementMode number ok 
+TouchCameraMovementMode big number error Unable to cast double to TouchCameraMovementMode
+TouchCameraMovementMode other enum error Unable to cast KeyCode to TouchCameraMovementMode
+TouchCameraMovementMode table error Unable to cast Array to TouchCameraMovementMode
+TouchCameraMovementMode nothing error Argument 1 missing or nil
+TouchCameraMovementMode clear with argument ok 
+TouchMovementMode event RBXScriptSignal connect error The current thread cannot connect 'TouchMovementModeRegistered' (lacking capability RobloxScript)
+TouchMovementMode list error The current thread cannot call 'GetRegisteredTouchMovementModes' (lacking capability RobloxScript)
+TouchMovementMode clear ok 
+TouchMovementMode register DynamicThumbstick ok 
+TouchMovementMode register Thumbstick ok 
+TouchMovementMode register DynamicThumbstick ok 
+TouchMovementMode register Default ok 
+TouchMovementMode name ok 
+TouchMovementMode number ok 
+TouchMovementMode big number error Unable to cast double to TouchMovementMode
+TouchMovementMode other enum error Unable to cast KeyCode to TouchMovementMode
+TouchMovementMode table error Unable to cast Array to TouchMovementMode
+TouchMovementMode nothing error Argument 1 missing or nil
+TouchMovementMode clear with argument ok 
+made one error Unable to create an Instance of type "PlayerScripts"

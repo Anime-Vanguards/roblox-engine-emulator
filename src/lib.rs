@@ -41,6 +41,7 @@ pub mod microprofile;
 pub mod mount;
 pub mod output;
 pub mod path2d;
+pub mod player_scripts;
 pub mod profile;
 pub mod profiler;
 pub mod project;
@@ -87,6 +88,8 @@ mod client_profile_script_tests;
 mod request_tests;
 #[cfg(test)]
 mod loopback_tests;
+#[cfg(test)]
+mod player_scripts_tests;
 #[cfg(test)]
 mod loopback_session_tests;
 #[cfg(test)]
@@ -1271,6 +1274,11 @@ pub struct Engine {
     pub(crate) has_actor_vm: Cell<bool>,
     /// Whether any parallel work waits in `modules.parallel.pending` (lua/actors.rs)
     pub(crate) has_parallel_pending: Cell<bool>,
+    /// Roblox's default player scripts this run's server put in (player_scripts.rs): the default Animate's code comes from them
+    pub(crate) player_animate: RefCell<Option<Arc<player_scripts::Defaults>>>,
+    /// This run's server put Roblox's default RbxCharacterSounds in (player_scripts.rs): its clients' character sounds are ree's
+    /// own (world/character_sounds.rs), which count it as Roblox's and not the place's
+    pub(crate) default_sounds: Cell<bool>,
     /// Raw pointer to the game VM's shared script-environment metatable (lua/modules.rs env_meta), so VM checks
     /// on game threads skip looking up `ree.vm` even when Actor VMs exist
     pub(crate) game_env_meta: Cell<*const std::ffi::c_void>,
@@ -1344,6 +1352,8 @@ impl Engine {
             has_studio_vm: Cell::new(false),
             has_actor_vm: Cell::new(false),
             has_parallel_pending: Cell::new(false),
+            player_animate: RefCell::new(None),
+            default_sounds: Cell::new(false),
             game_env_meta: Cell::new(std::ptr::null()),
         }))
     }

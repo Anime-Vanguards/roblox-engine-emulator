@@ -236,6 +236,7 @@
 					}
 				}
 			}
-		}
+		},
+		"playerScripts": { "description": "Whether the client gets Roblox's default player scripts (PlayerModule, PlayerScriptsLoader, RbxCharacterSounds and a character's Animate code), read from the Roblox Studio install (a loopback run). Unset: a loopback run that boots the place's own scripts gets them, any other run does not", "type": "boolean" }
 	}
 }

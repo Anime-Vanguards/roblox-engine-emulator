@@ -297,6 +297,9 @@ pub struct ClientProfile {
     pub social: Option<Arc<Map<String, Json>>>,
     /// The data stores' and memory stores' starting contents (a server's), as the profile gives them
     pub data: Option<Arc<Map<String, Json>>>,
+    /// Whether the client gets Roblox's default player scripts (player_scripts.rs): unset, a loopback run that boots the
+    /// place's own scripts gets them and any other run does not
+    pub player_scripts: Option<bool>,
     /// Where it came from, first to last: each layer's name (a preset's, a file's path, `inline`, a flag)
     pub sources: Vec<String>,
 }
@@ -479,7 +482,7 @@ fn stored(value: &Json, name: &str, most: usize) -> Result<(), String> {
     Ok(())
 }
 
-pub const SECTIONS: [&str; 9] = ["identity", "device", "settings", "localization", "policy", "ownership", "social", "game", "data"];
+pub const SECTIONS: [&str; 10] = ["identity", "device", "settings", "localization", "policy", "ownership", "social", "game", "data", "playerScripts"];
 const IDENTITY: [&str; 8] = ["name", "displayName", "userId", "accountAge", "membershipType", "hasVerifiedBadge", "verified", "followUserId"];
 const DEVICE: [&str; 9] = ["kind", "inputs", "preferredInput", "lastInputType", "tenFootInterface", "viewport", "camera", "topbarInset", "networkPing"];
 const INPUTS: [&str; 7] = ["keyboard", "mouse", "touch", "gamepad", "accelerometer", "gyroscope", "vr"];
@@ -778,6 +781,7 @@ impl ClientProfile {
             }
             profile.data = Some(Arc::new(map.clone()));
         }
+        profile.player_scripts = boolean(root, "", "playerScripts")?;
         Ok(profile)
     }
 
@@ -876,6 +880,9 @@ impl ClientProfile {
         section("game", map);
         if let Some(data) = &self.data {
             section("data", (**data).clone());
+        }
+        if let Some(flag) = self.player_scripts {
+            root.insert("playerScripts".into(), Json::Bool(flag));
         }
         Json::Object(root)
     }

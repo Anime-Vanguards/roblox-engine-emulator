@@ -193,6 +193,13 @@ ree run --harness Shop.luau --client-profile premium-owner --client-profile '{"i
 ree run --harness Server.luau --run-context server --mode play --client-profile saved-player.json
 ```
 
+**Roblox's default player scripts** (`playerScripts`, a boolean at the profile's top): a loopback run's server puts Roblox's `PlayerModule` (camera and character control), `PlayerScriptsLoader` and `RbxCharacterSounds` into `StarterPlayerScripts`, and a character's `Animate` gets Roblox's code, as a play session's do ([engine.md](engine.md#default-player-scripts-srcplayer_scriptsrs)). They are Roblox's code: ree reads them at run time from the Roblox Studio install it finds (`RUR_ROBLOX_CONTENT`, as rur finds Studio's fonts), and a run with none goes on without them after one warning. Unset, a loopback run with no `--harness` (a play session: both sides boot the place's own scripts) gets them and every other run does not, a host's loopback (rur's stories) included; `true` gives them to a harness's or a host's loopback run (a harness's client starts them before its harness), `false` keeps them out of a play session. Only a loopback run takes `true`.
+
+```sh
+ree run --rojo default.project.json --run-context loopback --physics on --seconds 30        # the place plays with them
+ree run --harness Walk.luau --run-context loopback --client-profile '{"playerScripts":true}'
+```
+
 **Presets** (`data/client-profiles/`; configuration, not measurements):
 
 | Preset | What it sets |

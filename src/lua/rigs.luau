@@ -28,7 +28,8 @@ local function Attachment(Name, Parent, Position)
 	return Make("Attachment", Name, Parent, { CFrame = CFrame.new(Position) })
 end
 
--- The default Animate's values (its code is the client's and is not emulated: the LocalScript holds none), by rig
+-- The default Animate's values (its code is Roblox's: a run with the default player scripts reads it from the Studio install,
+-- any other run's LocalScript holds none), by rig
 local R6_ANIMATIONS = {
 	{ "idle", { { "Animation1", 180435571, 9 }, { "Animation2", 180435792, 1 } } },
 	{ "walk", { { "WalkAnim", 180426354 } } },
@@ -90,6 +91,8 @@ function Rigs.Animate(Rigged6)
 	if not Template then
 		Template = Make("LocalScript", "Animate", nil)
 		AnimateValues(Template, if Rigged6 then R6_ANIMATIONS else R15_ANIMATIONS)
+		-- (its code: Roblox's, from the Studio install, in a run that has the default player scripts: player_scripts.rs)
+		R.DefaultAnimate(Template, Rigged6)
 		AnimateTemplates[Key] = Template
 	end
 	return Template:Clone()

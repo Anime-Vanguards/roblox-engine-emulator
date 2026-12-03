@@ -363,6 +363,10 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
     if roster.is_some() && run_context != RunContext::Loopback {
         return Err("a --client-profile roster (a JSON array of client profiles) lists a loopback run's clients: pass --run-context loopback".into());
     }
+    // (Roblox's default player scripts come from a server to its client: player_scripts.rs)
+    if profile.player_scripts == Some(true) && run_context != RunContext::Loopback {
+        return Err("client profile playerScripts: Roblox's default player scripts come from a server to its client: pass --run-context loopback".into());
+    }
     let local_player = match run_context {
         RunContext::Server => false,
         // Studio's edit DataModel has no player (Players is empty and LocalPlayer nil for a plugin or the command bar

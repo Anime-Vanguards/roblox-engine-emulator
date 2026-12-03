@@ -1347,7 +1347,10 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
     let (server_lua, server) = engine.peer_server().ok_or("not a loopback client")?;
     let endpoint = engine.loopback().ok_or("not a loopback client")?;
     let bridge = endpoint.bridge.clone();
-    let server_begun = begin_side(&server_lua, &server, args, Side::Server)?;
+    // (a run with no harness on either side is a play session's pair: it gets Roblox's default player scripts unless its profile
+    // says not: player_scripts.rs)
+    let session = args.harness.is_empty();
+    let server_begun = begin_side(&server_lua, &server, args, Side::Server, session)?;
     let mut held = Steps::default();
     let schedule = args.frame_schedule();
     if bridge.hold_join.get() && !bridge.join_asked.get() {
@@ -1373,9 +1376,9 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
     // (a session's other clients: each one's harness started as the first's is, its deferred flush after it; a harness that
     // failed before its first yield fails the run)
     let others = engine.other_clients();
-    let others_begun = begin_others(&others, args, bridge.joined.get())?;
+    let others_begun = begin_others(&others, args, bridge.joined.get(), session)?;
     // (a join held to the run's end: the client never joined, and nothing of it runs)
-    let mut client_begun = if bridge.joined.get() { begin_side(lua, engine, args, Side::Client)? } else { idle_begun(lua, engine)? };
+    let mut client_begun = if bridge.joined.get() { begin_side(lua, engine, args, Side::Client, session)? } else { idle_begun(lua, engine)? };
     if ahead {
         client_begun.framed = Some(held);
     }
@@ -1414,7 +1417,14 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
 ///
 /// [`loopback::link`]: crate::loopback::link
 pub fn begin_server(client_lua: &Lua, client: &Rc<Engine>, harness: Option<&std::path::Path>, frame: f64, max_frames: u32) -> Result<(), String> {
-    begin_server_entry(client_lua, client, harness, frame, max_frames).map(|_| ())
+    begin_server_entry(client_lua, client, harness, frame, max_frames)?;
+    // (the host's client starts none of the place's scripts: when its profile asks for Roblox's default player scripts, the copies
+    // it was sent start now, before the host's story, as a harness's client starts them: player_scripts.rs)
+    let joined = client.loopback().is_some_and(|endpoint| endpoint.bridge.joined.get());
+    if joined && crate::player_scripts::wanted(client, false) {
+        crate::player_scripts::start_on_client(client_lua, client).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 /// The harness entries of a host's loopback session of several clients ([`begin_session`]), which the host keeps to the run's
@@ -1456,8 +1466,8 @@ pub fn begin_session(client_lua: &Lua, client: &Rc<Engine>, harness: Option<&std
         return Err(format!("the server's harness held the join (Context.HoldJoin) for {max_frames} frames without calling Context.Join: the players never joined"));
     }
     let others = client.other_clients();
-    let others_begun = begin_others(&others, &args, true)?;
-    let first = begin_side(client_lua, client, &args, Side::Client)?;
+    let others_begun = begin_others(&others, &args, true, false)?;
+    let first = begin_side(client_lua, client, &args, Side::Client, false)?;
     scheduler::flush_deferred(client_lua, client).map_err(|error| error.to_string())?;
     let clients = std::iter::once((client.clone(), first.harness_call)).chain(others.into_iter().zip(others_begun).map(|((_, engine), begun)| (engine, begun.harness_call))).collect();
     Ok(SessionCalls { clients, server: (server, server_begun.harness_call) })
@@ -1466,10 +1476,10 @@ pub fn begin_session(client_lua: &Lua, client: &Rc<Engine>, harness: Option<&std
 /// A loopback session's other clients' harness entries ([`begin_side`]: their part of the harness, or the place's client scripts;
 /// none when the join was held to the run's end), started as the first client's is, in roster order, each followed by its
 /// deferred flush
-fn begin_others(others: &[(Lua, Rc<Engine>)], args: &RecordArgs, joined: bool) -> Result<Vec<Begun>, String> {
+fn begin_others(others: &[(Lua, Rc<Engine>)], args: &RecordArgs, joined: bool, session: bool) -> Result<Vec<Begun>, String> {
     let mut begun = Vec::with_capacity(others.len());
     for (other_lua, other) in others {
-        let entry = if joined { begin_side(other_lua, other, args, crate::loopback::Side::Client)? } else { idle_begun(other_lua, other)? };
+        let entry = if joined { begin_side(other_lua, other, args, crate::loopback::Side::Client, session)? } else { idle_begun(other_lua, other)? };
         scheduler::flush_deferred(other_lua, other).map_err(|error| error.to_string())?;
         begun.push(entry);
     }
@@ -1497,7 +1507,7 @@ fn begin_server_entry(client_lua: &Lua, client: &Rc<Engine>, harness: Option<&st
         words.extend(["--harness".into(), harness.to_string_lossy().into_owned()]);
     }
     let args = parse(&words, false)?;
-    let begun = begin_side(&server_lua, &server, &args, Side::Server)?;
+    let begun = begin_side(&server_lua, &server, &args, Side::Server, false)?;
     if let CallOutcome::Failed(message, _) = begun.harness_call.outcome().map_err(|error| error.to_string())? {
         return Err(message);
     }
@@ -1517,13 +1527,31 @@ fn begin_server_entry(client_lua: &Lua, client: &Rc<Engine>, harness: Option<&st
 }
 
 /// A loopback run's side's harness started: its part of a `{ Server, Client }` harness, or the place's own scripts with no
-/// harness (loopback.rs `boot`)
-fn begin_side(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, side: crate::loopback::Side) -> Result<Begun, String> {
-    if args.harness.is_empty() {
-        crate::loopback::boot(lua, engine, side)?;
-        return idle_begun(lua, engine);
+/// harness (loopback.rs `boot`). `session`: the run is a play session's pair (ree's own run with no harness), which gets Roblox's
+/// default player scripts unless its profile says not; any other gets them when its profile asks (player_scripts.rs).
+fn begin_side(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, side: crate::loopback::Side, session: bool) -> Result<Begun, String> {
+    use crate::loopback::Side;
+    let boots = args.harness.is_empty();
+    // (a harness's client starts the copies it was sent before its harness, as a client's own scripts start before a job runs
+    // on it; a client that boots the place's own scripts starts them with the rest)
+    if side == Side::Client && !boots && crate::player_scripts::wanted(engine, session) {
+        crate::player_scripts::start_on_client(lua, engine).map_err(|error| error.to_string())?;
     }
-    begin_run_as(lua, engine, args, false, Some(side))
+    let defaults = side == Side::Server && crate::player_scripts::wanted(engine, session);
+    if defaults {
+        crate::player_scripts::prepare(engine);
+    }
+    let begun = if boots {
+        crate::loopback::boot(lua, engine, side)?;
+        idle_begun(lua, engine)?
+    } else {
+        begin_run_as(lua, engine, args, false, Some(side))?
+    };
+    // (a server puts them into StarterPlayerScripts after its scripts' first resumption and the deferred work it left)
+    if defaults && crate::player_scripts::insert(engine) {
+        scheduler::flush_deferred(lua, engine).map_err(|error| error.to_string())?;
+    }
+    Ok(begun)
 }
 
 /// A side with no harness of its own: a call that has finished

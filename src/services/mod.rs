@@ -1237,6 +1237,20 @@ fn set_game_time(engine: &Engine, workspace: InstanceId, time: f64, signal: bool
 
 #[inline(never)]
 fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &Reflection, options: &crate::Options) {
+    // PlayerScripts' movement modes: what a client's settings menu offers (Roblox's PlayerModule registers them). A game script's
+    // Register and Clear calls are taken, their arguments cast as an unemulated method's (`Unable to cast double to
+    // TouchMovementMode`, `Argument 1 missing or nil`), and change nothing it can see: reading the lists and connecting the
+    // Registered events is Roblox's own code's (measured, 0.747, a playing client: tools/parity/probes/player_scripts_modes.luau)
+    if let Some(scripts) = class(reflection, "PlayerScripts") {
+        for kind in ["ComputerCameraMovementMode", "ComputerMovementMode", "TouchCameraMovementMode", "TouchMovementMode"] {
+            for member in [format!("Register{kind}"), format!("Clear{kind}s")] {
+                if let Some(n) = name(reflection, &member) {
+                    behaviors.add_method(scripts, n, method(|_, _, _, _| Ok(none())));
+                    behaviors.check_arguments(scripts, n);
+                }
+            }
+        }
+    }
     // Players / Player
     if let Some(players) = class(reflection, "Players") {
         let local_player = getter(|lua, engine, _| match engine.world().local_player {

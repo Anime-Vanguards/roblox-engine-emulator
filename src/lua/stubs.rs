@@ -1262,6 +1262,21 @@ fn install_rig_helpers(lua: &Lua, engine: &Rc<Engine>, stubs: &LuaTable) -> LuaR
             super::lua_fn(lua, move |_, ()| Ok(read(&e).upgraded))?,
         )?;
     }
+    // R.DefaultAnimate(Template, Rigged6): the default Animate's code, Roblox's (player_scripts.rs), in a run that has the
+    // default player scripts; else it holds none
+    {
+        let e = engine.clone();
+        stubs.raw_set(
+            "DefaultAnimate",
+            super::lua_fn(lua, move |_, (script, r6): (LuaValue, bool)| {
+                if let Some(source) = crate::player_scripts::animate(&e, r6) {
+                    let id = instance_of(&script)?;
+                    e.state.borrow_mut().dom.at_mut(id).set_pinned_source(Some(source));
+                }
+                Ok(())
+            })?,
+        )?;
+    }
     {
         let (e, read) = (engine.clone(), read_settings);
         stubs.raw_set(

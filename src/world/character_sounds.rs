@@ -7,7 +7,8 @@
 //! - **Whose.** Every player's character on a client, its own and the others' (each of two clients filled both); none on a server,
 //!   none in a model that is no player's Character (a clone of a character put in the Workspace). None at all when the place holds
 //!   its own RbxCharacterSounds in StarterPlayer.StarterPlayerScripts (a LocalScript or a Folder of that name, saved in the place:
-//!   [`Characters::off`]); one a script puts there at run time stops nothing.
+//!   [`Characters::off`]); one a script puts there at run time stops nothing, nor does Roblox's own, which a run with the default player
+//!   scripts puts there without its code for this module to stand in for (player_scripts.rs).
 //! - **When.** In the flush that runs the player's CharacterAdded handlers, after them (the client script's handler is the oldest
 //!   one): a game's CharacterAdded handler finds none, its ChildAdded and DescendantAdded handlers of the root part and the
 //!   character see them come. A character holds them while it is the player's Character and keeps its Humanoid and
@@ -386,7 +387,10 @@ fn own_script(engine: &Engine) -> bool {
     };
     let game = engine.world().game;
     let Some(starter) = crate::services::find_service(engine, game, "StarterPlayer") else { return false };
-    child(starter, b"StarterPlayerScripts").is_some_and(|scripts| child(scripts, b"RbxCharacterSounds").is_some())
+    // (Roblox's own, which the run's server put in with the default player scripts, is this module's to stand in for:
+    // player_scripts.rs)
+    let default = engine.peer_server().is_some_and(|(_, server)| server.default_sounds.get());
+    !default && child(starter, b"StarterPlayerScripts").is_some_and(|scripts| child(scripts, b"RbxCharacterSounds").is_some())
 }
 
 /// Makes a character's nine Sounds in its root part and takes the Humanoid's state.
