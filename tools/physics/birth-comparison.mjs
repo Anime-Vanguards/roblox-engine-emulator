@@ -1,3 +1,4 @@
+import { matchesWarm } from "./branch-scoring.mjs";
 import { birthMeasurement } from "./birth.mjs";
 
 export function phaseGroups(clocks) {
@@ -60,6 +61,13 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 	const ordered = [...assessed].sort((a,b) => rank[b.result.status] - rank[a.result.status] ||
 		(a.result.first?.frame ?? Infinity) - (b.result.first?.frame ?? Infinity) || a.ticks - b.ticks);
 	const lead = ordered[0], result = { ...lead.result, birthPhase: phase };
+	const branchResults = assessed.map(g=>g.result.branches).filter(Boolean);
+	if (branchResults.length) {
+		for (const g of assessed) g.branches = g.result.branches;
+		result.branches = {primary:branchResults.some(b=>b.primary==="unconfirmed") ? "unconfirmed" : lead.result.branches.primary,
+			matchesA:coverage === "full" && branchResults.every(b => b.matchesA === true),
+			split:branchResults.some(b=>b.split), matchesB:matchesWarm(branchResults,coverage==="full")};
+	}
 	const precise=assessed.map(g=>g.result.precision).filter(Boolean);
 	if (precise.length) result.precision={bitExact:coverage==="full"&&precise.every(p=>p.bitExact),
 		maxUlp:Object.fromEntries(Object.keys(precise[0].maxUlp).map(k=>{

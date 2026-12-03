@@ -184,7 +184,7 @@ export function fixture(s, captures, horizontalClock = true) {
 					coarseColumn:column(measured.integrations.map(v=>v?.coarse ?? -1)), unresolvedStrides:measured.integrations.filter(v=>!v).length };
 			}
 			const creation = creationInventory(witness?.creations,s.frames);
-			return [side, { trace: encode(t), ...(raw.solver?.startup ? { startupWitness: raw.solver.roles[side === "server" ? "server" : "client 1"] } : {}), ...(timing ? { timing } : {}),
+			return [side, { trace: encode(t), ...(raw.order?.[side] ? { order: {...raw.order[side], session:raw.nativeSession, clockId:raw.clockId} } : {}), ...(raw.solver?.startup ? { startupWitness: raw.solver.roles[side === "server" ? "server" : "client 1"] } : {}), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
 				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side], horizontalClock), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
 				...(stepClock ? { stepClock } : {}),
@@ -292,6 +292,7 @@ function finalizeTruth(s, rawTruth, archivedBuf, archivedFile, compact = false) 
 	}
 	if (!Array.isArray(truth.takes) || truth.takes.length < 2) throw new Error("incomplete truth");
 	const expanded = expandFixture(truth);
+	if (manifest?.scoringClass) expanded.scoringClass = manifest.scoringClass;
 	if (manifest?.updatedTiming) expanded.timingTakes = timingFromManifest(manifest).timingTakes;
 	if (compact && truth.format < 3 && truth.numericStorage !== "plain" && !truth.wireStorage) writeFixture(s, expanded);
 	locations.set(expanded, location);
@@ -601,6 +602,7 @@ function publish(s, truth) {
 	}
 	if (previous && truth.captureMode === "timing") truth = { ...previous, timingTakes: timingTakes(truth) };
 	else if (previous && timingTakes(previous).length && !timingTakes(truth).length) truth.timingTakes = timingTakes(previous);
+	if (previous?.scoringClass) truth.scoringClass = previous.scoringClass;
 	if (previous?.numericStorage === "plain") truth.numericStorage = "plain";
 	writeFixture(s, truth);
 }
@@ -622,6 +624,7 @@ function prepareFixture(s, truth, decimal = false) {
 	const full = serializeFullFixture(truth);
 	if (!isDeepStrictEqual(expandFixture(JSON.parse(full)), truth)) throw new Error(s.name + ": lossless fixture verification failed");
 	const manifest = descriptor(truth, full);
+	if (truth.scoringClass) manifest.scoringClass = truth.scoringClass;
 	storeArchived(manifest, full);
 	const timings = timingTakes(truth);
 	if (timings.length) manifest.timing = portableTiming(timings);
@@ -689,6 +692,16 @@ const pendingDirectory = (cache, s, mode) => path.join(cache, studio, s.hash, pr
 
 // The native report attests the build and either a healthy shutdown or the later job's
 // isolated 623 timeout. Only complete, validated takes from before that timeout survive.
+function readTake(file) {
+	const bytes = fs.readFileSync(file);
+	const raw = JSON.parse(bytes);
+	if (raw.order) {
+		const sha = digest(bytes);
+		for (const order of Object.values(raw.order)) order.packetSha256 ??= sha;
+	}
+	return raw;
+}
+
 export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, recovering = false) {
 	if (!cache || !sessionId) return 0;
 	const pending = pendingDirectory(cache, s, mode);
@@ -697,7 +710,7 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 		const file = path.join(scratch, s.name, n + ".json");
 		if (!fs.existsSync(file)) continue;
 		let raw;
-		try { raw = read(file); }
+		try { raw = readTake(file); }
 		catch (error) {
 			if (!recovering) throw error;
 			console.error(`Skipping unreadable take ${n + 1} of ${s.name}: ${error.message}`); continue;
@@ -712,7 +725,7 @@ export function keepAcceptedTakes(s, scratch, count, cache, mode, sessionId, rec
 			if (!recovering) throw error;
 			console.error(`Skipping incomplete take ${n + 1} of ${s.name}: ${error.message}`); continue;
 		}
-		if (raw.birth && !raw.nativeSession && !raw.takeId) raw.nativeSession = sessionId;
+		if ((raw.birth || raw.order) && !raw.nativeSession && !raw.takeId) raw.nativeSession = sessionId;
 		raw.takeId ??= digest(JSON.stringify([sessionId, s.name, n]));
 		if (!/^[0-9a-f]{64}$/.test(raw.takeId)) throw new Error("invalid take identity");
 		const target = path.join(pending, raw.takeId + ".json");
@@ -744,9 +757,9 @@ export function resumeTakes(s, scratch, count, cache, mode, requireBirth = false
 }
 
 export function saveCaptures(s, dir, count, cache) {
-	const raws = Array.from({ length: count }, (_, i) => read(path.join(dir, s.name, i + ".json")));
+	const raws = Array.from({ length: count }, (_, i) => readTake(path.join(dir, s.name, i + ".json")));
 	for (const raw of raws) {
-		if (!raw.birth || raw.nativeSession) continue;
+		if ((!raw.birth && !raw.order) || raw.nativeSession) continue;
 		const native = read(path.join(dir, "session", "native-result.json"));
 		if (raw.takeId || !native.success || !native.sessionId) throw new Error("The birth witness lacks an attested native session.");
 		raw.nativeSession = native.sessionId;

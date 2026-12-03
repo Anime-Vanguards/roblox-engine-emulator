@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
+import { compareNativeBranches, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
 import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
@@ -409,7 +410,7 @@ function takeClocks(s, truth, decoded) {
 		const phases = trace.notes.get("creation-phase")?.filter(n=>n.frame === 0);
 		const directPhase = /^\s*PH\.note\("creation-phase",\s*math\.round\(workspace\.DistributedGameTime\s*\*\s*240\)\s*%\s*4\)\s*$/m.test(s.text) &&
 			phases?.length === 1 && /^[0-3]$/.test(phases[0].value) ? Number(phases[0].value) : null;
-		const clock={
+		const clock={ take:i+1, ...(v.order ? {order:v.order} : {}),
 		clock: v.clock ?? "normal", role: v.role ?? side, ...(v.clockReason ? { reason: v.clockReason } : {}),
 		...(directPhase == null ? {} : { recordedCreationResidue:directPhase, residueSource:"authored PH0 DistributedGameTime" }),
 		...(v.birth ? { birth: v.birth } : {}),
@@ -449,6 +450,7 @@ async function prepareTruthsAsync(items, keepFullTruthSet) {
 				ok: true,
 				decodedBySide,
 				takesCount: truth.takes.length,
+				scoringClass: truth.scoringClass,
 				clocks,
 				reference: referenceLocation(truth),
 				timingKey,
@@ -475,6 +477,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 		clocks = takeClocks(s,truth,decodedBySide);
 		reference = referenceLocation(truth);
 	}
+	const scoringClass = preparedEntry?.scoringClass ?? truth?.scoringClass;
 	const sides = {};
 	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
 		const takes = decodedBySide[side], roleClocks = clocks.map(t => t[side]);
@@ -488,6 +491,11 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 				trace.motionClock = { source:"measured fine steps", ticks:clock.ticks, integrations:clock.integrations, horizontalFrames:clock.horizontalOnly, independent:clock.independent, dt:clock.dt, reasons:clock.reasons };
 			}
 			return trace;
+		};
+		const compareSelection = (run,indices) => {
+			const native = indices.map(i => takes[i]);
+			return solver.name === "nextgen" ? compareNativeBranches(s,actual(run),native,indices.map(i=>roleClocks[i]),scoringClass) :
+				compare(s,actual(run),native);
 		};
 		sides[side] = compareBirthPhases(roleClocks, requestedPhase,
 			(ticks,group) => {
@@ -510,8 +518,8 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 					firstCallbackMismatch:mismatch < 0 ? null : {ph:mismatch + 1, measured:group.schedule[mismatch], replay:dt[mismatch]},
 					scheduleConfirmed:Boolean(sameSetup && witness?.setupPosts===group.setupPosts && dt && dt.length===group.schedule.length && mismatch < 0) };
 			},
-			(ticks, indices, group) => compare(s, actual(replay(group)), indices.map(i => takes[i])),
-			() => compare(s, actual(ran), takes),
+			(ticks, indices, group) => compareSelection(replay(group),indices),
+			() => compareSelection(ran,takes.map((_,i)=>i)),
 			() => prepareTimeComparison(s.frames, actual(ran), takes).summary);
 	}
 	const results = Object.values(sides);
@@ -525,13 +533,15 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	const distributions = results.map(r => r.outcomeDistribution).filter(Boolean);
 	const target = Math.max(takesCount, ...distributions.map(d => d.targetTakes));
 	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: takesCount, clocks, reference,
+		...(solver.name === "nextgen" ? {scoringClass, matchesBranchB:matchesWarm(results.map(r=>r.branches),results.every(r=>!r.error)),
+			branchUnconfirmed:results.some(r=>r.branches?.primary === "unconfirmed")} : {}),
 		bitExact:results.every(r=>r.status==="exact"&&r.precision?.bitExact),
 		maxUlp:Object.fromEntries(["position","rotation","linear","angular"].map(k=>{
 			const values=results.map(r=>r.precision?.maxUlp[k]).filter(Number.isFinite);
 			return [k,values.length?Math.max(...values):null];
 		})),
 		timeCoverage: results.every(r => r.alignment.coverage === "full") ? "full" : "partial",
-		...(status === "error" ? { error: results.find(r => r.error === "incomplete birth-phase coverage")?.error ?? "incomplete simulated-time coverage" } : {}),
+		...(status === "error" ? { error: results.find(r => r.error === "incomplete birth-phase coverage")?.error ?? results.find(r=>r.error)?.error ?? "incomplete simulated-time coverage" } : {}),
 		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
 			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
@@ -579,7 +589,7 @@ function supportsNextgen(ree) {
 
 export function regression(row, known, active, previouslyMatched = false) {
 	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || row.timeCoverage === "partial" || Boolean(row.reference && row.reference.coverage !== "full");
-	if (row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") return false;
+	if (row.error === "branch unconfirmed" || row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") return false;
 	if (row.reference?.coverage === "unavailable") return false;
 	if (Object.hasOwn(known.gaps, row.name)) return row.status === "error";
 	return active && row.status === "error" && row.error !== "missing truth";
@@ -649,9 +659,10 @@ function scoreSummary(totals, rows) {
 	const partial = rows.filter(r => r.error === "incomplete simulated-time coverage").length;
 	const phase = rows.filter(r => r.error === "incomplete birth-phase coverage").length;
 	const unavailable = rows.filter(r => r.reference?.coverage === "unavailable").length;
-	const other = totals.error - missing - partial - phase - unavailable;
+	const unconfirmed = rows.filter(r => r.error === "branch unconfirmed").length;
+	const other = totals.error - missing - partial - phase - unavailable - unconfirmed;
 	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} incomplete time comparison${partial === 1 ? "" : "s"}` +
-		(phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
+		(unconfirmed ? `, ${unconfirmed} branch unconfirmed` : "") + (phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
 }
 
 export function markdown(report) {
@@ -671,17 +682,17 @@ export function markdown(report) {
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
 		...(report.distributions ? distributionMarkdown(report.distributions) : []),
-		`${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
+		report.scoreVersion === 2 ? "Branch board v2 uses each fixture’s scoring class. When cold repeats differ, all retained takes at the same clock define the per-frame spread. When cold repeats agree, the board checks exact agreement and reports warm matches separately." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
-		`Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
-		"| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
-		"| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
+		`${report.scoreVersion === 2 ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
+		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
+		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
 		const detail = r.error ? ` (${r.error.replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
 		const events = r.events;
 		const takes = r.takes == null ? "—" : String(r.takes) + (r.reference?.storage === "local archive" ? " (archive)" : "");
 		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. `" + r.sampling.command + "`" : "") : "—";
-		out.push(`| ${r.name} | ${r.status}${detail} | ${takes} | ${timeLabel(r) || "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
+		out.push(`| ${r.name} | ${r.status}${detail} | ${r.matchesBranchB == null ? "—" : r.matchesBranchB ? "yes" : "no"} | ${takes} | ${timeLabel(r) || "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
 	}
 	return out.join("\n") + "\n";
 }
@@ -731,10 +742,16 @@ export async function main(argv) {
 		command += " --solver-setting " + solver.startup.setting;
 		if (solver.startup.radius != null) command += " --streaming " + solver.startup.radius;
 	}
-	const boardRoot = opts.solver === "legacy" ? here : path.join(here, key);
+	const profileRoot = opts.solver === "legacy" ? here : path.join(here, key);
+	const boardRoot = opts.solver === "nextgen" ? path.join(profileRoot,"v2") : profileRoot;
 	if (opts.out && [here, path.join(here, "nextgen")].some(root => path.resolve(opts.out) === root && root !== boardRoot)) throw new Error("Choose a separate output directory for each solver.");
 	const knownFile = path.join(boardRoot, "known.json");
-	const readKnown = () => key !== solver.name && !fs.existsSync(knownFile) ? { matched: [], gaps: {} } : read(knownFile);
+	const readKnown = () => {
+		if (fs.existsSync(knownFile)) return read(knownFile);
+		const inherited = path.join(profileRoot,"known.json");
+		if (opts.solver !== "nextgen" || fs.existsSync(inherited)) return read(inherited);
+		return {matched:[], gaps:{}};
+	};
 	if (key !== solver.name && opts.perf && !opts.names.length) throw new Error("Select the workload for startup-profile timing.");
 	if (opts.help) {
 		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
@@ -749,7 +766,7 @@ export async function main(argv) {
 	}
 	if (opts.perf) console.log(timingLaneNotice());
 	const roundTwo = opts.perf && !opts.capture && !opts["ree-only"] && opts.solver === "nextgen" && !opts.names.length
-		? read(path.join(boardRoot, "timed.json")) : null;
+		? read(path.join(profileRoot, "timed.json")) : null;
 	const requested = roundTwo ? Object.keys(roundTwo) : opts.explain ? [opts.explain] : opts.names;
 	let all = null, items;
 	if (requested.length && !opts.ci && !(opts.compact && opts.decimal)) {
@@ -894,14 +911,14 @@ export async function main(argv) {
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
-		const report = { solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
+		const report = { scoreVersion: solver.name === "nextgen" ? 2 : 1, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
 			...(roundTwo ? {timingReference: "round-2"} : {}),
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
 		if (writeScoreboard || opts.json) {
-			let reference = previous?.studio === studio ? {source: previous.build, rows: previous.rows} : {};
+			let reference = previous?.studio === studio && (previous.scoreVersion ?? 1) === report.scoreVersion ? {source: previous.build, rows: previous.rows} : {};
 			if (opts.previous) {
 				const prior = read(path.join(opts.previous, "scoreboard.json"));
-				if ((prior.solver ?? "legacy") !== opts.solver || prior.studio !== studio || !Array.isArray(prior.rows))
+				if ((prior.scoreVersion ?? 1) !== report.scoreVersion || (prior.solver ?? "legacy") !== opts.solver || prior.studio !== studio || !Array.isArray(prior.rows))
 					throw new Error("The previous scoreboard must use the same solver and Studio pin.");
 				reference = {source: prior.build, rows: prior.rows};
 			} else if (opts.solver === "legacy") reference = latestDiagnostic();

@@ -792,9 +792,9 @@ function compareOnGrid(s, actual, takes, retry) {
 	const totals = { matched: 0, missing: 0, extra: 0 };
 	const max = emptyErrors(), final = emptyErrors(), spread = emptyErrors();
 	const traces = [actual, ...takes];
-	const parts = retry?.parts ?? endpointParts(traces, s.frames);
+	const parts = s.strictTrajectory ? [] : retry?.parts ?? endpointParts(traces, s.frames);
 	let distribution = retry?.distribution ?? endpointDistribution(parts, traces);
-	const chaotic = s.tags.has("chaotic") || Boolean(distribution);
+	const chaotic = !s.strictTrajectory && (s.tags.has("chaotic") || Boolean(distribution));
 	const chosen = distribution?.classes.find(c => c.label === distribution.reeClass)?.takes;
 	const references = values => chosen ? chosen.map(n => values[n-1]) : values;
 	const numTakes = takes.length;

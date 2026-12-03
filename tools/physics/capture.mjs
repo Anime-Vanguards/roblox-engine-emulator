@@ -357,7 +357,19 @@ export function session(exe, args, sharedDirectory) {
 	};
 }
 
+// Include rejected attempts in process history: they warmed the same Studio session.
+const sessionSources = new WeakMap();
 async function take(sim, client, s, timing, wantBirth = false, serverOnly = false) {
+	const order = {};
+	const session = sessionSources.get(sim) ?? {};
+	if (solver.name === "nextgen") {
+		sessionSources.set(sim, session);
+		for (const side of s.context === "loopback" ? ["client","server"] : [s.context]) {
+			const history = session[side] ??= [];
+			order[side] = {ordinal:history.length, previousSource:history.at(-1) ?? null};
+			history.push(null);
+		}
+	}
 	const records = {}, cadence = {}, birth = {};
 	const hasServer = s.context !== "client" && !serverOnly;
 	const seconds = timing || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
@@ -369,6 +381,7 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 			if (!info || (info.studio !== "?" && info.studio !== studioBuild) || info.problem || !Number.isSafeInteger(info.count) || info.count < 1)
 				throw new Error(`invalid ${side} capture (version ${info?.studio}, pages ${info?.count}): ${info?.problem || "check the running build and PH.run()"}`);
 			if (typeof info.head !== "string") throw new Error("missing first trace page");
+			if (order[side]) session[side][order[side].ordinal] = s.hash;
 			cadence[side] = frameCadence(info.cadence, s.frames);
 			if (wantBirth) {
 				birthMeasurement(info.birth);
@@ -388,7 +401,7 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 				records[side] = trace.join("\n");
 			} else records[side] = chunks.join("\n");
 		}
-		return { sides: records, cadence, ...(wantBirth ? { birth } : {}) };
+		return { sides: records, cadence, ...(Object.keys(order).length ? { order } : {}), ...(wantBirth ? { birth } : {}) };
 	} finally {
 		if (hasServer) await sim.run(client, serverCall("close"));
 	}
@@ -679,7 +692,7 @@ return solverWitness()`;
 				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
 			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
 		}
-		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent, flagCache: native.flagCache, ...(solverEvidence ? { solver: solverEvidence } : {}) });
+		Object.assign(evidence, { ...(sessionSources.has(sim) ? { sourceOrder: sessionSources.get(sim) } : {}), id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent, flagCache: native.flagCache, ...(solverEvidence ? { solver: solverEvidence } : {}) });
 		if (native.clockChecks) evidence.checks = native.clockChecks;
 		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
 		atomic(file, JSON.stringify(evidence));

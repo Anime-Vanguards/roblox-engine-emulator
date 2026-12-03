@@ -9,6 +9,7 @@ const names = ["legacy", "nextgen"];
 
 function column(row) {
 	return { status: row.status, reason: row.error ?? null, firstPH: row.first?.frame ?? null,
+		matchesBranchB:row.matchesBranchB ?? null, branchUnconfirmed:Boolean(row.branchUnconfirmed),
 		peakStuds: row.max?.position ?? null, coverage: row.timeCoverage ?? null, fixture: row.fixture };
 }
 
@@ -18,12 +19,13 @@ export function compareBoards(legacy, nextgen) {
 	for (const [index, report] of [legacy, nextgen].entries()) {
 		const name = names[index];
 		if (report.solver !== name) throw new Error("Unexpected solver in the " + name + " board.");
-		const errors = {missing:0, incomplete:0, unavailable:0, other:0};
-		solvers[name] = { studio: report.studio, flagFile: report.flagFile, totals: report.totals, errors };
+		const errors = {missing:0, incomplete:0, branchUnconfirmed:0, unavailable:0, other:0};
+		solvers[name] = {scoreVersion:report.scoreVersion ?? 1, matchesBranchB:report.rows.filter(r=>r.matchesBranchB===true).length, studio: report.studio, flagFile: report.flagFile, totals: report.totals, errors };
 		for (const row of report.rows) {
 			if (row.status === "error") {
 				if (row.error === "missing truth") errors.missing++;
 				else if (row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") errors.incomplete++;
+				else if (row.error === "branch unconfirmed") errors.branchUnconfirmed++;
 				else if (row.reference?.coverage === "unavailable") errors.unavailable++;
 				else errors.other++;
 			}
@@ -40,7 +42,7 @@ export function compareBoards(legacy, nextgen) {
 
 export function pairedBoards(argv, opts) {
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-solver-boards-"));
-	const out = opts.out ? path.resolve(opts.out) : !opts.ci && !opts.json ? path.join(here, "solver-boards") : null;
+	const out = opts.out ? path.resolve(opts.out) : !opts.ci && !opts.json ? path.join(here, "solver-boards","v2") : null;
 	const owned = ["--out", "--json", "--solver", "--previous"];
 	const args = argv.filter((arg,i) => !owned.includes(arg) && !owned.includes(argv[i-1]));
 	const reports = [];
@@ -59,17 +61,17 @@ export function pairedBoards(argv, opts) {
 		}
 		const board = compareBoards(...reports);
 		const lines = ["# Physics solver comparison", "", "ree SHA-256 `" + board.build + "`", "",
-			"| Solver | Studio reference | Exact | Within spread | Diverged | Missing capture | Incomplete | Archive unavailable | Other errors |",
-			"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"];
+			"| Solver | Studio reference | Exact | Within spread | Diverged | Matches B | Branch unconfirmed | Missing capture | Incomplete | Archive unavailable | Other errors |",
+			"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"];
 		for (const name of names) {
 			const {studio, totals, errors} = board.solvers[name];
-			lines.push("| " + [name,studio,totals.exact,totals["within-spread"],totals.diverged,errors.missing,errors.incomplete,errors.unavailable,errors.other].join(" | ") + " |");
+			lines.push("| " + [name,studio,totals.exact,totals["within-spread"],totals.diverged,board.solvers[name].matchesBranchB,errors.branchUnconfirmed,errors.missing,errors.incomplete,errors.unavailable,errors.other].join(" | ") + " |");
 		}
 		console.log(lines.join("\n"));
 		if (out) {
 			lines.push("", "[Full legacy results](legacy/scoreboard.md) · [Full NextGen results](nextgen/scoreboard.md)", "",
-				"| Scenario | Legacy | NextGen |", "| --- | --- | --- |");
-			for (const row of board.rows) lines.push("| " + [row.name, ...names.map(name => (row[name].reason ?? row[name].status).split("\n")[0].replaceAll("|","\\|"))].join(" | ") + " |");
+				"| Scenario | Legacy | NextGen | Matches branch B |", "| --- | --- | --- | --- |");
+			for (const row of board.rows) lines.push("| " + [row.name, ...names.map(name => (row[name].reason ?? row[name].status).split("\n")[0].replaceAll("|","\\|")),row.nextgen.matchesBranchB == null ? "—" : row.nextgen.matchesBranchB ? "yes" : "no"].join(" | ") + " |");
 			atomic(path.join(out, "scoreboard.md"), lines.join("\n") + "\n");
 			atomic(path.join(out, "scoreboard.json"), JSON.stringify(board) + "\n");
 		}

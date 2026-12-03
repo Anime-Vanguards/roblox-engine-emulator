@@ -34,6 +34,47 @@ function samePayload(a,b) {
 	return Array.isArray(x)&&Array.isArray(y) ? x.length===y.length&&x.every((v,i)=>Object.is(v,y[i])) : Object.is(x,y);
 }
 
+// Compare authored PH records directly. Interpolation can align errors in time, but cannot prove bit identity.
+export function firstBitDifference(actual, reference, frames) {
+	let first = null;
+	function difference(frame, label, field, ree, native) {
+		if (!first || frame < first.frame) first = {frame, label, field, ree, roblox:[native]};
+	}
+	for (const label of new Set([...actual.items.keys(), ...reference.items.keys()])) {
+		const a = actual.items.get(label), b = reference.items.get(label);
+		if (a && b && a.kind !== b.kind) {
+			difference(0, label, "kind", a.kind, b.kind);
+			continue;
+		}
+		for (let ph = 0; ph <= frames && (!first || ph < first.frame); ph++) {
+			const left = a?.rows.get(ph), right = b?.rows.get(ph);
+			if (!left || !right) {
+				if (Boolean(left) !== Boolean(right)) difference(ph, label, "presence", Boolean(left), Boolean(right));
+				continue;
+			}
+			for (let k=0; k < Math.max(left.length,right.length); k++) {
+				const x=left[k], y=right[k];
+				if (typeof x==="number" && typeof y==="number" ? Object.is(f32(x),f32(y)) : Object.is(x,y)) continue;
+				difference(ph,label,a.kind === "f" ? fields[k] : "humanoid component " + k,x,y);
+				break;
+			}
+		}
+	}
+	for (const channel of ["events","notes"]) {
+		for (const label of new Set([...actual[channel].keys(), ...reference[channel].keys()])) {
+			const left = actual[channel].get(label) ?? [], right = reference[channel].get(label) ?? [];
+			for (let i=0; i<Math.max(left.length,right.length); i++) {
+				const a=left[i], b=right[i];
+				if (!a || !b || a.frame!==b.frame || !samePayload(a.value,b.value)) {
+					difference(Math.min(a?.frame ?? Infinity,b?.frame ?? Infinity), label, channel, a ?? null, b ?? null);
+					break;
+				}
+			}
+		}
+	}
+	return first;
+}
+
 export function precisionOnGrid(actual,takes,frames,angle) {
 	let bitExact=true;
 	const maxUlp={position:null,rotation:null,linear:null,angular:null}, components={};

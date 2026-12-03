@@ -1,3 +1,4 @@
+import { compareNativeBranches, matchesWarm } from "./branch-scoring.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
@@ -182,6 +183,42 @@ const trace = (values, frames = 2) => parseTrace(lines(values), frames);
 const cube = x => [row(0), row(1, x), row(2, x)];
 
 const clocked = (observation, dt) => ({ ...observation, motionClock: dt ? { source: "PostSimulation", dt } : { source: "verified frame clock" } });
+
+test("cold and warm follow native process order and require complete measurements", () => {
+	const scene = {...s, hash:"cube", tags:new Set(["chaotic"])};
+	const a = clocked(trace(cube(1))), b = clocked(trace(cube(8)));
+	const roleClock = (ordinal, previousSource, take) => ({take,order:{ordinal,previousSource,session:"native"}});
+	const cold = roleClock(0,null,2), warm = roleClock(1,"cube",1);
+	const score = actual => compareNativeBranches(scene,actual,[b,a],[warm,cold]);
+	const classScore = (kind, actual) => compareNativeBranches(scene,actual,[a,b,a],[cold,warm,{...warm,take:3}],kind);
+	assert.equal(classScore("cold-spread",a).status,"within-spread");
+	assert.equal(classScore("cold-spread",clocked(trace(cube(20)))).status,"diverged");
+	assert.equal(classScore("cold-exact",a).status,"exact");
+	assert.equal(classScore("cold-exact",b).status,"diverged");
+	assert.equal(classScore("cold-exact",b).branches.matchesB,true);
+	assert.equal(classScore("unconfirmed",a).error,"branch unconfirmed");
+	assert.equal(compareNativeBranches(scene,a,[a,a],[{},{}],"repeatable").status,"exact");
+	const first = score(a), repeated = score(b);
+	assert.equal(first.status,"exact");
+	assert.equal(first.branches.matchesB,false);
+	assert.deepEqual(first.branches.coldTakes,[2]);
+	assert.equal(first.spread.position,7);
+	assert.equal(repeated.status,"within-spread");
+	assert.equal(repeated.branches.matchesB,true);
+	assert.equal(compareNativeBranches(scene,a,[a,a],[{},{}]).error,"branch unconfirmed");
+	assert.equal(compareNativeBranches(scene,a,[a,b],[warm,warm]).error,"branch unconfirmed");
+	assert.equal(compareNativeBranches(scene,a,[a,b],[cold,{...cold,take:3}]).error,"branch unconfirmed");
+	const small = {...scene,tags:new Set()};
+	const near = clocked(trace(cube(1+2**-23)));
+	const close = compareNativeBranches(small,near,[a,a],[{},{}]);
+	assert.equal(close.status,"diverged");
+	assert.equal(close.first.frame,1);
+	assert.equal(compareNativeBranches(small,b,[a,b],[cold,warm]).status,"diverged");
+	assert.equal(matchesWarm([repeated.branches,close.branches]),false);
+	assert.equal(matchesWarm([repeated.branches,{split:false,matchesA:true}]),true);
+	assert.equal(matchesWarm([repeated.branches],false),null);
+	assert.equal(matchesWarm([first.branches,{split:false,matchesA:true}]),false);
+});
 
 test("physical holds must match and unknown or missing witnesses cannot inherit callback time", () => {
 	const scene={...s,frames:4}, base=trace([0,1,2,3,4].map(f=>row(f)),4);
