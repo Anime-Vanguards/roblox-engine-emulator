@@ -34,11 +34,14 @@ const guide = [
 	`${command} explain group/name     Print the first difference side by side`,
 	`${command} perf                   Time the performance scenarios`,
 	`${command} capture --solver nextgen group/name   Record the Next Generation Physics Solver`,
+	`${command} capture group/name --solver nextgen --solver-setting Default --streaming 256`,
 ].join("\n");
 
 function options(argv) {
 	// Suggested commands can put the solver before the verb.
-	if (argv[0] === "--solver" && argv.length > 2) argv = [...argv.slice(2), ...argv.slice(0, 2)];
+	let leading = 0;
+	while (["--solver", "--solver-setting", "--streaming"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
+	if (leading) argv = [...argv.slice(leading), ...argv.slice(0, leading)];
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
 	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "bodies", "help"].includes(verb)) {
@@ -54,7 +57,7 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "independent-clock"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -89,6 +92,11 @@ function options(argv) {
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
+	if (opts["solver-setting"] != null || opts.streaming != null) {
+		opts.solver ??= "nextgen";
+		if (opts.solver !== "nextgen") throw new Error("Startup settings require --solver nextgen.");
+		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming };
+	}
 	// Older releases have only the legacy solver. Once the engine ships NextGen, CI requires both.
 	opts.solver ??= opts.ci && (fs.existsSync(path.join(here, "../../src/world/physics/nextgen")) ||
 		supportsNextgen(reePath(opts))) ? "both" : "legacy";
@@ -132,6 +140,7 @@ function capture(items, opts, scratch) {
 		if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to recover individual takes");
 		const folder = path.resolve(opts.resume), native = attestedSession(folder, undefined, undefined, true);
 		const manifest = read(path.join(folder, "capture.json")), errorFile = path.join(folder, "capture-errors.json");
+		if (manifest.studio && manifest.studio !== studio) throw new Error("Resume with the same Studio startup settings as the original capture.");
 		const errors = fs.existsSync(errorFile) ? read(errorFile) : null;
 		items = items.filter(s => manifest.names.includes(s.name) && (!errors || Object.hasOwn(errors, s.name)));
 		for (const s of items) keepAcceptedTakes(s, folder, manifest.takes, cache, mode, native.sessionId, true);
@@ -165,7 +174,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ solver: opts.solver, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -268,6 +277,7 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		return reeRun(s,scratch,[...extra,"--frame-times",file],1,false,observeSteps);
 	});
 	const controlledEnv={...process.env};
+	if (items.every(s => s.replayFrameClock)) controlledEnv.REE_FROZEN_CLOCK = "1";
 	if (worldPhase != null) {
 		delete controlledEnv.REE_PHYSICS_BIRTH_TICKS;
 		controlledEnv.REE_PHYSICS_WORLD_PHASE=String(worldPhase);
@@ -408,8 +418,8 @@ function takeClocks(s, truth, decoded) {
 		...(v.stepClock ? { physicalSteps: { held:trace.motionClock.ticks.filter(n=>n===0).length, unknown:trace.motionClock.ticks.filter(n=>n==null).length, horizontalFrames:trace.motionClock.horizontalFrames?.length ?? 0, rawSha256:v.stepClock.rawSha256 } } : {}),
 		};
 		if (v.birth && schedule) {
-			const setup=setupDeltas(v.birth.witness,v.creation?.table?.[1]);
-			clock.scheduleKey=digest(JSON.stringify([setup,schedule]));
+			const setup=setupDeltas(v.birth.witness,v.creation?.table?.[1],v.clock === "frame");
+			clock.scheduleKey=digest(JSON.stringify([v.clock, v.birth.witness.setupPosts, setup, schedule]));
 			clock.setupKnown=setup !== null;
 			Object.defineProperty(clock,"setupSchedule",{value:setup});
 			Object.defineProperty(clock,"schedule",{value:schedule});
@@ -488,9 +498,17 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 				const witness=run.witnesses?.[side];
 				const measured=witness && birthMeasurement(witness);
 				const dt=witness?.samples && group.schedule && stepMeasurement(witness,s.frames).dt;
+				const replaySetup = setupDeltas(witness);
+				const sameSetup = replaySetup != null && group.setupSchedule != null &&
+					replaySetup.length === group.setupSchedule.length &&
+					replaySetup.every((value,i) => Math.fround(value) === Math.fround(group.setupSchedule[i]));
+				const mismatch = dt?.findIndex((value,i) => Math.fround(value) !== Math.fround(group.schedule[i])) ?? -1;
 				return { ...clock, measuredBirthTicks: measured?.ticks ?? measured?.horizontalBirthTicks ?? null, measuredWorldPhase:measured?.worldPhase ?? null,
 					setupRecorded:group.setupSchedule != null,
-					scheduleConfirmed:Boolean(group.setupSchedule != null && witness?.setupPosts===group.setupSchedule.length && dt && dt.length===group.schedule.length && dt.every((v,i)=>Math.fround(v)===Math.fround(group.schedule[i]))) };
+					setupDeltasConfirmed:sameSetup, replaySetupFrames:replaySetup?.length ?? null, expectedSetupFrames:group.setupSchedule?.length ?? null,
+					setupPosts:witness.setupPosts, replayCallbacks:dt?.length ?? 0, expectedCallbacks:group.schedule?.length ?? 0,
+					firstCallbackMismatch:mismatch < 0 ? null : {ph:mismatch + 1, measured:group.schedule[mismatch], replay:dt[mismatch]},
+					scheduleConfirmed:Boolean(sameSetup && witness?.setupPosts===group.setupPosts && dt && dt.length===group.schedule.length && mismatch < 0) };
 			},
 			(ticks, indices, group) => compare(s, actual(replay(group)), indices.map(i => takes[i])),
 			() => compare(s, actual(ran), takes),
@@ -705,13 +723,19 @@ function explain(r) {
 export async function main(argv) {
 	const opts = options(argv);
 	if (opts.solver === "both") return pairedBoards(argv, opts);
-	useSolver(opts.solver);
-	useExpected(opts.solver);
+	useSolver(opts.solver, opts.startup);
+	const key = solver.key ?? solver.name;
+	useExpected(key);
 	command = "node tools/physics/run.mjs" + (opts.solver === "legacy" ? "" : " --solver " + opts.solver);
-	const boardRoot = opts.solver === "legacy" ? here : path.join(here, opts.solver);
-	const otherRoot = opts.solver === "legacy" ? path.join(here, "nextgen") : here;
-	if (opts.out && path.resolve(opts.out) === otherRoot) throw new Error("Choose a separate output directory for each solver.");
+	if (key !== solver.name) {
+		command += " --solver-setting " + solver.startup.setting;
+		if (solver.startup.radius != null) command += " --streaming " + solver.startup.radius;
+	}
+	const boardRoot = opts.solver === "legacy" ? here : path.join(here, key);
+	if (opts.out && [here, path.join(here, "nextgen")].some(root => path.resolve(opts.out) === root && root !== boardRoot)) throw new Error("Choose a separate output directory for each solver.");
 	const knownFile = path.join(boardRoot, "known.json");
+	const readKnown = () => key !== solver.name && !fs.existsSync(knownFile) ? { matched: [], gaps: {} } : read(knownFile);
+	if (key !== solver.name && opts.perf && !opts.names.length) throw new Error("Select the workload for startup-profile timing.");
 	if (opts.help) {
 		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
 		return;
@@ -746,7 +770,7 @@ export async function main(argv) {
 		}
 		if (opts.clock) {
 			const manifest = path.join(scratch, "capture.json");
-			atomic(manifest, JSON.stringify({ solver: opts.solver, names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
+			atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
 			throughQueue(manifest, true);
 			const evidence = read(path.join(scratch, "clock.json"));
 			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(evidence) + "\n");
@@ -770,7 +794,8 @@ export async function main(argv) {
 		if (opts.capture) { (opts.creationResidues ? captureResidues : capture)(items, opts, scratch); console.log("Next: " + command); return; }
 		const timed = new Set(opts.perf ? timingSelection(items, requested.length > 0) : []);
 		const ree = reePath(opts);
-		process.env.REE_PHYSICS_SOLVER = opts.solver;
+		if (key === solver.name) process.env.REE_PHYSICS_SOLVER = solver.name;
+		else delete process.env.REE_PHYSICS_SOLVER; // Replay the saved Workspace rollout setting.
 		if (opts.solver === "nextgen" && !supportsNextgen(ree))
 			throw new Error("NextGen requires a ree executable with --physics-solver nextgen. Check --ree.");
 		if (opts["ree-only"]) {
@@ -789,7 +814,7 @@ export async function main(argv) {
 				for (const [side, data] of Object.entries(row.bySide))
 					console.log(`${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
 			}
-			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ solver: opts.solver, studio, engine: "physics on", build, rows }) + "\n");
+			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, engine: "physics on", build, rows }) + "\n");
 			if (errors.length) process.exitCode = 1;
 			return;
 		}
@@ -869,7 +894,7 @@ export async function main(argv) {
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
-		const report = { solver: opts.solver, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
+		const report = { solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
 			...(roundTwo ? {timingReference: "round-2"} : {}),
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
 		if (writeScoreboard || opts.json) {
@@ -897,7 +922,7 @@ export async function main(argv) {
 		if (!incompleteProject && writeScoreboard) {
 			const out = path.resolve(opts.out || boardRoot);
 			if (out === boardRoot && (!opts.perf || opts.solver === "legacy") && !opts.names.length && !opts.explain && !opts.ci) {
-				const file = knownFile, existing = read(file);
+				const file = knownFile, existing = readKnown();
 				const next = updateKnown(existing, previous, rows);
 				const protectedSet = new Set(next.matched);
 				for (const s of items) if (protectedSet.has(s.name)) protectFixture(s);
@@ -917,7 +942,7 @@ export async function main(argv) {
 		}
 		if (!argv.length) console.log("\n" + guide);
 		if (opts.ci) {
-			const known = read(knownFile);
+			const known = readKnown();
 			const previouslyMatched = new Set((previous?.rows ?? []).filter(r => passes(r.status) && r.timeCoverage !== "partial").map(r => r.name));
 			const missing = [...new Set([...known.matched, ...Object.keys(known.gaps), ...previouslyMatched])].filter(name => !all.some(s => s.name === name));
 			const failed = rows.filter(r => regression(r, known, active, previouslyMatched.has(r.name)));

@@ -4,7 +4,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { heartbeatWait } from "./birth.mjs";
-import { solvers } from "./solver.mjs";
+import { solvers, startupProfile, solverPlace } from "./solver.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
 // The Studio build the selected solver captures on. `studio` is the truth identity: the build alone for the
@@ -14,11 +14,10 @@ export const legacyBuild = solvers.legacy.build;
 export let studioBuild = legacyBuild;
 export let studio = studioBuild;
 export let solver = solvers.legacy;
-export function useSolver(name = "legacy") {
-	if (!Object.hasOwn(solvers, name)) throw new Error(`Choose --solver ${Object.keys(solvers).join(" or ")}`);
-	solver = solvers[name];
+export function useSolver(name = "legacy", startup) {
+	solver = startupProfile(name, startup);
 	studioBuild = solver.build;
-	studio = solver.flagFile ? `${studioBuild}+${solver.name}.${solver.flagFile.slice(0, 12)}` : studioBuild;
+	studio = solver.flagFile ? `${studioBuild}+${solver.key}.${solver.flagFile.slice(0, 12)}` : studioBuild;
 	return solver;
 }
 export const digest = text => createHash("sha256").update(text).digest("hex");
@@ -191,7 +190,12 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, ob
 	const span = s.replayDt?.reduce((total,dt)=>total+dt,(s.setupDt??[]).reduce((total,dt)=>total+dt,1/60)) ?? (s.frames+2)/60;
 	const seconds = Math.ceil(span*repeats) + 10;
 	const args = ["--roots", path.join(scratch, "empty"), "--seconds", String(seconds), "--run-context", s.context, ...extra];
-	if (solver.name === "nextgen") args.push("--physics-solver", solver.name);
+	if (solver.key && solver.key !== solver.name) {
+		const place = path.join(scratch, solver.key + ".rbxlx");
+		if (!fs.existsSync(place)) fs.writeFileSync(place, solverPlace(source(path.join(here, "empty.rbxlx")), solver));
+		args.push("--snapshot", place);
+		if (solver.startup.radius != null) args.push("--streaming", String(solver.startup.radius));
+	} else if (solver.name === "nextgen") args.push("--physics-solver", solver.name);
 	function body(side) {
 		const paired = s.context === "loopback";
 		const writer = paired ? `function(value) print((string.gsub("${side}> " .. value, "\\n", "\\n${side}> "))) end` : "print";

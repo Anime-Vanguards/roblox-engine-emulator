@@ -81,6 +81,7 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodie
 		if not history then controlSamples = table.create(frames) end
 	end
 	local elapsedPosts, preGravity = 0, nil
+	local setupTimes = {}
 	local samples = table.create(frames)
 	local pre, post
 	local function close()
@@ -95,6 +96,7 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodie
 	end
 	PH.at(0, function()
 		observed.setupPosts = elapsedPosts
+		if #setupTimes > 0 then observed.setupTimes = setupTimes end
 		observed.ph0 = state()
 		if controlSamples then observed.controlReadings = { ph0=state(reference) } end
 	end)
@@ -109,6 +111,7 @@ local function startBirthWitness(PH, frames, birthOnly, replayHeight, writeBodie
 	end
 	post = rs.PostSimulation:Connect(function(dt)
 		elapsedPosts += 1
+		if not observed.ph0 then table.insert(setupTimes, gameTime()) end
 		if observed.ph0 and preGravity ~= nil then
 			local frame = PH.frame()
 			if frame < 1 or frame > frames then return end

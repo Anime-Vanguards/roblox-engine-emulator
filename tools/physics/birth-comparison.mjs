@@ -14,7 +14,7 @@ export function phaseGroups(clocks) {
 		const key = worldPhase === null ? "birth/" + ticks :
 			"phase/" + worldPhase + "/" + ticks + "/" + (clock.scheduleKey ?? "unavailable")+(birth.witness.independentClock?"/independent":"");
 		const group = cohorts.get(key) ?? { key, ticks, worldPhase, scheduleKey:clock.scheduleKey ?? null,
-			schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.born.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
+			frameClock:clock.clock === "frame", setupPosts:birth.witness.setupPosts, schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.born.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
 		group.indices.push(index);
 		cohorts.set(key,group);
 	}
@@ -118,14 +118,14 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 		}
 		for (const cohort of needed.values()) {
 			const phase = cohort.worldPhase;
-			const key = (phase == null ? "birth/" + cohort.ticks : "world/" + phase) + "/" + observeSteps;
+			const key = (phase == null ? "birth/" + cohort.ticks : "world/" + phase) + "/" + observeSteps + "/" + cohort.frameClock;
 			const group = byPhase.get(key) ?? { count:phase == null ? cohort.ticks : null, phase, observeSteps, members:[] };
 			group.members.push({s,cohort});
 			byPhase.set(key,group);
 		}
 	}
 	for (const {count, phase, members, observeSteps} of byPhase.values()) {
-		const specs = members.map(({s,cohort}) => ({...s, witnessHeight:cohort.height, independentClock:cohort.independentClock,
+		const specs = members.map(({s,cohort}) => ({...s, replayFrameClock:cohort.frameClock && cohort.schedule != null, witnessHeight:cohort.height, independentClock:cohort.independentClock,
 			...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule} : {})}));
 		const measured = await runPhase(specs, count, observeSteps, phase);
 		for (const [j,{s,cohort}] of members.entries()) {

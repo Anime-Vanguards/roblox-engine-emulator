@@ -473,7 +473,7 @@ export function throughQueue(manifest, timingSensitive) {
 
 async function capture(file) {
 	const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-	useSolver(manifest.solver);
+	useSolver(manifest.solver, manifest.startup);
 	const wanted = new Set(manifest.names);
 	const items = scenarios().filter(s => wanted.has(s.name));
 	// Manifests already queued by older launchers used exclusive slots for tagged timing.
@@ -546,7 +546,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 return solverWitness()`;
 		for (let i = 1; i <= clients; i++) roles["client " + i] = checkWitness("client " + i, await sim.run(i, job, 30), solver);
 		roles.server = checkWitness("server", await sim.run(1, clients ? serverCall("solver") : job, 30), solver);
-		solverEvidence = { name: solver.name, build: solver.build, flagFile: flags.flagFile, overrides: flags.overrides,
+		solverEvidence = { name: solver.name, startup: solver.startup, build: solver.build, flagFile: flags.flagFile, overrides: flags.overrides,
 			solverFlags: flags.solverFlags, simulationFlags: flags.simulationFlags, identity: solver.identity, roles };
 	}
 	async function selectResidue() {

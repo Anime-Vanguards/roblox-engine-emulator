@@ -9,6 +9,7 @@ import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, pars
 import { isDeepStrictEqual } from "node:util";
 import { here, studio, solver, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
+import { checkWitness } from "./solver.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { birthMeasurement, creationInventory, isFrameDelta, stepMeasurement, timeResidue } from "./birth.mjs";
 
@@ -104,6 +105,13 @@ function unpack(column, n) {
 
 function checkedSides(s, raw) {
 	if (raw.studio !== studio || raw.hash !== s.hash || raw.preludeHash !== preludeHash) throw new Error("capture and checkout keys differ");
+	if (solver.key && solver.key !== solver.name) {
+		const evidence = raw.solver;
+		if (evidence?.flagFile !== solver.flagFile || !isDeepStrictEqual(evidence.startup, solver.startup))
+			throw new Error("Missing or different native startup profile.");
+		for (const role of s.context === "server" ? ["server"] : ["server", "client 1"])
+			checkWitness(role, evidence.roles?.[role], solver);
+	}
 	if ((raw.clock && !["frame", "normal", "normal-fallback"].includes(raw.clock)) ||
 		(raw.mode && !["trace", "timing"].includes(raw.mode)) || (raw.mode === "timing" && raw.clock && raw.clock !== "normal"))
 		throw new Error("invalid capture clock or timing mode");
@@ -176,7 +184,7 @@ export function fixture(s, captures, horizontalClock = true) {
 					coarseColumn:column(measured.integrations.map(v=>v?.coarse ?? -1)), unresolvedStrides:measured.integrations.filter(v=>!v).length };
 			}
 			const creation = creationInventory(witness?.creations,s.frames);
-			return [side, { trace: encode(t), ...(timing ? { timing } : {}),
+			return [side, { trace: encode(t), ...(raw.solver?.startup ? { startupWitness: raw.solver.roles[side === "server" ? "server" : "client 1"] } : {}), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
 				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side], horizontalClock), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
 				...(stepClock ? { stepClock } : {}),
@@ -187,7 +195,7 @@ export function fixture(s, captures, horizontalClock = true) {
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
 		}));
 	});
-	return { format, studio, ...(solver.flagFile ? { solver: solver.name, build: solver.build, flagFile: solver.flagFile } : {}), scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
+	return { format, studio, ...(solver.flagFile ? { solver: solver.name, ...(captures[0].solver?.startup ? { startup: solver.startup } : {}), build: solver.build, flagFile: solver.flagFile } : {}), scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
 }
 
 export function timingTakes(truth) {
@@ -599,7 +607,7 @@ function publish(s, truth) {
 
 let protectedCache;
 function protectedNames() {
-	const root = solver.name === "legacy" ? here : path.join(here, solver.name);
+	const root = solver.name === "legacy" ? here : path.join(here, solver.key);
 	const paths = ["known.json", "scoreboard.json"].map(f => path.join(root, f));
 	const signature = root + "|" + paths.map(p => { const s = fs.statSync(p, { throwIfNoEntry: false }); return s && [s.size, s.mtimeMs]; }).join("|");
 	if (protectedCache?.signature === signature) return protectedCache.names;

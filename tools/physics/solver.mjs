@@ -15,6 +15,8 @@ import { createHash } from "node:crypto";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
+const rollout = { Default: 0, Disabled: 1, Enabled: 2 };
+
 export const solvers = {
 	legacy: { name: "legacy", build: "0.747.0.7471481", studioFolder: "version-63eb6055af4e4688" },
 	nextgen: {
@@ -31,6 +33,23 @@ export const solvers = {
 		identity: 8,
 	},
 };
+
+export function startupProfile(name, { setting, radius } = {}) {
+	if (!Object.hasOwn(solvers, name)) throw new Error("Choose --solver legacy or nextgen");
+	const base = solvers[name];
+	if (name === "legacy") {
+		if (setting != null || radius != null) throw new Error("Startup settings require --solver nextgen (Studio 0.749).");
+		return base;
+	}
+	setting ??= "Enabled";
+	if (!Object.hasOwn(rollout, setting)) throw new Error("Choose --solver-setting Enabled, Default or Disabled.");
+	if (radius != null && (!/^\d+$/.test(String(radius)) || !Number.isSafeInteger(Number(radius)) || Number(radius) < 1 || Number(radius) > 2147483647))
+		throw new Error("--streaming requires a positive integer target radius in studs.");
+	const streamingRadius = radius == null ? null : Number(radius);
+	const key = setting === "Enabled" && streamingRadius == null ? name :
+		`${name}-${setting.toLowerCase()}-streaming-${streamingRadius ?? "off"}`;
+	return { ...base, key, property: rollout[setting], startup: { setting, radius: streamingRadius } };
+}
 
 // Provenance only: hashes of the solver's own flags and of the wider simulation family in a flag file, with
 // the overrides applied, so two pins can be compared without opening them.
@@ -88,14 +107,16 @@ export function checkFlagCacheReads(native, profile) {
 
 // The place carries the property; rbx-dom keeps it as an unknown Enum property. Check the binary place.
 export function solverPlace(xml, profile) {
-	if (!profile.property) return xml;
+	if (profile.property == null) return xml;
 	const marker = '<bool name="StreamingEnabled">false</bool>';
 	if (!xml.includes(marker)) throw new Error("empty.rbxlx lost its Workspace properties");
-	return xml.replace(marker, `${marker}\n\t\t<token name="NextGenerationPhysicsSolver">${profile.property}</token>`);
+	const radius = profile.startup?.radius;
+	const streaming = radius == null ? marker : `<bool name="StreamingEnabled">true</bool>\n\t\t<int name="StreamingTargetRadius">${radius}</int>`;
+	return xml.replace(marker, `${streaming}\n\t\t<token name="NextGenerationPhysicsSolver">${profile.property}</token>`);
 }
 
 export function checkSolverPlace(bytes, profile) {
-	if (!profile.property) return;
+	if (profile.property == null) return;
 	const name = Buffer.from("NextGenerationPhysicsSolver");
 	const at = bytes.indexOf(name);
 	// PROP chunk: name, then type 0x12 (Enum), then one big-endian u32 for the single Workspace.
@@ -135,14 +156,20 @@ export const solverWitness = `local function solverWitness()
 	for _ = 1, 10 do rs.PostSimulation:Wait() end
 	local y = ball.Position.Y
 	folder:Destroy()
-	return { property = if okRead then value.Name else "unreadable", springY = string.format("%.9g", y) }
+	return { property = if okRead then value.Name else "unreadable", springY = string.format("%.9g", y),
+		streaming = workspace.StreamingEnabled, radius = workspace.StreamingTargetRadius }
 end`;
 
 export function checkWitness(role, result, profile) {
 	const y = Number(result?.springY);
 	const held = Math.abs(y - 295) < 0.01;
 	const property = result?.property;
-	if (profile.name === "nextgen" ? property !== "Enabled" || !held : held)
+	const setting = profile.startup?.setting ?? "Enabled";
+	if (profile.name === "nextgen" ? property !== setting || !Number.isFinite(y) || (setting === "Enabled" && !held) : held)
 		throw new Error(`${role} solver witness: property ${property}, spring at ${result?.springY} (nextgen holds 295)`);
-	return { property, springY: result.springY, solver: held ? "nextgen" : "legacy" };
+	if (profile.name === "nextgen" && (result.streaming !== (profile.startup?.radius != null) ||
+		(result.streaming && result.radius !== profile.startup.radius)))
+		throw new Error(`${role} startup witness: streaming=${result.streaming}, target radius=${result.radius}`);
+	return { property, springY: result.springY, solver: held ? "nextgen" : "legacy",
+		streaming: result.streaming, radius: result.radius };
 }

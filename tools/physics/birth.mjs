@@ -28,16 +28,26 @@ export function timeResidue(time) {
 
 // A scene can yield while creating its bodies. When every pre-PH0 callback has
 // a creation timestamp, consecutive DGT readings recover the original intervals.
-export function setupDeltas(witness, creationTimes = []) {
+export function setupDeltas(witness, creationTimes = [], frameClock = false) {
 	const count = witness.setupPosts;
 	if (count === 0) return [];
 	if (!Number.isSafeInteger(count) || count < 0) return null;
 	const origin = Number(witness.sceneDgt), end = Number(witness.ph0?.distributedGameTime);
 	if (!Number.isFinite(origin) || !Number.isFinite(end) || end <= origin) return null;
-	const moments = [...new Set([origin, ...creationTimes.map(Number), end])]
+	const moments = [...new Set([origin, ...creationTimes.map(Number), ...(witness.setupTimes ?? []).map(Number), end])]
 		.filter(t => t >= origin && t <= end).sort((a,b) => a-b);
-	if (moments.length !== count + 1) return null;
-	return moments.slice(1).map((t, i) => Math.fround(t - moments[i]));
+	// On an acknowledged frame clock the game advances by one float32 frame per pump.
+	// PH0 may run inside the final PostSimulation, before our listener counts that callback.
+	if (frameClock) {
+		const dt = Math.fround(1 / 60);
+		const frames = Math.round((end - origin) / dt);
+		const onGrid = time => time - origin === Math.round((time - origin) / dt) * dt;
+		if ((frames === count || frames === count + 1) && moments.every(onGrid)) return Array(frames).fill(dt);
+	}
+	const finalCallback = witness.setupTimes?.length === count && moments.length === count + 2;
+	if (moments.length !== count + 1 && !finalCallback) return null;
+	const deltas = moments.slice(1).map((t, i) => Math.fround(t - moments[i]));
+	return frameClock && !deltas.every(isFrameDelta) ? null : deltas;
 }
 
 export function creationInventory(raw, frames) {

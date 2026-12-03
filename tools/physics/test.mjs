@@ -1247,7 +1247,7 @@ test("the nextgen place carries the solver property and the witness rejects the 
 	assert.throws(() => checkSolverPlace(prop(1), solvers.nextgen), /does not carry/);
 	assert.throws(() => checkSolverPlace(Buffer.from("PROP"), solvers.nextgen), /does not carry/);
 	assert.doesNotThrow(() => checkSolverPlace(Buffer.from("PROP"), solvers.legacy));
-	assert.equal(checkWitness("server", { property: "Enabled", springY: "295" }, solvers.nextgen).solver, "nextgen");
+	assert.equal(checkWitness("server", { property: "Enabled", springY: "295", streaming: false }, solvers.nextgen).solver, "nextgen");
 	assert.throws(() => checkWitness("server", { property: "Enabled", springY: "-3.51399158e+10" }, solvers.nextgen), /server solver witness/);
 	assert.throws(() => checkWitness("client 1", { property: "Disabled", springY: "295" }, solvers.nextgen), /client 1 solver witness/);
 	assert.throws(() => checkWitness("server", { property: "unreadable", springY: "295" }, solvers.legacy), /solver witness/);
@@ -1269,4 +1269,46 @@ test("another solver's truth has its own identity and folder", async () => {
 	assert.equal(scenario.studio, legacyBuild);
 	assert.equal(scenario.studioBuild, legacyBuild);
 	assert.equal(truthPath(s), path.join(expectedRoot, "seed", "ball-drop.json"));
+});
+
+test("Studio 0.749 startup profiles isolate truth and verify the streaming radius on each role", async () => {
+	const { startupProfile, solverPlace, checkSolverPlace, checkWitness } = await import("./solver.mjs");
+	const { expectedFor } = await import("./truth.mjs");
+	const xml = fs.readFileSync(path.join(here, "empty.rbxlx"), "utf8");
+	const keys = new Set();
+	try {
+		for (const [setting, value] of [["Default",0], ["Disabled",1], ["Enabled",2]]) {
+			for (const radius of [null, 256, 512]) {
+				const profile = useSolver("nextgen", { setting, radius });
+				assert.ok(!keys.has(studio));
+				keys.add(studio);
+				assert.equal(path.basename(expectedFor(profile.key)), profile.key);
+				const place = solverPlace(xml, profile);
+				assert.ok(place.includes(`<token name="NextGenerationPhysicsSolver">${value}</token>`));
+				assert.ok(place.includes(`<bool name="StreamingEnabled">${radius !== null}</bool>`));
+				assert.equal(place.includes(`<int name="StreamingTargetRadius">${radius}</int>`), radius !== null);
+				const prop = Buffer.concat([Buffer.from("NextGenerationPhysicsSolver"), Buffer.from([0x12,0,0,0,value])]);
+				checkSolverPlace(prop, profile);
+				const observed = { property: setting, springY: setting === "Enabled" ? "295" : "-1e9", streaming: radius !== null, radius };
+				assert.equal(checkWitness("server", observed, profile).property, setting);
+				assert.throws(() => checkWitness("client", { ...observed, streaming: !observed.streaming }, profile), /startup witness/);
+				if (radius !== null) assert.throws(() => checkWitness("client", { ...observed, radius:64 }, profile), /target radius/);
+			}
+		}
+		assert.equal(startupProfile("nextgen").key, "nextgen");
+		assert.throws(() => startupProfile("nextgen", { setting:"Off" }), /solver-setting/);
+		assert.throws(() => startupProfile("legacy", { setting:"Enabled" }), /require/);
+		for (const radius of ["foo", 0, -1, 1.5, 2147483648]) assert.throws(() => startupProfile("nextgen",{radius}), /integer/);
+	} finally { useSolver("legacy"); }
+});
+
+test("only an acknowledged clock fills empty setup frames using its measured game-time grid", () => {
+	const dt = Math.fround(1/60);
+	const witness = {setupPosts:3, sceneDgt:"7", ph0:{distributedGameTime:String(7+3*dt)}};
+	assert.equal(setupDeltas(witness, []), null);
+	assert.deepEqual(setupDeltas(witness, [], true), [dt,dt,dt]);
+	assert.deepEqual(setupDeltas({...witness, setupPosts:2}, [], true), [dt,dt,dt]);
+	assert.equal(setupDeltas({...witness, setupPosts:1}, [], true), null);
+	assert.equal(setupDeltas(witness, [7+dt/2], true), null);
+	assert.deepEqual(setupDeltas({...witness, setupTimes:[7+dt,7+2*dt,7+3*dt]}), [dt,dt,dt]);
 });
