@@ -157,6 +157,29 @@ fn nextgen_rigid_position_clock_rejoins_after_the_correction() {
 }
 
 #[test]
+fn nextgen_rigid_position_clock_with_an_offset_attachment() {
+    // Both r1 seed-861 takes moved the cylinder 1.0271 studs on its second callback.
+    // A single coarse correction moved it only 0.2548 studs.
+    play_with_solver(r#"
+        local p, first = body(V(0,20,0))
+        p.Shape, p.Size = Enum.PartType.Cylinder, V(4,.25,.25)
+        p.CustomPhysicalProperties, p.Material = nil, Enum.Material.Glass
+        p.CFrame = CFrame.new(0,20,0)*CFrame.Angles(math.rad(30),math.rad(5),math.rad(90))
+        first.Position = V(0,0,-.5)
+        local c = Instance.new("AlignPosition")
+        c.Mode = Enum.PositionAlignmentMode.OneAttachment
+        c.Attachment0, c.Position = first, V(2,17,-12)
+        c.RigidityEnabled, c.ApplyAtCenterOfMass, c.Parent = true, false, p
+        p.AssemblyAngularVelocity = V(4,12,0)
+        step:Wait()
+        local start = p.Position
+        step:Wait()
+        local travel = (p.Position-start).Magnitude
+        assert(math.abs(travel-1.0271) < .02, tostring(travel))
+    "#, false, Some(crate::PhysicsSolver::NextGeneration));
+}
+
+#[test]
 fn nextgen_rigid_primary_closes_the_full_angular_error() {
     // In Studio 0.749 the rigid Parallel arm closed a 0.4-radian error in one
     // fine start while the rigid AllAxes arm advanced about 0.052 radians.

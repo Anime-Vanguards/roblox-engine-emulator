@@ -1,4 +1,4 @@
-use glam::{Mat3, Quat, Vec3};
+use glam::{DMat3, DVec3, Mat3, Quat, Vec3};
 use super::super::rows::{Row, Step};
 use super::axes::{columns, At, Axes, Frame, Limit, Pair};
 use super::{Kind, properties::Props};
@@ -71,19 +71,23 @@ impl Alignment {
     pub fn fine_position_start(&self, step: &Step<'_>, pair: Pair, world: Vec3, centre: bool) -> bool {
         let a = pair.driven;
         let reference = pair.reference.filter(|_| self.two);
-        if reference.is_some_and(|b| step.inverse_mass(b.body) != 0.0)
-            || (!centre && a.pose.pos != a.centre) { return false; }
-        let error = reference.map_or(world, |b| b.pose.pos) - a.centre;
-        let Some(axis) = error.try_normalize() else { return false };
+        if reference.is_some_and(|b| step.inverse_mass(b.body) != 0.0) { return false; }
+        let point = if centre { a.centre } else { a.pose.pos };
+        let error = reference.map_or(world, |b| b.pose.pos).as_dvec3() - point.as_dvec3();
+        if error.length_squared() <= 0.03 * 0.03 { return false; }
         let inv_mass = step.inverse_mass(a.body);
         if inv_mass <= 0.0 { return false; }
-        // Studio 0.749 rigid-position-size: the 24-stud goals start and stay fine;
-        // the 2-stud goal rejoins the world grid when its centred correction subsides.
-        // The midpoint contributes the two perpendicular moments to the mean diagonal.
-        let inertia = step.inverse_inertia(a.body);
-        let perpendicular = inertia.x_axis.x + inertia.y_axis.y + inertia.z_axis.z - axis.dot(inertia * axis);
-        let mean = 1.0 + 0.05 * error.length_squared() * perpendicular / (12.0 * inv_mass);
-        let correction = error.clamp_length_max(0.3) / (1.0 + (1.0 / 250.0 + 1e-7) * mean);
+        // 0.749 rigid-position-size and FUZZ 861: grade the translation of the COM.
+        // The lever arm for the pose row ends halfway between the attachment and its goal.
+        let arm = point.as_dvec3() - a.centre.as_dvec3() + 0.5 * error;
+        let cross = DMat3::from_cols(arm.cross(DVec3::X), arm.cross(DVec3::Y), arm.cross(DVec3::Z));
+        let inertia = step.inverse_inertia(a.body).as_dmat3();
+        let mass = DMat3::IDENTITY + (0.05 / f64::from(inv_mass)) * cross.transpose() * inertia * cross;
+        let mean = (mass.x_axis.x + mass.y_axis.y + mass.z_axis.z) / 3.0;
+        let regularized = mass + ((1.0 / 250.0 + 1e-7) * mean) * DMat3::IDENTITY;
+        let det = regularized.determinant();
+        if !det.is_finite() || det <= 0.0 { return false; }
+        let correction = (regularized.inverse() * error.clamp_length_max(0.3)).as_vec3();
         super::super::rows::correction_requests_fine_step(a.linear / 240.0, correction)
     }
 
