@@ -469,6 +469,38 @@ impl Broad {
 
     pub fn has_resting_shapes(&self) -> bool { self.resting.root != NONE }
 
+    pub fn touch_interest_wakes(&mut self, bodies: &Bodies, sleep: &Sleep, body: BodyId, shapes: std::ops::Range<usize>) {
+        self.wake.clear();
+        if !self.has_resting_shapes() { return; }
+        let sleeping = sleep.sleeping(body);
+        let mut manifold = super::collide::Manifold::default();
+        // Studio 0.749: the first or last touch listener wakes a ball resting on the edited
+        // floor. In zero gravity a 0.01-stud overlap woke the box, exact tangency did not,
+        // and attaching a listener to a free sleeping box left its pose unchanged.
+        for a in &bodies.shapes[shapes] {
+            if !a.collidable { continue; }
+            let bounds = Bounds::of(a);
+            let mut visit = |slot: usize| {
+                let b = &bodies.shapes[slot];
+                if b.body == body || !b.collidable || !bodies.live(b.body) || bodies.meta[b.body].world != bodies.meta[body].world
+                    || !a.allows(b) || self.exclusions.contains(a.part, b.part) { return; }
+                if super::collide::collide(&a.shape, &a.pose, &b.shape, &b.pose, 0.0, &mut manifold)
+                    && manifold.points[..manifold.len as usize].iter().any(|point| point.depth > 0.0) {
+                    if sleeping { self.wake.push(body); }
+                    if sleep.sleeping(b.body) { self.wake.push(b.body); }
+                }
+            };
+            self.resting.overlaps(bounds, &mut visit);
+            if sleeping {
+                self.fixed.overlaps(bounds, &mut visit);
+                for proxy in &self.active {
+                    if proxy.bounds.lo.x > bounds.hi.x { break; }
+                    if bounds.overlaps(proxy.bounds) { visit(proxy.slot); }
+                }
+            }
+        }
+    }
+
     /// Append sleeping bodies touched by a contact normal pointing against gravity.
     pub fn resting_loads(&mut self, bodies: &Bodies, body: BodyId, gravity: Vec3) {
         Self::visit_resting_loads(&self.resting, &self.exclusions, bodies, body, gravity,

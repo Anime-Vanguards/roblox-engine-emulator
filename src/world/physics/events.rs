@@ -266,6 +266,13 @@ pub(super) fn sync_interest(engine: &Engine, state: &mut State, part: InstanceId
     if let Some((_, body, index)) = scene.bodies.slot(part) {
         scene.events.changed_parts.push(part);
         let shapes = scene.bodies.part_shapes[index].clone();
+        if changed && change != InterestChange::CanTouch && scene.next_generation() {
+            scene.broad.sleeping_changed(&scene.bodies, &mut scene.sleep);
+            scene.broad.touch_interest_wakes(&scene.bodies, &scene.sleep, body, shapes.clone());
+            for &id in &scene.broad.wake {
+                if scene.sleep.sleeping(id) { scene.sleep_changed |= scene.sleep.wake(&mut scene.bodies, id, &mut scene.events); }
+            }
+        }
         if can_touch && shapes.is_empty() && scene.events.listening() {
             scene.bodies.meta[body].resized_asleep |= scene.sleep.sleeping(body);
             scene.pending.add(part);

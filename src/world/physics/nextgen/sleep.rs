@@ -332,6 +332,84 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_sleep_wakes_on_the_first_and_last_touch_listener() {
+        let (vm, engine) = test_world(1);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 24
+            for i, name in {"First", "Last", "Extra", "Read"} do
+                local floor = Instance.new("Part")
+                floor.Name, floor.Size = name.."Floor", Vector3.new(12,2,12)
+                floor.Anchored, floor.Position, floor.Parent = true, Vector3.new(0,100,24*i), workspace
+                local ball = Instance.new("Part")
+                ball.Name, ball.Size, ball.Shape = name, Vector3.one*2, Enum.PartType.Ball
+                ball.CustomPhysicalProperties = PhysicalProperties.new(1,.5,0)
+                ball.Position, ball.Parent = Vector3.new(0,101.98,24*i), workspace
+                ball.Touched:Connect(function() end)
+                if name == "Last" then _G.lastFloorListener = floor.Touched:Connect(function() end) end
+                if name == "Extra" then floor.Touched:Connect(function() end) end
+            end
+        "#);
+        for _ in 1..48 { scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            workspace.FirstFloor.TouchEnded:Connect(function() end)
+            _G.lastFloorListener:Disconnect()
+            workspace.ExtraFloor.TouchEnded:Connect(function() end)
+            workspace.Read:GetTouchingParts()
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap();
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 2)
+            for _, p in {workspace.First, workspace.Last} do
+                assert(math.abs(p.AssemblyLinearVelocity.Y + .00009992) < .000001, p.Name)
+            end
+            for _, p in {workspace.Extra, workspace.Read} do
+                assert(math.abs(p.AssemblyLinearVelocity.Y + .000400394) < .000001, p.Name)
+            end
+        "#);
+        for _ in 49..68 { scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap(); }
+        run(&vm, &engine, "workspace.FirstFloor.Position += Vector3.xAxis*32");
+        scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap();
+        run(&vm, &engine, "assert(math.abs(workspace.First.AssemblyLinearVelocity.Y + .40040043) < .000001)");
+    }
+
+    #[test]
+    fn nextgen_sleep_touch_listener_requires_a_penetrating_solid_contact() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            for i, gap in {-.01, 0, .001, -.01, 32} do
+                local floor = Instance.new("Part")
+                floor.Name, floor.Size = "Floor"..i, Vector3.new(12,2,12)
+                floor.Anchored, floor.CanCollide = true, i ~= 4
+                floor.Position, floor.Parent = Vector3.new(0,100,24*i), workspace
+                local box = Instance.new("Part")
+                box.Name, box.Size = "Box"..i, Vector3.one*2
+                box.Position, box.Parent = Vector3.new(0,102+gap,24*i), workspace
+                box.AssemblyLinearVelocity = Vector3.xAxis*.18
+            end
+        "#);
+        for _ in 0..60 { scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            for i=1,5 do
+                local box = workspace["Box"..i]
+                box:SetAttribute("Rest",box.CFrame)
+                local part = if i == 5 then box else workspace["Floor"..i]
+                part.Touched:Connect(function() end)
+            end
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0/60.0)).unwrap();
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 1)
+            for i=1,5 do
+                local box = workspace["Box"..i]
+                assert((box.CFrame ~= box:GetAttribute("Rest")) == (i == 1), box.Name)
+            end
+        "#);
+    }
+
+    #[test]
     fn nextgen_sleep_after_an_impulse_keeps_the_phase_zero_final_pose() {
         let (vm, engine) = test_world(0);
         run(&vm, &engine, r#"
