@@ -123,6 +123,8 @@ struct Eq {
     /// −1 for a row authored with bounds [−∞, 0], solved flipped as a one-sided row; its impulse is written back negated.
     sign: f64,
     write: Write,
+    /// Validated width of a velocity impulse disk or ball, stored on its first equation.
+    magnitude_axes: u8,
     active: bool,
     p: f64,
     h: [f64; 3],
@@ -450,7 +452,7 @@ impl NextGen {
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
-                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: false, p: 0.0, h: [0.0; 3] };
+                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
                         if solved[side] {
@@ -534,7 +536,7 @@ impl NextGen {
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
                 angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
-                write: Write::Row(index as u32), active: false, p: 0.0, h: [0.0; 3] };
+                write: Write::Row(index as u32), magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
             eq.lagged = (f64::from(row.impulse) / f64::from(dt)).abs();
             let h = f64::from(dt);
             if let Some(force) = row.force {
@@ -754,6 +756,7 @@ impl NextGen {
         }
         local.v.extend_from_slice(&local.v0);
         let eqs = &mut self.eqs[e0 as usize..e1 as usize];
+        Self::mark_magnitude_groups(eqs, rows);
         // Joint and mover rows share a block penalty: PenaltyScaling·μ̄ with μ̄ = rows / trace(J M⁻¹ Jᵀ) over the rows
         // a source emitted together for one pair (NEXTGEN-MEASURE §13: 249.99 on ball-socket, hinge, prismatic, rod,
         // motor, servo and mover rows). A block is a run of rows with the same owner and bodies.
@@ -897,10 +900,49 @@ impl NextGen {
         s
     }
 
+    fn mark_magnitude_groups(eqs: &mut [Eq], rows: &[Row]) {
+        for i in 0..eqs.len() {
+            let Write::Row(first) = eqs[i].write else { continue };
+            let width = rows[first as usize].magnitude_axes;
+            if width < 2 { continue; }
+            let Some(group) = eqs.get(i..i + usize::from(width)) else { continue };
+            // Cadence, invalid Jacobians and fixed endpoints may filter rows before island partition.
+            if group.iter().enumerate().all(|(offset, eq)| eq.kind == Kind::Bounded
+                && matches!(eq.write, Write::Row(index) if index as usize == first as usize + offset)) {
+                eqs[i].magnitude_axes = width;
+            }
+        }
+    }
+
+    /// A magnitude-limited drive has one impulse radius over its orthogonal axes.
+    /// Both Newton and the multiplier update project the same trial impulse onto that ball.
+    fn project_magnitude(local: &Local, group: &[Eq]) -> ([f64; 3], f64) {
+        let mut trial = [0.0; 3];
+        for (component, eq) in trial.iter_mut().zip(group) {
+            let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
+            *component = eq.mu - eq.k * c;
+        }
+        let norm = trial.iter().map(|p| p * p).sum::<f64>().sqrt();
+        let bound = group[0].hi;
+        let scale = if norm > bound { bound / norm } else { 1.0 };
+        (trial.map(|p| p * scale), scale)
+    }
+
     /// Evaluate each row at the current velocities: its impulse and its Hessian weight, for the active set.
     fn evaluate(local: &Local, eqs: &mut [Eq]) {
         let mut e = 0;
         while e < eqs.len() {
+            let width = usize::from(eqs[e].magnitude_axes);
+            if width > 1 {
+                let group = &mut eqs[e..e + width];
+                let (impulse, scale) = Self::project_magnitude(local, group);
+                for (eq, p) in group.iter_mut().zip(impulse) {
+                    eq.p = p;
+                    eq.h = [eq.k * scale, 0.0, 0.0];
+                }
+                e += width;
+                continue;
+            }
             match eqs[e].kind {
                 Kind::Normal | Kind::Bounded => {
                     let eq = &mut eqs[e];
@@ -1104,6 +1146,14 @@ impl NextGen {
     fn dual_update(local: &Local, eqs: &mut [Eq]) {
         let mut e = 0;
         while e < eqs.len() {
+            let width = usize::from(eqs[e].magnitude_axes);
+            if width > 1 {
+                let group = &mut eqs[e..e + width];
+                let (impulse, _) = Self::project_magnitude(local, group);
+                for (eq, p) in group.iter_mut().zip(impulse) { eq.mu = p; }
+                e += width;
+                continue;
+            }
             match eqs[e].kind {
                 Kind::Normal => {
                     let eq = &mut eqs[e];
@@ -1212,6 +1262,7 @@ impl NextGen {
             if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
             let w = Self::inverse_mass(&weights, eq) + eq.boundary_pose;
             let mut row = *eq;
+            row.magnitude_axes = 1;
             row.mu = 0.0;
             row.alpha = 0.0;
             // In velocity units u = Δx/dt, as Roblox's PCR stop rule measures it.

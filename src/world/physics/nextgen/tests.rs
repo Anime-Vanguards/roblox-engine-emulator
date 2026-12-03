@@ -315,15 +315,19 @@ fn nextgen_selection_follows_the_override_then_the_place_then_the_default() {
     assert!(!forced.state.borrow().physics.as_ref().unwrap().next_generation());
 }
 
+fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
+    use super::{Eq, Write, FIXED, JOINT_PENALTY};
+    Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
+        alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
+        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
+}
+
 #[test]
 fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
-    use super::{Eq, Kind, Write, FIXED, JOINT_PENALTY};
-    let row = |kind: Kind, joint: bool, k: f64| Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
-        alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
-        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
+    use super::Kind;
     // A rope's one-sided row followed by a spring row, then a contact point.
-    let mut eqs = [row(Kind::Normal, true, 20.0), row(Kind::Force, true, 3.0), row(Kind::Bounded, true, 7.0),
-        row(Kind::Normal, false, 5.0), row(Kind::Tangent, false, 1.0), row(Kind::TangentSecond, false, 1.0)];
+    let mut eqs = [equation(Kind::Normal, true, 20.0), equation(Kind::Force, true, 3.0), equation(Kind::Bounded, true, 7.0),
+        equation(Kind::Normal, false, 5.0), equation(Kind::Tangent, false, 1.0), equation(Kind::TangentSecond, false, 1.0)];
     super::NextGen::share_tangent_penalties(&mut eqs);
     assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
 }
@@ -394,5 +398,37 @@ fn nextgen_bridge_with_two_fixed_ends_keeps_its_hinged_planks_on_the_span() {
                 assert((p - Vector3.new(2 * i - 13, 12, 0)).Magnitude < 3, tostring(p))
             end
         "#);
+    }
+}
+
+#[test]
+fn nextgen_projects_plane_and_vector_impulses_in_both_stages_of_the_velocity_solve() {
+    use super::{Kind, Local, NextGen, Row, Write};
+    let local = Local::default();
+    for (width, demand, radius, length) in [(2, [3., -4., 0.], 2., 5.), (3, [3., -4., 12.], 2., 13.), (3, [1., 2., -2.], 4., 3.)] {
+        let mut rows = [Row::single(0, Default::default(), 0.0, [-1., 1.]); 3];
+        let mut eqs = [equation(Kind::Bounded, true, 1.0); 3];
+        for i in 0..width {
+            rows[i].magnitude_axes = if i == 0 { width as u8 } else { 0 };
+            eqs[i].write = Write::Row(i as u32);
+            eqs[i].target = demand[i];
+            eqs[i].lo = -radius;
+            eqs[i].hi = radius;
+        }
+        let group = &mut eqs[..width];
+        NextGen::mark_magnitude_groups(group, &rows);
+        NextGen::evaluate(&local, group);
+        NextGen::dual_update(&local, group);
+        let weight = f64::min(1.0, radius / length);
+        for (eq, request) in group.iter().zip(demand) {
+            assert!((eq.mu - request * weight).abs() < 1e-12);
+            assert_eq!(eq.p, eq.mu);
+            assert_eq!(eq.h, [weight, 0.0, 0.0]);
+        }
+        // A filtered member followed by an unrelated row must not borrow its impulse budget.
+        group[0].magnitude_axes = 1;
+        group[1].write = Write::Row(2);
+        NextGen::mark_magnitude_groups(group, &rows);
+        assert_eq!(group[0].magnitude_axes, 1);
     }
 }
