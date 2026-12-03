@@ -115,6 +115,8 @@ struct Eq {
     positional: bool,
     /// Inverse effective mass of the row's unsolved dynamic ends (a sleeping support), for contact compliance.
     boundary: f64,
+    /// The contact normal's inverse boundary mass in the position stage.
+    boundary_pose: f64,
     /// −1 for a row authored with bounds [−∞, 0], solved flipped as a one-sided row; its impulse is written back negated.
     sign: f64,
     write: Write,
@@ -433,7 +435,7 @@ impl NextGen {
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, friction: f64::from(friction), mass, lagged, shift: 0.0,
-                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, write: Write::None, active: false, p: 0.0, h: [0.0; 3] };
+                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
                         if solved[side] {
@@ -442,13 +444,25 @@ impl NextGen {
                         } else {
                             eq.target -= f64::from(axis.dot(Self::fixed_velocity(bodies, ends[side], offsets[side])) * if side == 0 { -1.0 } else { 1.0 });
                             eq.boundary += Self::boundary_inverse_mass(bodies, ends[side], offsets[side], axis);
+                            let id = ends[side];
+                            if kind == Kind::Normal && bodies.inv_mass[id] > 0.0 && !bodies.meta[id].prepared && !bodies.meta[id].held {
+                                // Studio s06/stack5 PH32–36: the fixed lower box contributes its last
+                                // correction (−0.00009326 stud) and its pose mass to the normal row.
+                                let arm = offsets[side].cross(axis);
+                                let spin = arm.dot(bodies.inv_inertia[id] * arm);
+                                eq.boundary_pose += f64::from(bodies.meta[id].joint_pose_scale)
+                                    * (f64::from(bodies.inv_mass[id]) + f64::from(spin) / POSITION_ANGULAR);
+                                let correction = bodies.correction.linear[id] + bodies.correction.spin[id].cross(offsets[side]);
+                                let direction = if side == 0 { -1.0 } else { 1.0 };
+                                eq.shift -= direction * f64::from(dt) * f64::from(axis.dot(correction));
+                            }
                         }
                     }
                     eq
                 };
                 let lagged = f64::from(warm.normal);
                 let mut n = make(normal, bounce, Kind::Normal, lagged);
-                n.shift = shift;
+                n.shift += shift;
                 n.mu = lagged * f64::from(dt);
                 n.write = Write::Point { pair: pair_index as u32, point: point as u8, t1, t2 };
                 let mut first = make(t1, 0.0, Kind::Tangent, lagged);
@@ -496,7 +510,7 @@ impl NextGen {
                 friction: 0.0, mass, lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
                 angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
-                position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0,
+                position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
                 write: Write::Row(index as u32), active: false, p: 0.0, h: [0.0; 3] };
             eq.lagged = (f64::from(row.impulse) / f64::from(dt)).abs();
             let h = f64::from(dt);
@@ -1137,7 +1151,7 @@ impl NextGen {
             // Every contact normal stays in the matrix, inside the 0.05 allowance with a zero target and no force
             // (NEXTGEN-MEASURE round 5: the 5-stack's sink to 8.8e-6 stud with the island's PCR).
             if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
-            let w = Self::inverse_mass(&weights, eq);
+            let w = Self::inverse_mass(&weights, eq) + eq.boundary_pose;
             let mut row = *eq;
             row.mu = 0.0;
             row.alpha = 0.0;

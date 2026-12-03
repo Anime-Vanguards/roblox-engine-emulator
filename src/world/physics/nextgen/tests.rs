@@ -208,6 +208,51 @@ fn nextgen_sleeping_mobile_boundary_uses_the_awake_clock() {
 }
 
 #[test]
+fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
+    use super::super::{Substep, broad::Pair, contact::Contacts, island::Islands};
+    use glam::Vec3;
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        for i, name in {"Support","Load"} do
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = name, Vector3.one * 2, Vector3.yAxis * (10*i)
+            p.CustomPhysicalProperties = PhysicalProperties.new(1,0.5,0,1,1)
+            p.Parent = workspace
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    let mut state = engine.state.borrow_mut();
+    let parts = ["Support", "Load"].map(|name| state.dom.find_child(engine.world().workspace, name.as_bytes()).unwrap());
+    let bodies = &mut state.physics.as_mut().unwrap().bodies;
+    let [base, load] = parts.map(|part| bodies.find(part).unwrap());
+    let dt = 1.0 / 60.0;
+    let gravity = -196.2 * Vec3::Y;
+    // Recorded PH31 end poses and velocities of S4 and S5 in s06/stack5.
+    for (id, y, vy) in [(base, 6.91703749, -0.0752854347), (load, 8.86277485, -0.0818319321)] {
+        bodies.pos[id] = Vec3::Y * y;
+        bodies.velocity.linear[id] = Vec3::Y * vy;
+        bodies.before_contact_forces.linear[id] = bodies.velocity.linear[id];
+        bodies.meta[id].stride = 4;
+        bodies.meta[id].rate_change = None;
+        bodies.meta[id].prepared = id == load;
+        bodies.meta[id].near = id == load;
+        bodies.place_shapes(id);
+    }
+    bodies.correction.linear[base] = Vec3::Y * (-0.000093262755 / dt);
+    bodies.apply_gravity(load, gravity, dt);
+    let mut contacts = Contacts::default();
+    let mut islands = Islands::default();
+    contacts.pairs(&[Pair(bodies.meta[base].shapes.start, bodies.meta[load].shapes.start)]);
+    islands.begin(bodies.meta.len(), &[load]);
+    let tick = Substep { index: 124, dt: 1.0 / 240.0, gravity };
+    super::NextGen::default().step(bodies, &mut contacts, &mut islands, &mut [], tick);
+    let correction = bodies.correction.linear[load].y * dt;
+    assert!((correction - 0.000316221442).abs() < 0.0000006, "{correction}");
+    assert!((bodies.velocity.linear[load].y + 0.0818319321).abs() < 0.000002);
+    assert_eq!(bodies.pos[base].y, 6.91703749);
+}
+
+#[test]
 fn nextgen_resting_bodies_creep_into_their_support_at_the_measured_rate() {
     // solver-probes/rest-creep (Studio 0.749): a ball resting on a floor sinks at c/(1+c)·g·dt, 0.003273 stud/s at 60 Hz.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
@@ -271,7 +316,7 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
     use super::{Eq, Kind, Write, FIXED, JOINT_PENALTY};
     let row = |kind: Kind, joint: bool, k: f64| Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
         alpha: 0.0, rho: k, k, mu: 0.0, kind, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
-        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
+        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
     // A rope's one-sided row followed by a spring row, then a contact point.
     let mut eqs = [row(Kind::Normal, true, 20.0), row(Kind::Force, true, 3.0), row(Kind::Bounded, true, 7.0),
         row(Kind::Normal, false, 5.0), row(Kind::Tangent, false, 1.0), row(Kind::TangentSecond, false, 1.0)];
