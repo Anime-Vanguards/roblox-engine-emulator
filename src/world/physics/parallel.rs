@@ -1168,13 +1168,43 @@ mod tests {
         });
     }
 
+    /// Retries `attempt` until it returns true, failing the test after 120 s.
+    fn retry_until(what: &str, mut attempt: impl FnMut() -> bool) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(120);
+        while !attempt() {
+            assert!(Instant::now() < deadline, "{what}: not within 120 s");
+            std::thread::yield_now();
+        }
+    }
+
+    /// Dispatches on this thread, inside a step, until it holds the process-wide pool lease, which
+    /// it then keeps until the step ends. Other tests in the binary (these and the solver's) hold
+    /// the lease for whole steps, and a dispatch that finds it taken runs serially: one attempt can
+    /// leave the caller without the lease, and a call nested in such a dispatch isn't re-entrant.
+    fn hold_lease_for_step() {
+        assert!(STEP_TLS.with(|tls| tls.depth.get()) > 0, "hold_lease_for_step needs a step");
+        let mut probe = [0u32; 16];
+        retry_until("pool lease", || {
+            par_for_each_mut(&mut probe, 4, |idx, slot| *slot = idx as u32 + 1);
+            STEP_TLS.with(|tls| tls.holds_pool.get())
+        });
+        assert_eq!(probe[15], 16);
+    }
+
     #[test]
     fn nested_reentrant_dispatch_on_lease_holder_falls_back_to_serial() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         pool.install(|| {
             let caller = std::thread::current().id();
-            for round in 0..32usize {
+            // Every counted round nests inside an outer dispatch that went through the pool. A
+            // round where the helpers took every outer task before the caller got one is repeated.
+            let mut nested_rounds = 0usize;
+            let mut round = 0usize;
+            while nested_rounds < 32 {
+                assert!(round < 100_000, "the calling thread ran no outer task in {round} rounds");
+                round += 1;
                 let _step = begin_step();
+                hold_lease_for_step();
                 // Warm helpers so they actively compete during the outer dispatch.
                 let mut warm = [0u32; 16];
                 par_for_each_mut(&mut warm, 4, |idx, slot| *slot = idx as u32);
@@ -1191,6 +1221,9 @@ mod tests {
                         std::hint::spin_loop();
                     }
                     if std::thread::current().id() == caller && !nested_once.swap(true, Ordering::SeqCst) {
+                        // The outer call holds the lease and is inside `run_scoped`, so the calls
+                        // below are re-entrant.
+                        assert!(STEP_TLS.with(|tls| tls.holds_pool.get() && tls.in_dispatch.get()));
                         // Nested `dispatch` on the lease-holding thread must run serially.
                         dispatch(8, 4, |_| {
                             assert_eq!(std::thread::current().id(), caller);
@@ -1207,7 +1240,10 @@ mod tests {
                     }
                 });
 
-                assert!(inner_ran.load(Ordering::SeqCst) <= 8);
+                if nested_once.load(Ordering::SeqCst) {
+                    assert_eq!(inner_ran.load(Ordering::SeqCst), 8);
+                    nested_rounds += 1;
+                }
                 for (idx, hit) in outer_hits.iter().enumerate() {
                     assert_eq!(hit.load(Ordering::SeqCst), 1, "outer index {idx} ran wrong count");
                     assert_eq!(outer_cells[idx], (idx as u64 + 1) * (round as u64 + 1));
@@ -1216,6 +1252,7 @@ mod tests {
 
             // A panic inside a nested dispatch unwinds cleanly and leaves `in_dispatch` cleared.
             let _step = begin_step();
+            hold_lease_for_step();
             let tripped = catch_unwind(AssertUnwindSafe(|| {
                 dispatch(16, 4, |idx| {
                     if idx == 0 {
@@ -1228,6 +1265,7 @@ mod tests {
                 });
             }));
             assert!(tripped.is_err());
+            assert!(STEP_TLS.with(|tls| !tls.in_dispatch.get() && tls.holds_pool.get()));
             let mut after = [0u32; 8];
             par_for_each_mut(&mut after, 4, |idx, slot| *slot = (idx as u32) + 1);
             assert_eq!(after, [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -1243,34 +1281,21 @@ mod tests {
             drop(outer);
             assert_eq!(STEP_TLS.with(|tls| tls.depth.get()), 1);
 
-            // Wait until this thread acquires the process-wide pool lease while `depth == 1`
-            // (other unit tests may run concurrently under default `cargo test`).
-            let mut vals = [0u32; 16];
-            for _ in 0..10_000 {
-                par_for_each_mut(&mut vals, 4, |idx, slot| *slot = idx as u32 + 1);
-                if STEP_TLS.with(|tls| tls.holds_pool.get()) {
-                    break;
-                }
-                std::thread::yield_now();
-            }
-            assert_eq!(vals[15], 16);
-            assert!(STEP_TLS.with(|tls| tls.holds_pool.get()), "expected this thread to hold the pool lease");
+            // Acquire the process-wide pool lease while `depth == 1`.
+            hold_lease_for_step();
 
             drop(inner);
             assert_eq!(STEP_TLS.with(|tls| (tls.depth.get(), tls.holds_pool.get())), (0, false));
 
             // If `drop(inner)` had leaked `busy`, no thread could ever acquire the lease again.
             let p = POOL.get().unwrap();
-            let mut reacquired = false;
-            for _ in 0..10_000 {
-                if p.try_acquire(false, false) {
+            retry_until("pool lease after out-of-order drop", || {
+                let got = p.try_acquire(false, false);
+                if got {
                     p.release();
-                    reacquired = true;
-                    break;
                 }
-                std::thread::yield_now();
-            }
-            assert!(reacquired, "pool lease leaked after out-of-order drop");
+                got
+            });
         });
     }
 
