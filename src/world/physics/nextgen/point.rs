@@ -85,6 +85,51 @@ impl Pivot {
         for (eq, target) in block.iter_mut().zip(target.to_array()) { eq.target = target; }
     }
 
+    /// Higher-order terms omitted by the linearized XYZ point residual on a Newton step.
+    /// For trial fraction s the residual is exactly C + s Jd + s² q.
+    fn step_work(&self, eqs: &[Eq], delta: &[f64], dt: f64) -> [f64; 3] {
+        let block = &eqs[self.at..self.at + 3];
+        let mut slope = DVec3::ZERO;
+        let mut remainder = DVec3::ZERO;
+        for (side, &body) in block[0].local.iter().enumerate() {
+            if body == FIXED { continue; }
+            let at = 6 * body as usize;
+            let linear = DVec3::from_slice(&delta[at..]);
+            let spin = DVec3::from_slice(&delta[at + 3..]);
+            let sign = if side == 0 { -1.0 } else { 1.0 };
+            slope += sign * linear;
+            for axis in 0..3 {
+                slope[axis] += spin.dot(DVec3::from_slice(&block[axis].j[side][3..]));
+            }
+            remainder += sign * spin.cross(spin.cross(self.levers[side]));
+        }
+        remainder *= 0.5 * dt;
+        let mut work = [0.0; 3];
+        for (axis, eq) in block.iter().enumerate() {
+            let q = remainder[axis];
+            work[0] -= eq.p * q;
+            work[1] += eq.k * slope[axis] * q;
+            work[2] += 0.5 * eq.k * q * q;
+        }
+        work
+    }
+
+    pub(super) fn limit_step(pivots: &[Self], eqs: &[Eq], rhs: &[f64], delta: &mut [f64], dt: f64) {
+        if pivots.is_empty() { return; }
+        let mut work = [0.0; 3];
+        for pivot in pivots {
+            for (sum, value) in work.iter_mut().zip(pivot.step_work(eqs, delta, dt)) { *sum += value; }
+        }
+        if work == [0.0; 3] { return; }
+        let descent: f64 = rhs.iter().zip(delta.iter()).map(|(r, d)| r * d).sum();
+        let fraction = super::linear::step_fraction(descent, work);
+        if fraction == 0.0 {
+            delta.fill(0.0);
+        } else if fraction < 1.0 {
+            for v in delta { *v *= fraction; }
+        }
+    }
+
     pub(super) fn restore(&self, eqs: &mut [Eq], rows: &[Row]) {
         for (eq, target) in eqs[self.at..self.at + 3].iter_mut().zip(self.target) {
             let Write::Row(i) = eq.write else { unreachable!() };

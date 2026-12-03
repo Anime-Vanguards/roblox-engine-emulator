@@ -3,6 +3,19 @@
 //! coupled pair (`Direct_TwoBody`), and block-Jacobi preconditioned conjugate residuals over the whole island for three
 //! or more bodies (`Iterative_PCR`, `Iterative_PCR_SIMD`), stopping at relative 0.01 or absolute 0.001.
 
+/// Backtrack a Newton direction when the quadratic row residual adds more work
+/// than the linear model removes. The three coefficients multiply s², s³ and s⁴.
+pub(super) fn step_fraction(descent: f64, work: [f64; 3]) -> f64 {
+    if work == [0.0; 3] { return 1.0; }
+    if !descent.is_finite() || descent <= 0.0 || !work.iter().all(|v| v.is_finite()) { return 0.0; }
+    let [quadratic, cubic, quartic] = work;
+    let mut s = 1.0;
+    while s * (quadratic + s * (cubic + s * quartic)) > (1.0 - 0.5 * s) * descent {
+        s *= 0.5;
+    }
+    s
+}
+
 /// Solve the symmetric positive definite `a` x = b in place (b becomes x) by Cholesky. `n` is the order, `a` row-major.
 /// Returns false when the matrix is not positive definite; b is then left as it was.
 pub(super) fn cholesky(a: &mut [f64], b: &mut [f64], n: usize) -> bool {

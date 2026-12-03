@@ -357,3 +357,42 @@ fn nextgen_offset_socket_matches_the_point_velocity_and_impulse_of_both_ends() {
     }
     assert!(point_velocities[0].distance(point_velocities[1]) < 5e-6);
 }
+
+#[test]
+fn nextgen_bridge_with_two_fixed_ends_keeps_its_hinged_planks_on_the_span() {
+    // Both ends of nextgen-mech/footbridge-crossing hold a taut chain.
+    // The undamped nonlinear point step sent Plank3 outside the span by PH4.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        local previous
+        for i = 0, 13 do
+            local p = Instance.new("Part")
+            p.Name = "Plank" .. i
+            p.Size = Vector3.new(if i == 0 then 2 else 1.96, 0.5, 6)
+            p.Position = Vector3.new(2 * i - 13, 12, 0)
+            p.Anchored, p.Parent = i == 0 or i == 13, workspace
+            if previous then
+                local a, b = Instance.new("Attachment", previous), Instance.new("Attachment", p)
+                a.Position, b.Position = Vector3.xAxis, -Vector3.xAxis
+                a.Orientation, b.Orientation = Vector3.yAxis * 90, Vector3.yAxis * 90
+                local joint = Instance.new("HingeConstraint")
+                joint.Attachment0, joint.Attachment1, joint.Parent = a, b, previous
+            end
+            previous = p
+        end
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size = Enum.PartType.Ball, Vector3.one * 2
+        ball.Position, ball.Parent = Vector3.new(-8, 15, 0), workspace
+        ball.AssemblyLinearVelocity = Vector3.xAxis * 16
+    "#);
+    for _ in 0..12 {
+        frames(&vm, &engine, 1);
+        run(&vm, &engine, r#"
+            for i = 1, 12 do
+                local p = workspace["Plank" .. i].Position
+                assert((p - Vector3.new(2 * i - 13, 12, 0)).Magnitude < 3, tostring(p))
+            end
+        "#);
+    }
+}

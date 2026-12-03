@@ -815,6 +815,7 @@ impl NextGen {
             // the matrix and only loses its force, so a body leaving a warm contact moves a fraction μ/(μ+K) of the way
             // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
             let linear_stats = Self::newton(local, eqs, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
+            point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
             for (v, delta) in local.v.iter_mut().zip(self.delta.chunks_exact(6)) {
                 for (x, d) in v.iter_mut().zip(delta) { *x += d; }
             }
