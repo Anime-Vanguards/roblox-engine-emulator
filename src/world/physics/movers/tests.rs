@@ -9,7 +9,9 @@ fn play_with_stepping(source: &str, fixed: bool) {
 }
 
 fn play_with_solver(source: &str, fixed: bool, physics_solver: Option<crate::PhysicsSolver>) {
-    let engine = Engine::new(Options { physics: true, physics_solver, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }).unwrap();
+    let mut options = Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() };
+    if let Some(solver) = physics_solver { options.physics_solver = Some(solver); }
+    let engine = Engine::new(options).unwrap();
     let lua = mlua::Lua::new();
     crate::lua::start(&lua, &engine).unwrap();
     if physics_solver == Some(crate::PhysicsSolver::NextGeneration) {
@@ -101,6 +103,32 @@ fn nextgen_primary_parallel_tracks_both_transverse_speeds() {
         local actual = p.AssemblyAngularVelocity
         near(actual-axis*axis:Dot(actual),target)
     "#, false, Some(crate::PhysicsSolver::NextGeneration));
+}
+
+#[test]
+fn nextgen_rigid_primary_closes_the_full_angular_error() {
+    // In Studio 0.749 the rigid Parallel arm closed a 0.4-radian error in one
+    // fine start while the rigid AllAxes arm advanced about 0.052 radians.
+    play_with_solver(r#"
+        local function align(mode, y)
+            local p, first = body(V(0,y,0))
+            local c = Instance.new("AlignOrientation")
+            c.Mode = Enum.OrientationAlignmentMode.OneAttachment
+            c.AlignType = mode
+            c.Attachment0 = first
+            c.CFrame = CFrame.Angles(0,0,0.4)
+            c.MaxTorque, c.RigidityEnabled = 0, true
+            c.Parent = p
+            return p
+        end
+        local all = align(Enum.AlignType.AllAxes, 10)
+        local parallel = align(Enum.AlignType.PrimaryAxisParallel, 20)
+        step:Wait()
+        local fullTurn = math.atan2(parallel.CFrame.XVector.Y, parallel.CFrame.XVector.X)
+        local cappedTurn = math.atan2(all.CFrame.XVector.Y, all.CFrame.XVector.X)
+        assert(math.abs(fullTurn-0.4) < 0.006, tostring(fullTurn))
+        assert(cappedTurn > 0 and cappedTurn < 0.22, tostring(cappedTurn))
+    "#, true, Some(crate::PhysicsSolver::NextGeneration));
 }
 
 #[test]

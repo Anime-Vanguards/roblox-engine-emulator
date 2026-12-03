@@ -109,7 +109,8 @@ impl Source for Movers {
             // bounded-row penalty (spec §13). Only the legacy solver needs a startup correction.
             let feedback = if !step.next_generation && let Some(startup) = &mut entry.startup {
                 startup.apply(step, pair, cadence.dt, emitted, matches!(entry.drive, Drive::Velocity(_)))
-            } else if let Drive::Alignment(align) = &mut entry.drive && let Some(previous) = &mut align.twist_impulse {
+            } else if let Drive::Alignment(align) = &mut entry.drive && (step.next_generation || !align.rigid)
+                && let Some(previous) = &mut align.twist_impulse {
                 if emitted.len() < 2 { *previous = 0.0; }
                 emitted.len() >= 2
             } else { false };

@@ -198,7 +198,8 @@ impl Registry {
                 match (&entry.drive, &mut next) {
                     (Drive::Gyro(previous), Drive::Gyro(current)) => current.first_start = previous.first_start,
                     (Drive::Alignment(previous), Drive::Alignment(current)) => {
-                        if let (Some(last), Some(impulse)) = (previous.twist_impulse, &mut current.twist_impulse) {
+                        if previous.rigid == current.rigid
+                            && let (Some(last), Some(impulse)) = (previous.twist_impulse, &mut current.twist_impulse) {
                             *impulse = last;
                         }
                     }

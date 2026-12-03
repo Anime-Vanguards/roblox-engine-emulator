@@ -20,7 +20,7 @@ pub(super) struct Alignment {
     p: f32,
     d: f32,
     reaction: bool,
-    rigid: bool,
+    pub(super) rigid: bool,
     pub twist_impulse: Option<f32>,
 }
 
@@ -52,7 +52,7 @@ impl Alignment {
         let response = props.number(k.responsiveness);
         let (p, d) = if old { legacy_gains(props) } else { (response * response * 0.25, response) };
         let force_frame = if !old && !angular && matches!(limit, Limit::PerAxis(_)) { props.frame(k.force_relative) } else { Frame::World };
-        let primary = !rigid && matches!(goal, Goal::Orientation { kind: AlignType::Parallel, .. });
+        let primary = matches!(goal, Goal::Orientation { kind: AlignType::Parallel, .. });
         Self { goal, two: !old && props.choice(k.mode) == "TwoAttachment", force_frame, limit, p, d, rigid,
             twist_impulse: primary.then_some(0.0),
             speed: if old || rigid { f32::INFINITY } else { props.number(if angular { k.max_spin } else { k.max_velocity }).max(0.0) },
@@ -86,12 +86,12 @@ impl Alignment {
                         // as turn the body. The angular position error is 2 tan(angle/2).
                         let [_, t, u] = position_axes(y);
                         let denominator = 1.0 + x.dot(y);
-                        let error = if self.rigid || denominator <= 0.0 { normal * angle } else { axis * (2.0 / denominator) };
+                        let error = if (self.rigid && !step.next_generation) || denominator <= 0.0 { normal * angle } else { axis * (2.0 / denominator) };
                         (error, At::LineOfSight(y / aim.length()), Mat3::from_cols(t, u, y), 2, 1.0)
                     } else if kind == AlignType::Perpendicular {
                         // The perpendicular arm of 0.747 alignment has C=0.841003 and K=0.391161 at R=10.
                         (normal * (angle - std::f32::consts::FRAC_PI_2), At::Angular, Mat3::from_cols(normal, Vec3::ZERO, Vec3::ZERO), 1, -1.0)
-                    } else if step.next_generation && !self.rigid {
+                    } else if step.next_generation {
                         // 0.749 primary-axis-twist, PH3–7: both driven tangents follow the virtual
                         // PD with 2*tan(angle/2), including after reversing the initial twist.
                         let [_, tangent, other] = position_axes(x);
@@ -118,12 +118,18 @@ impl Alignment {
             if step.next_generation {
                 // Studio 0.749: four starts (one coarse, three fine) moved the
                 // 30° goal by 11.9263°, with zero angular velocity.
-                let correction = error.clamp_length_max(3.0_f32.to_radians());
+                // In the 0.749 rigidModes trace, Parallel closed 0.40374 radians
+                // toward a 0.4-radian goal in one fine start. LookAt also closed
+                // over 0.5 radians. AllAxes and Perpendicular advanced 3° per start.
+                let full_error = matches!(self.goal, Goal::Orientation { kind: AlignType::Parallel | AlignType::LookAt, .. });
+                let correction = if full_error { error } else { error.clamp_length_max(3.0_f32.to_radians()) };
                 for &axis in &axes[..dimensions] {
                     let mut row = motion.row(axis, 0.0, [f32::NEG_INFINITY, f32::INFINITY]);
                     row.error = Some(-axis.dot(correction));
+                    if full_error { row.position_cap = Some(f32::INFINITY); }
                     rows.push(row);
                 }
+                self.emit_twist(rows, motion, axes[2]);
                 return;
             }
             // Studio 0.747 alignment: a rigid 30-degree goal advanced at 12.54808 rad/s
@@ -173,18 +179,27 @@ impl Alignment {
         } else {
             basis.transpose() * wanted.clamp_length_max(self.speed)
         };
-        if let (Some(previous), Limit::Magnitude(torque)) = (self.twist_impulse, self.limit) {
+        if let (Some(_), Limit::Magnitude(torque)) = (self.twist_impulse, self.limit) {
             // Studio 0.747 movers/primary-axis-twist: both tangents reached 16 together.
             // On signed cubes and a 2 × 4 × 6 body, axial friction used about 2% of the
             // preceding physical step’s resultant tangent impulse, opposing either twist sign.
             let first = rows.len();
             Limit::PerAxis(Vec3::splat(torque)).drive(step, rows, motion, &axes[..2], command, dt);
-            let friction = 0.02 * previous;
-            if rows.len() == first + 2 && friction > 0.0 && friction.is_finite() {
-                rows.push(motion.row(axes[2], 0.0, [-friction, friction]));
-            }
+            if rows.len() == first + 2 { self.emit_twist(rows, motion, axes[2]); }
         } else {
             self.limit.drive(step, rows, motion, &axes[..dimensions], command, dt);
+        }
+    }
+
+    fn emit_twist(&self, rows: &mut Vec<Row>, motion: Axes, axis: Vec3) {
+        let Some(previous) = self.twist_impulse else { return };
+        let friction = 0.02 * previous;
+        if friction > 0.0 && friction.is_finite() {
+            // Both rigid-mode 0.749 traces add a separate force-bounded group
+            // on Parallel once the transverse rows have carried an impulse.
+            let mut row = motion.row(axis, 0.0, [-friction, friction]);
+            row.block = 1;
+            rows.push(row);
         }
     }
 }
