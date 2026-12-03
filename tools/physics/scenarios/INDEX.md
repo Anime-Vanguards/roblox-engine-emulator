@@ -561,6 +561,46 @@
 | `nextgen-mech/spring-buffer-stop` | Two coupled carts roll into a guided spring buffer. The buffer must catch both carts before returning. | `game`, `rod`, `spring` |
 | `nextgen-mech/taut-drop-control` | A unit payload hangs exactly one rope length below a fixed point at the first gravity step. | `rope`, `load` |
 | `nextgen-mech/three-line-catch` | A falling payload exhausts three unequal tethers in sequence. The shortest tether releases after the catch. | `rope`, `load` |
+| `nextgen-mech-games/belt-train-transfer` | A closed hinged belt around powered and passive rollers carries a loose parcel. | `belt`, `pulley`, `hinge`, `chaotic` |
+| `nextgen-mech-games/bowling-second-ball` | A second ball enters a four-pin cluster before the first scatter has settled. | `bowling`, `contact`, `chaotic` |
+| `nextgen-mech-games/bowling-single-pin` | The bowling spare retains the near pin and the same angled ball with its far pin removed. | `bowling`, `contact`, `control` |
+| `nextgen-mech-games/bowling-split-spare` | An angled ball hits the near pin of a widely separated spare. | `bowling`, `contact`, `chaotic` |
+| `nextgen-mech-games/bridge-hanger-loss` | The two central hangers release while a ball crosses a suspended deck. | `bridge`, `rope`, `load`, `chaotic` |
+| `nextgen-mech-games/bridge-load-crossing` | A rolling load crosses a deck supported by two sagging cables and vertical hangers. | `bridge`, `rope`, `load`, `chaotic` |
+| `nextgen-mech-games/conveyor-merge-queue` | Two feeder belts move parcels into a common discharge belt behind a retracting stop. | `conveyor`, `friction`, `chaotic` |
+| `nextgen-mech-games/counterweight-release` | A toy counterweighted lever releases its attached game token during the swing. | `lever`, `payload`, `contact` |
+| `nextgen-mech-games/counterweight-retained` | Control for the toy lever with the game token attached throughout. | `lever`, `payload`, `contact` |
+| `nextgen-mech-games/cradle-double-release` | Two adjacent bobs enter a five-bob cradle together. | `cradle`, `rope`, `contact`, `chaotic` |
+| `nextgen-mech-games/cradle-mass-defect` | A heavier center bob interrupts the pulse in a seven-bob cradle. | `cradle`, `rope`, `contact`, `chaotic` |
+| `nextgen-mech-games/cradle-single-center-hanger` | One central rope supports the same isolated bob from the same release pose. | `rope`, `cradle`, `control` |
+| `nextgen-mech-games/cradle-single-paired-hangers` | One moving bob retains the cradle’s two offset ropes with every neighbor removed. | `rope`, `cradle`, `control` |
+| `nextgen-mech-games/cutscene-debris-cascade` | A hanging canopy comes apart in three scripted cues above a stepped set. | `cutscene`, `debris`, `chaotic` |
+| `nextgen-mech-games/demolition-support-sequence` | Two timed support releases propagate through staggered loose floors. | `demolition`, `stack`, `chaotic` |
+| `nextgen-mech-games/gear-idler-reverse` | A four-gear line reverses its input while the last gear is still turning. | `gear`, `hinge`, `contact`, `chaotic` |
+| `nextgen-mech-games/gear-train-brake` | A brake on the third gear loads a moving train through the idler teeth. | `gear`, `hinge`, `contact`, `chaotic` |
+| `nextgen-mech-games/jenga-center-pull` | A slider extracts the middle block from the third tier of an eight-tier tower. | `tower`, `friction`, `chaotic` |
+| `nextgen-mech-games/jenga-edge-pull` | A slider extracts the outside block from the third tier of an eight-tier tower. | `tower`, `friction`, `chaotic` |
+| `nextgen-mech-games/jenga-single-interface` | One crossing block rests on the extracted Jenga slider. | `tower`, `friction`, `control` |
+| `nextgen-mech-games/kart-four-corner-lap` | A seatless kart follows four scripted throttle and heading commands around a square lap. | `kart`, `lap`, `actuator` |
+| `nextgen-mech-games/marble-switch-delay` | A delayed gate holds a three-marble queue at the lip of an upper track. | `marble`, `gate`, `contact`, `chaotic` |
+| `nextgen-mech-games/marble-switch-open` | Three marbles descend the upper ramp onto a lower return ramp with the gate already open. | `marble`, `gate`, `contact`, `chaotic` |
+| `nextgen-mech-games/obby-platform-transfer` | A scripted rider jumps between a horizontal shuttle and a vertical lift. | `obby`, `platform`, `prismatic`, `chaotic` |
+| `nextgen-mech-games/pendulum-double-wall` | A suspended ball enters two shallow walls in succession. | `pendulum`, `demolition`, `chaotic` |
+| `nextgen-mech-games/pendulum-loose-beam` | A suspended ball dislodges a loose lintel supported by two columns. | `pendulum`, `demolition`, `chaotic` |
+| `nextgen-mech-games/puzzle-door-command` | The pressure-door carriage receives one scripted open command with the plate and parcel removed. | `gate`, `prismatic`, `control` |
+| `nextgen-mech-games/puzzle-pressure-door` | A rolling key presses a plate that opens a sliding door for a waiting block. | `puzzle`, `gate`, `prismatic`, `chaotic` |
+| `nextgen-mech-games/pyramid-100-crown` | A loose sphere lands off center on the crown of a 100-box pyramid. | `stack`, `pyramid`, `chaotic` |
+| `nextgen-mech-games/pyramid-100-support` | A narrow strip of floor withdraws from under a 100-box pyramid. | `stack`, `pyramid`, `chaotic` |
+| `nextgen-mech-games/pyramid-gap-one-box` | A single two-stud box sits directly above the pyramid’s two-stud floor opening. | `stack`, `contact`, `control` |
+| `nextgen-mech-games/pyramid-gap-two-boxes` | A two-box column retains the pyramid’s exact-width opening and support release. | `stack`, `contact`, `control` |
+| `nextgen-mech-games/pyramid-gap-wake` | One centered cube gets downward velocity when the two-stud support strip withdraws. | `stack`, `contact`, `wake`, `control` |
+| `nextgen-mech-games/ragdoll-airborne-hip-knee` | One hip and one limited knee receive the torso impulse with the stairs and other limbs removed. | `ragdoll`, `joint`, `control` |
+| `nextgen-mech-games/ragdoll-stair-knees` | An eight-part ragdoll with limited knees falls feet first down a stair flight. | `ragdoll`, `stairs`, `joint`, `chaotic` |
+| `nextgen-mech-games/ragdoll-stair-landing` | An eight-part ragdoll takes a sideways push at the landing between perpendicular flights. | `ragdoll`, `stairs`, `joint`, `chaotic` |
+| `nextgen-mech-games/spiral-gap-stop` | A gap on the outside arm interrupts one of two counterpropagating domino fronts. | `domino`, `spiral`, `chaotic` |
+| `nextgen-mech-games/spiral-two-fronts` | A spiral starts falling at both ends, with markers on each side of the meeting point. | `domino`, `spiral`, `chaotic` |
+| `nextgen-mech-games/tower-wave-moving-tokens` | Three scripted arcade tokens cross a belt of moving target pieces at staggered times. | `game`, `wave`, `contact`, `chaotic` |
+| `nextgen-mech-games/tread-chassis-cleat` | An articulated tread carries a two-roller chassis onto a low cleat. | `vehicle`, `tread`, `hinge`, `chaotic` |
 | `perf-baseline/blast-500` | Knock down two 250-brick walls with an explosion at frame 30. | `perf`, `explosions`, `chaotic` |
 | `perf-baseline/bowl-100` | Roll 100 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
