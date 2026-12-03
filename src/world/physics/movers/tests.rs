@@ -128,6 +128,35 @@ fn nextgen_all_axes_stops_spin_transverse_to_the_goal() {
 }
 
 #[test]
+fn nextgen_rigid_position_clock_rejoins_after_the_correction() {
+    // Both r1 rigid-position-size takes: the axial torque is independent of the
+    // point correction. It distinguishes four fine steps from a single coarse step.
+    play_with_solver(r#"
+        local function drive(y, gap)
+            local p, a = body(V(0,y,0))
+            p.Size = Vector3.one
+            local c = Instance.new("AlignPosition")
+            c.Mode = Enum.PositionAlignmentMode.OneAttachment
+            c.Position, c.Attachment0 = p.Position + gap*X, a
+            c.RigidityEnabled, c.ApplyAtCenterOfMass, c.Parent = true, true, p
+            local t = Instance.new("Torque")
+            t.Torque, t.RelativeTo = 4*p.AssemblyMass*X, Enum.ActuatorRelativeTo.World
+            t.Attachment0, t.Parent = a, p
+            return p
+        end
+        local nearGoal, farGoal = drive(100, 2), drive(140, 24)
+        step:Wait()
+        assert(math.abs(nearGoal.Position.X-1.19461918) < 0.00002)
+        near(farGoal.AssemblyAngularVelocity, X*0.399871767, 0.00001)
+        step:Wait()
+        step:Wait()
+        assert(math.abs(farGoal.Position.X-3.25645995) < 0.00002)
+        near(farGoal.AssemblyAngularVelocity, X*1.19859064, 0.00001)
+        near(nearGoal.AssemblyAngularVelocity, X*1.49788642, 0.00001)
+    "#, false, Some(crate::PhysicsSolver::NextGeneration));
+}
+
+#[test]
 fn nextgen_rigid_primary_closes_the_full_angular_error() {
     // In Studio 0.749 the rigid Parallel arm closed a 0.4-radian error in one
     // fine start while the rigid AllAxes arm advanced about 0.052 radians.

@@ -82,12 +82,21 @@ impl Source for Movers {
     }
 
     fn connections(&mut self, _step: &Step<'_>, out: &mut Vec<Connection>) {
-        let registry = self.borrow();
-        for &index in &registry.activity.awake {
-            let entry = &registry.entries[index];
-            if let [Some(a), b] = entry.membership.bodies {
-                out.push(Connection { owner: entry.id, bodies: [a, b.unwrap_or(a)] });
-            }
+        out.extend(self.borrow().connections().map(|(_, connection)| connection));
+    }
+
+    fn nextgen_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        rates: &mut Vec<([rows::BodyId; 2], usize)>, corrections: &mut Vec<[rows::BodyId; 2]>) {
+        for (entry, connection) in self.borrow().connections() {
+            out.push(connection);
+            let Drive::Alignment(align) = &entry.drive else { continue };
+            let Some((world, centre)) = align.rigid_position_target() else { continue };
+            corrections.push(connection.bodies);
+            let id = connection.bodies[0];
+            let previous = step.previous_mechanism_dt(id);
+            if previous.is_some_and(|dt| dt > 1.0 / 240.0) { continue; }
+            let Some(pair) = entry.binding.resolve(step, entry.membership.bodies) else { continue };
+            if align.fine_position_start(step, pair, world, centre) { rates.push((connection.bodies, 1)); }
         }
     }
 

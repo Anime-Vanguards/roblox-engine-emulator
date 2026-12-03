@@ -61,6 +61,32 @@ impl Alignment {
             reaction: !old && props.boolean(if angular { k.reaction_torque } else { k.reaction_force }) }
     }
 
+    pub fn rigid_position_target(&self) -> Option<(Vec3, bool)> {
+        match self.goal {
+            Goal::Position { world, centre, .. } if self.rigid => Some((world, centre)),
+            _ => None,
+        }
+    }
+
+    pub fn fine_position_start(&self, step: &Step<'_>, pair: Pair, world: Vec3, centre: bool) -> bool {
+        let a = pair.driven;
+        let reference = pair.reference.filter(|_| self.two);
+        if reference.is_some_and(|b| step.inverse_mass(b.body) != 0.0)
+            || (!centre && a.pose.pos != a.centre) { return false; }
+        let error = reference.map_or(world, |b| b.pose.pos) - a.centre;
+        let Some(axis) = error.try_normalize() else { return false };
+        let inv_mass = step.inverse_mass(a.body);
+        if inv_mass <= 0.0 { return false; }
+        // Studio 0.749 rigid-position-size: the 24-stud goals start and stay fine;
+        // the 2-stud goal rejoins the world grid when its centred correction subsides.
+        // The midpoint contributes the two perpendicular moments to the mean diagonal.
+        let inertia = step.inverse_inertia(a.body);
+        let perpendicular = inertia.x_axis.x + inertia.y_axis.y + inertia.z_axis.z - axis.dot(inertia * axis);
+        let mean = 1.0 + 0.05 * error.length_squared() * perpendicular / (12.0 * inv_mass);
+        let correction = error.clamp_length_max(0.3) / (1.0 + (1.0 / 250.0 + 1e-7) * mean);
+        super::super::rows::correction_requests_fine_step(a.linear / 240.0, correction)
+    }
+
     pub fn retain_history(&mut self, previous: &Self) {
         if self.rigid != previous.rigid { return; }
         if let (Some(last), Some(impulse)) = (previous.twist_impulse, &mut self.twist_impulse) { *impulse = last; }

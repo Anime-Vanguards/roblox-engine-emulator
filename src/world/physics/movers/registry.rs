@@ -147,6 +147,14 @@ pub(super) struct Registry {
 }
 
 impl Registry {
+    pub fn connections(&self) -> impl Iterator<Item = (&Entry, rows::Connection)> {
+        self.activity.awake.iter().filter_map(|&index| {
+            let entry = &self.entries[index];
+            let [Some(a), b] = entry.membership.bodies else { return None };
+            Some((entry, rows::Connection { owner: entry.id, bodies: [a, b.unwrap_or(a)] }))
+        })
+    }
+
     pub fn bodies_changed(&mut self, step: &Step<'_>, changes: &[BodyChange]) {
         self.activity.changed(step, changes, &mut self.entries, &self.by_id);
     }
