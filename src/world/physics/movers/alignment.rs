@@ -187,7 +187,13 @@ impl Alignment {
             Limit::PerAxis(Vec3::splat(torque)).drive(step, rows, motion, &axes[..2], command, dt);
             if rows.len() == first + 2 { self.emit_twist(rows, motion, axes[2]); }
         } else {
-            self.limit.drive(step, rows, motion, &axes[..dimensions], command, dt);
+            // Studio 0.749's four soft orientation modes report a bounded constraint
+            // with zero coupled projections. Vector LinearVelocity reports one.
+            let limit = match (step.next_generation, self.limit) {
+                (true, Limit::Magnitude(torque)) => Limit::PerAxis(Vec3::splat(torque)),
+                _ => self.limit,
+            };
+            limit.drive(step, rows, motion, &axes[..dimensions], command, dt);
         }
     }
 
