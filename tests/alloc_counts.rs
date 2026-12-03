@@ -60,6 +60,7 @@ fn peak_during(work: impl FnOnce()) -> i64 {
     PEAK.with(Cell::get) - before
 }
 
+/// Runs a synchronous measurement or witness and propagates script assertions.
 fn run(emulator: &roblox_engine_emulator::Emulator, name: &str, source: &str) {
     use roblox_engine_emulator::lua::globals::CallOutcome;
     if let CallOutcome::Failed(message, trace) = emulator.run(name, source).unwrap().outcome().unwrap() {
@@ -202,6 +203,64 @@ mod loopback_alloc {
         let (server, client, session) = (idle_allocations(&server, 100), idle_allocations(&client, 100), idle_allocations(&session, 100));
         eprintln!("allocations over 100 idle frames (3 clients): server {server}, client {client}, session {session}");
         assert!(session <= server + 3 * client, "the 3-client session allocated {session} where its engines alone allocate {server} + 3 * {client}");
+    }
+
+    #[test]
+    fn humanoid_walking_and_sleeping_allocate_nothing_per_frame() {
+        let make = || {
+            let opts = Options { physics: true, ..options(RunContext::Server) };
+            Emulator::start(Engine::new(opts).unwrap(), &ProjectSpec::default()).unwrap()
+        };
+        let (empty, rig) = (make(), make());
+        run(&rig, "Rider", r#"
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored = Vector3.new(400, 1, 24), Vector3.new(0, -0.5, 0), true
+            floor.Parent = workspace
+            local m = Instance.new("Model")
+            local r = Instance.new("Part")
+            r.Name, r.Size, r.Position, r.CanCollide = "HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), false
+            r.Parent = m
+            local h = Instance.new("Humanoid")
+            h.RigType, h.RequiresNeck, h.HipHeight, h.AutoRotate = Enum.HumanoidRigType.R6, false, 2, false
+            h.Parent, m.Parent = m, workspace
+        "#);
+        let background = idle_allocations(&empty, 100);
+        let asleep = idle_allocations(&rig, 100);
+        run(&rig, "StartWalking", r#"
+            local h, root = workspace.Model.Humanoid, workspace.Model.HumanoidRootPart
+            assert(workspace:GetNumAwakeParts() == 1 and h.FloorMaterial ~= Enum.Material.Air)
+            assert(root.AssemblyLinearVelocity.Magnitude < 0.001)
+            h:Move(Vector3.xAxis)
+        "#);
+        let walking = idle_allocations(&rig, 100);
+        run(&rig, "ObserveWalker", r#"
+            local r = workspace.Model.HumanoidRootPart
+            assert(r.AssemblyLinearVelocity.X == 16 and r.Position.X > 25)
+        "#);
+        run(&rig, "MeshFloor", r#"
+            local assets = game:GetService("AssetService")
+            local mesh = assets:CreateEditableMesh()
+            local vertices = {}
+            for _, p in {Vector3.new(-200, 0.5, -36), Vector3.new(-200, 0.5, 36),
+                Vector3.new(200, 0.5, 0), Vector3.new(0, -0.5, 0)} do
+                table.insert(vertices, mesh:AddVertex(p))
+            end
+            for _, face in {{1,2,3}, {1,4,2}, {2,4,3}, {3,4,1}} do
+                mesh:AddTriangle(vertices[face[1]], vertices[face[2]], vertices[face[3]])
+            end
+            local floor = assets:CreateMeshPartAsync(Content.fromObject(mesh))
+            floor.Anchored, floor.Material, floor.Position = true, Enum.Material.Metal, Vector3.new(0, -0.5, 0)
+            workspace.Part:Destroy()
+            floor.Parent = workspace
+        "#);
+        let mesh_walking = idle_allocations(&rig, 100);
+        run(&rig, "ObserveMeshWalker", r#"
+            local model = workspace.Model
+            assert(model.Humanoid.FloorMaterial == Enum.Material.Metal)
+            assert(model.HumanoidRootPart.AssemblyLinearVelocity.X == 16 and model.HumanoidRootPart.Position.X > 65)
+        "#);
+        eprintln!("allocations over 100 frames: empty {background}, asleep {asleep}, walking {walking}, mesh {mesh_walking}");
+        assert_eq!((background, asleep, walking, mesh_walking), (0, 0, 0, 0));
     }
 
     #[test]

@@ -873,7 +873,7 @@ mod tests {
             let mass = crate::world::gravity::Body { mass: 1.0, centre: pose.pos, inertia: glam::Mat3::IDENTITY };
             let body = bodies.add(part(3), &[id], mass, i == 0);
             bodies.meta[body].stride = stride;
-            bodies.shapes.push(Collider { body, part: id, serial: id.index, entered: 0, shape: Shape::Ball { r: 0.5 }, local: Pose::IDENTITY,
+            bodies.shapes.push(Collider { body, part: id, serial: id.index, entered: 0, shape: Shape::Ball { r: 0.5 }, floor_geometry: crate::world::physics::body::FloorGeometry::Collider, local: Pose::IDENTITY,
                 from_body: Pose::IDENTITY, pose, part_index: i, centre: pose.pos, half: Vec3::splat(0.5), group: 0, mask: 0,
                 collidable: true, can_touch: true, interested: true, material: Material::from_properties([1.0; 6]) });
         }

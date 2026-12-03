@@ -16,11 +16,24 @@ const CONTACT_QUIET_TIME: f32 = 124.0 / 240.0;
 const FREE_QUIET_TIME: f32 = 127.0 / 240.0;
 const NONE: usize = usize::MAX;
 
+#[derive(Clone, Copy)]
+struct Support {
+    first: BodyId,
+    floor: BodyId,
+    previous: BodyId,
+    next: BodyId,
+}
+
+impl Support {
+    const EMPTY: Self = Self { first: NONE, floor: NONE, previous: NONE, next: NONE };
+}
+
 #[derive(Default)]
 pub(super) struct Sleep {
     group: Vec<BodyId>,
     head: Vec<BodyId>,
     next: Vec<BodyId>,
+    supports: Vec<Support>,
     pub changed: Vec<BodyId>,
 }
 
@@ -30,6 +43,7 @@ impl Sleep {
             self.group.resize(count, NONE);
             self.head.resize(count, NONE);
             self.next.resize(count, NONE);
+            self.supports.resize(count, Support::EMPTY);
         }
     }
 
@@ -38,9 +52,16 @@ impl Sleep {
     pub fn wake(&mut self, bodies: &mut Bodies, id: BodyId, events: &mut Events) -> bool {
         let root = self.group[id];
         bodies.meta[id].quiet = 0.0;
-        if root == NONE { return false; }
-        self.release(bodies, root, false, None, events);
-        true
+        let mut woke = root != NONE;
+        if woke { self.release(bodies, root, false, None, events); }
+        while self.supports[id].first != NONE {
+            let rider = self.supports[id].first;
+            let group = self.group[rider];
+            debug_assert_ne!(group, NONE);
+            self.release(bodies, group, false, None, events);
+            woke = true;
+        }
+        woke
     }
 
     pub fn recheck(&mut self, bodies: &mut Bodies, id: BodyId, events: &mut Events) -> bool {
@@ -70,6 +91,7 @@ impl Sleep {
         let mut current = self.head[root];
         self.head[root] = NONE;
         while current != NONE {
+            self.detach_rider(current);
             self.group[current] = NONE;
             bodies.meta[current].recheck = keep_quiet;
             bodies.meta[current].rate_change = rate_change;
@@ -93,6 +115,7 @@ impl Sleep {
                 self.changed.push(id);
                 self.next[id] = self.head[root];
                 self.head[root] = id;
+                self.attach_rider(bodies, id);
                 if bodies.observed {
                     bodies.changes.push(super::rows::BodyChange { body: id, root: bodies.meta[id].root, kind: super::rows::BodyChangeKind::Slept });
                 }
@@ -104,6 +127,24 @@ impl Sleep {
             }
         }
         changed
+    }
+
+    fn attach_rider(&mut self, bodies: &Bodies, rider: BodyId) {
+        let Some(floor) = bodies.meta[rider].support.filter(|&id| bodies.inv_mass[id] == 0.0) else { return };
+        let first = self.supports[floor].first;
+        if first != NONE { self.supports[first].previous = rider; }
+        self.supports[rider].floor = floor;
+        self.supports[rider].next = first;
+        self.supports[floor].first = rider;
+    }
+
+    fn detach_rider(&mut self, rider: BodyId) {
+        let link = self.supports[rider];
+        if link.floor == NONE { return; }
+        if link.previous == NONE { self.supports[link.floor].first = link.next; }
+        else { self.supports[link.previous].next = link.next; }
+        if link.next != NONE { self.supports[link.next].previous = link.previous; }
+        self.supports[rider] = Support { first: link.first, ..Support::EMPTY };
     }
 
     pub fn finish(&mut self, bodies: &mut Bodies, islands: &mut Islands, dt: f32, gravity: Vec3) -> bool {
@@ -124,22 +165,6 @@ impl Sleep {
             let quiet_time = if m.contact { CONTACT_QUIET_TIME } else { FREE_QUIET_TIME };
             islands.quiet[root] &= m.quiet >= quiet_time;
         }
-        let mut changed = false;
-        for &id in &bodies.awake {
-            let root = islands.root(id);
-            if islands.quiet[root] {
-                self.group[id] = root;
-                self.changed.push(id);
-                self.next[id] = self.head[root];
-                self.head[root] = id;
-                if bodies.observed {
-                    bodies.changes.push(super::rows::BodyChange { body: id, root: bodies.meta[id].root, kind: super::rows::BodyChangeKind::Slept });
-                }
-                bodies.velocity.linear[id] = Vec3::ZERO;
-                bodies.velocity.spin[id] = Vec3::ZERO;
-                changed = true;
-            }
-        }
-        changed
+        self.put_quiet_islands_to_sleep(bodies, islands, false)
     }
 }

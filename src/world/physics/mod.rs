@@ -6,6 +6,7 @@ mod constraints;
 mod contact;
 mod endpoint;
 pub(crate) mod events;
+pub(super) mod humanoid;
 mod island;
 mod ldl;
 mod movers;
@@ -343,11 +344,13 @@ fn part_colliders(state: &State, part: &query::Solid, mut emit: impl FnMut(Shape
     emit(shape, Pose::IDENTITY, Vec3::ZERO, half);
 }
 
-fn collision_filter(state: &State, part: InstanceId, name: NameId, masks: &[u32]) -> (u32, u32) {
+fn group_index(state: &State, part: InstanceId, name: NameId) -> Option<usize> {
     let group = state.dom.number(part, name).unwrap_or(0.0);
-    if (0.0..masks.len() as f64).contains(&group) {
-        (1u32 << group as usize, masks[group as usize])
-    } else { (0, u32::MAX) }
+    (0.0..f64::from(u32::BITS)).contains(&group).then_some(group as usize)
+}
+
+fn collision_filter(state: &State, part: InstanceId, name: NameId, masks: &[u32]) -> (u32, u32) {
+    group_index(state, part, name).map_or((0, u32::MAX), |g| (1 << g, masks[g]))
 }
 
 fn rim(shape: &query::Shape, half: Vec3) -> f32 {
@@ -497,8 +500,10 @@ impl Physics {
                     radius = radius.max((at.pos + at.rot * centre).length() + extent);
                     let pose = Pose { pos: mass.centre + at.pos, rot: at.rot };
                     p.colliders.push(Collider { body: 0, part: member, serial: state.dom.at(member).serial, entered, part_index: index, shape, local,
-                        from_body: at, pose, centre, half, group, mask, material, collidable, can_touch, interested });
+                        from_body: at, pose, centre, half, group, mask, material, floor_geometry: body::FloorGeometry::Collider,
+                        collidable, can_touch, interested });
                 });
+                body::MeshFloor::bind(state, &solid, &mut p.colliders[start..]);
             }
             p.ranges.push(start..p.colliders.len());
         }
@@ -769,6 +774,7 @@ impl Physics {
         for &id in &self.reframed {
             b.endpoints.mark_root(b.meta[id].root);
             self.broad.wake_neighbours(b, id);
+            self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
             let range = b.meta[id].parts.clone();
             let parts = &b.parts[range.clone()];
             let masses = &b.part_mass[range.clone()];
@@ -794,8 +800,6 @@ impl Physics {
                 if !followers.is_empty() && (input.linear != Vec3::ZERO || input.spin != Vec3::ZERO) {
                     gravity::hold(state, setup, root, followers);
                 }
-            } else {
-                self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
             }
             b.set_frame(id, body);
             let mut radius = 0.0_f32;
@@ -833,6 +837,7 @@ impl Physics {
             m.through = schedule.slice;
             m.contact = false;
             m.constrained = false;
+            m.support = None;
             let parts = &b.parts[m.parts.clone()];
             m.held = m.world == workspace && !gravity::within_reach(state, setup, parts, m.root, stream, &self.foci, &mut self.spheres);
             if m.held { continue; }
@@ -1169,7 +1174,7 @@ impl Physics {
         removed
     }
 
-    fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, schedule: rows::Schedule) {
+    fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, schedule: rows::Schedule, steady_scene: bool) {
         let (dt, steps) = (schedule.frame_dt, schedule.count);
         let workspace = engine.world().workspace;
         if let Some(value) = state.dom.number(workspace, self.names.gravity).map(|g| g as f32).filter(|g| g.is_finite()) { self.gravity = value; }
@@ -1177,15 +1182,15 @@ impl Physics {
         self.prepared = 0;
         self.bodies.drive_samples.expire(schedule.first);
         if !self.fallen.invalid_mass.items.is_empty() { self.fallen.retire_invalid_mass(engine, state, setup, &self.bodies); }
+        self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
         if !self.events.changed_parts.is_empty() {
-            self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
             self.broad.changed_touches(&self.bodies, &self.sleep, &self.events.changed_parts, self.events.touch_groups(state, workspace));
             self.events.sample(&self.bodies, &self.broad.touch_pairs, &self.broad.exclusions, state.sched.frame, events::TouchSample::Start, None);
             self.events.changed_parts.clear();
         }
         if self.bodies.awake.is_empty() {
             self.nextgen.written.clear();
-            self.sources.notify(state, &mut self.bodies, schedule);
+            self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
             self.events.finish(state, &self.bodies, &self.sleep);
             return;
         }
@@ -1198,15 +1203,15 @@ impl Physics {
         let fixed = self.fixed(state, workspace);
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule };
         self.prepare(state, setup, frame);
-        self.sources.notify(state, &mut self.bodies, schedule);
+        self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
         self.sources.clear_rows();
-        self.sources.connect(state, &self.bodies, schedule);
+        self.sources.connect(state, &self.bodies, &self.broad, schedule);
         let parallel_step = parallel::begin_step();
         self.gather(state, setup, frame, false);
         self.mechanism_rates(state, frame);
         self.sources.world_clock.reset(fixed);
-        self.sources.notify(state, &mut self.bodies, schedule);
-        if steps > 0 { self.sources.emit(state, &self.bodies, schedule); }
+        self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
+        if steps > 0 { self.sources.emit(state, &self.bodies, &self.broad, schedule); }
         let before = self.bodies.awake.len();
         if self.row_endpoints() {
             self.gather(state, setup, frame, false);
@@ -1221,6 +1226,7 @@ impl Physics {
             let coarse_decay = (-0.051295 * 4.0 * h).exp();
             let damping = |stride| match stride { 1 => decay, 2 => half_decay, _ => coarse_decay };
             let mut escaped = false;
+            let pair_translations = humanoid::translation::enabled(state);
             for substep in 0..steps {
                 let schedule = rows::Schedule { slice: substep, ..schedule };
                 let tick = Substep { index: schedule.first.wrapping_add(substep), dt: h, gravity: g };
@@ -1239,8 +1245,8 @@ impl Physics {
                     let already_awake = self.bodies.awake.len();
                     if escaped { self.gather(state, setup, remaining, true); }
                     if emit {
-                        self.sources.notify(state, &mut self.bodies, schedule);
-                        self.sources.emit(state, &self.bodies, schedule);
+                        self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
+                        self.sources.emit(state, &self.bodies, &self.broad, schedule);
                         if self.row_endpoints() {
                             self.gather(state, setup, remaining, true);
                             self.row_endpoints();
@@ -1292,12 +1298,16 @@ impl Physics {
                     let id = b.awake[i];
                     if !b.meta[id].near { continue; }
                     let Some((stride, dt)) = tick.duration(b.meta[id].clock()) else { continue };
-                    b.integrate_pose(id, dt);
+                    if pair_translations && b.meta[id].pair_epoch != b.pair_epoch
+                        && let Some(origin) = humanoid::translation::completed(state, id, tick.index) {
+                        b.integrate_pose_from(id, origin, 2.0 * dt, dt);
+                    } else { b.integrate_pose(id, dt); }
                     b.meta[id].through = substep + stride;
                     if !escaped && substep + stride < steps && (b.meta[id].contact || b.meta[id].constrained) {
                         escaped = self.broad.escaped(b, id, dt, g);
                     }
                 }
+                if !next_generation && steady_scene && !escaped && humanoid::steady::after_substep(state, b, &self.broad, h, substep, steps) { break; }
             }
         }
         // Release warm physics workers before free-flight finalization, sleep, and single-threaded DOM write-back.
@@ -1330,6 +1340,7 @@ impl Physics {
             b.meta[id].recheck = false;
             b.meta[id].quiet = 0.0;
         }
+        if steps > 0 { self.sources.record_support(b); }
         self.sleep_changed |= if next_generation { nextgen::sleep(&mut self.sleep, b, &mut self.islands, dt, g) } else { self.sleep.finish(b, &mut self.islands, dt, g) };
         self.events.finish(state, b, &self.sleep);
         let height = self.fallen.height(state, workspace);
@@ -1554,6 +1565,7 @@ impl FlightShape {
 pub(crate) fn step(engine: &Engine, delta: f64) -> bool {
     let start = engine.state.borrow().physics.as_ref().filter(|scene| scene.timings.is_some()).map(|scene| (Instant::now(), scene.clock.next));
     let (skipped, signals_pending) = simulate(engine, delta);
+    humanoid::publish(engine);
     if let Some((start, first_fine_tick)) = start {
         let wall_ns = start.elapsed().as_nanos() as u64;
         let mut state = engine.state.borrow_mut();
@@ -1581,12 +1593,15 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
     if topology { scene.collect_topology(engine, &mut state); }
     let skipped = !scene.has_work();
     if !skipped {
+        let steady_scene = !topology && !scene.masks_changed && scene.pending.items.is_empty() && scene.reframed.is_empty()
+            && !scene.sleep_changed && scene.conveyors.items.is_empty() && scene.bodies.changes.is_empty() && !scene.sources.pending()
+            && !scene.bodies.awake.iter().any(|&id| scene.bodies.meta[id].refresh);
         scene.edits(engine, &mut state, &setup);
         scene.update_poses(engine, &mut state, &setup);
         scene.resolve_endpoints(engine, &mut state);
         if schedule.count > 0 {
             if !scene.conveyors.items.is_empty() { scene.keep_conveyor_motion(engine, &mut state, &setup); }
-            scene.advance(engine, &mut state, &setup, schedule);
+            scene.advance(engine, &mut state, &setup, schedule, steady_scene);
             scene.sources.end_frame(&mut state);
         }
     }
@@ -1655,7 +1670,7 @@ mod tests {
         let mut make_box = |index, half, pos| {
             let part = InstanceId { index, generation: 1 };
             let body = bodies.add(world, &[part], gravity::Body { mass: 8.0, centre: pos, inertia: Mat3::IDENTITY }, false);
-            Collider { body, part, serial: index, entered: 0, shape: Shape::Box { half }, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
+            Collider { body, part, serial: index, entered: 0, shape: Shape::Box { half }, floor_geometry: body::FloorGeometry::Collider, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
                 pose: Pose { pos, rot: Mat3::IDENTITY }, part_index: 0, centre: Vec3::ZERO, half, group: 0, mask: 0,
                 collidable: true, can_touch: true, interested: false, material: Material::from_properties([0.0; 6]) }
         };

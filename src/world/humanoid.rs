@@ -1,4 +1,4 @@
-//! Humanoids without a physics solver: health and death, the states a script asks for, and MoveTo's clock. Measured in
+//! Humanoid health, death, script-requested states and MoveTo's clock. Measured in
 //! roblox-sim's 0.747.0.7471481 playing client and server, script identity 2 (tools/parity/probes/humanoid_damage.luau,
 //! humanoid_death.luau, humanoid_states.luau, humanoid_root.luau, humanoid_move_to.luau and loopback/humanoid_replication.luau,
 //! each captured twice; a client and a server alike unless said):
@@ -59,11 +59,10 @@
 //!   "LeftUpperLeg" and "RightUpperLeg") directly under the Humanoid's parent, wherever it is; a write is cast and changes nothing,
 //!   no Changed. (tools/parity/probes/humanoid_limbs.luau)
 //!
-//! What a client does beyond this is physics: which state a character that is free to move goes to next (Freefall, Landed, Climbing,
-//! Swimming, getting up), and the walk. ree does not simulate it: such a character stands where it is, its state stays where the
-//! rules above leave it, and a read of it, a request for one, a MoveTo or a Move that would walk and a jump report themselves (Output
-//! `missing`: "Humanoid.GetState (a state physics decides)", "Humanoid.ChangeState (a state physics decides)", "Humanoid.MoveTo (the
-//! walk)", "Humanoid.Move (the walk)", "Humanoid.Jump (the jump)").
+//! During physics-enabled play, the motor in [`super::physics::humanoid`] consumes accepted input
+//! and returns floor, ladder and motion observations for the next state transition. With physics
+//! disabled, freely moving characters keep the state set here, and methods requiring simulation
+//! report the original missing behavior.
 
 use std::rc::Rc;
 
@@ -71,7 +70,7 @@ use glam::{Affine3A, Vec3};
 use mlua::prelude::*;
 use rustc_hash::FxHashMap;
 
-use super::{camera, frame, joints, parts};
+use super::{camera, frame, joints, parts, physics::humanoid::WalkInput};
 use crate::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State, instance as core,
     lua::{Args, Flow, Ret, convert, enum_item_value, instance_value, none, raise, values},
@@ -86,22 +85,22 @@ use crate::{
 mod tests;
 
 // Enum.HumanoidStateType's values
-const FALLING_DOWN: u8 = 0;
-const RAGDOLL: u8 = 1;
-const GETTING_UP: u8 = 2;
-const JUMPING: u8 = 3;
-const SWIMMING: u8 = 4;
-const FREEFALL: u8 = 5;
-const FLYING: u8 = 6;
-const LANDED: u8 = 7;
-const RUNNING: u8 = 8;
+pub(super) const FALLING_DOWN: u8 = 0;
+pub(super) const RAGDOLL: u8 = 1;
+pub(super) const GETTING_UP: u8 = 2;
+pub(super) const JUMPING: u8 = 3;
+pub(super) const SWIMMING: u8 = 4;
+pub(super) const FREEFALL: u8 = 5;
+pub(super) const FLYING: u8 = 6;
+pub(super) const LANDED: u8 = 7;
+pub(super) const RUNNING: u8 = 8;
 const RUNNING_NO_PHYSICS: u8 = 10;
 const STRAFING_NO_PHYSICS: u8 = 11;
-const CLIMBING: u8 = 12;
-const SEATED: u8 = 13;
-const PLATFORM_STANDING: u8 = 14;
-const DEAD: u8 = 15;
-const PHYSICS: u8 = 16;
+pub(super) const CLIMBING: u8 = 12;
+pub(super) const SEATED: u8 = 13;
+pub(super) const PLATFORM_STANDING: u8 = 14;
+pub(super) const DEAD: u8 = 15;
+pub(super) const PHYSICS: u8 = 16;
 const NONE: u8 = 18;
 
 /// How long a MoveTo walks before MoveToFinished(false), and how near the point ends it (measured: 0.99 studs does, 1 does not)
@@ -181,11 +180,12 @@ struct Kept {
     jump: bool,
     /// MoveDirection is not none (Move alone sets it)
     moving: bool,
+    move_fraction: f32,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Kept { placed: false, state: RUNNING, fresh: true, owned: false, healthy: [false; 2], asked: None, lived: false, neck: false, root: None, joint: None, unevaluated: None, disabled: 0, walk: None, jump: false, moving: false }
+        Kept { placed: false, state: RUNNING, fresh: true, owned: false, healthy: [false; 2], asked: None, lived: false, neck: false, root: None, joint: None, unevaluated: None, disabled: 0, walk: None, jump: false, moving: false, move_fraction: 1.0 }
     }
 }
 
@@ -206,6 +206,10 @@ struct Walk {
 /// The engine's Humanoids (State.humanoids).
 #[derive(Default)]
 pub struct Humanoids {
+    pub(super) control: Option<super::physics::humanoid::Handle>,
+    pub(super) seats: Option<super::physics::humanoid::seat::Seats>,
+    pub(super) scales: super::physics::humanoid::scale::Changes,
+    pub(super) detached_heads: Vec<(InstanceId, InstanceId)>,
     names: Option<Rc<Names>>,
     kept: FxHashMap<InstanceId, Kept>,
     /// Those in the Workspace, in the order they came
@@ -442,12 +446,13 @@ fn fire(state: &mut State, id: InstanceId, event: NameId, args: Vec<Value>) {
 /// The event of a state left (`on` false) or entered: a speed for Running (0: nothing moves here), the switch for the others, none
 /// for Swimming and Climbing at rest.
 fn state_event(state: &mut State, names: &Names, id: InstanceId, of: u8, on: bool) {
+    if matches!(of, RUNNING | CLIMBING) && super::physics::humanoid::speed_event(state, id, super::physics::humanoid::SpeedReport::State(of)) { return; }
     let Some(event) = names.events[of as usize] else { return };
     let args = match of {
         SWIMMING => return,
         RUNNING => vec![Value::Number(0.0)],
         DEAD => Vec::new(),
-        SEATED => vec![Value::Bool(on), Value::Nil],
+        SEATED => vec![Value::Bool(on), if on { super::physics::humanoid::seat::part(state, id).map_or(Value::Nil, Value::Instance) } else { Value::Nil }],
         _ => vec![Value::Bool(on)],
     };
     fire(state, id, event, args);
@@ -455,6 +460,11 @@ fn state_event(state: &mut State, names: &Names, id: InstanceId, of: u8, on: boo
 
 /// The events of a move from one state to another: the left one's, the entered one's, StateChanged.
 fn state_events(state: &mut State, names: &Names, id: InstanceId, from: u8, to: u8) {
+    // speed-boundaries: the newly active ground drive reports horizontal motion
+    // before outgoing and incoming state events. At rest it emits no speed here.
+    if state.humanoids.control.is_some() && matches!(to, RUNNING | LANDED | CLIMBING) {
+        super::physics::humanoid::speed_event(state, id, super::physics::humanoid::SpeedReport::EnterDrive);
+    }
     if to == SWIMMING && let Some(event) = names.events[SWIMMING as usize] {
         fire(state, id, event, vec![Value::Number(0.0)]);
     }
@@ -474,6 +484,7 @@ pub(crate) fn state_now(state: &State, reflection: &Reflection, id: InstanceId) 
 /// What one Humanoid's step has to do, as its properties stand.
 struct Frame {
     root: Option<InstanceId>,
+    physical: Option<super::physics::humanoid::Feedback>,
     /// A loopback run's client: the Humanoid is its server's
     copied: bool,
     server: bool,
@@ -481,10 +492,15 @@ struct Frame {
 
 /// The Humanoids' step (services/mod.rs: after PreAnimation's handlers, before Stepped's), in the order they came into the Workspace
 /// (a client's own order changes from session to session).
-pub(crate) fn step(engine: &Rc<Engine>, delta: f64) {
+pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
+    if engine.options.physics {
+        super::physics::humanoid::scale::apply(lua, engine)?;
+        super::physics::humanoid::ragdoll::restore_heads(engine);
+        if engine.options.server() { super::physics::humanoid::seat::advance(engine); }
+    }
     let (names, mut placed) = {
         let mut state = engine.state.borrow_mut();
-        let Some(names) = state.humanoids.names.clone() else { return };
+        let Some(names) = state.humanoids.names.clone() else { return Ok(()) };
         if !state.humanoids.scanned {
             state.humanoids.scanned = true;
             let workspace = engine.world().workspace;
@@ -496,7 +512,7 @@ pub(crate) fn step(engine: &Rc<Engine>, delta: f64) {
             }
         }
         if state.humanoids.placed.is_empty() {
-            return;
+            return Ok(());
         }
         (names, std::mem::take(&mut state.humanoids.placed))
     };
@@ -507,31 +523,41 @@ pub(crate) fn step(engine: &Rc<Engine>, delta: f64) {
     // (nothing above runs a script: what came meanwhile is none of them)
     placed.append(&mut state.humanoids.placed);
     state.humanoids.placed = placed;
+    Ok(())
 }
 
 /// One Humanoid's step; whether it is still in the Workspace.
 fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> bool {
     let reflection = &engine.reflection;
     let copied = crate::loopback::is_copy(engine, id);
-    let (frame, next) = {
+    let frame = {
         let mut state = engine.state.borrow_mut();
         let state = &mut *state;
         if state.dom.get(id).is_none() || !in_workspace(state, reflection, names, id) {
+            release_controller(state, id);
             if let Some(kept) = state.humanoids.kept.get_mut(&id) {
                 kept.placed = false;
             }
             return false;
         }
         let root = stepped_root(state, reflection, names, id);
-        let frame = Frame { root, copied, server: engine.options.server() };
+        let physical = state.humanoids.control.as_ref().and_then(|control| control.borrow_mut().feedback(id, delta as f32));
+        let frame = Frame { root, copied, server: engine.options.server(), physical };
         walk(state, reflection, names, id, root, delta);
         if state.dom.boolean(id, names.evaluate) == Some(false) {
+            release_controller(state, id);
             return true;
         }
-        let next = decide(state, reflection, names, id, &frame);
-        (frame, next)
+        frame
     };
+    if frame.server && let Some(chair) = frame.physical.and_then(|f| f.seat) {
+        super::physics::humanoid::seat::attach(engine, chair, id, true);
+    }
+    let next = decide(&mut engine.state.borrow_mut(), reflection, names, id, &frame);
     match next {
+        Next::Stay if frame.physical.is_some() => {
+            super::physics::humanoid::speed_event(&mut engine.state.borrow_mut(), id, super::physics::humanoid::SpeedReport::Change);
+        }
         Next::Stay => {}
         Next::Start => {
             if !frame.copied {
@@ -548,8 +574,11 @@ fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> b
         Next::Jump => {
             go(engine, names, id, &frame, JUMPING);
             // (leaving the ground is physics)
-            engine.missing(None, "Humanoid", "Jump (the jump)");
+            if !engine.options.physics { engine.missing(None, "Humanoid", "Jump (the jump)"); }
         }
+    }
+    if engine.options.physics && !frame.copied {
+        sync_controller(engine, names, id, frame.root);
     }
     // (a server's dead Humanoid: its Health goes back to 0)
     if frame.server {
@@ -593,8 +622,9 @@ fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: Instanc
     let has_neck = requires && frame.root.is_some() && neck(state, reflection, names, id);
     let sit = state.dom.boolean(id, names.sit) == Some(true);
     let platform = state.dom.boolean(id, names.platform_stand) == Some(true);
+    let mounted = frame.server && super::physics::humanoid::seat::part(state, id).is_some();
     let Some(kept) = state.humanoids.kept.get_mut(&id) else { return Next::Stay };
-    kept.owned |= free;
+    kept.owned |= free || mounted;
     kept.healthy = [frame.root.is_some() && health > 0.0, kept.healthy[0]];
     let moves = kept.owned && frame.root.is_some();
     let lost = kept.neck && !has_neck && requires;
@@ -619,7 +649,8 @@ fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: Instanc
     }
     // (a jump: Jump set, from a state that takes one, the root free to move now and something to jump with; the last two read only
     // when the rest holds)
-    let wants = kept.jump && moves && matches!(kept.state, RUNNING | SEATED | PLATFORM_STANDING) && kept.enabled(JUMPING);
+    let jump_state = matches!(kept.state, RUNNING | SEATED | PLATFORM_STANDING) || kept.state == CLIMBING && frame.physical.is_some_and(|s| s.ladder);
+    let wants = kept.jump && moves && jump_state && kept.enabled(JUMPING);
     let kept = match frame.root {
         Some(root) if wants => {
             if self::free(state, reflection, names, root) && jump_power(state, names, id) > 0.0 {
@@ -651,6 +682,9 @@ fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: Instanc
     }
     if fresh {
         return Next::Start;
+    }
+    if moves && let Some(sensors) = frame.physical {
+        return sensors.next(kept.state, kept.disabled).map_or(Next::Stay, Next::Go);
     }
     match kept.state {
         _ if !moves => Next::Stay,
@@ -688,8 +722,16 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
                 drained(engine, id);
             }
         }
+        if engine.options.physics && matches!((from, to), (_, DEAD | RAGDOLL) | (RAGDOLL, GETTING_UP) | (DEAD, RUNNING))
+            && let Some(root) = frame.root {
+            let r15 = engine.state.borrow().dom.raw_get(id, names.rig_type).and_then(Value::as_enum) == names.r15;
+            super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, to);
+        }
     }
     let mut state = engine.state.borrow_mut();
+    if !frame.copied && engine.options.physics && (to == DEAD || from == DEAD && to == RUNNING) {
+        super::physics::humanoid::death_floor(&mut state, &engine.reflection, id, to == DEAD);
+    }
     state_events(&mut state, names, id, from, to);
     send(engine, &mut state, names, id, to);
     // (a player's character dead on a server loads again RespawnTime on: services/players.rs)
@@ -723,6 +765,47 @@ fn send(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, to: u
     if engine.options.server() && engine.loopback.borrow().is_some() {
         core::raw_set_unsignalled(state, &engine.reflection, &engine.hooks.borrow(), id, names.network_state, names.item(to));
     }
+}
+
+fn release_controller(state: &mut State, id: InstanceId) {
+    if let Some(control) = state.humanoids.control.clone() {
+        control.borrow_mut().release(state, id);
+    }
+}
+
+pub(super) fn root_part(state: &State, reflection: &Reflection, id: InstanceId) -> Option<InstanceId> {
+    root_of(state, reflection, state.humanoids.names.as_ref()?, id)
+}
+
+fn sync_controller(engine: &Engine, names: &Names, id: InstanceId, root: Option<InstanceId>) {
+    let mut state = engine.state.borrow_mut();
+    let state = &mut *state;
+    let Some(control) = state.humanoids.control.clone() else { return };
+    let Some(root) = root.filter(|_| state.humanoids.kept.get(&id).is_some_and(|k| k.owned)) else {
+        control.borrow_mut().release(state, id);
+        return;
+    };
+    let kept = &state.humanoids.kept[&id];
+    let machine = kept.state;
+    let can_support = machine != FREEFALL || kept.enabled(LANDED);
+    let (direction, strength) = if kept.walk.is_some() {
+        let part = state.dom.raw_get(id, names.walk_to_part).and_then(Value::as_instance).filter(|&p| state.dom.get(p).is_some());
+        let pos = Vec3::from(frame::affine_of(state.dom.raw_get(root, names.cframe)).translation);
+        let direction = target(state, names, id, part).map_or(Vec3::ZERO, |p| Vec3::new(p.x - pos.x, 0.0, p.z - pos.z).normalize_or_zero());
+        (direction, 1.0)
+    } else {
+        let direction = state.dom.raw_get(id, names.move_direction).and_then(frame::vector_of).unwrap_or(Vec3::ZERO);
+        (direction, kept.move_fraction)
+    };
+    let walk = if direction == Vec3::ZERO { WalkInput::default() } else { WalkInput { direction, strength } };
+    if control.borrow_mut().update_input(state, id, root, machine, walk, can_support) { return; }
+    let is_r15 = state.dom.raw_get(id, names.rig_type).and_then(Value::as_enum).is_some_and(|rig| Some(rig) == names.r15);
+    let legs = if is_r15 { [None; 2] } else {
+        [b"Left Leg".as_slice(), b"Right Leg".as_slice()].map(|name| state.dom.at(id).parent.and_then(|m| part_named(state, &engine.reflection, names, m, name)))
+    };
+    let input = super::physics::humanoid::Input { id, root, state: machine, can_support, walk, legs, is_r15,
+        power_mode: state.dom.boolean(id, names.use_jump_power) != Some(false), jump: jump_power(state, names, id) as f32 };
+    control.borrow_mut().sync(engine, state, input);
 }
 
 /// Health to 0 (Changed, its signal and HealthChanged when it was not).
@@ -864,7 +947,7 @@ fn change_state(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, t
         state.humanoids.kept.entry(id).or_default().asked = Some(to);
         owned && root.is_some() && PHYSICAL.contains(&to)
     };
-    if physical && !crate::loopback::is_copy(engine, id) {
+    if physical && !engine.options.physics && !crate::loopback::is_copy(engine, id) {
         engine.missing(Some(lua), "Humanoid", "ChangeState (a state physics decides)");
     }
 }
@@ -925,7 +1008,7 @@ fn move_to(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, args: 
         }
     };
     charge(engine, names, id, price);
-    if walks && !crate::loopback::is_copy(engine, id) {
+    if walks && !engine.options.physics && !crate::loopback::is_copy(engine, id) {
         engine.missing(Some(lua), "Humanoid", "MoveTo (the walk)");
     }
     Ok(none())
@@ -970,33 +1053,42 @@ fn move_in(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, args: 
             }
             None => direction,
         };
-        let moved = walk_direction(turned);
-        core::raw_set(state, reflection, &hooks, id, names.move_direction, frame::vector_value(moved));
-        state.humanoids.kept.entry(id).or_default().moving = moved != Vec3::ZERO;
+        let walk = walk_input(turned, engine.options.physics);
+        core::raw_set(state, reflection, &hooks, id, names.move_direction, frame::vector_value(walk.direction));
+        let kept = state.humanoids.kept.entry(id).or_default();
+        kept.moving = walk.direction != Vec3::ZERO;
+        if engine.options.physics { kept.move_fraction = walk.strength; }
         // (a root free to move would walk that way)
-        moved != Vec3::ZERO
+        kept.moving
             && in_workspace(state, reflection, names, id)
             && root_of(state, reflection, names, id).is_some_and(|root| state.humanoids.kept.get(&id).is_some_and(|kept| kept.owned) || free(state, reflection, names, root))
     };
-    if walks && !crate::loopback::is_copy(engine, id) {
+    if walks && !engine.options.physics && !crate::loopback::is_copy(engine, id) {
         engine.missing(Some(lua), "Humanoid", "Move (the walk)");
     }
     Ok(none())
 }
 
-/// The MoveDirection a Move in `direction` leaves: none for a NaN or an infinite component, else each component held to ±1e6 and
-/// the unit of that in float32, none at a squared length of 1e-5 or less.
-fn walk_direction(direction: Vec3) -> Vec3 {
+/// MoveDirection and the analog strength consumed by the physics controller.
+fn walk_input(direction: Vec3, physics: bool) -> WalkInput {
     if !direction.is_finite() {
-        return Vec3::ZERO;
+        return WalkInput::default();
     }
     let held = direction.clamp(Vec3::splat(-MOVE_LIMIT), Vec3::splat(MOVE_LIMIT));
     // (in this order, as the client sums it)
     let squared = held.x * held.x + held.y * held.y + held.z * held.z;
     if squared <= MOVE_DEAD {
-        return Vec3::ZERO;
+        return WalkInput::default();
     }
-    held * (1.0 / squared.sqrt())
+    let length = squared.sqrt();
+    let unit = held * (1.0 / length);
+    if !physics { return WalkInput { direction: unit, strength: 1.0 }; }
+    // Both the gait endpoints and the earlier MoveDirection recordings resolve the
+    // last bit of the bounded unit, including (1,1,0) and the 26.565-degree input.
+    let (heading, strength) = if length > 1.0 {
+        (unit.normalize(), (held / length).length())
+    } else { (unit, length) };
+    WalkInput { direction: heading.clamp_length_max(1.0), strength }
 }
 
 /// A direction relative to a camera that looks along `look`: x to the right of the look flattened to the ground, -z along it, y
@@ -1021,6 +1113,10 @@ fn charge(engine: &Engine, names: &Names, id: InstanceId, [loose, placed]: [f64;
 
 pub(super) fn install(engine: &Rc<Engine>) {
     let reflection = engine.reflection.clone();
+    if engine.options.physics && !engine.options.edit_mode() {
+        let control = super::physics::humanoid::install(engine);
+        engine.state.borrow_mut().humanoids.control = control;
+    }
     let Some(names) = Names::new(&reflection).map(Rc::new) else { return };
     let humanoid = names.humanoid;
     {
@@ -1047,7 +1143,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
                 read_state(&state, &engine.reflection, &n, id)
             }
         };
-        if physical {
+        if physical && !engine.options.physics {
             engine.missing(Some(lua), "Humanoid", "GetState (a state physics decides)");
         } else if engine.options.edit_mode() {
             engine.missing(Some(lua), "Humanoid", "GetState");
@@ -1140,6 +1236,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let watched = [names.cframe, K::Health as NameId, K::MaxHealth as NameId, K::WalkToPoint as NameId, names.jump];
     hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| property_changed(state, &reflection, &names, id, name, edit)));
     hooks.instance_freed.push(Box::new(|state, id| {
+        release_controller(state, id);
         let humanoids = &mut state.humanoids;
         if humanoids.kept.remove(&id).is_some() {
             humanoids.placed.retain(|&placed| placed != id);

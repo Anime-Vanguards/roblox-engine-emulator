@@ -1,10 +1,10 @@
 //! One scalar velocity constraint. Body indices address the current assembly layout.
 //! The projected impulse is in mass * studs/s for a point row and torque * seconds for an angular row.
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use glam::{Mat3, Vec3};
 use crate::{Engine, InstanceId, State};
-use super::{body::Bodies, collide::Pose};
-pub use super::body::BodyId;
+use super::{body::Bodies, broad::Broad, collide::Pose};
+pub use super::body::{BodyId, Collider};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BodyChangeKind { Added, Removed, Changed, Woke, Slept }
@@ -162,6 +162,11 @@ impl Clock {
 }
 
 impl Schedule {
+    fn starts_translation_pair(self, rate_change: Option<RateChange>) -> bool {
+        let clock = Clock { stride: 2, rate_change };
+        self.slice + 1 < self.count && clock.starting(self.first + self.slice) == Some(2)
+    }
+
     pub fn idle_starts(self, fixed: bool) -> WorldStarts {
         WorldStarts { first: self.first, ends: if fixed { [self.count; 4] } else { [self.count, 0, 0, 0] } }
     }
@@ -461,13 +466,28 @@ pub struct Step<'a> {
     schedule: Schedule,
     bodies: &'a Bodies,
     world_clock: &'a WorldClock,
+    broad: &'a Broad,
+    geometry_ready: OnceCell<()>,
+    sole_source: bool,
     invalid_rotations: &'a RefCell<Vec<BodyId>>,
 }
 
-impl Step<'_> {
+impl<'a> Step<'a> {
+    fn new(state: &'a State, bodies: &'a Bodies, broad: &'a Broad, world_clock: &'a WorldClock, invalid_rotations: &'a RefCell<Vec<BodyId>>, schedule: Schedule, next_generation: bool) -> Self {
+        Self { state, bodies, broad, world_clock, invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, geometry_ready: OnceCell::new(), sole_source: false, next_generation }
+    }
+
     pub fn body(&self, part: InstanceId) -> Option<BodyId> { self.bodies.endpoint_body(part) }
     pub fn root(&self, id: BodyId) -> InstanceId { self.bodies.meta[id].root }
     pub fn cadence(&self, id: BodyId) -> Cadence { self.schedule.cadence(self.bodies.meta[id].clock()) }
+    pub(super) fn fine_tick(&self) -> usize { self.schedule.first + self.schedule.slice }
+    pub(super) fn adaptive_translation(&self) -> bool { !self.world_clock.fixed.get() }
+
+    /// Two complete numeric slices on this body's adaptive half-step grid.
+    /// A callback or a birth-rate change between those slices keeps the ordinary step.
+    pub(super) fn starts_translation_pair(&self, id: BodyId) -> bool {
+        self.schedule.starts_translation_pair(self.bodies.meta[id].rate_change)
+    }
     /// Endpoint cadence at a particular numeric slice of the current scheduler frame.
     pub fn cadence_at(&self, id: BodyId, slice: usize) -> Cadence {
         Schedule { slice, ..self.schedule }.cadence(self.bodies.meta[id].clock())
@@ -504,6 +524,28 @@ impl Step<'_> {
     pub fn inverse_inertia(&self, id: BodyId) -> Mat3 {
         if self.bodies.live(id) && self.bodies.inv_mass[id] > 0.0 { self.bodies.inv_inertia[id] } else { Mat3::ZERO }
     }
+    pub fn geometry_bounds(&self, id: BodyId) -> Option<(Vec3, Vec3)> {
+        self.geometry_ready.get_or_init(|| self.broad.prepare_geometry(self.bodies));
+        self.broad.geometry_bounds(self.bodies, id)
+    }
+    pub fn collider_bounds(&self, piece: &Collider) -> (Vec3, Vec3) { Broad::collider_bounds(piece) }
+    pub(super) fn uncoupled(&self, body: BodyId) -> bool { self.sole_source && !self.has_contact_candidate(body) }
+    pub fn upright_principal_axis(&self, id: BodyId) -> bool {
+        let up = self.bodies.inv_inertia[id].y_axis;
+        up.x == 0.0 && up.z == 0.0
+    }
+
+    /// Visit the collidable pieces whose current world bounds meet a box, excluding the
+    /// owner's assembly and other WorldRoots. Multiple pieces can belong to the same part.
+    pub fn visit_geometry(&self, owner: BodyId, lo: Vec3, hi: Vec3, visit: impl FnMut(&Collider)) {
+        self.geometry_ready.get_or_init(|| self.broad.prepare_geometry(self.bodies));
+        self.broad.visit_geometry(self.bodies, owner, lo, hi, visit);
+    }
+
+    pub(super) fn visit_floor_geometry(&self, owner: BodyId, lo: Vec3, hi: Vec3, visit: impl FnMut(&Collider)) {
+        self.geometry_ready.get_or_init(|| self.broad.prepare_geometry(self.bodies));
+        self.broad.visit_floor_geometry(self.bodies, owner, lo, hi, visit);
+    }
     pub fn velocities(&self, id: BodyId) -> (Vec3, Vec3) { (self.bodies.velocity.linear[id], self.bodies.velocity.spin[id]) }
 
     fn drive_sample(&self, id: BodyId) -> Option<&DriveSample> {
@@ -539,6 +581,7 @@ impl Step<'_> {
 
     /// True for a body participating in this step. An anchored endpoint can still have conveyor velocity.
     pub fn awake(&self, id: BodyId) -> bool { self.bodies.meta[id].prepared && !self.bodies.meta[id].held }
+    pub(super) fn scheduled(&self, id: BodyId) -> bool { self.bodies.meta[id].prepared }
 
     pub fn part_pose(&self, part: InstanceId) -> Option<Pose> {
         self.bodies.endpoint_pose(part)
@@ -569,6 +612,8 @@ pub trait Source {
     fn solved(&mut self, _rows: &[Row]) {}
     /// Publish deferred effects after all body poses and velocities have been written for this frame.
     fn end_frame(&mut self, _state: &mut State) {}
+    /// Riders linked to a floor across a gap in the most recent emission.
+    fn supports(&self) -> &[(BodyId, BodyId)] { &[] }
 }
 
 pub fn register(engine: &Engine, source: impl Source + 'static) {
@@ -630,11 +675,11 @@ impl Sources {
         self.point_starts.clear();
     }
 
-    pub fn notify(&mut self, state: &State, bodies: &mut Bodies, schedule: Schedule) {
+    pub fn notify(&mut self, state: &State, bodies: &mut Bodies, broad: &Broad, schedule: Schedule) {
         if bodies.changes.iter().any(|e| matches!(e.kind, BodyChangeKind::Removed | BodyChangeKind::Changed)) {
             self.clear_rows();
         }
-        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, next_generation: self.next_generation };
+        let step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
         if !bodies.changes.is_empty() {
             for source in &mut self.list[..self.initialized] { source.bodies_changed(&step, &bodies.changes); }
         }
@@ -654,9 +699,9 @@ impl Sources {
     }
 
     pub fn pending(&self) -> bool { self.initialized < self.list.len() }
-    pub fn connect(&mut self, state: &State, bodies: &Bodies, schedule: Schedule) {
+    pub fn connect(&mut self, state: &State, bodies: &Bodies, broad: &Broad, schedule: Schedule) {
         self.connections.clear();
-        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, next_generation: self.next_generation };
+        let step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if source.active() { source.connections(&step, &mut self.connections); }
         }
@@ -667,10 +712,12 @@ impl Sources {
             .flatten().filter(|&id| bodies.live(id) && bodies.meta[id].prepared)
             .fold(0, |mask, id| mask | bodies.meta[id].clock().emission_mask(frame))
     }
-    pub fn emit(&mut self, state: &State, bodies: &Bodies, schedule: Schedule) {
+    pub fn emit(&mut self, state: &State, bodies: &Bodies, broad: &Broad, schedule: Schedule) {
         self.clear_rows();
         self.ends.clear();
-        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, next_generation: self.next_generation };
+        let sole_source = self.list.iter().filter(|source| source.active()).take(2).count() == 1;
+        let mut step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
+        step.sole_source = sole_source;
         for source in &mut self.list {
             if source.active() { source.emit(&step, &mut self.rows); }
             self.ends.push(self.rows.len());
@@ -687,6 +734,19 @@ impl Sources {
 
     pub fn end_frame(&mut self, state: &mut State) {
         for source in &mut self.list { source.end_frame(state); }
+    }
+
+    pub fn record_support(&self, bodies: &mut Bodies) {
+        for source in &self.list {
+            if source.active() {
+                for &(rider, floor) in source.supports() {
+                    if bodies.live(rider) && bodies.live(floor) && bodies.meta[rider].prepared && !bodies.meta[rider].held
+                        && rider != floor && bodies.meta[rider].world == bodies.meta[floor].world {
+                        bodies.meta[rider].support = Some(floor);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -792,6 +852,91 @@ mod tests {
             assert!(sample.published.distance(impulse / (8.0 * 60.0)) < 1e-7);
             assert_eq!(sample.frames, 1);
         }
+    }
+}
+
+#[cfg(test)]
+mod support_tests {
+    use super::*;
+    use crate::{Engine, Options, lua, world::tests::run};
+
+    #[test]
+    fn humanoid_translation_pairs_respect_the_birth_deadline_and_callback_end() {
+        let change = Some(RateChange { tick: 4, before: 1 });
+        let starts = |first, count| (0..count).map(|slice|
+            Schedule { first, count, slice, frame_dt: count as f32 / 240.0 }.starts_translation_pair(change)
+        ).collect::<Vec<_>>();
+        assert_eq!(starts(2, 4), [false, false, true, false]);
+        assert_eq!(starts(3, 3), [false, true, false]);
+        assert_eq!(starts(6, 3), [true, false, false]);
+        assert_eq!(starts(9, 1), [false]);
+    }
+
+    struct Suspension {
+        rider: InstanceId,
+        links: Vec<(BodyId, BodyId)>,
+    }
+
+    impl Source for Suspension {
+        fn active(&self) -> bool { true }
+
+        fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+            if let Some(body) = step.body(self.rider).filter(|&id| step.awake(id)) {
+                out.push(Connection { owner: self.rider, bodies: [body; 2] });
+            }
+        }
+
+        fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
+            self.links.clear();
+            let Some(rider) = step.body(self.rider).filter(|&id| step.awake(id)) else { return };
+            let pos = step.centre(rider);
+            let mut floor = None;
+            step.visit_geometry(rider, pos - Vec3::new(0.1, 3.1, 0.1), pos - Vec3::new(-0.1, 2.9, -0.1), |piece| {
+                assert_ne!(piece.body, rider);
+                if step.inverse_mass(piece.body) == 0.0 { floor = Some(piece.body); }
+            });
+            if let Some(floor) = floor {
+                rows.push(Row::point([floor, rider], [Vec3::ZERO; 2], Vec3::Y, 0.0, [0.0, f32::INFINITY]));
+                self.links.push((rider, floor));
+            }
+        }
+
+        fn supports(&self) -> &[(BodyId, BodyId)] { &self.links }
+    }
+
+    #[test]
+    fn rigid_physics_source_support_survives_reindex_and_wakes_across_a_gap() {
+        let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Options::default() }).unwrap();
+        let lua = mlua::Lua::new();
+        lua::start(&lua, &engine).unwrap();
+        run(&lua, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Name, floor.Size, floor.Position, floor.Anchored = "Support", Vector3.new(12, 1, 12), Vector3.new(0, -0.5, 0), true
+            floor.Parent = workspace
+            local rider = Instance.new("Part")
+            rider.Name, rider.Size, rider.Position, rider.Parent = "Rider", Vector3.one, Vector3.new(0, 3, 0), workspace
+        "#);
+        let rider = engine.state.borrow().dom.find_child(engine.world().workspace, b"Rider").unwrap();
+        register(&engine, Suspension { rider, links: Vec::with_capacity(1) });
+        run(&lua, &engine, r#"
+            local step = game:GetService("RunService").PostSimulation
+            local rider, floor = workspace.Rider, workspace.Support
+            for i = 1, 90 do step:Wait() end
+            assert(workspace:GetNumAwakeParts() == 0 and math.abs(rider.Position.Y - 3) < 0.05, "rider did not sleep over the gap")
+            local far = Instance.new("Part")
+            far.Anchored, far.Position, far.Parent = true, Vector3.new(80, 80, 80), workspace
+            step:Wait()
+            assert(workspace:GetNumAwakeParts() == 0, "an unrelated part woke the rider")
+            floor.Position += Vector3.new(30, 0, 0)
+            for i = 1, 5 do step:Wait() end
+            assert(rider.AssemblyLinearVelocity.Y < -1 and rider.Position.Y < 2.9, "support moved without waking the rider")
+            rider.Position, rider.AssemblyLinearVelocity = Vector3.new(30, 3, 0), Vector3.zero
+            for i = 1, 90 do step:Wait() end
+            assert(workspace:GetNumAwakeParts() == 0, "rider did not sleep on the moved floor")
+            floor:Destroy()
+            for i = 1, 5 do step:Wait() end
+            assert(rider.AssemblyLinearVelocity.Y < -1 and rider.Position.Y < 2.9, "support removed without waking the rider")
+        "#);
     }
 }
 

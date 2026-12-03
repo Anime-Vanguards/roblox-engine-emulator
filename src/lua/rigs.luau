@@ -673,12 +673,163 @@ local function PositionOf(Attachment)
 	return At.Position
 end
 -- (stored as computed: an Attachment's CFrame write would make its rotation orthonormal again)
-local function MoveTo(Attachment, To)
+local function MoveTo(Attachment, To, Notify)
 	local _, _, _, R00, R01, R02, R10, R11, R12, R20, R21, R22 = RawGet(Attachment, "CFrame"):GetComponents()
-	RawSet(Attachment, "CFrame", CFrame.new(To.X, To.Y, To.Z, R00, R01, R02, R10, R11, R12, R20, R21, R22), true)
+	RawSet(Attachment, "CFrame", CFrame.new(To.X, To.Y, To.Z, R00, R01, R02, R10, R11, R12, R20, R21, R22), not Notify)
 end
 local function Volume(Size)
 	return Size.X * Size.Y * Size.Z
+end
+local function BodyFactor(Kind, BodyType, Proportion)
+	local Normal, Slender = SCALING[Kind][1], SCALING[Kind][2]
+	return Vector3.one + BodyType * ((Normal + Proportion * (Slender - Normal)) - Vector3.one)
+end
+local function SaveVector(Item, Name, Current)
+	local Kept = Create("Vector3Value")
+	Kept.Name, Kept.Value = Name, Current
+	R.SetParent(Kept, Item)
+	return Current
+end
+local function KeepVector(Item, Name, Current)
+	local Kept = Item:FindFirstChild(Name)
+	if Kept then return if Kept:IsA("Vector3Value") then Kept.Value else Current end
+	return SaveVector(Item, Name, Current)
+end
+local function LegHipHeight(Model, Root, Foot, Side)
+	local Authored = Side ~= nil
+	Side = Side or "Right"
+	local function Y(Part, Name)
+		local Holder = Model:FindFirstChild(Part)
+		local A = Holder and Holder:FindFirstChild(Name)
+		return if A and (not Authored or A:IsA("Attachment")) then RawGet(A, "CFrame").Y else 0
+	end
+	local Hip, Knee, Ankle = Side .. "HipRigAttachment", Side .. "KneeRigAttachment", Side .. "AnkleRigAttachment"
+	local Thigh, Shin = Side .. "UpperLeg", Side .. "LowerLeg"
+	local AnkleY = Y("HumanoidRootPart", "RootRigAttachment") - Y("LowerTorso", "RootRigAttachment") + Y("LowerTorso", Hip)
+		- Y(Thigh, Hip) + Y(Thigh, Knee) - Y(Shin, Knee) + Y(Shin, Ankle) - Y(Side .. "Foot", Ankle)
+	return -Root.Size.Y / 2 - (AnkleY - Foot.Size.Y / 2)
+end
+local function JointParts(Joint)
+	if Joint:IsA("Motor6D") then return Joint.Part0, Joint.Part1 end
+	if Joint:IsA("AnimationConstraint") then
+		local A0, A1 = Joint.Attachment0, Joint.Attachment1
+		return A0 and A0.Parent, A1 and A1.Parent
+	end
+end
+local function BoundChild(Model, Parent, ChildName, JointName)
+	if not Parent then return end
+	local Child = Model:FindFirstChild(ChildName)
+	local Joint = Child and Child:FindFirstChild(JointName)
+	if Joint then
+		local P0, P1 = JointParts(Joint)
+		if P0 == Parent and P1 == Child then return Child end
+	end
+end
+local function BoundLeg(Model, Lower, Side)
+	local Thigh = BoundChild(Model, Lower, Side .. "UpperLeg", Side .. "Hip")
+	local Shin = BoundChild(Model, Thigh, Side .. "LowerLeg", Side .. "Knee")
+	return Thigh, Shin, BoundChild(Model, Shin, Side .. "Foot", Side .. "Ankle")
+end
+local function RigAttachment(Part, JointName)
+	local A = Part and Part:FindFirstChild(JointName .. "RigAttachment")
+	return if A and A:IsA("Attachment") then A else nil
+end
+local function StandingHipHeight(Model, Root, Lower)
+	if Lower then
+		-- hip-levels: either child-owned leg works on its own. With both, the
+		-- lower sole sets the standing height even when the hip sockets differ.
+		local Height
+		for _, Side in { "Right", "Left" } do
+			local _, _, Foot = BoundLeg(Model, Lower, Side)
+			if Foot then
+				local H = LegHipHeight(Model, Root, Foot, Side)
+				Height = if Height then math.max(Height, H) else H
+			end
+		end
+		return Height or 0
+	end
+	local Pivot = RigAttachment(Root, "Root")
+	local PivotY = if Pivot then RawGet(Pivot, "CFrame").Y else 0
+	return -PivotY - Root.Size.Y / 2
+end
+
+local function VerticalFactor(Kind, BodyType, Proportion)
+	return if Kind and BodyType ~= 0 then BodyFactor(Kind, BodyType, Proportion).Y else 1
+end
+
+-- leg-correction, Studio 0.747: either shorter leg grew from hip pivot to sole.
+-- The torso's hip stayed put. All three segment sizes and their local joint
+-- endpoints changed on the scale write, while their saved originals stayed put.
+local function LegCorrection(Model, Lower, BodyType, Proportion)
+	if not Lower then return end
+	local function SavedY(Item, Name, Current)
+		local Original = Item:FindFirstChild(Name)
+		return if Original and Original:IsA("Vector3Value") then Original.Value.Y else Current
+	end
+	local function PivotY(Part, Name)
+		local A = RigAttachment(Part, Name)
+		if A then return SavedY(A, "OriginalPosition", RawGet(A, "CFrame").Y) end
+	end
+	local function Read(Side)
+		local Thigh, Shin, Foot = BoundLeg(Model, Lower, Side)
+		if not Foot then return end
+		local Hip, Knee, Ankle = Side .. "Hip", Side .. "Knee", Side .. "Ankle"
+		local ThighTop, ThighBottom = PivotY(Thigh, Hip), PivotY(Thigh, Knee)
+		local ShinTop, ShinBottom, FootTop = PivotY(Shin, Knee), PivotY(Shin, Ankle), PivotY(Foot, Ankle)
+		if not (ThighTop and ThighBottom and ShinTop and ShinBottom and FootTop) then return end
+		local Length = (ThighTop - ThighBottom) * VerticalFactor("UpperLeg", BodyType, Proportion)
+			+ (ShinTop - ShinBottom) * VerticalFactor("LowerLeg", BodyType, Proportion)
+			+ (FootTop + SavedY(Foot, "OriginalSize", Foot.Size.Y) / 2) * VerticalFactor("Foot", BodyType, Proportion)
+		if Length > 0 then return { Length = Length, Thigh = Thigh, Shin = Shin, Foot = Foot } end
+	end
+	local A, B = Read("Left"), Read("Right")
+	if not A or not B or A.Length == B.Length then return end
+	if B.Length < A.Length then A, B = B, A end
+	local Ratio = B.Length / A.Length
+	return { [A.Thigh] = Ratio, [A.Shin] = Ratio, [A.Foot] = Ratio }
+end
+
+-- scaling-metadata called BuildRigFromAttachments on a connected R15 before the
+-- first scale existed. It recalculated HipHeight and created no scale metadata.
+function Rigs.RebuildStandingHeight(Humanoid)
+	local function Unavailable() Missing("Humanoid", "BuildRigFromAttachments") end
+	local Model = Humanoid.Parent
+	local Root = Model and Model:FindFirstChild("HumanoidRootPart")
+	if Humanoid.RigType ~= Enum.HumanoidRigType.R15 or not Root or not Root:IsA("BasePart") then return Unavailable() end
+	local First, Linked, Found = {}, {}, false
+	for _, X in Model:GetDescendants() do
+		local P0, P1 = JointParts(X)
+		if P0 and P1 then
+			Linked[P0] = Linked[P0] or {}
+			Linked[P0][P1] = true
+		end
+	end
+	for _, Part in Model:GetChildren() do
+		if not Part:IsA("BasePart") then continue end
+		for _, A in Part:GetChildren() do
+			if not A:IsA("Attachment") or A.Name:sub(-13) ~= "RigAttachment" then continue end
+			local Other = First[A.Name]
+			if Other then
+				if not ((Linked[Part] and Linked[Part][Other]) or (Linked[Other] and Linked[Other][Part])) then return Unavailable() end
+				Found = true
+			else
+				First[A.Name] = Part
+			end
+		end
+	end
+	if not Found then return Unavailable() end
+	Humanoid.HipHeight = StandingHipHeight(Model, Root, BoundChild(Model, Root, "LowerTorso", "Root"))
+end
+local function UpdateMotorOffsets(Model, Live)
+	for _, Joint in Model:GetDescendants() do
+		if Joint:IsA("Motor6D") and Joint.Part0 and Joint.Part1 and (not Live or Joint.Parent == Joint.Part1) then
+			local A0, A1 = Joint.Part0:FindFirstChild(Joint.Name .. "RigAttachment"), Joint.Part1:FindFirstChild(Joint.Name .. "RigAttachment")
+			if A0 and A1 and (not Live or (A0:IsA("Attachment") and A1:IsA("Attachment"))) then
+				RawSet(Joint, "C0", RawGet(A0, "CFrame"), not Live)
+				RawSet(Joint, "C1", RawGet(A1, "CFrame"), not Live)
+			end
+		end
+	end
 end
 local function Scale(Model, Humanoid, BodyType, Proportion, Width, Height, Depth, HeadScale)
 	local Type, ProportionClamped = math.clamp(BodyType, 0, 1), math.clamp(Proportion, 0, 1)
@@ -693,18 +844,14 @@ local function Scale(Model, Humanoid, BodyType, Proportion, Width, Height, Depth
 		end
 		local Factor, Axes = Vector3.one, Body
 		if Kind then
-			local Normal, Slender = SCALING[Kind][1], SCALING[Kind][2]
-			Factor = Vector3.one + Type * ((Normal + ProportionClamped * (Slender - Normal)) - Vector3.one)
+			Factor = BodyFactor(Kind, Type, ProportionClamped)
 			if Kind == "Head" then
 				Axes = V(HeadScale, HeadScale, HeadScale)
 			end
 		end
 		for _, X in Part:GetDescendants() do
 			if X:IsA("Attachment") and X:FindFirstChild("OriginalPosition") == nil then
-				local Kept = Create("Vector3Value")
-				Kept.Name = "OriginalPosition"
-				Kept.Value = PositionOf(X)
-				R.SetParent(Kept, X)
+				SaveVector(X, "OriginalPosition", PositionOf(X))
 			end
 		end
 		local Original = Part:FindFirstChild("OriginalSize")
@@ -722,32 +869,73 @@ local function Scale(Model, Humanoid, BodyType, Proportion, Width, Height, Depth
 			end
 		end
 	end
-	-- (a Motor6D rig's joints take their attachments' CFrames: Root's RootRigAttachment, LeftWrist's LeftWristRigAttachment, ...)
-	for _, Joint in Model:GetDescendants() do
-		if Joint:IsA("Motor6D") and Joint.Part0 and Joint.Part1 then
-			local A0, A1 = Joint.Part0:FindFirstChild(Joint.Name .. "RigAttachment"), Joint.Part1:FindFirstChild(Joint.Name .. "RigAttachment")
-			if A0 and A1 then
-				RawSet(Joint, "C0", RawGet(A0, "CFrame"), true)
-				RawSet(Joint, "C1", RawGet(A1, "CFrame"), true)
-			end
-		end
-	end
+	UpdateMotorOffsets(Model, false)
 	if Default then
 		Humanoid.HipHeight = DEFAULT_HIP_HEIGHT
 	elseif Type ~= 0 or Height ~= 1 then
-		local function Y(Part, Name)
-			local Holder = Model:FindFirstChild(Part)
-			local Attachment = Holder and Holder:FindFirstChild(Name)
-			return if Attachment then RawGet(Attachment, "CFrame").Y else 0
-		end
 		local Foot = Model:FindFirstChild("RightFoot")
 		if Root and Foot then
-			local Ankle = Y("HumanoidRootPart", "RootRigAttachment") - Y("LowerTorso", "RootRigAttachment") + Y("LowerTorso", "RightHipRigAttachment")
-				- Y("RightUpperLeg", "RightHipRigAttachment") + Y("RightUpperLeg", "RightKneeRigAttachment") - Y("RightLowerLeg", "RightKneeRigAttachment")
-				+ Y("RightLowerLeg", "RightAnkleRigAttachment") - Y("RightFoot", "RightAnkleRigAttachment")
-			Humanoid.HipHeight = -Root.Size.Y / 2 - (Ankle - Foot.Size.Y / 2)
+			Humanoid.HipHeight = LegHipHeight(Model, Root, Foot)
 		end
 	end
+end
+
+-- Studio 0.747 scaling-metadata: the first active write stored 16 part sizes
+-- and all 30 authored attachment positions. Later writes used these same originals.
+function Rigs.ChangeHeight(Humanoid, Initial)
+	if Humanoid.RigType ~= Enum.HumanoidRigType.R15 or not Humanoid.AutomaticScalingEnabled then return end
+	local Setting = Humanoid:FindFirstChild("BodyHeightScale")
+	local Model = Humanoid.Parent
+	local Root = Model and Model:FindFirstChild("HumanoidRootPart")
+	if not Setting or not Setting:IsA("NumberValue") or not Root or not Root:IsA("BasePart") then return end
+	-- A description's saved body is already at its authored scale when it joins the world.
+	if Initial and Root:FindFirstChild("OriginalSize") and Humanoid:FindFirstChildOfClass("HumanoidDescription") then return end
+	local Height = Setting.Value
+	if Height ~= Height or math.abs(Height) == math.huge then return end
+	local function ShapeScale(Name)
+		local Setting = Humanoid:FindFirstChild(Name)
+		return if Setting and Setting:IsA("NumberValue") then math.clamp(Setting.Value, 0, 1) else 0
+	end
+	local BodyType, Proportion = ShapeScale("BodyTypeScale"), ShapeScale("BodyProportionScale")
+	local Lower = BoundChild(Model, Root, "LowerTorso", "Root")
+	local TorsoPivot = RigAttachment(Lower, "Root")
+	local LeftHip, RightHip = RigAttachment(Lower, "LeftHip"), RigAttachment(Lower, "RightHip")
+	local RootPivot = if TorsoPivot and LeftHip and RightHip then RigAttachment(Root, "Root") else nil
+	local Correction = LegCorrection(Model, Lower, BodyType, Proportion)
+	for _, Part in Model:GetChildren() do
+		local Kind = KindOf(Part.Name)
+		if not Part:IsA("BasePart") or (Part ~= Root and Kind == nil) then continue end
+		local Size = Part.Size
+		local Original = KeepVector(Part, "OriginalSize", Size)
+		for _, A in Part:GetDescendants() do
+			if A:IsA("Attachment") and not A:FindFirstChild("OriginalPosition") then SaveVector(A, "OriginalPosition", PositionOf(A)) end
+		end
+		if Kind == "Head" then continue end
+		local Factor = VerticalFactor(Kind, BodyType, Proportion) * (Correction and Correction[Part] or 1)
+		local Y = (Original.Y * Factor) * Height
+		if Size.Y ~= Y then Part.Size = V(Size.X, Y, Size.Z) end
+		if Part ~= Root or Lower then
+			for _, A in Part:GetChildren() do
+				if not A:IsA("Attachment") or A == RootPivot then continue end
+				local P = RawGet(A, "CFrame").Position
+				local NewY = if Part == Root then P.Y * (Part.Size.Y / Size.Y) else (KeepVector(A, "OriginalPosition", P).Y * Factor) * Height
+				if P.Y ~= NewY then MoveTo(A, V(P.X, NewY, P.Z), true) end
+			end
+		end
+	end
+	if RootPivot then
+		-- hip-root-anchor: lowering either socket by 0.3 moved only the root-side
+		-- pivot from -0.700001 to -0.400002. A socket counts even if its leg's
+		-- joints are parented to Part0. The stored original and rotation survive.
+		local HipY = math.min(RawGet(LeftHip, "CFrame").Y, RawGet(RightHip, "CFrame").Y)
+		local Y = RawGet(TorsoPivot, "CFrame").Y - (Root.Size.Y / 2 + HipY)
+		local P = RawGet(RootPivot, "CFrame").Position
+		if P.Y ~= Y then MoveTo(RootPivot, V(P.X, Y, P.Z), true) end
+	end
+	UpdateMotorOffsets(Model, true)
+	-- scaling-joint-owner and hip-levels: either child-owned leg can supply the
+	-- height. A child-owned root on its own gave zero HipHeight.
+	Humanoid.HipHeight = StandingHipHeight(Model, Root, Lower)
 end
 
 -- Marks a cached description body template with static properties that create no instances ("Player" name and black body parts

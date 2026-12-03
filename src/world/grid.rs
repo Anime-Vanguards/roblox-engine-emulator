@@ -219,21 +219,63 @@ pub fn count_ray(origin: Vec3, direction: Vec3, top: u8) -> u64 {
     (0..=top).map(|level| count(cells(lo - Vec3::splat(1e-3), hi + Vec3::splat(1e-3), level, false))).fold(0u64, u64::saturating_add)
 }
 
+/// Most newly entered cells on a walking path hold one assembly. Keep that
+/// entry in the node until a second assembly needs the same ordered list.
+#[derive(Debug, Default)]
+enum CellList {
+    #[default]
+    Empty,
+    One(u32),
+    Many(Vec<u32>),
+}
+
+impl CellList {
+    fn as_slice(&self) -> &[u32] {
+        match self {
+            Self::Empty => &[],
+            Self::One(only) => std::slice::from_ref(only),
+            Self::Many(entries) => entries,
+        }
+    }
+
+    fn push(&mut self, entry: u32) {
+        match self {
+            Self::Empty => *self = Self::One(entry),
+            Self::One(only) => {
+                let mut entries = Vec::new();
+                entries.extend([*only, entry]);
+                *self = Self::Many(entries);
+            }
+            Self::Many(entries) => entries.push(entry),
+        }
+    }
+
+    fn take(&mut self, entry: u32) {
+        match self {
+            Self::One(only) if *only == entry => *self = Self::Empty,
+            Self::Many(entries) => {
+                if let Some(at) = entries.iter().position(|&e| e == entry) { entries.swap_remove(at); }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Default, Debug)]
 struct Node {
     /// Its two lists (by [`UNANCHORED`], [`ANCHORED`])
-    lists: [Vec<u32>; 2],
+    lists: [CellList; 2],
     /// Which of its eight children exist (bit m: child m in Morton order)
     children: u8,
 }
 
 impl Node {
     fn is_empty(&self) -> bool {
-        self.children == 0 && self.lists[0].is_empty() && self.lists[1].is_empty()
+        self.children == 0 && !self.holds_parts()
     }
 
     fn holds_parts(&self) -> bool {
-        !(self.lists[0].is_empty() && self.lists[1].is_empty())
+        !(self.lists[0].as_slice().is_empty() && self.lists[1].as_slice().is_empty())
     }
 }
 
@@ -385,7 +427,7 @@ impl Grid {
                     return;
                 }
                 Entry::Vacant(vacant) => {
-                    vacant.insert(Node { lists: [Vec::new(), Vec::new()], children: 1 << bit });
+                    vacant.insert(Node { children: 1 << bit, ..Node::default() });
                 }
             }
             level += 1;
@@ -398,10 +440,7 @@ impl Grid {
         let map = &mut self.levels[level as usize];
         if let Entry::Occupied(mut occupied) = map.entry(key) {
             let node = occupied.get_mut();
-            let held = &mut node.lists[list as usize];
-            if let Some(place) = held.iter().position(|&e| e == entry) {
-                held.swap_remove(place);
-            }
+            node.lists[list as usize].take(entry);
             if node.is_empty() {
                 occupied.remove();
                 self.unlink(level, key);
@@ -456,7 +495,7 @@ impl Grid {
         }
         let mut fresh = false;
         for list in [first, 1 - first] {
-            for &entry in &node.lists[list as usize] {
+            for &entry in node.lists[list as usize].as_slice() {
                 let mark = &mut seen[entry as usize];
                 if *mark == walk {
                     continue;
@@ -610,7 +649,7 @@ impl Grid {
         for (index, cell) in found.iter().enumerate() {
             let node = &self.levels[cell.level as usize][&cell.key];
             for list in [ANCHORED, UNANCHORED] {
-                for &entry in &node.lists[list as usize] {
+                for &entry in node.lists[list as usize].as_slice() {
                     let mark = &mut self.seen[entry as usize];
                     if *mark != walk {
                         *mark = walk;
@@ -640,7 +679,7 @@ impl Grid {
                 }
                 if level + 1 < LEVELS {
                     let (up, bit) = parent(*key);
-                    if !self.levels[level + 1].get(&up).is_some_and(|node| node.children & (1 << bit) != 0) {
+                    if self.levels[level + 1].get(&up).is_none_or(|node| node.children & (1 << bit) == 0) {
                         return Err(format!("level {level} {key:?}: not linked"));
                     }
                 }
@@ -655,7 +694,7 @@ impl Grid {
             counts[filing.level as usize] += 1;
             for key in filing.cells() {
                 cells += 1;
-                let held = self.levels[filing.level as usize].get(&key).map_or(0, |node| node.lists[filing.list as usize].iter().filter(|&&e| e == *entry).count());
+                let held = self.levels[filing.level as usize].get(&key).map_or(0, |node| node.lists[filing.list as usize].as_slice().iter().filter(|&&e| e == *entry).count());
                 if held != 1 {
                     return Err(format!("entry {entry} held {held} times in {key:?}"));
                 }
@@ -664,7 +703,7 @@ impl Grid {
         if counts != self.counts {
             return Err(format!("counts {:?}, filed {counts:?}", self.counts));
         }
-        let held: usize = self.levels.iter().flat_map(|map| map.values()).map(|node| node.lists[0].len() + node.lists[1].len()).sum();
+        let held: usize = self.levels.iter().flat_map(|map| map.values()).map(|node| node.lists[0].as_slice().len() + node.lists[1].as_slice().len()).sum();
         if held != cells {
             return Err(format!("{held} held, {cells} filed"));
         }
@@ -753,7 +792,7 @@ impl Grid {
         for (index, cell) in found.iter().enumerate() {
             let node = &self.levels[cell.level as usize][&cell.key];
             for list in [ANCHORED, UNANCHORED] {
-                for &entry in &node.lists[list as usize] {
+                for &entry in node.lists[list as usize].as_slice() {
                     if self.seen[entry as usize] != walk {
                         self.seen[entry as usize] = walk;
                         out.push((entry, index as u32));

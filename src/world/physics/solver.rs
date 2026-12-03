@@ -523,9 +523,18 @@ fn unloaded_face(bodies: &Bodies, [a, b]: [usize; 2], manifold: &Manifold) -> bo
     manifold.points.iter().all(|p| p.depth <= 2.0 * f32::EPSILON * extent)
 }
 
-fn centered_face(bodies: &Bodies, ends: [usize; 2], manifold: &Manifold) -> Option<Vec3> {
+#[derive(Clone, Copy)]
+struct FaceResultant {
+    at: Vec3,
+    corners: u8,
+}
+
+fn centered_face(bodies: &Bodies, ends: [usize; 2], manifold: &Manifold) -> Option<FaceResultant> {
     let [a, b] = ends;
-    if manifold.len != 4 || ends.iter().any(|&id| bodies.velocity.spin[id] != Vec3::ZERO || bodies.meta[id].constrained)
+    // A previous rider can mark an anchored floor constrained. Its reaction has no
+    // effect on the floor's motion. A constraint on a mobile end can change the load.
+    if manifold.len != 4 || ends.iter().any(|&id| bodies.velocity.spin[id] != Vec3::ZERO
+        || bodies.inv_mass[id] > 0.0 && bodies.meta[id].constrained)
         || (bodies.velocity.linear[b] - bodies.velocity.linear[a]).cross(manifold.normal) != Vec3::ZERO
     {
         return None;
@@ -533,7 +542,31 @@ fn centered_face(bodies: &Bodies, ends: [usize; 2], manifold: &Manifold) -> Opti
     let first = manifold.points[0];
     if manifold.points[1..].iter().any(|p| p.depth != first.depth) { return None; }
     let center = first.pos + manifold.points[1..].iter().map(|p| p.pos - first.pos).sum::<Vec3>() * 0.25;
-    ends.iter().all(|&id| bodies.inv_mass[id] == 0.0 || (center - bodies.pos[id]).cross(manifold.normal) == Vec3::ZERO).then_some(center)
+    let aligned = |at: Vec3| ends.iter().all(|&id| bodies.inv_mass[id] == 0.0
+        || (at - bodies.pos[id]).cross(manifold.normal) == Vec3::ZERO);
+    if aligned(center) { return Some(FaceResultant { at: center, corners: 0b1111 }); }
+
+    // Adjacent soles of an upright compound can each support its COM at their shared edge.
+    // Equal reactions at its two ends then have zero moment, just like a centered face.
+    let moving = match (bodies.inv_mass[a] == 0.0, bodies.inv_mass[b] == 0.0) {
+        (true, false) => b,
+        (false, true) => a,
+        _ => return None,
+    };
+    if bodies.meta[moving].shapes.len() < 2 { return None; }
+    let com = bodies.pos[moving];
+    let projected = com + manifold.normal * (first.pos - com).dot(manifold.normal);
+    for i in 0..4 {
+        for j in i + 1..4 {
+            let from = manifold.points[i].pos;
+            let edge = manifold.points[j].pos - from;
+            let midpoint = from + edge * 0.5;
+            if midpoint.distance_squared(projected) <= edge.length_squared() * f32::EPSILON.powi(2) {
+                return Some(FaceResultant { at: projected, corners: (1 << i) | (1 << j) });
+            }
+        }
+    }
+    None
 }
 
 /// 64-byte (one cache line) colliding pair header shared across 1..=4 contiguous manifold points.
@@ -553,13 +586,17 @@ struct ContactPair {
     _pad: [u8; 2],
 }
 
-/// Cold per-pair save metadata (`contacts.current` index + starting feature slot, or `4` for
-/// a `centered_face` row whose impulse splits across all `cache.len` slots) touched only once
-/// per substep in `Equations::save`, keeping `ContactPair` strictly 64 bytes during PGS sweeps.
+#[derive(Clone, Copy)]
+enum SavedFeatures {
+    Consecutive(u8),
+    EqualShares(u8),
+}
+
+/// Cold per-pair metadata used to write impulses back to their original manifold features.
 #[derive(Clone, Copy)]
 struct PairSave {
     pair: u32,
-    point_offset: u8,
+    features: SavedFeatures,
 }
 
 /// 176-byte 16-byte-aligned manifold contact point.
@@ -1223,7 +1260,7 @@ mod simd_x86 {
                 use super::super::{
                     Bodies, BodyVel, ContactOut, ContactPair, ContactPoint, DYN_A, DYN_B,
                     ExternalEquation, GENERAL, GateState, Impulse, ImpulseBlock, MODE_A_ONLY,
-                    MODE_BOTH_DYN, MODE_B_ONLY, Manifold, PairBuild, PairGate, PairMode, PairSave,
+                    MODE_BOTH_DYN, MODE_B_ONLY, Manifold, PairBuild, PairGate, PairMode, PairSave, SavedFeatures,
                     PosPair, PosPoint, POSITION_SWEEPS, SLOP, SOFT, SWEEPS, UNVERIFIED,
                     contact_speed, pair_mode, solve_pair_general, solve_pos_pair_general,
                     sweep_external_packed,
@@ -1477,7 +1514,7 @@ mod simd_x86 {
                         flags: MODE_BOTH_DYN,
                         _pad: [0; 2],
                     });
-                    out.pair_save.push(PairSave { pair: pb.pair as u32, point_offset: 0 });
+                    out.pair_save.push(PairSave { pair: pb.pair as u32, features: SavedFeatures::Consecutive(0) });
                     if pos_count > 0 {
                         out.pos_pairs.push(PosPair {
                             normal_inva: Vec4::new(pb.normal.x, pb.normal.y, pb.normal.z, pb.inv_ma),
@@ -1647,7 +1684,7 @@ mod simd_x86 {
                         flags,
                         _pad: [0; 2],
                     });
-                    out.pair_save.push(PairSave { pair: pb.pair as u32, point_offset: 0 });
+                    out.pair_save.push(PairSave { pair: pb.pair as u32, features: SavedFeatures::Consecutive(0) });
                     if pos_count > 0 {
                         out.pos_pairs.push(PosPair {
                             normal_inva: Vec4::new(pb.normal.x, pb.normal.y, pb.normal.z, pb.inv_ma),
@@ -2927,7 +2964,7 @@ fn push_pair_points_general(
             flags: flags_buf[0],
             _pad: [0; 2],
         });
-        out.pair_save.push(PairSave { pair: pb.pair as u32, point_offset: 0 });
+        out.pair_save.push(PairSave { pair: pb.pair as u32, features: SavedFeatures::Consecutive(0) });
 
         if pos_count > 0 {
             for k in 0..len {
@@ -2969,7 +3006,7 @@ fn push_pair_points_general(
                 flags: flags_buf[k],
                 _pad: [0; 2],
             });
-            out.pair_save.push(PairSave { pair: pb.pair as u32, point_offset: k as u8 });
+            out.pair_save.push(PairSave { pair: pb.pair as u32, features: SavedFeatures::Consecutive(k as u8) });
             if biases[k] > 0.0 {
                 let pt = &pts_buf[k];
                 out.pos_points.push(PosPoint {
@@ -2996,7 +3033,7 @@ fn push_pair_points_general(
 }
 
 struct SpecialContext {
-    center: Option<Vec3>,
+    center: Option<FaceResultant>,
     queued: [Option<(Vec3, Vec3)>; 2],
     fresh_box_face: bool,
 }
@@ -3021,7 +3058,7 @@ fn push_pair_points_special(
 
     struct Staged {
         pair: ContactPair,
-        save_offset: u8,
+        features: SavedFeatures,
         pt: ContactPoint,
         bias: f32,
         corr_mass: f32,
@@ -3037,7 +3074,7 @@ fn push_pair_points_special(
     let mut any_soft = false;
 
     for (point, p) in points[..count].iter().enumerate() {
-        let at = center.unwrap_or(p.pos);
+        let at = center.map_or(p.pos, |result| result.at);
         let offsets = [at - bodies.pos[pb.i], at - bodies.pos[pb.j]];
         let mut incoming = bodies.incoming_at(pb.j, offsets[1]) - bodies.incoming_at(pb.i, offsets[0]);
         if has_impulse {
@@ -3058,7 +3095,7 @@ fn push_pair_points_special(
                 warm.tangent += corner.tangent;
             }
         }
-        let save_offset = if center.is_some() { cache.points.len() as u8 } else { point as u8 };
+        let features = center.map_or(SavedFeatures::Consecutive(point as u8), |result| SavedFeatures::EqualShares(result.corners));
         let sliding;
         let active_pb = if let Some(axis) = impact_axis {
             any_soft = true;
@@ -3095,7 +3132,7 @@ fn push_pair_points_special(
         };
         staged.push(Staged {
             pair,
-            save_offset,
+            features,
             pt,
             bias,
             corr_mass,
@@ -3156,7 +3193,7 @@ fn push_pair_points_special(
         st.pair.point_start = point_start;
         out.points.push(st.pt);
         out.pairs.push(st.pair);
-        out.pair_save.push(PairSave { pair: pb.pair as u32, point_offset: st.save_offset });
+        out.pair_save.push(PairSave { pair: pb.pair as u32, features: st.features });
         if st.bias > 0.0 {
             out.pos_points.push(PosPoint {
                 n_ang_j_xy: st.pt.n_ang_j_xy,
@@ -3824,22 +3861,22 @@ impl Equations {
             let cache = &mut contacts.current[save.pair as usize].1;
             let s = pair.point_start as usize;
             let len = pair.len as usize;
-            let base = save.point_offset as usize;
             let t1 = pair.t1_inva.truncate();
             let t2 = pair.t2_invb.truncate();
-            if base == cache.points.len() {
+            if let SavedFeatures::EqualShares(mask) = save.features {
                 let pt = &self.points[s];
                 let entries = &mut cache.points[..cache.len];
-                let share = 1.0 / entries.len() as f32;
+                let share = 1.0 / mask.count_ones() as f32;
                 let tangent = (Vec3::ZERO + t1 * pt.t_impulse[0]) + t2 * pt.t_impulse[1];
-                for entry in entries {
-                    entry.normal = pt.n_impulse * share;
-                    entry.tangent = tangent * share;
+                for (corner, entry) in entries.iter_mut().enumerate() {
+                    let weight = if mask & (1 << corner) != 0 { share } else { 0.0 };
+                    entry.normal = pt.n_impulse * weight;
+                    entry.tangent = tangent * weight;
                 }
-            } else {
+            } else if let SavedFeatures::Consecutive(base) = save.features {
                 for k in 0..len {
                     let pt = &self.points[s + k];
-                    let entry = &mut cache.points[base + k];
+                    let entry = &mut cache.points[base as usize + k];
                     let tangent = (Vec3::ZERO + t1 * pt.t_impulse[0]) + t2 * pt.t_impulse[1];
                     entry.normal = pt.n_impulse;
                     entry.tangent = tangent;
@@ -4581,6 +4618,7 @@ mod tests {
                 bodies.shapes.push(Collider {
                     body: floor_id, part: floor_part, serial: floor_part.index, entered: 0, collidable: true, can_touch: true, interested: false,
                     shape: Shape::Box { half: Vec3::new(200.0, 0.5, 200.0) },
+                    floor_geometry: super::super::body::FloorGeometry::Collider,
                     local: Pose::IDENTITY, from_body: Pose::IDENTITY, pose: Pose { pos: Vec3::new(0.0, -0.5, 0.0), rot: Mat3::IDENTITY },
                     part_index: 0, centre: Vec3::ZERO, half: Vec3::new(200.0, 0.5, 200.0), group: 1, mask: u32::MAX, material: mat,
                 });
@@ -4604,6 +4642,7 @@ mod tests {
                     bodies.shapes.push(Collider {
                         body: id, part, serial: part.index, entered: 0, collidable: idx != 0 && idx != 2, can_touch: true, interested: idx <= 2,
                         shape, local: Pose::IDENTITY, from_body: Pose::IDENTITY,
+                        floor_geometry: super::super::body::FloorGeometry::Collider,
                         pose: Pose { pos, rot: Mat3::IDENTITY }, part_index: part_idx, centre: Vec3::ZERO, half,
                         group: 1, mask: if idx == 0 { 0 } else { u32::MAX }, material: mat,
                     });

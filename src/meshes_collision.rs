@@ -18,6 +18,8 @@ mod saved;
 use created::{Created, Fidelity};
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::SHEET_HULL;
 
 /// One convex piece in the original part coordinates. The bounds can lie outside Size / 2.
 pub(crate) struct Piece {

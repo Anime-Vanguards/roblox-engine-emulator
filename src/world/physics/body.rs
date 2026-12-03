@@ -35,6 +35,8 @@ pub(super) struct Assembly {
     pub early_half_step: bool,
     pub flight_drift: crate::world::gravity::FlightDrift,
     pub contact: bool,
+    /// Assembly carrying this body across its leg clearance.
+    pub support: Option<BodyId>,
     pub constrained: bool,
     pub held: bool,
     pub reframe: bool,
@@ -65,15 +67,39 @@ impl Assembly {
     }
 }
 
-pub(super) struct Collider {
+pub(super) enum FloorGeometry {
+    Collider,
+    /// One member represents the whole part for rays, including all of its sharp hulls.
+    Mesh(Box<MeshFloor>),
+    OtherMeshPiece,
+}
+
+pub(super) struct MeshFloor {
+    pub size: Vec3,
+    pub centre: Vec3,
+    pub half: Vec3,
+}
+
+impl MeshFloor {
+    pub fn bind(state: &crate::State, solid: &crate::world::query::Solid, pieces: &mut [Collider]) {
+        let Some((first, rest)) = pieces.split_first_mut() else { return };
+        let size = solid.half_extents() * 2.0;
+        let Some((centre, extent)) = crate::meshes_collision::query_bounds(state, solid.part, size) else { return };
+        first.floor_geometry = FloorGeometry::Mesh(Box::new(Self { size, centre, half: extent * 0.5 }));
+        for piece in rest { piece.floor_geometry = FloorGeometry::OtherMeshPiece; }
+    }
+}
+
+pub struct Collider {
     pub body: BodyId,
     pub part: InstanceId,
     pub serial: u32,
     pub entered: u64,
     pub shape: Shape,
+    pub(super) floor_geometry: FloorGeometry,
     /// Origin and axes in the part's local frame. Convex pieces of a part have separate poses.
-    pub local: Pose,
-    pub from_body: Pose,
+    pub(super) local: Pose,
+    pub(super) from_body: Pose,
     pub pose: Pose,
     /// Index in the assembly's flat parts array, also addressing part_pose and part_shapes.
     pub part_index: usize,
@@ -84,7 +110,7 @@ pub(super) struct Collider {
     pub collidable: bool,
     pub can_touch: bool,
     pub interested: bool,
-    pub material: Material,
+    pub(super) material: Material,
 }
 
 impl Collider {
@@ -281,6 +307,7 @@ impl Bodies {
         let early_half_step = previous.is_some_and(|m| m.early_half_step);
         put(&mut self.meta, id, Assembly {
             published_awake: 0,
+            support: None,
             root, mass: body.mass, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
             first, anchored, refresh: true, prepared: false, near: false, pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, flight_end: 0, contact: false, constrained: false, held: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, radius: 0.0,
@@ -359,7 +386,10 @@ impl Bodies {
         self.deactivate(id);
         let m = &mut self.meta[id];
         for &part in &self.parts[m.parts.clone()] { self.by_part[part.index as usize] = None; }
-        for s in &mut self.shapes[m.shapes.clone()] { s.shape = Shape::Box { half: Vec3::ZERO }; }
+        for s in &mut self.shapes[m.shapes.clone()] {
+            s.shape = Shape::Box { half: Vec3::ZERO };
+            s.floor_geometry = FloorGeometry::Collider;
+        }
         m.valid = false;
         if !reserved {
             self.part_space.give(std::mem::replace(&mut m.parts, 0..0));
@@ -458,7 +488,11 @@ impl Bodies {
     }
 
     pub fn integrate_pose(&mut self, id: BodyId, dt: f32) {
-        self.pos[id] += (self.velocity.linear[id] + self.correction.linear[id]) * dt;
+        self.integrate_pose_from(id, self.pos[id], dt, dt);
+    }
+
+    pub fn integrate_pose_from(&mut self, id: BodyId, origin: Vec3, position_dt: f32, dt: f32) {
+        self.pos[id] = origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt;
         let spin = self.velocity.spin[id];
         let mut turn = Quat::from_scaled_axis((spin + self.correction.spin[id]) * dt);
         if turn != Quat::IDENTITY {
@@ -609,6 +643,7 @@ mod tests {
             interested: false,
             body: id,
             shape: Shape::Ball { r: 1.0 },
+            floor_geometry: FloorGeometry::Collider,
             local: Pose::IDENTITY,
             from_body: Pose { pos: Vec3::new(f32::NAN, 128.0, 12.0), rot: Mat3::IDENTITY },
             pose: Pose::IDENTITY,

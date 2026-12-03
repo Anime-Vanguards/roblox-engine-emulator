@@ -456,11 +456,11 @@ Method("Model", "TranslateBy", function(Self, Offset)
 	Self:PivotTo(Self:GetPivot() + Offset)
 end)
 
--- Animator / AnimationTrack are Rust (src/animation)
--- Humanoid's health, states and MoveTo are Rust (src/world/humanoid.rs). What is left of the Humanoid's methods here does nothing and
--- reports itself. (The comment keeps the count of the lines that stood here, so the lines below keep their numbers in recorded traces.)
+-- Humanoid's state machine lives in world/humanoid.rs. The avatar builder owns its attachment geometry.
+local RebuildRig = if R.HumanoidPhysics then function(Self) R.Rigs().RebuildStandingHeight(Self) end else nil
+
 for _, Name in { "ApplyDescription", "ApplyDescriptionAsync", "ApplyDescriptionReset", "BuildRigFromAttachments" } do
-	Method("Humanoid", Name, function() Missing("Humanoid", Name) end)
+	Method("Humanoid", Name, (Name == "BuildRigFromAttachments" and RebuildRig) or function() Missing("Humanoid", Name) end)
 end
 Method("Humanoid", "GetAccessories", function(Self)
 	local Result = {}

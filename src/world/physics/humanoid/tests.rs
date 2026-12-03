@@ -1,0 +1,1392 @@
+use std::rc::Rc;
+use crate::{Engine, Options, RunContext, lua, world::tests::run};
+
+const RIG: &str = r#"
+    local function part(parent, name, size, pos, collide)
+        local p = Instance.new("Part")
+        p.Name, p.Size, p.CFrame, p.CanCollide = name, size, CFrame.new(pos), collide
+        p.Parent = parent
+        return p
+    end
+    local floor = part(workspace, "Floor", Vector3.new(128, 1, 128), Vector3.new(0, -0.5, 0), true)
+    floor.Anchored, floor.Material = true, Enum.Material.Concrete
+    local model = Instance.new("Model")
+    local root = part(model, "HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), false)
+    root.RootPriority = 127
+    local function limb(name, size, offset, parent, joint)
+        local p = part(model, name, size, root.Position + offset, name == "Torso" or name == "Head")
+        local m = Instance.new("Motor6D")
+        m.Name, m.Part0, m.Part1, m.C0, m.Parent = joint, parent, p, parent.CFrame:ToObjectSpace(p.CFrame), parent
+        return p
+    end
+    local torso = limb("Torso", Vector3.new(2,2,1), Vector3.zero, root, "RootJoint")
+    limb("Head", Vector3.new(2,1,1), Vector3.new(0,1.5,0), torso, "Neck")
+    for _, sign in {-1, 1} do
+        local side = if sign < 0 then "Left" else "Right"
+        limb(side .. " Arm", Vector3.new(1,2,1), Vector3.new(sign * 1.5,0,0), torso, side .. " Shoulder")
+        limb(side .. " Leg", Vector3.new(1,2,1), Vector3.new(sign * 0.5,-2,0), torso, side .. " Hip")
+    end
+    local h = Instance.new("Humanoid")
+    h.RigType, h.Parent = Enum.HumanoidRigType.R6, model
+    model.PrimaryPart, model.Parent = root, workspace
+    local post = game:GetService("RunService").PostSimulation
+    local function frames(n) for _ = 1, n do post:Wait() end end
+"#;
+
+fn scene(context: RunContext) -> (Rc<Engine>, mlua::Lua) {
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: context, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    (engine, lua)
+}
+
+fn check(context: RunContext, case: &str) {
+    let (engine, lua) = scene(context);
+    run(&lua, &engine, &format!("{RIG}\nframes(75)\n{case}"));
+}
+
+#[test]
+fn intact_dead_rig_retains_zero_planar_speed_on_level_feet() {
+    check(RunContext::Server, r#"
+        h.BreakJointsOnDeath = false
+        local speeds = {}
+        h.Running:Connect(function(speed) table.insert(speeds, speed) end)
+        h.Health = 0
+        for _ = 1, 2 do
+            task.wait()
+            local v = root.AssemblyLinearVelocity
+            assert(Vector3.new(v.X, 0, v.Z).Magnitude < 0.005, tostring(v))
+        end
+        h.Jump = true
+        h:ChangeState(Enum.HumanoidStateType.Running)
+        frames(3)
+        assert(#speeds >= 3, tostring(#speeds))
+        for _, speed in speeds do assert(speed < 0.005, tostring(speed)) end
+    "#);
+}
+
+#[test]
+fn intact_dead_rig_tips_when_its_centre_of_mass_is_outside_its_support() {
+    check(RunContext::Server, r#"
+        h.BreakJointsOnDeath = false
+        floor.Size = Vector3.new(0.5, 1, 8)
+        floor.Position = Vector3.new(0.75, -0.5, 0)
+        h.Health = 0
+        frames(4)
+        assert(math.abs(root.AssemblyAngularVelocity.Z) > 0.1, tostring(root.AssemblyAngularVelocity))
+    "#);
+}
+
+#[test]
+fn humanoid_senses_the_sharp_mesh_surface_after_edits() {
+    use rbx_dom_weak::{InstanceBuilder, WeakDom, types as dom};
+    let (engine, lua) = scene(RunContext::Server);
+    let bytes = base64::decode(crate::meshes_collision::SHEET_HULL).unwrap();
+    let sheet = InstanceBuilder::new("MeshPart").with_name("Sheet").with_property("Anchored", true)
+        .with_property("PhysicalConfigData", dom::SharedString::new(bytes))
+        .with_property("InitialSize", dom::Vector3::new(6.0, 0.001, 3.0));
+    let place = WeakDom::new(InstanceBuilder::new("DataModel").with_child(sheet));
+    crate::project::convert_instances(&engine, &place, place.root().children(), Some(engine.world().workspace));
+    // The authored Hull sheet has a sharp top 750 studs above its centre at this size.
+    // In humanoid-mesh-floor the ball's physical support was another 15 studs lower.
+    run(&lua, &engine, &format!(r#"{RIG}
+        local sheet = workspace.Sheet
+        floor:Destroy()
+        local function stand(x, thickness, top)
+            sheet.Material = Enum.Material.Metal
+            sheet.Size = Vector3.new(12, thickness, 8)
+            sheet.CFrame = CFrame.new(x, 20, 0) * CFrame.Angles(0, 0.6, 0)
+            model:PivotTo(CFrame.new(x, top + 3, 0))
+            root.AssemblyLinearVelocity = Vector3.zero
+            frames(44)
+            assert(h.FloorMaterial == Enum.Material.Metal, tostring(h.FloorMaterial))
+            assert(h:GetState() == Enum.HumanoidStateType.Running, h:GetState().Name)
+            assert(math.abs(root.Position.Y - top - 3) < 0.001, tostring(root.Position))
+        end
+        stand(0, 5, 770)
+        sheet.CanCollide = false
+        frames(4)
+        assert(h.FloorMaterial == Enum.Material.Air)
+        sheet.CanCollide = true
+        stand(32, 2.5, 395)
+        sheet.CFrame += Vector3.xAxis * 40
+        frames(4)
+        assert(h.FloorMaterial == Enum.Material.Air)
+    "#));
+}
+
+#[test]
+fn humanoid_translation_follows_the_turn_rate_on_an_isolated_floor() {
+    for (direction, displacement) in [("Vector3.new(1,0,-1).Unit", 0.0613200), ("Vector3.new(0.5,0,1).Unit", 0.0568644)] {
+        let (engine, lua) = scene(RunContext::Server);
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+        // Six-tick birth controls 8 and 163: both motors reached 3.9208984 stud/s.
+        // Below 122 degrees the positions used two pairs; above it they used four singles.
+        run(&lua, &engine, &format!(r#"{RIG}
+            h.WalkSpeed = 4
+            frames(75)
+            local direction = {direction}
+            local start = root.Position
+            h:Move(direction)
+            repeat post:Wait() until root.AssemblyLinearVelocity:Dot(direction) > 0.1
+            local travel = (root.Position - start):Dot(direction)
+            assert(math.abs(root.AssemblyLinearVelocity:Dot(direction) - 3.9208984) < 0.00002)
+            assert(math.abs(travel - {displacement}) < 0.00002, tostring(travel))
+        "#));
+    }
+}
+
+#[test]
+fn humanoid_walk_speed_selects_the_ground_step_before_traction_builds() {
+    // Both shallow-turn-onset takes gave the same first horizontal velocity on
+    // the slick floor. The distance and yaw identify the different pose groups.
+    for (speed, magnitude, first_x, first_yaw_speed) in [
+        (16.0, 1.0, 0.0006841372, -3.60482693), (21.0, 1.0, 0.0006841372, -3.60482693),
+        (21.0_f32.next_up(), 1.0, 0.0005701144, -3.27864599),
+        (22.0, 1.0, 0.0005701144, -3.27864599), (24.0, 1.0, 0.0005701144, -3.27864599),
+        (32.0, 0.625, 0.0006841372, -3.60482693), (32.0, 0.75, 0.0005701144, -3.27864599),
+    ] {
+        let (engine, lua) = scene(RunContext::Server);
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+        run(&lua, &engine, &format!(r#"{RIG}
+            floor.CustomPhysicalProperties = PhysicalProperties.new(0.1, 0, 1, 100, 0)
+            h.WalkSpeed = {speed}
+            frames(75)
+            h:Move(Vector3.new(0.5, 0, -1).Unit * {magnitude})
+            repeat post:Wait() until root.AssemblyLinearVelocity.X > 0.01
+            assert(math.abs(root.AssemblyLinearVelocity.X - 0.0547309741) < 0.00001)
+            assert(math.abs(root.Position.X - {first_x}) < 0.00001, tostring(root.Position.X))
+            assert(math.abs(root.AssemblyAngularVelocity.Y - ({first_yaw_speed})) < 0.00002, tostring(root.AssemblyAngularVelocity.Y))
+        "#));
+    }
+}
+
+#[test]
+fn humanoid_fractional_move_selects_the_recorded_rate_at_the_speed_boundary() {
+    // The two velocity-rounding inputs selected opposite groups in both native
+    // takes. Multiplying WalkSpeed by analog strength first reverses both results.
+    for (speed, x, z, yaw_speed) in [
+        (22, 0.4268856644630432, -0.8537713289260864, -3.27864695),
+        (26, -0.5711246728897095, -0.5711246728897095, 6.10641527),
+    ] {
+        let (engine, lua) = scene(RunContext::Server);
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+        run(&lua, &engine, &format!(r#"{RIG}
+            h.WalkSpeed = {speed}
+            frames(75)
+            h:Move(Vector3.new({x}, 0, {z}))
+            repeat post:Wait() until math.abs(root.AssemblyAngularVelocity.Y) > 0.01
+            assert(math.abs(root.AssemblyAngularVelocity.Y - ({yaw_speed})) < 0.00002, tostring(root.AssemblyAngularVelocity.Y))
+        "#));
+    }
+}
+
+#[test]
+fn humanoids_walking_apart_on_a_shared_floor_keep_their_own_rates() {
+    let (engine, lua) = scene(RunContext::Server);
+    engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+    run(&lua, &engine, &format!(r#"{RIG}
+        floor.CustomPhysicalProperties = PhysicalProperties.new(0.1, 0, 1, 100, 0)
+        local twin = model:Clone()
+        twin:PivotTo(model:GetPivot() + Vector3.new(16, 0, 0))
+        twin.Parent = workspace
+        local other, otherRoot = twin.Humanoid, twin.HumanoidRootPart
+        h.WalkSpeed, other.WalkSpeed = 16, 24
+        frames(75)
+        local x1, x2 = root.Position.X, otherRoot.Position.X
+        local dir = Vector3.new(0.5, 0, -1).Unit
+        h:Move(dir)
+        other:Move(dir)
+        repeat post:Wait() until root.AssemblyLinearVelocity.X > 0.01
+        assert(math.abs(root.Position.X - x1 - 0.0006841372) < 0.00001)
+        assert(math.abs(otherRoot.Position.X - x2 - 0.0005701144) < 0.00001)
+        assert(math.abs(root.AssemblyAngularVelocity.Y + 3.60482693) < 0.00002)
+        assert(math.abs(otherRoot.AssemblyAngularVelocity.Y + 3.27864599) < 0.00002)
+        model:Destroy()
+        frames(4)
+        assert(other.RootPart == otherRoot and otherRoot.AssemblyLinearVelocity.X > 0.1)
+    "#));
+}
+
+#[test]
+fn humanoid_height_decreases_use_the_current_ground_rate() {
+    // At 24 studs/s, the 0.04-stud downward pulse used four fine advances.
+    // At 16 it used two pairs, even though both lost 3.27 studs/s vertically.
+    for (speed, drop) in [(16, 0.040875), (21, 0.0340625), (24, 0.0340625)] {
+        let (engine, lua) = scene(RunContext::Server);
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+        run(&lua, &engine, &format!(r#"{RIG}
+            h.HipHeight, h.WalkSpeed = 0.04, {speed}
+            h:Move(-Vector3.zAxis)
+            frames(90)
+            local y = root.Position.Y
+            assert(math.abs(y - 3.04) < 0.00002)
+            h.HipHeight = 0
+            repeat post:Wait() until root.AssemblyLinearVelocity.Y < -1
+            assert(math.abs(y - root.Position.Y - {drop}) < 0.00002, tostring(y-root.Position.Y))
+        "#));
+    }
+}
+
+#[test]
+fn humanoid_above_its_target_pulls_only_when_the_spring_can_stop_its_rise() {
+    let (engine, lua) = scene(RunContext::Server);
+    engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+    run(&lua, &engine, &format!(r#"{RIG}
+        workspace.Gravity = 0
+        frames(75)
+        for _, case in {{{{6.9230780601501465, false}}, {{6.923078536987305, false}},
+                         {{6.923079013824463, true}}, {{6.923079490661621, false}}}} do
+            model:PivotTo(CFrame.new(0, 3.5, 0))
+            root.AssemblyLinearVelocity = Vector3.new(0, case[1], 0)
+            frames(1)
+            local vy = root.AssemblyLinearVelocity.Y
+            if case[2] then
+                assert(vy < 0, tostring(vy))
+            else
+                assert(math.abs(vy - case[1]) < 0.00001, tostring(vy))
+            end
+            model:PivotTo(CFrame.new(0, 3, 0))
+            root.AssemblyLinearVelocity = Vector3.zero
+            frames(3)
+        end
+    "#));
+}
+
+#[test]
+fn humanoid_large_height_rise_uses_the_standing_spring_through_settling() {
+    let (engine, lua) = scene(RunContext::Server);
+    engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+    run(&lua, &engine, &format!(r#"{RIG}
+        frames(75)
+        local begin = root.Position.Y
+        h.HipHeight = 4
+        repeat post:Wait() until root.AssemblyLinearVelocity.Y > 1
+        assert(math.abs(root.Position.Y - begin - 1.3700371) < 0.00005)
+        assert(math.abs(root.AssemblyLinearVelocity.Y - 87.3209686) < 0.0003)
+        frames(1)
+        assert(math.abs(root.Position.Y - begin - 2.5058365) < 0.00006)
+        assert(math.abs(root.AssemblyLinearVelocity.Y - 56.280735) < 0.0004)
+        frames(45)
+        assert(math.abs(root.Position.Y - begin - 4) < 0.00002)
+    "#));
+}
+
+#[test]
+fn humanoid_stop_damps_the_remaining_yaw_on_the_supported_walk_clock() {
+    let (engine, lua) = scene(RunContext::Server);
+    engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+    run(&lua, &engine, &format!(r#"{RIG}
+        h.WalkSpeed = 24
+        frames(75)
+        h:Move(Vector3.new(0.5, 0, -1).Unit)
+        repeat post:Wait() until root.AssemblyAngularVelocity.Y < -1
+        frames(2)
+        h:Move(Vector3.zero)
+        local last = root.AssemblyAngularVelocity.Y
+        for _ = 1, 3 do
+            post:Wait()
+            local current = root.AssemblyAngularVelocity.Y
+            if math.abs(current) < 0.5 * math.abs(last) then
+                local expected = last * (math.exp(-0.051295/240) - 100/240)^4
+                assert(math.abs(current - expected) < 0.00002, tostring(current))
+                return
+            end
+            last = current
+        end
+        error("no yaw braking after stop")
+    "#));
+}
+
+#[test]
+fn humanoid_sharp_turns_select_the_rise_cadence_on_the_hip_height_write() {
+    // At gravity 24 the two native yaw-height-cadence takes fully unloaded the
+    // support on the second moving frame: both sides of the threshold lose 0.4.
+    for (degrees, first_y, first_speed) in [(121.75, 35.0685005, 4.36613846), (-122.0, 35.0610237, 4.22870255)] {
+        let (engine, lua) = scene(RunContext::Server);
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = true;
+        run(&lua, &engine, &format!(r#"{RIG}
+            floor.Position += Vector3.new(0, 32, 0)
+            model:PivotTo(model:GetPivot() + Vector3.new(0, 32, 0))
+            workspace.Gravity = 24
+            frames(75)
+            h:Move(-Vector3.zAxis)
+            frames(16)
+            game:GetService("RunService").PreSimulation:Wait()
+            h.HipHeight = 0.20
+            h:Move(CFrame.Angles(0, math.rad({degrees}), 0).LookVector)
+            repeat post:Wait() until root.AssemblyLinearVelocity.Y > 1
+            assert(math.abs(root.Position.Y - {first_y}) < 0.00003, tostring(root.Position))
+            assert(math.abs(root.AssemblyLinearVelocity.Y - {first_speed}) < 0.0002, tostring(root.AssemblyLinearVelocity))
+            post:Wait()
+            assert(math.abs(root.AssemblyLinearVelocity.Y - ({first_speed} - 0.4)) < 0.0002, tostring(root.AssemblyLinearVelocity))
+        "#));
+    }
+}
+
+#[test]
+fn humanoid_translation_keeps_ordinary_motion_at_an_impulse_a_wall_or_a_moving_floor() {
+    for edit in [
+        "root:ApplyImpulse(Vector3.new(3, 0, 7) * root.AssemblyMass)",
+        "floor.AssemblyLinearVelocity = Vector3.new(12, 0, 0)",
+        "workspace.Gravity = 0 floor.Anchored = false floor.AssemblyLinearVelocity = Vector3.new(4, 0, 0)",
+        "local second = h:Clone() second.Parent = model h.HipHeight = 0.25",
+        r#"local upper = model:Clone()
+           upper:PivotTo(model:GetPivot() + Vector3.new(0, 5, 0))
+           upper.Parent = workspace
+           h.HipHeight = 0.25"#,
+        r#"local wall = part(workspace, "Wall", Vector3.new(2, 8, 8), root.Position + Vector3.new(1.95, 0, 0), true)
+           wall.Anchored = true"#,
+    ] {
+        let mut states = Vec::new();
+        for trial in [false, true] {
+            let (engine, lua) = scene(RunContext::Server);
+            engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().translation.enabled = trial;
+            run(&lua, &engine, &format!(r#"{RIG}
+                h.AutoRotate = false
+                frames(75)
+                game:GetService("RunService").PreSimulation:Wait()
+                {edit}
+                post:Wait()
+            "#));
+            let state = engine.state.borrow();
+            let scene = state.physics.as_ref().unwrap();
+            let model = state.dom.find_child(engine.world().workspace, b"Model").unwrap();
+            let root = state.dom.find_child(model, b"HumanoidRootPart").unwrap();
+            let id = scene.bodies.find(root).unwrap();
+            states.push(super::steady::BodyState::read(&scene.bodies, id).bits());
+        }
+        assert_eq!(states[0], states[1], "{edit}");
+    }
+}
+
+#[test]
+fn humanoid_restores_pitch_and_roll_on_a_floor_and_in_freefall() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        h.AutoRotate = false
+        frames(75)
+        local pre = game:GetService("RunService").PreSimulation
+        local function sample(axis, base, degrees, expected, initialSpin)
+            pre:Wait()
+            local pose = CFrame.new(0,base,0) * CFrame.fromAxisAngle(axis, math.rad(degrees))
+            model:PivotTo(pose * root.CFrame:ToObjectSpace(model:GetPivot()))
+            root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, axis * (initialSpin or 0)
+            post:Wait()
+            local w = root.AssemblyAngularVelocity:Dot(axis)
+            assert(math.abs(w - expected) < 0.02, string.format("spin %.6f, expected %.6f", w, expected))
+        end
+        sample(Vector3.xAxis, 3, 8, -5.770809)
+        sample(Vector3.zAxis, 3, 8, -5.770809)
+        floor:Destroy()
+        h:ChangeState(Enum.HumanoidStateType.Freefall)
+        frames(3)
+        sample(Vector3.xAxis, 70, 8, -4.663697)
+        sample(Vector3.zAxis, 70, 8, -4.663697)
+        sample(Vector3.xAxis, 70, 55, -30.122875)
+        root.Size = Vector3.new(2, 2, 2)
+        for _, part in model:GetChildren() do
+            if part:IsA("BasePart") and part ~= root then part.Massless = true end
+        end
+        frames(3)
+        sample(Vector3.zAxis, 70, 0, 13.28632, 80)
+        sample((Vector3.xAxis + Vector3.zAxis).Unit, 70, 0, 13.28632, 80)
+    "#));
+}
+
+#[test]
+fn humanoid_idle_rig_sleeps_on_its_floor() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!("{RIG}\nframes(75)\nh:Move(Vector3.zero)\nframes(2)"));
+    let state = engine.state.borrow();
+    let controls = state.humanoids.control.as_ref().unwrap().borrow();
+    let scene = state.physics.as_ref().unwrap();
+    let model = state.dom.find_child(engine.world().workspace, b"Model").unwrap();
+    let root = state.dom.find_child(model, b"HumanoidRootPart").unwrap();
+    let id = scene.bodies.find(root).unwrap();
+    let body = &scene.bodies.meta[id];
+    let driver = controls.rigs.iter().find(|rig| rig.drive.root == root).unwrap();
+    assert!(scene.sleep.sleeping(id), "quiet={} v={} spin={} support={:?} motor={:?} floor={:?} state={} awake={} reframed={} dirty={}",
+        body.quiet, scene.bodies.velocity.linear[id], scene.bodies.velocity.spin[id], body.support, driver.support_speed,
+        driver.floor_part, driver.drive.state, scene.bodies.awake.len(), scene.reframed.len(), scene.dirty);
+    assert_eq!(scene.awake_parts, 7);
+}
+
+#[test]
+fn humanoid_reports_supported_sleep_and_preserves_a_passive_sleeping_rig() {
+    check(RunContext::Server, r#"
+        local pre = game:GetService("RunService").PreSimulation
+        local function count(n)
+            assert(workspace:GetNumAwakeParts() == n, string.format("expected %d, got %d", n, workspace:GetNumAwakeParts()))
+            assert(h.FloorMaterial == Enum.Material.Concrete, h.FloorMaterial.Name)
+        end
+        count(7)
+        pre:Wait()
+        h.EvaluateStateMachine = false
+        count(7)
+        frames(110)
+        count(0)
+        local collapsed = root.Position.Y
+        assert(collapsed < 1.1)
+        pre:Wait()
+        h.EvaluateStateMachine = true
+        count(0)
+        frames(90)
+        count(0)
+        assert(root.Position.Y == collapsed and h:GetState() == Enum.HumanoidStateType.Running)
+        pre:Wait()
+        h.Parent = nil
+        count(0)
+        assert(h.RootPart == nil)
+        frames(1)
+        count(7)
+        frames(90)
+        count(0)
+        h.Parent = model
+        frames(90)
+        count(0)
+        assert(h.RootPart == root)
+        root.Anchored = true
+        frames(8)
+        count(0)
+        pre:Wait()
+        root.Anchored = false
+        count(0)
+        frames(1)
+        count(7)
+        frames(110)
+        count(7)
+        assert(math.abs(root.Position.Y - 3) < 0.001)
+    "#);
+}
+
+#[test]
+fn humanoids_on_one_assembly_count_each_member_once_after_a_resize() {
+    check(RunContext::Server, r#"
+        local second = h:Clone()
+        second.Name, second.Parent = "Second", model
+        local function attach(name, visual)
+            local extra = part(model, name, Vector3.one, root.Position, false)
+            if visual then extra.CanTouch, extra.CanQuery, extra.Massless = false, false, true end
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = root, extra, root
+            return extra
+        end
+        local extra = attach("Payload", false)
+        frames(85)
+        assert(workspace:GetNumAwakeParts() == 8)
+        local first, other = attach("VisualA", true), attach("VisualB", true)
+        frames(85)
+        assert(workspace:GetNumAwakeParts() == 10, "a supported rig lost a welded visual member")
+        local pre = game:GetService("RunService").PreSimulation
+        pre:Wait()
+        root.Anchored = true
+        assert(workspace:GetNumAwakeParts() == 0, "anchoring must remove the published contribution immediately")
+        post:Wait()
+        assert(workspace:GetNumAwakeParts() == 0)
+        pre:Wait()
+        root.Anchored = false
+        assert(workspace:GetNumAwakeParts() == 0)
+        post:Wait()
+        assert(workspace:GetNumAwakeParts() == 10, "unanchoring must publish all members on the next physics step")
+        root.AssemblyLinearVelocity = Vector3.new(4, 0, 0)
+        frames(1)
+        assert(workspace:GetNumAwakeParts() == 10, "wake counted a visual member twice or omitted it")
+        h:Destroy()
+        assert(workspace:GetNumAwakeParts() == 10, "the second Humanoid still owns this assembly")
+        extra:Destroy()
+        first:Destroy()
+        frames(85)
+        assert(workspace:GetNumAwakeParts() == 8)
+        other:Destroy()
+        frames(85)
+        assert(workspace:GetNumAwakeParts() == 7)
+        assert(second.FloorMaterial == Enum.Material.Concrete)
+    "#);
+}
+
+#[test]
+fn humanoids_keep_ground_traction_when_one_walks_into_the_other() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        floor.Position += Vector3.new(0, 32, 0)
+        model:PivotTo(model:GetPivot() + Vector3.new(0, 32, 0))
+        local target = model:Clone()
+        target.Name = "Target"
+        target:PivotTo(model:GetPivot() + Vector3.new(7, 0, 0))
+        target.Parent = workspace
+        frames(35)
+        local fell = false
+        h.StateChanged:Connect(function(_, state)
+            if state == Enum.HumanoidStateType.Freefall then fell = true end
+        end)
+        h:Move(Vector3.xAxis)
+        frames(57)
+        local a, b = root.AssemblyLinearVelocity.X, target.HumanoidRootPart.AssemblyLinearVelocity.X
+        assert(not fell and h.FloorMaterial == Enum.Material.Concrete, "lost support during side contact")
+        -- Both walking/other captures gave 8.00 and 7.99 studs/s at PH92.
+        assert(a > 7 and a < 9 and b > 7 and b < 9, string.format("walker %.4f, target %.4f", a, b))
+    "#));
+}
+
+#[test]
+fn humanoid_brakes_against_a_sensed_floor_while_its_suspension_is_unloaded() {
+    check(RunContext::Server, r#"
+        local pre = game:GetService("RunService").PreSimulation
+        pre:Wait()
+        root.AssemblyLinearVelocity = Vector3.new(46, 15, 0)
+        post:Wait()
+        local v = root.AssemblyLinearVelocity
+        assert(h.FloorMaterial == Enum.Material.Concrete and h:GetState() == Enum.HumanoidStateType.Running)
+        -- external-forces/velocity-idle: four ground-braking ticks and ordinary vertical gravity.
+        assert(math.abs(v.X - 29.83614) < 0.001 and math.abs(v.Y - 11.73) < 0.001, tostring(v))
+        pre:Wait()
+        floor:Destroy()
+        post:Wait()
+        assert(h.FloorMaterial == Enum.Material.Air and h:GetState() == Enum.HumanoidStateType.Running)
+        assert(math.abs(v.X - root.AssemblyLinearVelocity.X - 143/60) < 0.001, tostring(root.AssemblyLinearVelocity))
+    "#);
+}
+
+#[test]
+fn humanoid_oblique_walk_keeps_the_wall_friction_and_contact_turn() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        local smoothRig = model:Clone()
+        smoothRig:PivotTo(model:GetPivot() + Vector3.new(0, 0, 40))
+        smoothRig.Parent = workspace
+        local function wall(z)
+            local w = part(workspace, "Wall", Vector3.new(1,8,36), Vector3.new(5,4,z), true)
+            w.Anchored, w.Material = true, Enum.Material.Concrete
+            return w
+        end
+        wall(0)
+        local smooth = wall(40)
+        local p = smooth.CurrentPhysicalProperties
+        smooth.CustomPhysicalProperties = PhysicalProperties.new(p.Density, 0, p.Elasticity, 100, p.ElasticityWeight)
+        frames(35)
+        local direction = Vector3.new(1,0,-0.5)
+        h:Move(direction)
+        smoothRig.Humanoid:Move(direction)
+        frames(57)
+        local dryZ, smoothZ = root.AssemblyLinearVelocity.Z, smoothRig.HumanoidRootPart.AssemblyLinearVelocity.Z
+        -- Four wall-oblique takes: at PH92 rotating dry rigs slid at −2.36 to
+        -- −2.66 studs/s. Smooth rigs slid at −7.113. Both faced into the wall.
+        assert(dryZ < 0 and dryZ > smoothZ + 3, string.format("dry %.5f, smooth %.5f", dryZ, smoothZ))
+        assert(math.abs(smoothZ + 7.113) < 0.1, tostring(smoothZ))
+        for _, r in {{root, smoothRig.HumanoidRootPart}} do
+            assert(r.CFrame.LookVector.X > 0.98, tostring(r.CFrame.LookVector))
+        end
+    "#));
+}
+
+#[test]
+fn humanoid_blends_ramp_normals_along_the_roots_fore_aft_axis() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        floor.Size, floor.Position = Vector3.new(32, 1, 24), Vector3.new(-16, -0.5, 0)
+        local ramp = part(workspace, "Ramp", Vector3.new(32, 1, 24), Vector3.zero, true)
+        local angle = math.rad(30)
+        ramp.Anchored, ramp.Material = true, Enum.Material.Metal
+        ramp.CFrame = CFrame.Angles(0, 0, angle) * CFrame.new(16, -0.5, 0)
+        h.AutoRotate, h.WalkSpeed = false, 3.2
+        local sideways = model:Clone()
+        sideways:PivotTo(CFrame.new(-2.8, 3, 5))
+        sideways.Parent = workspace
+        local towardRamp = CFrame.Angles(0, -math.pi / 2, 0)
+        local deep = model:Clone()
+        local deepRoot = deep.HumanoidRootPart
+        deepRoot.Size = Vector3.new(2, 2, 2)
+        deep:PivotTo(CFrame.new(-2.8, 3, 0) * towardRamp)
+        deep.Parent = workspace
+        model:PivotTo(CFrame.new(-2.8, 3, -5) * towardRamp)
+        frames(40)
+        h:Move(Vector3.xAxis)
+        sideways.Humanoid:Move(Vector3.xAxis)
+        deep.Humanoid:Move(Vector3.xAxis)
+        local previous, checked = root.Position.X, 0
+        local previousDeep, checkedDeep = deepRoot.Position.X, false
+        for _ = 1, 90 do
+            post:Wait()
+            if previousDeep > -1.32 and previousDeep < -1.15 then
+                local normal = (4 * Vector3.yAxis + ramp.CFrame.UpVector).Unit
+                assert(math.abs(deepRoot.AssemblyLinearVelocity.X - 3.2 * normal.Y) < 0.001)
+                assert(math.abs(root.AssemblyLinearVelocity.X - 3.2) < 0.001)
+                checkedDeep = true
+            end
+            previousDeep = deepRoot.Position.X
+            local k = math.round((previous + 0.6) / 0.4) + 1
+            if k >= 1 and k <= 4 and math.abs(previous - (-0.6 + (k - 1) * 0.4)) < 0.06 then
+                local normal = ((5 - k) * Vector3.yAxis + k * ramp.CFrame.UpVector).Unit
+                local vx = root.AssemblyLinearVelocity.X
+                assert(math.abs(vx - 3.2 * normal.Y) < 0.001, string.format("at %.3f, k=%d vx=%.6f", previous, k, vx))
+                if k == 1 then
+                    assert(math.abs(sideways.HumanoidRootPart.AssemblyLinearVelocity.X - 3.2) < 0.001)
+                    assert(root.Position.Y > 3.004 and root.Position.Y < 3.04, tostring(root.Position))
+                    assert(math.abs(sideways.HumanoidRootPart.Position.Y - 3) < 0.001)
+                    assert(h.FloorMaterial == Enum.Material.Concrete)
+                end
+                checked = bit32.bor(checked, bit32.lshift(1, k - 1))
+            end
+            previous = root.Position.X
+        end
+        assert(checked == 15 and checkedDeep, "missing a partial ramp crossing")
+    "#));
+}
+
+#[test]
+fn humanoid_keeps_the_approach_floor_at_the_foot_of_an_incline() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        floor.Size, floor.Position = Vector3.new(30, 1, 30), Vector3.new(-15, -0.5, 8)
+        model:PivotTo(CFrame.new(-6, 3, 0))
+        local shallow = model:Clone()
+        shallow:PivotTo(CFrame.new(-6, 3, 16))
+        shallow.Parent = workspace
+        local function ramp(degrees, z)
+            local p = part(workspace, "Ramp", Vector3.new(54, 1, 10), Vector3.zero, true)
+            p.Anchored, p.Material = true, Enum.Material.Metal
+            p.CFrame = CFrame.new(0, 0, z) * CFrame.Angles(0, 0, math.rad(degrees)) * CFrame.new(27, -0.5, 0)
+        end
+        ramp(75, 0)
+        ramp(30, 16)
+        h.MaxSlopeAngle, shallow.Humanoid.MaxSlopeAngle = 45, 30
+        frames(35)
+        h:Move(Vector3.xAxis)
+        shallow.Humanoid:Move(Vector3.xAxis)
+        local reachedRamp = false
+        for _ = 1, 100 do
+            post:Wait()
+            local x, y = root.Position.X, root.Position.Y
+            assert(y >= 2.98, string.format("root sank into approach at %.4f, %.4f", x, y))
+            if not reachedRamp and x < -0.15 then assert(h.FloorMaterial == Enum.Material.Concrete) end
+            if h.FloorMaterial == Enum.Material.Metal then reachedRamp = true end
+        end
+        assert(reachedRamp and root.Position.X < 2)
+        assert(shallow.HumanoidRootPart.Position.X > 12 and shallow.Humanoid.FloorMaterial == Enum.Material.Metal)
+    "#));
+}
+
+#[test]
+fn humanoid_senses_the_catch_floor_without_standing_when_landed_is_disabled() {
+    check(RunContext::Server, r#"
+        h:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
+        floor.Position -= Vector3.new(0, 12, 0)
+        local passed = false
+        for _ = 1, 55 do
+            post:Wait()
+            if h:GetState() == Enum.HumanoidStateType.Freefall and h.FloorMaterial == Enum.Material.Concrete
+                and root.Position.Y + 12 < 1.9 then passed = true end
+        end
+        assert(passed, "suspension caught the disabled landing")
+    "#);
+}
+
+#[test]
+fn humanoid_walks_away_from_a_truss_when_its_feet_reach_the_floor() {
+    check(RunContext::Server, r#"
+        local truss = Instance.new("TrussPart")
+        truss.Anchored, truss.Size, truss.Position = true, Vector3.new(2, 20, 2), Vector3.new(0, 10, -5)
+        truss.Parent = workspace
+        h:Move(-Vector3.zAxis)
+        for _ = 1, 120 do
+            post:Wait()
+            if h:GetState() == Enum.HumanoidStateType.Climbing and h.FloorMaterial == Enum.Material.Air
+                and root.Position.Y >= 8 then break end
+        end
+        assert(h:GetState() == Enum.HumanoidStateType.Climbing and root.Position.Y >= 8)
+        h:Move(Vector3.zAxis)
+        local walkedOff = false
+        for _ = 1, 80 do
+            post:Wait()
+            if h:GetState() == Enum.HumanoidStateType.Climbing and h.FloorMaterial == Enum.Material.Concrete
+                and root.AssemblyLinearVelocity.Z > 6 then walkedOff = true end
+            if walkedOff and h:GetState() == Enum.HumanoidStateType.Running and root.Position.Z > 0 then break end
+        end
+        assert(walkedOff, "no outward drive at the foot of the truss")
+        assert(h:GetState() == Enum.HumanoidStateType.Running and root.Position.Z > 0)
+        assert(math.abs(root.AssemblyLinearVelocity.Z - 16) < 0.01)
+    "#);
+}
+
+#[test]
+fn humanoid_senses_a_narrow_opening_at_the_measured_floor_relative_heights() {
+    // All four climbing-slit-sweep layouts held the root 0.55 stud from the face.
+    // Moving a slot by one centimetre or closing it changes the observed entry.
+    for (root_y, hip, low, high, climbs) in [
+        (2, 0.0, 1.15, 1.16, true), (2, 0.0, 1.16, 1.17, false), (2, 0.0, 3.01, 3.02, true),
+        (2, 0.0, 3.01, 3.01, false), (2, 0.0, 3.01, 2.96, false), (2, 0.5, 3.46, 3.47, true),
+        (2, 0.0, 3.46, 3.47, false), (3, 0.0, 3.1999985, 3.2000015, false),
+    ] {
+        check(RunContext::Server, &format!(r#"
+            root.Size = Vector3.new(2, {root_y}, 1)
+            h.AutoRotate, h.HipHeight, h.WalkSpeed = false, {hip}, 0
+            frames(90)
+            local function wall(name, low, high)
+                local p = part(workspace, name, Vector3.new(1, high - low, 2), Vector3.new(0, (high + low) / 2, -1.55), true)
+                p.Anchored = true
+            end
+            wall("Lower", 0.5, {low})
+            wall("Upper", {high}, 6.1)
+            local entered = false
+            h.StateChanged:Connect(function(_, state) if state == Enum.HumanoidStateType.Climbing then entered = true end end)
+            h:Move(-Vector3.zAxis)
+            frames(6)
+            assert(entered == {climbs}, tostring(entered) .. " at " .. tostring(root.Position))
+        "#));
+    }
+}
+
+#[test]
+fn humanoid_senses_trusses_and_rungs_at_distinct_ranges_along_its_look_vector() {
+    check(RunContext::Server, r#"
+        local truss = Instance.new("TrussPart")
+        truss.Size, truss.Anchored, truss.Position = Vector3.new(2, 14, 2), true, Vector3.new(-6, 7, -1)
+        truss.Parent = workspace
+        for i = 0, 7 do
+            local rung = part(workspace, "Rung", Vector3.new(4, 0.35, 0.6), Vector3.new(6, 0.2 + i * 2, -0.3), true)
+            rung.Anchored = true
+        end
+        h.AutoRotate = false
+        local function place(x, distance, yaw, move, climbing)
+            local pose = CFrame.new(x, 3, distance) * CFrame.Angles(0, yaw, 0)
+            model:PivotTo(pose * root.CFrame:ToObjectSpace(model:GetPivot()))
+            root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+            h:ChangeState(Enum.HumanoidStateType.Running)
+            h:Move(move)
+            frames(5)
+            assert((h:GetState() == Enum.HumanoidStateType.Climbing) == climbing,
+                string.format("at %.3f, yaw %.3f, state %s", distance, yaw, h:GetState().Name))
+        end
+        place(-6, 1.025, 0, Vector3.zero, true)
+        place(-6, 1.05, 0, Vector3.zero, false)
+        place(6, 0.675, 0, Vector3.zero, true)
+        place(6, 0.70, 0, Vector3.zero, false)
+        place(6, 0.675, math.pi, -Vector3.zAxis, false)
+    "#);
+}
+
+#[test]
+fn humanoid_climbing_motor_stalls_when_the_head_meets_a_ledge() {
+    check(RunContext::Server, r#"
+        local truss = Instance.new("TrussPart")
+        truss.Size, truss.Anchored, truss.Position = Vector3.new(2, 20, 2), true, Vector3.new(0, 10, -5)
+        truss.Parent = workspace
+        local ledge = part(workspace, "Ledge", Vector3.new(8, 1, 8), Vector3.new(0, 8.5, -4), true)
+        ledge.Anchored = true
+        h:Move(-Vector3.zAxis)
+        local free = false
+        for _ = 1, 70 do
+            post:Wait()
+            if h:GetState() == Enum.HumanoidStateType.Climbing and root.AssemblyLinearVelocity.Y > 11 then free = true end
+            if root.Position.Y > 5.95 then break end
+        end
+        assert(free and root.Position.Y > 5.95)
+        frames(15)
+        assert(h:GetState() == Enum.HumanoidStateType.Climbing)
+        assert(math.abs(root.Position.Y - 6) < 0.06 and math.abs(root.AssemblyLinearVelocity.Y) < 2,
+            string.format("at ledge: y=%.5f vy=%.5f", root.Position.Y, root.AssemblyLinearVelocity.Y))
+        ledge:Destroy()
+        frames(12)
+        assert(root.AssemblyLinearVelocity.Y > 11 and root.Position.Y > 7.5)
+    "#);
+}
+
+#[test]
+fn humanoid_jumps_back_from_a_truss_on_either_face() {
+    check(RunContext::Server, r#"
+        local truss = Instance.new("TrussPart")
+        truss.Anchored, truss.Size, truss.Position = true, Vector3.new(2, 32, 2), Vector3.new(0, 16, 0)
+        truss.Parent = workspace
+        local function jump(outward, direction, usePower, setting, gravity)
+            workspace.Gravity = gravity
+            h.UseJumpPower = usePower
+            if usePower then h.JumpPower = setting else h.JumpHeight = setting end
+            h:Move(Vector3.zero)
+            h.Jump = false
+            local start = outward * 2.8 + Vector3.new(0, 3, 0)
+            model:PivotTo(CFrame.lookAt(start, start - outward))
+            root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+            frames(8)
+            h:Move(-outward)
+            frames(33)
+            h:Move(-outward * direction)
+            frames(7)
+            assert(h:GetState() == Enum.HumanoidStateType.Climbing)
+            h.Jump = true
+            for _ = 1, 4 do
+                local v = root.AssemblyLinearVelocity
+                local back = -root.CFrame.LookVector
+                local axis = (Vector3.yAxis + Vector3.new(back.X, 0, back.Z).Unit).Unit
+                local speed = if usePower then setting * 1.06 else math.sqrt(2 * gravity * setting)
+                local dt = post:Wait()
+                if h:GetState() == Enum.HumanoidStateType.Jumping then
+                    local want = v + axis * (speed + gravity / 240 - v:Dot(axis)) - Vector3.yAxis * gravity * dt
+                    local actual = root.AssemblyLinearVelocity
+                    assert((actual - want).Magnitude < 0.003, tostring(actual) .. " expected " .. tostring(want))
+                    return
+                end
+            end
+            error("truss jump did not enter Jumping")
+        end
+        jump(Vector3.zAxis, 1, true, 50, 196.2)
+        jump(Vector3.xAxis, -1, false, 3, 98.1)
+    "#);
+}
+
+#[test]
+fn humanoid_samples_its_drive_before_receiving_a_scripted_impulse() {
+    check(RunContext::Server, r#"
+        local function walker(z)
+            local rig = model:Clone()
+            rig:PivotTo(model:GetPivot() + Vector3.new(0, 0, z))
+            rig.Parent = workspace
+            rig.Humanoid.AutoRotate = false
+            rig.Humanoid:Move(Vector3.xAxis)
+            return rig.HumanoidRootPart
+        end
+        local running, sideways = walker(8), walker(16)
+        frames(30)
+        local function near(actual, expected)
+            assert((actual - expected).Magnitude < 0.002, tostring(actual) .. " expected " .. tostring(expected))
+        end
+        local pre = game:GetService("RunService").PreSimulation
+        pre:Wait()
+        local forward = Vector3.new(46, 15, 0)
+        root:ApplyImpulse(forward * root.AssemblyMass)
+        running:ApplyImpulse(forward * running.AssemblyMass)
+        sideways:ApplyImpulse(Vector3.new(0, 0, 32) * sideways.AssemblyMass)
+        near(root.AssemblyLinearVelocity, Vector3.zero)
+        near(running.AssemblyLinearVelocity, 16 * Vector3.xAxis)
+        near(sideways.AssemblyLinearVelocity, 16 * Vector3.xAxis)
+        post:Wait()
+        near(root.AssemblyLinearVelocity, Vector3.new(37.918068, 13.364999, 0))
+        near(running.AssemblyLinearVelocity, Vector3.new(53.918068, 13.364999, 0))
+        near(sideways.AssemblyLinearVelocity, Vector3.new(16, 0, 23.918068))
+
+        h.WalkSpeed = 5
+        h:Move(Vector3.xAxis)
+        frames(45)
+        pre:Wait()
+        root.AssemblyLinearVelocity = Vector3.new(3.9774437, 0, 0)
+        root:ApplyImpulse(Vector3.xAxis * (3 * root.AssemblyMass))
+        post:Wait()
+        -- impulse-transfer/ramp-along: the first two drive observations evolve
+        -- without the kick. Its residual after the two remaining ticks is 0.421875.
+        near(root.AssemblyLinearVelocity, Vector3.new(4.9797783 + 0.421875, 0, 0))
+    "#);
+}
+
+#[test]
+fn humanoid_transfers_a_tenth_of_its_planar_impulse_to_a_free_floor() {
+    check(RunContext::Server, r#"
+        local pre = game:GetService("RunService").PreSimulation
+        workspace.Gravity = 0
+        floor.Size = Vector3.new(12, 1, 12)
+        floor.CustomPhysicalProperties = PhysicalProperties.new(root.AssemblyMass / 144, 0.7, 0, 0.3, 1)
+        floor.Anchored = false
+        frames(4)
+        pre:Wait()
+        local riderMass, plateMass = root.AssemblyMass, floor.AssemblyMass
+        root:ApplyImpulse(Vector3.xAxis * (10 * riderMass))
+        frames(1)
+        local function reaction()
+            local transmitted = (10 - root.AssemblyLinearVelocity.X) * riderMass * 0.1
+            assert(math.abs(floor.AssemblyLinearVelocity.X * plateMass - transmitted) < 0.001)
+        end
+        reaction()
+        assert(math.abs(root.AssemblyLinearVelocity.X - 0.837989) < 0.003, tostring(root.AssemblyLinearVelocity))
+        for _ = 1, 4 do
+            local v = root.AssemblyLinearVelocity.X
+            local centre = floor.AssemblyCenterOfMass
+            local normal = floor.CFrame.UpVector
+            local top = floor.Position + normal * (floor.Size.Y * 0.5)
+            local point = root.Position - Vector3.yAxis * ((root.Position - top):Dot(normal) / normal.Y)
+            local target = (floor.AssemblyLinearVelocity + floor.AssemblyAngularVelocity:Cross(point - centre)).X
+            for _ = 1, 4 do v += math.clamp(0.625 * (target - v), -4.040966, 4.040966) end
+            frames(1)
+            reaction()
+            assert(math.abs(root.AssemblyLinearVelocity.X - v) < 0.001, tostring(root.AssemblyLinearVelocity))
+        end
+    "#);
+}
+
+#[test]
+fn humanoid_floor_sensor_skips_a_touch_only_floor() {
+    check(RunContext::Server, r#"
+        local connection = floor.Touched:Connect(function() end)
+        frames(4)
+        assert(h.FloorMaterial == Enum.Material.Concrete)
+        local pre = game:GetService("RunService").PreSimulation
+        pre:Wait()
+        floor.CanCollide = false
+        frames(3)
+        assert(h.FloorMaterial == Enum.Material.Air, "touch-only floor supplied support")
+        floor.CanCollide = true
+        frames(24)
+        assert(h.FloorMaterial == Enum.Material.Concrete, "collidable floor failed to regain support")
+        connection:Disconnect()
+    "#);
+}
+
+#[test]
+fn humanoid_floor_sensor_uses_the_current_collision_group_matrix() {
+    check(RunContext::Server, r#"
+        local physics = game:GetService("PhysicsService")
+        physics:RegisterCollisionGroup("Rider")
+        physics:RegisterCollisionGroup("Deck")
+        root.CollisionGroup, floor.CollisionGroup = "Rider", "Deck"
+        frames(4)
+        local pre = game:GetService("RunService").PreSimulation
+        pre:Wait()
+        physics:CollisionGroupSetCollidable("Rider", "Deck", false)
+        post:Wait()
+        assert(h.FloorMaterial == Enum.Material.Air)
+        pre:Wait()
+        physics:CollisionGroupSetCollidable("Rider", "Deck", true)
+        post:Wait()
+        assert(h.FloorMaterial == Enum.Material.Concrete)
+    "#);
+}
+
+#[test]
+fn humanoid_waking_one_rig_leaves_sleeping_controllers_out_of_the_motor_batch() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        model.Name = "Original"
+        for i = 1, 8 do
+            local copy = model:Clone()
+            copy.Name = "Sleeper"
+            copy:PivotTo(model:GetPivot() + Vector3.new(0, 0, i * 5))
+            copy.Parent = workspace
+        end
+        frames(85)
+        assert(workspace:GetNumAwakeParts() == 63)
+    "#));
+    let control = engine.state.borrow().humanoids.control.clone().unwrap();
+    {
+        let controls = control.borrow();
+        assert_eq!(controls.rigs.len(), 9);
+        assert!(!controls.activity.active());
+    }
+    run(&lua, &engine, r#"
+        local h = workspace.Original.Humanoid
+        h.AutoRotate = false
+        h:Move(Vector3.xAxis)
+        local post = game:GetService("RunService").PostSimulation
+        for _ = 1, 8 do post:Wait() end
+        assert(workspace.Original.HumanoidRootPart.AssemblyLinearVelocity.X == 16)
+        assert(workspace:GetNumAwakeParts() == 63)
+    "#);
+    let state = engine.state.borrow();
+    let original = state.dom.find_child(engine.world().workspace, b"Original").unwrap();
+    let h = state.dom.find_child(original, b"Humanoid").unwrap();
+    assert_eq!(control.borrow().activity.awake, [h]);
+}
+
+#[test]
+fn humanoid_steady_walk_verifies_full_body_states_and_falls_back_at_an_edge() {
+    let (engine, lua) = scene(RunContext::Server);
+    let control = engine.state.borrow().humanoids.control.clone().unwrap();
+    control.borrow_mut().steady.verify();
+    // At density one the floor row cancels one gravity tick exactly in float32.
+    // With other masses its accumulated impulse can leave a nonzero vertical speed.
+    run(&lua, &engine, &format!(r#"{RIG}
+        for _, limb in model:GetChildren() do
+            if limb:IsA("BasePart") then limb.CustomPhysicalProperties = PhysicalProperties.new(1, 0.3, 0, 1, 1) end
+        end
+        frames(75)
+    "#));
+    let at_rest = control.borrow().steady.verified_frames;
+    run(&lua, &engine, r#"
+        local h = workspace.Model.Humanoid
+        h.AutoRotate = false
+        h:Move(Vector3.xAxis)
+        local post = game:GetService("RunService").PostSimulation
+        for _ = 1, 50 do post:Wait() end
+        assert(workspace.Model.HumanoidRootPart.AssemblyLinearVelocity.X == 16)
+    "#);
+    {
+        let c = control.borrow();
+        let state = engine.state.borrow();
+        let scene = state.physics.as_ref().unwrap();
+        let r = c.rigs.iter().find(|r| r.drive.walk.direction == glam::Vec3::X).unwrap();
+        let i = scene.bodies.find(r.drive.root).unwrap();
+        let b = &scene.bodies;
+        assert!(c.steady.verified_frames > at_rest,
+            "no moving frame verified: riders={} awake={} pairs={} frame={} input={} state={} pos={} v={} spin={} support={:?} floorv={} refresh={} reframed={} dirty={} sleep_changed={} at_rest={}",
+            c.steady.riders.len(), b.awake.len(), scene.broad.pairs.len(), state.sched.frame, r.input_frame, r.drive.state,
+            b.pos[i], b.velocity.linear[i], b.velocity.spin[i], r.support_speed, r.floor_velocity, b.meta[i].refresh,
+            scene.reframed.len(), scene.dirty, scene.sleep_changed, at_rest);
+    }
+    run(&lua, &engine, r#"
+        local root, h = workspace.Model.HumanoidRootPart, workspace.Model.Humanoid
+        local floor = workspace.Floor
+        floor.Size, floor.Position = Vector3.new(10,1,16), Vector3.new(root.Position.X, -0.5, 0)
+        local post = game:GetService("RunService").PostSimulation
+        for _ = 1, 38 do post:Wait() end
+        assert(h:GetState() == Enum.HumanoidStateType.Freefall and root.AssemblyLinearVelocity.Y < -1)
+    "#);
+}
+
+#[test]
+fn humanoid_optional_rows_and_steady_motion_match_the_ordinary_solver() {
+    let runs = [scene(RunContext::Server), scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().steady.use_ordinary_solver(i == 0);
+        run(lua, engine, &format!(r#"{RIG}
+            h.AutoRotate = false
+            frames(75)
+            local f = 0
+            game:GetService("RunService").PreSimulation:Connect(function()
+                f += 1
+                if f == 1 then h:Move(Vector3.xAxis) end
+                if f == 30 then h.AutoRotate = true end
+                if f == 44 then h:Move(-Vector3.xAxis) end
+                if f == 62 then
+                    local moving = part(workspace, "Crossing", Vector3.new(2, 2, 2), root.Position + Vector3.new(0,0,3), true)
+                    moving.AssemblyLinearVelocity = Vector3.new(0, 0, -32)
+                end
+                if f == 82 then h:Move(Vector3.zero) h.Jump = true end
+                if f == 128 then floor.Position += Vector3.new(0, 0.1, 0) end
+            end)
+        "#));
+    }
+    for frame in 1..=140 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (a, b) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        assert_eq!(a.bodies.pos.len(), b.bodies.pos.len());
+        for i in 0..a.bodies.pos.len() {
+            use super::steady::BodyState;
+            assert_eq!(BodyState::read(&a.bodies, i).bits(), BodyState::read(&b.bodies, i).bits(), "frame {frame}, body {i}");
+            assert_eq!(a.sleep.sleeping(i), b.sleep.sleeping(i), "sleep, frame {frame}, body {i}");
+        }
+    }
+}
+
+#[test]
+fn humanoid_support_walking_jump_and_conveyor() {
+    check(RunContext::Server, r#"
+        assert(h.FloorMaterial == Enum.Material.Concrete and math.abs(root.Position.Y - 3) < 0.001, "standing")
+        h.HipHeight = 1
+        frames(30)
+        assert(math.abs(root.Position.Y - 4) < 0.001, string.format("HipHeight %g gave root Y=%g, vy=%g, state=%s", h.HipHeight, root.Position.Y, root.AssemblyLinearVelocity.Y, h:GetState().Name))
+        model["Right Leg"].Size = Vector3.new(1, 3, 1)
+        frames(30)
+        assert(math.abs(root.Position.Y - 5) < 0.001, "right leg changed clearance to " .. tostring(root.Position.Y))
+        h:Move(Vector3.xAxis)
+        frames(10)
+        assert(math.abs(root.AssemblyLinearVelocity.X - 16) < 0.001, "walking")
+        h:Move(Vector3.zero)
+        frames(10)
+        assert(math.abs(root.AssemblyLinearVelocity.X) < 0.001, "braking")
+        floor.AssemblyLinearVelocity = Vector3.new(0, 0, 12)
+        frames(12)
+        assert(math.abs(root.AssemblyLinearVelocity.Z - 12) < 0.002, "conveyor")
+        floor.AssemblyLinearVelocity = Vector3.zero
+        frames(18)
+        local states, peak, rest = {}, root.Position.Y, root.Position.Y
+        h.StateChanged:Connect(function(_, new) table.insert(states, new.Name) end)
+        h.Jump = true
+        for _ = 1, 54 do frames(1) peak = math.max(peak, root.Position.Y) end
+        assert(peak - rest > 7.1 and peak - rest < 7.5, tostring(peak-rest))
+        assert(table.concat(states, ",") == "Jumping,Freefall,Landed,Running", table.concat(states, ","))
+    "#);
+}
+
+#[test]
+fn humanoid_ragdoll_and_death_expose_the_physical_collision_mask() {
+    let case = r#"
+        h.BreakJointsOnDeath = mode ~= "keep"
+        h:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+        local parts, changed = {}, {}
+        for _, p in model:GetChildren() do
+            if p:IsA("BasePart") then
+                table.insert(parts, p)
+                p:GetPropertyChangedSignal("CanCollide"):Connect(function() table.insert(changed, p) end)
+            end
+        end
+        if mode == "request" then h:ChangeState(Enum.HumanoidStateType.Dead)
+        elseif mode == "ragdoll" then h:ChangeState(Enum.HumanoidStateType.Ragdoll)
+        else h.Health = 0 end
+        assert(not root.CanCollide and not model["Left Leg"].CanCollide)
+        frames(2)
+        local broken = mode == "break" or mode == "request"
+        assert(#changed == (if broken then 1 else 0) and changed[1] == (if broken then root else nil))
+        for _, p in parts do assert(p.CanCollide == (p ~= root or broken), p.Name) end
+        if mode == "keep" then
+            local transitions = {}
+            h.StateChanged:Connect(function(_, state)
+                local material = if state == Enum.HumanoidStateType.Dead then Enum.Material.Air else Enum.Material.Concrete
+                assert(h.FloorMaterial == material, state.Name .. " floor " .. h.FloorMaterial.Name)
+                for _, p in parts do
+                    local collide = p ~= root and (state == Enum.HumanoidStateType.Dead or p == torso or p == model.Head)
+                    assert(p.CanCollide == collide, p.Name .. " in " .. state.Name)
+                end
+                table.insert(transitions, state.Name)
+            end)
+            h:ChangeState(Enum.HumanoidStateType.Running)
+            frames(3)
+            assert(table.concat(transitions, ",") == "Running,Dead", table.concat(transitions, ","))
+        end
+        for _, p in parts do p.CanCollide = false end
+        assert(not model.Head.CanCollide)
+        frames(2)
+        for _, p in parts do assert(p.CanCollide == (broken and p.Name == "Head"), p.Name) end
+        h:Destroy()
+        for _, p in parts do p.CanCollide = false end
+        frames(2)
+        for _, p in parts do assert(not p.CanCollide, p.Name) end
+    "#;
+    for mode in ["break", "keep", "request", "ragdoll"] {
+        check(RunContext::Server, &format!("local mode = '{mode}'\n{case}"));
+    }
+}
+
+#[test]
+fn humanoid_ragdoll_recovery_sets_the_named_limbs_before_getting_up() {
+    check(RunContext::Server, r#"
+        local arm, leg = model["Left Arm"], model["Right Leg"]
+        local extra = part(model, "Prop", Vector3.one, Vector3.new(10,4,0), false)
+        extra.Anchored = true
+        h:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+        torso.CanCollide, model.Head.CanCollide, arm.CanCollide = false, false, true
+        frames(2)
+        assert(not torso.CanCollide and not model.Head.CanCollide and arm.CanCollide)
+        local entered, recovered = false, false
+        h.StateChanged:Connect(function(_, new)
+            if new == Enum.HumanoidStateType.Ragdoll then
+                entered = torso.CanCollide and arm.CanCollide and leg.CanCollide and not model.Head.CanCollide
+            elseif new == Enum.HumanoidStateType.GettingUp then
+                recovered = torso.CanCollide and not arm.CanCollide and not leg.CanCollide and not model.Head.CanCollide
+            end
+        end)
+        h:ChangeState(Enum.HumanoidStateType.Ragdoll)
+        frames(2)
+        assert(entered and not root.CanCollide and not extra.CanCollide)
+        torso.CanCollide, leg.CanCollide = false, false
+        h:ChangeState(Enum.HumanoidStateType.GettingUp)
+        frames(2)
+        assert(recovered and not root.CanCollide and not extra.CanCollide)
+    "#);
+}
+
+#[test]
+fn humanoid_seat_weld_and_release_follow_authority() {
+    let case = r#"
+        for _, name in {"Seat", "VehicleSeat"} do
+            local seat = Instance.new(name)
+            seat.Anchored, seat.Disabled = true, true
+            seat.Size, seat.CFrame, seat.Parent = Vector3.new(3,1,3), CFrame.new(12,5,0), workspace
+            seat:Sit(h)
+            if game:GetService("RunService"):IsServer() then
+                local weld = seat:FindFirstChild("SeatWeld")
+                assert(weld and weld.ClassName == "Weld" and weld.Part0 == seat and weld.Part1 == root, "weld")
+                assert(weld.C0.Y == 0.5 and weld.C1.Y == -1.5 and seat.Occupant == h and h.SeatPart == seat, "attachment")
+                frames(3)
+                assert(h:GetState() == Enum.HumanoidStateType.Seated and math.abs((seat.Position - root.Position).Magnitude - 2) < 0.01, "seated pose")
+                h.Jump = true
+                frames(1)
+                assert(h.SeatPart == nil and seat.Occupant == nil and not seat:FindFirstChild("SeatWeld"), "release")
+                frames(65)
+            else
+                assert(h.SeatPart == nil and seat.Occupant == nil and not seat:FindFirstChild("SeatWeld"), "client-local NPC")
+            end
+            seat:Destroy()
+        end
+    "#;
+    check(RunContext::Server, case);
+    check(RunContext::Client, case);
+}
+
+#[test]
+fn humanoid_live_r15_height_uses_the_root_attachment() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        h.RequiresNeck, h.RigType, h.HipHeight = false, Enum.HumanoidRigType.R15, 2
+        h.AutomaticScalingEnabled = false
+        torso.Name = "UpperTorso"
+        local shin = model["Right Leg"]
+        shin.Name = "RightLowerLeg"
+        local pivot = Instance.new("Attachment")
+        pivot.Name, pivot.Position, pivot.Parent = "RootRigAttachment", Vector3.new(0,-1.1,0), root
+        local ankle = Instance.new("Attachment")
+        ankle.Name, ankle.Position, ankle.Parent = "RightAnkleRigAttachment", Vector3.new(0,-0.5,0), shin
+        local basis = Instance.new("Vector3Value")
+        basis.Name, basis.Value, basis.Parent = "OriginalSize", Vector3.new(1,2.25,1), shin
+        local scale = Instance.new("NumberValue")
+        scale.Name, scale.Value, scale.Parent = "BodyHeightScale", 1, h
+        frames(3)
+        assert(root.Size.Y == 2 and h.HipHeight == 2 and not root:FindFirstChild("OriginalSize"), "scaling disabled")
+        h.AutomaticScalingEnabled = true
+        assert(root.OriginalSize.Value.Y == 2 and model.Head.OriginalSize.Value.Y == 1, "saved part sizes")
+        assert(ankle.OriginalPosition.Value.Y == -0.5 and math.abs(pivot.OriginalPosition.Value.Y + 1.1) < 1e-6, "saved attachments")
+        for _, k in {{0.75, 1.5, 1, 0.75}} do
+            scale.Value = k
+            assert(math.abs(root.Size.Y - 2*k) < 1e-6 and math.abs(shin.Size.Y - 2.25*k) < 1e-6, "immediate absolute body dimensions")
+            assert(math.abs(ankle.Position.Y + 0.5*k) < 1e-6 and math.abs(pivot.Position.Y + 1.1) < 1e-6, "attachment dimensions")
+            assert(math.abs(h.HipHeight + root.Size.Y/2 + pivot.Position.Y) < 1e-6, tostring(h.HipHeight))
+        end
+        pivot:Destroy()
+        scale.Value = 1.5
+        assert(h.HipHeight == -1.5 and root.Size.Y == 3, "bare root has zero effective clearance")
+    "#));
+}
+
+#[test]
+fn humanoid_description_height_follows_the_right_leg_on_the_write() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, r#"
+        local players = game:GetService("Players")
+        local rig = players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        rig.Parent = workspace
+        local h, root = rig.Humanoid, rig.HumanoidRootPart
+        for _, k in {0.75, 1.5, 1} do
+            h.BodyHeightScale.Value = k
+            assert(math.abs(root.Size.Y - 2*k) < 1e-6, "root size")
+            assert(math.abs(root.RootRigAttachment.Position.Y + k) < 1e-6, "root pivot")
+            assert(math.abs(h.HipHeight - 2.19242311*k) < 1e-5, tostring(h.HipHeight))
+        end
+        h.BodyHeightScale:Destroy()
+        local replacement = Instance.new("NumberValue")
+        replacement.Name, replacement.Value = "BodyHeightScale", 0.75
+        replacement.Parent = h
+        assert(root.Size.Y == 1.5 and math.abs(h.HipHeight - 1.64431739) < 1e-5)
+    "#);
+}
+
+#[test]
+fn humanoid_live_r15_matches_both_leg_lengths_and_child_owned_motor_offsets() {
+    let (engine, lua) = scene(RunContext::Server);
+    run(&lua, &engine, r#"
+        local function check(longSide, owns, movedHip, socketDelta, expectedHeight, pivotY, shifted)
+            local both = owns == "Both"
+            local m = Instance.new("Model")
+            local function segment(name, height, parent, jointName, y0, y1, childOwns)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Parent = name, Vector3.new(1, height, 1), m
+                if parent then
+                    local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+                    a.Name, b.Name = jointName .. "RigAttachment", jointName .. "RigAttachment"
+                    a.Position, b.Position = Vector3.yAxis * y0, Vector3.yAxis * y1
+                    a.Parent, b.Parent = parent, p
+                    local j = Instance.new("Motor6D")
+                    j.Name, j.Part0, j.Part1 = jointName, parent, p
+                    j.C0, j.C1, j.Parent = a.CFrame, b.CFrame, if childOwns then p else parent
+                end
+                return p
+            end
+            local root = segment("HumanoidRootPart", 2)
+            local lower = segment("LowerTorso", 0.6, root, "Root", -0.7, 0, true)
+            local rootPivot, torsoPivot = root.RootRigAttachment, lower.RootRigAttachment
+            if shifted then
+                local offset = CFrame.new(0.11, 0.23, -0.17) * CFrame.Angles(0.19, -0.24, 0.31)
+                rootPivot.CFrame, torsoPivot.CFrame = rootPivot.CFrame * offset, torsoPivot.CFrame * offset
+                lower.Root.C0, lower.Root.C1 = rootPivot.CFrame, torsoPivot.CFrame
+            end
+            local authored, axis = rootPivot.Position, rootPivot.Axis
+            for _, side in {"Left", "Right"} do
+                local owned = both or side == owns
+                local shinHeight = if side == longSide then 1.25 else 0.85
+                local socket = -0.3 + (if movedHip == side then socketDelta else 0)
+                local thigh = segment(side.."UpperLeg", 0.85, lower, side.."Hip", socket, 0.425, owned)
+                local shin = segment(side.."LowerLeg", shinHeight, thigh, side.."Knee", -0.425, shinHeight/2, owned)
+                segment(side.."Foot", 0.3, shin, side.."Ankle", -shinHeight/2, 0.15, owned)
+            end
+            local h = Instance.new("Humanoid")
+            h.RigType, h.RequiresNeck, h.Parent = Enum.HumanoidRigType.R15, false, m
+            local short = if longSide == "Left" then "Right" else "Left"
+            local thigh, shin, foot = m[short.."UpperLeg"], m[short.."LowerLeg"], m[short.."Foot"]
+            local aux = Instance.new("Attachment")
+            aux.CFrame = CFrame.new(0.23,-0.11,0.31) * CFrame.Angles(0.2,-0.3,0.4)
+            local auxAxis, at = aux.Axis, aux.Position
+            aux.Parent = foot
+            m.Parent = workspace
+            local scale = Instance.new("NumberValue")
+            scale.Name, scale.Value, scale.Parent = "BodyHeightScale", 1, h
+            local hip = thigh[short.."HipRigAttachment"]
+            local bound = both or short == owns
+            local knee = (if bound then shin else thigh)[short.."Knee"]
+            for _, k in {1, 0.75, 1.5, 1} do
+                scale.Value = k
+                local f = if both then 1.2*k else k
+                local height = expectedHeight or (if both or owns == longSide then 2.4 else 2)
+                assert(math.abs(h.HipHeight - height*k) < 1e-5)
+                local y = ((pivotY or -0.7) + (if shifted then 0.23 else 0)) * k
+                assert((rootPivot.Position - Vector3.new(authored.X, y, authored.Z)).Magnitude < 1e-5)
+                assert(rootPivot.OriginalPosition.Value == authored and (rootPivot.Axis - axis).Magnitude < 1e-6)
+                assert(lower.Root.C0 == rootPivot.CFrame and lower.Root.C1 == torsoPivot.CFrame)
+                assert(math.abs(thigh.Size.Y - 0.85*f) < 1e-5 and thigh.Size == shin.Size)
+                assert(math.abs(foot.Size.Y - 0.3*f) < 1e-5 and math.abs(hip.Position.Y - 0.425*f) < 1e-5)
+                assert(math.abs(thigh.OriginalSize.Value.Y - 0.85) < 1e-6 and math.abs(hip.OriginalPosition.Value.Y - 0.425) < 1e-6)
+                assert(aux.OriginalPosition.Value == at and (aux.Axis-auxAxis).Magnitude < 1e-6)
+                assert((aux.Position-Vector3.new(at.X, at.Y*f, at.Z)).Magnitude < 1e-6)
+                local jointY = if bound then 0.425*f else 0.425
+                assert(math.abs(knee.C0.Y + jointY) < 1e-5 and math.abs(knee.C1.Y - jointY) < 1e-5)
+            end
+        end
+        check("Right", "Both")
+        check("Left", "Both")
+        check("Right", "Right")
+        check("Left", "Left")
+        check("Right", "Left")
+        check("Right", "Both", "Right", 0.6)
+        check("Right", "Both", "Left", -0.3, 2.4, -0.4, true)
+        check("Right", "Left", "Right", -0.3, 1.7, -0.4)
+        check("Left", "Right", "Right", -0.3, 2, -0.4)
+    "#);
+}
+
+#[test]
+fn humanoid_speed_signals_use_the_current_floor_and_previous_report() {
+    check(RunContext::Server, r#"
+        local rs = game:GetService("RunService")
+        local phase, reports, last = "setup", 0, 0
+        rs.Stepped:Connect(function() phase = "Stepped" end)
+        rs.Heartbeat:Connect(function() phase = "Heartbeat" end)
+        h.Running:Connect(function(speed)
+            local relative = root.AssemblyLinearVelocity - floor.AssemblyLinearVelocity
+            local flat = Vector3.new(relative.X, 0, relative.Z).Magnitude
+            local expected = if flat < 0.5 then 0 else flat
+            assert(math.abs(speed - expected) < 0.00001 and phase == "Heartbeat", tostring(speed) .. " " .. phase)
+            reports += 1
+            last = speed
+        end)
+        h.AutoRotate = false
+        h.WalkSpeed = 0.49
+        h:Move(Vector3.xAxis)
+        frames(15)
+        assert(reports == 0)
+        h.WalkSpeed = 0.5
+        frames(15)
+        assert(reports == 1 and last == 0.5, tostring(reports))
+        h.WalkSpeed = 16
+        frames(20)
+        local cruise = reports
+        assert(last > 15.5)
+        h.WalkSpeed = 16.125
+        frames(10)
+        assert(reports == cruise, "small changes during cruise")
+        floor.AssemblyLinearVelocity = Vector3.new(0,0,12)
+        frames(12)
+        h:Move(Vector3.zero)
+        frames(25)
+        assert(reports > cruise and last == 0)
+    "#);
+}
+
+#[test]
+fn humanoid_lowering_hip_height_pulls_toward_a_retained_floor_at_zero_gravity() {
+    check(RunContext::Server, r#"
+        h.HipHeight = 2
+        frames(65)
+        workspace.Gravity = 0
+        h.HipHeight = 1
+        frames(2)
+        assert(root.AssemblyLinearVelocity.Y < -9 and root.Position.Y < 4.9, tostring(root.AssemblyLinearVelocity))
+        frames(50)
+        assert(math.abs(root.Position.Y - 4) < 0.003 and h.FloorMaterial == Enum.Material.Concrete, tostring(root.Position))
+    "#);
+}

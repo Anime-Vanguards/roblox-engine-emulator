@@ -3,6 +3,8 @@ use crate::{Options, lua};
 use mlua::Lua;
 use rbx_dom_weak::{InstanceBuilder, WeakDom, types as dom};
 
+pub(crate) const SHEET_HULL: &str = "Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE=";
+
 fn tetra(engine: &Engine, class: &str, with_mass: bool) -> InstanceId {
     tetra_center(engine, class, with_mass, Vec3::splat(0.5))
 }
@@ -454,7 +456,7 @@ fn every_piece_from_the_authored_collision_files_constructs_a_hull() {
         ("cubes-three-PreciseConvexDecomposition", 3, "Q1NHUEhTCAAAAAMAKLUv/WBoALUDAELEDhvAJa0Bm9y/rlW81/fH74A6DvBgUKsvsJURT1JlVmaVUiE0ihQMAwFDODR1rhtw29nudIQSeNz48uRFHKAgd/aPzdAmqDIdehnQ1exy59IX29n3ZiS8DF2yFzLnpwzfuCi1dBNNB3jQ2xtxQhkNTvYGIAM="),
         ("sheet-Box", 0, "Q1NHUEhTAAAAAEJMT0NL"),
         ("sheet-Default", 2, "Q1NHUEhTCAAAAAIAKLUv/SC0vQEAmAB4QMDAvwAAQEA/AgwBAwIBDMAQgHByc3sQb2DgHYP307izPxQZyNcCgJWsoDK95IBhzTkBOQ=="),
-        ("sheet-Hull", 1, "Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE="),
+        ("sheet-Hull", 1, SHEET_HULL),
         ("sheet-PreciseConvexDecomposition", 2, "Q1NHUEhTCAAAAAMAKLUv/SC01QEAqAB4QMDAvwAAQEA/AgwDAQIAQEDAPxCAcO7le+BeSWMw+Eo+ymGocFnXffFnrisOQTl6cQFszVkCXg=="),
         ("union-Box", 0, "Q1NHUEhTAAAAAEJMT0NL"),
         ("union-Default", 2, "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT"),
@@ -480,7 +482,7 @@ fn workspace_rays_hit_the_saved_mesh_surface_beyond_the_parts_bounds() {
     let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
     let lua = Lua::new();
     lua::start(&lua, &engine).unwrap();
-    let sheet_bytes = base64::decode("Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE=").unwrap();
+    let sheet_bytes = base64::decode(SHEET_HULL).unwrap();
     let flat_bytes = base64::decode("Q1NHUEhTCAAAAAIAKLUv/SC0vQEAmAB4QMDAvwAAQEA/AgwBAwIBDMAQgHByc3sQb2DgHYP307izPxQZyNcCgJWsoDK95IBhzTkBOQ==").unwrap();
     let size = dom::Vector3::new(6.0, 0.001, 3.0);
     let mesh = |bytes| InstanceBuilder::new("MeshPart")

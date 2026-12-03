@@ -41,6 +41,12 @@ pub(crate) static PROFILE: &str = include_str!("profile.luau");
 pub(crate) static RIGS_SOURCE: &str = include_str!("rigs.luau");
 const RIGS: &str = "ree.rigs";
 
+pub(crate) fn resize_humanoid(lua: &Lua, engine: &Engine, h: InstanceId, initial: bool) -> LuaResult<()> {
+    let stubs: LuaTable = lua.named_registry_value(STUBS)?;
+    let rigs: LuaTable = stubs.raw_get::<LuaFunction>("Rigs")?.call(())?;
+    rigs.raw_get::<LuaFunction>("ChangeHeight")?.call((instance_value(lua, engine, h)?, initial))
+}
+
 /// The named registry value holding server.luau's R.SetJoinData (a server run's only): what
 /// Context.SetJoinData calls to give a player the join data Player:GetJoinData returns
 pub const SET_JOIN_DATA: &str = "ree.setjoindata";
@@ -196,6 +202,7 @@ fn instance_of(value: &LuaValue) -> LuaResult<crate::InstanceId> {
 
 pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let r = lua.create_table()?;
+    if engine.options.physics { r.set("HumanoidPhysics", true)?; }
     let e = engine.clone();
     r.set(
         "Method",

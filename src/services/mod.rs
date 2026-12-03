@@ -1566,7 +1566,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
             // The Animator step: AnimationTracks pose their rigs' joints (crate::animation)
             crate::luau_profile::engine_step("animation", || crate::animation::step(engine, delta));
             // (the Humanoids' state machines, their events in the same flush: crate::world::humanoid)
-            crate::luau_profile::engine_step("humanoids", || crate::world::humanoid::step(engine, delta));
+            crate::luau_profile::engine_step("humanoids", || crate::world::humanoid::step(lua, engine, delta))?;
             // (a client's character sounds take the states it changed, before their handlers run: world/character_sounds.rs)
             crate::world::character_sounds::take_moves(engine);
             super::scheduler::flush_deferred(lua, engine)?;
@@ -2615,6 +2615,7 @@ const PLAYER_MODES: &[(&str, &str)] = &[
 /// - a Player's UserId and DisplayName written anything but what they hold, for code without WritePlayer, which identity 4 lacks too; its
 ///   HasVerifiedBadge likewise (any value is cast as a condition is, `5` and `{}` true), each side in words of its own;
 /// - on a client, a Player's [`PLAYER_MODES`], the values they have too, with a line in the log.
+///
 /// An edit run writes a Player's: its harness makes its Players itself (record/run.rs).
 #[inline(never)]
 fn install_refused_writes(engine: &Rc<Engine>, behaviors: &mut Behaviors) {

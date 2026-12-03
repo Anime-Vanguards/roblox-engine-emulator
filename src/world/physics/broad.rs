@@ -1,5 +1,6 @@
+use std::cell::RefCell;
 use glam::Vec3;
-use super::{body::{Bodies, BodyId, Collider}, events::Exclusions, parallel, sleep::Sleep};
+use super::{body::{Bodies, BodyId, Collider, FloorGeometry}, collide::Pose, events::Exclusions, parallel, sleep::Sleep};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Bounds { lo: Vec3, hi: Vec3 }
@@ -12,10 +13,23 @@ impl Bounds {
     fn contains(self, b: Self) -> bool { self.lo.cmple(b.lo).all() && self.hi.cmpge(b.hi).all() }
 
     fn of(shape: &Collider) -> Self {
-        let pose = shape.pose;
-        let half = pose.rot.x_axis.abs() * shape.half.x + pose.rot.y_axis.abs() * shape.half.y + pose.rot.z_axis.abs() * shape.half.z;
-        let centre = pose.pos + pose.rot * shape.centre;
+        Self::at(shape.pose, shape.centre, shape.half)
+    }
+
+    fn at(pose: Pose, centre: Vec3, half: Vec3) -> Self {
+        let half = pose.rot.x_axis.abs() * half.x + pose.rot.y_axis.abs() * half.y + pose.rot.z_axis.abs() * half.z;
+        let centre = pose.pos + pose.rot * centre;
         Self { lo: centre - half, hi: centre + half }
+    }
+
+    fn mesh_floor(bodies: &Bodies, piece: &Collider) -> Option<Self> {
+        if !piece.collidable { return None; }
+        let FloorGeometry::Mesh(mesh) = &piece.floor_geometry else { return None };
+        let frame = bodies.endpoint_pose(piece.part)?;
+        // The sharp sheet can be farther from the contact core than a Humanoid's entire reach.
+        // Include the first physical piece too, so clearance checks see its contact bounds.
+        let bounds = Self::at(frame, mesh.centre, mesh.half).join(Self::of(piece));
+        bounds.finite().then_some(bounds)
     }
 
     fn swept(self, moved: Vec3, pad: f32) -> Self {
@@ -234,6 +248,7 @@ pub(super) struct Broad {
     pub exclusions: Exclusions,
     fixed: Tree,
     resting: Tree,
+    moving_geometry: RefCell<MovingGeometry>,
     active: Vec<Proxy>,
     listed: Vec<bool>,
     swept: Vec<(u64, Bounds)>,
@@ -269,8 +284,110 @@ impl PairFilter<'_> {
     }
 }
 
+#[derive(Default)]
+struct MovingGeometry {
+    tree: Tree,
+    /// Sharp mesh surfaces are indexed once per part. Rigid contact gathers use their own trees.
+    mesh_floors: Tree,
+    slots: Vec<usize>,
+    scratch: Vec<Proxy>,
+    membership_changed: bool,
+    epoch: u64,
+    bodies: Vec<(u64, Bounds)>,
+}
+
+impl MovingGeometry {
+    fn prepare(&mut self, bodies: &Bodies) {
+        self.epoch += 1;
+        self.bodies.resize(bodies.meta.len(), (0, Bounds::default()));
+        let epoch = self.epoch;
+        let mut measure = |index: usize| {
+            let shape = &bodies.shapes[index];
+            let bounds = Bounds::of(shape);
+            if let Some(sharp) = Bounds::mesh_floor(bodies, shape) { self.mesh_floors.set(index, sharp); }
+            let entry = &mut self.bodies[shape.body];
+            *entry = (epoch, if entry.0 == epoch { entry.1.join(bounds) } else { bounds });
+            bounds
+        };
+        if self.membership_changed {
+            self.slots.clear();
+            self.scratch.clear();
+            for &id in &bodies.awake {
+                if !bodies.live(id) || bodies.inv_mass[id] == 0.0 { continue; }
+                for index in bodies.meta[id].shapes.clone() {
+                    if !bodies.shapes[index].collidable { continue; }
+                    let bounds = measure(index);
+                    if bounds.finite() {
+                        self.scratch.push(Proxy { slot: self.slots.len(), bounds });
+                        self.slots.push(index);
+                    }
+                }
+            }
+            self.tree.leaves.clear();
+            self.tree.build(&mut self.scratch);
+            self.membership_changed = false;
+        } else {
+            // This tree is rebuilt top down at membership changes. Each leaf
+            // belongs to an awake piece and follows its parent in the node array.
+            for i in (0..self.tree.nodes.len()).rev() {
+                let node = self.tree.nodes[i];
+                self.tree.nodes[i].bounds = if node.left == NONE {
+                    measure(self.slots[node.right])
+                } else {
+                    self.tree.nodes[node.left].bounds.join(self.tree.nodes[node.right].bounds)
+                };
+            }
+        }
+    }
+}
+
 impl Broad {
+    pub fn prepare_geometry(&self, bodies: &Bodies) { self.moving_geometry.borrow_mut().prepare(bodies); }
+
+    pub fn geometry_bounds(&self, bodies: &Bodies, owner: BodyId) -> Option<(Vec3, Vec3)> {
+        let moving = self.moving_geometry.borrow();
+        if let Some(&(stamp, bounds)) = moving.bodies.get(owner) && stamp != 0 && stamp == moving.epoch {
+            return Some((bounds.lo, bounds.hi));
+        }
+        bodies.meta[owner].shapes.clone().filter(|&i| bodies.shapes[i].collidable).map(|i| Bounds::of(&bodies.shapes[i]))
+            .reduce(Bounds::join).map(|bounds| (bounds.lo, bounds.hi))
+    }
+
+    pub fn collider_bounds(piece: &Collider) -> (Vec3, Vec3) {
+        let bounds = Bounds::of(piece);
+        (bounds.lo, bounds.hi)
+    }
+
+    pub fn visit_geometry(&self, bodies: &Bodies, owner: BodyId, lo: Vec3, hi: Vec3, mut visit: impl FnMut(&Collider)) {
+        let bounds = Bounds { lo, hi };
+        let mut found = |index: usize| {
+            let shape = &bodies.shapes[index];
+            if shape.collidable && shape.body != owner && bodies.meta[shape.body].world == bodies.meta[owner].world { visit(shape); }
+        };
+        self.fixed.overlaps(bounds, &mut found);
+        self.resting.overlaps(bounds, &mut found);
+        let moving = self.moving_geometry.borrow();
+        moving.tree.overlaps(bounds, |slot| found(moving.slots[slot]));
+    }
+
+    pub fn visit_floor_geometry(&self, bodies: &Bodies, owner: BodyId, lo: Vec3, hi: Vec3, mut visit: impl FnMut(&Collider)) {
+        if self.moving_geometry.borrow().mesh_floors.root == NONE {
+            self.visit_geometry(bodies, owner, lo, hi, visit);
+            return;
+        }
+        self.visit_geometry(bodies, owner, lo, hi, |piece| {
+            if !matches!(piece.floor_geometry, FloorGeometry::Mesh(_)) { visit(piece); }
+        });
+        self.moving_geometry.borrow().mesh_floors.overlaps(Bounds { lo, hi }, |index| {
+            let piece = &bodies.shapes[index];
+            if piece.collidable && piece.body != owner && bodies.live(piece.body) && bodies.meta[piece.body].world == bodies.meta[owner].world {
+                visit(piece);
+            }
+        });
+    }
+
     pub fn topology(&mut self, bodies: &Bodies) {
+        self.moving_geometry.get_mut().membership_changed = true;
         self.active.clear();
         self.listed.clear();
         self.listed.resize(bodies.shapes.len(), false);
@@ -284,10 +401,19 @@ impl Broad {
             if bounds.finite() { self.scratch.push(Proxy { slot, bounds }); }
         }
         self.fixed.build(&mut self.scratch);
+        self.scratch.clear();
+        for (slot, piece) in bodies.shapes.iter().enumerate() {
+            if let Some(bounds) = Bounds::mesh_floor(bodies, piece) { self.scratch.push(Proxy { slot, bounds }); }
+        }
+        self.moving_geometry.get_mut().mesh_floors.build(&mut self.scratch);
     }
 
     pub fn fixed_body(&mut self, bodies: &Bodies, body: BodyId) {
+        if bodies.inv_mass[body] != 0.0 { self.moving_geometry.get_mut().membership_changed = true; }
         for index in bodies.meta[body].shapes.clone() {
+            let mesh_floors = &mut self.moving_geometry.get_mut().mesh_floors;
+            if let Some(bounds) = Bounds::mesh_floor(bodies, &bodies.shapes[index]) { mesh_floors.set(index, bounds); }
+            else { mesh_floors.remove(index); }
             let bounds = Bounds::of(&bodies.shapes[index]);
             if bodies.inv_mass[body] == 0.0 && bodies.meta[body].valid && bounds.finite() {
                 self.fixed.set(index, bounds);
@@ -298,9 +424,13 @@ impl Broad {
     }
 
     pub fn sleeping_changed(&mut self, bodies: &Bodies, sleep: &mut Sleep) {
+        self.moving_geometry.get_mut().membership_changed |= !sleep.changed.is_empty();
         for i in 0..sleep.changed.len() {
             let id = sleep.changed[i];
             for index in bodies.meta[id].shapes.clone() {
+                if let Some(sharp) = Bounds::mesh_floor(bodies, &bodies.shapes[index]) {
+                    self.moving_geometry.get_mut().mesh_floors.set(index, sharp);
+                }
                 let bounds = Bounds::of(&bodies.shapes[index]);
                 if sleep.sleeping(id) && bodies.live(id) && bounds.finite() { self.resting.set(index, bounds); }
                 else { self.resting.remove(index); }
@@ -310,9 +440,11 @@ impl Broad {
     }
 
     pub fn remove(&mut self, shapes: std::ops::Range<usize>) {
+        self.moving_geometry.get_mut().membership_changed = true;
         for index in shapes {
             self.fixed.remove(index);
             self.resting.remove(index);
+            self.moving_geometry.get_mut().mesh_floors.remove(index);
         }
     }
 
@@ -523,6 +655,61 @@ impl Broad {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn humanoid_mesh_floor_bounds_follow_the_moving_welded_member() {
+        use glam::{Mat3, Quat};
+        use crate::{InstanceId, world::gravity::Body};
+        use super::super::{body::{MeshFloor, Pieces}, collide::Shape, contact::Material};
+
+        let id = |index| InstanceId { index, generation: 1 };
+        let (world, root, sheet) = (id(0), id(1), id(2));
+        let offset = Pose { pos: Vec3::X * 3.0, rot: Mat3::IDENTITY };
+        let half = Vec3::splat(0.5);
+        let mut pieces = Pieces::default();
+        pieces.poses.extend([Pose::IDENTITY, offset]);
+        pieces.ranges.extend([0..0, 0..1]);
+        pieces.colliders.push(Collider {
+            part: sheet, serial: sheet.index, entered: 0, body: 0, part_index: 1, collidable: true, can_touch: true, interested: false,
+            shape: Shape::Box { half }, local: Pose::IDENTITY,
+            pose: offset, from_body: offset, centre: Vec3::ZERO, half, group: 0, mask: 0,
+            material: Material::from_properties([0.0; 6]),
+            floor_geometry: FloorGeometry::Mesh(Box::new(MeshFloor { size: 2.0 * half, centre: 15.0 * Vec3::Y, half })),
+        });
+        let mass = || Body { mass: 1.0, centre: Vec3::ZERO, inertia: Mat3::IDENTITY };
+        let mut bodies = Bodies::default();
+        let support = bodies.install(None, world, &[root, sheet], mass(), None, &mut pieces);
+        let owner = bodies.add(world, &[id(3)], mass(), true);
+        let other_world = bodies.add(id(4), &[id(5)], mass(), true);
+        let mut broad = Broad::default();
+        broad.topology(&bodies);
+        broad.prepare_geometry(&bodies);
+
+        let hits = |broad: &Broad, bodies: &Bodies, owner, point: Vec3| {
+            let (mut physical, mut sensor) = (0, 0);
+            let d = Vec3::splat(0.01);
+            broad.visit_geometry(bodies, owner, point - d, point + d, |_| physical += 1);
+            broad.visit_floor_geometry(bodies, owner, point - d, point + d, |_| sensor += 1);
+            (physical, sensor)
+        };
+        let top = offset.pos + 15.0 * Vec3::Y;
+        assert_eq!(hits(&broad, &bodies, owner, top), (0, 1));
+        assert_eq!(hits(&broad, &bodies, owner, offset.pos), (1, 1));
+        assert_eq!(hits(&broad, &bodies, support, top), (0, 0));
+        assert_eq!(hits(&broad, &bodies, other_world, top), (0, 0));
+        bodies.pos[support] = Vec3::X * 50.0;
+        bodies.rot[support] = Quat::from_rotation_x(0.5);
+        bodies.rot_mat[support] = Mat3::from_quat(bodies.rot[support]);
+        bodies.place_shapes(support);
+        broad.prepare_geometry(&bodies);
+        let moved = bodies.pos[support] + bodies.rot_mat[support] * top;
+        assert_eq!(hits(&broad, &bodies, owner, top), (0, 0));
+        assert_eq!(hits(&broad, &bodies, owner, moved), (0, 1));
+        broad.remove(bodies.meta[support].shapes.clone());
+        bodies.retire(support, false);
+        broad.prepare_geometry(&bodies);
+        assert_eq!(hits(&broad, &bodies, owner, moved), (0, 0));
+    }
 
     #[test]
     fn rigid_physics_static_tree_tracks_local_edits_and_reuses_leaves() {
