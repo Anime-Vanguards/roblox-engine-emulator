@@ -391,6 +391,10 @@ test("ree timings use one worker and retain observed ratios when host load preve
 	assert.equal(timingFlag(laneBusy), "Reserved core not quiet (3.2% interrupts, 0.4% other work on its sibling)");
 	assert.equal(timingHost([onLane(true), sample(100)]).status, "heavy-load");
 	const loose = { host: { ...sample(100).host, lane: { reserved: false, quiet: true } } };
+	const unreserved = qualifyTiming({ratio:0.25}, timingHost([sample(32), loose], true));
+	assert.equal(unreserved.ratio, null);
+	assert.equal(unreserved.observedRatio, 0.25);
+	assert.equal(timingFlag(unreserved), "Timing lane not reserved");
 	assert.equal(timingFlag(qualifyTiming({ ratio: 1 }, timingHost([loose]))), "High host load (100% CPU, timing lane not reserved)");
 	const old = storedTiming({ ratio: 51, bySide: { client: { ratio: 51, cohorts: [{ ratio: 63 }] } } });
 	assert.equal(old.ratio, null);
