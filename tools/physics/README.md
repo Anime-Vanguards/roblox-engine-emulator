@@ -23,6 +23,7 @@ When a take records the scene’s DistributedGameTime, `run` and `explain` use i
 | `node tools/physics/run.mjs capture --independent-clock group/name` | Adds a second free body with a different initial vertical speed. The score keeps the primary body’s measured time, records both advances when their strides differ, and identifies each ambiguous frame that the second body helps resolve. |
 | `node tools/physics/run.mjs bodies take.json --body name --out body.ndjson` | Exports every PH for the named part from a witnessed raw take, including its position, rotation matrix and velocities. Omit `--body` to select all parts. |
 | `node tools/physics/run.mjs capture --birth-witness group/name` | Records an unforced cube through every PH, including its creation time, pose, velocity, gravity, callback dt and measured physics steps. |
+| `node tools/physics/run.mjs capture --birth-witness --creation-residue 0,1,2,3 group` | Records each scene created at every listed residue, one shared session per residue, and stores all residues' takes in one fixture. A rerun records only the residues the local truth cache still lacks. All selected scenes need the same playing role. |
 | `node tools/physics/run.mjs compact` | Verifies the complete references, archives them by SHA-256, and repacks the repository’s CI selection. |
 | `node tools/physics/run.mjs restore group/name` | Rebuilds a fixture from its original raw cache. Existing takes must match every observation, event and cadence value. This can recover signed zeros from older fixtures without starting Studio. |
 

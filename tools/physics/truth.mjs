@@ -620,7 +620,8 @@ function prepareFixture(s, truth, decimal = false) {
 		truth.numericStorage === "plain" ? traceJson(truth) + "\n" : full;
 	const external = traceJson(manifest) + "\n";
 	return { s, inline, external, extra: Buffer.byteLength(inline) - Buffer.byteLength(external),
-		required: decimal || s.name.startsWith("seed/") || protectedNames().has(s.name), timed: timings.length > 0 };
+		// The protected list is the legacy truth's; another solver's fixtures keep only the seeds in the checkout.
+		required: decimal || s.name.startsWith("seed/") || (solver.name === "legacy" && protectedNames().has(s.name)), timed: timings.length > 0 };
 }
 
 function writeFixture(s, truth) {
@@ -774,11 +775,42 @@ function* cachedCaptures(s, count, cache, timing, compareLegacyClock = false) {
 	}
 }
 
+const witnessedTakes = (truth, requireBirth) => truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId &&
+	v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.birth.witness.independentClock)===(requireBirth==="independent")));
+
+// The newest complete witnessed take set in the raw cache whose scene was created at this residue on every role.
+const residueTakes = new Map();
+export function cachedResidueTakes(s, count, cache, residue, requireBirth = true) {
+	const key = [s.name, s.hash, studio, count, residue, requireBirth].join("|");
+	if (residueTakes.has(key)) return residueTakes.get(key);
+	const parent = path.join(cache, studio, s.hash, preludeHash);
+	if (!fs.existsSync(parent)) return null;
+	const sides = s.context === "loopback" ? ["server", "client"] : [s.context];
+	const folders = fs.readdirSync(parent, { withFileTypes: true }).filter(d => d.isDirectory() && d.name !== "pending")
+		.map(d => ({ folder: path.join(parent, d.name), marker: path.join(parent, d.name, "complete.json") }))
+		.filter(f => fs.existsSync(f.marker)).map(f => ({ ...f, time: fs.statSync(f.marker).mtimeMs })).sort((a, b) => b.time - a.time);
+	for (const { folder, marker } of folders) {
+		const info = read(marker);
+		if (info.count < count || info.mode !== "trace") continue;
+		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
+		if (!raws.every(raw => raw.nativeSession && sides.every(side => timeResidue(raw.birth?.[side]?.sceneDgt) === residue))) continue;
+		try { if (!witnessedTakes(fixture(s, raws), requireBirth)) continue; }
+		catch { continue; }
+		residueTakes.set(key, raws);
+		return raws;
+	}
+	return null;
+}
+
+// One fixture from take sets recorded in different sessions, such as one pair per creation residue.
+export function publishCaptures(s, raws) {
+	publish(s, fixture(s, raws));
+}
+
 export function restoreCapture(s, count, cache, timing = false, originalTimings, requireBirth = false) {
 	let matching = null;
 	for (const truth of cachedCaptures(s, count, cache, timing)) {
-		if (!timing && (requireBirth ? !truth.takes.every(t => Object.values(t).every(v => v.birth?.sessionId &&
-			v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.birth.witness.independentClock)===(requireBirth==="independent"))) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
+		if (!timing && (requireBirth ? !witnessedTakes(truth, requireBirth) : truth.takes.some(t=>Object.values(t).some(v=>v.birth)))) continue;
 		const measured = timing ? timingTakes(truth) : [];
 		if (timing && measured.length < count) continue;
 		if (originalTimings) {

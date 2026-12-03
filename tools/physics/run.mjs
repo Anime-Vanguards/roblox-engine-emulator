@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
@@ -72,9 +72,11 @@ function options(argv) {
 	if (opts["birth-witness"] && (!opts.capture || opts.perf || opts.clock || opts["import-timing"]))
 		throw new Error("Use capture --birth-witness group/name for an instrumented motion recording.");
 	if (opts["creation-residue"] != null) {
-		if (!opts["birth-witness"] || !/^[0-3]$/.test(opts["creation-residue"]) || !opts.names.length || opts.pending || opts.resume)
-			throw new Error("Use capture group/name --birth-witness --creation-residue 0..3 for a fresh native phase control.");
-		opts.creationResidue=Number(opts["creation-residue"]);
+		if (!opts["birth-witness"] || !/^[0-3](,[0-3])*$/.test(opts["creation-residue"]) || !opts.names.length || opts.pending || opts.resume)
+			throw new Error("Use capture group/name --birth-witness --creation-residue 0..3 (or a list such as 0,1,2,3) for a fresh native phase control.");
+		const residues = [...new Set(opts["creation-residue"].split(",").map(Number))];
+		if (residues.length > 1) opts.creationResidues = residues;
+		else opts.creationResidue = residues[0];
 	}
 	if (opts["ree-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
 		throw new Error("Use perf --ree-only [group/name] with --json file to save the local PH timings.");
@@ -167,6 +169,43 @@ function capture(items, opts, scratch) {
 	}
 	if (Object.keys(problems).length) throw new Error(Object.entries(problems).map(([name, error]) => name + ": " + error).join("\n"));
 	console.log(`${items.length} scenarios, ${opts.takes} takes each, ${bytes()} bytes of truth`);
+}
+
+// Several creation residues: one shared session per residue for the scenes the raw cache lacks at that residue,
+// then one fixture per scene holding every recorded residue's takes. The scorer groups takes by residue and
+// replays ree once per group, so a mechanism whose result depends on the creation phase is checked at each.
+// A rerun after an interruption captures only what the cache still lacks.
+function captureResidues(items, opts, scratch) {
+	const cache = cacheDirectory();
+	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to combine creation residues");
+	if (items.some(s => s.context !== items[0].context || s.context === "loopback"))
+		throw new Error("Select one playing role for a targeted creation residue.");
+	const witness = opts["birth-witness"], problems = [];
+	for (const residue of opts.creationResidues) {
+		const missing = items.filter(s => !cachedResidueTakes(s, opts.takes, cache, residue, witness));
+		console.log(`Residue ${residue}: ${items.length - missing.length} of ${items.length} scenarios already recorded.`);
+		if (!missing.length) continue;
+		const folder = path.join(scratch, "residue-" + residue);
+		fs.mkdirSync(folder, { recursive: true });
+		try { capture(missing, { ...opts, creationResidue: residue }, folder); }
+		catch (error) {
+			problems.push(`residue ${residue}: ${error.message}`);
+			console.error(`Residue ${residue} incomplete: ${error.message}`);
+		}
+	}
+	const partial = [];
+	let published = 0;
+	for (const s of items) {
+		const sets = opts.creationResidues.map(r => [r, cachedResidueTakes(s, opts.takes, cache, r, witness)]).filter(([, raws]) => raws);
+		if (!sets.length) continue;
+		publishCaptures(s, sets.flatMap(([, raws]) => raws));
+		published++;
+		if (sets.length < opts.creationResidues.length) partial.push(`${s.name} (${sets.map(([r]) => r).join(",")})`);
+	}
+	console.log(`${published} scenarios published with ${opts.takes} takes per residue, ${bytes()} bytes of truth.`);
+	if (partial.length) problems.push("published without every residue: " + partial.join(", "));
+	if (published < items.length) problems.push("no residue recorded: " + items.filter(s => !opts.creationResidues.some(r => cachedResidueTakes(s, opts.takes, cache, r, witness))).map(s => s.name).join(", "));
+	if (problems.length) throw new Error(problems.join("\n"));
 }
 
 const SUMMARY_EXITS = [0, 1, 126];
@@ -705,7 +744,7 @@ export async function main(argv) {
 			console.log(`${r.after} repository bytes (previously ${before}). ${r.bundled} full fixtures in the checkout, ${r.archived} full fixtures in the local archive.`);
 			console.log("Next: " + command + " run"); return;
 		}
-		if (opts.capture) { capture(items, opts, scratch); console.log("Next: " + command); return; }
+		if (opts.capture) { (opts.creationResidues ? captureResidues : capture)(items, opts, scratch); console.log("Next: " + command); return; }
 		const timed = new Set(opts.perf ? timingSelection(items, opts.names.length > 0) : []);
 		const ree = path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
 		if (opts["ree-only"]) {
