@@ -837,6 +837,12 @@ impl NextGen {
             // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
             let linear_stats = Self::newton(local, eqs, &self.distances, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, &self.pivots, dt);
             point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
+            let fraction = distance::step_fraction(&self.distances, eqs, &self.grad, &self.delta, dt);
+            if fraction == 0.0 {
+                self.delta.fill(0.0);
+            } else if fraction != 1.0 {
+                for d in &mut self.delta { *d *= fraction; }
+            }
             for (v, delta) in local.v.iter_mut().zip(self.delta.chunks_exact(6)) {
                 for (x, d) in v.iter_mut().zip(delta) { *x += d; }
             }

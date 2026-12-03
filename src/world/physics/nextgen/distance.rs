@@ -84,6 +84,50 @@ impl ActiveDistance {
         eqs[self.at].j = self.start_j;
         eqs[self.at].target = self.start_target;
     }
+
+    fn step_remainder(&self, eq: &Eq, delta: &[f64], dt: f64) -> [f64; 3] {
+        let mut relative = DVec3::ZERO;
+        let mut rotation = DVec3::ZERO;
+        let mut slope = 0.0;
+        for (end, &body) in eq.local.iter().enumerate() {
+            if body == FIXED { continue; }
+            let at = 6 * body as usize;
+            let linear = DVec3::from_slice(&delta[at..at + 3]);
+            let spin = DVec3::from_slice(&delta[at + 3..at + 6]);
+            let arm = self.geometry.arms[end].as_dvec3();
+            let sign = if end == 0 { -1.0 } else { 1.0 };
+            relative += sign * (linear + spin.cross(arm));
+            rotation += sign * spin.cross(spin.cross(arm));
+            slope += eq.j[end].iter().zip(&delta[at..at + 6]).map(|(j, d)| j * d).sum::<f64>();
+        }
+        let tangent = relative - self.axis * self.axis.dot(relative);
+        let angular = self.sign * (0.5 * dt) * self.axis.dot(rotation);
+        let remainder = self.sign * 0.5 * self.curvature * tangent.length_squared() + angular;
+        // The tension matrix already includes the positive transverse term.
+        // The row potential has slope -p and its impulse has Lipschitz constant k.
+        [(-eq.p * angular).max(0.0), eq.k * (slope * remainder).abs(), 0.5 * eq.k * remainder * remainder]
+    }
+}
+
+/// Bound the unmodelled work of the quadratic distance residual along the
+/// Newton direction. The second through fourth powers result from squaring
+/// the scalar residual in the augmented potential, including at a cable catch.
+pub(super) fn step_fraction(distances: &[ActiveDistance], eqs: &[Eq], rhs: &[f64], delta: &[f64], dt: f64) -> f64 {
+    if distances.is_empty() { return 1.0; }
+    let mut error = [0.0; 3];
+    for row in distances {
+        let terms = row.step_remainder(&eqs[row.at], delta, dt);
+        for (total, term) in error.iter_mut().zip(terms) { *total += term; }
+    }
+    if error == [0.0; 3] { return 1.0; }
+    let descent: f64 = rhs.iter().zip(delta).map(|(g, d)| g * d).sum();
+    if !descent.is_finite() || descent <= 0.0 || error.iter().any(|e| !e.is_finite()) { return 0.0; }
+    let [quadratic, cubic, quartic] = error;
+    let mut fraction = 1.0;
+    while fraction * (quadratic + fraction * (cubic + fraction * quartic)) > (1.0 - 0.5 * fraction) * descent {
+        fraction *= 0.5;
+    }
+    fraction
 }
 
 /// Second-order distance derivative measured on the centred rod and single-bob hangers.
