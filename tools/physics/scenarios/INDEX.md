@@ -403,6 +403,58 @@
 | `movers/torque-start` | Compare Torque startup on unit cubes with different collision flags, reference frames and application times. | `movers`, `torque`, `cadence` |
 | `movers/velocity-first-steps` | Measure the first four velocity-drive responses at signed speeds and finite force budgets, at birth and after activation. | `movers`, `velocity`, `legacy`, `startup` |
 | `movers/velocity-startup-cadence` | Enable velocity and position drives on moving bodies at 60, 120 and 240 Hz and compare their first responses. | `movers`, `velocity`, `legacy`, `stepping` |
+| `nextgen-edge/anchor-translate-release` | Translate a newly anchored falling cube before releasing it again. | `edit`, `flight` |
+| `nextgen-edge/anchor-write-release` | Write linear velocity to an anchored cube and measure its motion at release. | `edit`, `flight` |
+| `nextgen-edge/collinear-basis-readback` | Read the accepted axes of a finite, rank-deficient transform on an anchored part, then give it a regular pose before release. | `transform`, `degenerate` |
+| `nextgen-edge/collision-group-resting` | Move a resting box into a collision group that passes through its support, then restore its original group. | `contact`, `filter` |
+| `nextgen-edge/density-between-impulses` | Increase the density between two equal world-space impulses. | `edit`, `flight` |
+| `nextgen-edge/density-clamped` | Measure the accepted density and the velocity change from a fixed impulse. | `mass`, `impulse` |
+| `nextgen-edge/density-maximum` | Measure the accepted density and the velocity change from a fixed impulse. | `mass`, `impulse` |
+| `nextgen-edge/density-minimum` | Measure the accepted density and the velocity change from a fixed impulse. | `mass`, `impulse` |
+| `nextgen-edge/destroy-support` | Destroy the supporting floor while a sleeping box rests on it. | `contact`, `edit` |
+| `nextgen-edge/detach-and-return` | Take a resting box out of Workspace, then readmit it. | `contact`, `edit` |
+| `nextgen-edge/dimension-long-beam` | Measure the accepted dimensions and angular response to an off-centre impulse. | `size`, `impulse` |
+| `nextgen-edge/dimension-subminimum-cube` | Measure the accepted dimensions and angular response to an off-centre impulse. | `size`, `impulse` |
+| `nextgen-edge/dimension-thin-plate` | Measure the accepted dimensions and angular response to an off-centre impulse. | `size`, `impulse` |
+| `nextgen-edge/dimension-zero-axis` | Measure the accepted dimensions and angular response to an off-centre impulse. | `size`, `impulse` |
+| `nextgen-edge/disable-contact-one-frame` | Suspend floor collision for exactly one simulation frame. | `contact`, `edit` |
+| `nextgen-edge/fast-impulse-graze` | Launch a small cube at 1,200 studs/s toward a thin plate with a grazing overlap. | `impulse`, `contact` |
+| `nextgen-edge/fast-impulse-hit` | Launch a small cube at 1,200 studs/s toward a thin plate with a centered approach. | `impulse`, `contact` |
+| `nextgen-edge/glide-impulse-above` | Give a frictionless free cube a 0.322 stud/s impulse and trace whether it keeps moving. | `sleep`, `impulse` |
+| `nextgen-edge/glide-impulse-below` | Give a frictionless free cube a 0.32 stud/s impulse and trace whether it keeps moving. | `sleep`, `impulse` |
+| `nextgen-edge/gravity-pulse-client` | Apply gravity for exactly one frame to a body that starts in zero gravity. | `gravity`, `edit` |
+| `nextgen-edge/gravity-pulse-server` | Apply gravity for exactly one frame to a body that starts in zero gravity. | `gravity`, `edit` |
+| `nextgen-edge/grow-through-support` | Grow a resting box downward into its support. | `contact`, `edit` |
+| `nextgen-edge/impulse-angular-anchored` | Apply the same angular impulse on eight successive frames to a anchored cube. Release it afterward to check for stored momentum. | `impulse`, `anchored` |
+| `nextgen-edge/impulse-angular-free` | Apply the same angular impulse on eight successive frames to a free cube. | `impulse`, `free` |
+| `nextgen-edge/impulse-angular-resting` | Apply the same angular impulse on eight successive frames to a resting cube. | `impulse`, `resting` |
+| `nextgen-edge/impulse-linear-anchored` | Apply the same linear impulse on eight successive frames to a anchored cube. Release it afterward to check for stored momentum. | `impulse`, `anchored` |
+| `nextgen-edge/impulse-linear-free` | Apply the same linear impulse on eight successive frames to a free cube. | `impulse`, `free` |
+| `nextgen-edge/impulse-linear-resting` | Apply the same linear impulse on eight successive frames to a resting cube. | `impulse`, `resting` |
+| `nextgen-edge/inertia-minimum-cube` | Compare the mass, Z-axis inertia and off-centre impulse response of a subminimum cube. | `size`, `inertia` |
+| `nextgen-edge/inertia-minimum-unequal` | Compare the mass, Z-axis inertia and off-centre impulse response of a subminimum rectangular part. | `size`, `inertia` |
+| `nextgen-edge/legacy-velocity-after-spin` | Write the legacy Velocity property immediately after setting angular velocity. | `edit`, `flight` |
+| `nextgen-edge/massless-in-flight` | Apply a fixed impulse to a lone Massless part before and after restoring its mass flag. | `edit`, `flight` |
+| `nextgen-edge/opposed-impulses-client` | Apply equal and opposite impulses one frame apart and measure residual displacement. | `impulse`, `role` |
+| `nextgen-edge/opposed-impulses-server` | Apply equal and opposite impulses one frame apart and measure residual displacement. | `impulse`, `role` |
+| `nextgen-edge/resize-during-spin` | Change the inertia tensor by resizing a spinning, falling body. | `edit`, `flight` |
+| `nextgen-edge/reverse-spin-while-falling` | Reverse a rapid spin during free fall. | `edit`, `flight` |
+| `nextgen-edge/rope-length-during-fall` | Shorten a slack rope during a fall, then lengthen it again after it catches the body. | `rope`, `edit` |
+| `nextgen-edge/rope-shorten` | Measure the first correction after shortening a slack rope past its current separation. | `rope`, `edit` |
+| `nextgen-edge/rotate-on-support` | Pitch a resting cube onto one edge without changing its center. | `contact`, `edit` |
+| `nextgen-edge/set-velocity-after-impulse` | Apply an impulse and then overwrite velocity in the same callback. | `edit`, `flight` |
+| `nextgen-edge/set-velocity-before-impulse` | Write velocity and then apply an impulse in the same callback. | `edit`, `flight` |
+| `nextgen-edge/shrink-above-support` | Shrink a resting box and measure its second impact. | `contact`, `edit` |
+| `nextgen-edge/spin-band-above` | Set an isolated cuboid spinning at 46.5 rad/s around its long axis and sample its orientation. | `spin`, `rate` |
+| `nextgen-edge/spin-band-below` | Set an isolated cuboid spinning at 46.4 rad/s around its long axis and sample its orientation. | `spin`, `rate` |
+| `nextgen-edge/spin-band-double-above` | Set an isolated cuboid spinning at 93 rad/s around its long axis and sample its orientation. | `spin`, `rate` |
+| `nextgen-edge/spin-band-double-below` | Set an isolated cuboid spinning at 92.8 rad/s around its long axis and sample its orientation. | `spin`, `rate` |
+| `nextgen-edge/teleport-into-support` | Embed a resting box partway into its support. | `contact`, `edit` |
+| `nextgen-edge/teleport-preserve-spin` | Rotate and teleport a spinning body while it falls. | `edit`, `flight` |
+| `nextgen-edge/translate-support` | Lower an anchored support by less than the resting box height. | `contact`, `edit` |
+| `nextgen-edge/weld-admission` | Measure the first frame after a preconfigured weld enters Workspace with its endpoints already moving relative to one another. | `weld`, `edit` |
+| `nextgen-edge/weld-in-flight-destroy` | Join two differently moving parts during free flight and destroy the weld eight frames later. | `weld`, `edit` |
+| `nextgen-edge/weld-in-flight-disable` | Join two differently moving parts during free flight and disable the weld eight frames later. | `weld`, `edit` |
 | `perf-baseline/blast-500` | Knock down two 250-brick walls with an explosion at frame 30. | `perf`, `explosions`, `chaotic` |
 | `perf-baseline/bowl-100` | Roll 100 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |

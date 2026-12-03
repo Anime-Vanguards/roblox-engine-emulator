@@ -1,0 +1,22 @@
+-- physics: frames=24 context=server tags=impulse,free
+-- Apply the same angular impulse on eight successive frames to a free cube.
+game:GetService("Players").CharacterAutoLoads = false
+
+workspace.Gravity = 0
+
+local body = PH.part({
+	Name = "Body",
+	Size = Vector3.new(2, 2, 2),
+	Position = Vector3.new(0, 60, 0),
+	CanCollide = false,
+})
+
+PH.trace(body)
+
+for frame = 5, 12 do
+	PH.at(frame, function()
+		body:ApplyAngularImpulse(Vector3.new(0, 0, 8))
+	end)
+end
+
+PH.run()
