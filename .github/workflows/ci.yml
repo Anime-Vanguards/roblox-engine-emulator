@@ -119,7 +119,7 @@ jobs:
         env:
           SITE: ${{ runner.temp }}/parity-page
         run: |
-          node --test tools/parity-page/test.mjs
+          node --test tools/parity-page/test.mjs tools/parity-page/collect.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/parity-page/collect.mjs --records "${{ runner.temp }}/parity-records" --out "${{ runner.temp }}/parity.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -21,7 +21,7 @@ the repository variable `PARITY_PAGE=off` turns publishing off.
 ```sh
 node tools/parity-page/collect.mjs --records <dir> --out parity.json --repo <owner>/<repo> --commit <sha>
 node tools/parity-page/build.mjs --data parity.json --out site/<repo> [--site https://<owner>.github.io]
-node --test tools/parity-page/test.mjs
+node --test tools/parity-page/test.mjs tools/parity-page/collect.test.mjs   # collect.test.mjs: ree only
 ```
 
 (ror's `collect.mjs` takes `--logs <dir>` instead of `--records`.) Serve `site/` over HTTP to see the scripts work:

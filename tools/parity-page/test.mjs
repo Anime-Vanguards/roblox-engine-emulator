@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { physicsCategory } from './collect.mjs';
 import { addToHistory, build } from './build.mjs';
 import { ENGINES, percent, renderEngine, renderPage, validate } from './render.mjs';
 
@@ -25,17 +24,6 @@ const sample = () => ({
 			{ name: 'Tweens', total: 5, match: 3, failing: [{ name: 'tween "x"', path: 'tools/parity/probes/tween x.luau' }] },
 		],
 	}],
-});
-
-test('a partial physics comparison stays a failure and shows its authored checkpoint', () => {
-	const row = { name:'chaos/chain', reference:{storage:'repository', coverage:'full'}, status:'diverged', timeCoverage:'partial',
-		sides:{server:{alignment:{coverage:'partial',lastGridFrame:11,requestedFrames:240},
-			notes:[{frame:240,label:'gap',scope:'authored checkpoint outside shared time',ree:['241'],roblox:[['0.00037']]}]}} };
-	const category = physicsCategory({ solver:'nextgen', studio:'0.749', rows:[row] }, 'nextgen');
-	assert.equal(category.groups[0].match, 0);
-	const html = renderEngine(ENGINES[0], {...sample(), categories:[category]}, null);
-	assert.match(html, /diverged — incomplete time coverage/);
-	assert.match(html, /PH240 gap outside shared time \(ree 241, Studio 0\.00037\)/);
 });
 
 test('percent rounds down and never shows 100% for a miss', () => {

@@ -73,12 +73,7 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	// tools/physics/run.mjs --ci --out physics/ writes physics/scoreboard.json while ree has Roblox's default (legacy)
 	// solver alone, and physics/legacy/ and physics/nextgen/ once CI scores both. Each solver is its own category, never
 	// mixed, and the Next Generation one appears only when CI scored it.
-	const physics = join(records, 'physics');
-	const legacy = [join(physics, 'scoreboard.json'), join(physics, 'legacy', 'scoreboard.json')].find(existsSync);
-	if (!legacy) throw new Error(`collect: no physics scoreboard in ${physics}: run tests/physics.rs with REE_PARITY_RECORDS set`);
-	categories.push(physicsCategory(read(legacy), 'legacy'));
-	const nextgen = join(physics, 'nextgen', 'scoreboard.json');
-	if (existsSync(nextgen)) categories.push(physicsCategory(read(nextgen), 'nextgen'));
+	categories.push(...physicsCategories(join(records, 'physics')));
 
 	return { schema: 1, engine: 'ree', repo, commit, version, measured, categories };
 }
@@ -88,18 +83,32 @@ const SOLVERS = {
 	nextgen: { id: 'physics-nextgen', name: 'Physics, new solver', roblox: 'Next Generation solver' },
 };
 
+// The physics categories from run.mjs --ci --out <dir>. With one solver, <dir>/scoreboard.json is that solver's board.
+// With both, <dir>/legacy/ and <dir>/nextgen/ hold each solver's board, and <dir>/scoreboard.json is only the paired
+// summary (no rows' references, no solver field), which is never read as a solver's board.
+export function physicsCategories(dir) {
+	const board = (...parts) => join(dir, ...parts, 'scoreboard.json');
+	const paired = ['legacy', 'nextgen'].filter((solver) => existsSync(board(solver)));
+	if (paired.length === 1) throw new Error(`collect: ${dir} has a ${paired[0]} scoreboard without the other solver's`);
+	if (paired.length === 2) return paired.map((solver) => physicsCategory(read(board(solver)), solver));
+	if (!existsSync(board())) throw new Error(`collect: no physics scoreboard in ${dir}: run tests/physics.rs with REE_PARITY_RECORDS set`);
+	return [physicsCategory(read(board()), 'legacy')];
+}
+
 export function physicsCategory(report, solver) {
 	if (report.solver !== solver) throw new Error(`collect: the ${solver} scoreboard scores the ${report.solver} solver`);
 	const byGroup = new Map();
 	for (const row of report.rows) {
 		// (only scenarios whose Roblox takes are in the repository: the others cannot be scored on a CI runner)
 		if (row.reference?.storage !== 'repository' || row.reference?.coverage !== 'full') continue;
+		// (an outcome this page does not know might be a match or a miss: refuse it rather than guess)
+		if (!['exact', 'within-spread', 'diverged', 'error'].includes(row.status)) throw new Error(`collect: ${row.name} has the unknown ${solver} outcome ${row.status}`);
 		const group = row.name.split('/')[0];
 		if (!byGroup.has(group)) byGroup.set(group, { name: group, total: 0, match: 0, failing: [] });
 		const g = byGroup.get(group);
 		g.total++;
 		if (row.timeCoverage !== 'partial' && (row.status === 'exact' || row.status === 'within-spread')) g.match++;
-		else g.failing.push({ name: row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, note: [row.error ?? row.status, partialMotionSummary(row)].filter(Boolean).join(' — ') });
+		else g.failing.push({ name: row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, note: [row.error ?? row.status, partialMotionSummary(row)].filter(Boolean).join('; ') });
 	}
 	if (byGroup.size === 0) throw new Error(`collect: the ${solver} scoreboard has no scenario with its Roblox takes in the repository`);
 	const { id, name, roblox } = SOLVERS[solver];
