@@ -144,7 +144,7 @@ fn nextgen_rigid_position_clock_rejoins_after_the_correction() {
             t.Attachment0, t.Parent = a, p
             return p
         end
-        local nearGoal, farGoal = drive(100, 2), drive(140, 24)
+        local nearGoal, midGoal, farGoal = drive(100, 2), drive(120, 3), drive(140, 24)
         step:Wait()
         assert(math.abs(nearGoal.Position.X-1.19461918) < 0.00002)
         near(farGoal.AssemblyAngularVelocity, X*0.399871767, 0.00001)
@@ -153,6 +153,10 @@ fn nextgen_rigid_position_clock_rejoins_after_the_correction() {
         assert(math.abs(farGoal.Position.X-3.25645995) < 0.00002)
         near(farGoal.AssemblyAngularVelocity, X*1.19859064, 0.00001)
         near(nearGoal.AssemblyAngularVelocity, X*1.49788642, 0.00001)
+        assert(math.abs(midGoal.Position.X-2.99999976) < 0.000002)
+        near(midGoal.AssemblyAngularVelocity, X*1.49788642, 0.00001)
+        step:Wait()
+        near(midGoal.AssemblyAngularVelocity, X*1.89660633, 0.00001)
     "#, false, Some(crate::PhysicsSolver::NextGeneration));
 }
 

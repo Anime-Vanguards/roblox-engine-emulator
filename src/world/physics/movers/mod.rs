@@ -85,18 +85,18 @@ impl Source for Movers {
         out.extend(self.borrow().connections().map(|(_, connection)| connection));
     }
 
-    fn nextgen_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
-        rates: &mut Vec<([rows::BodyId; 2], usize)>, corrections: &mut Vec<[rows::BodyId; 2]>) {
+    fn nextgen_motion_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        _rates: &mut Vec<([rows::BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
         for (entry, connection) in self.borrow().connections() {
             out.push(connection);
             let Drive::Alignment(align) = &entry.drive else { continue };
             let Some((world, centre)) = align.rigid_position_target() else { continue };
-            corrections.push(connection.bodies);
+            corrections.linear.push(connection.bodies);
             let id = connection.bodies[0];
             let previous = step.previous_mechanism_dt(id);
             if previous.is_some_and(|dt| dt > 1.0 / 240.0) { continue; }
             let Some(pair) = entry.binding.resolve(step, entry.membership.bodies) else { continue };
-            if align.fine_position_start(step, pair, world, centre) { rates.push((connection.bodies, 1)); }
+            if align.fine_position_start(step, pair, world, centre) { corrections.initially_fine.push(id); }
         }
     }
 
