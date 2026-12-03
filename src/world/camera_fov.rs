@@ -3,13 +3,16 @@
 //! 1920 x 1080 one: tools/parity/probes/camera_fov.luau and camera_fov_wide.luau, every value to the bit).
 //!
 //! - A client keeps the field of view in radians, `FieldOfView * pi / 180` in float32, and reads FieldOfView back as
-//!   `radians * 180 / pi` (119 reads 119.00000762939453). ree stores FieldOfView in degrees; the radians come from it,
-//!   which is what a client holds after a FieldOfView write, and a view's write keeps the radians it computed
-//!   (`Cameras::radians`) so the views read back as a client's do.
+//!   `radians * 180 / pi` (119 reads 119.00000762939453, 11 reads 11.000000953674316: 400 of 400 writes from 0.5 to 130 on
+//!   both viewports, tools/parity/probes/camera_steps.luau). ree stores FieldOfView in degrees, what a client reads back,
+//!   and keeps the radians it came from beside them (`Cameras::radians`), for a FieldOfView write (camera.rs's setter) and a
+//!   view's write alike, so the views and the projection work from a client's radians and a read stays a plain read. A
+//!   FieldOfView write whose radians the camera holds (what it reads, 11.0000005 for 11) stores nothing and fires no Changed.
 //! - With `t = tan(radians / 2)` and `a` the viewport's width over its height (the viewport in whole pixels), all float32:
 //!   DiagonalFieldOfView is `2 * atan(t * t * (1 + a * a))` in degrees, with no square root (88.88 for 70 degrees in a 1 x 1
-//!   viewport, below FieldOfView from 60 down), and MaxAxisFieldOfView the larger of FieldOfView and the horizontal
-//!   field of view `2 * atan(t * a)`.
+//!   viewport, below FieldOfView from 60 down), and MaxAxisFieldOfView `2 * atan(t * max(a, 1))`: the larger tangent, not
+//!   the larger angle, so a 1 x 1 camera at FieldOfView 57 reads 56.999996 (442 of 442 reads to the bit, a wider viewport
+//!   and a square one: tools/parity/probes/camera_steps.luau; a viewport taller than wide is not measured).
 //! - A write sets the radians through the inverse: DiagonalFieldOfView `2 * atan(sqrt(tan(d / 2) / (1 + a * a)))`,
 //!   MaxAxisFieldOfView `2 * atan(tan(m / 2) * (h / w))` on a wide viewport and `2 * atan(tan(m / 2))` otherwise, held
 //!   within 1 and 120 degrees (180 reads 1 through MaxAxisFieldOfView: tan of a float32 right angle is negative; 180
@@ -58,9 +61,9 @@ fn diagonal(radians: f32, (width, height): (f32, f32)) -> f32 {
 }
 
 fn max_axis(radians: f32, (width, height): (f32, f32)) -> f32 {
+    // (the larger half-angle tangent, not the larger angle: a 1 x 1 camera at FieldOfView 57 reads 56.999996)
     let t = (radians * 0.5).tan();
-    let horizontal = (t * (width / height)).atan() * 2.0 * 180.0 / PI;
-    horizontal.max(radians * 180.0 / PI)
+    (t * (width / height).max(1.0)).atan() * 2.0 * 180.0 / PI
 }
 
 /// What a view's write takes: a number, a numeric string's number, 0 for anything else.

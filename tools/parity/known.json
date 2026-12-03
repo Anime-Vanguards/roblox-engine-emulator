@@ -205,6 +205,88 @@
 			"why": "a DiagonalFieldOfView write on a wide viewport: 2 of 50 inverses (90 and 120) read FieldOfView one or two float32 steps off a client's"
 		}
 	],
+	"camera_steps": [
+		{
+			"line": "from start DiagonalFieldOfView 90 52.233852386474609 52.233852386474609 52.233852386474609 52.233852386474609 52.233852386474609",
+			"why": "a view written on the wide viewport: the inverse reads FieldOfView one or two float32 steps off a client's, the same from every FieldOfView it starts at (CAM-FOV-STEPS: no state, solver, conversion or operation order fits; camera_float_steps)"
+		},
+		{
+			"line": "from start DiagonalFieldOfView 120 65.661827087402344 65.661827087402344 65.661827087402344 65.661827087402344 65.661827087402344",
+			"why": "a view written on the wide viewport: the inverse reads FieldOfView one or two float32 steps off a client's, the same from every FieldOfView it starts at (CAM-FOV-STEPS: no state, solver, conversion or operation order fits; camera_float_steps)"
+		},
+		{
+			"line": "wall start 41 7.2999999999999998 0.29999999999999999 33.599998474121094",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall start 40.5 7.2999999999999998 0.29999999999999999 33.100002288818359",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall start 30 0.5 0.29999999999999999 29.400005340576172",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall start 12.25 0.5 0.29999999999999999 11.649998664855957",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall start 50 7.2999999999999998 0.29999999999999999 42.600006103515625",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall start 17.300000000000001 7.2999999999999998 0.29999999999999999 9.8999919891357422",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 41 0.5 0.29999999999999999 40.000007629394531",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 41 0.25 0.29999999999999999 40.250007629394531",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 40.5 0.5 0.29999999999999999 39.500015258789062",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 40.5 0.25 0.29999999999999999 39.750011444091797",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 30 0.5 0.29999999999999999 29.000007629394531",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 30 0.25 0.29999999999999999 29.250005722045898",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 12.25 0.5 0.29999999999999999 11.250001907348633",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 12.25 0.25 0.29999999999999999 11.5",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 50 0.5 0.29999999999999999 49.000019073486328",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 50 0.25 0.29999999999999999 49.250015258789062",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 17.300000000000001 0.5 0.29999999999999999 16.300003051757812",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		},
+		{
+			"line": "wall new 17.300000000000001 0.25 0.29999999999999999 16.55000114440918",
+			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+		}
+	],
 	"camera_units": [
 		{
 			"line": "PanUnits 28 5 0 nil 58.502 -4.399",

@@ -141,17 +141,13 @@ fn screen_inset(engine: &Engine, camera: InstanceId) -> Option<f32> {
     has_screen(engine, camera).then_some(engine.options.profile.device.topbar_inset() as f32)
 }
 
-/// `tan(degrees / 2)` with the client's roundings: `degrees * pi / 180 / 2` in float32.
-fn half_tan(degrees: f32) -> f32 {
-    (degrees * std::f32::consts::PI / 180.0 / 2.0).tan()
-}
-
 fn view(engine: &Engine, camera: InstanceId) -> View {
     let state = engine.state.borrow();
     let transform = frame::affine_of(state.dom.raw_get(camera, cframe_name(engine)));
-    let fov = engine.reflection.name_id("FieldOfView").and_then(|n| state.dom.number(camera, n)).unwrap_or(70.0);
+    // (`tan(radians / 2)` of the radians a client holds, `degrees * pi / 180` in float32: camera_fov.rs)
+    let radians = engine.reflection.name_id("FieldOfView").map_or(70.0 * std::f32::consts::PI / 180.0, |fov| super::camera_fov::radians(&state, fov, camera));
     let (width, height) = viewport_size(engine, camera);
-    View { transform, tan_y: half_tan(fov as f32), width: width.round().max(1.0), height: height.round().max(1.0), near: near_plane(engine, camera) }
+    View { transform, tan_y: (radians * 0.5).tan(), width: width.round().max(1.0), height: height.round().max(1.0), near: near_plane(engine, camera) }
 }
 
 impl View {
@@ -642,7 +638,15 @@ pub fn install(engine: &Rc<Engine>) {
                 if let Value::Number(degrees) = convert::coerce(lua, engine, &info, &value)?
                     && !degrees.is_nan()
                 {
-                    crate::lua::instance::set_property(engine, id, name, Value::Number(degrees.clamp(1.0, 120.0)));
+                    // (a client keeps radians and reads them back: stored is what it reads, 11.000000953674316 for 11, the radians
+                    // kept beside it; a write of a number whose radians the camera holds changes nothing and fires no Changed:
+                    // camera_fov.rs)
+                    let radians = degrees.clamp(1.0, 120.0) as f32 * std::f32::consts::PI / 180.0;
+                    if super::camera_fov::radians(&engine.state.borrow(), name, id).to_bits() != radians.to_bits() {
+                        let read = radians * 180.0 / std::f32::consts::PI;
+                        engine.state.borrow_mut().cameras.radians.insert(id, (read.to_bits(), radians));
+                        crate::lua::instance::set_property(engine, id, name, Value::Number(f64::from(read)));
+                    }
                 }
                 Ok(())
             }),

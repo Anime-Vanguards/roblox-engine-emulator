@@ -20,9 +20,13 @@
 //!   the length of `(high - low) / 2`, all float32; Focus becomes that middle, unrotated (80 of 80 positions and Focuses to
 //!   the bit: camera_float_steps.luau). A CFrame that is not finite is refused (camera.rs), so a NaN or huge size leaves the
 //!   CFrame and reads Focus at the corners' middle (NaN, or (0, 0, 0) for a box at (1, 2, 3) 1e38 wide).
-//! - GetLargestCutoffDistance(ignore): five parallel rays, from Focus and from Focus moved by each near-plane corner's offset,
-//!   to the near plane's centre and corners; against parts that can collide and are at most 0.95 transparent, the ignore
-//!   list (nil holes in it skipped) and its descendants left out. The largest `length - distance to the first hit`, or 0. A
+//! - GetLargestCutoffDistance(ignore): five parallel rays, from Focus and from Focus moved by each near-plane point's offset,
+//!   to the near plane's centre and corners (the camera's frame applied to `(x * half_x, y * half_y, -near)`); against parts
+//!   that can collide and are at most 0.95 transparent, the ignore list (nil holes in it skipped) and its descendants left
+//!   out. The largest distance from a ray's near-plane point to its first hit's float position
+//!   (`|point - (origin + direction t)|`, a client's measure: 120 of 120 single-ray answers equal it computed from
+//!   Workspace:Raycast's Position on the client, tools/parity/probes/camera_steps.luau), or 0. Where ree's ray meets a turned
+//!   box a float step away from a client's (its own box ray, world/query.rs), the answer is that step away too. A
 //!   part entering the Workspace is not seen until the spatial index takes it in: at the next physics step or another spatial
 //!   query of the Workspace (Raycast, GetPartBoundsInBox, ...; a WorldModel's leaves it waiting; the Workspace's index keeps the
 //!   waiting parts still in the Workspace: world/broadphase.rs wait_in), with the parts moved in with it; a moved, resized or removed part counts at
@@ -276,18 +280,20 @@ fn largest_cutoff(engine: &Engine, names: &Names, camera: InstanceId, ignore: Ve
     let world = query::refresh(engine);
     let (transform, focus) = frames(engine, names, camera);
     let rows = rows_of(&transform);
-    let (right, up) = (f32m::column(&rows, 0), f32m::column(&rows, 1));
-    let look = scale(f32m::column(&rows, 2), -1.0);
     let near = camera::near_plane(engine, camera);
     let radians = camera_fov::radians(&engine.state.borrow(), engine.reflection.name_id("FieldOfView").expect("FieldOfView"), camera);
     let (width, height) = camera_fov::viewport(engine, camera);
     let half_y = near * (radians * 0.5).tan();
     let half_x = half_y * (width / height);
-    let centre = add(frame::translation(&transform).to_array(), scale(look, near));
+    // (the near plane's centre and corners as a client places them, the camera's frame applied to (x * half_x, y * half_y,
+    // -near), and each ray from Focus moved by its point's offset from the centre: 259 of 276 five-ray answers to the bit with
+    // a client's box ray, where the corners from the right and up vectors gave 175)
+    let position = frame::translation(&transform).to_array();
+    let points = [(0.0, 0.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| add(f32m::mat_vec(&rows, [x * half_x, y * half_y, -near]), position));
+    let centre = points[0];
     let focus = frame::translation(&focus).to_array();
     let along = sub(centre, focus);
-    let length = f32m::dot3(along, along).sqrt();
-    let origins = [(0.0, 0.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| Vec3::from_array(add(focus, add(scale(right, x * half_x), scale(up, y * half_y)))));
+    let origins = points.map(|point| Vec3::from_array(add(focus, sub(point, centre))));
     let direction = Vec3::from_array(along);
     let reach = direction.length();
     // (each ray lies in the box around its two ends, so only the parts whose bounding sphere meets the box around all ten can be
@@ -300,10 +306,10 @@ fn largest_cutoff(engine: &Engine, names: &Names, camera: InstanceId, ignore: Ve
     let can_collide = engine.reflection.name_id("CanCollide");
     let mut largest = 0.0f32;
     let mut met: Vec<f32> = Vec::new();
-    let mut entered: Vec<(InstanceId, f32)> = Vec::new();
+    let mut entered: Vec<(InstanceId, f32, f32)> = Vec::new();
     let mut walked: Vec<(f32, u32)> = Vec::new();
     let mut charge = crate::cost::CUTOFF_CALL;
-    for origin in origins {
+    for (origin, point) in origins.into_iter().zip(points) {
         met.clear();
         entered.clear();
         // (a ray that is not finite meets nothing and tests no part, as a Raycast's: a client's cutoff with a NaN or infinite
@@ -320,23 +326,26 @@ fn largest_cutoff(engine: &Engine, names: &Names, camera: InstanceId, ignore: Ve
                 }
                 let Some((t, _)) = query::ray_solid(&entry.solid, origin, direction, 0.0) else { continue };
                 // (query::cast_ray's distance; the nearest part that stops the ray is its hit)
-                entered.push((*part, reach * t));
+                entered.push((*part, reach * t, t));
             }
         });
         let state = engine.state.borrow();
-        let mut nearest: Option<f32> = None;
+        let (mut nearest, mut fraction): (Option<f32>, f32) = (None, 0.0);
         // (each part's ignore check is asked of every part met up to the hit, as a client's ray asks it: its steps kept)
         walked.clear();
-        for &(part, distance) in &entered {
+        for &(part, distance, t) in &entered {
             met.push(distance);
             let (stops, steps) = blocks(&state, names, can_collide, &ignore, part);
             walked.push((distance, steps));
             if stops && nearest.is_none_or(|nearest| distance < nearest) {
-                nearest = Some(distance);
+                (nearest, fraction) = (Some(distance), t);
             }
         }
-        if let Some(hit) = nearest {
-            largest = largest.max(length - hit);
+        if nearest.is_some() {
+            // (how far the hit is from the ray's near-plane point, between the two float positions, as a client measures it: 40
+            // walls one stud apart read 40, where the ray's length less the hit's distance read 39.999992)
+            let gap = sub(point, (origin + direction * fraction).to_array());
+            largest = largest.max(f32m::dot3(gap, gap).sqrt());
         }
         let crossed = met.iter().filter(|&&distance| nearest.is_none_or(|hit| distance <= hit)).count();
         if crossed > 0 {
