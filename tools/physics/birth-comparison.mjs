@@ -14,7 +14,7 @@ export function phaseGroups(clocks) {
 		const key = worldPhase === null ? "birth/" + ticks :
 			"phase/" + worldPhase + "/" + ticks + "/" + (clock.scheduleKey ?? "unavailable")+(birth.witness.independentClock?"/independent":"");
 		const group = cohorts.get(key) ?? { key, ticks, worldPhase, scheduleKey:clock.scheduleKey ?? null,
-			schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.ph0.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
+			schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.born.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
 		group.indices.push(index);
 		cohorts.set(key,group);
 	}

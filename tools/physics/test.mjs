@@ -5,7 +5,7 @@ import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, sce
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
-import { compareBirthPhases, effectivePhase } from "./birth-comparison.mjs";
+import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
@@ -147,6 +147,12 @@ test("each ree birth phase uses only the native takes measured in that phase", (
 		return {birth:{...birthMeasurement(witness), clockId:"test-clock", sessionId}};
 	}
 	const clocks = [native(5,"a"), native(7,"b"), native(5,"c")];
+	const yielded = native(4,"setup").birth.witness;
+	yielded.born = {...yielded.born, p:[0,1025,16384]};
+	yielded.setupPosts = 3;
+	const groupWithSetup = phaseGroups([{birth:{...birthMeasurement(yielded), clockId:"test-clock", sessionId:"setup"},
+		recordedCreationResidue:1, setupSchedule:[1/60,1/60,1/60]}]).cohorts;
+	assert.equal([...groupWithSetup.values()][0].height, 1025);
 	const aligned = { coverage: "full", method:"verified 60 Hz", lastGridFrame:2 };
 	const group = (ticks, indices) => {
 		assert.deepEqual(indices, ticks === 5 ? [0,2] : [1]);
