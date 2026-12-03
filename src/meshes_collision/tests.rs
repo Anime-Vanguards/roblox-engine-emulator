@@ -476,6 +476,68 @@ fn two_authored_blocks_keep_their_visual_mass_at_each_fidelity() {
     }
 }
 
+const UNION_DEFAULT: &str = "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT";
+
+#[test]
+fn a_saved_tetrahedron_keeps_its_sharp_query_vertices_when_admitted_to_either_solver() {
+    let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
+    let lua = Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    let mesh = tetra(&engine, "MeshPart", true);
+    let state = engine.state.borrow();
+    let size = Vec3::new(3.0, 1.0, 4.0);
+    let (pieces, query_scale) = geometry(&state, mesh, size).unwrap();
+    for next_generation in [true, false] {
+        let mut count = 0;
+        assert!(colliders(&state, mesh, size, next_generation, |shape, pose, centre, half| {
+            count += 1;
+            let (hull, scale) = match shape {
+                Shape::CookedHull { hull, scale } if next_generation => (hull, scale),
+                Shape::Hull { hull, scale } if !next_generation => (hull, scale),
+                _ => panic!("unexpected collider for solver"),
+            };
+            assert!(Arc::ptr_eq(&hull, &pieces[0].hull));
+            let rim = if next_generation { 0.05 } else { 0.0 };
+            assert!(scale.abs_diff_eq(query_scale - Vec3::splat(rim), 2e-7));
+            assert!((pose.pos + centre).abs_diff_eq(query_scale, 2e-7));
+            assert!(half.abs_diff_eq(query_scale, 2e-7));
+        }));
+        assert_eq!(count, 1);
+    }
+    let (again, scale) = geometry(&state, mesh, size).unwrap();
+    assert!(Rc::ptr_eq(&pieces, &again));
+    assert_eq!(scale, query_scale);
+}
+
+#[test]
+fn disjoint_union_contacts_reach_the_measured_support_planes() {
+    use crate::world::physics::collide::{Manifold, collide};
+
+    let bytes = base64::decode(UNION_DEFAULT).unwrap();
+    let saved::Geometry::Pieces(groups) = saved::decode(&bytes).unwrap() else { panic!("expected the saved union") };
+    let pieces: Vec<_> = groups.iter().map(|vertices| Piece::new(vertices).unwrap()).collect();
+    let original = Vec3::new(6.0, 3.0, 3.0);
+    let floor = Shape::Box { half: Vec3::new(20.0, 1.0, 20.0) };
+    // At the final orientations of these three 0.747 drops the two-piece union supported a plane
+    // at the measured offsets. Shrinking about each piece's centre moves it by 0.0406–0.0424 studs.
+    for (size, direction, support) in [
+        (original, Vec3::new(0.4506206, 0.8921187, 0.03263768), 2.720228),
+        (Vec3::new(0.72, 0.51, 0.84), Vec3::new(0.4321156, 0.9018164, 0.001813004), 0.3694991),
+        (Vec3::new(2.1, 4.5, 0.9), Vec3::new(0.4548594, 0.8898550, 0.03551047), 2.476745),
+    ] {
+        let n = direction.normalize();
+        let rot = Mat3::from_quat(glam::Quat::from_rotation_arc(Vec3::Y, -n));
+        for delta in [-0.0001, 0.0001] {
+            let pose = Pose { pos: n * (support + delta + 1.0), rot };
+            let mut touching = false;
+            cooked_colliders(&pieces, size, size / original, |shape, local, _, _| {
+                touching |= collide(&shape, &local, &floor, &pose, 0.0, &mut Manifold::default());
+            });
+            assert_eq!(touching, delta < 0.0, "Size {size}, plane {support} + {delta}");
+        }
+    }
+}
+
 #[test]
 fn flat_mesh_mass_uses_the_physical_thickness_scale_and_the_collision_volume_limit() {
     use crate::world::physics::collide::{Manifold, Pose, collide};
@@ -631,7 +693,7 @@ fn every_piece_from_the_authored_collision_files_constructs_a_hull() {
         ("sheet-Hull", 1, SHEET_HULL),
         ("sheet-PreciseConvexDecomposition", 2, "Q1NHUEhTCAAAAAMAKLUv/SC01QEAqAB4QMDAvwAAQEA/AgwDAQIAQEDAPxCAcO7le+BeSWMw+Eo+ymGocFnXffFnrisOQTl6cQFszVkCXg=="),
         ("union-Box", 0, "Q1NHUEhTAAAAAEJMT0NL"),
-        ("union-Default", 2, "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT"),
+        ("union-Default", 2, UNION_DEFAULT),
         ("union-Hull", 1, "Q1NHUEhTCAAAAAEAKLUv/SDs/QIA1AIBAAAADgAAABgvCKhAwAAAwL9AQAAAwD9aLlUUb08APwA/AABAgL/AvwA/AD8YoPBMo2vwTKToARelHZfmJNePMjgZ3vwGjGBwsP4rkoWd2cajwHRRsf2ABQu3IVI="),
         ("union-PreciseConvexDecomposition", 2, "Q1NHUEhTCAAAAAMAKLUv/WAEACUDADQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8q7roU9ykAP4DAv8AAP8AAAMA/F6Dg8GL7GcAuGKoDpKVLMt3IWxfmO+PqfRUkNHsAbT3ux7rYRkbkgjPmeshiACk="),
     ];

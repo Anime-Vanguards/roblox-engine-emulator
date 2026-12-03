@@ -10,7 +10,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::{ClassId, Engine, InstanceId, NameId, Reflection, State};
 use crate::project::Unmodeled;
-use crate::world::{frame, physics::collide::{Hull, Shape}};
+use crate::world::{frame, physics::collide::{Hull, Pose, Shape}};
 
 mod created;
 pub(crate) mod query;
@@ -417,8 +417,33 @@ pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(R
     Some((pieces.clone()?, scale))
 }
 
-pub(crate) fn colliders(state: &State, part: InstanceId, size: Vec3, mut emit: impl FnMut(Shape, Vec3, Vec3)) -> bool {
+fn cooked_colliders(pieces: &[Piece], size: Vec3, scale: Vec3, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+    // On the 0.749 inclined tetrahedron and sheet, the first correction used a .05-stud rim.
+    // The disjoint union shrinks about the bounds of all its pieces taken together.
+    let Some((lo, hi)) = pieces.iter().map(|p| (p.centre - p.half, p.centre + p.half))
+        .reduce(|(lo, hi), (min, max)| (lo.min(min), hi.max(max))) else { return };
+    let rim = Vec3::splat(Shape::CONTACT_RIM);
+    let fraction = (size - rim * 2.0).max(Vec3::ZERO) / size.max(rim);
+    let core_scale = scale * fraction;
+    let pos = (lo * 0.5 + hi * 0.5) * (scale * (Vec3::ONE - fraction));
+    if !pos.is_finite() { return; }
+    let local = Pose { pos, ..Pose::IDENTITY };
+    for piece in pieces {
+        let centre = piece.centre * core_scale;
+        let half = piece.half * core_scale + rim;
+        if centre.is_finite() && half.is_finite()
+            && let Some(shape) = Shape::cooked_hull(piece.hull.clone(), core_scale) {
+            emit(shape, local, centre, half);
+        }
+    }
+}
+
+pub(crate) fn colliders(state: &State, part: InstanceId, size: Vec3, next_generation: bool, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) -> bool {
     let Some((pieces, mut scale)) = geometry(state, part, size) else { return false; };
+    if next_generation {
+        cooked_colliders(&pieces, size, scale, emit);
+        return true;
+    }
     if let [piece] = &*pieces
         && let Some(meshes) = &state.mesh_collision
         && let Some(original) = state.dom.raw_get(part, meshes.initial_size).and_then(frame::vector_of)
@@ -426,7 +451,7 @@ pub(crate) fn colliders(state: &State, part: InstanceId, size: Vec3, mut emit: i
         scale = piece.sheet_contact_scale(size, original, scale);
     }
     for piece in pieces.iter() {
-        emit(Shape::Hull { hull: piece.hull.clone(), scale }, piece.centre * scale, piece.half * scale);
+        emit(Shape::Hull { hull: piece.hull.clone(), scale }, Pose::IDENTITY, piece.centre * scale, piece.half * scale);
     }
     true
 }
