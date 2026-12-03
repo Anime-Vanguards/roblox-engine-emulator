@@ -102,7 +102,7 @@ mod tests {
 
     fn test_world(phase: u8) -> (mlua::Lua, std::rc::Rc<Engine>) {
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
-            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
         let vm = mlua::Lua::new();
         lua::start(&vm, &engine).unwrap();
         super::super::super::set_test_clock(&engine, Some(phase), None);
