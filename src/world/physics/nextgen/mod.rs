@@ -18,6 +18,7 @@
 mod linear;
 mod sleep;
 pub(super) use sleep::SleepChecks;
+mod point;
 #[cfg(test)]
 mod tests;
 mod trace;
@@ -105,6 +106,8 @@ struct Eq {
     shift: f64,
     angular: bool,
     joint: bool,
+    /// The pivot's velocity Jacobian is rebuilt at each iterate.
+    curved: bool,
     /// The row source's owner and block, for joint penalty blocks.
     owner: Option<crate::InstanceId>,
     block: u16,
@@ -190,6 +193,7 @@ impl Blocks {
 
     /// The nominal weights of a row (or of a tangent pair, on its first row).
     fn nominal(eq: &Eq) -> [f64; 3] {
+        if eq.curved { return [0.0; 3]; }
         match eq.kind {
             Kind::Tangent => [eq.k, 0.0, eq.k],
             Kind::TangentSecond => [0.0; 3],
@@ -288,7 +292,7 @@ impl Blocks {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Island { bodies: (u32, u32), eqs: (u32, u32), stride: usize, solve: usize, index: u32 }
+struct Island { bodies: (u32, u32), eqs: (u32, u32), stride: usize, solve: usize, index: u32, has_pivot: bool }
 
 #[derive(Default)]
 struct Local {
@@ -324,6 +328,7 @@ pub(super) struct NextGen {
     sorted_members: Vec<BodyId>,
     counts: Vec<u32>,
     local: Local,
+    pivots: Vec<point::Pivot>,
     grad: Vec<f64>,
     delta: Vec<f64>,
     dense: Vec<f64>,
@@ -444,7 +449,7 @@ impl NextGen {
                 let shift = if depth > allowance { (depth - allowance) * RESOLUTION } else { 0.0 };
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY,
-                        alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, friction: f64::from(friction), mass, lagged, shift: 0.0,
+                        alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
                         angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
@@ -525,7 +530,7 @@ impl NextGen {
             let fraction = if angular { 1.0 } else { 1.0 - (1.0f64 / 9.0).powi(ticks) };
             let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: f64::from(row.target),
                 lo: f64::from(row.min_impulse), hi: f64::from(row.max_impulse), alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind: Kind::Bounded,
-                friction: 0.0, mass, lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
+                friction: 0.0, mass, curved: row.pivot_start && row.error.is_some(), lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
                 angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
@@ -703,6 +708,7 @@ impl NextGen {
             let mut eq = self.eqs[e];
             let body = if eq.body[0] != FIXED { eq.body[0] } else { eq.body[1] };
             let island = self.member_island[self.slot[body as usize] as usize] as usize;
+            self.islands[island].has_pivot |= eq.curved;
             for side in 0..2 {
                 eq.local[side] = if eq.body[side] == FIXED { FIXED } else { self.member_local[self.slot[eq.body[side] as usize] as usize] };
             }
@@ -727,7 +733,7 @@ impl NextGen {
     }
 
     fn solve_island(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, rows: &mut [Row], island: usize, gravity: Vec3) {
-        let Island { bodies: (b0, b1), eqs: (e0, e1), stride, solve, index } = self.islands[island];
+        let Island { bodies: (b0, b1), eqs: (e0, e1), stride, solve, index, has_pivot } = self.islands[island];
         let dt = stride as f64 / FINE;
         let dt32 = stride as f32 / 240.0;
         let g = f64::from(gravity.length());
@@ -787,6 +793,9 @@ impl NextGen {
             eq.k = 1.0 / (1.0 / eq.rho + eq.alpha);
         }
         Self::share_tangent_penalties(eqs);
+        self.pivots.clear();
+        if has_pivot { point::Pivot::collect(&mut self.pivots, eqs, rows); }
+        for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
         let iterations = DUAL_ITERATIONS * stride;
         let cap = LINEAR_ITERATIONS * stride;
         if n > 2 {
@@ -809,6 +818,7 @@ impl NextGen {
             for (v, delta) in local.v.iter_mut().zip(self.delta.chunks_exact(6)) {
                 for (x, d) in v.iter_mut().zip(delta) { *x += d; }
             }
+            for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
             Self::dual_update(local, eqs);
             if let (Some(log), Some(before), Some(stats)) = (log.as_mut(), before, stats) {
                 let after = Self::objective(local, eqs, &local.v, dt);
@@ -818,6 +828,7 @@ impl NextGen {
                 log.row_state(local, eqs);
             }
         }
+        for pivot in &self.pivots { pivot.restore(eqs, rows); }
         // Position stage: one Newton step from no displacement, mass^0.3 weights, the measured stiffness per row.
         let mut position = vec![[0.0f64; 6]; 0];
         let any_shift = eqs.iter().any(|eq| eq.shift != 0.0 || eq.positional || (!eq.joint && eq.kind == Kind::Normal));

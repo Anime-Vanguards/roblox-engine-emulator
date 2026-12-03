@@ -319,11 +319,41 @@ fn nextgen_selection_follows_the_override_then_the_place_then_the_default() {
 fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
     use super::{Eq, Kind, Write, FIXED, JOINT_PENALTY};
     let row = |kind: Kind, joint: bool, k: f64| Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
-        alpha: 0.0, rho: k, k, mu: 0.0, kind, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
+        alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
     // A rope's one-sided row followed by a spring row, then a contact point.
     let mut eqs = [row(Kind::Normal, true, 20.0), row(Kind::Force, true, 3.0), row(Kind::Bounded, true, 7.0),
         row(Kind::Normal, false, 5.0), row(Kind::Tangent, false, 1.0), row(Kind::TangentSecond, false, 1.0)];
     super::NextGen::share_tangent_penalties(&mut eqs);
     assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
+}
+
+#[test]
+fn nextgen_offset_socket_matches_the_point_velocity_and_impulse_of_both_ends() {
+    use super::point::AngularPoint;
+    use glam::{DQuat, DVec3};
+
+    // Both Studio 0.749 limb-socket-control takes, first 1/60 s step after the chest's
+    // +18 X impulse. The two bodies start unrotated. Their angular momentum is conserved
+    // during the pose update, so the end tensor recovers the spin used in the solve.
+    let mut point_velocities = [DVec3::ZERO; 2];
+    let ends = [
+        ([1., 2., 1.8], [0., 0.9, 1.3], [0.00148267845, -0.022031664, 0.0129333304, 0.999672516],
+            [17.2835846, -6.6210022, -0.00278875092], [0.18159771, -2.64525318, 1.54989564], 18.),
+        ([0.6, 1.8, 0.7], [0., 0.9, 0.], [0.000314177733, -0.000000231277837, -0.0835756366, 0.99650139],
+            [3.41150236, -6.15427732, 0.013279764], [0.0377832763, 0.000442024495, -10.0408535], 0.),
+    ];
+    for (i, ([x,y,z], lever, q, velocity, reported, kick)) in ends.into_iter().enumerate() {
+        let inertia = DVec3::new(y*y + z*z, x*x + z*z, x*x + y*y) / 12.;
+        let orientation = DQuat::from_array(q).normalize();
+        let momentum = orientation * (inertia * (orientation.conjugate() * DVec3::from_array(reported)));
+        let spin = momentum / inertia;
+        let lever = DVec3::from_array(lever);
+        let velocity = DVec3::from_array(velocity);
+        let point = AngularPoint::new(lever, spin, 1./60.);
+        point_velocities[i] = velocity + spin.cross(lever) + point.quadratic;
+        let joint_impulse = velocity - DVec3::new(kick, -6.54, 0.);
+        assert!(point.angular_impulse(joint_impulse).distance(momentum) < 2e-6);
+    }
+    assert!(point_velocities[0].distance(point_velocities[1]) < 5e-6);
 }
