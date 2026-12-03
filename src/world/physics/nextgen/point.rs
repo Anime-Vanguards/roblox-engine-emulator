@@ -1,4 +1,4 @@
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
 use super::{Eq, Kind, Write, FIXED};
 use crate::world::physics::rows::Row;
@@ -26,6 +26,30 @@ impl AngularPoint {
         self.lever.cross(impulse) + self.lever * self.half_turn.dot(impulse)
             + impulse * self.half_turn.dot(self.lever) - self.half_turn * (2.0 * self.lever.dot(impulse))
     }
+}
+
+fn outer(a: DVec3, b: DVec3) -> DMat3 {
+    DMat3::from_cols(a * b.x, a * b.y, a * b.z)
+}
+
+/// Positive eigenvalues of (p·r)I − (p rᵀ + r pᵀ)/2. This is the angular Hessian
+/// of the loaded point, with the impulse signed for this endpoint. The eigenvectors
+/// are the sum and difference of the two unit vectors and their common perpendicular.
+fn positive_curvature(lever: DVec3, impulse: DVec3) -> DMat3 {
+    let length = lever.length();
+    let magnitude = impulse.length();
+    if length == 0.0 || magnitude == 0.0 { return DMat3::ZERO; }
+    let r = lever / length;
+    let p = impulse / magnitude;
+    let cosine = r.dot(p).clamp(-1.0, 1.0);
+    let scale = length * magnitude;
+    if cosine < 0.0 {
+        let difference = r - p;
+        return outer(difference, difference) * (0.25 * scale * (1.0 + cosine) / (1.0 - cosine));
+    }
+    let sum = r + p;
+    let signed = DMat3::IDENTITY * cosine - (outer(r, p) + outer(p, r)) * 0.5;
+    (signed + outer(sum, sum) * (0.25 * (1.0 - cosine) / (1.0 + cosine))) * scale
 }
 
 pub(super) struct Pivot {
@@ -85,7 +109,23 @@ impl Pivot {
         for (eq, target) in block.iter_mut().zip(target.to_array()) { eq.target = target; }
     }
 
-    /// Higher-order terms omitted by the linearized XYZ point residual on a Newton step.
+    pub(super) fn add_stiffness(pivots: &[Self], eqs: &[Eq], dt: f64, mut add: impl FnMut(usize, usize, usize, f64)) {
+        for pivot in pivots {
+            let block = &eqs[pivot.at..pivot.at + 3];
+            let impulse = DVec3::new(block[0].p, block[1].p, block[2].p);
+            if impulse == DVec3::ZERO { continue; }
+            for (side, &body) in block[0].local.iter().enumerate() {
+                if body == FIXED || pivot.levers[side] == DVec3::ZERO { continue; }
+                let signed = if side == 0 { -impulse } else { impulse };
+                let matrix = positive_curvature(pivot.levers[side], signed) * dt;
+                for (col, column) in matrix.to_cols_array_2d().iter().enumerate() {
+                    for (row, &value) in column.iter().enumerate() { add(body as usize, 3 + row, 3 + col, value); }
+                }
+            }
+        }
+    }
+
+    /// Higher-order terms omitted by the loaded XYZ point matrix on a Newton step.
     /// For trial fraction s the residual is exactly C + s Jd + s² q.
     fn step_work(&self, eqs: &[Eq], delta: &[f64], dt: f64) -> [f64; 3] {
         let block = &eqs[self.at..self.at + 3];
@@ -107,7 +147,7 @@ impl Pivot {
         let mut work = [0.0; 3];
         for (axis, eq) in block.iter().enumerate() {
             let q = remainder[axis];
-            work[0] -= eq.p * q;
+            // The matrix already bounds the quadratic term −p·q.
             work[1] += eq.k * slope[axis] * q;
             work[2] += 0.5 * eq.k * q * q;
         }
@@ -142,5 +182,28 @@ impl Pivot {
             eq.target = target;
             eq.curved = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nextgen_loaded_point_bounds_the_second_directional_derivative() {
+        let lever = DVec3::new(0.3, -0.5, 0.8);
+        for impulse in [2.0 * lever, -3.0 * lever, DVec3::new(1.0, 0.25, -0.5), DVec3::new(-1.0, -0.25, 0.5)] {
+            let positive = positive_curvature(lever, impulse);
+            for direction in [DVec3::X, DVec3::Y, DVec3::Z, lever, impulse, lever.cross(impulse)] {
+                let signed = -impulse.dot(direction.cross(direction.cross(lever)));
+                let applied = direction.dot(positive * direction);
+                assert!(applied + 1e-14 >= signed.max(0.0));
+            }
+            let transverse = lever.cross(impulse);
+            let expected = lever.dot(impulse).max(0.0) * transverse.length_squared();
+            assert!((transverse.dot(positive * transverse) - expected).abs() < 1e-14);
+        }
+        assert_eq!(positive_curvature(DVec3::X, DVec3::X) * DVec3::Z, DVec3::Z);
+        assert_eq!(positive_curvature(DVec3::X, -DVec3::X), DMat3::ZERO);
     }
 }

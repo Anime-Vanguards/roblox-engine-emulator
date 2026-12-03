@@ -814,7 +814,7 @@ impl NextGen {
             // One Newton step per dual iteration, from the previous iterate. A slack unilateral row keeps its penalty in
             // the matrix and only loses its force, so a body leaving a warm contact moves a fraction μ/(μ+K) of the way
             // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
-            let linear_stats = Self::newton(local, eqs, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
+            let linear_stats = Self::newton(local, eqs, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, &self.pivots, dt);
             point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
             for (v, delta) in local.v.iter_mut().zip(self.delta.chunks_exact(6)) {
                 for (x, d) in v.iter_mut().zip(delta) { *x += d; }
@@ -969,7 +969,7 @@ impl NextGen {
     /// Returns the linear iterations, the linear residual and the mass-normalised gradient norm.
     #[allow(clippy::too_many_arguments)]
     fn newton(local: &Local, eqs: &mut [Eq], grad: &mut Vec<f64>, delta: &mut Vec<f64>, dense: &mut Vec<f64>, diag: &mut Vec<f64>,
-        pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize) -> (usize, f64, f64) {
+        pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, pivots: &[point::Pivot], dt: f64) -> (usize, f64, f64) {
         Self::evaluate(local, eqs);
         let dof = 6 * n;
         grad.clear();
@@ -1025,6 +1025,9 @@ impl NextGen {
                 if eq.h[0] != 0.0 { Self::add_outer(dense, dof, eq, eq, eq.h[0]); }
                 e += 1;
             }
+            point::Pivot::add_stiffness(pivots, eqs, dt, |body, r, c, value| {
+                dense[(6 * body + r) * dof + 6 * body + c] += value;
+            });
             delta.copy_from_slice(rhs);
             if !linear::cholesky(dense, delta, dof) { delta.fill(0.0); }
             return (0, 0.0, gradient);
@@ -1032,6 +1035,9 @@ impl NextGen {
         // Block-sparse Hessian: one 6x6 block per body and per coupled pair, assembled once per Newton step, so each PCR
         // iteration costs the island's blocks rather than its rows.
         blocks.assemble(local, eqs, n);
+        point::Pivot::add_stiffness(pivots, eqs, dt, |body, r, c, value| {
+            blocks.diag[body][6 * r + c] += value;
+        });
         if blocks.pairs.is_empty() {
             // No row couples two solved bodies: Roblox switches to its per-body direct solve (Direct_BlockDiagonal)
             // whatever the group's size (NEXTGEN-MEASURE round 4; CORE s33 g2_fast120).
@@ -1247,7 +1253,7 @@ impl NextGen {
             blocks.structure(&rows);
             blocks.prepare(&weights, &rows, n);
         }
-        let _ = Self::newton(&weights, &mut rows, grad, delta, dense, diag, pcr, blocks, n, cap);
+        let _ = Self::newton(&weights, &mut rows, grad, delta, dense, diag, pcr, blocks, n, cap, &[], dt);
         (0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect()
     }
 
