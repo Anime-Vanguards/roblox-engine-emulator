@@ -707,9 +707,13 @@ impl NextGen {
                 eq.mu = 0.0;
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
-                // within the step, plus its weight (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6).
+                // within the step, plus its weight (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an
+                // approach counts: a normal already separating carries its weight alone (EVENTS rebound-speed-spin, a
+                // cube leaving the floor at 4.872 stud/s keeps 1.83571 after the slack 60 Hz step: Mg gives 1.8358,
+                // its separation speed added 2.0654).
                 let c0 = Self::jv(local, eq, &local.v0) - eq.target;
-                let force = if eq.lagged > 0.0 { (eq.mass * g).max(eq.lagged) } else { eq.mass * g + effective * c0.abs() / dt };
+                let speed = if eq.kind == Kind::Normal { (-c0).max(0.0) } else { c0.abs() };
+                let force = if eq.lagged > 0.0 { (eq.mass * g).max(eq.lagged) } else { eq.mass * g + effective * speed / dt };
                 eq.rho = (PENALTY * force / (FINE * FINE)).max(effective).max(1e-12);
                 eq.alpha = CONTACT_COMPLIANCE * (w + eq.boundary);
             }
