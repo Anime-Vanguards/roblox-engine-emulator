@@ -6,9 +6,10 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
-import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, digest, useSolver } from "./scenario.mjs";
+import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
 import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { pairedBoards } from "./solver-boards.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
@@ -28,6 +29,7 @@ const fmt = n => Number.isFinite(n) ? String(+n.toPrecision(4)) : "—";
 let command = "node tools/physics/run.mjs";
 const guide = [
 	`${command} run                    Score all captured scenarios`,
+	`${command} run --solver both      Compare both solvers on the same scenarios`,
 	`${command} capture                Capture missing or stale scenarios twice`,
 	`${command} explain group/name     Print the first difference side by side`,
 	`${command} perf                   Time the performance scenarios`,
@@ -35,6 +37,8 @@ const guide = [
 ].join("\n");
 
 function options(argv) {
+	// Suggested commands can put the solver before the verb.
+	if (argv[0] === "--solver" && argv.length > 2) argv = [...argv.slice(2), ...argv.slice(0, 2)];
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
 	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "bodies", "help"].includes(verb)) {
@@ -50,7 +54,7 @@ function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "independent-clock"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -85,9 +89,11 @@ function options(argv) {
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
-	opts.solver ??= "legacy";
-	// Another solver's truth has its own folder and no CI list yet; its scoreboard goes to --out.
-	if (opts.solver !== "legacy" && (opts.ci || opts.compact || opts.restore)) throw new Error("--solver " + opts.solver + " supports capture, clock, run, explain and perf.");
+	// Older releases have only the legacy solver. Once the engine ships NextGen, CI requires both.
+	opts.solver ??= opts.ci && (fs.existsSync(path.join(here, "../../src/world/physics/nextgen")) ||
+		supportsNextgen(reePath(opts))) ? "both" : "legacy";
+	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
+	if (opts.solver !== "legacy" && (opts.compact || opts.restore)) throw new Error("--solver " + opts.solver + " supports capture, clock, run, explain and perf.");
 	return opts;
 }
 
@@ -378,7 +384,7 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 	return resultsByIdx;
 }
 
-function timingSamplesKey(s, truth) {
+export function timingSamplesKey(s, truth) {
 	const samples = timingTakes(truth).map(t => Object.fromEntries(Object.entries(t).map(([side, { timing }]) => {
 		const { series, observations, ...total } = timing;
 		return [side, { timing: s.cohorts.length ? timing : total }];
@@ -543,6 +549,16 @@ function inspectReeBinary(ree, needDigest) {
 	return { active, build: needDigest ? build : null };
 }
 
+function reePath(opts) {
+	return path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
+}
+
+function supportsNextgen(ree) {
+	const probe = spawnSync(ree, ["run", "--physics-solver", "detect"], { encoding: "utf8", windowsHide: true });
+	if (probe.error) throw probe.error;
+	return /--physics-solver[^\n]*\blegacy\b[^\n]*\bnextgen\b/.test(probe.stdout + probe.stderr);
+}
+
 export function regression(row, known, active, previouslyMatched = false) {
 	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || row.timeCoverage === "partial" || Boolean(row.reference && row.reference.coverage !== "full");
 	if (row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") return false;
@@ -633,7 +649,7 @@ export function markdown(report) {
 		heavy && `High host load affected ${heavy} of the timed scenarios.`,
 		unknown && `Host conditions were unavailable for ${unknown} of the timed scenarios.`,
 	].filter(Boolean).join(" ");
-	const out = ["# Physics scoreboard", "", `${report.rows.length} scenarios on Studio ${studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
+	const out = ["# Physics scoreboard · " + (report.solver ?? "legacy"), "", `${report.rows.length} scenarios on Studio ${report.studio ?? studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
 		...(report.distributions ? distributionMarkdown(report.distributions) : []),
@@ -688,9 +704,14 @@ function explain(r) {
 
 export async function main(argv) {
 	const opts = options(argv);
+	if (opts.solver === "both") return pairedBoards(argv, opts);
 	useSolver(opts.solver);
 	useExpected(opts.solver);
-	if (opts.solver !== "legacy") command += " --solver " + opts.solver;
+	command = "node tools/physics/run.mjs" + (opts.solver === "legacy" ? "" : " --solver " + opts.solver);
+	const boardRoot = opts.solver === "legacy" ? here : path.join(here, opts.solver);
+	const otherRoot = opts.solver === "legacy" ? path.join(here, "nextgen") : here;
+	if (opts.out && path.resolve(opts.out) === otherRoot) throw new Error("Choose a separate output directory for each solver.");
+	const knownFile = path.join(boardRoot, "known.json");
 	if (opts.help) {
 		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
 		return;
@@ -703,7 +724,9 @@ export async function main(argv) {
 		return;
 	}
 	if (opts.perf) console.log(timingLaneNotice());
-	const requested = opts.explain ? [opts.explain] : opts.names;
+	const roundTwo = opts.perf && !opts.capture && !opts["ree-only"] && opts.solver === "nextgen" && !opts.names.length
+		? read(path.join(boardRoot, "timed.json")) : null;
+	const requested = roundTwo ? Object.keys(roundTwo) : opts.explain ? [opts.explain] : opts.names;
 	let all = null, items;
 	if (requested.length && !opts.ci && !(opts.compact && opts.decimal)) {
 		items = scenariosDirect(requested);
@@ -745,8 +768,11 @@ export async function main(argv) {
 			console.log("Next: " + command + " run"); return;
 		}
 		if (opts.capture) { (opts.creationResidues ? captureResidues : capture)(items, opts, scratch); console.log("Next: " + command); return; }
-		const timed = new Set(opts.perf ? timingSelection(items, opts.names.length > 0) : []);
-		const ree = path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
+		const timed = new Set(opts.perf ? timingSelection(items, requested.length > 0) : []);
+		const ree = reePath(opts);
+		process.env.REE_PHYSICS_SOLVER = opts.solver;
+		if (opts.solver === "nextgen" && !supportsNextgen(ree))
+			throw new Error("NextGen requires a ree executable with --physics-solver nextgen. Check --ree.");
 		if (opts["ree-only"]) {
 			const { active, build } = inspectReeBinary(ree, true);
 			if (!active) throw new Error("Use --ree with a release that supports --physics on and per-frame timing.");
@@ -763,11 +789,17 @@ export async function main(argv) {
 				for (const [side, data] of Object.entries(row.bySide))
 					console.log(`${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
 			}
-			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ engine: "physics on", build, rows }) + "\n");
+			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ solver: opts.solver, studio, engine: "physics on", build, rows }) + "\n");
 			if (errors.length) process.exitCode = 1;
 			return;
 		}
-		const supplemental = new Map([...timed].map(s => [s, cohortEvidence(s)]));
+		if (roundTwo) {
+			for (const s of timed) {
+				if (timingSamplesKey(s, readTimingTruth(s)) !== roundTwo[s.name])
+					throw new Error(s.name + " no longer matches the recorded round-2 timing window.");
+			}
+		}
+		const supplemental = new Map(roundTwo ? [] : [...timed].map(s => [s, cohortEvidence(s)]));
 		for (const [s, evidence] of supplemental) {
 			if (evidence && !s.cohorts.length) s.cohorts = evidence.cohorts;
 		}
@@ -779,15 +811,16 @@ export async function main(argv) {
 					return takes.length < opts.takes || (s.cohorts.length && takes.some(t => Object.values(t).some(v => !v.timing?.series)));
 				} catch { return true; }
 			});
+			if (needsTiming.length && opts.solver === "nextgen") throw new Error("Missing NextGen timing takes for " + needsTiming.map(s => s.name).join(", ") + ". Use capture --perf --solver nextgen to record them.");
 			if (needsTiming.length) capture(needsTiming, { ...opts, pending: true }, scratch);
 		}
-		const writeScoreboard = Boolean(opts.out || (opts.solver === "legacy" && opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
+		const writeScoreboard = Boolean(opts.out || ((!opts.perf || opts.solver === "legacy") && opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
 		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
-		const { active, build } = inspectReeBinary(ree, !opts.ci && (needPrevious || Boolean(opts.json)));
+		const { active, build } = inspectReeBinary(ree, needPrevious);
 		process.env.REE_PHYSICS = "1";
 		const extra = active ? ["--physics", "on"] : [];
 		fs.mkdirSync(path.join(scratch, "empty"));
-		const previousFile = path.join(here, "scoreboard.json");
+		const previousFile = path.join(boardRoot, "scoreboard.json");
 		const [runs, previous, truthPrep, expectedBytes] = await Promise.all([
 			runPhysicsBatchAsync(ree, items, scratch, extra, opts.birthTicks),
 			needPrevious
@@ -799,7 +832,7 @@ export async function main(argv) {
 		const { prefetched, prepared } = truthPrep;
 		const replays = await replayBirthPhases(items, runs, prepared, opts.birthTicks,
 			(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase));
-		const saved = new Map((previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
+		const saved = new Map((previous?.studio === studio && previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
 		const rows = [];
 		for (let j = 0; j < items.length; j++) {
 			const s = items[j];
@@ -836,12 +869,22 @@ export async function main(argv) {
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
-		const report = { studio, engine: active ? "physics on" : "legacy free flight", build,
+		const report = { solver: opts.solver, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
+			...(roundTwo ? {timingReference: "round-2"} : {}),
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
-		if (writeScoreboard || opts.json) report.distributions = scoreDistributions(rows,latestDiagnostic());
+		if (writeScoreboard || opts.json) {
+			let reference = previous?.studio === studio ? {source: previous.build, rows: previous.rows} : {};
+			if (opts.previous) {
+				const prior = read(path.join(opts.previous, "scoreboard.json"));
+				if ((prior.solver ?? "legacy") !== opts.solver || prior.studio !== studio || !Array.isArray(prior.rows))
+					throw new Error("The previous scoreboard must use the same solver and Studio pin.");
+				reference = {source: prior.build, rows: prior.rows};
+			} else if (opts.solver === "legacy") reference = latestDiagnostic();
+			report.distributions = scoreDistributions(rows, reference);
+		}
 		const worst = rows.find(r => r.status === "diverged") ?? rows[0];
 		const timedRows = rows.filter(r => r.perf && !r.perf.error);
-		if (opts.perf && opts.names.length && timedRows.length) {
+		if (opts.perf && requested.length && timedRows.length) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
 			const flagged = timedRows.filter(r => timingFlag(r.perf)).length;
 			console.log(`${timedRows.length} timed with one ree worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
@@ -849,12 +892,12 @@ export async function main(argv) {
 		console.log(referenceSummary(rows));
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
-		const incompleteProject = writeScoreboard && path.resolve(opts.out || here) === here && rows.some(r => r.reference?.coverage === "unavailable");
+		const incompleteProject = writeScoreboard && path.resolve(opts.out || boardRoot) === boardRoot && rows.some(r => r.reference?.coverage === "unavailable");
 		if (incompleteProject) console.error("The project scoreboard requires every archived reference. Use --out <directory> to save this checkout’s coverage.");
 		if (!incompleteProject && writeScoreboard) {
-			const out = path.resolve(opts.out || here);
-			if (out === here && !opts.names.length && !opts.explain && !opts.ci) {
-				const file = path.join(here, "known.json"), existing = read(file);
+			const out = path.resolve(opts.out || boardRoot);
+			if (out === boardRoot && (!opts.perf || opts.solver === "legacy") && !opts.names.length && !opts.explain && !opts.ci) {
+				const file = knownFile, existing = read(file);
 				const next = updateKnown(existing, previous, rows);
 				const protectedSet = new Set(next.matched);
 				for (const s of items) if (protectedSet.has(s.name)) protectFixture(s);
@@ -874,7 +917,7 @@ export async function main(argv) {
 		}
 		if (!argv.length) console.log("\n" + guide);
 		if (opts.ci) {
-			const known = read(path.join(here, "known.json"));
+			const known = read(knownFile);
 			const previouslyMatched = new Set((previous?.rows ?? []).filter(r => passes(r.status) && r.timeCoverage !== "partial").map(r => r.name));
 			const missing = [...new Set([...known.matched, ...Object.keys(known.gaps), ...previouslyMatched])].filter(name => !all.some(s => s.name === name));
 			const failed = rows.filter(r => regression(r, known, active, previouslyMatched.has(r.name)));

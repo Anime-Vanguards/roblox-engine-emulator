@@ -191,6 +191,7 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, ob
 	const span = s.replayDt?.reduce((total,dt)=>total+dt,(s.setupDt??[]).reduce((total,dt)=>total+dt,1/60)) ?? (s.frames+2)/60;
 	const seconds = Math.ceil(span*repeats) + 10;
 	const args = ["--roots", path.join(scratch, "empty"), "--seconds", String(seconds), "--run-context", s.context, ...extra];
+	if (solver.name === "nextgen") args.push("--physics-solver", solver.name);
 	function body(side) {
 		const paired = s.context === "loopback";
 		const writer = paired ? `function(value) print((string.gsub("${side}> " .. value, "\\n", "\\n${side}> "))) end` : "print";

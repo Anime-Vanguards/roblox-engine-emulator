@@ -599,8 +599,9 @@ function publish(s, truth) {
 
 let protectedCache;
 function protectedNames() {
-	const paths = ["known.json", "scoreboard.json"].map(f => path.join(here, f));
-	const signature = paths.map(p => { const s = fs.statSync(p, { throwIfNoEntry: false }); return s && [s.size, s.mtimeMs]; }).join("|");
+	const root = solver.name === "legacy" ? here : path.join(here, solver.name);
+	const paths = ["known.json", "scoreboard.json"].map(f => path.join(root, f));
+	const signature = root + "|" + paths.map(p => { const s = fs.statSync(p, { throwIfNoEntry: false }); return s && [s.size, s.mtimeMs]; }).join("|");
 	if (protectedCache?.signature === signature) return protectedCache.names;
 	const known = fs.existsSync(paths[0]) ? read(paths[0]).matched : [];
 	const rows = fs.existsSync(paths[1]) ? read(paths[1]).rows : [];
@@ -620,8 +621,7 @@ function prepareFixture(s, truth, decimal = false) {
 		truth.numericStorage === "plain" ? traceJson(truth) + "\n" : full;
 	const external = traceJson(manifest) + "\n";
 	return { s, inline, external, extra: Buffer.byteLength(inline) - Buffer.byteLength(external),
-		// The protected list is the legacy truth's; another solver's fixtures keep only the seeds in the checkout.
-		required: decimal || s.name.startsWith("seed/") || (solver.name === "legacy" && protectedNames().has(s.name)), timed: timings.length > 0 };
+		required: decimal || s.name.startsWith("seed/") || protectedNames().has(s.name), timed: timings.length > 0 };
 }
 
 function writeFixture(s, truth) {

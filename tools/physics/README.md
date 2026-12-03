@@ -13,6 +13,10 @@ When a take records the scene’s DistributedGameTime, `run` and `explain` use i
 | Command | Result |
 | --- | --- |
 | `node tools/physics/run.mjs` | Scores the corpus and prints the totals and worst case. |
+| `node tools/physics/run.mjs run --solver both --out results` | Replays each scenario on the same ree executable with each solver and its own Studio recordings. Writes the comparison at `results/scoreboard.md` and the full boards under `results/legacy/` and `results/nextgen/`. |
+| `node tools/physics/run.mjs run --solver both --out new --previous results` | Shows changes within each solver for cases with matching source, reference and time coverage. |
+| `node tools/physics/run.mjs --ci --solver nextgen` | Checks the NextGen matches in `nextgen/known.json` against the pinned Studio build. On a checkout with the NextGen engine, the ordinary `--ci` command checks both solvers. |
+| `node tools/physics/run.mjs perf --solver nextgen --json timing.json` | Times the 16 round‑2 workloads against their stored Studio 0.749 timing windows. The JSON retains both native measurements, each one-worker ree sample and the lane qualification. |
 | `node tools/physics/run.mjs capture` | Captures each new or changed scenario twice in one playing Studio session. |
 | `node tools/physics/run.mjs capture seed/ball-drop --takes 3` | Replaces that scenario’s truth with three new takes. |
 | `node tools/physics/run.mjs explain seed/ball-drop` | Shows ree and each Roblox take side by side at the first difference. |

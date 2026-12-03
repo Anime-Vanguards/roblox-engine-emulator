@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { digest, here, studio, preludeHash, cohortRanges, scenarios, scenariosAsync, scenariosDirectAsync } from "./scenario.mjs";
+import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, useSolver } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence } from "./trace.mjs";
 import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
 import { compareBirthPhases, effectivePhase } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
-import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, serializeFixture, timingTakes } from "./truth.mjs";
-import { markdown, regression, timingSelection, updateKnown } from "./run.mjs";
+import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
+import { markdown, regression, timingSamplesKey, timingSelection, updateKnown } from "./run.mjs";
+import { compareBoards } from "./solver-boards.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
@@ -23,6 +24,48 @@ import path from "node:path";
 import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
+
+test("paired boards require the same binary and source and keep solver-specific gaps", () => {
+	const row = {name:"test/cube",source:"same source",status:"exact",fixture:"original"};
+	const legacy = {solver:"legacy",build:"binary",rows:[row]};
+	const nextgen = {solver:"nextgen",build:"binary",rows:[{...row,status:"error",error:"missing truth",fixture:null}]};
+	const [paired] = compareBoards(legacy,nextgen).rows;
+	assert.equal(paired.legacy.status,"exact");
+	assert.equal(paired.nextgen.reason,"missing truth");
+	assert.throws(() => compareBoards(legacy,{...nextgen,build:"other"}), /same ree binary/);
+	assert.throws(() => compareBoards(legacy,{...nextgen,rows:[]}), /different scenario lists/);
+	assert.throws(() => compareBoards(legacy,{...nextgen,rows:[{...row,source:"changed"}]}), /scenario source/);
+});
+
+test("ordinary, phase-observed and timed NextGen replays request the engine solver", () => {
+	const [scene] = scenariosDirect(["seed/spinning-cube"]);
+	try {
+		useSolver("nextgen");
+		for (const [profile,observe] of [[false,false],[false,true],["timing",false]]) {
+			const {args} = reeRun(scene,os.tmpdir(),["--physics","on"],1,profile,observe);
+			assert.deepEqual(args.slice(-2),["--physics-solver","nextgen"]);
+		}
+	} finally { useSolver("legacy"); }
+	assert.ok(!reeRun(scene,os.tmpdir()).args.includes("nextgen"));
+});
+
+test("the 16 round-2 denominators retain their source, pin and two timing windows", () => {
+	const pinned = JSON.parse(fs.readFileSync(path.join(here, "nextgen/timed.json"), "utf8"));
+	const scenes = scenariosDirect(Object.keys(pinned));
+	assert.equal(scenes.length, 16);
+	try {
+		useSolver("nextgen");
+		useExpected("nextgen");
+		for (const scene of scenes) {
+			const truth = readTimingTruth(scene);
+			assert.equal(timingTakes(truth).length, 2, scene.name);
+			assert.equal(timingSamplesKey(scene, truth), pinned[scene.name], scene.name);
+		}
+	} finally {
+		useSolver("legacy");
+		useExpected("legacy");
+	}
+});
 
 test("score distributions use strict cutoffs, measured first PHs and the same recorded inputs", () => {
 	const peaks = [0,.001,.01,.1,1,1];
