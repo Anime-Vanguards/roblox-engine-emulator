@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { here, studio, studioBuild, solver, useSolver, preludeHash, digest, factory, caseFunction, scenarios } from "./scenario.mjs";
-import { checkSolverPlace, checkWitness, pinnedFlags, solverPlace, solverWitness } from "./solver.mjs";
+import { checkFlagCacheReads, checkSolverPlace, checkWitness, flagCacheReads, pinnedFlagFile, solverPlace, solverWitness } from "./solver.mjs";
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
 import { collectBodyPages } from "./body-history.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
@@ -433,6 +433,8 @@ export function attestedSession(scratch, selectedExe, report = path.join(scratch
 	if ((!native.success && !(allowTimeout && nativeJobTimeout(native))) || !native.sessionId || actual !== studioBuild || (selectedExe && fs.realpathSync(native.studioExe) !== fs.realpathSync(selectedExe)))
 		throw new Error(`Studio ${actual} supplied the capture; run the pinned simulator Studio ${studioBuild}`);
 	if (!selectedExe) attestStudio(native.studioExe);
+	// Every role must have applied the pinned flag file; a legacy capture records what it read.
+	native.flagCache = solver.flagFile ? checkFlagCacheReads(native, solver) : flagCacheReads(native);
 	const evidenceFile = path.join(scratch, "clock.json");
 	if (fs.existsSync(evidenceFile)) {
 		const evidence = JSON.parse(fs.readFileSync(evidenceFile, "utf8"));
@@ -484,10 +486,10 @@ async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee,
 	if (!exe) throw new Error("Set REE_PHYSICS_SIM to the simulator executable and retry capture");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
 	attestStudio(studioExe);
-	// The simulator applies the Studio flag cache, then these overrides, to every role it launches.
+	// Every role reads the pinned flag file in place of the shared cache, then these overrides.
 	const { cacheDirectory } = await import("./truth.mjs");
-	const flags = solver.flags ? pinnedFlags(solver, cacheDirectory()) : null;
-	if (flags) process.env.ROBLOX_SIM_FLAG_OVERRIDES = flags.overrides;
+	const flags = solver.flagFile ? pinnedFlagFile(solver, cacheDirectory()) : null;
+	if (flags) Object.assign(process.env, { ROBLOX_SIM_FLAG_FILE: flags.file, ROBLOX_SIM_FLAG_OVERRIDES: flags.overrides });
 	const server = path.join(scratch, "server.luau");
 	fs.writeFileSync(server, serverScript(items, timing, birthWitness));
 	const place = path.join(scratch, "empty.rbxl");
@@ -538,14 +540,14 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	let solverEvidence = null;
 	// Every role reads the place property back and shows the solver's behaviour before the first scene.
 	async function witnessSolver() {
-		if (!solver.flags) return;
+		if (!solver.flagFile) return;
 		const roles = {};
 		const job = `${solverWitness}
 return solverWitness()`;
 		for (let i = 1; i <= clients; i++) roles["client " + i] = checkWitness("client " + i, await sim.run(i, job, 30), solver);
 		roles.server = checkWitness("server", await sim.run(1, clients ? serverCall("solver") : job, 30), solver);
-		solverEvidence = { name: solver.name, flags: flags.flags, overrides: flags.overrides, flagCount: flags.count,
-			simulationFlags: flags.simulationFlags, flagCacheSha256: flags.cacheSha256, identity: solver.identity, roles };
+		solverEvidence = { name: solver.name, build: solver.build, flagFile: flags.flagFile, overrides: flags.overrides,
+			solverFlags: flags.solverFlags, simulationFlags: flags.simulationFlags, identity: solver.identity, roles };
 	}
 	async function selectResidue() {
 		if (creationResidue == null) return;
@@ -677,7 +679,7 @@ return solverWitness()`;
 				{ input: '{"stop":true}\n', encoding: "utf8", windowsHide: true, timeout: 90_000 });
 			evidence.serverOnly = { exit: trial.status, detail: (trial.error?.message || trial.stderr || trial.stdout || "").trim().slice(-1200) };
 		}
-		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent, ...(solverEvidence ? { solver: solverEvidence } : {}) });
+		Object.assign(evidence, { id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent, flagCache: native.flagCache, ...(solverEvidence ? { solver: solverEvidence } : {}) });
 		if (native.clockChecks) evidence.checks = native.clockChecks;
 		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
 		atomic(file, JSON.stringify(evidence));

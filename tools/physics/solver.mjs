@@ -1,40 +1,42 @@
-// Which Roblox physics solver a capture records. `legacy` is the solver every fixture under
-// expected/<group>/ was measured with. `nextgen` is Workspace.NextGenerationPhysicsSolver = Enabled
-// (the Next Generation Physics Solver beta, announced 2026-12-02), kept apart under expected/nextgen/.
+// Which Roblox physics solver a capture records, on which Studio build, with which engine flags. `legacy` is
+// the solver every fixture under expected/<group>/ was measured with, on Studio 0.747. `nextgen` is
+// Workspace.NextGenerationPhysicsSolver = Enabled (the Next Generation Physics Solver beta, announced
+// 2026-12-02), kept apart under expected/nextgen/.
 //
-// Measured 2026-12-02 on Studio 0.747.0.7471481 and 0.748.0.7481526, a high mass ratio stack, a
-// heavy-ended ball-socket chain, a stiff spring on a light part and a free-flight body, all four creation
-// phases, two takes each: Enabled switches the solver only when the rollout-property flag is on; the beta
-// flag alone (Studio's Beta Features gate) changes nothing; Disabled and Default stay on the legacy solver
-// bit for bit. Both builds gave identical bits for both solvers. Free flight is identical under both solvers.
+// Measured 2026-12-02/03 with a high mass ratio stack, a heavy-ended ball-socket chain, a stiff spring on a
+// light part and a free-flight body, all four creation phases, two takes each: Enabled switches the solver
+// only when the rollout-property flag is on; the beta flag alone (Studio's Beta Features gate) changes
+// nothing; Disabled and Default stay on the legacy solver bit for bit. Free flight is identical under both
+// solvers. The new solver's bits differ between Studio 0.747 and 0.749 from the first contact frame, so its
+// truth follows the build the beta ships in.
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
-const sha256 = text => createHash("sha256").update(text).digest("hex");
-
-// The new solver's own flags (its server-delivered tuning) make up a capture's flag identity. Studio's beta
-// UI gate and rollout-property flags come from `overrides`, so a refreshed flag cache that adds them changes
-// nothing. The wider simulation family is recorded beside it for provenance: Studio refreshes the cache with
-// unrelated Sim* flags (runtime content, pose-history storage) often enough that pinning it would stop captures.
-const solverFlag = /Primal|PhysicsSolver/;
-const simulationFlag = /Primal|PhysicsSolver|^[DS]?F(?:Flag|Int|String|Log)(?:Debug)?(?:Sim|Physics|Humanoid|Solver|PGS)/;
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 export const solvers = {
-	legacy: { name: "legacy" },
+	legacy: { name: "legacy", build: "0.747.0.7471481", studioFolder: "version-63eb6055af4e4688" },
 	nextgen: {
 		name: "nextgen",
+		build: "0.749.0.7491426",
+		studioFolder: "version-7f4fdf0456f844a4",
 		property: 2, // Enum.RolloutState.Enabled
 		overrides: "FFlagNextGenerationPhysicsSolverBetaFeature=True;FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True",
-		// SHA-256 of the effective solver flags (flag cache plus overrides, see solverFlags) the pilot measured
-		// on 2026-12-02. A cache with other solver flags stops the capture instead of mixing truth.
-		flags: "c2580a39fdb3bb46a9755217f886a4d91f7629730223bfbfee6baa432f978513",
+		// SHA-256 of the whole Studio flag cache every role reads (ROBLOX_SIM_FLAG_FILE), snapshotted 2026-12-03
+		// 02:28 local time. Studio refreshes the shared cache often, and flags outside the solver family moved
+		// nextgen bits on one build, so the capture reads this file instead and checks each role's read of it.
+		flagFile: "bd28d8f7e943666f16a9020731cc1541e288950639096a660cac1e1f05d2f335",
 		// Game scripts cannot read the property (PluginOrOpenCloud); session identity 8 can.
 		identity: 8,
 	},
 };
 
-export function solverFlags(cacheText, overrides, family = solverFlag) {
+// Provenance only: hashes of the solver's own flags and of the wider simulation family in a flag file, with
+// the overrides applied, so two pins can be compared without opening them.
+const solverFamily = /Primal|PhysicsSolver/;
+const simulationFamily = /Primal|PhysicsSolver|^[DS]?F(?:Flag|Int|String|Log)(?:Debug)?(?:Sim|Physics|Humanoid|Solver|PGS)/;
+export function solverFlags(cacheText, overrides, family = solverFamily) {
 	const cache = typeof cacheText === "string" ? JSON.parse(cacheText) : cacheText;
 	const flags = Object.fromEntries(Object.entries(cache).filter(([name]) => family.test(name) && !name.endsWith("_Staged")));
 	for (const pair of overrides ? overrides.split(";") : []) {
@@ -46,31 +48,42 @@ export function solverFlags(cacheText, overrides, family = solverFlag) {
 	return { flags: sorted, text, sha256: sha256(text) };
 }
 
-// The simulator applies the Studio flag cache, then ROBLOX_SIM_FLAG_OVERRIDES. Check both against the pin.
-export function pinnedFlags(profile, archive) {
-	let file = process.env.REE_PHYSICS_FLAG_CACHE;
-	if (!file || !fs.existsSync(file)) throw new Error("Set REE_PHYSICS_FLAG_CACHE to the Studio flag cache the simulator reads");
-	const inherited = process.env.ROBLOX_SIM_FLAG_OVERRIDES;
-	if (inherited && inherited !== profile.overrides) throw new Error("ROBLOX_SIM_FLAG_OVERRIDES is set; unset it so the capture applies only the pinned " + profile.name + " flags");
-	const cacheText = fs.readFileSync(file, "utf8");
-	const effective = solverFlags(cacheText, profile.overrides);
-	const pinFile = archive && path.join(archive, "solver-flags", profile.flags + ".json");
-	if (archive && effective.sha256 === profile.flags && !fs.existsSync(pinFile)) {
-		fs.mkdirSync(path.dirname(pinFile), { recursive: true });
-		fs.writeFileSync(pinFile, effective.text);
-	}
-	if (effective.sha256 !== profile.flags) {
-		let detail = "";
-		if (pinFile && fs.existsSync(pinFile)) {
-			const pinned = JSON.parse(fs.readFileSync(pinFile, "utf8"));
-			const names = [...new Set([...Object.keys(pinned), ...Object.keys(effective.flags)])].filter(n => pinned[n] !== effective.flags[n]);
-			detail = " Changed: " + names.slice(0, 12).map(n => `${n} ${pinned[n] ?? "(unset)"} -> ${effective.flags[n] ?? "(unset)"}`).join(", ") + (names.length > 12 ? `, and ${names.length - 12} more` : "") + ".";
-		}
-		throw new Error(`The Studio flag cache's solver flags (SHA-256 ${effective.sha256.slice(0, 12)}) differ from the ${profile.name} pin ${profile.flags.slice(0, 12)}.${detail} Re-prove the solver switch and re-pin before capturing.`);
-	}
-	const cache = JSON.parse(cacheText);
-	return { overrides: profile.overrides, flags: effective.sha256, count: Object.keys(effective.flags).length,
-		simulationFlags: solverFlags(cache, profile.overrides, simulationFlag).sha256, cacheSha256: sha256(cacheText) };
+// The pinned flag file lives beside the truth, named by its SHA-256. The simulator reads it in full in place of
+// the shared cache, then applies the overrides. Returns the environment a session needs.
+export function pinnedFlagFile(profile, cache) {
+	const file = process.env.REE_PHYSICS_FLAG_FILE || (cache && path.join(cache, "flag-files", profile.flagFile + ".json"));
+	if (!file || !fs.existsSync(file))
+		throw new Error(`The ${profile.name} flag file ${profile.flagFile.slice(0, 12)} is missing. Set REE_PHYSICS_FLAG_FILE to the pinned StudioAppSettings.json snapshot.`);
+	const bytes = fs.readFileSync(file);
+	const actual = sha256(bytes);
+	if (actual !== profile.flagFile)
+		throw new Error(`${file} has SHA-256 ${actual.slice(0, 12)}, the ${profile.name} pin is ${profile.flagFile.slice(0, 12)}.`);
+	for (const [key, value] of [["ROBLOX_SIM_FLAG_FILE", path.resolve(file)], ["ROBLOX_SIM_FLAG_OVERRIDES", profile.overrides]])
+		if (process.env[key] && process.env[key] !== value) throw new Error(`${key} is set; unset it so the capture applies only the pinned ${profile.name} flags`);
+	const cacheText = bytes.toString("utf8");
+	return { file: path.resolve(file), flagFile: actual, overrides: profile.overrides,
+		solverFlags: solverFlags(cacheText, profile.overrides).sha256,
+		simulationFlags: solverFlags(cacheText, profile.overrides, simulationFamily).sha256 };
+}
+
+// Each role logs the flag cache it applied: `flag_cache source=file|shared bytes=N sha256=<hex>`.
+export function flagCacheReads(native) {
+	const roles = [["server", native?.server], ...(native?.clients ?? []).map((c, i) => ["client " + (i + 1), c])];
+	return Object.fromEntries(roles.filter(([, role]) => role?.logPath).map(([name, role]) => {
+		const text = fs.existsSync(role.logPath) ? fs.readFileSync(role.logPath, "utf8") : "";
+		const reads = [...text.matchAll(/flag_cache source=(\w+) bytes=(\d+) sha256=([0-9a-f]{64})/g)];
+		const last = reads.at(-1);
+		return [name, last ? { source: last[1], bytes: Number(last[2]), sha256: last[3] } : null];
+	}));
+}
+
+export function checkFlagCacheReads(native, profile) {
+	const reads = flagCacheReads(native);
+	if (!Object.keys(reads).length) throw new Error("The native session report names no role logs to check the flag file against.");
+	for (const [role, read] of Object.entries(reads))
+		if (read?.source !== "file" || read.sha256 !== profile.flagFile)
+			throw new Error(`${role} applied flag cache ${read ? read.source + " " + read.sha256.slice(0, 12) : "(no flag_cache line)"}, not the ${profile.name} flag file ${profile.flagFile.slice(0, 12)}. Use a simulator with ROBLOX_SIM_FLAG_FILE.`);
+	return reads;
 }
 
 // The place carries the property; rbx-dom keeps it as an unknown Enum property. Check the binary place.

@@ -7,15 +7,18 @@ import { heartbeatWait } from "./birth.mjs";
 import { solvers } from "./solver.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
-// The Studio build every capture runs. `studio` is the truth identity: the build alone for the legacy solver,
-// the build plus solver and flag pin for another (it keys fixtures, the raw cache and the archive).
-export const studioBuild = "0.747.0.7471481";
+// The Studio build the selected solver captures on. `studio` is the truth identity: the build alone for the
+// legacy solver, the build plus solver and flag-file pin for another (it keys fixtures, the raw cache and the
+// archive). A scenario's studio-version header names the legacy build its truth was written for.
+export const legacyBuild = solvers.legacy.build;
+export let studioBuild = legacyBuild;
 export let studio = studioBuild;
 export let solver = solvers.legacy;
 export function useSolver(name = "legacy") {
 	if (!Object.hasOwn(solvers, name)) throw new Error(`Choose --solver ${Object.keys(solvers).join(" or ")}`);
 	solver = solvers[name];
-	studio = solver.flags ? `${studioBuild}+${solver.name}.${solver.flags.slice(0, 12)}` : studioBuild;
+	studioBuild = solver.build;
+	studio = solver.flagFile ? `${studioBuild}+${solver.name}.${solver.flagFile.slice(0, 12)}` : studioBuild;
 	return solver;
 }
 export const digest = text => createHash("sha256").update(text).digest("hex");
@@ -55,7 +58,7 @@ export function parseScenario(root, file, rawText) {
 		throw new Error(`${name}: invalid frames or context`);
 	if (!Number.isSafeInteger(perfFrom) || perfFrom < 1 || perfFrom > frames) throw new Error(`${name}: invalid perf-from frame`);
 	const version = options["studio-version"] ?? "0.747";
-	if (version !== studioBuild && !studioBuild.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${studioBuild}`);
+	if (version !== legacyBuild && !legacyBuild.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${legacyBuild}`);
 	const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
 	for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
 	const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);

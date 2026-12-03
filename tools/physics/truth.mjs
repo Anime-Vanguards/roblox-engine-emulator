@@ -187,7 +187,7 @@ export function fixture(s, captures, horizontalClock = true) {
 					[raw.clock === "frame" ? "maxGameInterval" : "maxWall"]: Math.max(...clock.wall) } } : {}) }];
 		}));
 	});
-	return { format, studio, ...(solver.flags ? { solver: solver.name, flags: solver.flags } : {}), scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
+	return { format, studio, ...(solver.flagFile ? { solver: solver.name, build: solver.build, flagFile: solver.flagFile } : {}), scenarioHash: s.hash, preludeHash, ...(captures[0].mode ? { captureMode: captures[0].mode } : {}), columns, traces, takes };
 }
 
 export function timingTakes(truth) {

@@ -1128,45 +1128,58 @@ test("an independent free body must corroborate a disputed primary interval", as
 	assert.throws(()=>measuredPhysicalClock(base,1),/samples are missing/);
 });
 
-test("the nextgen flag identity covers only the new solver's flags, with the pinned overrides applied", async () => {
+test("the solver flag hashes are provenance with the pinned overrides applied", async () => {
 	const { solverFlags } = await import("./solver.mjs");
 	const cache = { DFFlagSimPrimalFiniteCompliance: "True", DFIntPhysicsSolverExplosionsHundrethsPercentage: "1000",
 		FFlagSimRuntimeContentAuthorMetadata: "True", FFlagNextGenerationPhysicsSolverBetaFeature: "False", DFFlagSimPrimalFiniteCompliance_Staged: "True;Rollout" };
-	const a = solverFlags(JSON.stringify(cache), "FFlagNextGenerationPhysicsSolverBetaFeature=True;FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True");
+	const overrides = "FFlagNextGenerationPhysicsSolverBetaFeature=True;FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True";
+	const a = solverFlags(JSON.stringify(cache), overrides);
 	assert.deepEqual(Object.keys(a.flags), ["DFFlagSimPrimalFiniteCompliance", "DFIntPhysicsSolverExplosionsHundrethsPercentage",
 		"FFlagNextGenerationPhysicsSolverBetaFeature", "FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty"]);
 	assert.equal(a.flags.FFlagNextGenerationPhysicsSolverBetaFeature, "True");
-	// Key order and unrelated simulation flags leave the identity alone; a tuning value changes it.
 	const reordered = Object.fromEntries(Object.entries(cache).reverse());
-	delete reordered.FFlagSimRuntimeContentAuthorMetadata;
-	assert.equal(solverFlags(JSON.stringify(reordered), "FFlagNextGenerationPhysicsSolverBetaFeature=True;FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True").sha256, a.sha256);
-	assert.notEqual(solverFlags(JSON.stringify({ ...cache, DFFlagSimPrimalFiniteCompliance: "False" }), "FFlagNextGenerationPhysicsSolverBetaFeature=True;FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True").sha256, a.sha256);
+	assert.equal(solverFlags(JSON.stringify(reordered), overrides).sha256, a.sha256);
+	assert.notEqual(solverFlags(JSON.stringify({ ...cache, DFFlagSimPrimalFiniteCompliance: "False" }), overrides).sha256, a.sha256);
 });
 
-test("a capture with other solver flags than the pin stops and names the changed flags", async () => {
-	const { pinnedFlags, solverFlags } = await import("./solver.mjs");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-solver-flags-"));
-	const saved = { cache: process.env.REE_PHYSICS_FLAG_CACHE, overrides: process.env.ROBLOX_SIM_FLAG_OVERRIDES };
+test("a capture reads only the pinned flag file and every role must have applied it", async () => {
+	const { pinnedFlagFile, checkFlagCacheReads, flagCacheReads } = await import("./solver.mjs");
+	const { createHash } = await import("node:crypto");
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-flag-file-"));
+	const keys = ["REE_PHYSICS_FLAG_FILE", "ROBLOX_SIM_FLAG_FILE", "ROBLOX_SIM_FLAG_OVERRIDES"];
+	const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
 	try {
-		const file = path.join(dir, "StudioAppSettings.json");
-		const overrides = "FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True";
-		fs.writeFileSync(file, JSON.stringify({ DFIntDebugSimPrimalPosStageMinComplianceE7: "1" }));
-		const profile = { name: "nextgen", overrides, flags: solverFlags(fs.readFileSync(file, "utf8"), overrides).sha256 };
-		process.env.REE_PHYSICS_FLAG_CACHE = file;
-		delete process.env.ROBLOX_SIM_FLAG_OVERRIDES;
-		const archive = path.join(dir, "archive");
-		const pin = pinnedFlags(profile, archive);
-		assert.equal(pin.flags, profile.flags);
-		assert.equal(pin.overrides, overrides);
-		assert.ok(fs.existsSync(path.join(archive, "solver-flags", profile.flags + ".json")));
-		fs.writeFileSync(file, JSON.stringify({ DFIntDebugSimPrimalPosStageMinComplianceE7: "5" }));
-		assert.throws(() => pinnedFlags(profile, archive), /DFIntDebugSimPrimalPosStageMinComplianceE7 1 -> 5.*re-pin/i);
-		fs.writeFileSync(file, JSON.stringify({ DFIntDebugSimPrimalPosStageMinComplianceE7: "1" }));
+		const text = JSON.stringify({ DFIntDebugSimPrimalPosStageMinComplianceE7: "1", DFFlagSimLevitationSkipInactiveBodyUpdates: "True" });
+		const sha = createHash("sha256").update(text).digest("hex");
+		const profile = { name: "nextgen", flagFile: sha, overrides: "FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True" };
+		for (const k of keys) delete process.env[k];
+		assert.throws(() => pinnedFlagFile(profile, dir), /flag file .* is missing/);
+		fs.mkdirSync(path.join(dir, "flag-files"));
+		const file = path.join(dir, "flag-files", sha + ".json");
+		fs.writeFileSync(file, text);
+		const pin = pinnedFlagFile(profile, dir);
+		assert.equal(pin.file, path.resolve(file));
+		assert.equal(pin.flagFile, sha);
+		assert.equal(pin.overrides, profile.overrides);
+		fs.writeFileSync(file, text.replace("True", "False"));
+		assert.throws(() => pinnedFlagFile(profile, dir), /has SHA-256 .* the nextgen pin is/);
+		fs.writeFileSync(file, text);
 		process.env.ROBLOX_SIM_FLAG_OVERRIDES = "FFlagDebugNextGenerationPhysicsSolverDefaultEnabled=True";
-		assert.throws(() => pinnedFlags(profile, archive), /ROBLOX_SIM_FLAG_OVERRIDES is set/);
+		assert.throws(() => pinnedFlagFile(profile, dir), /ROBLOX_SIM_FLAG_OVERRIDES is set/);
+		delete process.env.ROBLOX_SIM_FLAG_OVERRIDES;
+		// After the session: each role's last flag_cache line must name the file and its SHA-256.
+		const log = (name, line) => { const p = path.join(dir, name); fs.writeFileSync(p, "phase name=dll_init\r\n" + line + "\r\n"); return p; };
+		const good = `flag_cache source=file bytes=${text.length} sha256=${sha}`;
+		const native = { server: { logPath: log("server.log", good) }, clients: [{ logPath: log("client-1.log", good) }] };
+		assert.deepEqual(Object.keys(checkFlagCacheReads(native, profile)), ["server", "client 1"]);
+		native.clients[0].logPath = log("client-1.log", `flag_cache source=shared bytes=9 sha256=${"0".repeat(64)}`);
+		assert.throws(() => checkFlagCacheReads(native, profile), /client 1 applied flag cache shared 000000000000/);
+		native.clients[0].logPath = log("client-1.log", "no flag line");
+		assert.throws(() => checkFlagCacheReads(native, profile), /client 1 applied flag cache \(no flag_cache line\)/);
+		assert.equal(flagCacheReads(native)["client 1"], null);
+		assert.throws(() => checkFlagCacheReads({}, profile), /names no role logs/);
 	} finally {
-		for (const [key, value] of [["REE_PHYSICS_FLAG_CACHE", saved.cache], ["ROBLOX_SIM_FLAG_OVERRIDES", saved.overrides]])
-			if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 });
@@ -1188,17 +1201,19 @@ test("the nextgen place carries the solver property and the witness rejects the 
 });
 
 test("another solver's truth has its own identity and folder", async () => {
-	const { useSolver, studioBuild } = await import("./scenario.mjs");
+	const { useSolver, legacyBuild } = await import("./scenario.mjs");
 	const scenario = await import("./scenario.mjs");
 	const { useExpected, truthPath, expectedRoot } = await import("./truth.mjs");
 	const s = { name: "seed/ball-drop" };
 	try {
 		useSolver("nextgen"); useExpected("nextgen");
 		const { solvers } = await import("./solver.mjs");
-		assert.equal(scenario.studio, `${studioBuild}+nextgen.${solvers.nextgen.flags.slice(0, 12)}`);
+		assert.equal(scenario.studioBuild, solvers.nextgen.build);
+		assert.equal(scenario.studio, `${solvers.nextgen.build}+nextgen.${solvers.nextgen.flagFile.slice(0, 12)}`);
 		assert.equal(truthPath(s), path.join(expectedRoot, "nextgen", "seed", "ball-drop.json"));
 		assert.throws(() => useSolver("primal"), /Choose --solver legacy or nextgen/);
 	} finally { useSolver("legacy"); useExpected("legacy"); }
-	assert.equal(scenario.studio, studioBuild);
+	assert.equal(scenario.studio, legacyBuild);
+	assert.equal(scenario.studioBuild, legacyBuild);
 	assert.equal(truthPath(s), path.join(expectedRoot, "seed", "ball-drop.json"));
 });
