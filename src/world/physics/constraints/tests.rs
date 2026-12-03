@@ -181,6 +181,62 @@ fn nextgen_unequal_pivots_keep_their_pose_mass_shares_beside_free_bodies() {
 }
 
 #[test]
+fn nextgen_hinge_stop_selects_the_step_from_each_ends_solved_rotation() {
+    use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
+
+    // Both 0.749 phase-3 angular-stop-rate takes. Crossing the boundary
+    // changes the rotation on the same callback as the UpperAngle edit.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+        mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let vm = mlua::Lua::new();
+    crate::lua::start(&vm, &engine).unwrap();
+    super::super::set_test_clock(&engine, Some(3), None);
+    run(&vm, &engine, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        workspace.Gravity = 0
+        for lane, arm in {
+            {true, 0, 5.3, 4.278851}, {true, 0, 5.35, 4.349945},
+            {false, 0, 9.6, 8.533616}, {false, 0, 9.7, 8.699834},
+            {false, -3, 5.35, 4.349949}, {false, 3, 5.35, 4.349945},
+        } do
+            local j = Instance.new("HingeConstraint")
+            for side = 0, 1 do
+                local p = Instance.new("Part")
+                p.Size, p.Position = Vector3.one, Vector3.new(0, 4, lane * 4)
+                p.Anchored, p.CanCollide = (side == 0 and arm[1]), false
+                p.Parent = workspace
+                if not p.Anchored then p.AssemblyAngularVelocity = Vector3.xAxis * arm[2] end
+                local a = Instance.new("Attachment", p)
+                if side == 0 then j.Attachment0 = a else j.Attachment1 = a end
+            end
+            j.LowerAngle, j.UpperAngle, j.LimitsEnabled = -170, 170, true
+            j:SetAttribute("Limit", -arm[3])
+            j:SetAttribute("Expected", arm[4])
+            j.Parent = workspace
+        end
+    "#);
+    for _ in 0..8 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+    run(&vm, &engine, r#"
+        for _, j in workspace:GetChildren() do
+            if j:IsA("HingeConstraint") then j.UpperAngle = j:GetAttribute("Limit") end
+        end
+    "#);
+    crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+    run(&vm, &engine, r#"
+        local checked = 0
+        for _, j in workspace:GetChildren() do
+            if j:IsA("HingeConstraint") then
+                local relative = j.Attachment0.Parent.CFrame:ToObjectSpace(j.Attachment1.Parent.CFrame)
+                local _, angle = relative:ToAxisAngle()
+                assert(math.abs(math.deg(angle) - j:GetAttribute("Expected")) < 0.00015, tostring(math.deg(angle)))
+                checked += 1
+            end
+        end
+        assert(checked == 6)
+    "#);
+}
+
+#[test]
 fn nextgen_mature_rail_stops_use_the_solved_travel_on_both_mobile_ends() {
     use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
 

@@ -437,8 +437,8 @@ impl Source for Articulations {
         self.0.borrow_mut().connections(step, out, |_, _| {});
     }
 
-    fn nextgen_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
-        rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut Vec<[BodyId; 2]>) {
+    fn nextgen_motion_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
         self.0.borrow_mut().connections(step, out, |joint, bodies| {
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
             // Studio 0.749 pivot-rate-gap. A cold mechanism can still be recovering on
@@ -450,7 +450,14 @@ impl Source for Articulations {
             }
             // Studio 0.749 articulated-stop-edits: the same mature rule distinguishes
             // the 0.1-stud rail stop from both signs of the 0.5-to-3-stud stops.
-            if established && !joint.recovering_birth { corrections.push(bodies); }
+            if established && !joint.recovering_birth {
+                corrections.linear.push(bodies);
+                // Studio 0.749 angular-stop-rate. Free equal cubes cross the
+                // 9.6/9.7-degree boundary on the solved rotation of either end.
+                if matches!(joint.settings, Settings::Hinge(hinge) if hinge.limits_enabled()) {
+                    corrections.angular.push(bodies);
+                }
+            }
         });
     }
 

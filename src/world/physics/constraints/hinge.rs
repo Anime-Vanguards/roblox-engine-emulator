@@ -9,6 +9,8 @@ pub(super) struct Hinge {
 }
 
 impl Hinge {
+    pub fn limits_enabled(&self) -> bool { self.stops.is_some() }
+
     pub fn read(input: &Inputs<'_>) -> Self {
         Self { drive: input.drive(input.keys.hinge, true), stops: input.limits(input.keys.hinge_stops, true) }
     }
