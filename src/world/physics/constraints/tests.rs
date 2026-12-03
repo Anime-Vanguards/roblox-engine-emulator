@@ -227,8 +227,9 @@ fn nextgen_hinge_stop_selects_the_step_from_each_ends_solved_rotation() {
         for _, j in workspace:GetChildren() do
             if j:IsA("HingeConstraint") then
                 local relative = j.Attachment0.Parent.CFrame:ToObjectSpace(j.Attachment1.Parent.CFrame)
-                local _, angle = relative:ToAxisAngle()
-                assert(math.abs(math.deg(angle) - j:GetAttribute("Expected")) < 0.00015, tostring(math.deg(angle)))
+                local angle = math.deg(math.atan2(-relative.UpVector.Z, relative.UpVector.Y))
+                local expected = j:GetAttribute("Expected")
+                assert(math.abs(angle - expected) < 0.00015, string.format("%.8f versus %.8f", angle, expected))
                 checked += 1
             end
         end
