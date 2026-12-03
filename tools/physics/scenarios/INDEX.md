@@ -514,16 +514,30 @@
 | `sleep/wake-touch` | Send a moving block into a sleeping box and record its contacts and awake count. | `sleep`, `awake-count` |
 | `sleep/wake-velocity` | Write horizontal velocity to a settled box and record when it wakes and sleeps again. | `sleep`, `awake-count` |
 | `sleep/welded-awake-count` | Move one welded pair in zero gravity and compare the reported awake count with the two traced parts. | `sleep`, `awake-count`, `weld` |
+| `solver-probes/al-chains` | Hang near-origin ball-socket chains of 2, 3 and 8 cubes with mass ratios up to 100 to check the Next Generation solver's joint penalty and PCR stopping rule. | `solver-probe`, `ballsocket`, `chain` |
+| `solver-probes/al-stacks` | Settle two-box stacks at density ratios 1, 10, 0.1 and 100 to check the contact penalty lagged on the previous step's force. | `solver-probe`, `stacking` |
 | `solver-probes/bounce` | Drop balls of eight elasticities and heights on an inelastic floor to measure the Next Generation solver's restitution and contact compliance. | `solver-probe`, `restitution` |
 | `solver-probes/chain-impulse` | Strike the bottom of hanging 20- and 40-link ball-socket chains and record how far the impulse travels in one step. | `solver-probe`, `ballsocket`, `chain` |
+| `solver-probes/client-bounce` | Run the bounce probe on a playing client. | `solver-probe`, `restitution`, `client` |
+| `solver-probes/client-chain-impulse` | Run the chain impulse probe on a playing client. | `solver-probe`, `chain`, `client` |
+| `solver-probes/client-friction` | Run the friction probe on a playing client. | `solver-probe`, `friction`, `client` |
+| `solver-probes/constraint-families` | Hang cubes on a limited prismatic, a rod, a rope and a damped spring to record each constraint family's behaviour. | `solver-probe`, `prismatic`, `rod`, `rope`, `spring` |
 | `solver-probes/friction` | Launch boxes across floors of three friction values, a weighted mix and three directions to measure the friction cone. | `solver-probe`, `friction` |
+| `solver-probes/hinge-actuators` | Drive hinged planks with a strong motor, a torque-limited motor and a servo in zero gravity. | `solver-probe`, `hinge`, `motor`, `servo` |
+| `solver-probes/hinge-limits` | Release hinged planks against limits of 30 degrees with limit restitution 0 and 0.5. | `solver-probe`, `hinge`, `limits` |
 | `solver-probes/incline` | Rest boxes on 20, 25 and 28 degree inclines and record sticking, creep, sliding and sleep. | `solver-probe`, `friction`, `sleep` |
 | `solver-probes/joint-offset` | Join free cube pairs by ball sockets whose attachments start apart and measure how the gap closes and the move splits by mass. | `solver-probe`, `ballsocket`, `position-stage` |
+| `solver-probes/low-bounce` | Write small downward velocities into resting balls of elasticity 0.5 and 1 to bracket the low-speed bounce cutoff. | `solver-probe`, `restitution` |
+| `solver-probes/movers` | Drive zero-gravity cubes with VectorForce, Torque, LinearVelocity, AlignPosition and AngularVelocity. | `solver-probe`, `movers` |
 | `solver-probes/pendulum-rope` | Release a hinged plank, a ball on a taut rope and a ball falling into a slack rope to measure joint drift, damping and rope rest length. | `solver-probe`, `hinge`, `rope` |
 | `solver-probes/penetration` | Create boxes of three masses and balls overlapping a floor at several depths and measure the per-step penetration recovery. | `solver-probe`, `penetration` |
+| `solver-probes/position-shapes` | Create cubes, slabs, a cylinder, a wedge and balls 0.3 studs into a floor to check the position stage's mass and inertia weights. | `solver-probe`, `penetration` |
+| `solver-probes/rate-bands` | Launch boxes of three sizes at 30 to 160 studs/s and spin balls at 40 to 100 rad/s to check the 60/120/240 Hz rate rules. | `solver-probe`, `stepping` |
 | `solver-probes/rest-creep` | Rest three box masses and a ball exactly on a floor and record the resting creep and the frame each falls asleep. | `solver-probe`, `rest`, `sleep` |
+| `solver-probes/rolling` | Launch balls at 20 studs/s on floors of friction 0.5 and 0.2 and record slip, roll-up and rolling decay. | `solver-probe`, `rolling`, `friction` |
 | `solver-probes/sleep-threshold` | Glide boxes over a frictionless floor at 0.3 to 1 stud/s and spin balls at 0.1 to 0.3 rad/s to bracket the sleep thresholds. | `solver-probe`, `sleep` |
 | `solver-probes/springs` | Stretch balls on springs of stiffness 100, 10000 and 1000000 in zero gravity and compare their motion with backward Euler. | `solver-probe`, `spring` |
+| `solver-probes/stack-sleep` | Settle two-box stacks at density ratios 1, 10 and 100 and record when each falls asleep despite its reported creep. | `solver-probe`, `stacking`, `sleep` |
 | `solver-probes/stacks` | Settle stacks of five equal, five tenfold-denser and ten equal boxes and record compliance overlap and partial sleep. | `solver-probe`, `stacking`, `sleep` |
 | `solver-probes/unload` | Remove a heavy box from a light box at frame 40 and record the light box's response to the lost load. | `solver-probe`, `stacking`, `warm-start` |
 | `stacking/heavy-on-light` | Drop a block of density 100 on an equal-volume block of density 0.1. | `stacking`, `mass-ratio`, `stack`, `chaotic` |
