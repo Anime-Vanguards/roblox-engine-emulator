@@ -98,9 +98,7 @@ function options(argv) {
 		if (opts.solver !== "nextgen") throw new Error("Startup settings require --solver nextgen.");
 		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming };
 	}
-	// Older releases have only the legacy solver. Once the engine ships NextGen, CI requires both.
-	opts.solver ??= opts.ci && (fs.existsSync(path.join(here, "../../src/world/physics/nextgen")) ||
-		supportsNextgen(reePath(opts))) ? "both" : "legacy";
+	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
 	if (opts.solver !== "legacy" && (opts.compact || opts.restore)) throw new Error("--solver " + opts.solver + " supports capture, clock, run, explain and perf.");
 	return opts;
