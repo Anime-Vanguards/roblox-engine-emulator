@@ -130,6 +130,57 @@ fn nextgen_mature_pivots_promote_at_the_measured_signed_gap() {
 }
 
 #[test]
+fn nextgen_unequal_pivots_keep_their_pose_mass_shares_beside_free_bodies() {
+    use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+        mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let vm = mlua::Lua::new();
+    crate::lua::start(&vm, &engine).unwrap();
+    super::super::set_test_clock(&engine, Some(1), None);
+    // Studio 0.749 pivot-mature-size, phase 1. A separate free body and the
+    // reversed-mass lane share the step. The 3:1 pair still solves directly.
+    run(&vm, &engine, r#"
+        workspace.Gravity = 96
+        local function body(density, height)
+            local p = Instance.new("Part")
+            p.Size, p.CanCollide, p.Position = Vector3.one, false, Vector3.new(0, height, 0)
+            p.CustomPhysicalProperties = PhysicalProperties.new(density, 0, 0)
+            p.Parent = workspace
+            p.AssemblyLinearVelocity = Vector3.zAxis * 12
+            return p
+        end
+        body(1, 32)
+        for i, density in {3, 1} do
+            local j = Instance.new("HingeConstraint")
+            j.Attachment0 = Instance.new("Attachment", body(density, 32 + 2*i))
+            j.Attachment1 = Instance.new("Attachment", body(4 - density, 32 + 2*i))
+            j.Parent = workspace
+        end
+    "#);
+    for _ in 0..8 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+    run(&vm, &engine, r#"
+        for _, j in workspace:GetChildren() do
+            if j:IsA("HingeConstraint") then j.Attachment1.Position = Vector3.xAxis * 0.55 end
+        end
+    "#);
+    crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+    run(&vm, &engine, r#"
+        local checked = 0
+        for _, j in workspace:GetChildren() do
+            if j:IsA("HingeConstraint") then
+                for side, a in {j.Attachment0, j.Attachment1} do
+                    local expected = if a.Parent.CustomPhysicalProperties.Density == 3 then 0.2291575 else 0.3186209
+                    if side == 2 then expected = -expected end
+                    assert(math.abs(a.Parent.Position.X - expected) < 0.00001, tostring(a.Parent.Position))
+                    checked += 1
+                end
+            end
+        end
+        assert(checked == 4)
+    "#);
+}
+
+#[test]
 fn nextgen_mature_rail_stops_use_the_solved_travel_on_both_mobile_ends() {
     use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
 
