@@ -1002,6 +1002,17 @@ pub(crate) fn compute_default(reflection: &Reflection, class: ClassId, name: Nam
 /// them)
 const UNPINNED_CAP: usize = 1 << 16;
 
+/// Whether a write of `value` equal to the value held leaves the held one ([`Dom::exchange`]): a number or a datatype of floats,
+/// where an equal value can differ in the sign of a zero
+#[inline]
+fn keeps_held(value: &Value) -> bool {
+    match value {
+        Value::Number(_) | Value::UDim(_) | Value::UDim2(_) | Value::Vector2(_) | Value::Vector3(_) | Value::Color3(_) | Value::Rect(_) | Value::NumberRange(_) => true,
+        Value::Dom(variant) => matches!(**variant, rbx_dom_weak::types::Variant::CFrame(_)),
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 pub struct Dom {
     slots: Vec<Slot>,
@@ -2806,8 +2817,18 @@ impl Dom {
                     Value::Nil => value.is_nil(),
                     old => old.same(&value),
                 };
-                let old = std::mem::replace(stored, value);
-                (!same, if same { Value::Nil } else { old })
+                // (a number or a float datatype equal to the one held, -0 for 0 too, leaves the held one: a client keeps it.
+                // Measured, Studio 0.747, a playing client and a server: NumberValue, Vector3Value, CFrameValue, Color3Value, a
+                // part's Position, Transparency and CFrame, an Attachment's CFrame, a Weld's C0, a Frame's Rotation and Position,
+                // each way; tools/parity/probes/cframe_stores.luau `equal`. Another equal value is stored, as a cache may know its
+                // own by pointer: services/localization.rs)
+                if !same {
+                    return (true, std::mem::replace(stored, value));
+                }
+                if !keeps_held(&value) {
+                    *stored = value;
+                }
+                (false, Value::Nil)
             }
             Err(index) => {
                 let default = self.defaults.get(instance.class, name);
@@ -2816,6 +2837,10 @@ impl Dom {
                     None => value.is_nil(),
                 };
                 let old = if same { Value::Nil } else { default.cloned().unwrap_or(Value::Nil) };
+                let value = match default {
+                    Some(held) if same && keeps_held(&value) => held.clone(),
+                    _ => value,
+                };
                 props.insert(index, (name, value));
                 (!same, old)
             }

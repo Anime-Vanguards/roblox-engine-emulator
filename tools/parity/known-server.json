@@ -123,14 +123,18 @@
 			"why": "PanUnits' float steps are not all a client's (its angles within about 1e-6): this position falls on the other side of a third decimal"
 		}
 	],
-	"cframe_writes": [
+	"cframe_stores": [
 		{
-			"line": "write scaled 0.10000000000000001 ",
-			"why": "an Attachment's CFrame write matches but for the scaled write of 0.1 and the skew of 2e-5, one ulp off in its normalized columns (the client's reciprocal square root); a joint's C0 and Model:PivotTo (FIX-R23) match on every line"
+			"line": "edge y-lean 0.0001 ",
+			"why": "a WorldCFrame write whose Y column leans exactly 1e-4 off X: through the turned parent the local columns' cross reads 9.99896e-5 in float32, so ree refuses the SecondaryAxis where a client takes it (the client checks it some way that does not lose that float step; not found)"
 		},
 		{
-			"line": "write skew 2.0000000000000002e-05 ",
-			"why": "an Attachment's CFrame write matches but for the scaled write of 0.1 and the skew of 2e-5, one ulp off in its normalized columns (the client's reciprocal square root); a joint's C0 and Model:PivotTo (FIX-R23) match on every line"
+			"line": "events y-zero ",
+			"why": "an Attachment CFrame write whose SecondaryAxis is refused (a zero or parallel Y column) fires no SecondaryAxis or WorldSecondaryAxis Changed on a client although its Axis step turned the second column; ree fires them whenever the rotation changed (instance.rs notify_changed_events goes by the columns, not by which axis the write took)"
+		},
+		{
+			"line": "events y-is-x ",
+			"why": "an Attachment CFrame write whose SecondaryAxis is refused (a zero or parallel Y column) fires no SecondaryAxis or WorldSecondaryAxis Changed on a client although its Axis step turned the second column; ree fires them whenever the rotation changed (instance.rs notify_changed_events goes by the columns, not by which axis the write took)"
 		}
 	],
 	"collection_tags": [
@@ -739,36 +743,6 @@
 		{
 			"line": "string-info [",
 			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; ree's is Linear, In and the string's number or 0, so the tween completes at once as there"
-		}
-	],
-	"attachment_axes": [
-		{
-			"line": "worldaxis along-secondary ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
-		},
-		{
-			"line": "axis against-secondary ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
-		},
-		{
-			"line": "worldaxis against-secondary ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
-		},
-		{
-			"line": "setaxis against-secondary ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
-		},
-		{
-			"line": "worldaxis negback ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
-		},
-		{
-			"line": "worldsecondary negback ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
-		},
-		{
-			"line": "worldaxis e ",
-			"why": "the sign of a zero: an Axis written along or against the SecondaryAxis (a client keeps +0 where ree takes Y = old back x X) and a world-form write through its parent (ree composes with the parent inverse and loses -0) leave the other sign; every value is the client's"
 		}
 	],
 	"collection_moves": [

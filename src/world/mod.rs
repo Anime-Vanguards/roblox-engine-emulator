@@ -530,6 +530,15 @@ fn write_rotation(t: &Affine3A, value: &Value) -> Option<Affine3A> {
     Some(Affine3A::from_mat3_translation(frame::from_rotation_xyz(frame::vector_of(value)?), frame::translation(t)))
 }
 
+/// An Attachment's Orientation and Rotation: the rotation stored as its CFrame write stores one (frame::attachment_stored)
+fn write_attachment_orientation(t: &Affine3A, value: &Value) -> Option<Affine3A> {
+    Some(frame::attachment_stored(t, &write_orientation(t, value)?))
+}
+
+fn write_attachment_rotation(t: &Affine3A, value: &Value) -> Option<Affine3A> {
+    Some(frame::attachment_stored(t, &write_rotation(t, value)?))
+}
+
 fn read_axis(t: &Affine3A) -> Value {
     frame::vector_value(Vec3::from(t.matrix3.x_axis))
 }
@@ -563,13 +572,38 @@ fn world_member(engine: &Rc<Engine>, member: &str, read: fn(&Affine3A) -> Value,
     behaviors.add_getter(class, name, getter);
     let Some(write) = write else { return };
     let Some(info) = engine.reflection.class_property(class, name).cloned() else { return };
+    let whole = member == "WorldCFrame";
+    let local_axis: Option<fn(&Affine3A, Vec3) -> Affine3A> = match member {
+        "WorldAxis" => Some(frame::with_axis),
+        "WorldSecondaryAxis" => Some(frame::with_secondary_axis),
+        _ => None,
+    };
     let setter: SetterFn = Rc::new(move |lua, engine, id, value| {
         let assigned = convert::coerce(lua, engine, &info, &value)?;
         let (world, parent) = {
             let state = engine.state.borrow();
             (world_cframe(&state, engine, id), hung_from(&state, engine, id))
         };
+        // (a WorldAxis or WorldSecondaryAxis write is the axis turned into the parent's space, `Rᵀ v` in a client's float order,
+        // written as the Axis or SecondaryAxis: a -0 the local write makes stays, as on a client; measured,
+        // tools/parity/probes/attachment_axes.luau `worldaxis`, `worldsecondary`)
+        if let Some(local_axis) = local_axis {
+            let Some(axis) = frame::vector_of(&assigned) else { return Ok(()) };
+            let held = frame::affine_of(engine.state.borrow().dom.raw_get(id, cframe_name(engine)));
+            let next = local_axis(&held, frame::vector_to_object(&parent, axis));
+            if next != held {
+                set_cframe(engine, id, &next);
+            }
+            return Ok(());
+        }
         let Some(next) = write(&world, &assigned) else { return Ok(()) };
+        // (a WorldCFrame write stores its parent's inverse times it, in a client's float order, as a CFrame write stores it:
+        // frame::attachment_stored, frame::object_space)
+        if whole {
+            let held = frame::affine_of(engine.state.borrow().dom.raw_get(id, cframe_name(engine)));
+            set_cframe(engine, id, &frame::attachment_stored(&held, &frame::object_space(&parent, &next)));
+            return Ok(());
+        }
         // (a write the attachment refuses leaves it as it was, without the float steps of going through its parent)
         if next == world {
             return Ok(());
@@ -601,8 +635,8 @@ pub fn install(engine: &Rc<Engine>) {
     cframe_view(engine, "BasePart", "Rotation", read_part_rotation, write_rotation, true);
     // Attachments: the same of their own CFrame, plus the axes
     cframe_view(engine, "Attachment", "Position", read_position, write_position, false);
-    cframe_view(engine, "Attachment", "Orientation", read_orientation, write_orientation, false);
-    cframe_view(engine, "Attachment", "Rotation", read_rotation, write_rotation, false);
+    cframe_view(engine, "Attachment", "Orientation", read_orientation, write_attachment_orientation, false);
+    cframe_view(engine, "Attachment", "Rotation", read_rotation, write_attachment_rotation, false);
     cframe_view(engine, "Attachment", "Axis", read_axis, write_axis, false);
     cframe_view(engine, "Attachment", "SecondaryAxis", read_secondary_axis, write_secondary_axis, false);
     world_member(engine, "WorldCFrame", read_cframe, Some(write_cframe));

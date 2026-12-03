@@ -905,22 +905,36 @@ fn write_touch(state: &State, id: InstanceId, name: NameId, property: &str, chan
     }
 }
 
-/// A CFrame a script writes to a part's CFrame or a joint's C0 / C1, as a client stores it: its rotation orthonormalized once it
-/// is off by more than the client lets pass (world::frame::stored_rotation). Other values, and CFrames written elsewhere (a
-/// model's WorldPivot keeps a scaled rotation, measured), pass as they are.
-fn cframe_as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value, physics_part: bool) -> Value {
+/// A CFrame a script writes to a part's CFrame, a joint's C0 / C1 or an attachment's CFrame, as a client stores it
+/// ([`stored_cframe`], an attachment's over the CFrame it holds). Other values, and CFrames written elsewhere (a model's WorldPivot
+/// keeps a scaled rotation, measured), pass as they are.
+fn cframe_as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value, part: bool) -> Value {
     use rbx_dom_weak::types::Variant;
     let Value::Dom(variant) = &value else { return value };
     let Variant::CFrame(cframe) = &**variant else { return value };
-    // Studio 0.747 events/invalid-writes: a single nonfinite position or rotation entry
-    // stores this identity pose immediately. The usual fallen-part check runs at the step.
-    if physics_part && !crate::world::frame::to_affine(cframe).is_finite() {
-        return crate::world::frame::cframe_value(&glam::Affine3A::from_translation(glam::Vec3::new(0.0, -1_000_000.0, 0.0)));
+    let is_cframe = name == crate::world::cframe_name(engine);
+    // A part's CFrame with an entry that is not a number or not finite (position or rotation) stores this identity pose at once, a
+    // part in the Workspace or not, with physics or not (Studio 0.747, a playing client and a server: events/invalid-writes, and
+    // tools/parity/probes/cframe_stores.luau, every one of the 12 entries NaN, inf and -inf); the fallen-part check runs at the step.
+    // (a part's CFrame goes straight to its rule: no class lookups on the hot path)
+    if part && is_cframe {
+        if !finite(cframe) {
+            return crate::world::frame::cframe_value(&glam::Affine3A::from_translation(glam::Vec3::new(0.0, -1_000_000.0, 0.0)));
+        }
+        return match part_stored(cframe) {
+            Some(stored) => Value::Dom(Rc::new(Variant::CFrame(stored))),
+            None => value,
+        };
     }
     let class = engine.state.borrow().dom.at(id).class;
+    let flags = engine.reflection.class(class).flags;
     // (a Camera refuses a CFrame that is not finite or has a rotation entry of 1.2 or more: the write keeps what it holds, world/camera.rs)
-    if name == crate::world::cframe_name(engine) && engine.reflection.is_a(class, "Camera") && !crate::world::camera::takes_cframe(cframe) {
+    if is_cframe && flags & crate::reflection::class_flags::CAMERA != 0 && !crate::world::camera::takes_cframe(cframe) {
         return engine.state.borrow().dom.raw_get(id, name).cloned().unwrap_or(value);
+    }
+    if is_cframe && flags & crate::reflection::class_flags::ATTACHMENT != 0 {
+        let held = crate::world::frame::affine_of(engine.state.borrow().dom.raw_get(id, name));
+        return crate::world::frame::cframe_value(&crate::world::frame::attachment_stored(&held, &crate::world::frame::to_affine(cframe)));
     }
     match stored_cframe(&engine.reflection, class, name, cframe) {
         Some(stored) => Value::Dom(Rc::new(Variant::CFrame(stored))),
@@ -929,26 +943,58 @@ fn cframe_as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value,
 }
 
 /// A CFrame stored in property `name` of an instance of `class` as a client stores it when a script writes it or the server
-/// sends it (loopback/replicate.rs): an Attachment's CFrame always through [`attachment_rotation`], a joint's C0 / C1 and a
-/// part's CFrame orthonormalized past their tolerances (world::frame::stored_rotation); None where it is stored as it is
-/// (other properties, a rotation within the tolerance)
+/// sends it (loopback/replicate.rs): an Attachment's CFrame as world::frame::attachment_stored stores it over an identity (what a
+/// received copy is made with: a received rotation is a turn, which no CFrame held changes but for the signs of its zeros; a
+/// script's write takes the attachment's own, cframe_as_stored); a joint's C0 / C1 the identity at the origin when an entry is not
+/// a number or not finite, else orthonormalized past its tolerance, a zero column's or a column's along another's not-a-number
+/// kept (Studio 0.747, a playing client and a server, Weld C0 and C1 and Motor6D C0 alike: tools/parity/probes/cframe_stores.luau);
+/// a part's CFrame orthonormalized past its tolerance (world::frame::stored_rotation); None where it is stored as it is (other
+/// properties, a rotation within the tolerance)
 pub(crate) fn stored_cframe(reflection: &crate::reflection::Reflection, class: crate::reflection::ClassId, name: NameId, cframe: &rbx_dom_weak::types::CFrame) -> Option<rbx_dom_weak::types::CFrame> {
+    use crate::reflection::class_flags as cf;
     use rbx_dom_weak::types as dom;
+    let flags = reflection.class(class).flags;
     let property = reflection.name(name);
-    let o = &cframe.orientation;
-    let rows = [[o.x.x, o.x.y, o.x.z], [o.y.x, o.y.y, o.y.z], [o.z.x, o.z.y, o.z.z]];
-    let row = |r: [f32; 3]| dom::Vector3::new(r[0], r[1], r[2]);
-    let made = |stored: [[f32; 3]; 3]| dom::CFrame::new(cframe.position, dom::Matrix3::new(row(stored[0]), row(stored[1]), row(stored[2])));
     let is_cframe = property == "CFrame";
-    if is_cframe && reflection.is_a(class, "Attachment") {
-        return Some(made(attachment_rotation(rows)));
+    if is_cframe && flags & cf::ATTACHMENT != 0 {
+        let written = crate::world::frame::to_affine(cframe);
+        return Some(crate::world::frame::from_affine(&crate::world::frame::attachment_stored(&glam::Affine3A::IDENTITY, &written)));
     }
-    let joint = matches!(property, "C0" | "C1") && reflection.is_a(class, "JointInstance");
-    if !joint && !(is_cframe && reflection.is_a(class, "BasePart")) {
+    if is_cframe && flags & cf::BASE_PART != 0 {
+        return part_stored(cframe);
+    }
+    if !(matches!(property, "C0" | "C1") && flags & cf::JOINT != 0) {
         return None;
     }
-    let stored = if joint { crate::world::frame::stored_rotation_within(rows, JOINT_TOLERANCE) } else { crate::world::frame::stored_rotation(rows) };
-    (stored != rows).then(|| made(stored))
+    if !finite(cframe) {
+        return Some(dom::CFrame::new(dom::Vector3::new(0.0, 0.0, 0.0), dom::Matrix3::identity()));
+    }
+    rotation_stored(cframe, |rows| crate::world::frame::orthonormalized_within(rows, JOINT_TOLERANCE))
+}
+
+/// A part's CFrame as [`stored_cframe`] stores it: its rotation orthonormalized past its tolerance (world::frame::stored_rotation);
+/// None where it is stored as it is
+fn part_stored(cframe: &rbx_dom_weak::types::CFrame) -> Option<rbx_dom_weak::types::CFrame> {
+    rotation_stored(cframe, crate::world::frame::stored_rotation)
+}
+
+/// `cframe` with its rotation (rows) as `store` makes it, None where that changes no bit
+fn rotation_stored(cframe: &rbx_dom_weak::types::CFrame, store: impl Fn([[f32; 3]; 3]) -> [[f32; 3]; 3]) -> Option<rbx_dom_weak::types::CFrame> {
+    use rbx_dom_weak::types as dom;
+    let o = &cframe.orientation;
+    let rows = [[o.x.x, o.x.y, o.x.z], [o.y.x, o.y.y, o.y.z], [o.z.x, o.z.y, o.z.z]];
+    let stored = store(rows);
+    if stored.as_flattened().iter().zip(rows.as_flattened()).all(|(a, b)| a.to_bits() == b.to_bits()) {
+        return None;
+    }
+    let row = |r: [f32; 3]| dom::Vector3::new(r[0], r[1], r[2]);
+    Some(dom::CFrame::new(cframe.position, dom::Matrix3::new(row(stored[0]), row(stored[1]), row(stored[2]))))
+}
+
+/// Whether each of a CFrame's 12 entries is a finite number
+fn finite(cframe: &rbx_dom_weak::types::CFrame) -> bool {
+    let (p, o) = (&cframe.position, &cframe.orientation);
+    [p.x, p.y, p.z, o.x.x, o.x.y, o.x.z, o.y.x, o.y.y, o.y.z, o.z.x, o.z.y, o.z.z].iter().all(|value| value.is_finite())
 }
 
 /// How far a joint's C0 / C1 may be off orthonormal (an entry of RᵀR - I) before a write orthonormalizes it, with the same float32
@@ -957,27 +1003,6 @@ pub(crate) fn stored_cframe(reflection: &crate::reflection::Reflection, class: c
 /// a column leaning 5e-7), orthonormalized from 5.07e-7 (a column leaning 5.5e-7); cframe_writes.luau's 27 C0 writes, their
 /// residues of 1e-13 included, then match to the bit.
 const JOINT_TOLERANCE: f32 = 5e-7;
-
-/// The rotation (rows) an Attachment's CFrame write stores, whatever its error: in float32, X is the first column times the inverse
-/// of its length, Y the second column less its part along X, normalized the same way, and Z the cross product X x Y, so the
-/// written third column is dropped (a client's R12 reads -0 for a rotation about Z, and a scaled one keeps the rounding of X x Y in
-/// R22: 1.00000012). Measured, Studio 0.747, a client and a server, tools/parity/probes/cframe_writes.luau: this matches 25 of the
-/// 27 writes (a column, a scale and a skew at errors from 0 to 0.1); the scale of 0.1 and the skew of 2e-5 differ in one ulp
-/// (the client's reciprocal square root, unmodelled).
-fn attachment_rotation(rows: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
-    let column = |k: usize| [rows[0][k], rows[1][k], rows[2][k]];
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let normalized = |v: [f32; 3]| {
-        let inverse = 1.0 / dot(v, v).sqrt();
-        [v[0] * inverse, v[1] * inverse, v[2] * inverse]
-    };
-    let x = normalized(column(0));
-    let y0 = column(1);
-    let along = dot(x, y0);
-    let y = normalized([y0[0] - along * x[0], y0[1] - along * x[1], y0[2] - along * x[2]]);
-    let z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-    [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]]
-}
 
 /// A part's Size as a script's write leaves it: each axis held from 0.001 to 2048 (convert.rs vector3_for), and a write with an axis
 /// that is not a number changes nothing (measured, Studio 0.747, a client and a server: tools/parity/probes/datatype_edges.luau
@@ -1204,7 +1229,7 @@ fn script_set_property_pre_store(engine: &Engine, id: InstanceId, name: NameId, 
     let mut character = false;
     let mut sound = None;
     if flags & wf::CFRAME != 0 {
-        value = cframe_as_stored(engine, id, name, value, engine.options.physics && flags & wf::IS_PART != 0);
+        value = cframe_as_stored(engine, id, name, value, flags & wf::IS_PART != 0);
     }
     // Both events/invalid-writes takes kept all three components of the previous velocity.
     if flags & wf::ASSEMBLY_VELOCITY != 0 && crate::world::frame::vector_of(&value).is_some_and(|v| !v.is_finite()) {

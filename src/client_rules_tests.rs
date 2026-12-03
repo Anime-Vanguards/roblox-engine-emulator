@@ -342,3 +342,48 @@ fn the_mouse_wheel_drives_its_actions_for_a_frame() {
     events.sort();
     assert_eq!(events, ["print: Back -0", "print: Back 60", "print: One -120", "print: One 0"], "{lines:?}");
 }
+
+/// What a client stores (tools/parity/probes/cframe_stores.luau): an Attachment's CFrame as an Axis then a SecondaryAxis write,
+/// each unit vector made twice (0.70710683 for a column (1, 1, 0)) and a refused one kept, the written position taken; a part's
+/// not-finite CFrame as the identity a million studs down, with physics or not; a joint's as the identity, and its zero column as
+/// not a number; a part's Orientation write's radians in float32; a write equal to the value held but for a zero's sign keeping it.
+#[test]
+fn cframe_stores_follow_a_client() {
+    let lines = run(
+        play(),
+        r#"
+        local function F(V) return string.format("%.9g", V) end
+        local Part = Instance.new("Part")
+        Part.Anchored = true
+        Part.Parent = workspace
+        local Att = Instance.new("Attachment")
+        Att.Parent = Part
+        Att.CFrame = CFrame.new(0, 0, 0, -1, 0, 0, 1, 1, 0, 0, 0, 1)
+        local C = { Att.CFrame:GetComponents() }
+        assert(F(C[4]) == "-0.707106829" and F(C[5]) == "0.707106829" and F(C[8]) == "0.707106709" and C[12] == -1, F(C[4]) .. " " .. F(C[8]))
+        Att.CFrame = CFrame.new(1, 2, 3) * CFrame.Angles(0.3, 0.2, 0.1)
+        local Held = Att.CFrame.Rotation
+        Att.CFrame = CFrame.new(7, 8, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        assert(Att.CFrame.Position == Vector3.new(7, 8, 9) and Att.CFrame.Rotation == Held)
+        local Loose = Instance.new("Part")
+        Loose.CFrame = CFrame.new(0 / 0, 2, 3)
+        assert(Loose.CFrame == CFrame.new(0, -1000000, 0))
+        local Weld = Instance.new("Weld")
+        Weld.C0 = CFrame.new(1, 2, 3, math.huge, 0, 0, 0, 1, 0, 0, 0, 1)
+        assert(Weld.C0 == CFrame.new())
+        Weld.C0 = CFrame.new(1, 2, 3, 1, 0, 0, 0, 0, 0, 0, 0, 1)
+        local W = { Weld.C0:GetComponents() }
+        assert(W[4] == 1 and W[5] ~= W[5] and W[12] ~= W[12])
+        Part.Orientation = Vector3.new(180.407715, 370.349121, 364.172363)
+        local O = { Part.CFrame:GetComponents() }
+        assert(F(O[5]) == "-0.072848767" and F(O[7]) == "-0.072755605", F(O[5]) .. " " .. F(O[7]))
+        local Value = Instance.new("NumberValue")
+        Value.Value = -0
+        assert(1 / Value.Value > 0)
+        print("done")
+        "#,
+        0.0,
+    );
+    done(&lines);
+}
+
