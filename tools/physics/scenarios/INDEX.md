@@ -455,6 +455,12 @@
 | `nextgen-edge/weld-admission` | Measure the first frame after a preconfigured weld enters Workspace with its endpoints already moving relative to one another. | `weld`, `edit` |
 | `nextgen-edge/weld-in-flight-destroy` | Join two differently moving parts during free flight and destroy the weld eight frames later. | `weld`, `edit` |
 | `nextgen-edge/weld-in-flight-disable` | Join two differently moving parts during free flight and disable the weld eight frames later. | `weld`, `edit` |
+| `nextgen-edge-fix/cylinder-rebound` | Record the last airborne sample, the thin cylinder crossing the floor, and its rebound. | `client`, `geometry`, `contact` |
+| `nextgen-edge-fix/gravity-step` | Measure the first two acceleration intervals after reducing gravity on a falling cube. | `gravity`, `edit` |
+| `nextgen-edge-fix/group-contact` | Change the support group once and observe both contact queries and callback sequences. | `contact`, `filter`, `touch` |
+| `nextgen-edge-fix/heavy-box-impact` | Strike a supported box with a box of 1,000 times its mass and trace the first contact response. | `contact`, `mass` |
+| `nextgen-edge-fix/rope-catch` | Send a box through the final 0.2 studs of rope slack and record the first catch. | `startup`, `solver`, `rope` |
+| `nextgen-edge-fix/sleep-support-drop` | Lower the support under a settled box and record the retained velocity followed by the first fall. | `contact`, `edit` |
 | `nextgen-edge2/basis-scaled` | Record the accepted axes of a finite, non-orthonormal transform and the response after release. | `client`, `transform`, `degenerate` |
 | `nextgen-edge2/basis-shear` | Record the accepted axes of a finite, non-orthonormal transform and the response after release. | `client`, `transform`, `degenerate` |
 | `nextgen-edge2/contact-destroy-slider` | Measure contact continuity when a sliding body is destroyed. | `contact`, `lifecycle`, `touch` |
