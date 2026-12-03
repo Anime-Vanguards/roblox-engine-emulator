@@ -821,9 +821,16 @@ impl Physics {
             self.sleep_changed = false;
         }
         self.broad.wake.clear();
+        let next_generation = self.next_generation();
         let b = &mut self.bodies;
         for &id in &self.reframed {
             b.endpoints.mark_root(b.meta[id].root);
+            if next_generation && b.inv_mass[id] == 0.0 && self.broad.has_resting_shapes() {
+                self.broad.remember_support(b, id, Vec3::NEG_Y * self.gravity, &mut self.contacts);
+            } else if !self.contacts.retained.is_empty() {
+                let shapes = b.meta[id].shapes.clone();
+                self.contacts.retained.retain(|r| !shapes.contains(&r.pair.0) && !shapes.contains(&r.pair.1));
+            }
             self.broad.wake_neighbours(b, id);
             self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
             let range = b.meta[id].parts.clone();
@@ -1062,6 +1069,7 @@ impl Physics {
             if self.next_generation() { self.prepare(state, setup, frame, true); }
         }
         let b = &mut self.bodies;
+        if next_generation { self.broad.include_retained(b, &mut self.contacts); }
         self.contacts.pairs(&self.broad.pairs);
         self.sources.world_clock.reset(frame.fixed);
         b.pair_epoch += 1;

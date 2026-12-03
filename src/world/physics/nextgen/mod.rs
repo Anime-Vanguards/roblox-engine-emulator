@@ -397,7 +397,17 @@ impl NextGen {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
             let (i, j) = (a.body, b.body);
             let Some((_, dt)) = tick.nextgen_pair(bodies, [i, j]) else { continue };
-            if !collide(&a.shape, &a.pose, &b.shape, &b.pose, MARGIN, &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
+            let mut poses = [&a.pose, &b.pose];
+            let mut centres = [bodies.pos[i], bodies.pos[j]];
+            if !contacts.retained.is_empty()
+                && let Ok(index) = contacts.retained.binary_search_by_key(&*pair, |entry| entry.pair) {
+                let old = &mut contacts.retained[index];
+                let fixed = usize::from(old.fixed == pair.1);
+                poses[fixed] = &old.old_pose;
+                centres[fixed] = old.old_centre;
+                old.used = true;
+            }
+            if !collide(&a.shape, poses[0], &b.shape, poses[1], MARGIN, &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
                 || manifold.points[..manifold.len as usize].iter().any(|p| !p.pos.is_finite() || !p.depth.is_finite()) {
                 cache.len = 0;
                 continue;
@@ -408,7 +418,7 @@ impl NextGen {
                 && manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= 1e-4) {
                 continue;
             }
-            cache.refresh(&manifold, &a.pose, &b.pose, SLOP);
+            cache.refresh(&manifold, poses[0], poses[1], SLOP);
             let (friction, elasticity) = a.material.combine(b.material);
             let ends = [i, j];
             let solved = ends.map(|id| Self::stepping(bodies, id, tick));
@@ -418,7 +428,7 @@ impl NextGen {
             let t2 = normal.cross(t1);
             let mass = Self::reference_mass(bodies, ends, solved);
             for (point, p) in manifold.points[..cache.len].iter().enumerate() {
-                let offsets = [p.pos - bodies.pos[i], p.pos - bodies.pos[j]];
+                let offsets = [p.pos - centres[0], p.pos - centres[1]];
                 let start = |side: usize| if solved[side] { Self::start_velocity(bodies, ends[side], offsets[side], gravity, dt) }
                     else { Self::fixed_velocity(bodies, ends[side], offsets[side]) };
                 let approach = normal.dot(start(1) - start(0));
@@ -478,6 +488,7 @@ impl NextGen {
             }
             if solved[0] && solved[1] { islands.join(i, j); }
         }
+        contacts.retained.retain(|entry| !entry.used);
         for (index, row) in rows.iter_mut().enumerate() {
             let [a, b] = row.bodies;
             if !row.valid() || !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held

@@ -98,9 +98,19 @@ impl Cache {
 #[derive(Default)]
 pub(super) struct Contacts {
     pub current: Vec<(Pair, Cache)>,
+    pub retained: Vec<RetainedSupport>,
     previous: Vec<(Pair, Cache)>,
     invalid: Vec<bool>,
     touched: Vec<usize>,
+}
+
+pub(super) struct RetainedSupport {
+    pub pair: Pair,
+    pub fixed: usize,
+    pub parts: [crate::InstanceId; 2],
+    pub old_pose: Pose,
+    pub old_centre: Vec3,
+    pub used: bool,
 }
 
 impl Contacts {
@@ -130,6 +140,7 @@ impl Contacts {
     }
 
     pub fn invalidate(&mut self, shapes: std::ops::Range<usize>) {
+        self.retained.retain(|entry| !shapes.contains(&entry.pair.0) && !shapes.contains(&entry.pair.1));
         if shapes.is_empty() || self.current.is_empty() { return; }
         if self.invalid.len() < shapes.end { self.invalid.resize(shapes.end, false); }
         for i in shapes {

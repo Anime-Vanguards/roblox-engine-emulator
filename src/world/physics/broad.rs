@@ -10,6 +10,14 @@ impl Bounds {
     fn area(self) -> f32 { let d = self.hi - self.lo; d.x * d.y + d.x * d.z + d.y * d.z }
     fn join(self, other: Self) -> Self { Self { lo: self.lo.min(other.lo), hi: self.hi.max(other.hi) } }
     fn overlaps(self, b: Self) -> bool { self.lo.cmple(b.hi).all() && b.lo.cmple(self.hi).all() }
+    fn shares_contact_cell(self, other: Self) -> bool {
+        // Studio 0.749 retains one old support start when the expanded bounds touch
+        // the same eight-stud cell. A lower face at exactly eight includes cell zero.
+        let pad = Vec3::splat(0.30);
+        let lo = |b: Self| ((b.lo - pad) * 0.125).ceil() - Vec3::ONE;
+        let hi = |b: Self| ((b.hi + pad) * 0.125).floor();
+        lo(self).cmple(hi(other)).all() && lo(other).cmple(hi(self)).all()
+    }
     fn contains(self, b: Self) -> bool { self.lo.cmple(b.lo).all() && self.hi.cmpge(b.hi).all() }
 
     fn of(shape: &Collider) -> Self {
@@ -463,20 +471,56 @@ impl Broad {
 
     /// Append sleeping bodies touched by a contact normal pointing against gravity.
     pub fn resting_loads(&mut self, bodies: &Bodies, body: BodyId, gravity: Vec3) {
+        Self::visit_resting_loads(&self.resting, &self.exclusions, bodies, body, gravity,
+            |_, load| self.wake.push(bodies.shapes[load].body));
+    }
+
+    fn visit_resting_loads(resting: &Tree, exclusions: &Exclusions, bodies: &Bodies, body: BodyId,
+        gravity: Vec3, mut visit: impl FnMut(usize, usize)) {
         let m = &bodies.meta[body];
         let mut manifold = super::collide::Manifold::default();
-        for base in &bodies.shapes[m.shapes.clone()] {
+        for fixed in m.shapes.clone() {
+            let base = &bodies.shapes[fixed];
             if !base.collidable { continue; }
-            self.resting.overlaps(Bounds::of(base), |slot| {
+            resting.overlaps(Bounds::of(base), |slot| {
                 let load = &bodies.shapes[slot];
                 if load.body != body && load.collidable && bodies.meta[load.body].world == m.world
-                    && base.allows(load) && !self.exclusions.contains(base.part, load.part)
+                    && base.allows(load) && !exclusions.contains(base.part, load.part)
                     && super::collide::collide(&base.shape, &base.pose, &load.shape, &load.pose, 0.0, &mut manifold)
                     && manifold.normal.dot(gravity) < 0.0 {
-                    self.wake.push(load.body);
+                    visit(fixed, slot);
                 }
             });
         }
+    }
+
+    pub fn remember_support(&self, bodies: &Bodies, body: BodyId, gravity: Vec3, contacts: &mut super::contact::Contacts) {
+        Self::visit_resting_loads(&self.resting, &self.exclusions, bodies, body, gravity, |fixed, load| {
+            if bodies.meta[bodies.shapes[load].body].reframe { return; }
+            let pair = Pair(fixed.min(load), fixed.max(load));
+            contacts.retained.push(super::contact::RetainedSupport { pair, fixed,
+                parts: [bodies.shapes[pair.0].part, bodies.shapes[pair.1].part], old_pose: bodies.shapes[fixed].pose,
+                old_centre: bodies.pos[body], used: false });
+        });
+    }
+
+    pub fn include_retained(&mut self, bodies: &Bodies, contacts: &mut super::contact::Contacts) {
+        if contacts.retained.is_empty() { return; }
+        contacts.retained.retain(|entry| {
+            let pair = entry.pair;
+            let (Some(a), Some(b)) = (bodies.shapes.get(pair.0), bodies.shapes.get(pair.1)) else { return false; };
+            let (support, load) = if entry.fixed == pair.0 { (a.body, b.body) } else { (b.body, a.body) };
+            [a.part,b.part] == entry.parts && bodies.live(a.body) && bodies.live(b.body)
+                && bodies.inv_mass[support] == 0.0 && bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held
+                && bodies.meta[support].world == bodies.meta[load].world
+                && a.collidable && b.collidable && a.allows(b) && !self.exclusions.contains(a.part,b.part)
+                && Bounds::of(a).shares_contact_cell(Bounds::of(b))
+        });
+        contacts.retained.sort_unstable_by_key(|entry| entry.pair);
+        contacts.retained.dedup_by_key(|entry| entry.pair);
+        self.pairs.extend(contacts.retained.iter().map(|entry| entry.pair));
+        self.pairs.sort_unstable();
+        self.pairs.dedup();
     }
 
     /// A transmitter changed on a resting part. The ordinary sweep covers every

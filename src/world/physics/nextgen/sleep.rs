@@ -294,6 +294,44 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_sleep_moved_support_gets_one_old_start_while_bounds_share_a_cell() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            for i, x in {4.25,6.25,8.25,0,0,.5,0,0} do
+                local floor=Instance.new("Part")
+                floor.Name, floor.Size = "F"..i, Vector3.new(4,2,8)
+                floor.Anchored, floor.Position, floor.Parent = true, Vector3.new(x,-1,16*i), workspace
+                local p=Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Parent = "B"..i, Vector3.one*2, Vector3.new(x,1,16*i), workspace
+            end
+        "#);
+        for _ in 0..70 { scheduler::step(&vm,&engine,Some(1.0/60.0)).unwrap(); }
+        run(&vm,&engine,r#"
+            assert(workspace:GetNumAwakeParts()==0)
+            for i=1,3 do workspace["F"..i].Position += Vector3.xAxis*5 end
+            workspace.F4.Position -= Vector3.yAxis*.4
+            workspace.F5:Destroy()
+            workspace.F6.Position += Vector3.xAxis*9.8
+            workspace.F7.Position += Vector3.xAxis*10.294
+            workspace.F8.Position += Vector3.xAxis*10.302
+        "#);
+        scheduler::step(&vm,&engine,Some(1.0/60.0)).unwrap();
+        run(&vm,&engine,r#"
+            for i=1,8 do
+                local p=workspace["B"..i]
+                local expected=if i==2 or i==5 or i==8 then -3.27327347 else -.00327325
+                assert(math.abs(p.AssemblyLinearVelocity.Y-expected)<.00001,p.Name..": "..p.AssemblyLinearVelocity.Y)
+            end
+        "#);
+        scheduler::step(&vm,&engine,Some(1.0/60.0)).unwrap();
+        run(&vm,&engine,r#"
+            for _,p in {workspace.B1,workspace.B3,workspace.B4,workspace.B6,workspace.B7} do
+                assert(math.abs(p.AssemblyLinearVelocity.Y+3.27327347)<.00001,p.Name)
+            end
+        "#);
+    }
+
+    #[test]
     fn nextgen_sleep_after_an_impulse_keeps_the_phase_zero_final_pose() {
         let (vm, engine) = test_world(0);
         run(&vm, &engine, r#"
