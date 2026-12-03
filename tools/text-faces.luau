@@ -2,14 +2,16 @@
 -- none, run in a playing client by tools/text-faces.mjs (which writes data/text-faces.json from what this prints, and
 -- puts the family files to try in `Families` above this text). Each Enum.Font face is measured first through
 -- GetTextBoundsAsync (which waits for the face to load) and then through GetTextSize, whose answer is what ree's tables
--- hold (an unloaded face would measure as SourceSans). Then every family file, each FontWeight in both FontStyles: the
--- bounds of two strings (a pangram, and printable ASCII) at sizes 14, 20 and 48. A face whose bounds are no Enum.Font
--- face's of its family that the tables hold is measured in full: a line's height and the width of each printable ASCII
--- character at 23 sizes. A face measuring in full as one measured before (an Enum.Font face the tables hold too) is an
--- alias of it, else a face of its own, with sample strings to check the fit against.
+-- hold (an unloaded face would measure as SourceSans). Then every family file and cloud family (`rbxassetid://`, whose
+-- name and faces GetFamilyInfoAsync lists), each FontWeight in both FontStyles: the bounds of two strings (a pangram, and
+-- printable ASCII) at sizes 14, 20 and 48. A face whose bounds are no Enum.Font face's of its family that the tables hold
+-- is measured in full: a line's height and the width of each printable ASCII character at 23 sizes. A face measuring in
+-- full as one measured before (an Enum.Font face the tables hold too) is an alias of it, else a face of its own, with
+-- sample strings to check the fit against.
 --   enum <Enum.Font name> | <bounds> | <GetTextSize>
 --   family <family> | ok                    a family file the client has
 --   family <family> | error <message>       one it does not
+--   faces <family> | <name> | <weight> <style>,...   a cloud family's name and the faces it has
 --   face <family> <weight> <style> | <bounds>
 --   glyphs <family> <weight> <style> | <height at each size> | <widths of character 32 at each size>;<of 33>;...
 --   alias <family> <weight> <style> | <the face it measures as: an Enum.Font name, or <family> <weight> <style>>
@@ -120,6 +122,14 @@ for _, Family in Families do
 		continue
 	end
 	print(`family {Family} | ok`)
+	if string.sub(Family, 1, 11) ~= "rbxasset://" then
+		local Info = TextService:GetFamilyInfoAsync(Family)
+		local Listed = {}
+		for _, Face in Info.Faces do
+			table.insert(Listed, `{Face.Weight.Name} {Face.Style.Name}`)
+		end
+		print(`faces {Family} | {Info.Name} | {table.concat(Listed, ",")}`)
+	end
 	local Own = {}
 	for _, Entry in Held do
 		if Entry.Face.Family == Family then

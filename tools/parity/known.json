@@ -1379,6 +1379,30 @@
 	],
 	"text_bounds": [
 		{
+			"line": "cloud 12187607287 ExtraBold Normal \"Hello world, Level 12\" 140 20",
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+		},
+		{
+			"line": "cloud 12187607287 ExtraBold Normal \"Join Match\" 73 20",
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+		},
+		{
+			"line": "cloud 12187607287 ExtraBold Normal wraps 59 28",
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+		},
+		{
+			"line": "cloud 12187606624 Bold Normal \"Hello world, Level 12\" 156 20",
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+		},
+		{
+			"line": "cloud 12187365977 ExtraBold Normal \"Hello world, Level 12\" 180 20",
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+		},
+		{
+			"line": "cloud 12187365977 ExtraBold Normal wraps 53 42",
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+		},
+		{
 			"line": "rich \"<b>Hello</b>\" 116 20 | 43 20",
 			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
 		},

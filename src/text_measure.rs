@@ -10,10 +10,12 @@
 //! (measured in a playing client, Studio 0.747, tools/parity/probes/text_bounds.luau): the bounds of an Enum.Font face are what
 //! GetTextSize answers for it, with Width as the frame's width (none when not above 0), but for SourceSansItalic, which GetTextSize
 //! measures upright. Every other face of the family files a client has measures as data/text-faces.json says (tools/text-faces.mjs):
-//! as an Enum.Font face, or with a table of its own fitted as data/text-advances.json's are. A family file a client lacks raises
-//! "Temp read failed." once its load is done; a cloud family (`rbxassetid://`) and rich text markup are measured as SourceSans and
-//! plain text, and reported missing. A client loads a face on its first call, which yields (the faces it starts with do not); a
-//! server has no typesetting, so GetTextBoundsAsync raises and GetTextSize answers (0, 0).
+//! as an Enum.Font face, or with a table of its own fitted as data/text-advances.json's are, and so do the faces of the cloud
+//! families (Roblox's font catalogue, `rbxassetid://<id>`) data/text-cloud-faces.json lists. A family file a client lacks raises
+//! "Temp read failed." once its load is done, and an `rbxassetid://` that is no asset id "Request asset was not found"; any other
+//! cloud family and rich text markup are measured as SourceSans and plain text, and reported missing. A client loads a face on its
+//! first call, which yields (the faces it starts with do not); a server has no typesetting, so GetTextBoundsAsync raises and
+//! GetTextSize answers (0, 0).
 
 use std::{
     cell::RefCell,
@@ -117,12 +119,21 @@ fn sized() -> &'static Sized {
 /// Enum.Font face it measures as (`same`), or the table of `tables` it measures with when it measures as none (`own`, which also
 /// holds SourceSansItalic's face: the tables hold GetTextSize's upright answer for it). A family without the weight or style asked
 /// measures as the face it has that a client picks: Bold (from SemiBold up) or Regular, in the style asked, else the other.
+/// data/text-cloud-faces.json is the same for the cloud families measured (`rbxassetid://<id>`, Roblox's font catalogue: `families`),
+/// with `cloud`, the faces each has (`"<FontWeight> <FontStyle>"`); a run reads it only when it measures one of them.
 #[derive(Deserialize)]
 struct FaceFile {
     families: Vec<String>,
+    #[serde(default)]
+    cloud: HashMap<String, Cloud>,
     same: HashMap<String, HashMap<String, String>>,
     own: HashMap<String, HashMap<String, String>>,
     tables: HashMap<String, Font>,
+}
+
+#[derive(Deserialize)]
+struct Cloud {
+    faces: Vec<String>,
 }
 
 /// How a face of a family file measures: with `table`, loading the face `load` when it measures as another (an Enum.Font face's own,
@@ -132,8 +143,9 @@ struct Measured {
     load: Option<String>,
 }
 
-/// data/text-faces.json, and each family file's 18 faces (by [`slot`]) as they measure: an Enum.Font face the tables hold with its
-/// own table, a `same` face with the one it measures as, an `own` face with its table (SourceSansItalic's too).
+/// data/text-faces.json (or data/text-cloud-faces.json), and each family's 18 faces (by [`slot`]) as they measure: an Enum.Font face
+/// the tables hold with its own table, a `same` face with the one it measures as, an `own` face with its table (SourceSansItalic's
+/// too).
 struct Faces {
     file: FaceFile,
     families: HashMap<String, [Option<Measured>; 18]>,
@@ -153,48 +165,56 @@ fn slot(weight: &str, style: &str) -> Option<usize> {
 
 fn faces() -> &'static Faces {
     static FACES: OnceLock<Faces> = OnceLock::new();
-    FACES.get_or_init(|| {
-        let file: FaceFile = serde_json::from_slice(include_bytes!("../data/text-faces.json")).expect("data/text-faces.json");
-        #[derive(Deserialize)]
-        struct Enums {
-            #[serde(rename = "fromEnum")]
-            from_enum: HashMap<String, (String, String, String)>,
-        }
-        let enums: Enums = serde_json::from_slice(crate::data::FONT_ENUMS).expect("data/font-enums.json");
-        let mut families: HashMap<String, [Option<Measured>; 18]> = file.families.iter().map(|family| (family.clone(), Default::default())).collect();
-        let mut put = |family: &str, face: Option<usize>, measured: Measured| {
-            if let (Some(slots), Some(face)) = (families.get_mut(family), face) {
-                slots[face] = Some(measured);
-            }
-        };
-        // (a face two Enum.Font names share measures as the first by name: put last)
-        let mut named: Vec<_> = enums.from_enum.iter().filter(|(name, _)| fonts().contains_key(name.as_str())).collect();
-        named.sort_by(|a, b| b.0.cmp(a.0));
-        for (name, (family, weight, style)) in named {
-            put(family, slot(weight, style), Measured { table: name.clone(), load: None });
-        }
-        for (family, faces) in &file.same {
-            for (face, name) in faces {
-                let load = enums.from_enum.get(name).map(|(family, weight, style)| format!("{family} {weight} {style}"));
-                let (weight, style) = face.split_once(' ').unwrap_or_default();
-                put(family, slot(weight, style), Measured { table: name.clone(), load });
-            }
-        }
-        for (family, faces) in &file.own {
-            for (face, name) in faces {
-                let (weight, style) = face.split_once(' ').unwrap_or_default();
-                put(family, slot(weight, style), Measured { table: name.clone(), load: None });
-            }
-        }
-        Faces { file, families }
-    })
+    FACES.get_or_init(|| index(serde_json::from_slice(include_bytes!("../data/text-faces.json")).expect("data/text-faces.json")))
 }
 
-/// How GetTextBoundsAsync measures a Font face: with the table `table` (an Enum.Font face's, or one of data/text-faces.json's; none
-/// for a family file a client does not have, an `rbxasset://` path or no scheme, whose load fails); `exact` unless it is a cloud
-/// family, which this engine cannot download (measured as SourceSans), and `load`, the face the client loads for it.
+fn cloud_faces() -> &'static Faces {
+    static FACES: OnceLock<Faces> = OnceLock::new();
+    FACES.get_or_init(|| index(serde_json::from_slice(include_bytes!("../data/text-cloud-faces.json")).expect("data/text-cloud-faces.json")))
+}
+
+fn index(file: FaceFile) -> Faces {
+    #[derive(Deserialize)]
+    struct Enums {
+        #[serde(rename = "fromEnum")]
+        from_enum: HashMap<String, (String, String, String)>,
+    }
+    let enums: Enums = serde_json::from_slice(crate::data::FONT_ENUMS).expect("data/font-enums.json");
+    let mut families: HashMap<String, [Option<Measured>; 18]> = file.families.iter().map(|family| (family.clone(), Default::default())).collect();
+    let mut put = |family: &str, face: Option<usize>, measured: Measured| {
+        if let (Some(slots), Some(face)) = (families.get_mut(family), face) {
+            slots[face] = Some(measured);
+        }
+    };
+    // (a face two Enum.Font names share measures as the first by name: put last)
+    let mut named: Vec<_> = enums.from_enum.iter().filter(|(name, _)| fonts().contains_key(name.as_str())).collect();
+    named.sort_by(|a, b| b.0.cmp(a.0));
+    for (name, (family, weight, style)) in named {
+        put(family, slot(weight, style), Measured { table: name.clone(), load: None });
+    }
+    for (family, faces) in &file.same {
+        for (face, name) in faces {
+            let load = enums.from_enum.get(name).map(|(family, weight, style)| format!("{family} {weight} {style}"));
+            let (weight, style) = face.split_once(' ').unwrap_or_default();
+            put(family, slot(weight, style), Measured { table: name.clone(), load });
+        }
+    }
+    for (family, faces) in &file.own {
+        for (face, name) in faces {
+            let (weight, style) = face.split_once(' ').unwrap_or_default();
+            put(family, slot(weight, style), Measured { table: name.clone(), load: None });
+        }
+    }
+    Faces { file, families }
+}
+
+/// How GetTextBoundsAsync measures a Font face: with the table `table` (an Enum.Font face's, or one of data/text-faces.json's), or
+/// `Err` with what its load raises once done (a family file a client does not have, an `rbxasset://` path or no scheme: "Temp read
+/// failed."; an `rbxassetid://` that is no asset id: "Request asset was not found"); `exact` unless it is a cloud family
+/// data/text-cloud-faces.json does not list, which this engine cannot download (measured as SourceSans), and `load`, the face the
+/// client loads for it.
 pub struct Face {
-    pub table: Option<&'static str>,
+    pub table: Result<&'static str, &'static str>,
     pub exact: bool,
     pub load: String,
 }
@@ -204,16 +224,90 @@ pub fn face(engine: &Engine, font: &FontValue) -> Face {
     let named = font.family.to_str_lossy();
     let (weight, style) = (&*reflection.enum_item_info(font.weight).name, &*reflection.enum_item_info(font.style).name);
     let own = || format!("{named} {weight} {style}");
+    match cloud_id(&named) {
+        Some(CloudId::Asset(id, load)) => {
+            let family = format!("rbxassetid://{id}");
+            let (Some(slots), Some(cloud)) = (cloud_faces().families.get(&family), cloud_faces().file.cloud.get(&family)) else {
+                return Face { table: Ok("SourceSans"), exact: false, load: format!("{load} {weight} {style}") };
+            };
+            // (the face a client picks for a weight or style the family lacks is the one it loads: measured, a call of it waits
+            // for no load once that face has one)
+            let load = match picked(&cloud.faces, weight, style) {
+                Some(face) => format!("{load} {face}"),
+                None => format!("{load} {weight} {style}"),
+            };
+            let table = slot(weight, style).and_then(|face| slots[face].as_ref()).map_or("SourceSans", |measured| measured.table.as_str());
+            return Face { table: Ok(table), exact: true, load };
+        }
+        // (the family's load fails: every face of it raises at once after its first call)
+        Some(CloudId::NotFound(load)) => return Face { table: Err("Request asset was not found"), exact: true, load },
+        Some(CloudId::Unread) => return Face { table: Ok("SourceSans"), exact: false, load: own() },
+        None => {}
+    }
     let Some((_, slots)) = family_file(&named) else {
-        let cloud = !named.starts_with("rbxasset://") && named.contains("://");
-        return Face { table: cloud.then_some("SourceSans"), exact: !cloud, load: own() };
+        return Face { table: Err("Temp read failed."), exact: true, load: own() };
     };
     match slot(weight, style).and_then(|face| slots[face].as_ref()) {
         // (a face measuring as another loads that one: FredokaOne Bold needs no load once FredokaOne has one)
-        Some(measured) => Face { table: Some(&measured.table), exact: true, load: measured.load.clone().unwrap_or_else(own) },
+        Some(measured) => Face { table: Ok(&measured.table), exact: true, load: measured.load.clone().unwrap_or_else(own) },
         // (none: data/text-faces.json names every face of a family file)
-        None => Face { table: Some("SourceSans"), exact: false, load: own() },
+        None => Face { table: Ok("SourceSans"), exact: false, load: own() },
     }
+}
+
+/// A cloud family's face a client measures and loads for a weight and style: the face asked for, else the family's Bold from
+/// SemiBold up or its Regular below, in the style asked, else in the other (as every family measures: data/text-faces.json).
+fn picked<'a>(faces: &'a [String], weight: &str, style: &str) -> Option<&'a str> {
+    let base = if WEIGHTS.iter().position(|name| *name == weight)? >= 5 { "Bold" } else { "Regular" };
+    let other = if style == "Italic" { "Normal" } else { "Italic" };
+    [(weight, style), (base, style), (base, other), ("Regular", style), ("Regular", other)]
+        .into_iter()
+        .find_map(|wanted| faces.iter().find(|face| face.split_once(' ') == Some(wanted)))
+        .map(String::as_str)
+}
+
+/// What a family that is a content id names, as a client reads it (measured, Studio 0.747, 2026-12-03).
+enum CloudId {
+    /// an asset, and the family its loads are of: the text with spaces around the id dropped (a zero or `+` before the id, a tab or
+    /// `&version=` after it, load again), a www.roblox.com/asset URL's `rbxassetid://<id>` (an assetdelivery URL's loads again on a
+    /// client, not here)
+    Asset(u64, String),
+    /// an `rbxassetid://` that is no asset id (none, 0, a sign other than `+`, a fraction, letters, over 19 digits): its load fails
+    NotFound(String),
+    /// another cloud content id this engine does not read as a family (a web URL without `id=`, `rbxthumb://`)
+    Unread,
+}
+
+/// A family read as a cloud content id: `rbxassetid://<id>` (the scheme in lower case, at the very start; the id after spaces and a
+/// `+`, up to an `&`), or an `http://` or `https://` URL (in any case) with an `id=`. None for another text, which a client reads as
+/// a family file's path: another scheme (`foo://`, `RBXASSETID://`), whitespace before it, or none.
+fn cloud_id(named: &str) -> Option<CloudId> {
+    // (a family file's path, which every Enum.Font face has, is none: one compare per call, no search)
+    if named.starts_with("rbxasset://") {
+        return None;
+    }
+    let id = |text: &str| -> Option<u64> {
+        let digits = text.split('&').next().unwrap_or_default().trim();
+        let digits = digits.strip_prefix('+').unwrap_or(digits);
+        if digits.is_empty() || digits.len() > 19 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse::<u64>().ok().filter(|&id| id > 0)
+    };
+    if let Some(rest) = named.strip_prefix("rbxassetid://") {
+        let load = format!("rbxassetid://{}", rest.trim_matches(' '));
+        return Some(match id(rest) {
+            Some(asset) => CloudId::Asset(asset, load),
+            None => CloudId::NotFound(load),
+        });
+    }
+    let scheme = |prefix: &str| named.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    if scheme("http://") || scheme("https://") {
+        let Some(at) = named.to_ascii_lowercase().find("id=") else { return Some(CloudId::Unread) };
+        let text = named[at + 3..].split('&').next().unwrap_or_default().trim_matches(' ');
+        return Some(id(text).map_or(CloudId::Unread, |asset| CloudId::Asset(asset, format!("rbxassetid://{text}"))));
+    }
+    named.starts_with("rbxthumb://").then_some(CloudId::Unread)
 }
 
 /// The family file a family names, and its faces, read as a client reads an `rbxasset://` path on Windows: the file's name in any
@@ -339,8 +433,16 @@ fn shape(font: &Font, column: Option<usize>, paragraph: &str, size: f64, lettere
 pub fn measure(font: &str, text: &str, size: f64, limit: f64) -> (f64, f64) {
     let table = fonts();
     let column = column(font, size);
-    // (a face's table only when no Enum.Font's has the name: GetTextSize never parses data/text-faces.json)
-    let Some(font) = table.get(font).or_else(|| faces().file.tables.get(font)).or_else(|| table.get("SourceSans")) else { return (0.0, size) };
+    // (a face's table only when no Enum.Font's has the name, a cloud face's only when no family file's has it: GetTextSize never
+    // parses data/text-faces.json, and a run without a cloud family never parses data/text-cloud-faces.json)
+    let Some(font) = table
+        .get(font)
+        .or_else(|| faces().file.tables.get(font))
+        .or_else(|| cloud_faces().file.tables.get(font))
+        .or_else(|| table.get("SourceSans"))
+    else {
+        return (0.0, size);
+    };
     let line_height = match column {
         Some(column) => sized().heights[column],
         None => (font.height * size + 1e-6).floor(),
@@ -458,20 +560,24 @@ fn get_text_bounds(lua: &Lua, engine: &Rc<Engine>, service: crate::InstanceId, a
         return raise("Font with empty asset ID passed to TextService:GetTextBoundsAsync()");
     }
     let face = face(engine, &font);
-    let Some(table) = face.table else {
-        // A family file the client does not have: its load fails, so the first call raises once the load is done (here at the next
-        // resumption point) and every later call at once; a first call that cannot yield raises "thread is not yieldable", and the
-        // load goes on (measured, Studio 0.747: text_bounds.luau, and a sweep of 22 family texts)
-        if loaded(engine, &face.load) {
-            return raise("Temp read failed.");
+    let table = match face.table {
+        Ok(table) => table,
+        Err(message) => {
+            // A family file the client does not have, or an id that is no asset: its load fails, so the first call raises once the
+            // load is done (here at the next resumption point) and every later call at once; a first call that cannot yield raises
+            // "thread is not yieldable", and the load goes on (measured, Studio 0.747: text_bounds.luau, and a sweep of 22 family
+            // texts)
+            if loaded(engine, &face.load) {
+                return raise(message);
+            }
+            let thread = lua.current_thread();
+            crate::lua::refuse_unyieldable(&thread, crate::lua::NOT_YIELDABLE)?;
+            // (resumed with a protocol error, which the call raises: lua/cfunction.rs rust_continue, lua/raw.rs namecall_continue)
+            let failed = Value::String(message.into());
+            let raised = vec![Value::Lua(Box::new(crate::lua::signal_marker())), Value::Number(1.0), failed, Value::Number(0.0)];
+            engine.state.borrow_mut().sched.defer(JobTarget::Thread(thread), raised);
+            return Err(Flow::Yield);
         }
-        let thread = lua.current_thread();
-        crate::lua::refuse_unyieldable(&thread, crate::lua::NOT_YIELDABLE)?;
-        // (resumed with a protocol error, which the call raises: lua/cfunction.rs rust_continue, lua/raw.rs namecall_continue)
-        let failed = Value::String("Temp read failed.".into());
-        let raised = vec![Value::Lua(Box::new(crate::lua::signal_marker())), Value::Number(1.0), failed, Value::Number(0.0)];
-        engine.state.borrow_mut().sched.defer(JobTarget::Thread(thread), raised);
-        return Err(Flow::Yield);
     };
     if !face.exact {
         let missing = format!("GetTextBoundsAsync of {} (a cloud family this engine cannot download; measured as {table})", face.load);
@@ -500,7 +606,7 @@ fn get_text_bounds(lua: &Lua, engine: &Rc<Engine>, service: crate::InstanceId, a
 
 #[cfg(test)]
 mod tests {
-    use super::{faces, family_file, fonts, measure};
+    use super::{CloudId, WEIGHTS, cloud_faces, cloud_id, faces, family_file, fonts, measure, picked, slot};
 
     /// data/text-faces.json names only tables it or data/text-advances.json holds, each face of the 45 family files a client has once
     /// (with the Enum.Font faces, all 18), and its own tables by names no Enum.Font has. FredokaOne has one face (every weight and
@@ -609,6 +715,104 @@ mod tests {
             "rbxasset://fonts/Roboto-Regular.ttf",
         ] {
             assert!(family_file(named).is_none(), "{named}");
+        }
+    }
+
+    /// A client's GetTextBoundsAsync of labels in the cloud families a game's UI names (Roblox's font catalogue: Poppins, Prompt,
+    /// PT Serif, Rubik, Builder Mono; Studio 0.747, roblox-sim, 2026-12-03), which ree measured as SourceSans before.
+    /// `(id, face, text, size, width)`. Poppins has no kerning (its tables read 1,249 of the sweep's 1,296 samples exactly) and Builder
+    /// Mono measures as Code; the others kern (TEXT-KERN), so within 3 px.
+    const CLOUD_FACES: &[(u64, &str, &str, f64, f64)] = &[
+        (11702779409, "Bold Normal", "Hello world, Level 12", 20.0, 141.0),
+        (11702779409, "Bold Italic", "Hello world, Level 12", 20.0, 141.0),
+        (11702779409, "ExtraBold Normal", "Wave 30/40", 28.0, 122.0),
+        (11702779409, "Medium Normal", "Search", 16.0, 40.0),
+        (12187607287, "ExtraBold Normal", "Diamond III", 24.0, 93.0),
+        (12187606624, "Bold Normal", "1,234,567", 14.0, 48.0),
+        (12187365977, "ExtraBold Normal", "1,234,567", 36.0, 158.0),
+        (16658246179, "Regular Normal", "Join Match", 20.0, 100.0),
+    ];
+
+    /// The cloud families measured (data/text-cloud-faces.json): every face of each measures with a table data/text-advances.json or
+    /// one of the two files holds, a weight or style a family lacks as the face [`picked`] names, which is also the one it loads (two
+    /// sweeps alike: Rubik Thin is its Regular, not its Light; PT Serif SemiBold Italic its Bold Italic; Builder Mono has no italic),
+    /// and labels measure as a client measures them.
+    #[test]
+    fn cloud_families_measure_with_their_own_faces() {
+        let file = &cloud_faces().file;
+        assert_eq!(file.cloud.len(), 5);
+        assert_eq!(file.families.len(), 5);
+        assert!(faces().file.cloud.is_empty());
+        for faces in file.same.values() {
+            assert!(faces.values().all(|name| fonts().contains_key(name)));
+        }
+        for own in file.own.values() {
+            assert!(own.values().all(|name| file.tables.contains_key(name) || faces().file.tables.contains_key(name)));
+        }
+        for (family, cloud) in &file.cloud {
+            let slots = &cloud_faces().families[family];
+            let table = |weight: &str, style: &str| slots[slot(weight, style).expect("a face")].as_ref().map(|measured| measured.table.as_str());
+            for weight in WEIGHTS {
+                for style in ["Normal", "Italic"] {
+                    let pick = picked(&cloud.faces, weight, style).expect("a face the family has");
+                    let (pick_weight, pick_style) = pick.split_once(' ').expect("a weight and a style");
+                    assert!(table(weight, style).is_some(), "{family} {weight} {style}");
+                    assert_eq!(table(weight, style), table(pick_weight, pick_style), "{family} {weight} {style} measures as {pick}");
+                }
+            }
+        }
+        let faces_of = |id: &str| &file.cloud[&format!("rbxassetid://{id}")].faces;
+        assert_eq!(picked(faces_of("12187365977"), "Thin", "Normal"), Some("Regular Normal"));
+        assert_eq!(picked(faces_of("12187606624"), "SemiBold", "Italic"), Some("Bold Italic"));
+        assert_eq!(picked(faces_of("16658246179"), "Heavy", "Italic"), Some("Bold Normal"));
+        for &(id, face, text, size, width) in CLOUD_FACES {
+            let (weight, style) = face.split_once(' ').expect("a weight and a style");
+            let measured = cloud_faces().families[&format!("rbxassetid://{id}")][slot(weight, style).expect("a face")].as_ref().expect("measured");
+            let (x, y) = measure(&measured.table, text, size, 1e5);
+            let slack = if id == 11702779409 || id == 16658246179 { 0.0 } else { 3.0 };
+            assert!((x - width).abs() <= slack, "{id} {face} {text:?} at {size}: width {x}, a client {width}");
+            assert_eq!(y, size, "{id} {face} {text:?} at {size}");
+        }
+    }
+
+    /// A family's content id read as a client reads it (Studio 0.747, roblox-sim, 2026-12-03): the asset and the family its loads are
+    /// of ("load"), an id that is no asset (its load fails: "Request asset was not found"), a cloud id ree does not read as a family,
+    /// and a text read as a family file's path (its load fails: "Temp read failed.").
+    #[test]
+    fn cloud_family_ids_are_read_as_a_client_reads_them() {
+        let read = |named: &str| match cloud_id(named) {
+            Some(CloudId::Asset(id, load)) => format!("{id} load {load}"),
+            Some(CloudId::NotFound(load)) => format!("not found, load {load}"),
+            Some(CloudId::Unread) => "unread".to_string(),
+            None => "a file".to_string(),
+        };
+        let poppins = "11702779409 load rbxassetid://11702779409";
+        for (named, read_as) in [
+            ("rbxassetid://11702779409", poppins),
+            ("rbxassetid://11702779409 ", poppins),
+            ("rbxassetid:// 11702779409", poppins),
+            ("https://www.roblox.com/asset/?id=11702779409", poppins),
+            ("HTTPS://www.roblox.com/asset?id=11702779409", poppins),
+            ("rbxassetid://011702779409", "11702779409 load rbxassetid://011702779409"),
+            ("https://www.roblox.com/asset/?id=011702779409", "11702779409 load rbxassetid://011702779409"),
+            ("rbxassetid://+11702779409", "11702779409 load rbxassetid://+11702779409"),
+            ("rbxassetid://11702779409\t", "11702779409 load rbxassetid://11702779409\t"),
+            ("rbxassetid://11702779409&version=1", "11702779409 load rbxassetid://11702779409&version=1"),
+            ("rbxassetid://abc", "not found, load rbxassetid://abc"),
+            ("rbxassetid://0", "not found, load rbxassetid://0"),
+            ("rbxassetid://", "not found, load rbxassetid://"),
+            ("rbxassetid://-5", "not found, load rbxassetid://-5"),
+            ("rbxassetid://11702779409.0", "not found, load rbxassetid://11702779409.0"),
+            ("rbxassetid://99999999999999999999999", "not found, load rbxassetid://99999999999999999999999"),
+            ("rbxthumb://type=Asset&id=11702779409&w=150&h=150", "unread"),
+            ("RBXASSETID://11702779409", "a file"),
+            ("Rbxassetid://11702779409", "a file"),
+            (" rbxassetid://11702779409", "a file"),
+            ("foo://11702779409", "a file"),
+            ("11702779409", "a file"),
+            ("rbxasset://fonts/families/Roboto.json", "a file"),
+        ] {
+            assert_eq!(read(named), read_as, "{named:?}");
         }
     }
 

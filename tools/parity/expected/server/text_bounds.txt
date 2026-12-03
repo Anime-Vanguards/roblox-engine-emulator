@@ -124,6 +124,70 @@ family "Roboto" error Typesetting is not enabled in this DataModel
 family "Gotham.json" error Typesetting is not enabled in this DataModel
 family "SourceSans.json" error Typesetting is not enabled in this DataModel
 a family with no scheme: error Typesetting is not enabled in this DataModel
+first call of a cloud face: dead error Typesetting is not enabled in this DataModel
+first call returned: error Typesetting is not enabled in this DataModel
+the same face from a metamethod: error Typesetting is not enabled in this DataModel
+its italic, not loaded, from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://11702779409 " Bold from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid:// 11702779409" Bold from a metamethod: error Typesetting is not enabled in this DataModel
+family "https://www.roblox.com/asset/?id=11702779409" Bold from a metamethod: error Typesetting is not enabled in this DataModel
+family "HTTPS://www.roblox.com/asset?id=11702779409" Bold from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://011702779409" Bold from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://11702779409&version=1" Bold from a metamethod: error Typesetting is not enabled in this DataModel
+PT Serif Regular: error Typesetting is not enabled in this DataModel
+PT Serif Thin from a metamethod: error Typesetting is not enabled in this DataModel
+PT Serif Medium from a metamethod: error Typesetting is not enabled in this DataModel
+PT Serif SemiBold from a metamethod: error Typesetting is not enabled in this DataModel
+PT Serif Bold: error Typesetting is not enabled in this DataModel
+PT Serif ExtraBold from a metamethod: error Typesetting is not enabled in this DataModel
+PT Serif SemiBold Italic from a metamethod: error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Normal wraps error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Italic "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Italic "Join Match" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Italic "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Bold Italic wraps error Typesetting is not enabled in this DataModel
+cloud 11702779409 ExtraBold Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 11702779409 ExtraBold Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 11702779409 ExtraBold Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 11702779409 ExtraBold Normal wraps error Typesetting is not enabled in this DataModel
+cloud 11702779409 Medium Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Medium Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Medium Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 11702779409 Medium Normal wraps error Typesetting is not enabled in this DataModel
+cloud 12187607287 ExtraBold Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 12187607287 ExtraBold Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 12187607287 ExtraBold Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 12187607287 ExtraBold Normal wraps error Typesetting is not enabled in this DataModel
+cloud 12187606624 Bold Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 12187606624 Bold Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 12187606624 Bold Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 12187606624 Bold Normal wraps error Typesetting is not enabled in this DataModel
+cloud 12187365977 ExtraBold Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 12187365977 ExtraBold Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 12187365977 ExtraBold Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 12187365977 ExtraBold Normal wraps error Typesetting is not enabled in this DataModel
+cloud 16658246179 Regular Normal "Hello world, Level 12" error Typesetting is not enabled in this DataModel
+cloud 16658246179 Regular Normal "Join Match" error Typesetting is not enabled in this DataModel
+cloud 16658246179 Regular Normal "x2 +5%" error Typesetting is not enabled in this DataModel
+cloud 16658246179 Regular Normal wraps error Typesetting is not enabled in this DataModel
+cloud face 12187606624 ExtraLight Normal measures as 12187606624 Regular Normal true
+cloud face 12187606624 SemiBold Italic measures as 12187606624 Bold Italic true
+cloud face 12187365977 Thin Normal measures as 12187365977 Regular Normal true
+cloud face 12187365977 Thin Normal measures as 12187365977 Light Normal true
+cloud face 16658246179 Heavy Italic measures as 16658246179 Bold Normal true
+cloud face 11702779409 SemiBold Normal measures as 11702779409 Bold Normal true
+family "rbxassetid://abc" from a metamethod: error Typesetting is not enabled in this DataModel | a call: error Typesetting is not enabled in this DataModel | another weight from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://0" from a metamethod: error Typesetting is not enabled in this DataModel | a call: error Typesetting is not enabled in this DataModel | another weight from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://" from a metamethod: error Typesetting is not enabled in this DataModel | a call: error Typesetting is not enabled in this DataModel | another weight from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://-5" from a metamethod: error Typesetting is not enabled in this DataModel | a call: error Typesetting is not enabled in this DataModel | another weight from a metamethod: error Typesetting is not enabled in this DataModel
+family "rbxassetid://99999999999999999999999" from a metamethod: error Typesetting is not enabled in this DataModel | a call: error Typesetting is not enabled in this DataModel | another weight from a metamethod: error Typesetting is not enabled in this DataModel
+family "RBXASSETID://11702779409" error Typesetting is not enabled in this DataModel
+family " rbxassetid://11702779409" error Typesetting is not enabled in this DataModel
+family "foo://11702779409" error Typesetting is not enabled in this DataModel
+family "11702779409" error Typesetting is not enabled in this DataModel
 size 8 error Typesetting is not enabled in this DataModel
 size 10 error Typesetting is not enabled in this DataModel
 size 13 error Typesetting is not enabled in this DataModel
