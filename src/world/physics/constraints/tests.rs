@@ -129,6 +129,66 @@ fn nextgen_mature_pivots_promote_at_the_measured_signed_gap() {
     }
 }
 
+#[test]
+fn nextgen_mature_rail_stops_use_the_solved_travel_on_both_mobile_ends() {
+    use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
+
+    // Studio 0.749 articulated-stop-edits, both phase-3 takes, edit on frame 9.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+        mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let vm = mlua::Lua::new();
+    crate::lua::start(&vm, &engine).unwrap();
+    super::super::set_test_clock(&engine, Some(3), None);
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local lane = 0
+        for _, name in {"PrismaticConstraint", "CylindricalConstraint"} do
+            for _, fixed in {false, true} do
+                for _, gap in {-3, 0.1, 0.5} do
+                    lane += 1
+                    local j = Instance.new(name)
+                    for side = 0, 1 do
+                        local p = Instance.new("Part")
+                        p.Size, p.Position = Vector3.one, Vector3.new(0, 4, lane)
+                        p.Anchored, p.CanCollide = (side == 0 and fixed), false
+                        p.Parent = workspace
+                        local a = Instance.new("Attachment", p)
+                        if side == 0 then j.Attachment0 = a else j.Attachment1 = a end
+                    end
+                    j.LowerLimit, j.UpperLimit, j.LimitsEnabled = -8, 8, true
+                    j:SetAttribute("Gap", gap)
+                    j.Parent = workspace
+                end
+            end
+        end
+    "#);
+    for _ in 0..8 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+    run(&vm, &engine, r#"
+        for _, j in workspace:GetChildren() do
+            local gap = j:GetAttribute("Gap")
+            if gap then
+                if gap < 0 then j.LowerLimit = -gap else j.UpperLimit = -gap end
+            end
+        end
+    "#);
+    crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+    run(&vm, &engine, r#"
+        local checked = 0
+        for _, j in workspace:GetChildren() do
+            local gap = j:GetAttribute("Gap")
+            if gap then
+                local a, b = j.Attachment0.Parent, j.Attachment1.Parent
+                local relative = b.Position.X - a.Position.X
+                local expected = if gap < 0 then 2.72668266 elseif gap == 0.1 then -0.03486065 else -0.41593465
+                assert(math.abs(relative - expected) < 0.00001, j.ClassName .. " gap " .. gap .. " relative " .. relative)
+                assert(a.AssemblyLinearVelocity.Magnitude < 0.00001 and b.AssemblyLinearVelocity.Magnitude < 0.00001)
+                checked += 1
+            end
+        end
+        assert(checked == 12)
+    "#);
+}
+
 fn check(source: &str) {
     check_solver(None, source);
 }

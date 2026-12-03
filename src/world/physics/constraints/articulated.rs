@@ -440,15 +440,16 @@ impl Source for Articulations {
     fn nextgen_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
         rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut Vec<[BodyId; 2]>) {
         self.0.borrow_mut().connections(step, out, |joint, bodies| {
-            if !joint.is_pivot() { return; }
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
             // Studio 0.749 pivot-rate-gap. A cold mechanism can still be recovering on
             // its second callback. After that recovery ends, an attachment edit uses
             // the actual solved translation of either end (pivot-mature-travel).
-            if !established || joint.recovering_birth {
+            if joint.is_pivot() && (!established || joint.recovering_birth) {
                 joint.recovering_birth = joint.cold_pivot_requests_fine_step(step, bodies);
                 if joint.recovering_birth { rates.push((bodies, 1)); }
             }
+            // Studio 0.749 articulated-stop-edits: the same mature rule distinguishes
+            // the 0.1-stud rail stop from both signs of the 0.5-to-3-stud stops.
             if established && !joint.recovering_birth { corrections.push(bodies); }
         });
     }
