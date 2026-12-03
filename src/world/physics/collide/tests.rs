@@ -897,3 +897,54 @@ fn cooked_tetrahedron_preserves_the_measured_center_at_nonuniform_sizes() {
         }
     }
 }
+
+#[test]
+fn wedge_faces_have_the_measured_contact_count_center_and_area() {
+    // Studio 0.749, Next Generation solver. The cases give the local outward normal,
+    // support height, number of rows, world X/Z centroid and area of the first patch.
+    let half = Vec3::new(2.0, 3.0, 4.0);
+    let wedge = Shape::Wedge { half };
+    let corner = Shape::CornerWedge { half };
+    let floor = block(10.0, 1.0, 10.0);
+    let base = pose(-Vec3::Y);
+    let cases = [
+        (&wedge, -Vec3::Y, 3.0, 4, 0.0, 0.0, 32.0),
+        (&wedge,  Vec3::Z, 4.0, 4, 0.0, 0.0, 24.0),
+        (&wedge, Vec3::new(0.0, 4.0, -3.0), 0.0, 4, 0.0, 0.0, 40.0),
+        (&wedge, -Vec3::X, 2.0, 3, 4.0 / 3.0, -1.0, 24.0),
+        (&wedge,  Vec3::X, 2.0, 3, 4.0 / 3.0,  1.0, 24.0),
+        (&corner, -Vec3::Y, 3.0, 4, 0.0, 0.0, 32.0),
+        (&corner, Vec3::X, 2.0, 3, -4.0 / 3.0, 1.0, 24.0),
+        (&corner, -Vec3::Z, 4.0, 3, 2.0 / 3.0, 1.0, 12.0),
+        (&corner, Vec3::new(-3.0, 2.0, 0.0), 0.0, 3, -1.2018508, 4.0 / 3.0, 28.84441),
+        (&corner, Vec3::new(0.0, 4.0, 3.0), 0.0, 3, 2.0 / 3.0, -5.0 / 3.0, 20.0),
+    ];
+    for (shape, outward, height, count, x, z, area) in cases {
+        let up = -outward.normalize();
+        let tangent = if up.x.abs() < 0.9 { Vec3::X } else { Vec3::Z };
+        let right = (tangent - up * up.dot(tangent)).normalize();
+        let rot = Mat3::from_cols(right, up, right.cross(up)).transpose();
+        for depth in [0.002, 0.3] {
+            let placed = Pose { pos: Vec3::Y * (height - depth), rot };
+            for reverse in [false, true] {
+                let mut m = Manifold::default();
+                let (a, pa, b, pb) = if reverse { (shape, &placed, &floor, &base) } else { (&floor, &base, shape, &placed) };
+                assert!(collide(a, pa, b, pb, 0.0, &mut m));
+                assert_eq!(m.len, count, "{shape:?} {outward:?} at {depth}");
+                let normal = if reverse { -Vec3::Y } else { Vec3::Y };
+                assert!(m.normal.distance(normal) < 2e-5);
+                let points = &mut m.points[..usize::from(count)];
+                let center = points.iter().map(|p| p.pos).sum::<Vec3>() / f32::from(count);
+                assert!(center.distance(Vec3::new(x, -depth * 0.5, z)) < 2e-5);
+                for p in points.iter() { near(p.depth, depth); }
+                points.sort_by(|a, b| {
+                    let polar = |p: &ContactPoint| (p.pos.z - center.z).atan2(p.pos.x - center.x);
+                    polar(a).total_cmp(&polar(b))
+                });
+                let twice_area: f32 = points.iter().zip(points.iter().cycle().skip(1))
+                    .map(|(a, b)| (a.pos - center).cross(b.pos - center).y).sum();
+                near(0.5 * twice_area.abs(), area);
+            }
+        }
+    }
+}
