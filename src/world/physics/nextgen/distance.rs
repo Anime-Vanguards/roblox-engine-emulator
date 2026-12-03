@@ -8,15 +8,26 @@ pub(super) struct ActiveDistance {
     axis: DVec3,
     inverse_radius: f64,
     sign: f64,
+    transverse: [[[f64; 6]; 2]; 2],
+    curvature: f64,
     start_j: [[f64; 6]; 2],
     start_target: f64,
 }
 
 impl ActiveDistance {
-    pub(super) fn new(at: usize, geometry: &DistanceGeometry, eq: &Eq) -> Self {
+    pub(super) fn new(at: usize, geometry: &DistanceGeometry, eq: &Eq, dt: f64) -> Self {
         let gap = geometry.gap.as_dvec3();
         let inverse_radius = gap.length_recip();
-        Self { at, geometry: *geometry, axis: gap * inverse_radius, inverse_radius,
+        let axis = gap * inverse_radius;
+        let tangent = axis.any_orthonormal_vector();
+        let transverse = [tangent, axis.cross(tangent)].map(|tangent| {
+            std::array::from_fn(|end| {
+                let t = if end == 0 { -tangent } else { tangent };
+                let angular = geometry.arms[end].as_dvec3().cross(t);
+                [t.x, t.y, t.z, angular.x, angular.y, angular.z]
+            })
+        });
+        Self { at, geometry: *geometry, axis, inverse_radius, transverse, curvature: dt * inverse_radius,
             sign: if eq.kind == Kind::Normal { -1.0 } else { 1.0 },
             start_j: eq.j, start_target: eq.target }
     }
@@ -54,6 +65,19 @@ impl ActiveDistance {
         // Jv - target evaluates the signed change of radius at the same iterate.
         let speed = radial + self.axis.dot(rotational);
         eq.target = NextGen::jv(local, eq, &local.v) - self.sign * speed + f64::from(self.geometry.target);
+    }
+
+    /// The two transverse point Jacobians factor the positive Hessian of
+    /// axial tension, whose weight is impulse times dt / radius.
+    pub(super) fn add_tension(&self, eqs: &[Eq], mut add: impl FnMut(usize, &Eq, f64)) {
+        let mut row = eqs[self.at];
+        let tension = -self.sign * row.p;
+        if tension <= 0.0 { return; }
+        let weight = self.curvature * tension;
+        for j in &self.transverse {
+            row.j = *j;
+            add(self.at, &row, weight);
+        }
     }
 
     pub(super) fn restore(&self, eqs: &mut [Eq]) {

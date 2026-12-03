@@ -32,6 +32,40 @@ fn frame(vm: &mlua::Lua, engine: &std::rc::Rc<Engine>) {
 }
 
 #[test]
+fn two_taut_ropes_keep_a_light_link_between_its_pin_and_load() {
+    let (vm, engine) = scene(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local function part(x, y, density, anchored)
+            local p = Instance.new("Part")
+            p.Size, p.Position = Vector3.one, Vector3.new(x, y, 0)
+            p.CustomPhysicalProperties = PhysicalProperties.new(density, 0, 0)
+            p.Anchored, p.CanCollide, p.Parent = anchored, false, workspace
+            return p
+        end
+        local function rope(a, b)
+            local c = Instance.new("RopeConstraint")
+            c.Attachment0 = Instance.new("Attachment", a)
+            c.Attachment1 = Instance.new("Attachment", b)
+            c.Length = (a.Position - b.Position).Magnitude
+            c.Parent = a
+        end
+        shared.pin = part(0, 20, 1, true)
+        shared.link = part(0.5, 19, 0.25, false)
+        shared.load = part(0.5, 16, 4, false)
+        rope(shared.pin, shared.link)
+        rope(shared.link, shared.load)
+    "#);
+    for _ in 0..12 {
+        frame(&vm, &engine);
+        run(&vm, &engine, r#"
+            assert((shared.pin.Position - shared.link.Position).Magnitude < 1.3)
+            assert((shared.link.Position - shared.load.Position).Magnitude < 3.2)
+        "#);
+    }
+}
+
+#[test]
 fn torsion_limit_spellings_follow_the_selected_solver() {
     let (vm, engine) = scene(None);
     run(&vm, &engine, r#"
