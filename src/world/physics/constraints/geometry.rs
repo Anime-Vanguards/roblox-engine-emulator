@@ -246,14 +246,22 @@ impl Pair {
     }
 
     pub fn align_axis(&self, reference: Mat3, rows: &mut Rows<'_>) {
-        let (axis, angle) = cross_axis(reference.x_axis, self.frames[1].rot.x_axis, 1e-6, || reference.y_axis);
+        let moving = self.frames[1].rot.x_axis;
         if self.next_generation {
-            let turn = axis * angle.min(self.angular_step());
+            // Studio 0.749, s34 ae_h*/ae_c*: the first pose correction for
+            // a 60-degree bend is 1.14832091 rad. The bending direction has
+            // Jacobian magnitude cos²(angle/2), the other transverse axis 1.
+            // The two-row mean penalty reproduces all eight 5–60° corrections.
+            let bend = reference.x_axis.cross(moving);
+            let direction = bend.normalize_or_zero();
+            let shrink = 0.5 * (1.0 - reference.x_axis.dot(moving).clamp(-1.0, 1.0));
             for normal in [reference.y_axis, reference.z_axis] {
-                rows.lock_error(self.angular(normal), ALIGNMENT, turn.dot(normal));
+                let jacobian = normal - direction * (shrink * direction.dot(normal));
+                rows.lock_error(self.angular(jacobian), ALIGNMENT, bend.dot(normal));
             }
             return;
         }
+        let (axis, angle) = cross_axis(reference.x_axis, moving, 1e-6, || reference.y_axis);
         let turn = axis * angle;
         for normal in [reference.y_axis, reference.z_axis] {
             self.lock_angular(normal, turn.dot(normal), rows);
@@ -375,9 +383,30 @@ mod tests {
         let error = Vec3::from_array(std::array::from_fn(|i| output[i].error.unwrap()));
         assert!((error - Vec3::new(0.0, 0.18, 0.24)).length() < 1e-6);
         assert_eq!(output[3].error, Some(0.0));
-        assert!((output[4].error.unwrap() - 3.0_f32.to_radians()).abs() < 1e-7);
+        assert!((output[4].error.unwrap() - 0.4_f32.sin()).abs() < 1e-7);
         assert_eq!(output[0].jacobian[0].angular, (0.5 * pair.gap()).cross(-Vec3::X));
         assert_eq!(output[0].jacobian[1].angular, (0.5 * pair.gap()).cross(Vec3::X));
+    }
+
+    #[test]
+    fn nextgen_hinge_and_cylinder_bend_with_the_two_transverse_row_penalty() {
+        let mut pair = pair();
+        let mut output = Vec::new();
+        let mut warm = Warm::default();
+        for (degrees, observed) in [(5.0_f32, 0.086973317), (15.0, 0.262237668),
+            (30.0, 0.533605158), (60.0, 1.14832091)] {
+            for axis in [Vec3::Y, Vec3::Z, Vec3::new(0.0, 0.6, -0.8)] {
+                pair.frames[1].rot = Mat3::from_axis_angle(axis, degrees.to_radians());
+                warm.begin(0);
+                output.clear();
+                pair.align_axis(Mat3::IDENTITY, &mut Rows { output: &mut output, warm: &mut warm });
+                let trace: f32 = output.iter().map(|r| r.jacobian[1].angular.length_squared()).sum();
+                let bending: f32 = output.iter().map(|r| r.jacobian[1].angular.dot(axis).powi(2)).sum();
+                let rhs: f32 = output.iter().map(|r| r.error.unwrap() * r.jacobian[1].angular.dot(axis)).sum();
+                let correction = rhs / (bending + (1.0 / 250.0 + 1e-7) * trace / 2.0);
+                assert!((f64::from(correction) - observed).abs() < 4e-7, "{degrees}° around {axis}: {correction}");
+            }
+        }
     }
 
     #[test]
