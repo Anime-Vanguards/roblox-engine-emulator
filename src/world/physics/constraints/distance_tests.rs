@@ -224,30 +224,32 @@ fn coincident_rod_retires_only_free_endpoints_of_an_enabled_connection() {
 
 #[test]
 fn damped_spring_keeps_its_preload_beyond_both_travel_limits() {
-    let (vm, engine) = scene(Some(PhysicsSolver::NextGeneration));
-    run(&vm, &engine, r#"
-        workspace.Gravity = 24
-        shared.springs = {}
-        for i, gap in {2.75, 4.5, 5.25} do
-            local p, spring = shared.fixture("SpringConstraint", 10 * i, gap)
-            local a = spring.Attachment0.Parent
-            a.Anchored = false
-            for _, part in {a, p} do
-                part.Size = Vector3.one * 2
+    // Measure the force on one free pair. Neighbouring moving pairs can
+    // change the iterative solver's stopping point on a shared island.
+    for (gap, expected) in [(2.75, 0.0546594579), (4.5, -0.1099399328), (5.25, -0.0546594579)] {
+        let (vm, engine) = scene(Some(PhysicsSolver::NextGeneration));
+        run(&vm, &engine, &format!("shared.gap = {gap}; shared.expected = {expected}"));
+        run(&vm, &engine, r#"
+            workspace.Gravity = 24
+            local function endpoint(x)
+                local part = Instance.new("Part")
+                part.Size, part.Position = Vector3.one * 2, Vector3.new(x, 100, 4)
                 part.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+                part.CanCollide, part.CanTouch, part.Parent = false, false, workspace
                 part.AssemblyLinearVelocity = -12 * Vector3.yAxis
+                return Instance.new("Attachment", part)
             end
+            local first, second = endpoint(0), endpoint(shared.gap)
+            local spring = Instance.new("SpringConstraint")
             spring.FreeLength, spring.Stiffness, spring.Damping = 4, 64, 256
             spring.MinLength, spring.MaxLength, spring.LimitsEnabled = 3, 5, true
-            shared.springs[i] = {p, a}
-        end
-    "#);
-    for _ in 0..2 { frame(&vm, &engine); }
-    run(&vm, &engine, r#"
-        local expected = {0.0546594579, -0.1099399328, -0.0546594579}
-        for i, pair in shared.springs do
-            local speed = (pair[1].AssemblyLinearVelocity - pair[2].AssemblyLinearVelocity).Z
-            assert(math.abs(speed - expected[i]) < 0.00001, tostring(speed))
-        end
-    "#);
+            spring.Attachment0, spring.Attachment1, spring.Parent = first, second, workspace
+            shared.left, shared.right = first.Parent, second.Parent
+        "#);
+        for _ in 0..2 { frame(&vm, &engine); }
+        run(&vm, &engine, r#"
+            local speed = (shared.right.AssemblyLinearVelocity - shared.left.AssemblyLinearVelocity).X
+            assert(math.abs(speed - shared.expected) < 0.00001, tostring(speed))
+        "#);
+    }
 }
