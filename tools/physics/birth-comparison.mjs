@@ -46,7 +46,9 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 		const group = { ticks, worldPhase, scheduleKey, takes: indices.map(i => i + 1), sessions: [...new Set(indices.map(i => clocks[i].birth.sessionId))], effective: clock ?? null };
 		groups.push(group);
 		if (!effectivePhase(clock,ticks,cohort)) { group.reason = worldPhase == null ? "ree did not confirm the requested birth count" : "ree did not confirm the measured creation residue and callback schedule"; continue; }
-		const result = compareGroup(ticks, indices, cohort);
+		const phaseIndices = [...cohorts.values()].filter(g => worldPhase == null
+			? g.worldPhase == null && g.ticks === ticks : g.worldPhase === worldPhase).flatMap(g => g.indices);
+		const result = compareGroup(ticks, indices, cohort, phaseIndices);
 		group.result = result;
 		assessed.push(group);
 	}

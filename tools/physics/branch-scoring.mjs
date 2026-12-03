@@ -1,78 +1,81 @@
 import { firstBitDifference } from "./precision.mjs";
 import { compare } from "./trace.mjs";
 
-// A and B are labels for the native process history. A take's array index alone says nothing
-// about which other scenarios that Studio process ran before it.
-export function compareNativeBranches(scene, actual, takes, clocks, scoringClass) {
-	if (scoringClass && !["cold-spread", "cold-exact", "repeatable", "unconfirmed"].includes(scoringClass))
-		throw new Error("Unknown fixture scoring class: " + scoringClass);
-	if (scoringClass === "cold-spread") {
-		const result = compare({...scene, strictTrajectory:true}, actual, takes);
-		result.precision.bitExact = false;
-		if (result.status === "exact") result.status = "within-spread";
-		result.branches = {scoringClass, primary:"envelope", split:false, matchesA:null, matchesB:null};
-		return result;
-	}
-	const entries = takes.map((trace,i) => ({ trace, clock: clocks[i] }));
-	const same = (a,b) => !firstBitDifference(a,b,scene.frames);
-	const stable = rows => rows.every(entry => same(entry.trace, rows[0].trace));
-	const cold = entries.filter(({clock}) => clock.order?.ordinal === 0 && clock.order.previousSource === null && clock.order.session);
-	const warm = entries.filter(({clock}) => clock.order?.ordinal > 0 && clock.order.previousSource === scene.hash && clock.order.session);
-	const large = scene.tags.has("chaotic") || scene.tags.has("pile") || scene.tags.has("chain") ||
-		entries.some(({clock}) => clock.bodyCreations?.workspaceEntries >= 30);
+// A and B describe process history in Studio. The position in the fixture array
+// does not identify a fresh session or an immediate repeat.
+export function nativeBranchEvidence(scene, takes, clocks) {
+	const entries = takes.map((trace, i) => ({trace, clock: clocks[i]}));
+	const cold = entries.filter(({clock}) => clock.order?.ordinal === 0 &&
+		clock.order.previousSource === null && clock.order.session);
+	const warm = entries.filter(({clock}) => clock.order?.ordinal > 0 &&
+		clock.order.previousSource === scene.hash && clock.order.session);
+
 	function disagreement(rows) {
-		const reference = rows[0];
 		for (const entry of rows.slice(1)) {
-			const first = firstBitDifference(reference.trace, entry.trace, scene.frames);
-			if (first) return {takes:[reference.clock.take, entry.clock.take], first};
+			const first = firstBitDifference(rows[0].trace, entry.trace, scene.frames);
+			if (first) return {takes: [rows[0].clock.take, entry.clock.take], first};
 		}
 		return null;
 	}
+
+	const difference = disagreement(entries);
 	const coldDifference = disagreement(cold);
-	const warmDifference = disagreement(warm);
-	const repeatable = entries.length >= 2 && (!large || scoringClass === "repeatable") && stable(entries);
-	const primary = cold[0] ?? entries[0];
-	const secondary = warm[0];
-	const result = compare(scene, actual, [primary.trace]);
-	const split = Boolean(!coldDifference && !warmDifference && cold.length && secondary && !same(primary.trace,secondary.trace));
-	const evidence = { scoringClass, primary: cold.length ? "cold" : repeatable ? "repeatable" : "unconfirmed",
-		coldDifference, warmDifference, coldTakes: cold.map(e=>e.clock.take), warmTakes: warm.map(e=>e.clock.take), split, matchesA:null, matchesB:null };
-	result.branches = evidence;
-	if (scoringClass === "unconfirmed" || coldDifference || (scoringClass === "repeatable" && !stable(entries)) || (!cold.length && (!repeatable || scoringClass === "cold-exact"))) {
-		evidence.primary = "unconfirmed";
-		result.status = "error"; result.error = "branch unconfirmed";
+	const coldSessions = new Set(cold.map(e => e.clock.order.session));
+	const warmAlternatives = cold.length ? warm.filter(e => firstBitDifference(e.trace, cold[0].trace, scene.frames)) : [];
+	let scoringClass = "unconfirmed";
+	if (entries.length >= 2 && !difference) scoringClass = "repeatable";
+	else if (coldSessions.size >= 2) {
+		if (coldDifference) scoringClass = "cold-spread";
+		else if (warmAlternatives.length) scoringClass = "cold-exact";
+	}
+	return {scoringClass, difference, coldDifference, cold, warmAlternatives};
+}
+
+export function compareNativeBranches(scene, actual, takes, clocks, evidence = nativeBranchEvidence(scene, takes, clocks)) {
+	const {scoringClass, difference, coldDifference, cold, warmAlternatives} = evidence;
+	const branches = {scoringClass, primary: scoringClass, difference, coldDifference,
+		coldTakes: cold.map(e => e.clock.take), warmTakes: warmAlternatives.map(e => e.clock.take),
+		split: scoringClass === "cold-exact", matchesA: null, matchesB: null};
+	const strict = {...scene, strictTrajectory: true};
+	if (scoringClass === "cold-spread") {
+		const result = compare(strict, actual, takes);
+		result.precision.bitExact = false;
+		if (result.status === "exact") result.status = "within-spread";
+		branches.primary = "envelope";
+		result.branches = branches;
+		return result;
+	}
+
+	// Classify with every native take at this phase. Align trajectories only
+	// with takes recorded on this particular callback schedule.
+	const same = (a, b) => !firstBitDifference(a, b, scene.frames);
+	const primary = scoringClass === "cold-exact" ? takes.find(t => same(t, cold[0].trace)) : takes[0];
+	const result = compare(strict, actual, [primary ?? takes[0]]);
+	result.branches = branches;
+	if (scoringClass === "unconfirmed" || !primary) {
+		branches.primary = "unconfirmed";
+		result.status = "error";
+		result.error = "branch unconfirmed";
 		result.precision.bitExact = false;
 		return result;
 	}
-	const mismatch = firstBitDifference(actual,primary.trace,scene.frames);
-	const complete = trace => trace.alignment?.coverage === "full";
-	result.precision.bitExact = !mismatch && complete(result);
-	evidence.matchesA = complete(result) ? !mismatch : null;
-	if (scoringClass === "cold-exact" && warm.length) {
-		const warmMatches = warm.map(entry => ({take:entry.clock.take, match:same(actual,entry.trace)}));
-		evidence.warmMatches = warmMatches;
-		evidence.split = warm.some(entry => !same(primary.trace,entry.trace));
-		evidence.matchesB = complete(result) && evidence.split ? warmMatches.some(row=>row.match) : null;
-	} else if (split) {
-		const againstB = compare(scene, actual, [secondary.trace]);
-		evidence.matchesB = complete(againstB) ? same(actual,secondary.trace) : null;
+	if (branches.split) branches.primary = "cold";
+	if (result.alignment.coverage !== "full") {
+		result.precision.bitExact = false;
+		return result;
 	}
-	if (split) result.spread = compare(scene, primary.trace, [primary.trace, secondary.trace]).spread;
-	if (result.precision.bitExact) { result.status = "exact"; result.first = null; return result; }
-	if (!complete(result)) return result;
-	result.first = mismatch;
-	result.status = "diverged";
-	if (!scoringClass && large && split) {
-		// A binary32 rounding difference alone does not establish chaotic spread.
-		const separation = compare({...scene, strictTrajectory:true}, secondary.trace, [primary.trace]);
-		if (complete(separation) && separation.status === "diverged") {
-			const envelope = compare(scene, actual, [primary.trace,secondary.trace]);
-			result.spread = envelope.spread;
-			if (complete(envelope) && ["exact","within-spread"].includes(envelope.status)) {
-				result.status = "within-spread"; result.first = null;
-			}
+	const mismatch = firstBitDifference(actual, primary, scene.frames);
+	result.precision.bitExact = !mismatch;
+	branches.matchesA = !mismatch;
+	if (branches.split) {
+		const alternatives = takes.filter(t => warmAlternatives.some(e => same(t, e.trace)));
+		if (alternatives.length) {
+			branches.matchesB = alternatives.some(t => same(actual, t));
+			result.spread = compare(strict, primary, [primary, ...alternatives]).spread;
 		}
 	}
+	result.status = mismatch ? "diverged" : "exact";
+	result.first = mismatch;
 	return result;
 }
 

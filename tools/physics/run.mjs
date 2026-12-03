@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
-import { compareNativeBranches, matchesWarm } from "./branch-scoring.mjs";
+import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
 import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
@@ -477,7 +477,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 		clocks = takeClocks(s,truth,decodedBySide);
 		reference = referenceLocation(truth);
 	}
-	const scoringClass = preparedEntry?.scoringClass ?? truth?.scoringClass;
+	const classes = new Set();
 	const sides = {};
 	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
 		const takes = decodedBySide[side], roleClocks = clocks.map(t => t[side]);
@@ -492,10 +492,15 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 			}
 			return trace;
 		};
-		const compareSelection = (run,indices) => {
+		const phaseEvidence = new Map();
+		const compareSelection = (run,indices,phaseIndices = indices) => {
 			const native = indices.map(i => takes[i]);
-			return solver.name === "nextgen" ? compareNativeBranches(s,actual(run),native,indices.map(i=>roleClocks[i]),scoringClass) :
-				compare(s,actual(run),native);
+			if (solver.name !== "nextgen") return compare(s,actual(run),native);
+			const key = phaseIndices.join(",");
+			if (!phaseEvidence.has(key)) phaseEvidence.set(key, nativeBranchEvidence(s, phaseIndices.map(i=>takes[i]), phaseIndices.map(i=>roleClocks[i])));
+			const evidence = phaseEvidence.get(key);
+			classes.add(evidence.scoringClass);
+			return compareNativeBranches(s,actual(run),native,indices.map(i=>roleClocks[i]),evidence);
 		};
 		sides[side] = compareBirthPhases(roleClocks, requestedPhase,
 			(ticks,group) => {
@@ -518,7 +523,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 					firstCallbackMismatch:mismatch < 0 ? null : {ph:mismatch + 1, measured:group.schedule[mismatch], replay:dt[mismatch]},
 					scheduleConfirmed:Boolean(sameSetup && witness?.setupPosts===group.setupPosts && dt && dt.length===group.schedule.length && mismatch < 0) };
 			},
-			(ticks, indices, group) => compareSelection(replay(group),indices),
+			(ticks, indices, group, phaseIndices) => compareSelection(replay(group),indices,phaseIndices),
 			() => compareSelection(ran,takes.map((_,i)=>i)),
 			() => prepareTimeComparison(s.frames, actual(ran), takes).summary);
 	}
@@ -533,7 +538,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	const distributions = results.map(r => r.outcomeDistribution).filter(Boolean);
 	const target = Math.max(takesCount, ...distributions.map(d => d.targetTakes));
 	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: takesCount, clocks, reference,
-		...(solver.name === "nextgen" ? {scoringClass, matchesBranchB:matchesWarm(results.map(r=>r.branches),results.every(r=>!r.error)),
+		...(solver.name === "nextgen" ? {scoringClass: classes.size === 1 ? [...classes][0] : classes.size ? "mixed" : null, matchesBranchB:matchesWarm(results.map(r=>r.branches),results.every(r=>!r.error)),
 			branchUnconfirmed:results.some(r=>r.branches?.primary === "unconfirmed")} : {}),
 		bitExact:results.every(r=>r.status==="exact"&&r.precision?.bitExact),
 		maxUlp:Object.fromEntries(["position","rotation","linear","angular"].map(k=>{
@@ -682,9 +687,9 @@ export function markdown(report) {
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
 		...(report.distributions ? distributionMarkdown(report.distributions) : []),
-		report.scoreVersion === 2 ? "Branch board v2 uses each fixture’s scoring class. When cold repeats differ, all retained takes at the same clock define the per-frame spread. When cold repeats agree, the board checks exact agreement and reports warm matches separately." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
+		report.scoreVersion >= 2 ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
-		`${report.scoreVersion === 2 ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
+		`${report.scoreVersion >= 2 ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
 		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
@@ -911,7 +916,7 @@ export async function main(argv) {
 		}
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
-		const report = { scoreVersion: solver.name === "nextgen" ? 2 : 1, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
+		const report = { scoreVersion: solver.name === "nextgen" ? 3 : 1, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
 			...(roundTwo ? {timingReference: "round-2"} : {}),
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
 		if (writeScoreboard || opts.json) {
