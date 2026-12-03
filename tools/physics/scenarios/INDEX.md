@@ -455,6 +455,46 @@
 | `nextgen-edge/weld-admission` | Measure the first frame after a preconfigured weld enters Workspace with its endpoints already moving relative to one another. | `weld`, `edit` |
 | `nextgen-edge/weld-in-flight-destroy` | Join two differently moving parts during free flight and destroy the weld eight frames later. | `weld`, `edit` |
 | `nextgen-edge/weld-in-flight-disable` | Join two differently moving parts during free flight and disable the weld eight frames later. | `weld`, `edit` |
+| `nextgen-mech/axial-pulse-1` | An axial impulse enters a free 1-body control in zero gravity. | `island`, `rod` |
+| `nextgen-mech/axial-pulse-2` | An axial impulse enters a free 2-body rod train in zero gravity. | `island`, `rod` |
+| `nextgen-mech/axial-pulse-3` | An axial impulse enters a free 3-body rod train in zero gravity. | `island`, `rod` |
+| `nextgen-mech/axial-pulse-4` | An axial impulse enters a free 4-body rod train in zero gravity. | `island`, `rod` |
+| `nextgen-mech/axial-pulse-50` | An axial impulse enters a free 50-body rod train in zero gravity. | `island`, `rod` |
+| `nextgen-mech/balance-stop-balanced` | A downward impulse disturbs equal sliding weights on a scale with angular stops. | `hinge`, `limit`, `load` |
+| `nextgen-mech/balance-stop-overload` | A pivoted scale hits its angular stop after a 1000:1 pair of sliding weights is disturbed. | `hinge`, `limit`, `load` |
+| `nextgen-mech/belt-crossfeed` | A right-angle transfer drives a parcel off the side of the receiving belt. | `belt`, `friction`, `parcel` |
+| `nextgen-mech/belt-grip-control` | A single horizontal moving surface accelerates a free parcel from rest. | `belt`, `friction` |
+| `nextgen-mech/belt-handoff` | A parcel coasts from a fast belt onto a slower belt across a narrow gap. | `belt`, `friction`, `parcel` |
+| `nextgen-mech/belt-reverse` | The receiving belt reverses underneath a parcel during transfer. | `belt`, `friction`, `parcel` |
+| `nextgen-mech/cable-12-load-1` | A lateral kick reaches the suspended end of a taut 12-segment cable with a 1:1 end-to-link mass ratio. | `rope`, `load` |
+| `nextgen-mech/cable-12-load-1000` | A lateral kick reaches the suspended end of a taut 12-segment cable with a 1000:1 end-to-link mass ratio. | `rope`, `load` |
+| `nextgen-mech/cable-200-load-1` | A lateral kick reaches the suspended end of a taut 200-segment cable with a 1:1 end-to-link mass ratio. | `rope`, `load` |
+| `nextgen-mech/cable-64-load-1000` | A lateral kick reaches the suspended end of a taut 64-segment cable with a 1000:1 end-to-link mass ratio. | `rope`, `load` |
+| `nextgen-mech/convoy-couple` | Two three-cart trains couple while one is moving away. | `island`, `coupler` |
+| `nextgen-mech/convoy-relatch` | After separation a rod relatches under extension to join two moving islands. | `island`, `coupler` |
+| `nextgen-mech/convoy-uncouple` | Releasing the middle rod separates the front carts from a second impulse. | `island`, `coupler` |
+| `nextgen-mech/deck-motor-control` | A grounded motor swings a single vertical link with an offset center of mass. | `hinge`, `motor` |
+| `nextgen-mech/folding-shelves` | Two hinged shelves fold in sequence, dropping a set of loose tiles into a tray. | `cutscene`, `hinge`, `contact`, `chaotic` |
+| `nextgen-mech/footbridge-crossing` | A rolling ball loads successive planks on a flexible double-pinned footbridge. | `bridge`, `hinge`, `contact` |
+| `nextgen-mech/footbridge-hanger-loss` | One of two central roof hangers releases under an off-center load, twisting the articulated deck. | `bridge`, `hinge`, `contact` |
+| `nextgen-mech/footbridge-two-travelers` | Two travelers cross opposite lanes of the same flexible bridge. | `bridge`, `hinge`, `contact` |
+| `nextgen-mech/hoist-1-hold` | A vertical motor lifts a 1:1 suspended load through a short tether. | `prismatic`, `rope`, `load` |
+| `nextgen-mech/hoist-1000-hold` | A vertical motor lifts a 1000:1 suspended load through a short tether. | `prismatic`, `rope`, `load` |
+| `nextgen-mech/hoist-1000-release` | A vertical motor lifts a 1000:1 suspended load and releases the load while the motor continues upward. | `prismatic`, `rope`, `load` |
+| `nextgen-mech/lift-drive-control` | An unloaded vertical slider first holds position under gravity, then accelerates upward. | `prismatic`, `motor` |
+| `nextgen-mech/lift-eject` | A guided fork stops short while a side impulse sends its crate across a gap onto a shelf. | `prismatic`, `platform`, `parcel` |
+| `nextgen-mech/lift-forklift` | A guided fork raises a free crate, brakes, then lowers it back onto its starting supports. | `prismatic`, `platform`, `parcel` |
+| `nextgen-mech/limb-socket-control` | A single limb follows a moving torso through an offset shoulder attachment in free flight. | `ragdoll`, `socket` |
+| `nextgen-mech/linkage-diagonal` | A diagonal tension member catches a driven four-bar as its end-to-end distance grows. | `hinge`, `linkage` |
+| `nextgen-mech/linkage-parallel` | A motor drives a parallelogram carrying a level coupler. | `hinge`, `linkage` |
+| `nextgen-mech/loaded-lift-control` | A vertical slider holds a loose crate at rest, then rises at constant speed without a shelf or support blocks. | `prismatic`, `platform`, `contact` |
+| `nextgen-mech/parcel-ferry` | A shuttle carries a loose parcel across a gap, brakes and reverses with the parcel still aboard. | `game`, `prismatic`, `platform` |
+| `nextgen-mech/ragdoll-stair-landing` | A five-body articulated dummy falls shoulder-first onto a stair flight, then reaches a flat landing. | `ragdoll`, `stairs`, `chaotic` |
+| `nextgen-mech/rolling-key` | A rolling key loads one end of a pivoted beam. Crossing the tilt threshold releases a second ball. | `puzzle`, `hinge`, `contact` |
+| `nextgen-mech/shelf-pivot-control` | One off-center shelf rotates freely about a fixed horizontal pivot under gravity. | `hinge`, `gravity` |
+| `nextgen-mech/spring-buffer-stop` | Two coupled carts roll into a guided spring buffer. The buffer must catch both carts before returning. | `game`, `rod`, `spring` |
+| `nextgen-mech/taut-drop-control` | A unit payload hangs exactly one rope length below a fixed point at the first gravity step. | `rope`, `load` |
+| `nextgen-mech/three-line-catch` | A falling payload exhausts three unequal tethers in sequence. The shortest tether releases after the catch. | `rope`, `load` |
 | `perf-baseline/blast-500` | Knock down two 250-brick walls with an explosion at frame 30. | `perf`, `explosions`, `chaotic` |
 | `perf-baseline/bowl-100` | Roll 100 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
 | `perf-baseline/bowl-1000` | Roll 1,000 balls around a sixteen-sided bowl. | `perf`, `balls`, `chaotic` |
