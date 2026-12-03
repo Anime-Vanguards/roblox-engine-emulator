@@ -76,7 +76,7 @@ impl Velocity {
         }
         // 0.747 control-edge-cases: after a nominal start from rest at 60 Hz, both legacy
         // drives reached 3.999974–3.999976 for a target of 4, then 4 at the next physical step.
-        if self.legacy {
+        if self.legacy && !step.next_generation {
             for row in &mut rows[first..] { row.compliance = 0.0000064; }
         }
     }

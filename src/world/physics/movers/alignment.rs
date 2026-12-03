@@ -105,7 +105,18 @@ impl Alignment {
         if self.rigid {
             if !error.is_finite() { return; }
             if matches!(self.goal, Goal::Position { .. }) {
-                rigid_position(rows, motion, error, dt);
+                rigid_position(rows, motion, error, dt, step.next_generation);
+                return;
+            }
+            if step.next_generation {
+                // Studio 0.749: four starts (one coarse, three fine) moved the
+                // 30° goal by 11.9263°, with zero angular velocity.
+                let correction = error.clamp_length_max(3.0_f32.to_radians());
+                for &axis in &axes[..dimensions] {
+                    let mut row = motion.row(axis, 0.0, [f32::NEG_INFINITY, f32::INFINITY]);
+                    row.error = Some(-axis.dot(correction));
+                    rows.push(row);
+                }
                 return;
             }
             // Studio 0.747 alignment: a rigid 30-degree goal advanced at 12.54808 rad/s
@@ -144,7 +155,7 @@ impl Alignment {
         } else {
             basis.transpose() * wanted.clamp_length_max(self.speed)
         };
-        if let (Some(previous), Limit::Magnitude(torque)) = (self.twist_impulse, self.limit) {
+        if !step.next_generation && let (Some(previous), Limit::Magnitude(torque)) = (self.twist_impulse, self.limit) {
             // Studio 0.747 movers/primary-axis-twist: both tangents reached 16 together.
             // On signed cubes and a 2 × 4 × 6 body, axial friction used about 2% of the
             // preceding physical step’s resultant tangent impulse, opposing either twist sign.
@@ -176,7 +187,7 @@ fn legacy_gains(props: &Props<'_>) -> (f32, f32) {
     (props.number(props.k.p) * scale * scale, d * scale)
 }
 
-fn rigid_position(rows: &mut Vec<Row>, mut motion: Axes, error: Vec3, dt: f32) {
+fn rigid_position(rows: &mut Vec<Row>, mut motion: Axes, error: Vec3, dt: f32, next_generation: bool) {
     // Both Studio 0.747 rigid-position-size modes oppose motion at the common midpoint.
     // At a transverse 24-stud gap the block spun at 0.0041241 rad/s on frame one.
     // A settled rigid-goal-edit arm moved 1.19826245 studs toward a 3-stud goal
@@ -184,10 +195,14 @@ fn rigid_position(rows: &mut Vec<Row>, mut motion: Axes, error: Vec3, dt: f32) {
     let midpoint = motion.pair.driven.pose.pos + 0.5 * error;
     motion.pair.driven.pose.pos = midpoint;
     if let Some(b) = &mut motion.pair.reference { b.pose.pos = midpoint; }
-    let target = error.clamp_length_max(72.0 * dt) / dt;
+    // The 0.749 rigidPosition trace advanced 1.193787 studs over starts of
+    // widths [4,1,1,1]. Its 0.3-stud cap applies to each physical start.
+    let correction = error.clamp_length_max(if next_generation { 0.3 } else { 72.0 * dt });
+    let target = correction / dt;
     let mut block = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| {
         let mut row = motion.row(axis, 0.0, [f32::NEG_INFINITY, f32::INFINITY]);
-        row.position_target = Some(target.dot(axis));
+        if next_generation { row.error = Some(-correction.dot(axis)); }
+        else { row.position_target = Some(target.dot(axis)); }
         row
     });
     Row::use_midpoint_block(&mut block);
@@ -222,6 +237,20 @@ impl Gyro {
         // acceleration at those values. Doubling a capped cube's density preserved its spin.
         let delta = (self.p * error - self.d * (to_local * a.spin)) / 240.0;
         let limit = self.max_acceleration * dt;
+        if step.next_generation {
+            // Studio 0.749 adds three bounded angular rows. BodyGyro's per-axis
+            // ceiling limits angular acceleration, including on the doubled-mass cube.
+            let motion = Axes { pair, at: At::Angular, reaction: false };
+            // In the 0.749 legacy-movers probe the damped cube's next spin
+            // follows the freely decayed spin plus the pre-damping PD increment.
+            let wanted = (to_local * a.spin) * (-0.051295 * dt).exp() + delta;
+            for (i, axis) in columns(a.pose.rot).into_iter().enumerate() {
+                let inertia = axis.dot(step.angular_impulse(a.body, axis));
+                let cap = inertia * limit[i];
+                if cap > 0.0 { rows.push(motion.row(axis, wanted[i], [-cap, cap])); }
+            }
+            return;
+        }
         let increment = if std::mem::take(&mut self.first_start) {
             super::startup::initial_gyro_increment(delta, limit, dt, a.spin == Vec3::ZERO)
         } else {
@@ -243,6 +272,8 @@ fn rotation_error(orientation: Mat3, goal: Mat3) -> Vec3 {
 // Studio 0.747 alignment-gains: four 1/240 s virtual ticks predicted take B at R=5,10,20,40
 // to 0.00058–0.00069% relative acceleration RMS. The cube advanced one frame at the final command.
 // BodyPosition with P=64,D=16 gave 57.81055 e - 14.83508 v, independent of the cube's density.
+// In the 0.749 movers-bounded probe this also predicted every subsequent coarse
+// AlignPosition command within 9e-7 stud/s at R5 and R20 (both takes).
 fn controller(mut error: Vec3, mut velocity: Vec3, p: f32, d: f32, sign: f32, dt: f32, ticks: usize) -> Vec3 {
     for _ in 0..ticks {
         let acceleration = p * error - d * velocity;

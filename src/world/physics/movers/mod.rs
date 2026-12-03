@@ -105,7 +105,11 @@ impl Source for Movers {
                 reached.push(entry.id);
             }
             let emitted = &mut rows[first..];
-            let feedback = if let Some(startup) = &mut entry.startup {
+            // Studio 0.749 solves the authored velocity targets with the shared
+            // bounded-row penalty (spec §13). Only the legacy solver needs a startup correction.
+            let feedback = if step.next_generation {
+                false
+            } else if let Some(startup) = &mut entry.startup {
                 startup.apply(step, pair, cadence.dt, emitted, matches!(entry.drive, Drive::Velocity(_)))
             } else if let Drive::Alignment(align) = &mut entry.drive && let Some(previous) = &mut align.twist_impulse {
                 if emitted.len() < 2 { *previous = 0.0; }

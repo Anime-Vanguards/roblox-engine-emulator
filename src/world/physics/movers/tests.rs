@@ -5,9 +5,16 @@ fn play(source: &str) {
 }
 
 fn play_with_stepping(source: &str, fixed: bool) {
-    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }).unwrap();
+    play_with_solver(source, fixed, None);
+}
+
+fn play_with_solver(source: &str, fixed: bool, physics_solver: Option<crate::PhysicsSolver>) {
+    let engine = Engine::new(Options { physics: true, physics_solver, mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() }).unwrap();
     let lua = mlua::Lua::new();
     crate::lua::start(&lua, &engine).unwrap();
+    if physics_solver == Some(crate::PhysicsSolver::NextGeneration) {
+        super::super::set_test_clock(&engine, Some(1), None);
+    }
     if fixed {
         let saved = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/physics-fixed.rbxlx");
         crate::project::load_snapshot(&engine, &saved, engine.world().game).unwrap();
@@ -27,6 +34,41 @@ fn play_with_stepping(source: &str, fixed: bool) {
         end
     "#;
     crate::world::tests::run(&lua, &engine, &format!("{setup}\n{source}"));
+}
+
+#[test]
+fn movers_nextgen_bounded_and_external_on_the_same_clock() {
+    // Both Studio 0.749 solver-probes/movers-bounded takes have creation residue 1.
+    play_with_solver(r#"
+        local function drive(name, y, props)
+            local p, att = body(V(0,y,0))
+            p.Size = Vector3.one
+            local m = Instance.new(name)
+            for key, value in props do m[key] = value end
+            if m:IsA("Constraint") then m.Attachment0 = att end
+            m.Parent = p
+            return p
+        end
+        local linear = drive("LinearVelocity", 0, {VectorVelocity = 4*X, MaxForce = 20})
+        local angular = drive("AngularVelocity", 3, {AngularVelocity = 4*Y, MaxTorque = 1e6})
+        local align = drive("AlignPosition", 6, {Mode = Enum.PositionAlignmentMode.OneAttachment,
+            Position = V(2,6,0), MaxForce = 1e6, Responsiveness = 20})
+        local force = drive("BodyForce", 9, {Force = 20*X})
+        local old = drive("BodyVelocity", 12, {Velocity = 4*X, MaxForce = 1e5*Vector3.one})
+        step:Wait()
+        near(linear.AssemblyLinearVelocity, 0.583333313*X)
+        near(angular.AssemblyAngularVelocity, 4*Y)
+        near(align.AssemblyLinearVelocity, 4.50187588*X)
+        near(force.AssemblyLinearVelocity, 0.583333313*X)
+        near(old.AssemblyLinearVelocity, 4*X)
+        step:Wait()
+        near(linear.AssemblyLinearVelocity, 0.916666627*X)
+        near(align.AssemblyLinearVelocity, 5.93166065*X)
+        workspace.Gravity = 24
+        step:Wait()
+        step:Wait()
+        near(old.AssemblyLinearVelocity, 4*X)
+    "#, false, Some(crate::PhysicsSolver::NextGeneration));
 }
 
 #[test]
