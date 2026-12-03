@@ -1043,6 +1043,11 @@ impl Physics {
                 self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
                 self.sleep_changed = false;
             }
+            if next_generation && self.sleep.release_unsupported(&mut self.bodies, &mut self.broad,
+                &self.contacts, frame.gravity, &mut self.events) {
+                self.sleep_changed = true;
+                continue;
+            }
             self.broad.find(&self.bodies, frame.dt, solver::MARGIN, updated.then_some(frame.gravity), self.events.touch_groups(state, frame.workspace));
             if next_generation && !self.broad.wake.is_empty() {
                 self.broad.wake.clear();

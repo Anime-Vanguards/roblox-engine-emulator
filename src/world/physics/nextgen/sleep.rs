@@ -147,7 +147,7 @@ mod tests {
         "#);
         for _ in 1..70 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
         run(&vm, &engine, r#"
-            assert(workspace:GetNumAwakeParts() == 0)
+            assert(workspace:GetNumAwakeParts() == 0, "both boxes should be asleep before the size write")
             for _, p in {workspace.Grow,workspace.Shrink} do
                 p:SetAttribute("Rest",p.CFrame)
                 p:SetAttribute("Velocity",p.AssemblyLinearVelocity)
@@ -157,11 +157,11 @@ mod tests {
         "#);
         for _ in 70..=90 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
         run(&vm, &engine, r#"
-            assert(workspace:GetNumAwakeParts() == 0)
+            assert(workspace:GetNumAwakeParts() == 0, "a size-only edit woke a box")
             for _, p in {workspace.Grow,workspace.Shrink} do
-                assert(p.CFrame == p:GetAttribute("Rest"))
-                assert(p.AssemblyLinearVelocity == p:GetAttribute("Velocity"))
-                assert(p.AssemblyMass ~= p:GetAttribute("OldMass"))
+                assert(p.CFrame == p:GetAttribute("Rest"), p.Name .. " moved after its size edit")
+                assert(p.AssemblyLinearVelocity == p:GetAttribute("Velocity"), p.Name .. " lost its retained velocity")
+                assert(p.AssemblyMass ~= p:GetAttribute("OldMass"), p.Name .. " kept its old mass")
             end
             workspace.Shrink:ApplyImpulse(Vector3.new(8,0,0))
             local p = workspace.Grow
@@ -170,9 +170,49 @@ mod tests {
         "#);
         scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
         run(&vm, &engine, r#"
-            assert(workspace.Shrink.Position.X > 0)
-            assert(workspace.Grow.AssemblyLinearVelocity.Y < -1)
-            assert(workspace:GetNumAwakeParts() == 2)
+            assert(workspace.Shrink.Position.X > 0, "the impulse did not move the smaller box")
+            assert(workspace.Grow.AssemblyLinearVelocity.Y < -1, "the resized, repositioned box did not fall")
+            assert(workspace:GetNumAwakeParts() == 2, "both boxes should be awake after the edits")
+        "#);
+    }
+
+    #[test]
+    fn nextgen_sleep_releases_both_loads_when_their_mobile_support_withdraws() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local function part(name, size, pos, anchored)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Anchored = name, size, pos, anchored
+                p.CustomPhysicalProperties = PhysicalProperties.new(1,0,0,1,1)
+                p.Parent = workspace
+            end
+            part("Floor", Vector3.new(128,2,64), Vector3.new(0,-1,0), true)
+            for i, name in {"Base", "LowerLoad", "UpperLoad"} do
+                part(name, Vector3.one * 2, Vector3.new(0,2*i-1,0), false)
+            end
+            part("Control", Vector3.one * 2, Vector3.new(0,1,16), false)
+        "#);
+        for _ in 0..80 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0, "the stack must be asleep before the impulse")
+            for _, p in {workspace.LowerLoad, workspace.UpperLoad, workspace.Control} do
+                p:SetAttribute("Rest", p.CFrame)
+            end
+            local base = workspace.Base
+            base:ApplyImpulse(Vector3.new(8 * base.AssemblyMass, 0, 0))
+        "#);
+        for _ in 0..6 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace.Base.Position.X > 0 and workspace.Base.Position.X < 2)
+            assert(workspace.LowerLoad.CFrame == workspace.LowerLoad:GetAttribute("Rest"))
+            assert(workspace.UpperLoad.CFrame == workspace.UpperLoad:GetAttribute("Rest"))
+        "#);
+        for _ in 0..44 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace.Base.Position.X > 4)
+            assert(workspace.LowerLoad.Position.Y < 1.1, "the lower load stayed suspended")
+            assert(workspace.UpperLoad.Position.Y < 3.2, "the upper load stayed suspended")
+            assert(workspace.Control.CFrame == workspace.Control:GetAttribute("Rest"))
         "#);
     }
 

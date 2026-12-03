@@ -459,6 +459,26 @@ impl Broad {
         self.wake_at(bodies, bodies, body);
     }
 
+    pub fn has_resting_shapes(&self) -> bool { self.resting.root != NONE }
+
+    /// Append sleeping bodies touched by a contact normal pointing against gravity.
+    pub fn resting_loads(&mut self, bodies: &Bodies, body: BodyId, gravity: Vec3) {
+        let m = &bodies.meta[body];
+        let mut manifold = super::collide::Manifold::default();
+        for base in &bodies.shapes[m.shapes.clone()] {
+            if !base.collidable { continue; }
+            self.resting.overlaps(Bounds::of(base), |slot| {
+                let load = &bodies.shapes[slot];
+                if load.body != body && load.collidable && bodies.meta[load.body].world == m.world
+                    && base.allows(load) && !self.exclusions.contains(base.part, load.part)
+                    && super::collide::collide(&base.shape, &base.pose, &load.shape, &load.pose, 0.0, &mut manifold)
+                    && manifold.normal.dot(gravity) < 0.0 {
+                    self.wake.push(load.body);
+                }
+            });
+        }
+    }
+
     /// A transmitter changed on a resting part. The ordinary sweep covers every
     /// awake partner. Only this part looks up its fixed and sleeping neighbours.
     pub fn changed_touches(&mut self, bodies: &Bodies, sleep: &Sleep, parts: &[crate::InstanceId], groups: Option<bool>) {

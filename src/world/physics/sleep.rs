@@ -105,6 +105,39 @@ impl Sleep {
         woke
     }
 
+    pub fn release_unsupported(&mut self, bodies: &mut Bodies, broad: &mut super::broad::Broad,
+        contacts: &super::contact::Contacts, gravity: Vec3, events: &mut Events) -> bool {
+        if gravity == Vec3::ZERO || !broad.has_resting_shapes() { return false; }
+        broad.wake.clear();
+        let mut manifold = super::collide::Manifold::default();
+        for (pair, cache) in &contacts.current {
+            if cache.len == 0 { continue; }
+            let a = &bodies.shapes[pair.0];
+            let b = &bodies.shapes[pair.1];
+            let along = cache.normal.dot(gravity);
+            let (support, load) = if along < 0.0 { (a, b) } else if along > 0.0 { (b, a) } else { continue; };
+            if !self.sleeping(load.body) || self.sleeping(support.body) || bodies.inv_mass[support.body] == 0.0
+                || bodies.meta[support.body].held { continue; }
+            if !super::collide::collide(&support.shape, &support.pose, &load.shape, &load.pose, 0.0, &mut manifold)
+                || manifold.normal.dot(gravity) >= 0.0 {
+                broad.wake.push(load.body);
+            }
+        }
+        // Studio s06/stack5r10: S3 leaves a 0.01136-stud gap on PH45. Solve 955
+        // advances S4 and S5 as one separated island, before contact returns in 956.
+        let mut changed = false;
+        let mut index = 0;
+        while index < broad.wake.len() {
+            let load = broad.wake[index];
+            index += 1;
+            if self.sleeping(load) && self.wake(bodies, load, events) {
+                changed = true;
+                broad.resting_loads(bodies, load, gravity);
+            }
+        }
+        changed
+    }
+
     pub fn recheck(&mut self, bodies: &mut Bodies, id: BodyId, events: &mut Events) -> bool {
         let group = self.group[id];
         if group == NONE { return false; }
