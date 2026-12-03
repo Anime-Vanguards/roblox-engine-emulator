@@ -22,7 +22,7 @@ pub(super) struct Alignment {
     reaction: bool,
     pub(super) rigid: bool,
     pub twist_impulse: Option<f32>,
-    all_axes_tangent: Vec3,
+    pub(super) all_axes_tangents: Option<[Vec3; 2]>,
 }
 
 impl Alignment {
@@ -56,7 +56,7 @@ impl Alignment {
         let primary = matches!(goal, Goal::Orientation { kind: AlignType::Parallel, .. });
         Self { goal, two: !old && props.choice(k.mode) == "TwoAttachment", force_frame, limit, p, d, rigid,
             twist_impulse: primary.then_some(0.0),
-            all_axes_tangent: Vec3::ZERO,
+            all_axes_tangents: None,
             speed: if old || rigid { f32::INFINITY } else { props.number(if angular { k.max_spin } else { k.max_velocity }).max(0.0) },
             reaction: !old && props.boolean(if angular { k.reaction_torque } else { k.reaction_force }) }
     }
@@ -66,7 +66,7 @@ impl Alignment {
         if let (Some(last), Some(impulse)) = (previous.twist_impulse, &mut self.twist_impulse) { *impulse = last; }
         if matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. })
             && matches!(previous.goal, Goal::Orientation { kind: AlignType::All, .. }) {
-            self.all_axes_tangent = previous.all_axes_tangent;
+            self.all_axes_tangents = previous.all_axes_tangents;
         }
     }
 
@@ -184,13 +184,15 @@ impl Alignment {
         }
         if step.next_generation && matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. })
             && let Some(n) = error.try_normalize() && let Limit::Magnitude(torque) = self.limit {
-            // Studio 0.749 AllAxes: one row follows the shortest rotation. The
-            // other two stop transverse spin. Their separate caps retain a tangent
-            // projected from the previous physical start (alignment weak/heavy).
-            let tangent = transported_tangent(n, self.all_axes_tangent);
-            self.all_axes_tangent = tangent;
+            // In both all-axes-torque-frame takes, the goal edit at PH20 selects
+            // the prior tangent farther from the new rotation axis.
+            let [a, b] = self.all_axes_tangents.unwrap_or([Vec3::Y, Vec3::Z]);
+            let previous = if n.dot(a).abs() <= n.dot(b).abs() { a } else { b };
+            let tangent = (previous - n * n.dot(previous)).normalize();
+            let other = n.cross(tangent);
+            self.all_axes_tangents = Some([tangent, other]);
             let speed = wanted.dot(n).clamp(-self.speed, self.speed);
-            Limit::PerAxis(Vec3::splat(torque)).drive(step, rows, motion, &[n, tangent, n.cross(tangent)], Vec3::X * speed, dt);
+            Limit::PerAxis(Vec3::splat(torque)).drive(step, rows, motion, &[n, tangent, other], Vec3::X * speed, dt);
             return;
         }
         let command = if matches!(at, At::Angular) && dimensions == 2 && !step.next_generation {
@@ -230,14 +232,6 @@ impl Alignment {
             rows.push(row);
         }
     }
-}
-
-fn transported_tangent(normal: Vec3, previous: Vec3) -> Vec3 {
-    let projected = normal.cross(previous).cross(normal);
-    if projected.length_squared() > 1e-12 { return projected.normalize(); }
-    let a = normal.abs();
-    let seed = if a.y <= a.x && a.y <= a.z { Vec3::Y } else if a.x <= a.z { Vec3::X } else { Vec3::Z };
-    (seed - normal * seed.dot(normal)).normalize()
 }
 
 fn position_axes(radial: Vec3) -> [Vec3; 3] {

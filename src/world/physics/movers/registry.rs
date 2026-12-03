@@ -1,5 +1,5 @@
 use std::{cell::RefCell, rc::Rc, sync::Arc};
-use glam::{Affine3A, Mat3};
+use glam::{Affine3A, Mat3, Vec3};
 use rustc_hash::FxHashMap;
 use crate::{ClassId, Engine, InstanceId, Reflection, State};
 use crate::world::{frame, joints, world_root_of};
@@ -126,6 +126,11 @@ impl Layout {
 #[derive(Clone, Copy, Default)]
 struct Launch { fired: bool, reached: bool }
 
+enum Suspended {
+    Startup(InstanceId, u8),
+    AllAxes([Option<InstanceId>; 2], [Vec3; 2]),
+}
+
 pub(super) struct Registry {
     pub layout: Layout,
     pub entries: Vec<Entry>,
@@ -133,7 +138,7 @@ pub(super) struct Registry {
     by_id: FxHashMap<InstanceId, usize>,
     launches: FxHashMap<InstanceId, Launch>,
     pub check_reached: Vec<(usize, InstanceId)>,
-    suspended: FxHashMap<InstanceId, (InstanceId, u8)>,
+    suspended: FxHashMap<InstanceId, Suspended>,
     /// Registry index, first row in this source’s solved slice, and row count.
     pub feedback_rows: Vec<(usize, usize, usize)>,
     recheck: Vec<(InstanceId, Kind)>,
@@ -182,10 +187,15 @@ impl Registry {
         let binding = self.layout.binding(&props, kind);
         let launch = self.launches.get(&id).copied().unwrap_or_default();
         let Some(binding) = binding.filter(|_| kind != Kind::RocketPropulsion || launch.fired) else {
-            if kind.sampled_drive() && kind.modern() && !props.boolean(self.layout.keys.enabled)
-                && let Some(&index) = self.by_id.get(&id)
-                && let Some(startup) = &self.entries[index].startup {
-                self.suspended.insert(id, (self.entries[index].binding.first.part, startup.starts));
+            if kind.modern() && !props.boolean(self.layout.keys.enabled)
+                && let Some(&index) = self.by_id.get(&id) {
+                let entry = &self.entries[index];
+                if let Some(startup) = &entry.startup {
+                    self.suspended.insert(id, Suspended::Startup(entry.binding.first.part, startup.starts));
+                } else if let Drive::Alignment(alignment) = &entry.drive
+                    && let Some(axes) = alignment.all_axes_tangents {
+                    self.suspended.insert(id, Suspended::AllAxes(entry.binding.parts(), axes));
+                }
             }
             self.remove(state, id);
             return;
@@ -211,17 +221,21 @@ impl Registry {
             entry.binding = binding;
             index
         } else {
-            let drive = Drive::read(kind, &props);
+            let mut drive = Drive::read(kind, &props);
             let mut flight = Flight::default();
             flight.reset(launch.reached);
             let index = self.entries.len();
             self.by_id.insert(id, index);
             self.activity.subscribe(id, binding);
-            let startup = kind.sampled_drive().then(|| {
-                let starts = self.suspended.remove(&id)
-                    .filter(|(part, _)| *part == binding.first.part).map_or(0, |(_, starts)| starts);
-                Startup::from_starts(starts)
-            });
+            let starts = match self.suspended.remove(&id) {
+                Some(Suspended::Startup(part, starts)) if part == binding.first.part => starts,
+                Some(Suspended::AllAxes(parts, axes)) if parts == binding.parts() => {
+                    if let Drive::Alignment(alignment) = &mut drive { alignment.all_axes_tangents = Some(axes); }
+                    0
+                }
+                _ => 0,
+            };
+            let startup = kind.sampled_drive().then(|| Startup::from_starts(starts));
             self.entries.push(Entry { id, binding, membership: Membership::default(), drive, flight, startup });
             index
         };
