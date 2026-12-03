@@ -1,4 +1,4 @@
--- physics: frames=14 context=server tags=measurement,hinge,ball-socket,universal,cadence
+-- physics: frames=40 context=server tags=measurement,hinge,ball-socket,universal,cadence
 -- Common drift and gravity measure each pair's own physical steps during an initial gap and a later attachment edit.
 game:GetService("Players").CharacterAutoLoads = false
 workspace.Gravity = 96
@@ -47,4 +47,4 @@ end
 for _, kind in { "Hinge", "BallSocket", "Universal" } do
     for _, units in { -20000, 0, 2500, 7500, 20000 } do rig(kind, units, true) end
 end
-PH.run(14)
+PH.run(40)
