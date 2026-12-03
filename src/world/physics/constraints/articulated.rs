@@ -102,6 +102,33 @@ impl Joint {
         }
     }
 
+    fn pivot_requests_fine_step(&self, step: &Step<'_>, bodies: [BodyId; 2]) -> bool {
+        if !matches!(self.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_)) {
+            return false;
+        }
+        let [Some(a), Some(b)] = self.ends.map(|end| {
+            step.part_pose(end.part).map(|p| p.pos + p.rot * end.local.pos)
+        }) else { return false };
+        let gap_squared = a.distance_squared(b);
+        // Studio 0.749 pivot-rate-gap. At the first coarse boundary after one fine start,
+        // signed 0.1875-stud gaps stayed coarse and 0.19 went fine. With three fine starts
+        // the bracket moved to [0.785, 0.7875]. Each preceding capped pin correction
+        // removes about 0.3 * 250/251 stud. The two-start holdout was coarse at 0.4,
+        // fine at 0.5. The independently drifting free body retains its own rate.
+        const BASE_GAP: f32 = 0.1875;
+        const FINE_TRAVEL: f32 = 0.3 * 250.0 / 251.0;
+        if gap_squared <= BASE_GAP * BASE_GAP { return false; }
+        bodies.into_iter().any(|id| {
+            if !step.awake(id) || step.inverse_mass(id) == 0.0 { return false; }
+            let boundary = (0_usize..4).find(|&slice| {
+                let cadence = step.cadence_at(id, slice);
+                cadence.first_slice && cadence.dt >= 4.0 / 240.0
+            }).unwrap_or(4);
+            let recoverable_gap = BASE_GAP + boundary.saturating_sub(1) as f32 * FINE_TRAVEL;
+            gap_squared > recoverable_gap * recoverable_gap
+        })
+    }
+
     fn check_active(&mut self, state: &mut State, engine: &Engine) -> bool {
         // Studio 0.747 joint-coordinate-reads, two takes: disabling or clearing
         // an end acts immediately. A new or restored connection first reports
@@ -156,6 +183,20 @@ struct Registry {
 }
 
 impl Registry {
+    fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>, mut rates: Option<&mut Vec<([BodyId; 2], usize)>>) {
+        self.bind(step);
+        for &slot in &self.running {
+            let joint = &self.joints[slot];
+            if let [Some(a), Some(b)] = joint.bodies {
+                let bodies = [a, b];
+                out.push(Connection { owner: joint.id, bodies });
+                if let Some(requests) = rates.as_deref_mut() && joint.pivot_requests_fine_step(step, bodies) {
+                    requests.push((bodies, 1));
+                }
+            }
+        }
+    }
+
     fn set_running(&mut self, slot: usize, running: bool) {
         let at = &mut self.joints[slot].running_slot;
         if running {
@@ -393,14 +434,11 @@ impl Source for Articulations {
     }
 
     fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
-        let mut registry = self.0.borrow_mut();
-        registry.bind(step);
-        for &slot in &registry.running {
-            let joint = &registry.joints[slot];
-            if let [Some(a), Some(b)] = joint.bodies {
-                out.push(Connection { owner: joint.id, bodies: [a, b] });
-            }
-        }
+        self.0.borrow_mut().connections(step, out, None);
+    }
+
+    fn nextgen_connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>, rates: &mut Vec<([BodyId; 2], usize)>) {
+        self.0.borrow_mut().connections(step, out, Some(rates));
     }
 
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {

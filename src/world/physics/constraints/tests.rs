@@ -1,5 +1,55 @@
 use crate::{Options, world::tests::check_with};
 
+#[test]
+fn nextgen_pivot_gap_selects_its_own_startup_rate() {
+    use crate::{Engine, PhysicsSolver, RunContext, world::tests::run};
+    // Studio 0.749 pivot-rate-gap. Both ends share gravity and transverse speed.
+    // The small-gap pair keeps the free clock; the large-gap pair takes four singles.
+    for (phase, small, large, free_ticks) in [(1, 0.785, 0.7875, 7), (2, 0.4, 0.5, 6), (3, 0.1875, 0.19, 5)] {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(phase), None);
+        run(&vm, &engine, &format!(r#"
+            workspace.Gravity = 96
+            local function body(x, y, ticks)
+                local p = Instance.new("Part")
+                p.Size, p.CanCollide, p.Position = Vector3.one, false, Vector3.new(x, y, 0)
+                p:SetAttribute("Ticks", ticks)
+                p.Parent = workspace
+                p.AssemblyLinearVelocity = Vector3.zAxis * 12
+                return p
+            end
+            body(0, 0, {free_ticks})
+            for i, kind in {{"Hinge", "BallSocket", "Universal"}} do
+                for j, gap in {{{small}, {large}, -{large}}} do
+                    local ticks = if j == 1 then {free_ticks} else 4
+                    local y = i * 4 + j
+                    local a = Instance.new("Attachment", body(-gap / 2, y, ticks))
+                    local b = Instance.new("Attachment", body(gap / 2, y, ticks))
+                    if kind == "Universal" then b.CFrame = CFrame.Angles(0, 0, math.pi / 2) end
+                    local joint = Instance.new(kind .. "Constraint")
+                    joint.Attachment0, joint.Attachment1, joint.Parent = a, b, workspace
+                end
+            end
+        "#));
+        crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            local count = 0
+            for _, p in workspace:GetChildren() do
+                local ticks = p:GetAttribute("Ticks")
+                if ticks then
+                    assert(math.abs(p.Position.Z * 20 - ticks) < 0.0001, tostring(p.Position))
+                    assert(math.abs(p.AssemblyLinearVelocity.Y * -2.5 - ticks) < 0.0001, tostring(p.AssemblyLinearVelocity))
+                    count += 1
+                end
+            end
+            assert(count == 19)
+        "#);
+    }
+}
+
 fn check(source: &str) {
     check_solver(None, source);
 }
