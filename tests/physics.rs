@@ -6,15 +6,14 @@ use std::process::Command;
 #[test]
 fn physics_traces_and_parity() {
     let root = env!("CARGO_MANIFEST_DIR");
-    for args in [
-        vec!["--test", "tools/physics/test.mjs"],
-        vec![
-            "tools/physics/run.mjs",
-            "--ci",
-            "--ree",
-            env!("CARGO_BIN_EXE_ree"),
-        ],
-    ] {
+    // (with REE_PARITY_RECORDS set, the scoreboards also go to physics/ there, one per solver scored, for the parity
+    // page: tools/parity-page)
+    let records = std::env::var_os("REE_PARITY_RECORDS").map(|dir| std::path::PathBuf::from(dir).join("physics").to_string_lossy().into_owned());
+    let mut scores = vec!["tools/physics/run.mjs", "--ci", "--ree", env!("CARGO_BIN_EXE_ree")];
+    if let Some(dir) = &records {
+        scores.extend(["--out", dir.as_str()]);
+    }
+    for args in [vec!["--test", "tools/physics/test.mjs"], scores] {
         let output = Command::new("node")
             .args(&args)
             .current_dir(root)

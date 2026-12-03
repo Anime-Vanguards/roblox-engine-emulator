@@ -336,7 +336,8 @@ test("stopping prints sccache's statistics, and a job in which no server is runn
 });
 
 test("every job sets up the compile cache before it restores the two caches, and stops it after its tests", () => {
-	const jobs = WORKFLOW.split(/^jobs:/m)[1].split(/^  \w+:\r?\n/m).slice(1);
+	// (all but the pages job, which builds nothing: the next test)
+	const jobs = WORKFLOW.split(/^jobs:/m)[1].split(/^  \w+:\r?\n/m).slice(1).filter(job => !job.includes("actions/deploy-pages@"));
 	assert.equal(jobs.length, 3);
 	for (const job of jobs) {
 		const steps = ["compile-cache.mjs start", "Restore the compile cache", "Swatinem/rust-cache@", "cargo test", "compile-cache.mjs stop"];
@@ -344,6 +345,17 @@ test("every job sets up the compile cache before it restores the two caches, and
 		assert(order.every(at => at >= 0), "a job is missing one of the steps");
 		assert.deepEqual(order, [...order].sort((a, b) => a - b));
 	}
+});
+
+test("the pages job publishes the built parity page from main alone, checks out nothing and may write only to Pages", () => {
+	const pages = WORKFLOW.split(/^  pages:\r?\n/m)[1];
+	assert(pages, "a pages job");
+	assert.match(pages, /\(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\) && github\.ref == 'refs\/heads\/main'/);
+	// (a rerun's Pages artifact must not share a name with the first attempt's)
+	assert.match(pages, /name: github-pages-\$\{\{ github\.run_attempt \}\}[\s\S]*artifact_name: github-pages-\$\{\{ github\.run_attempt \}\}/);
+	assert.match(pages, /permissions:\r?\n      pages: write\r?\n      id-token: write\r?\n    environment:/);
+	assert.match(pages, /name: parity-page\r?\n/);
+	assert.doesNotMatch(pages, /actions\/checkout@|run:/);
 });
 
 test("the source checks run once, in the standalone job, before any step that a failed download or restore could skip them with", () => {

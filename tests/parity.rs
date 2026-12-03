@@ -16,6 +16,17 @@ use std::{
 
 static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// Writes what a set of probes printed against the real engine's lines (`[{name, total, missing}]`: expected lines,
+/// and those ree did not print, known differences included) to `$REE_PARITY_RECORDS/probes-<set>.json`, for the parity
+/// page (tools/parity-page). Without the variable nothing is written.
+fn record(set: &str, rows: &[(String, usize, usize)]) {
+    let Some(dir) = std::env::var_os("REE_PARITY_RECORDS") else { return };
+    let rows: Vec<serde_json::Value> = rows.iter().map(|(name, total, missing)| serde_json::json!({ "name": name, "total": total, "missing": missing })).collect();
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("probes-{set}.json")), serde_json::to_string_pretty(&rows).unwrap()).unwrap();
+}
+
 fn scratch_dir(label: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -299,19 +310,23 @@ fn paired_probes_print_what_a_real_server_and_client_printed() {
     }
     let results = run_batch(&scratch, &jobs);
     assert_eq!(results.len(), queued.len());
+    let mut rows = Vec::new();
     for ((name, expected), result) in queued.into_iter().zip(results.iter()) {
         assert_eq!(result["id"].as_str(), Some(name));
         assert_ne!(result["code"].as_i64(), Some(124), "{name}: probe hit its wall-clock cap: {result}");
         let actual = printed_lines(&result["summary"]);
         let allowed: HashSet<&str> =
             known[name].as_array().map(|list| list.iter().filter_map(|entry| entry["line"].as_str()).collect()).unwrap_or_default();
-        for line in missing(&expected, &actual) {
+        let lost = missing(&expected, &actual);
+        rows.push((name.to_string(), expected.len(), lost.len()));
+        for line in lost {
             if !allowed.iter().any(|prefix| line.starts_with(prefix)) {
                 failures.push(format!("{name}: the real engine printed `{line}`"));
             }
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
+    record("loopback", &rows);
     assert!(!names.is_empty(), "no paired probe");
     assert!(failures.is_empty(), "{} new differences from the real engine (node tools/parity/run.mjs --loopback --diff):\n{}", failures.len(), failures.join("\n"));
 }
@@ -412,6 +427,7 @@ fn check(server: bool, real_assets: bool) {
     let checked = queued.len();
     // (the download cache of the batch's state dir: animation/source.rs)
     let fetched = |id: &str| scratch.join("state").join("animations").join(format!("{id}.rbxm")).is_file();
+    let mut rows = Vec::new();
     for ((name, expected, assets), result) in queued.into_iter().zip(results.iter()) {
         assert_eq!(result["id"].as_str(), Some(name));
         assert_ne!(result["code"].as_i64(), Some(124), "{name}: probe hit its wall-clock cap: {result}");
@@ -427,13 +443,18 @@ fn check(server: bool, real_assets: bool) {
         if let Some(prefixes) = physics_off["probes"][name].as_array() {
             allowed.extend(prefixes.iter().filter_map(serde_json::Value::as_str));
         }
-        for line in missing(&expected, &actual) {
+        let lost = missing(&expected, &actual);
+        rows.push((name.to_string(), expected.len(), lost.len()));
+        for line in lost {
             if !allowed.iter().any(|prefix| line.starts_with(prefix)) {
                 failures.push(format!("{name}: the real engine printed `{line}`"));
             }
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
+    if !real_assets {
+        record(side, &rows);
+    }
     if !unfetched.is_empty() {
         eprintln!("{side}: not compared on the real animation assets, which this machine did not fetch (they ran on the stand-ins in tools/parity/animations): {}", unfetched.join(", "));
     }
