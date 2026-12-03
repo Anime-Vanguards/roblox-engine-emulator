@@ -265,7 +265,7 @@ fn ray(shape: &Shape, origin: Vec3, direction: Vec3) -> Option<(f32, Vec3)> {
         Shape::Cylinder { half_len, r } => query::ray_cylinder(origin, direction, *half_len, *r),
         Shape::Wedge { half } => convex::Hull::new(convex::Kind::Wedge, *half).ray(origin, direction),
         Shape::CornerWedge { half } => convex::Hull::new(convex::Kind::CornerWedge, *half).ray(origin, direction),
-        Shape::Hull { .. } => None,
+        Shape::Hull { .. } | Shape::CookedHull { .. } => None,
     }
 }
 

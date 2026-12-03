@@ -9,7 +9,7 @@ pub(super) fn valid(shape: &super::Shape, pose: &super::Pose) -> bool {
         super::Shape::Ball { r } => *r > 0.0 && r.is_finite(),
         super::Shape::Cylinder { r, half_len } => *r > 0.0 && *half_len > 0.0 && r.is_finite() && half_len.is_finite(),
         super::Shape::Box { half } | super::Shape::Wedge { half } | super::Shape::CornerWedge { half }
-        | super::Shape::Hull { scale: half, .. } => half.cmpgt(Vec3::ZERO).all() && half.is_finite(),
+        | super::Shape::Hull { scale: half, .. } | super::Shape::CookedHull { scale: half, .. } => half.cmpgt(Vec3::ZERO).all() && half.is_finite(),
     }
 }
 
