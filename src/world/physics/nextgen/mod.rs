@@ -454,7 +454,7 @@ impl NextGen {
                                     * (f64::from(bodies.inv_mass[id]) + f64::from(spin) / POSITION_ANGULAR);
                                 let correction = bodies.correction.linear[id] + bodies.correction.spin[id].cross(offsets[side]);
                                 let direction = if side == 0 { -1.0 } else { 1.0 };
-                                eq.shift -= direction * f64::from(dt) * f64::from(axis.dot(correction));
+                                eq.shift -= direction * f64::from(bodies.meta[id].last_pose_dt) * f64::from(axis.dot(correction));
                             }
                         }
                     }

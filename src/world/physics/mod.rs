@@ -1226,6 +1226,7 @@ impl Physics {
             if m.through > schedule.slice {
                 let unused = (m.through - schedule.slice) as f32 / 240.0;
                 m.through = schedule.slice;
+                m.last_pose_dt = (m.last_pose_dt - unused).max(0.0);
                 b.pos[id] -= (b.velocity.linear[id] + b.correction.linear[id]) * unused;
                 let spin = b.velocity.spin[id] + b.correction.spin[id];
                 if spin != Vec3::ZERO { b.rotate(id, Quat::from_scaled_axis(-spin * unused)); }

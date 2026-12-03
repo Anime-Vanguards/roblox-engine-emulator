@@ -54,6 +54,8 @@ pub(super) struct Assembly {
     pub recheck: bool,
     pub resized_asleep: bool,
     pub keep_resize_asleep: bool,
+    /// Duration applied to the last integrated pose correction, including any rate-change trim.
+    pub last_pose_dt: f32,
     pub predicted: Motion,
     pub start: Vec3,
     pub start_rot: Quat,
@@ -323,7 +325,7 @@ impl Bodies {
             root, mass: body.mass, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
             first, anchored, refresh: true, prepared: false, near: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, flight_end: 0, contact: false, constrained: false, held: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
-            flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO,
+            last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO,
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None },
         });
         put(&mut self.pos, id, body.centre);
@@ -504,6 +506,7 @@ impl Bodies {
     }
 
     pub fn integrate_pose_from(&mut self, id: BodyId, origin: Vec3, position_dt: f32, dt: f32) {
+        self.meta[id].last_pose_dt = position_dt;
         self.pos[id] = origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt;
         let spin = self.velocity.spin[id];
         let mut turn = Quat::from_scaled_axis((spin + self.correction.spin[id]) * dt);

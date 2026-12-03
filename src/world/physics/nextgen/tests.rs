@@ -238,7 +238,11 @@ fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
         bodies.meta[id].near = id == load;
         bodies.place_shapes(id);
     }
-    bodies.correction.linear[base] = Vec3::Y * (-0.000093262755 / dt);
+    // Represent the measured displacement on a fine support clock while the
+    // load takes a coarse start. Both rates must give the same contact target.
+    let support_dt = 1.0 / 240.0;
+    bodies.meta[base].last_pose_dt = support_dt;
+    bodies.correction.linear[base] = Vec3::Y * (-0.000093262755 / support_dt);
     bodies.apply_gravity(load, gravity, dt);
     let mut contacts = Contacts::default();
     let mut islands = Islands::default();
