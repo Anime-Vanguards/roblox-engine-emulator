@@ -403,6 +403,26 @@ pub fn install(engine: &Rc<Engine>) {
     // derived_changed.luau; ree kept the two apart, so a BrickColor write never reached the part's colour).
     color_view(&mut derive_wrapper(&mut views, &mut derive), "BasePart", "BrickColor", "Color", &reflection, part_brick_color);
 
+    // A Sound's Pitch is its PlaybackSpeed's deprecated name, which Roblox's RbxCharacterSounds writes (measured, a 0.747 client:
+    // tools/parity/probes/sound_pitch.luau): it reads PlaybackSpeed; a write of either name stores PlaybackSpeed, held to 0..20 as a
+    // float32 (a number's text counts, other text and nil change nothing), and fires Pitch's events, then PlaybackSpeed's.
+    let identity: ReadFn = Rc::new(|value| value.cloned().unwrap_or(Value::Nil));
+    let speed = name_of("PlaybackSpeed");
+    let write: WriteFn = Rc::new(move |state, reflection, hooks, id, value| {
+        let number = match &value {
+            Value::Number(number) => *number,
+            Value::String(text) => match std::str::from_utf8(text.as_bytes()).ok().and_then(|text| text.trim().parse::<f64>().ok()) {
+                Some(number) => number,
+                None => return,
+            },
+            _ => return,
+        };
+        if let (Some(speed), false) = (speed, number.is_nan()) {
+            raw_set(state, reflection, hooks, id, speed, Value::Number(f64::from(number.clamp(0.0, 20.0) as f32)));
+        }
+    });
+    derive(&mut views, "Sound", "Pitch", "PlaybackSpeed", ViewEvents::Before, identity, write);
+
     // Measured: Transparency reads BackgroundTransparency; on text objects writing it also sets
     // TextTransparency (events: TextTransparency, BackgroundTransparency; none for Transparency).
     let identity: ReadFn = Rc::new(|value| value.cloned().unwrap_or(Value::Nil));

@@ -1,0 +1,18 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+new: Pitch 1 PlaybackSpeed 1 Changed  signals 
+Pitch 1.85: Pitch 1.8500000238418579 PlaybackSpeed 1.8500000238418579 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+PlaybackSpeed 0.5: Pitch 0.5 PlaybackSpeed 0.5 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+Pitch 0.5 again: Pitch 0.5 PlaybackSpeed 0.5 Changed  signals 
+Pitch then PlaybackSpeed 1.6: Pitch 1.6000000238418579 PlaybackSpeed 1.6000000238418579 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+Pitch -1: Pitch 0 PlaybackSpeed 0 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+Pitch 0: Pitch 0 PlaybackSpeed 0 Changed  signals 
+Pitch 0.001: Pitch 0.0010000000474974513 PlaybackSpeed 0.0010000000474974513 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+Pitch 25: Pitch 20 PlaybackSpeed 20 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+Pitch 1000: Pitch 20 PlaybackSpeed 20 Changed  signals 
+Pitch 0.33333333333333331: Pitch 0.3333333432674408 PlaybackSpeed 0.3333333432674408 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+PlaybackSpeed 1e9: Pitch 20 PlaybackSpeed 20 Changed Pitch,PlaybackSpeed signals Pitch,PlaybackSpeed
+clone 20 20
+string ok 2
+text ok 
+nil ok 
