@@ -683,8 +683,12 @@ pub(crate) fn world_reach(solid: &Solid) -> (Vec3, Vec3) {
 /// In both 0.747 query-cross takes, a 128-stud tetrahedron was found at x=90 and missed
 /// at x=-40 by both bounds queries. A same-size ApplyMesh moved an offset cube across x=0.
 fn mesh_bounds(state: &State, solid: &Solid) -> Option<Solid> {
+    surface_bounds(state, solid, false)
+}
+
+fn surface_bounds(state: &State, solid: &Solid, cooked: bool) -> Option<Solid> {
     let Shape::Box(half) = solid.shape else { return None };
-    let (offset, size) = crate::meshes_collision::query_bounds(state, solid.part, half * 2.0)?;
+    let (offset, size) = crate::meshes_collision::local_bounds(state, solid.part, half * 2.0, cooked)?;
     let mut bounds = *solid;
     bounds.frame.translation = solid.frame.transform_point3(offset).into();
     bounds.shape = Shape::Box(size * 0.5);
@@ -694,6 +698,36 @@ fn mesh_bounds(state: &State, solid: &Solid) -> Option<Solid> {
 pub(crate) fn mesh_reach(state: &State, solid: &Solid) -> Option<(Vec3, Vec3)> {
     let bounds = mesh_bounds(state, solid)?;
     Some((frame::translation(&bounds.frame), box_extent(&bounds.frame, bounds.half_extents() * 2.0)?))
+}
+
+pub(crate) fn touch_reach(state: &State, solid: &Solid) -> (Vec3, Vec3) {
+    if state.physics.as_deref().is_some_and(super::physics::Physics::next_generation) {
+        world_reach(&surface_bounds(state, solid, true).unwrap_or(*solid))
+    } else {
+        mesh_reach(state, solid).unwrap_or_else(|| world_reach(solid))
+    }
+}
+
+fn rounded_surface(state: &State, solid: &Solid) -> bool {
+    matches!(solid.shape, Shape::Box(_)) && crate::meshes_collision::has_hull_bounds(state, solid.part)
+}
+
+/// At three ball radii the horizontal triangle stops at radius + 0.02 in both
+/// query orders. Tilting the same triangle lets the rounded contact decide.
+pub(in crate::world) fn sphere_meets_mesh_bounds(state: &State, a: &Solid, b: &Solid) -> bool {
+    let (ball, radius, mesh) = match (a.shape, b.shape) {
+        (Shape::Ball(r), Shape::Box(_)) => (a, r, b),
+        (Shape::Box(_), Shape::Ball(r)) => (b, r, a),
+        _ => return true,
+    };
+    sphere_meets_mesh_at(state, frame::translation(&ball.frame), radius, mesh)
+}
+
+pub(in crate::world) fn sphere_meets_mesh_at(state: &State, ball: Vec3, radius: f32, mesh: &Solid) -> bool {
+    let Some(bounds) = mesh_bounds(state, mesh) else { return true };
+    let (center, half) = world_reach(&bounds);
+    let gap = (ball - center).abs() - half - Vec3::splat(radius);
+    gap.cmple(Vec3::splat(0.02)).all()
 }
 
 /// Where a ray from `origin` along `direction` (its length the reach) first enters `solid`, or a sphere of radius `grow` swept along
@@ -1725,7 +1759,8 @@ fn overlapping(engine: &Engine, world: InstanceId, filter: Filter, center: Vec3,
         let mut parts = Vec::new();
         for (part, entry) in near {
             if !keep(&state, &entry.solid) || clamp.is_some_and(|(lo, hi)| {
-                let bounds = if bounds_query { mesh_bounds(&state, &entry.solid) } else { None };
+                let cooked = !bounds_query && state.physics.as_deref().is_some_and(super::physics::Physics::next_generation);
+                let bounds = if bounds_query { mesh_bounds(&state, &entry.solid) } else if cooked { surface_bounds(&state, &entry.solid, true) } else { None };
                 !meets(&bounds.unwrap_or(entry.solid), lo, hi)
             }) {
                 missed += 1;
@@ -1970,16 +2005,31 @@ pub fn install(engine: &Rc<Engine>) {
         let part = base_part(engine, part, "Part parameter must be BasePart")?;
         let params = params_argument(engine, args, 2, Params::Overlap)?;
         let filter = take_filter(engine, world, Params::Overlap, &params);
-        let query = solid(&engine.state.borrow(), engine, part);
+        let (query, next_generation, rounded, bounds) = {
+            let state = engine.state.borrow();
+            let query = solid(&state, engine, part);
+            let next_generation = state.physics.as_deref().is_some_and(super::physics::Physics::next_generation);
+            let bounds = if next_generation { surface_bounds(&state, &query, true).as_ref().map(world_reach) } else { None };
+            (query, next_generation, next_generation && rounded_surface(&state, &query), bounds)
+        };
         // (its walk over the part's world box grown a little: PART_QUERY_GROWTH)
-        let (center, extent) = match query.shape {
-            Shape::Ball(radius) => (frame::translation(&query.frame), sphere_extent(radius)),
-            _ => (frame::translation(&query.frame), box_extent(&query.frame, query.half_extents() * 2.0)),
+        let (center, extent) = match bounds {
+            Some((center, half)) => (center, Some(half)),
+            None => match query.shape {
+                Shape::Ball(radius) => (frame::translation(&query.frame), sphere_extent(radius)),
+                _ => (frame::translation(&query.frame), box_extent(&query.frame, query.half_extents() * 2.0)),
+            },
         };
         let extent = extent.map(|extent| extent + Vec3::splat(PART_QUERY_GROWTH));
         // (its own fitted prices cover its walk: QUERY_PART_EXACT, QUERY_PART_SIZE; not measured apart; each part met as its own
         // shape, a wedge's too: overlaps_part)
-        let parts = overlapping(engine, world, filter, center, extent, false, |_, s| s.part != part && overlaps_part(s, &query));
+        let parts = overlapping(engine, world, filter, center, extent, false, |state, s| {
+            if s.part == part { return false; }
+            if next_generation && (rounded || rounded_surface(state, s)) {
+                return super::physics::events::parts_overlap(state, &query, s, true);
+            }
+            overlaps_part(s, &query)
+        });
         // (its own work grows with the query part's box: cost.rs QUERY_PART_SIZE)
         let box_size = query.half_extents() * 2.0;
         let area = 2.0 * (box_size.x * box_size.y + box_size.y * box_size.z + box_size.z * box_size.x);

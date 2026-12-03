@@ -382,14 +382,20 @@ pub(crate) fn mass(state: &State, part: InstanceId, size: Vec3, density: f32) ->
 
 /// The saved bounds can extend many grid cells past the part's nominal box.
 pub(crate) fn query_bounds(state: &State, part: InstanceId, size: Vec3) -> Option<(Vec3, Vec3)> {
+    local_bounds(state, part, size, false)
+}
+
+pub(crate) fn local_bounds(state: &State, part: InstanceId, size: Vec3, cooked: bool) -> Option<(Vec3, Vec3)> {
     let meshes = state.mesh_collision.as_ref()?;
     let source = meshes.source(state, part)?;
-    match source.collision_bounds()? {
+    let bounds = if cooked && matches!(&source.input, Input::Empty) { Bounds::Part } else { source.collision_bounds()? };
+    match bounds {
         Bounds::Part => Some((Vec3::ZERO, size.max(Vec3::splat(0.05)))),
         Bounds::Local { min, max } => {
             let (_, scale) = meshes.dimensions(state, part, &source, size)?;
             let centre = (min * 0.5 + max * 0.5) * scale;
             let extent = (max - min) * scale;
+            let extent = if cooked { extent * core_fraction(size) + Vec3::splat(2.0 * Shape::CONTACT_RIM) } else { extent };
             (centre.is_finite() && extent.is_finite()).then_some((centre, extent))
         }
     }
@@ -399,6 +405,11 @@ pub(crate) fn query_bounds(state: &State, part: InstanceId, size: Vec3) -> Optio
 /// appeared, a world of primitive parts can keep its existing cast for the whole traversal.
 pub(crate) fn has_indexed_meshes(state: &State) -> bool {
     state.mesh_collision.as_ref().is_some_and(|meshes| meshes.empty.get().is_some() || !meshes.parts.borrow().is_empty())
+}
+
+pub(crate) fn has_hull_bounds(state: &State, part: InstanceId) -> bool {
+    state.mesh_collision.as_ref().and_then(|meshes| meshes.source(state, part))
+        .and_then(|source| source.collision_bounds()).is_some_and(|bounds| matches!(bounds, Bounds::Local { .. }))
 }
 
 pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(Rc<[Piece]>, Vec3)> {
@@ -417,13 +428,18 @@ pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(R
     Some((pieces.clone()?, scale))
 }
 
+fn core_fraction(size: Vec3) -> Vec3 {
+    let rim = Vec3::splat(Shape::CONTACT_RIM);
+    (size - rim * 2.0).max(Vec3::ZERO) / size.max(rim)
+}
+
 fn cooked_colliders(pieces: &[Piece], size: Vec3, scale: Vec3, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
     // On the 0.749 inclined tetrahedron and sheet, the first correction used a .05-stud rim.
     // The disjoint union shrinks about the bounds of all its pieces taken together.
     let Some((lo, hi)) = pieces.iter().map(|p| (p.centre - p.half, p.centre + p.half))
         .reduce(|(lo, hi), (min, max)| (lo.min(min), hi.max(max))) else { return };
     let rim = Vec3::splat(Shape::CONTACT_RIM);
-    let fraction = (size - rim * 2.0).max(Vec3::ZERO) / size.max(rim);
+    let fraction = core_fraction(size);
     let core_scale = scale * fraction;
     let pos = (lo * 0.5 + hi * 0.5) * (scale * (Vec3::ONE - fraction));
     if !pos.is_finite() { return; }
