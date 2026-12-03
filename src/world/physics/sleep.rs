@@ -93,6 +93,7 @@ impl Sleep {
         while current != NONE {
             self.detach_rider(current);
             self.group[current] = NONE;
+            bodies.meta[current].woke_since_prepare = true;
             bodies.meta[current].recheck = keep_quiet;
             bodies.meta[current].rate_change = rate_change;
             if !keep_quiet { bodies.meta[current].quiet = 0.0; }

@@ -1,4 +1,368 @@
-use super::rows::Clock;
+use super::rows::{Clock, RateChange, SourceChange};
+
+/// The solved-speed brackets from 0.749 s16–s17 and the free PH5 writes
+/// intersect between 0.774338 and 0.774433 radians per physical start.
+const ROTATION_STEP: f64 = 0.77439;
+
+/// Studio 0.749 gravity-off-midflight: after a PreSimulation gravity edit the
+/// two half starts used the old gravity, then the new one. The coarse
+/// gravity-pulse control used the old value for its only start.
+/// A swept contact can discard either the free prediction or the integrated path.
+#[derive(Default)]
+pub(super) struct GravitySamples {
+    last_y: Option<f32>,
+    predicted: bool,
+    integrated: bool,
+}
+
+impl GravitySamples {
+    pub fn begin(&mut self) {
+        self.predicted = false;
+        self.integrated = false;
+    }
+
+    fn sample(last_y: Option<f32>, started: &mut bool, current: glam::Vec3) -> glam::Vec3 {
+        let y = if *started { current.y } else { last_y.unwrap_or(current.y) };
+        *started = true;
+        glam::Vec3::new(current.x, y, current.z)
+    }
+
+    pub fn predict(&mut self, current: glam::Vec3) -> glam::Vec3 {
+        Self::sample(self.last_y, &mut self.predicted, current)
+    }
+
+    pub fn integrate(&mut self, current: glam::Vec3) -> glam::Vec3 {
+        Self::sample(self.last_y, &mut self.integrated, current)
+    }
+
+    pub fn finish(&mut self, current: glam::Vec3, integrated: bool) {
+        let stepped = if integrated { self.integrated } else { self.predicted };
+        if stepped { self.last_y = Some(current.y); }
+    }
+}
+
+impl super::Physics {
+    /// Studio 0.749 s16: writing velocity or pose can hold a resting island at a faster rate.
+    /// An equal impulse wakes it and changes its velocity while retaining its normal clock.
+    pub(super) fn note_rate_write(&mut self, id: super::body::BodyId) {
+        if self.next_generation() && self.bodies.inv_mass[id] > 0.0 {
+            self.rate_writes.add(self.bodies.meta[id].root);
+        }
+    }
+
+    pub(super) fn apply_rate_writes(&mut self, first: usize) {
+        for &root in &self.rate_writes.items {
+            let Some(id) = self.bodies.find(root) else { continue };
+            let m = &mut self.bodies.meta[id];
+            m.rate_change = super::rows::RateChange::aligned_hold(first, m.rate_change);
+        }
+    }
+
+    pub(super) fn nextgen_rates(&mut self, frame: super::Frame<'_>) {
+        self.rate_members.clear();
+        let bodies = &mut self.bodies;
+        let islands = &mut self.islands;
+        for pair in &self.broad.pairs {
+            let ends = [bodies.shapes[pair.0].body, bodies.shapes[pair.1].body];
+            rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Contact, 4);
+        }
+        // In the two Studio 0.749 rope-mixed-starts takes, both ends of a
+        // slack cable shared the faster end's clock before either felt tension.
+        let connections = self.sources.connections.iter().map(|edge| (edge.bodies, 4));
+        let faster = self.sources.requested_rates.iter().copied().filter(|(_, stride)| matches!(stride, 1 | 2));
+        for (ends, stride) in connections.chain(faster) {
+            rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Source, stride);
+        }
+        for &id in &self.rate_members {
+            let root = islands.root(id);
+            let stride = if frame.fixed { 1 } else { bodies.meta[id].stride.min(nextgen_stride(bodies, id)) };
+            islands.stride[root] = islands.stride[root].min(stride);
+            islands.rate_change[root] = islands.rate_change[root].max(bodies.meta[id].rate_change);
+            let previous = bodies.meta[id].last_source_width;
+            if previous != 0 && (bodies.meta[root].last_source_width == 0 || previous < bodies.meta[root].last_source_width) {
+                bodies.meta[root].last_source_width = previous;
+            }
+            bodies.meta[root].requested_source_width = bodies.meta[root].requested_source_width.min(bodies.meta[id].requested_source_width);
+        }
+        let recovery = &mut self.sources.correction_rates;
+        recovery.begin(bodies, islands);
+        for &id in &self.rate_members {
+            let root = islands.root(id);
+            let previous = usize::from(bodies.meta[root].last_source_width);
+            let requested = recovery.source_limit(root, bodies.meta[root].requested_source_width);
+            let normal = Clock::new(islands.stride[root], islands.rate_change[root]);
+            let current = normal.stride_at(frame.schedule.first);
+            let m = &mut bodies.meta[id];
+            m.stride = normal.stride.min(requested);
+            m.rate_change = islands.rate_change[root];
+            let clock = Clock::new(m.stride, m.rate_change);
+            m.source_change = if previous == 0 { None }
+                else if requested < previous.min(current) {
+                    Some(clock.promote_after_start(frame.schedule.first, previous.min(current)))
+                } else { clock.rejoin_after(frame.schedule.first, previous) };
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RateLink { Free, Contact, IndependentDrive, Source }
+
+impl RateLink {
+    pub fn has_source(self) -> bool { matches!(self, Self::IndependentDrive | Self::Source) }
+}
+
+#[derive(Default)]
+pub(super) struct CorrectionRates {
+    pub inputs: super::rows::CorrectionRateInputs,
+    roots: Vec<super::body::BodyId>,
+    recovering: Vec<RecoveringComponent>,
+}
+
+struct RecoveringComponent {
+    root: super::body::BodyId,
+    next_width: Option<usize>,
+}
+
+impl CorrectionRates {
+    fn begin(&mut self, bodies: &super::Bodies, islands: &mut super::Islands) {
+        self.recovering.clear();
+        for &id in &self.inputs.initially_fine {
+            if !bodies.live(id) || !bodies.meta[id].prepared || bodies.meta[id].held || bodies.inv_mass[id] == 0.0 { continue; }
+            let root = islands.root(id);
+            if islands.stride[root] > 1 && bodies.meta[root].requested_source_width > 1 {
+                self.recovering.push(RecoveringComponent { root, next_width: None });
+            }
+        }
+        self.recovering.sort_unstable_by_key(|group| group.root);
+        self.recovering.dedup_by_key(|group| group.root);
+    }
+
+    fn component(&self, root: super::body::BodyId) -> Option<usize> {
+        self.recovering.binary_search_by_key(&root, |group| group.root).ok()
+    }
+
+    pub fn source_limit(&self, root: super::body::BodyId, requested: u8) -> usize {
+        if self.component(root).is_some() { 1 } else { usize::from(requested) }
+    }
+
+    /// In both r1 rigid-position-size recordings the three-stud drive takes
+    /// three fine starts and the aligned coarse start within the third callback.
+    /// Test the correction that was actually delivered on the fine step.
+    pub fn release(&mut self, bodies: &mut super::Bodies, islands: &mut super::Islands, tick: super::Substep) -> bool {
+        if self.recovering.is_empty() { return false; }
+        for group in &mut self.recovering { group.next_width = None; }
+        for &id in &bodies.awake {
+            let root = islands.root(id);
+            let Some(i) = self.component(root) else { continue };
+            let m = &bodies.meta[id];
+            let group = &mut self.recovering[i];
+            let width = group.next_width.get_or_insert(islands.stride[root]);
+            if *width == 1 { continue; }
+            if m.clock().starting(tick.index) != Some(1)
+                || super::rows::correction_requests_fine_step(bodies.velocity.linear[id] * tick.dt, bodies.correction.linear[id] * tick.dt) {
+                *width = 1;
+            } else {
+                *width = (*width).min(usize::from(m.requested_source_width)).min(nextgen_stride(bodies, id));
+            }
+        }
+        if !self.recovering.iter().any(|group| group.next_width.is_some_and(|width| width > 1)) { return false; }
+        for &id in &bodies.awake {
+            let Some(i) = self.component(islands.root(id)) else { continue };
+            let Some(width) = self.recovering[i].next_width.filter(|&width| width > 1) else { continue };
+            let m = &mut bodies.meta[id];
+            m.stride = width;
+            let clock = Clock::new(width, m.rate_change);
+            m.source_change = Some(clock.rejoin_after_start(tick.index, 1));
+        }
+        self.recovering.retain(|group| group.next_width.is_none_or(|width| width == 1));
+        true
+    }
+
+    /// Studio 0.749 mature pivot and rod edits: both ends keep the impulse of
+    /// the old physical start. A large solved correction on either mobile end
+    /// makes the connected bodies start again on the next fine tick.
+    pub fn promote(&mut self, bodies: &mut super::Bodies, islands: &mut super::Islands,
+        members: &[super::body::BodyId], tick: super::Substep, contacts: bool) -> bool {
+        self.roots.clear();
+        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3| {
+            let m = &bodies.meta[id];
+            if m.first || !m.prepared || m.held || bodies.inv_mass[id] == 0.0 { return false; }
+            let Some((width, dt)) = tick.duration(m.clock()) else { return false };
+            width > 1 && super::rows::correction_requests_fine_step(velocity * dt, correction * dt)
+        };
+        // Studio's ten-box stack crosses the travel threshold on its coarse
+        // PH8 solve and takes three more fine starts. The five-box stack stays coarse.
+        if contacts {
+            for &id in members {
+                let m = &bodies.meta[id];
+                if m.valid && m.rate_link == RateLink::Contact && m.contact
+                    && requests(id, bodies.velocity.linear[id], bodies.correction.linear[id]) {
+                    self.roots.push(islands.root(id));
+                }
+            }
+        }
+        for (edges, velocity, correction) in [
+            (&self.inputs.linear, &bodies.velocity.linear, &bodies.correction.linear),
+            (&self.inputs.angular, &bodies.velocity.spin, &bodies.correction.spin),
+        ] {
+            for &[a, b] in edges {
+                if !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world { continue; }
+                for id in [a, b] {
+                    if requests(id, velocity[id], correction[id]) {
+                        self.roots.push(islands.root(id));
+                        break;
+                    }
+                }
+            }
+        }
+        if self.roots.is_empty() { return false; }
+        self.roots.sort_unstable();
+        self.roots.dedup();
+        for &id in members {
+            if !bodies.live(id) || self.roots.binary_search(&islands.root(id)).is_err() { continue; }
+            let m = &mut bodies.meta[id];
+            let clock = m.clock();
+            if let Some((width, _)) = tick.duration(clock) && width > 1 {
+                m.stride = 1;
+                m.source_change = Some(clock.promote_after_start(tick.index, width));
+            }
+        }
+        true
+    }
+}
+
+fn rate_edge(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &mut Vec<super::body::BodyId>,
+    [a, b]: [super::body::BodyId; 2], link: RateLink, stride: usize) {
+    if !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world
+        || bodies.meta[a].held || bodies.meta[b].held { return; }
+    let awake = [a, b].map(|id| bodies.meta[id].prepared && bodies.inv_mass[id] > 0.0);
+    if a != b && awake == [true, true] { islands.join(a, b); }
+    for (id, active) in [a, b].into_iter().zip(awake) {
+        if !active { continue; }
+        let m = &mut bodies.meta[id];
+        m.requested_source_width = m.requested_source_width.min(stride as u8);
+        if m.rate_link == RateLink::Free { members.push(id); }
+        m.rate_link = match (m.rate_link, link) {
+            (RateLink::Free | RateLink::IndependentDrive, RateLink::Source) if a == b => RateLink::IndependentDrive,
+            (_, RateLink::Source) => RateLink::Source,
+            (RateLink::Free, _) => link,
+            (prior, _) => prior,
+        };
+        m.near = true;
+    }
+}
+
+fn nextgen_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
+    let velocity = bodies.velocity.linear[id];
+    if bodies.meta[id].rate_link == RateLink::IndependentDrive
+        && let super::FlightShape::Cube { speed_cut } = bodies.meta[id].flight_shape {
+        return super::cube_stride(velocity, speed_cut).min(nextgen_angular_stride(bodies.velocity.spin[id]));
+    }
+    let speed = velocity.length();
+    // Studio 0.749 slab controls at 60 studs/s along X: four studs along
+    // motion gave 60 Hz and one stud gave 120 Hz.
+    let along = velocity.normalize_or_zero();
+    let mut extent = 0.0_f32;
+    if speed > 0.0 {
+        for c in &bodies.shapes[bodies.meta[id].shapes.clone()] {
+            let axes = c.pose.rot;
+            let half = axes.x_axis.dot(along).abs() * c.half.x + axes.y_axis.dot(along).abs() * c.half.y
+                + axes.z_axis.dot(along).abs() * c.half.z;
+            extent = extent.max(2.0 * half);
+        }
+    }
+    let extent = if extent > 0.0 { extent } else { bodies.meta[id].min_edge };
+    let linear = super::box_stride(speed, super::linear_speed_cut(extent));
+    linear.min(nextgen_angular_stride(bodies.velocity.spin[id]))
+}
+
+fn nextgen_angular_stride(spin: glam::Vec3) -> usize {
+    let speed = f64::from(spin.length());
+    if speed * 4.0 / 240.0 <= ROTATION_STEP { 4 } else if speed * 2.0 / 240.0 <= ROTATION_STEP { 2 } else { 1 }
+}
+
+/// A free body keeps the damping impulse of the start on which its spin promotes.
+/// Near a boundary the new rate can outlast the speed that originally selected it.
+#[derive(Default)]
+pub(super) struct FlightSpin {
+    hold_until: usize,
+    promote_at: usize,
+    held: u8,
+    requested: u8,
+    old_effort: u8,
+}
+
+impl FlightSpin {
+    pub fn begin(&mut self, first: usize) {
+        self.old_effort = 0;
+        if first >= self.hold_until { self.held = 0; }
+    }
+
+    pub fn active(&self) -> bool { self.requested != 0 || self.held != 0 }
+
+    pub fn solved(&mut self, clock: Clock, at: usize, effort: usize, spin: glam::Vec3) {
+        let stride = nextgen_angular_stride(spin);
+        self.requested = if stride < 4 { stride as u8 } else { 0 };
+        if stride < effort {
+            let hold = RateChange::hold(at + stride, clock.rate_change, stride);
+            self.hold_until = hold.tick;
+            self.held = stride as u8;
+            self.promote_at = at;
+            self.old_effort = effort as u8;
+        }
+    }
+
+    pub fn clock(&self, mut clock: Clock) -> Clock {
+        if self.requested != 0 { clock.stride = clock.stride.min(usize::from(self.requested)); }
+        if self.old_effort != 0 {
+            clock.stride = clock.stride.min(usize::from(self.held));
+            clock.source_change = Some(clock.promote_after_start(self.promote_at, usize::from(self.old_effort)));
+        } else if self.held != 0 {
+            clock.source_change = Some(SourceChange::Rejoin(RateChange { tick: self.hold_until, before: usize::from(self.held) }));
+        }
+        clock
+    }
+}
+
+impl super::body::Assembly {
+    /// Studio 0.749 first-spin-650: the first two fine impulses brought the
+    /// body to 49.25 rad/s, and the next half-step impulse to 98.5 rad/s.
+    pub fn rate_after_drive(&mut self, tick: usize, width: usize, incoming: glam::Vec3, linear: glam::Vec3,
+        spin: glam::Vec3, limit: usize) -> Option<usize> {
+        let mut stride = nextgen_angular_stride(spin).min(limit);
+        if let super::FlightShape::Cube { speed_cut } = self.flight_shape {
+            // In all eight winch-endpoint-clock takes, the independent cube
+            // crossed both linear bands under force and rejoined while braking.
+            let next = super::cube_stride(linear, speed_cut);
+            stride = stride.min(next);
+            // In the eight 0.749 body-position-startup takes a newly driven
+            // cube could take a half step two ticks before the first coarse
+            // start. The 20-stud goal changed bands again before that slot.
+            if self.first && width == 1 && next == 2 && stride == 2
+                && let Some(change) = &mut self.rate_change
+                && change.before == 1 && change.tick.checked_sub(tick) == Some(3) {
+                change.before = 2;
+                self.stride = 2;
+                self.source_change = Some(Clock::new(2, self.rate_change).rejoin_after_start(tick, 1));
+                return Some(2);
+            }
+            // The half- and triple-size cubes retained a promotion through
+            // frame twelve while the position drive slowed them below its cut.
+            if next < width {
+                self.rate_change = Some(RateChange::hold(tick + next, self.rate_change, next));
+            }
+            if stride > self.stride && next <= super::cube_stride(incoming, speed_cut) { return None; }
+        } else {
+            stride = stride.min(self.stride);
+        }
+        if stride == self.stride { return None; }
+        if stride > self.stride {
+            self.source_change = Some(Clock::new(stride, self.rate_change).rejoin_after_start(tick, width));
+        }
+        self.stride = stride;
+        Some(stride)
+    }
+}
 
 /// The linear speed grade of an independently driven assembly. Keep it across callbacks so
 /// a reversal near the target does not immediately cancel a promotion.
@@ -42,5 +406,701 @@ impl DrivenRate {
         self.next_tick = tick.wrapping_add(1);
         self.stride = self.stride.min(limit);
         self.stride
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Engine, Options, PhysicsSolver, RunContext, world::tests::run};
+
+    #[test]
+    fn nextgen_contact_wakes_follow_the_domino_component_clock() {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(2), None);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored, floor.Parent =
+                Vector3.new(200, 2, 200), Vector3.new(0, -1, 0), true, workspace
+            for i = 1, 10 do
+                local tile = Instance.new("Part")
+                tile.Name, tile.Size = "Tile"..i, Vector3.new(.4, 4, 2)
+                tile.Position, tile.Parent = Vector3.new(2.2*i, 2, 0), workspace
+                tile:SetNetworkOwner(nil)
+            end
+        "#);
+        // All 66 logged s27/cov_dom island steps at PH31–70 used 1/60 s,
+        // including contacts that woke the next resting tile in the line.
+        let mut observed = std::collections::BTreeSet::new();
+        for frame in 1..=70 {
+            if frame == 3 {
+                run(&vm, &engine, "local p = workspace.Tile1; p:ApplyImpulse(Vector3.xAxis * (8 * p.AssemblyMass))");
+            }
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            if frame < 31 { continue; }
+            let state = engine.state.borrow();
+            let scene = state.physics.as_ref().unwrap();
+            for &id in &scene.bodies.awake {
+                let body = &scene.bodies.meta[id];
+                if scene.bodies.inv_mass[id] == 0.0 || !body.contact { continue; }
+                let starts: Vec<_> = (scene.clock.frame_first..scene.clock.next)
+                    .filter_map(|tick| body.clock().starting(tick)).collect();
+                assert_eq!(starts, [4], "body {id} at frame {frame}");
+                observed.insert(id);
+            }
+        }
+        assert!(observed.len() >= 2);
+    }
+
+    #[test]
+    fn nextgen_contact_correction_promotes_the_ten_box_stack_on_its_eighth_frame() {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 196.2
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored, floor.Parent =
+                Vector3.new(200, 2, 200), Vector3.new(0, -1, 0), true, workspace
+            for _, n in {5, 10} do
+                for i = 1, n do
+                    local p = Instance.new("Part")
+                    p.Name, p.Size, p.Position = "S"..n.."_"..i, Vector3.one * 2, Vector3.new(4*n, 2*i-1, 0)
+                    p.CustomPhysicalProperties, p.Parent = PhysicalProperties.new(1, .5, 0, 1, 1), workspace
+                end
+            end
+        "#);
+        let step = || crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        for _ in 0..7 { step(); }
+        run(&vm, &engine, r#"assert(math.abs(workspace.S10_10.AssemblyLinearVelocity.Y + 22.8900) < .0001)"#);
+        step();
+        // PH8 of s06/stack10 ends at 17.7038803 with vy −.07312685 after
+        // the shortened coarse pose and three fine solves. stack5 stays coarse.
+        run(&vm, &engine, r#"
+            local p, short = workspace.S10_10, workspace.S5_5
+            assert(math.abs(p.Position.Y - 17.7038803) < .015, p.Position.Y)
+            assert(math.abs(p.AssemblyLinearVelocity.Y + .07312685) < .01, p.AssemblyLinearVelocity.Y)
+            assert(math.abs(short.AssemblyLinearVelocity.Y + .0818355) < .002, short.AssemblyLinearVelocity.Y)
+        "#);
+    }
+
+    #[test]
+    fn nextgen_free_spin_write_keeps_the_old_impulse_and_shortens_the_pose() {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            for i = 1, 5 do
+                local p = Instance.new("Part")
+                p.Name, p.Shape, p.Size = "Spin"..i, Enum.PartType.Ball, Vector3.one
+                p.Position, p.CanCollide, p.Parent = Vector3.new(10*i, 30, 0), false, workspace
+            end
+        "#);
+        let step = || crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        for _ in 0..4 { step(); }
+        run(&vm, &engine, r#"
+            for i, speed in {46.5, 46.6, 50, 93, 93.2} do
+                workspace["Spin"..i].AssemblyAngularVelocity = Vector3.xAxis * speed
+            end
+        "#);
+        step();
+        // The two 0.749 r0 takes resolve [4], [4,2] and [4,1,1,1] efforts,
+        // while all five bodies advance exactly four fine ticks of rotation.
+        run(&vm, &engine, r#"
+            local w = {46.4602623, 46.5402794, 49.9359169, 92.8808136, 93.0606689}
+            local turns = {.774337717, .775837175, .832443264, 1.54834460, 1.55150852}
+            for i, want in w do
+                local p = workspace["Spin"..i]
+                local up = CFrame.fromAxisAngle(Vector3.xAxis, turns[i]).YVector
+                assert(math.abs(p.AssemblyAngularVelocity.X - want) < .00004, p.AssemblyAngularVelocity)
+                assert((p.CFrame.YVector - up).Magnitude < .000003, p.CFrame.YVector)
+            end
+        "#);
+        for _ in 6..=16 { step(); }
+        run(&vm, &engine, r#"
+            for i, want in {46.0253944, 46.1046600, 49.4685173, 92.0114517, 92.1897125} do
+                local p = workspace["Spin"..i]
+                assert(math.abs(p.AssemblyAngularVelocity.X - want) < .00008, p.AssemblyAngularVelocity)
+            end
+        "#);
+    }
+
+    #[test]
+    fn nextgen_linear_drive_joins_the_half_grid_and_keeps_its_delivered_promotion() {
+        // The unregulated X-axis BodyForce measures the actual effort and pose
+        // widths independently of the Y controller in body-position-startup.
+        for (residue, short_moment, final_x) in [
+            (0, 10, 0.022326395), (1, 17, 0.023506949), (2, 27, 0.022621533), (3, 17, 0.023281252),
+        ] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                workspace.Gravity = 0
+                local function lane(name, z, side, gap, cap, speed)
+                    local p = Instance.new("Part")
+                    p.Name, p.Size, p.CanCollide = name, Vector3.one * side, false
+                    p.Position = Vector3.new(0,0,z)
+                    p.CustomPhysicalProperties = PhysicalProperties.new(.7/side^3, 0, 0)
+                    p.Parent = workspace
+                    p:SetNetworkOwner(nil)
+                    local drive = Instance.new("BodyPosition")
+                    drive.Position, drive.MaxForce = p.Position + Vector3.yAxis * gap, Vector3.yAxis * cap
+                    local witness = Instance.new("BodyForce")
+                    witness.Force, witness.Parent = Vector3.xAxis * p.AssemblyMass, p
+                    drive.Parent = p
+                    p.AssemblyLinearVelocity = Vector3.yAxis * speed
+                end
+                lane("Capped", 0, 1, 500, 8180, 0)
+                lane("Coasting", 12, 1, 50, 0, 80)
+                lane("Large", 24, 3, 50, 4000, 0)
+                lane("Short", 36, 1, 20, 1e7, 0)
+            "#);
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            let odd = residue % 2;
+            run(&vm, &engine, &format!(r#"
+                local a, b = workspace.Capped, workspace.Coasting
+                assert(math.abs(240*a.AssemblyLinearVelocity.X-5) < .00001)
+                assert(math.abs(57600*a.Position.X-{}) < .00001)
+                assert(math.abs(240*b.AssemblyLinearVelocity.X-{}) < .00001)
+                assert(math.abs(57600*b.Position.X-{}) < .00001)
+                assert(math.abs(57600*workspace.Short.Position.X-{}) < .00001)
+            "#, 12 + odd, 4 + odd, 11 + 6*odd, short_moment));
+            for _ in 2..=12 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            run(&vm, &engine, &format!("assert(math.abs(workspace.Large.Position.X - {final_x}) < 1e-8)"));
+        }
+    }
+
+    #[test]
+    fn nextgen_force_driven_cube_crosses_and_rejoins_the_world_speed_bands() {
+        // Two winch-endpoint-clock takes at each residue. The distant cube
+        // receives only its own VectorForce and has no contact or cable rows.
+        for (residue, first, second, braking, final_x) in [
+            (0, 224.5, 401.583313, 118.250008, 380.388428),
+            (1, 153.666672, 295.333344, -94.25, 22.5380917),
+            (2, 153.666672, 330.75, 47.4166718, 243.054749),
+            (3, 224.5, 366.166656, 47.4166718, 260.760773),
+        ] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                workspace.Gravity = 0
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.CanCollide = "Driver", Vector3.one * 2, false
+                p.Position, p.CustomPhysicalProperties = Vector3.new(-128,0,0), PhysicalProperties.new(1,0,0)
+                p.Parent = workspace
+                p.AssemblyLinearVelocity = Vector3.xAxis * 12
+                local drive = Instance.new("VectorForce")
+                drive.Name, drive.Attachment0 = "Drive", Instance.new("Attachment", p)
+                drive.RelativeTo, drive.ApplyAtCenterOfMass = Enum.ActuatorRelativeTo.World, true
+                drive.Force, drive.Parent = Vector3.yAxis * (24 * p.AssemblyMass), p
+            "#);
+            for frame in 1..=186 {
+                let acceleration = match frame { 70 => Some(8500), 98 => Some(-8500), 74 | 102 => Some(0), _ => None };
+                if let Some(x) = acceleration {
+                    run(&vm, &engine, &format!("local p = workspace.Driver; p.Drive.Force = p.AssemblyMass * Vector3.new({x},24,0)"));
+                }
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let expected = match frame { 70 => Some(first), 71 => Some(second), 101 => Some(braking), _ => None };
+                if let Some(vx) = expected {
+                    run(&vm, &engine, &format!("local v = workspace.Driver.AssemblyLinearVelocity.X; assert(math.abs(v - ({vx})) < .00015, tostring(v))"));
+                }
+            }
+            run(&vm, &engine, &format!("local x = workspace.Driver.Position.X; assert(math.abs(x-{final_x}) < .0003, tostring(x))"));
+        }
+    }
+
+    #[test]
+    fn nextgen_off_centre_thrust_can_shorten_its_pose_after_a_half_step_impulse() {
+        // Both r2 captures of first-spin-650 resolve effort widths [1,1,2,1].
+        // The local thrust rotates with the four equal-duration poses.
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Client, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(2), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            local p = Instance.new("Part", workspace)
+            p.Name, p.Size = "Driven", Vector3.new(.2,.5,1)
+            local thrust = Instance.new("BodyThrust")
+            thrust.Location, thrust.Force, thrust.Parent = Vector3.xAxis, Vector3.new(0,-10,0), p
+        "#);
+        crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            local p = workspace.Driven
+            local x = CFrame.fromAxisAngle(Vector3.zAxis, -1.23119548815).XVector
+            assert((p.Position - Vector3.new(-.00540050119,-.0286436304,0)).Magnitude < .000003, p.Position)
+            assert((p.CFrame.XVector - x).Magnitude < .00002, p.CFrame.XVector)
+            assert((p.AssemblyLinearVelocity - Vector3.new(-.813424945,-2.77003765,0)).Magnitude < .00004, p.AssemblyLinearVelocity)
+            assert(math.abs(p.AssemblyAngularVelocity.Z + 123.105362) < .0004, p.AssemblyAngularVelocity)
+        "#);
+    }
+
+    #[test]
+    fn nextgen_slack_connection_schedules_both_bodies_without_a_force_row() {
+        use crate::{InstanceId, world::physics::rows};
+
+        struct Slack { rope: InstanceId, parts: [InstanceId; 2] }
+        impl rows::Source for Slack {
+            fn active(&self) -> bool { true }
+            fn connections(&mut self, step: &rows::Step<'_>, out: &mut Vec<rows::Connection>) {
+                let [Some(a), Some(b)] = self.parts.map(|part| step.body(part)) else { return };
+                out.push(rows::Connection { owner: self.rope, bodies: [a, b] });
+            }
+            fn emit(&mut self, _: &rows::Step<'_>, _: &mut Vec<rows::Row>) {}
+        }
+        // Studio 0.749 rope-mixed-starts PH29: the vertical displacement at equal
+        // acceleration distinguishes two half steps (moment 12) from one coarse (16).
+        for (speed, width) in [(48, 2), (120, 2), (240, 1)] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(1), None);
+            run(&vm, &engine, &format!(r#"
+                workspace.Gravity = 24
+                for _, item in {{ {{"Large", 4, 0}}, {{"Small", 1, 5}} }} do
+                    local name, side, offset = table.unpack(item)
+                    local p = Instance.new("Part")
+                    p.Name, p.Size, p.CanCollide = name, Vector3.one * side, false
+                    p.Position, p.Parent = Vector3.new(offset, 200, 0), workspace
+                    p.AssemblyLinearVelocity = Vector3.new(offset, 0, {speed})
+                end
+                local rope = Instance.new("RopeConstraint")
+                rope.Name, rope.Length, rope.Parent = "Slack", 1000, workspace
+            "#));
+            let part = |name: &[u8]| engine.state.borrow().dom.find_child(engine.world().workspace, name).unwrap();
+            rows::register(&engine, Slack { rope: part(b"Slack"), parts: [part(b"Large"), part(b"Small")] });
+            for _ in 0..28 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            run(&vm, &engine, r#"
+                for _, p in {workspace.Large, workspace.Small} do
+                    p:SetAttribute("PriorY", p.Position.Y)
+                    p:SetAttribute("PriorVy", p.AssemblyLinearVelocity.Y)
+                end
+            "#);
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            let moment = if width == 1 { 10 } else { 12 };
+            run(&vm, &engine, &format!(r#"
+                for _, p in {{workspace.Large, workspace.Small}} do
+                    local y, vy = p:GetAttribute("PriorY"), p:GetAttribute("PriorVy")
+                    local observed = (y + vy / 60 - p.Position.Y) * 240^2 / 24
+                    assert(math.abs(observed - {moment}) < 0.16, observed)
+                    assert(math.abs(p.AssemblyLinearVelocity.Y - vy + 0.4) < 0.00001)
+                end
+            "#));
+        }
+    }
+
+    #[test]
+    fn nextgen_connected_mechanism_rejoins_its_coarse_grid_after_a_rate_request() {
+        check_mechanism_return(RateSignal::Explicit);
+    }
+
+    #[test]
+    fn nextgen_large_solved_correction_promotes_the_connected_mobile_component() {
+        check_mechanism_return(RateSignal::Translation);
+    }
+
+    #[test]
+    fn nextgen_angular_stop_correction_promotes_the_connected_mobile_component() {
+        check_mechanism_return(RateSignal::Rotation);
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum RateSignal { Explicit, Translation, Rotation }
+
+    fn check_mechanism_return(signal: RateSignal) {
+        use crate::{InstanceId, world::physics::rows};
+
+        struct Mechanism { parts: [InstanceId; 3], frames: usize, signal: RateSignal, error: f32 }
+        impl rows::Source for Mechanism {
+            fn active(&self) -> bool { true }
+            fn nextgen_motion_rate_inputs(&mut self, step: &rows::Step<'_>, out: &mut Vec<rows::Connection>,
+                rates: &mut Vec<([rows::BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
+                let [Some(a), Some(b), Some(c)] = self.parts.map(|part| step.body(part)) else { return };
+                for bodies in [[a, b], [b, c]] { out.push(rows::Connection { owner: self.parts[0], bodies }); }
+                self.frames += 1;
+                if self.frames == 1 { assert_eq!(step.previous_mechanism_dt(c), None); }
+                if self.frames == 9 { assert_eq!(step.previous_mechanism_dt(c), Some(4.0 / 240.0)); }
+                if self.frames <= 2 || (self.signal == RateSignal::Explicit && self.frames == 9) { rates.push(([b, c], 1)); }
+                if matches!(self.frames, 6 | 9) {
+                    if self.signal == RateSignal::Translation {
+                        corrections.linear.push([b, c]);
+                        self.error = if self.frames == 6 { 0.02 } else { 1.2 };
+                    } else if self.signal == RateSignal::Rotation {
+                        // The two free cubes in 0.749 angular-stop-rate remain coarse
+                        // at 9.6 degrees and promote at 9.7, with one degree of slop.
+                        corrections.angular.push([b, c]);
+                        let excess: f32 = if self.frames == 6 { 8.6 } else { 8.7 };
+                        self.error = excess.to_radians().sin();
+                    }
+                }
+            }
+            fn emit(&mut self, step: &rows::Step<'_>, out: &mut Vec<rows::Row>) {
+                if self.error == 0.0 { return; }
+                let [_, Some(b), Some(c)] = self.parts.map(|part| step.body(part)) else { return };
+                let cadence = step.cadence(b);
+                if !cadence.first_slice { return; }
+                let axis = glam::Vec3::X;
+                let limits = [f32::NEG_INFINITY, f32::INFINITY];
+                let mut row = if self.signal == RateSignal::Rotation {
+                    let mut row = rows::Row::single(b, rows::Jacobian { linear: glam::Vec3::ZERO, angular: -axis }, 0.0, limits);
+                    row.bodies[1] = c;
+                    row.jacobian[1].angular = axis;
+                    row
+                } else {
+                    let mut row = rows::Row::point([b, c], [glam::Vec3::ZERO; 2], axis, 0.0, limits);
+                    row.position_cap = Some(72.0 * cadence.dt);
+                    row
+                };
+                row.error = Some(std::mem::take(&mut self.error));
+                row.mechanism = Some(self.parts[1]);
+                out.push(row);
+            }
+        }
+        // The two-stud gap used four singles for PH1/2 in all eight 0.749
+        // pivot-rate-gap takes. On PH3 it stayed fine up to the coarse boundary.
+        for (residue, ticks, moment) in [(0, 4, 16), (1, 7, 34), (2, 6, 27), (3, 5, 21)] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                workspace.Gravity = 24
+                for i, name in {"A", "B", "C", "Free"} do
+                    local p = Instance.new("Part")
+                    p.Name, p.Size, p.CanCollide = name, Vector3.one * 2, false
+                    p.Position, p.Parent = Vector3.new(10*i, 0, 0), workspace
+                    p.AssemblyLinearVelocity = Vector3.zAxis * 12
+                end
+            "#);
+            let parts = [b"A", b"B", b"C"].map(|name| engine.state.borrow().dom.find_child(engine.world().workspace, name).unwrap());
+            rows::register(&engine, Mechanism { parts, frames: 0, signal, error: 0.0 });
+            for frame in 1..=26 {
+                run(&vm, &engine, r#"
+                    for _, p in {workspace.A, workspace.B, workspace.C, workspace.Free} do
+                        p:SetAttribute("From", p.Position)
+                        p:SetAttribute("Vy", p.AssemblyLinearVelocity.Y)
+                    end
+                "#);
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                // A PH9 edit first consumes the old coarse effort. A later
+                // fine start in the callback truncates that step's pose.
+                let (poses, efforts, ym) = match frame {
+                    1 | 2 | 10..=24 => (4, 4, 10),
+                    3 | 25 => (ticks, ticks, moment),
+                    9 => [(4, 7, 22), (4, 4, 16), (2, 5, 9), (3, 6, 15)][residue as usize],
+                    _ => (4, 4, 16),
+                };
+                let free_ticks = if frame == 1 { ticks } else { 4 };
+                run(&vm, &engine, &format!(r#"
+                    for _, p in {{workspace.A, workspace.B, workspace.C, workspace.Free}} do
+                        local n = if p == workspace.Free then {free_ticks} else {poses}
+                        local impulses = if p == workspace.Free then {free_ticks} else {efforts}
+                        local d = p.Position - p:GetAttribute("From")
+                        local vy = p:GetAttribute("Vy")
+                        assert(math.abs(d.Z * 240 / 12 - n) < 0.0001, p.Name .. " r{residue} PH{frame} travel " .. d.Z)
+                        assert(math.abs((vy - p.AssemblyLinearVelocity.Y) * 240 / 24 - impulses) < 0.0001, p.Name .. " r{residue} PH{frame} gravity")
+                        if p ~= workspace.Free then
+                            assert(math.abs((vy*n/240 - d.Y) * 240^2 / 24 - {ym}) < 0.001, p.Name .. " r{residue} PH{frame} moment")
+                        end
+                    end
+                "#));
+            }
+        }
+    }
+
+    #[test]
+    fn nextgen_gravity_edit_samples_current_gravity_on_wake() {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(1), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            for _, item in {{"Rest", 128, 0}, {"Moving", 200, 12}} do
+                local name, height, vx = table.unpack(item)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.CanCollide = name, Vector3.one * 2, false
+                p.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+                p.Position, p.Parent = Vector3.yAxis * height, workspace
+                p.AssemblyLinearVelocity = Vector3.xAxis * vx
+            end
+        "#);
+        for _ in 1..=100 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        {
+            let state = engine.state.borrow();
+            let scene = state.physics.as_ref().unwrap();
+            for (name, sleeping) in [(b"Rest".as_slice(), true), (b"Moving".as_slice(), false)] {
+                let part = state.dom.find_child(engine.world().workspace, name).unwrap();
+                assert_eq!(scene.sleep.sleeping(scene.bodies.find(part).unwrap()), sleeping);
+            }
+        }
+        run(&vm, &engine, "workspace.Gravity = 24");
+        // Both r1 takes of alignment and legacy-movers, from their PH100
+        // height and velocity. The moving timebase retains its prior sample.
+        for frame in 101..=132 {
+            if frame == 131 { run(&vm, &engine, "workspace.Gravity = 0"); }
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            let (y, vy, moving_y, moving_vy) = match frame {
+                101 => (127.99583435, -0.400000036, 200.0, 0.0),
+                116 => (127.04833221, -6.69999647, 199.19998169, -6.00000095),
+                131 => (124.57333374, -12.69999218, 196.89999390, -11.99999714),
+                132 => (124.36166382, -12.69999218, 196.69999695, -11.99999714),
+                _ => continue,
+            };
+            run(&vm, &engine, &format!(r#"
+                for _, t in {{ {{workspace.Rest,{y},{vy}}}, {{workspace.Moving,{moving_y},{moving_vy}}} }} do
+                    local p = t[1]
+                    assert(math.abs(p.Position.Y - t[2]) < 0.00001, p.Name .. " Y at {frame}: " .. p.Position.Y)
+                    assert(math.abs(p.AssemblyLinearVelocity.Y - t[3]) < 0.000001, p.Name .. " Vy at {frame}: " .. p.AssemblyLinearVelocity.Y)
+                end
+            "#));
+        }
+    }
+
+    #[test]
+    fn nextgen_destroying_a_support_releases_a_sleeping_body_on_its_aligned_clock() {
+        // Two 0.749 destroy-support takes at each residue. The gravity
+        // impulse counts the solved ticks; Y distinguishes subdivisions.
+        for (residue, held_moment, release_ticks, release_moment) in [(0, 16, 4, 16), (1, 10, 7, 34), (2, 12, 6, 28), (3, 10, 5, 21)] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                local floor = Instance.new("Part")
+                floor.Name, floor.Size, floor.Anchored = "Floor", Vector3.new(48, 2, 48), true
+                floor.Position, floor.Parent = -Vector3.yAxis, workspace
+                local p = Instance.new("Part")
+                p.Name, p.Size = "Body", Vector3.one * 2
+                p.Position, p.Parent = Vector3.yAxis, workspace
+            "#);
+            for _ in 1..70 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            {
+                let state = engine.state.borrow();
+                let scene = state.physics.as_ref().unwrap();
+                let part = state.dom.find_child(engine.world().workspace, b"Body").unwrap();
+                assert!(scene.sleep.sleeping(scene.bodies.find(part).unwrap()));
+            }
+            run(&vm, &engine, "workspace.Floor:Destroy()");
+            for frame in 70..=90 {
+                run(&vm, &engine, r#"
+                    local p = workspace.Body
+                    p:SetAttribute("Y", p.Position.Y)
+                    p:SetAttribute("Vy", p.AssemblyLinearVelocity.Y)
+                "#);
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let (ticks, moment) = match frame {
+                    70..=84 => (4, held_moment),
+                    85 => (release_ticks, release_moment),
+                    _ => (4, 16),
+                };
+                run(&vm, &engine, &format!(r#"
+                    local p = workspace.Body
+                    local y, vy = p:GetAttribute("Y"), p:GetAttribute("Vy")
+                    local elapsed = (vy - p.AssemblyLinearVelocity.Y) * 240 / workspace.Gravity
+                    local displacement = (y - p.Position.Y + vy * {ticks} / 240) * 240^2 / workspace.Gravity
+                    assert(math.abs(elapsed - {ticks}) < 0.0001, "r{residue} PH{frame} ticks " .. elapsed)
+                    assert(math.abs(displacement - {moment}) < 0.002, "r{residue} PH{frame} moment " .. displacement)
+                "#));
+            }
+        }
+    }
+
+    #[test]
+    fn nextgen_rectangular_boxes_regrade_in_free_flight() {
+        // Studio 0.749 thrown-apex and collidable-flight-control, two takes
+        // at each residue. Both sizes cross a speed boundary during a step.
+        let apex = [(72.5323105, -67.5450134), (71.694809, -68.3625183),
+            (71.9796524, -67.5450134), (72.2338333, -68.3625107)];
+        let controls = [(54.4131393, -79.1949921), (53.4163857, -80.0124969),
+            (53.7497787, -79.1949921), (54.066124, -80.0124969)];
+        for residue in 0..4 {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue as u8), None);
+            run(&vm, &engine, r#"
+                for _, t in { {"Apex",1,0,80,18,42,-7}, {"Solid",4,-4,70,0,14,-3}, {"Ghost",4,4,70,0,14,-3} } do
+                    local p = Instance.new("Part")
+                    p.Name, p.Size, p.CanCollide = t[1], Vector3.new(3,2,t[2]), t[1] == "Solid"
+                    p.Position, p.Parent = Vector3.new(t[3],t[4],0), workspace
+                    p.AssemblyLinearVelocity = Vector3.new(t[5],t[6],t[7])
+                end
+            "#);
+            for frame in 1..=33 {
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let (names, (y, vy)) = match frame {
+                    28 => ("workspace.Solid, workspace.Ghost", controls[residue]),
+                    33 => ("workspace.Apex", apex[residue]),
+                    _ => continue,
+                };
+                run(&vm, &engine, &format!(r#"
+                    local expected = Vector3.new({y}, {vy}, 0)
+                    for _, p in {{ {names} }} do
+                        assert(p.Position.Y == expected.X and p.AssemblyLinearVelocity.Y == expected.Y, p.Name .. " r{residue} PH{frame}")
+                    end
+                "#));
+            }
+        }
+    }
+
+    #[test]
+    fn nextgen_rotated_free_box_uses_its_authored_dimensions_at_both_speed_boundaries() {
+        // Studio s37/s38: the diagonal boundaries lie between 54/59 and
+        // 178/188 studs/s. A roll or compound tilt kept axial X motion coarse.
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(1), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 10
+            local x,z,diagonal = Vector3.xAxis,Vector3.zAxis,Vector3.new(1,0,1).Unit
+            local cases = {
+                {0,90,0,x,100,16}, {0,0,90,x,100,16}, {45,0,45,x,100,16},
+                {0,0,0,diagonal,54,16}, {0,45,0,diagonal,59,12},
+                {0,0,0,diagonal,178,12}, {0,0,0,diagonal,188,10},
+                {0,90,0,z,45,16}, {0,90,0,z,51,12}, {0,0,0,z,140,12}, {0,0,0,z,148,10}
+            }
+            local folder = Instance.new("Folder", workspace)
+            folder.Name = "Flights"
+            for i, t in cases do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.CanCollide = "Box" .. i, Vector3.new(4,1,1), false
+                p.CFrame = CFrame.new(0, 10, i*10) * CFrame.Angles(math.rad(t[1]), math.rad(t[2]), math.rad(t[3]))
+                p:SetAttribute("Launch", t[4]*t[5])
+                p:SetAttribute("Moment", t[6])
+                p.Parent = folder
+            end
+        "#);
+        for frame in 1..=10 {
+            run(&vm, &engine, &format!(r#"
+                for _,p in workspace.Flights:GetChildren() do
+                    p:SetAttribute("OldY", p.Position.Y)
+                    p:SetAttribute("OldVy", p.AssemblyLinearVelocity.Y)
+                    if {frame} == 3 then
+                        p:ApplyImpulse(p:GetAttribute("Launch") * p.AssemblyMass)
+                    end
+                end
+            "#));
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            if frame < 5 { continue; }
+            run(&vm, &engine, r#"
+                for _,p in workspace.Flights:GetChildren() do
+                    local moment = (p:GetAttribute("OldY") + p:GetAttribute("OldVy")/60 - p.Position.Y)*240^2/10
+                    assert(math.abs(moment - p:GetAttribute("Moment")) < .02, p.Name .. " moment " .. moment)
+                end
+            "#);
+        }
+    }
+
+    #[test]
+    fn nextgen_free_velocity_write_keeps_its_physical_grid_until_release() {
+        // Two Studio 0.749 takes per residue and input order give the same
+        // X travel, gravity impulse and vertical displacement through PH23.
+        for (residue, held_moment, release_ticks, release_moment) in [(0, 16, 4, 16), (1, 10, 7, 34), (2, 12, 6, 28), (3, 10, 5, 21)] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position = "Body", Vector3.one * 2, Vector3.new(0,60,0)
+                p.CanCollide, p.Parent = false, workspace
+            "#);
+            for _ in 0..7 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            run(&vm, &engine, r#"
+                local p = workspace.Body
+                p.AssemblyLinearVelocity = Vector3.new(2, 0, 0)
+                p:ApplyImpulse(Vector3.new(12, 0, 0))
+            "#);
+            for frame in 8..=23 {
+                run(&vm, &engine, r#"
+                    local p = workspace.Body
+                    p:SetAttribute("From", p.Position)
+                    p:SetAttribute("Vy", p.AssemblyLinearVelocity.Y)
+                "#);
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let (ticks, moment) = if frame == 23 { (release_ticks, release_moment) } else { (4, held_moment) };
+                run(&vm, &engine, &format!(r#"
+                    local p = workspace.Body
+                    local d = p.Position - p:GetAttribute("From")
+                    local vy = p:GetAttribute("Vy")
+                    assert(math.abs(d.X * 240 / p.AssemblyLinearVelocity.X - {ticks}) < 0.0001)
+                    assert(math.abs((vy - p.AssemblyLinearVelocity.Y) * 240 / workspace.Gravity - {ticks}) < 0.0001)
+                    local moment = (vy * {ticks} / 240 - d.Y) * 240^2 / workspace.Gravity
+                    assert(math.abs(moment - {moment}) < 0.015, moment)
+                "#));
+            }
+        }
+    }
+
+    #[test]
+    fn nextgen_resting_box_distinguishes_impulse_and_script_write() {
+        for (settle, edit, promoted) in [
+            (0, "b:ApplyImpulse(Vector3.xAxis * (10 * b.AssemblyMass))", false),
+            (0, "b.AssemblyAngularVelocity = Vector3.yAxis", true),
+            (40, "b:ApplyImpulse(Vector3.xAxis * (5 * b.AssemblyMass))", true),
+        ] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(3), None);
+            run(&vm, &engine, r#"
+                local floor = Instance.new("Part")
+                floor.Anchored, floor.Size = true, Vector3.new(2000, 2, 40)
+                floor.Position = Vector3.new(0, -1, 0)
+                local slick = PhysicalProperties.new(1, 0, 0, 100, 1)
+                floor.CustomPhysicalProperties, floor.Parent = slick, workspace
+                local b = Instance.new("Part")
+                b.Name, b.Size, b.Position = "Box", Vector3.one * 2, Vector3.yAxis
+                b.CustomPhysicalProperties, b.Parent = slick, workspace
+            "#);
+            let part = engine.state.borrow().dom.find_child(engine.world().workspace, b"Box").unwrap();
+            for _ in 0..settle { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            for frame in 1..=19 {
+                if frame == 3 {
+                    let state = engine.state.borrow();
+                    let scene = state.physics.as_ref().unwrap();
+                    assert_eq!(scene.sleep.sleeping(scene.bodies.find(part).unwrap()), settle > 0);
+                    drop(state);
+                    run(&vm, &engine, &format!("local b = workspace.Box\n{edit}"));
+                }
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                if frame < 3 { continue; }
+                let state = engine.state.borrow();
+                let scene = state.physics.as_ref().unwrap();
+                let id = scene.bodies.find(part).unwrap();
+                let clock = scene.bodies.meta[id].clock();
+                let starts: Vec<_> = (scene.clock.frame_first..scene.clock.next).filter_map(|t| clock.starting(t)).collect();
+                let expected: &[usize] = match (promoted, frame) {
+                    (true, 3..=17) => &[1, 1, 1, 1],
+                    (true, 18) => &[1, 4],
+                    _ => &[4],
+                };
+                assert_eq!(starts, expected, "{edit} at frame {frame}");
+            }
+        }
     }
 }

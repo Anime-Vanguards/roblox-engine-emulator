@@ -31,6 +31,29 @@ pub struct Connection {
     pub bodies: [BodyId; 2],
 }
 
+/// Established connections whose solved translations or rotations can raise their rate.
+#[derive(Default)]
+pub struct CorrectionRateInputs {
+    pub linear: Vec<[BodyId; 2]>,
+    pub angular: Vec<[BodyId; 2]>,
+    /// Begin on fine steps for this body's linear correction. Its component can
+    /// return to the ordinary grid once the delivered correction subsides.
+    pub initially_fine: Vec<BodyId>,
+}
+
+impl CorrectionRateInputs {
+    pub(super) fn is_empty(&self) -> bool { self.linear.is_empty() && self.angular.is_empty() }
+}
+
+/// Signed physical travel and pose correction over the same old-width step, in
+/// studs for translation or radians for rotation. The physical velocity includes forces.
+pub fn correction_requests_fine_step(physical_travel: Vec3, correction: Vec3) -> bool {
+    // Studio 0.749: 3,432 pivot comparisons in studs and 476 distinguishable
+    // angular-stop edits in radians. Reversing motion can change the controlling end.
+    if correction.length_squared() <= 0.03 * 0.03 { return false; }
+    correction.length() > 0.6 * ((physical_travel + correction).length() + 0.05)
+}
+
 /// The world's 240 Hz grid. A callback can start a coarse step that ends after the callback.
 pub(super) struct FineClock {
     pub frame_first: usize,
@@ -105,12 +128,28 @@ impl RateChange {
     /// Mature mechanism edits hold the fine rate until the first coarse start at
     /// least 60 slots away. Further edits during the hold keep its original deadline.
     pub fn hold_fine(first: usize, previous: Option<Self>) -> Self {
-        if let Some(change) = previous && change.before == 1 && first < change.tick {
+        Self::hold(first, previous, 1)
+    }
+
+    /// Velocity writes and a sleep release in Studio 0.749 keep the widest
+    /// aligned stride (4, 1, 2, 1 by residue) until the coarse boundary.
+    pub fn aligned_hold(first: usize, previous: Option<Self>) -> Option<Self> {
+        let phase = previous.map_or(0, |change| change.tick);
+        let stride = match first.wrapping_sub(phase) & 3 {
+            0 => return previous,
+            2 => 2,
+            _ => 1,
+        };
+        Some(Self::hold(first, previous, stride))
+    }
+
+    pub fn hold(first: usize, previous: Option<Self>, stride: usize) -> Self {
+        if let Some(change) = previous && change.before <= stride && first < change.tick {
             return change;
         }
         let earliest = first.saturating_add(60);
         let phase = previous.map_or(0, |change| change.tick);
-        Self { tick: earliest.saturating_add(phase.wrapping_sub(earliest) & 3), before: 1 }
+        Self { tick: earliest.saturating_add(phase.wrapping_sub(earliest) & 3), before: stride }
     }
 }
 
@@ -119,16 +158,60 @@ impl RateChange {
 pub(super) struct Clock {
     pub stride: usize,
     pub rate_change: Option<RateChange>,
+    pub source_change: Option<SourceChange>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum SourceChange { Rejoin(RateChange), Promote(RateChange) }
+
+impl SourceChange {
+    fn boundary(self) -> usize {
+        match self { Self::Rejoin(c) | Self::Promote(c) => c.tick }
+    }
 }
 
 impl Clock {
-    fn stride_at(self, tick: usize) -> usize {
-        self.rate_change.filter(|change| tick < change.tick).map_or(self.stride, |change| self.stride.min(change.before))
+    pub fn new(stride: usize, rate_change: Option<RateChange>) -> Self {
+        Self { stride, rate_change, source_change: None }
+    }
+
+    fn phase(self) -> usize { self.rate_change.map_or(0, |change| change.tick) }
+
+    pub fn stride_at(self, tick: usize) -> usize {
+        let stride = self.rate_change.filter(|change| tick < change.tick).map_or(self.stride, |change| self.stride.min(change.before));
+        match self.source_change {
+            Some(SourceChange::Rejoin(c)) if tick < c.tick => stride.min(c.before),
+            Some(SourceChange::Promote(c)) if tick < c.tick => c.before,
+            _ => stride,
+        }
+    }
+
+    pub fn rejoin_after(self, first: usize, previous: usize) -> Option<SourceChange> {
+        let stride = self.stride_at(first);
+        let wait = self.phase().wrapping_sub(first) & (stride - 1);
+        (previous < stride && wait != 0).then_some(SourceChange::Rejoin(RateChange { tick: first.saturating_add(wait), before: previous }))
+    }
+
+    /// Keep the start just taken in the world's history even when the next
+    /// tick itself is aligned to the slower stride.
+    pub fn rejoin_after_start(self, at: usize, previous: usize) -> SourceChange {
+        let next = at.saturating_add(1);
+        self.rejoin_after(next, previous).unwrap_or(SourceChange::Rejoin(RateChange { tick: next, before: previous }))
+    }
+
+    pub fn promote_after_start(self, first: usize, previous: usize) -> SourceChange {
+        let wait = self.phase().wrapping_sub(first) & (previous - 1);
+        SourceChange::Promote(RateChange { tick: first.saturating_add(wait + 1), before: previous })
+    }
+
+    pub fn promotion_at(self, tick: usize) -> Option<usize> {
+        let SourceChange::Promote(c) = self.source_change? else { return None };
+        (tick.checked_add(1) == Some(c.tick)).then(|| self.stride_at(c.tick))
     }
 
     pub fn starting(self, tick: usize) -> Option<usize> {
         let stride = self.stride_at(tick);
-        (tick.wrapping_sub(self.rate_change.map_or(0, |change| change.tick)) & (stride - 1) == 0).then_some(stride)
+        (tick.wrapping_sub(self.phase()) & (stride - 1) == 0).then_some(stride)
     }
 
     /// A body launched on the half grid can take one half step before its first coarse boundary.
@@ -140,41 +223,60 @@ impl Clock {
         self.starting(tick)
     }
 
-    /// Physical step lengths and counts on either side of the change, in time order.
-    pub fn intervals(self, first: usize, count: usize) -> [(usize, usize); 2] {
-        let phase = self.rate_change.map_or(0, |change| change.tick);
+    /// Physical widths and counts in time order. Releasing a fine mechanism
+    /// during the last half-step of a write hold can use all three widths.
+    pub fn intervals(self, first: usize, count: usize) -> [(usize, usize); 3] {
+        let phase = self.phase();
         let before = phase.saturating_sub(first).min(count);
         let starts = |start: usize, length: usize, stride: usize| {
             let offset = phase.wrapping_sub(start) & (stride - 1);
             length.saturating_sub(offset).div_ceil(stride)
         };
         let early = self.rate_change.map_or(self.stride, |change| self.stride.min(change.before));
-        [(early, starts(first, before, early)), (self.stride, starts(first + before, count - before, self.stride))]
+        let Some(change) = self.source_change else {
+            return [(early, starts(first, before, early)), (self.stride, starts(first + before, count - before, self.stride)), (self.stride, 0)];
+        };
+        let end = change.boundary().saturating_sub(first).min(count);
+        let (a, b) = (end.min(before), end.max(before));
+        [(0, a), (a, b), (b, count)].map(|(from, to)| {
+            let stride = self.stride_at(first + from);
+            (stride, starts(first + from, to - from, stride))
+        })
     }
 
-    fn emission_mask(self, frame: Schedule) -> u8 {
-        let phase = self.rate_change.map_or(0, |change| change.tick);
+    pub(super) fn emission_mask(self, frame: Schedule) -> u8 {
+        if matches!(self.source_change, Some(SourceChange::Promote(_))) {
+            let mut starts = WorldStarts { first: frame.first, ends: [0; 4], missing_first: 0 };
+            starts.include(self, frame.count);
+            return starts.ends.iter().enumerate().fold(0, |mask, (residue, &end)| {
+                let offset = residue.wrapping_sub(frame.first) & 3;
+                let skipped = usize::from(starts.missing_first & (1 << residue) != 0) * 4;
+                if offset + skipped < end { mask | (1 << residue) } else { mask }
+            });
+        }
+        let phase = self.phase();
         let mask = |stride| match stride { 1 => 0b1111, 2 => 0b0101 << (phase & 1), _ => 1 << (phase & 3) };
-        if phase <= frame.first { return mask(self.stride); }
-        let early = mask(self.stride_at(frame.first));
-        if phase < frame.first + frame.count { early | mask(self.stride) } else { early }
+        let mut result = mask(self.stride);
+        if let Some(change) = self.rate_change && frame.first < change.tick { result |= mask(change.before); }
+        if let Some(SourceChange::Rejoin(change)) = self.source_change && frame.first < change.tick { result |= mask(change.before); }
+        result
     }
 }
 
 impl Schedule {
     fn starts_translation_pair(self, rate_change: Option<RateChange>) -> bool {
-        let clock = Clock { stride: 2, rate_change };
+        let clock = Clock::new(2, rate_change);
         self.slice + 1 < self.count && clock.starting(self.first + self.slice) == Some(2)
     }
 
     pub fn idle_starts(self, fixed: bool) -> WorldStarts {
-        WorldStarts { first: self.first, ends: if fixed { [self.count; 4] } else { [self.count, 0, 0, 0] } }
+        WorldStarts { first: self.first, ends: if fixed { [self.count; 4] } else { [self.count, 0, 0, 0] }, missing_first: 0 }
     }
 
     fn cadence(self, clock: Clock) -> Cadence {
         let tick = self.first + self.slice;
         let intervals = clock.intervals(self.first, self.count);
-        Cadence { dt: clock.stride_at(tick) as f32 / 240.0, steps: intervals[0].1 + intervals[1].1,
+        Cadence { dt: clock.stride_at(tick) as f32 / 240.0, steps: intervals.iter().map(|(_, count)| count).sum(),
             first_slice: self.slice < self.count && clock.starting(tick).is_some() }
     }
 }
@@ -278,7 +380,7 @@ impl DriveSamples {
             if sample.tick == tick && assemblies[sample.body].root == sample.root {
                 // Impulse-transfer holds out the delta for two fine ticks on an anchored
                 // support and one on a mobile plate of either measured mass.
-                let clock = if sample.anchored_support { Clock { stride: 2, rate_change: None } } else { assemblies[sample.body].clock() };
+                let clock = if sample.anchored_support { Clock::new(2, None) } else { assemblies[sample.body].clock() };
                 sample.set_clock(clock);
             }
         }
@@ -289,14 +391,16 @@ impl DriveSamples {
 #[derive(Clone, Copy, Debug)]
 pub struct WorldStarts {
     first: usize,
-    // A body's earlier rate is at least as fast as its eventual rate, on the same
-    // phase. Each residue therefore contributes a prefix, even when rates change.
+    // Each residue contributes a prefix. A promotion may skip its first
+    // occurrence while completing the previous physical interval.
     ends: [usize; 4],
+    missing_first: u8,
 }
 
 impl WorldStarts {
     pub fn contains(self, slice: usize) -> bool {
-        slice < self.ends[self.first.wrapping_add(slice) & 3]
+        let residue = self.first.wrapping_add(slice) & 3;
+        slice < self.ends[residue] && (slice >= 4 || self.missing_first & (1 << residue) == 0)
     }
 
     pub fn iter(self) -> impl ExactSizeIterator<Item = usize> {
@@ -313,17 +417,31 @@ impl WorldStarts {
         self.ends.into_iter().enumerate().map(|(residue, end)| {
             let offset = residue.wrapping_sub(self.first) & 3;
             end.saturating_sub(offset).div_ceil(4)
-        }).sum()
+        }).sum::<usize>() - self.missing_first.count_ones() as usize
     }
 
     fn include(&mut self, clock: Clock, slices: usize) {
-        let phase = clock.rate_change.map_or(0, |change| change.tick);
-        let before = phase.saturating_sub(self.first).min(slices);
-        let early = clock.stride_at(self.first);
+        let phase = clock.phase();
+        let previous = *self;
+        let rejoin = match clock.source_change { Some(SourceChange::Rejoin(c)) => Some(c), _ => None };
         for (residue, end) in self.ends.iter_mut().enumerate() {
             let from_phase = residue.wrapping_sub(phase);
-            if from_phase & (clock.stride - 1) == 0 { *end = slices; }
-            else if from_phase & (early - 1) == 0 { *end = (*end).max(before); }
+            if from_phase & (clock.stride - 1) == 0 { *end = slices; continue; }
+            for change in [clock.rate_change, rejoin].into_iter().flatten() {
+                if from_phase & (change.before - 1) == 0 {
+                    *end = (*end).max(change.tick.saturating_sub(self.first).min(slices));
+                }
+            }
+        }
+        if self.missing_first != 0 || matches!(clock.source_change, Some(SourceChange::Promote(_))) {
+            self.missing_first = 0;
+            for slice in 0..slices.min(4) {
+                let tick = self.first + slice;
+                let residue = tick & 3;
+                if slice < self.ends[residue] && !previous.contains(slice) && clock.starting(tick).is_none() {
+                    self.missing_first |= 1 << residue;
+                }
+            }
         }
     }
 }
@@ -344,14 +462,14 @@ impl WorldClock {
     pub fn starts(&self, bodies: &Bodies, schedule: Schedule) -> WorldStarts {
         if self.fixed.get() || bodies.awake.is_empty() { return schedule.idle_starts(self.fixed.get()); }
         if let Some(starts) = self.cached.get() { return starts; }
-        let mut starts = WorldStarts { first: schedule.first, ends: [0; 4] };
+        let mut starts = WorldStarts { first: schedule.first, ends: [0; 4], missing_first: 0 };
         let mut has_clock = false;
         for &id in &bodies.awake {
             let body = &bodies.meta[id];
             if !body.prepared || body.held { continue; }
             has_clock = true;
             starts.include(body.clock(), schedule.count);
-            if starts.ends == [schedule.count; 4] { break; }
+            if starts.ends == [schedule.count; 4] && starts.missing_first == 0 { break; }
         }
         if !has_clock { starts = schedule.idle_starts(false); }
         self.cached.set(Some(starts));
@@ -492,6 +610,12 @@ impl<'a> Step<'a> {
     pub fn cadence_at(&self, id: BodyId, slice: usize) -> Cadence {
         Schedule { slice, ..self.schedule }.cadence(self.bodies.meta[id].clock())
     }
+    /// During nextgen_connections, the last physical solve width this body
+    /// used in a mechanism. A newly admitted endpoint has no such solve.
+    pub fn previous_mechanism_dt(&self, id: BodyId) -> Option<f32> {
+        let width = self.bodies.meta[id].last_source_width;
+        (width != 0).then_some(f32::from(width) / 240.0)
+    }
     /// Read during row emission, after the current frame's mechanism rates have been selected.
     pub fn world_starts(&self) -> WorldStarts { self.world_clock.starts(self.bodies, self.schedule) }
     pub fn world_start(&self) -> bool { self.world_starts().contains(self.schedule.slice) }
@@ -605,6 +729,22 @@ pub trait Source {
     fn endpoints_changed(&mut self, _step: &Step<'_>, _parts: &[InstanceId]) {}
     /// Once per frame, identify active constraint endpoints before their island cadence is selected.
     fn connections(&mut self, _step: &Step<'_>, _out: &mut Vec<Connection>) {}
+    /// Append active connections and any faster stride required by a connected pair.
+    /// Each request applies to that pair's mobile component for this frame.
+    fn nextgen_connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>, _rates: &mut Vec<([BodyId; 2], usize)>) {
+        self.connections(step, out);
+    }
+    /// Gather connections once. A source may also list the mature connections whose
+    /// solved pose correction can promote the mobile component on this callback.
+    fn nextgen_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        rates: &mut Vec<([BodyId; 2], usize)>, _corrections: &mut Vec<[BodyId; 2]>) {
+        self.nextgen_connections(step, out, rates);
+    }
+    /// Gather both kinds of correction during the source's ordinary connection traversal.
+    fn nextgen_motion_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut CorrectionRateInputs) {
+        self.nextgen_rate_inputs(step, out, rates, &mut corrections.linear);
+    }
     /// A sensor can request another visit even when its first visit emitted no rows.
     fn continuous(&self) -> bool { false }
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>);
@@ -665,6 +805,8 @@ pub(super) struct Sources {
     pub rows: Vec<Row>,
     pub point_starts: Vec<usize>,
     pub connections: Vec<Connection>,
+    pub requested_rates: Vec<([BodyId; 2], usize)>,
+    pub correction_rates: super::rate::CorrectionRates,
     pub invalid_rotations: RefCell<Vec<BodyId>>,
     pub next_generation: bool,
 }
@@ -701,9 +843,18 @@ impl Sources {
     pub fn pending(&self) -> bool { self.initialized < self.list.len() }
     pub fn connect(&mut self, state: &State, bodies: &Bodies, broad: &Broad, schedule: Schedule) {
         self.connections.clear();
+        self.requested_rates.clear();
+        self.correction_rates.inputs.linear.clear();
+        self.correction_rates.inputs.angular.clear();
+        self.correction_rates.inputs.initially_fine.clear();
         let step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
-            if source.active() { source.connections(&step, &mut self.connections); }
+            if !source.active() { continue; }
+            if self.next_generation {
+                source.nextgen_motion_rate_inputs(&step, &mut self.connections, &mut self.requested_rates, &mut self.correction_rates.inputs);
+            } else {
+                source.connections(&step, &mut self.connections);
+            }
         }
     }
     pub fn emission_mask(&self, bodies: &Bodies, frame: Schedule) -> u8 {
@@ -755,6 +906,33 @@ mod tests {
     use super::*;
     use std::rc::Rc;
     use crate::{NameId, Options, RunContext, world::frame};
+
+    #[test]
+    fn mature_pivot_rate_uses_the_body_travel_after_gravity() {
+        // PH9 pre-step velocities, gravity and the last coarse / first fine gap from
+        // the paired native recordings. The width is the physical 1/60 s just solved.
+        let cases = [
+            (Vec3::new(0.0, -14.0, 12.0), 96.0, 0.590, 0.595),
+            (Vec3::new(0.0, -13.2, 12.0), 96.0, 0.575, 0.580),
+            (Vec3::new(8.0, -14.0, 12.0), 96.0, 0.450, 0.475),
+            (Vec3::Z, 24.0, 0.150, 0.160),
+            (18.0 * Vec3::Z, 24.0, 0.540, 0.560),
+            (Vec3::new(6.0, 0.0, 1.0), 24.0, 0.100, 0.120),
+            (Vec3::new(-6.0, 0.0, 1.0), 24.0, 0.100, 0.120),
+        ];
+        let dt = 1.0 / 60.0;
+        for (velocity, gravity, coarse, fine) in cases {
+            let travel = (velocity - Vec3::Y * (gravity * dt)) * dt;
+            for (gap, promoted) in [(coarse, false), (fine, true)] {
+                let correction = Vec3::X * (0.5 * (250.0 / 251.0) * gap);
+                let ends = [correction, -correction].map(|c| correction_requests_fine_step(travel, c));
+                assert_eq!(ends.contains(&true), promoted, "{velocity:?}, gap {gap}");
+                if promoted && velocity.x != 0.0 {
+                    assert_eq!(ends, [velocity.x < 0.0, velocity.x > 0.0]);
+                }
+            }
+        }
+    }
 
     #[derive(Default)]
     struct Observed {
@@ -942,7 +1120,7 @@ mod support_tests {
 
 #[cfg(test)]
 mod clock_tests {
-    use super::{Clock, FineClock, RateChange, Schedule, WorldStarts};
+    use super::{Clock, FineClock, RateChange, Schedule, SourceChange, WorldStarts};
 
     #[test]
     fn a_mature_rope_edit_preserves_the_first_deadline_and_coarse_phase() {
@@ -953,7 +1131,7 @@ mod clock_tests {
             for offset in [4, 20, 48] {
                 change = RateChange::hold_fine(first + offset, Some(change));
             }
-            let clock = Clock { stride: 4, rate_change: Some(change) };
+            let clock = Clock::new(4, Some(change));
             assert!((first..first + 60).all(|tick| clock.starting(tick) == Some(1)));
             let starts: Vec<_> = (first + 60..first + 64).filter_map(|tick| clock.starting(tick)).collect();
             assert_eq!(starts, mixed);
@@ -965,21 +1143,74 @@ mod clock_tests {
     #[test]
     fn world_starts_include_each_islands_phase_and_rate_changes() {
         let clocks = [
-            Clock { stride: 4, rate_change: Some(RateChange { tick: 5, before: 1 }) },
-            Clock { stride: 4, rate_change: Some(RateChange { tick: 14, before: 2 }) },
-            Clock { stride: 2, rate_change: Some(RateChange { tick: 19, before: 1 }) },
-            Clock { stride: 4, rate_change: None },
+            Clock::new(4, Some(RateChange { tick: 5, before: 1 })),
+            Clock { stride: 4, rate_change: Some(RateChange { tick: 14, before: 2 }), source_change: Some(SourceChange::Rejoin(RateChange { tick: 10, before: 1 })) },
+            Clock::new(2, Some(RateChange { tick: 19, before: 1 })),
+            Clock::new(4, None),
         ];
         for first in 0..24 {
             for slices in [0, 1, 3, 4, 9, 24, 97] {
                 for mask in 1..16 {
-                    let mut starts = WorldStarts { first, ends: [0; 4] };
+                    let mut starts = WorldStarts { first, ends: [0; 4], missing_first: 0 };
                     let active = clocks.iter().enumerate().filter(|(index, _)| mask & (1 << index) != 0).map(|(_, c)| c);
                     for &clock in active.clone() { starts.include(clock, slices); }
                     let expected: Vec<_> = (0..slices).filter(|slice| active.clone().any(|c| c.starting(first + slice).is_some())).collect();
                     assert_eq!(starts.iter().len(), expected.len());
                     assert!(starts.iter().eq(expected));
                     assert!(!starts.contains(slices));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_promoted_source_waits_for_the_previous_physical_start() {
+        for first in 0..8 {
+            for (previous, next) in [(4, 1), (4, 2), (2, 1)] {
+                let target = Clock::new(next, None);
+                let clock = Clock { source_change: Some(target.promote_after_start(first, previous)), ..target };
+                let old_start = first.next_multiple_of(previous);
+                for count in [0, 1, 2, 3, 4, 7, 8, 97] {
+                    let schedule = Schedule { first, count, slice: 0, frame_dt: count as f32 / 240.0 };
+                    let expected: Vec<_> = (0..count).filter_map(|slice| {
+                        let tick = first + slice;
+                        if tick == old_start { Some((slice, previous)) }
+                        else if tick > old_start && tick % next == 0 { Some((slice, next)) }
+                        else { None }
+                    }).collect();
+                    let intervals = clock.intervals(first, count).into_iter().flat_map(|(width, n)| std::iter::repeat_n(width, n));
+                    assert!(intervals.eq(expected.iter().map(|&(_, width)| width)));
+                    assert_eq!(schedule.cadence(clock).steps, expected.len());
+                    let mask = expected.iter().fold(0, |bits, &(slice, _)| bits | (1 << ((first + slice) & 3)));
+                    assert_eq!(clock.emission_mask(schedule), mask);
+                    let mut starts = WorldStarts { first, ends: [0; 4], missing_first: 0 };
+                    starts.include(clock, count);
+                    assert!(starts.iter().eq(expected.iter().map(|&(slice, _)| slice)));
+                    let half = Clock::new(2, None);
+                    starts.include(half, count);
+                    assert!(starts.iter().eq((0..count).filter(|slice| half.starting(first + slice).is_some()
+                        || expected.iter().any(|&(s, _)| s == *slice))));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mechanism_release_preserves_a_longer_write_hold_on_the_same_grid() {
+        // A fine mechanism released just before the last half-step of a write
+        // hold can take one fine, one half, then one coarse start in one callback.
+        let held = Clock::new(4, Some(RateChange { tick: 8, before: 2 }));
+        let clock = Clock { source_change: held.rejoin_after(5, 1), ..held };
+        assert_eq!((5..9).filter_map(|t| clock.starting(t)).collect::<Vec<_>>(), [1, 2, 4]);
+        for first in 0..15 {
+            for count in [0, 1, 2, 4, 17] {
+                let expected = (first..first + count).filter_map(|tick| clock.starting(tick)).collect::<Vec<_>>();
+                let intervals = clock.intervals(first, count).into_iter().flat_map(|(width, n)| std::iter::repeat_n(width, n));
+                assert!(intervals.eq(expected.iter().copied()));
+                let schedule = Schedule { first, count, slice: 0, frame_dt: count as f32 / 240.0 };
+                assert_eq!(schedule.cadence(clock).steps, expected.len());
+                for tick in first..first + count {
+                    if clock.starting(tick).is_some() { assert_ne!(clock.emission_mask(schedule) & (1 << (tick & 3)), 0); }
                 }
             }
         }
@@ -997,7 +1228,7 @@ mod clock_tests {
             let frame = world.increment(opportunities as f64 / 240.0, false);
             let change = RateChange { tick: frame.first + FineClock::birth_prefix(Some(dgt), frame.first), before: 1 };
             let intervals = |stride| {
-                let body = Clock { stride, rate_change: Some(change) };
+                let body = Clock::new(stride, Some(change));
                 (frame.first..frame.first + frame.count).filter_map(|tick| body.starting(tick)).collect::<Vec<_>>()
             };
             assert_eq!(frame.count, opportunities);
@@ -1009,7 +1240,7 @@ mod clock_tests {
 
     #[test]
     fn rigid_physics_fine_and_coarse_starts_share_one_gravity_wake_clock() {
-        let clock = Clock { stride: 4, rate_change: Some(RateChange { tick: 62, before: 2 }) };
+        let clock = Clock::new(4, Some(RateChange { tick: 62, before: 2 }));
         let observed = |first| (0..4).filter_map(|slice| {
             let frame = Schedule { first, count: 4, slice, frame_dt: 1.0 / 60.0 };
             let cadence = frame.cadence(clock);
@@ -1023,9 +1254,9 @@ mod clock_tests {
         assert_eq!(observed(60), [(0, 1.0 / 120.0, 2), (2, 1.0 / 60.0, 2)]);
         assert_eq!(observed(64), [(2, 1.0 / 60.0, 1)]);
 
-        let torque = Clock { stride: 4, rate_change: Some(RateChange { tick: 3, before: 1 }) };
-        assert_eq!(torque.intervals(0, 4), [(1, 3), (4, 1)]);
-        assert_eq!(torque.intervals(4, 4), [(1, 0), (4, 1)]);
+        let torque = Clock::new(4, Some(RateChange { tick: 3, before: 1 }));
+        assert_eq!(torque.intervals(0, 4), [(1, 3), (4, 1), (4, 0)]);
+        assert_eq!(torque.intervals(4, 4), [(1, 0), (4, 1), (4, 0)]);
         assert_eq!((0..4).filter_map(|tick| torque.starting(tick)).collect::<Vec<_>>(), [1, 1, 1, 4]);
     }
 }

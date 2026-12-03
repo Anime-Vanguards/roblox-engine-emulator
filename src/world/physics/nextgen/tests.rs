@@ -13,6 +13,201 @@ fn frames(vm: &mlua::Lua, engine: &std::rc::Rc<Engine>, count: usize) {
 }
 
 #[test]
+fn nextgen_free_spin_samples_the_physical_damping_interval() {
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        for i, size in {Vector3.one*2, Vector3.one*2, Vector3.new(4,1,1), Vector3.new(4,1,1)} do
+            local p = Instance.new("Part")
+            p.Name = "Spin" .. i
+            p.CanCollide, p.Size, p.Position = false, size, Vector3.new(10*i, 30, 0)
+            if i == 1 then p.Shape = Enum.PartType.Ball end
+            p.Parent = workspace
+        end
+    "#);
+    frames(&vm, &engine, 4);
+    run(&vm, &engine, r#"
+        for i = 1,4 do
+            workspace["Spin" .. i].AssemblyAngularVelocity = (if i == 4 then Vector3.yAxis else Vector3.xAxis) * 46.4
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        for i = 1,4 do
+            local spin = workspace["Spin" .. i].AssemblyAngularVelocity
+            local component = if i == 4 then spin.Y else spin.X
+            assert(math.abs(component - 46.3603515625) < 0.000002, component)
+        end
+    "#);
+}
+
+#[test]
+fn nextgen_falling_cube_keeps_the_published_pose_at_a_rate_change() {
+    // Both r1 takes of gravity-off-midflight and gravity-increased-midflight
+    // have the same promotion at PH25 and different gravity samples at PH26.
+    for (gravity, y, vy) in [(0, 59.8281937, -85.8374939), (350, 59.8038902, -88.754158)] {
+        let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+        super::super::set_test_clock(&engine, Some(1), None);
+        run(&vm, &engine, r#"
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = "Body", Vector3.one * 2, Vector3.new(0, 80, 0)
+            p.CanCollide, p.Parent = false, workspace
+        "#);
+        frames(&vm, &engine, 25);
+        run(&vm, &engine, &format!(r#"
+            assert(math.abs(workspace.Body.Position.Y - 61.2588196) < 0.00002, workspace.Body.Position.Y)
+            assert(math.abs(workspace.Body.AssemblyLinearVelocity.Y + 84.2024918) < 0.00002)
+            workspace.Gravity = {gravity}
+        "#));
+        frames(&vm, &engine, 1);
+        run(&vm, &engine, &format!(r#"
+            assert(math.abs(workspace.Body.Position.Y - {y}) < 0.00002, workspace.Body.Position.Y)
+            assert(math.abs(workspace.Body.AssemblyLinearVelocity.Y - ({vy})) < 0.00002)
+        "#));
+    }
+}
+
+#[test]
+fn nextgen_gravity_pulse_is_sampled_on_each_physical_start() {
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        for i, speed in {0, 100} do
+            local p = Instance.new("Part")
+            p.Name = if i == 1 then "Coarse" else "Half"
+            p.CanCollide, p.Size, p.Position = false, Vector3.one * 2, Vector3.new(0, 60, i * 10)
+            p.Parent, p.AssemblyLinearVelocity = workspace, Vector3.xAxis * speed
+        end
+    "#);
+    frames(&vm, &engine, 11);
+    run(&vm, &engine, "workspace.Gravity = 120");
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        assert(workspace.Coarse.Position.Y == 60 and workspace.Coarse.AssemblyLinearVelocity.Y == 0)
+        assert(math.abs(workspace.Half.AssemblyLinearVelocity.Y + 1) < 0.000002)
+        assert(math.abs(workspace.Half.Position.Y - (60 - 1/120)) < 0.000005)
+        workspace.Gravity = 0
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        assert(math.abs(workspace.Coarse.AssemblyLinearVelocity.Y + 2) < 0.000002)
+        assert(math.abs(workspace.Coarse.Position.Y - (60 - 2/60)) < 0.000005)
+        assert(math.abs(workspace.Half.AssemblyLinearVelocity.Y + 2) < 0.000002)
+        assert(math.abs(workspace.Half.Position.Y - (60 - 5/120)) < 0.000005)
+    "#);
+}
+
+#[test]
+fn nextgen_disconnected_sliders_group_by_their_physical_start() {
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    super::super::set_test_clock(&engine, Some(1), None);
+    run(&vm, &engine, r#"
+        local slick = PhysicalProperties.new(1, 0, 0, 100, 1)
+        local function part(name, position, size, anchored)
+            local p = Instance.new("Part")
+            p.Name, p.Position, p.Size, p.Anchored = name, position, size, anchored
+            p.CustomPhysicalProperties, p.Parent = slick, workspace
+            return p
+        end
+        for i = 1, 6 do
+            local x = if i == 6 then 300 else i * 4
+            part("Pad", Vector3.new(x, -1, 0), Vector3.new(3, 2, 400), true)
+            part("Slider" .. i, Vector3.new(x, 1, 0), Vector3.one * 2, false)
+        end
+        part("Airborne", Vector3.new(0, 80, 0), Vector3.one * 2, false)
+    "#);
+    frames(&vm, &engine, 2);
+    run(&vm, &engine, r#"
+        for i = 1, 6 do
+            local p = workspace["Slider" .. i]
+            p:ApplyImpulse(Vector3.zAxis * p.AssemblyMass * (if i == 6 then 120 else 5))
+        end
+    "#);
+    frames(&vm, &engine, 2);
+    // At a shared start, g2_fast120 shows the five slow sliders together and
+    // the fast slider on its own. The airborne control contributes no rows.
+    let mut shared_start = false;
+    for _ in 0..4 {
+        crate::scheduler::step(&vm, &engine, Some(1.0 / 240.0)).unwrap();
+        let state = engine.state.borrow();
+        let solver = &state.physics.as_ref().unwrap().nextgen;
+        if solver.islands.len() != 2 { continue; }
+        let mut counts: Vec<_> = solver.islands.iter().map(|island| {
+            (island.stride, island.bodies.1 - island.bodies.0, island.eqs.1 - island.eqs.0)
+        }).collect();
+        counts.sort_unstable();
+        assert_eq!(counts, [(2, 1, 12), (4, 6, 60)]);
+        shared_start = true;
+    }
+    assert!(shared_start);
+}
+
+#[test]
+fn nextgen_connected_pairs_keep_separate_islands_beside_independent_bodies() {
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local function box(x, y)
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.Parent = Vector3.one * 2, Vector3.new(x, y, 0), workspace
+            return p
+        end
+        local floor = box(0, -1)
+        floor.Size, floor.Anchored = Vector3.new(128, 2, 16), true
+        for _, x in {0, 8} do
+            box(x, .99)
+            box(x, 2.97)
+        end
+        box(16, .99)
+        box(24, .99)
+        box(32, 20)
+    "#);
+    frames(&vm, &engine, 3);
+    let state = engine.state.borrow();
+    let solver = &state.physics.as_ref().unwrap().nextgen;
+    let mut groups: Vec<_> = solver.islands.iter().map(|island| {
+        (island.bodies.1 - island.bodies.0, island.eqs.1 - island.eqs.0, island.solve, island.index)
+    }).collect();
+    groups.sort_unstable();
+    // Two floor-supported pairs share one solve. The separate floor contacts
+    // and the airborne body make a three-body batch in another solve.
+    let [(2, 24, a, 0), (2, 24, b, 1), (3, 24, batch, 0)] = groups.as_slice() else {
+        panic!("unexpected physical islands {groups:?}");
+    };
+    assert_eq!(a, b);
+    assert_ne!(a, batch);
+}
+
+#[test]
+fn nextgen_sleeping_mobile_boundary_uses_the_awake_clock() {
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        for i = 1, 2 do
+            local p = Instance.new("Part")
+            p.Name, p.Position, p.Parent = "Box" .. i, Vector3.yAxis * (10 + 3*i), workspace
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    let mut state = engine.state.borrow_mut();
+    let parts = [b"Box1", b"Box2"].map(|name| state.dom.find_child(engine.world().workspace, name).unwrap());
+    let bodies = &mut state.physics.as_mut().unwrap().bodies;
+    let [lower, upper] = parts.map(|part| bodies.find(part).unwrap());
+    for (id, stride, prepared) in [(lower, 4, false), (upper, 1, true)] {
+        assert!(bodies.inv_mass[id] > 0.0);
+        let m = &mut bodies.meta[id];
+        m.prepared = prepared;
+        m.stride = stride;
+        m.rate_change = None;
+    }
+    for index in 0..4 {
+        let tick = super::super::Substep { index, dt: 1.0 / 240.0, gravity: glam::Vec3::ZERO };
+        for ends in [[lower, upper], [upper, lower]] {
+            assert_eq!(tick.nextgen_pair(bodies, ends), Some((1, tick.dt)));
+        }
+    }
+}
+
+#[test]
 fn nextgen_resting_bodies_creep_into_their_support_at_the_measured_rate() {
     // solver-probes/rest-creep (Studio 0.749): a ball resting on a floor sinks at c/(1+c)·g·dt, 0.003273 stud/s at 60 Hz.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));

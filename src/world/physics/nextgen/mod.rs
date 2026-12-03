@@ -4,7 +4,7 @@
 //! (`DFFlagDebugSimPrimalConvergenceLogging` and `...ObjectiveLogging`, which change no bit) and the
 //! `tools/physics/scenarios/solver-probes` scenes; the tunables are the build's compiled values (`getfflag`).
 //! Bodies, broadphase, narrowphase, events and publication are shared with the legacy solver. This module replaces the
-//! island solve, the contact rate rule and the sleep rule.
+//! island solve and the sleep rule. The dispatcher selects each island's clock.
 //!
 //! Each island step has two stages:
 //! - the velocity stage minimises the backward-Euler objective `½ Σ m|v − ṽ|²` (ṽ = v₀ + g·dt) plus one augmented
@@ -68,8 +68,6 @@ const BOUNCE_FLOOR: f32 = 1.0;
 /// The fine step: penalties are per 1/240 s².
 const FINE: f64 = 240.0;
 const FIXED: u32 = u32::MAX;
-/// The rotation per step above which an island takes a finer rate (NEXTGEN-MEASURE §12.3: 0.7741 ± 0.0003 rad).
-const ROTATION_STEP: f64 = 0.7741;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -286,7 +284,7 @@ impl Blocks {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Island { bodies: (u32, u32), eqs: (u32, u32), stride: usize }
+struct Island { bodies: (u32, u32), eqs: (u32, u32), stride: usize, solve: usize, index: u32 }
 
 #[derive(Default)]
 struct Local {
@@ -315,6 +313,7 @@ pub(super) struct NextGen {
     parent: Vec<u32>,
     members: Vec<BodyId>,
     islands: Vec<Island>,
+    groups: super::island::SolveGroups,
     order: Vec<u32>,
     member_island: Vec<u32>,
     member_local: Vec<u32>,
@@ -330,8 +329,6 @@ pub(super) struct NextGen {
     pub frame: u64,
     /// The world's creation phase (REE_PHYSICS_WORLD_PHASE), recorded in the trace.
     pub world_phase: u8,
-    /// Bodies whose velocity or CFrame a script wrote since the last step.
-    pub written: Vec<BodyId>,
     solves: u64,
     trace: Option<trace::Trace>,
 }
@@ -382,7 +379,7 @@ impl NextGen {
 
     /// The velocity at the start of the step, before gravity, of a point on a solved body.
     fn start_velocity(bodies: &Bodies, id: BodyId, offset: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
-        let (linear, spin) = if bodies.meta[id].pair_epoch == bodies.pair_epoch {
+        let (linear, spin) = if bodies.meta[id].near {
             (bodies.before_contact_forces.linear[id], bodies.before_contact_forces.spin[id])
         } else { (bodies.velocity.linear[id] - gravity * dt, bodies.velocity.spin[id]) };
         linear + spin.cross(offset)
@@ -395,7 +392,7 @@ impl NextGen {
         for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
             let (i, j) = (a.body, b.body);
-            let Some((_, dt)) = tick.pair(bodies, [i, j]) else { continue };
+            let Some((_, dt)) = tick.nextgen_pair(bodies, [i, j]) else { continue };
             if !collide(&a.shape, &a.pose, &b.shape, &b.pose, MARGIN, &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
                 || manifold.points[..manifold.len as usize].iter().any(|p| !p.pos.is_finite() || !p.depth.is_finite()) {
                 cache.len = 0;
@@ -472,7 +469,7 @@ impl NextGen {
                 row.impulse = 0.0;
                 continue;
             }
-            let Some((_, dt)) = tick.pair(bodies, [a, b]) else { continue };
+            let Some((_, dt)) = tick.nextgen_pair(bodies, [a, b]) else { continue };
             let mut jacobian = row.jacobian;
             if a == b {
                 let [first, second] = jacobian;
@@ -549,9 +546,11 @@ impl NextGen {
         }
         if self.eqs.is_empty() { return; }
         self.partition(bodies, tick);
-        for island in 0..self.islands.len() {
+        for i in 0..self.order.len() {
+            let island = self.order[i] as usize;
             self.solve_island(bodies, contacts, rows, island, gravity);
         }
+        self.solves += self.groups.sizes().len() as u64;
         if let Some(trace) = &mut self.trace { trace.flush(); }
     }
 
@@ -565,7 +564,8 @@ impl NextGen {
         }
     }
 
-    /// Group the rows into islands of solved bodies joined by rows with two solved ends.
+    /// Partition the emitted rows at this physical start. Only bodies without
+    /// a mobile partner enter the common block-diagonal island.
     fn partition(&mut self, bodies: &Bodies, tick: Substep) {
         let count = bodies.meta.len();
         if self.slot.len() < count { self.slot.resize(count, FIXED); self.parent.resize(count, FIXED); }
@@ -586,29 +586,51 @@ impl NextGen {
             }
             id
         }
+        self.counts.clear();
+        self.counts.resize(self.members.len(), 0);
         for eq in &self.eqs {
             if eq.body[0] != FIXED && eq.body[1] != FIXED && eq.body[0] != eq.body[1] {
                 let (a, b) = (root(&mut self.parent, eq.body[0]), root(&mut self.parent, eq.body[1]));
-                if a != b { self.parent[a.max(b) as usize] = a.min(b); }
+                if a != b {
+                    let r = a.min(b);
+                    self.parent[a.max(b) as usize] = r;
+                    self.counts[self.slot[r as usize] as usize] = 1;
+                }
             }
         }
-        // Island index per root, then counting sorts of bodies and rows by island (no allocation once warm).
+        self.groups.clear();
         self.islands.clear();
-        let members = self.members.len();
         self.order.clear();
-        self.order.resize(members, FIXED);
+        self.order.resize(self.members.len(), FIXED);
         self.member_island.clear();
-        for k in 0..members {
-            let id = self.members[k] as u32;
-            let r = root(&mut self.parent, id);
+        for &id in &self.members {
+            let r = root(&mut self.parent, id as u32);
             let rk = self.slot[r as usize] as usize;
             if self.order[rk] == FIXED {
-                self.order[rk] = self.islands.len() as u32;
-                let stride = tick.duration(bodies.meta[r as usize].clock()).map_or(4, |(stride, _)| stride);
-                self.islands.push(Island { stride, ..Island::default() });
+                let m = &bodies.meta[r as usize];
+                let (stride, _) = tick.duration(m.clock()).expect("solved body has a physical start");
+                let next = self.islands.len() as u32;
+                let (slot, solve, index) = self.groups.assign(m.world, stride, self.counts[rk] != 0, next);
+                if slot == next {
+                    self.islands.push(Island { stride, solve, index, ..Island::default() });
+                }
+                self.order[rk] = slot;
             }
             self.member_island.push(self.order[rk]);
         }
+        // The coverage pile had ten bodies in a solve with only two contact points.
+        // A body without a row has a mass block and keeps its free velocity.
+        for &id in &bodies.awake {
+            let m = &bodies.meta[id];
+            if self.slot[id] != FIXED || !m.prepared || m.held || bodies.inv_mass[id] == 0.0 { continue; }
+            let Some((stride, _)) = tick.duration(m.clock()) else { continue };
+            if let Some(group) = self.groups.batch(m.world, stride) {
+                self.slot[id] = self.members.len() as u32;
+                self.members.push(id);
+                self.member_island.push(group);
+            }
+        }
+        let members = self.members.len();
         let islands = self.islands.len();
         self.counts.clear();
         self.counts.resize(2 * islands, 0);
@@ -656,10 +678,21 @@ impl NextGen {
         std::mem::swap(&mut self.eqs, &mut self.sorted);
         std::mem::swap(&mut self.members, &mut self.sorted_members);
         for &id in &self.members { self.slot[id] = FIXED; }
+        // Keep the islands of one solve consecutive, preserving encounter order.
+        self.counts.clear();
+        let mut start = 0;
+        for count in self.groups.sizes() {
+            self.counts.push(start);
+            start += count;
+        }
+        self.order.truncate(islands);
+        for (i, island) in self.islands.iter().enumerate() {
+            self.order[(self.counts[island.solve] + island.index) as usize] = i as u32;
+        }
     }
 
     fn solve_island(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, rows: &mut [Row], island: usize, gravity: Vec3) {
-        let Island { bodies: (b0, b1), eqs: (e0, e1), stride } = self.islands[island];
+        let Island { bodies: (b0, b1), eqs: (e0, e1), stride, solve, index } = self.islands[island];
         let dt = stride as f64 / FINE;
         let dt32 = stride as f32 / 240.0;
         let g = f64::from(gravity.length());
@@ -675,7 +708,7 @@ impl NextGen {
             local.inv_inertia.push(mat(bodies.inv_inertia[id]));
             let (linear, spin) = (bodies.velocity.linear[id], bodies.velocity.spin[id]);
             local.vt.push(row6(linear, spin));
-            let start = if bodies.meta[id].pair_epoch == bodies.pair_epoch { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
+            let start = if bodies.meta[id].near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
             local.v0.push(row6(start, spin));
         }
         local.v.extend_from_slice(&local.v0);
@@ -728,7 +761,7 @@ impl NextGen {
         }
         let coupled = eqs.iter().any(|eq| eq.local[0] != FIXED && eq.local[1] != FIXED && eq.local[0] != eq.local[1]);
         let solver = match n { _ if !coupled => trace::Solver::BlockDiagonal, 2 => trace::Solver::TwoBody, 3 => trace::Solver::Pcr, _ => trace::Solver::PcrSimd };
-        let mut log = self.trace.as_ref().map(|_| trace::Step::new(self.frame, self.world_phase, island, dt, n, eqs, &local.m, iterations, cap));
+        let mut log = self.trace.as_ref().map(|_| trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap));
         for iteration in 0..iterations {
             let before = log.as_ref().map(|_| Self::objective(local, eqs, &local.v, dt));
             let stats = log.as_ref().map(|_| Self::kkt(local, eqs, dt));
@@ -777,8 +810,7 @@ impl NextGen {
                 Write::None => {}
             }
         }
-        if let Some(log) = log && let Some(trace) = &mut self.trace { trace.write(log.finish(local, &position, dt), self.solves); }
-        self.solves += 1;
+        if let Some(log) = log && let Some(trace) = &mut self.trace { trace.write(log.finish(local, &position, dt), self.solves + solve as u64); }
     }
 
     /// A contact point's two tangent rows take its normal's penalty so the friction disc stays isotropic. Only a contact
@@ -1150,60 +1182,6 @@ impl NextGen {
         (0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect()
     }
 
-    /// Bring the island's speed band and contact islands to one rate (spec §3): each body near a contact or row takes the
-    /// free-flight speed band of its size (impacts at 45 and 87 stud/s on a 2-stud ball ran at 60 and 120 Hz), and every
-    /// body of a contact island steps at its fastest member's rate. Resting contacts run at 60 Hz.
-    pub fn contact_rates(&mut self, bodies: &mut Bodies, islands: &mut Islands, pairs: &[super::broad::Pair], first: usize) {
-        // A script write of a body's velocity or CFrame holds its island at 240 Hz for about 60 fine steps (spec §3,
-        // §12.3: 240 Hz in 7 of 9 runs). ApplyImpulse does not.
-        for id in self.written.drain(..) {
-            if !bodies.live(id) || bodies.inv_mass[id] == 0.0 || !bodies.meta[id].prepared || !bodies.meta[id].near { continue; }
-            let m = &mut bodies.meta[id];
-            m.rate_change = Some(super::rows::RateChange::hold_fine(first, m.rate_change));
-        }
-        for pair in pairs {
-            let (i, j) = (bodies.shapes[pair.0].body, bodies.shapes[pair.1].body);
-            let dynamic = [i, j].map(|id| bodies.inv_mass[id] > 0.0 && bodies.meta[id].prepared && !bodies.meta[id].held);
-            for (side, id) in [i, j].into_iter().enumerate() {
-                if !dynamic[side] { continue; }
-                // L is the body's extent along its velocity (NEXTGEN-MEASURE round 4: slabs at 60 stud/s, 4 studs long in
-                // X 60 Hz, 1 stud 120 Hz; 240 Hz from 144 and 234 stud/s for L = 1 and 2).
-                let velocity = bodies.velocity.linear[id];
-                let speed = velocity.length();
-                let along = velocity.normalize_or_zero();
-                let extent = bodies.shapes[bodies.meta[id].shapes.clone()].iter()
-                    .map(|c| 2.0 * (c.pose.rot.x_axis.dot(along).abs() * c.half.x + c.pose.rot.y_axis.dot(along).abs() * c.half.y + c.pose.rot.z_axis.dot(along).abs() * c.half.z))
-                    .fold(0.0f32, f32::max);
-                let extent = if extent > 0.0 { extent } else { bodies.meta[id].min_edge };
-                let band = super::box_stride(speed, super::linear_speed_cut(extent));
-                // An island steps up when it would turn more than 0.7741 rad in a step (spec §12.3, both bands).
-                let spin = f64::from(bodies.velocity.spin[id].length());
-                let turn = if spin * 4.0 / FINE <= ROTATION_STEP { 4 } else if spin * 2.0 / FINE <= ROTATION_STEP { 2 } else { 1 };
-                let band = band.min(turn);
-                let m = &mut bodies.meta[id];
-                m.stride = m.stride.min(band);
-            }
-            if dynamic[0] && dynamic[1] { islands.join(i, j); }
-        }
-        for pair in pairs {
-            for id in [bodies.shapes[pair.0].body, bodies.shapes[pair.1].body] {
-                if bodies.inv_mass[id] > 0.0 && bodies.meta[id].prepared {
-                    let root = islands.root(id);
-                    islands.stride[root] = islands.stride[root].min(bodies.meta[id].stride);
-                    islands.rate_change[root] = islands.rate_change[root].max(bodies.meta[id].rate_change);
-                }
-            }
-        }
-        for pair in pairs {
-            for id in [bodies.shapes[pair.0].body, bodies.shapes[pair.1].body] {
-                if bodies.inv_mass[id] > 0.0 && bodies.meta[id].prepared {
-                    let root = islands.root(id);
-                    bodies.meta[id].stride = islands.stride[root];
-                    bodies.meta[id].rate_change = islands.rate_change[root];
-                }
-            }
-        }
-    }
 }
 
 /// Sleep (spec §9, §13): an island sleeps once every member has moved at most 0.320 stud/s and turned at most

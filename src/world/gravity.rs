@@ -692,6 +692,10 @@ impl Gravity {
 /// 6 rad/s read 5.995, 5.990, 5.903 and 5.800 at its 2nd, 3rd, 20th and 40th frames).
 const SPIN_DECAY: f32 = 0.05222;
 
+/// Studio 0.749 spin-shape: free balls, cubes and 4×1×1 boxes at 46.4 rad/s
+/// read 46.3603516 after a coarse start, with the same damping as a contact step.
+pub(super) fn physical_spin_damping(dt: f32) -> f32 { (-0.051295 * dt).exp() }
+
 /// Whether a part is Massless: it weighs nothing in its assembly unless it is the root (its own, alone), and outside every world it
 /// weighs what it would ([`own_mass`]).
 fn massless(state: &State, setup: &Setup, part: InstanceId) -> bool {
@@ -1291,6 +1295,10 @@ pub(super) struct FlightDrift {
     dt: f32,
 }
 
+impl FlightDrift {
+    pub fn fine_ticks(&self) -> usize { (self.dt * 240.0).round() as usize }
+}
+
 #[inline]
 pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 {
     match mass {
@@ -1303,11 +1311,11 @@ pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 
 fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
     let steps = if input.first { 4 } else { 1 };
     let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
-    flight_steps::<false>(input, body, g, None, &mut FlightDrift::default(), |_| ticks.next().map(|dt| (dt, 0.0)))
+    flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), false, |_, _| ticks.next().map(|dt| (dt, 0.0)))
 }
 
-pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, g: Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
-    mut next: impl FnMut(Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
+pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut() -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift, next_generation: bool,
+    mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO;
     if let Some(body) = &body && push != Vec3::ZERO && body.mass > 0.0 {
@@ -1321,12 +1329,16 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let turning = body.as_ref().filter(|_| inverse.is_some());
     let inverse = inverse.unwrap_or(Mat3::ZERO);
     let mut momentum = turning.map(|body| body.inertia * spin + twist).unwrap_or(Vec3::ZERO);
-    let isotropic = part.is_some_and(|p| p.isotropic) && turning.is_some();
+    // Both 0.749 spin-shape-rod controls damp a free turn about a principal
+    // axis directly. Its angular velocity and momentum stay parallel.
+    let principal = next_generation && twist == Vec3::ZERO && blast_twist == Vec3::ZERO
+        && spin.cross(momentum) == Vec3::ZERO;
+    let scalar_spin = part.is_some_and(|p| p.isotropic || principal) && turning.is_some();
     let mut free_spin = spin;
     let initial_linear = linear;
-    let mut angular_kick = if isotropic && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
+    let mut angular_kick = if scalar_spin && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
     let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
-        else if isotropic { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+        else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
     let mut prior_spin = initial_spin;
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
@@ -1339,7 +1351,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
         let rotation = Mat3::from_quat(turn);
         rotation * (inverse * (rotation.transpose() * momentum))
     };
-    while let Some((h, overlap)) = next(linear) {
+    while let Some((h, overlap)) = next(linear, prior_spin) {
         if overlap > 0.0 {
             // Studio interpolates between the two rounded physical poses. The
             // earlier gravity and damping impulses still span the whole old step.
@@ -1350,19 +1362,21 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
         }
         *drift = FlightDrift { start: position, dt: h };
-        linear += gravity_delta(g, h, mass);
+        linear += gravity_delta(gravity(), h, mass);
         position += linear * h;
         if turning.is_some() {
-            let omega = if isotropic {
-                // free-spin-40 measured all three multipliers and the first undamped angular impulse.
-                let factor = if h == 1.0 / 240.0 { f32::from_bits(0x3f7ff1fd) }
-                    else if h == 1.0 / 120.0 { f32::from_bits(0x3f7fe3fd) }
-                    else if h == 1.0 / 60.0 { f32::from_bits(0x3f7fc7fd) }
-                    else { (-0.051295 * h).exp() };
+            let factor = if next_generation { physical_spin_damping(h) } else if scalar_spin {
+                // Legacy free-spin-40 measured these three multipliers and the first undamped impulse.
+                if h == 1.0 / 240.0 { f32::from_bits(0x3f7ff1fd) }
+                else if h == 1.0 / 120.0 { f32::from_bits(0x3f7fe3fd) }
+                else if h == 1.0 / 60.0 { f32::from_bits(0x3f7fc7fd) }
+                else { physical_spin_damping(h) }
+            } else { (-SPIN_DECAY * h).exp() };
+            let omega = if scalar_spin {
                 free_spin = free_spin * factor + std::mem::take(&mut angular_kick);
                 free_spin
             } else {
-                momentum *= (-SPIN_DECAY * h).exp();
+                momentum *= factor;
                 // Studio 0.747 events/explosion-joints: the first impulse enters after damping.
                 if blast_twist != Vec3::ZERO { momentum += std::mem::take(&mut blast_twist); }
                 spin_at(turn, momentum)
@@ -1374,7 +1388,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
         }
     }
-    let omega = if isotropic { free_spin + angular_kick } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
+    let omega = if scalar_spin { free_spin + angular_kick } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
     let centre = turning.map(|body| body.centre);
     let moved = if part.is_some() { position - origin } else { position };
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
