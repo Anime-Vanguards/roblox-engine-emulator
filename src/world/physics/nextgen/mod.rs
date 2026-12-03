@@ -65,14 +65,20 @@ const BOUNCE_FLOOR: f32 = 1.0;
 /// The fine step: penalties are per 1/240 s².
 const FINE: f64 = 240.0;
 const FIXED: u32 = u32::MAX;
-/// A joint's position error below which its island returns to its own rate (open: a swinging hinge plank drifted
-/// 1.65e-3 stud at 60 Hz, ball-socket gaps of 0.1 to 2 studs ran at 240 Hz; spec §3, §6).
-const JOINT_SETTLED: f64 = 0.01;
 /// The rotation per step above which an island takes a finer rate (NEXTGEN-MEASURE §12.3: 0.7741 ± 0.0003 rad).
 const ROTATION_STEP: f64 = 0.7741;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind { Normal, Tangent, TangentSecond, Bounded }
+enum Kind {
+    Normal,
+    Tangent,
+    TangentSecond,
+    Bounded,
+    /// An implicit force (`Row::force`): impulse −(alpha + k·(J v − target)) capped at `hi`, no multiplier.
+    Force,
+    /// A fixed impulse (`min_impulse == max_impulse`), applied as an external impulse.
+    Prescribed,
+}
 
 #[derive(Clone, Copy)]
 struct Eq {
@@ -96,8 +102,13 @@ struct Eq {
     shift: f64,
     angular: bool,
     joint: bool,
-    /// The row source's owner, for joint penalty blocks.
+    /// The row source's owner and block, for joint penalty blocks.
     owner: Option<crate::InstanceId>,
+    block: u16,
+    /// PenaltyScaling of a joint block (250, or 20 for a rope).
+    scale: f64,
+    /// A joint row with a position error (even zero): it stays in the position stage so its block keeps its shape.
+    positional: bool,
     write: Write,
     active: bool,
     p: f64,
@@ -172,7 +183,8 @@ impl Blocks {
         match eq.kind {
             Kind::Tangent => [eq.k, 0.0, eq.k],
             Kind::TangentSecond => [0.0; 3],
-            Kind::Normal | Kind::Bounded => [eq.k, 0.0, 0.0],
+            Kind::Normal | Kind::Bounded | Kind::Force => [eq.k, 0.0, 0.0],
+            Kind::Prescribed => [0.0; 3],
         }
     }
 
@@ -308,6 +320,8 @@ pub(super) struct NextGen {
     pcr: linear::Pcr,
     blocks: Blocks,
     pub frame: u64,
+    /// The world's creation phase (REE_PHYSICS_WORLD_PHASE), recorded in the trace.
+    pub world_phase: u8,
     /// Bodies whose velocity or CFrame a script wrote since the last step.
     pub written: Vec<BodyId>,
     solves: u64,
@@ -399,7 +413,7 @@ impl NextGen {
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, friction: f64::from(friction), mass, lagged, shift: 0.0,
-                        angular: false, joint: false, owner: None, write: Write::None, active: false, p: 0.0, h: [0.0; 3] };
+                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, positional: false, write: Write::None, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
                         if solved[side] {
@@ -449,16 +463,41 @@ impl NextGen {
             bodies.meta[b].constrained = true;
             let mass = Self::reference_mass(bodies, ends, solved);
             let angular = jacobian.iter().all(|j| j.linear == Vec3::ZERO);
-            let limit = if angular { f64::INFINITY } else { JOINT_STEP };
+            // 0.3 stud per fine tick of the step (CONSTRAINTS-A: a one-stud rail edit moved 0.996 in one 1/60 s start).
+            let linear_cap = JOINT_STEP * (240.0 * f64::from(dt)).round().max(1.0);
+            let limit = row.position_cap.map_or(if angular { f64::INFINITY } else { linear_cap }, |cap| f64::from(cap.abs()));
             // The row sources give the legacy solver's pose speed, −error·(1 − 9^−ticks)/dt for a linear row; the Next
             // Generation solver targets the error itself, at most 0.3 stud a step (solver-probes/joint-offset).
             let ticks = (240.0 * dt).round().max(1.0) as i32;
             let fraction = if angular { 1.0 } else { 1.0 - (1.0f64 / 9.0).powi(ticks) };
             let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: f64::from(row.target),
                 lo: f64::from(row.min_impulse), hi: f64::from(row.max_impulse), alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind: Kind::Bounded,
-                friction: 0.0, mass, lagged: 0.0, shift: row.position_target.map_or(0.0, |t| (f64::from(t) * f64::from(dt) / fraction).clamp(-limit, limit)),
-                angular, joint: true, owner: row.mechanism, write: Write::Row(index as u32), active: false, p: 0.0, h: [0.0; 3] };
+                friction: 0.0, mass, lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
+                    .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
+                angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(),
+                write: Write::Row(index as u32), active: false, p: 0.0, h: [0.0; 3] };
             eq.lagged = (f64::from(row.impulse) / f64::from(dt)).abs();
+            let h = f64::from(dt);
+            if let Some(force) = row.force {
+                // Backward Euler of f = −k·(x + h·J v) − d·J v: impulse h·f, Hessian weight h·(d + h·k).
+                let (k, d) = (f64::from(force.stiffness), f64::from(force.damping));
+                eq.kind = Kind::Force;
+                eq.positional = false;
+                eq.k = h * (d + h * k);
+                eq.alpha = h * k * f64::from(force.extension);
+                eq.target = 0.0;
+                eq.hi = f64::from(force.max_force).abs() * h;
+                eq.lo = -eq.hi;
+                eq.shift = 0.0;
+            } else if row.min_impulse == row.max_impulse {
+                eq.kind = Kind::Prescribed;
+                eq.shift = 0.0;
+                eq.positional = false;
+            } else if row.min_impulse == 0.0 && row.max_impulse == f32::INFINITY {
+                // A one-sided row (a limit, a taut rope) behaves as a contact's normal: slack, it keeps its penalty in
+                // the matrix and applies no force.
+                eq.kind = Kind::Normal;
+            }
             for side in 0..2 {
                 let jac = jacobian[side];
                 if solved[side] {
@@ -613,7 +652,7 @@ impl NextGen {
         while e < eqs.len() {
             let mut end = e + 1;
             if eqs[e].joint {
-                while end < eqs.len() && eqs[end].joint && eqs[end].owner == eqs[e].owner && eqs[end].body == eqs[e].body { end += 1; }
+                while end < eqs.len() && eqs[end].joint && eqs[end].owner == eqs[e].owner && eqs[end].body == eqs[e].body && eqs[end].block == eqs[e].block { end += 1; }
                 let trace: f64 = (e..end).map(|r| Self::inverse_mass(local, &eqs[r])).sum();
                 let block = if trace > 0.0 { (end - e) as f64 / trace } else { 0.0 };
                 for row in &mut eqs[e..end] { row.mass = block; }
@@ -621,15 +660,15 @@ impl NextGen {
             e = end;
         }
         // Start penalty and compliance per row (fixed for the step).
-        for eq in eqs.iter_mut() {
+        for eq in eqs.iter_mut().filter(|eq| !matches!(eq.kind, Kind::Force | Kind::Prescribed)) {
             let w = Self::inverse_mass(local, eq);
             let effective = if w > 0.0 { 1.0 / w } else { 0.0 };
             if eq.joint {
                 // ρ = max(PenaltyScaling·μ̄, Penalty·|λ_prev|/240²); the multiplier starts at zero (NEXTGEN-MEASURE: hanging
                 // chains of 2 to 8 bodies, mass ratios 0.01 to 100, 240 and 60 Hz).
                 let _ = effective;
-                eq.rho = (JOINT_PENALTY * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
-                eq.alpha = JOINT_COMPLIANCE * w;
+                eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
+                eq.alpha = if eq.mass > 0.0 { JOINT_COMPLIANCE / eq.mass } else { JOINT_COMPLIANCE * w };
                 eq.mu = 0.0;
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
@@ -655,31 +694,14 @@ impl NextGen {
             self.blocks.prepare(local, eqs, n);
         }
         let solver = match n { 1 => trace::Solver::BlockDiagonal, 2 => trace::Solver::TwoBody, 3 => trace::Solver::Pcr, _ => trace::Solver::PcrSimd };
-        let mut log = self.trace.as_ref().map(|_| trace::Step::new(self.frame, island, dt, n, eqs, &local.m, iterations, cap));
+        let mut log = self.trace.as_ref().map(|_| trace::Step::new(self.frame, self.world_phase, island, dt, n, eqs, &local.m, iterations, cap));
         for iteration in 0..iterations {
             let before = log.as_ref().map(|_| Self::objective(local, eqs, &local.v, dt));
             let stats = log.as_ref().map(|_| Self::kkt(local, eqs, dt));
-            // A unilateral row starts active unless it is already separating at this iterate (its unclamped force below
-            // zero); rows whose state the solve contradicts switch and the step is solved again, at most four times.
-            // Starting every row active, as a one-dimensional replay can, costs a second solve on almost every iteration
-            // of a pile.
-            for eq in eqs.iter_mut() {
-                eq.active = eq.kind != Kind::Normal || eq.mu - eq.k * (Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu) >= 0.0;
-            }
-            let mut linear_stats = (0usize, 0.0f64, 0.0f64);
-            for _pass in 0..4 {
-                let (its, residual, gradient) = Self::newton(local, eqs, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
-                linear_stats = (its, residual, gradient);
-                let mut changed = false;
-                for eq in eqs.iter_mut() {
-                    if eq.kind == Kind::Normal {
-                        let c = Self::jv_with(local, eq, &self.delta) - eq.target + eq.alpha * eq.mu;
-                        let pushing = eq.mu - eq.k * c > 0.0;
-                        if pushing != eq.active { eq.active = pushing; changed = true; }
-                    }
-                }
-                if !changed { break; }
-            }
+            // One Newton step per dual iteration, from the previous iterate. A slack unilateral row keeps its penalty in
+            // the matrix and only loses its force, so a body leaving a warm contact moves a fraction μ/(μ+K) of the way
+            // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
+            let linear_stats = Self::newton(local, eqs, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
             for (v, delta) in local.v.iter_mut().zip(self.delta.chunks_exact(6)) {
                 for (x, d) in v.iter_mut().zip(delta) { *x += d; }
             }
@@ -693,19 +715,10 @@ impl NextGen {
         }
         // Position stage: one Newton step from no displacement, mass^0.3 weights, the measured stiffness per row.
         let mut position = vec![[0.0f64; 6]; 0];
-        let any_shift = eqs.iter().any(|eq| eq.shift != 0.0);
+        let any_shift = eqs.iter().any(|eq| eq.shift != 0.0 || eq.positional || (!eq.joint && eq.kind == Kind::Normal));
         if any_shift {
             position = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
             if let Some(log) = log.as_mut() { log.position(local, eqs, &position, dt); }
-        }
-        // A joint gap is corrected at 240 Hz until it is closed (spec §3: ball-socket gaps of 0.5 to 2 studs).
-        if eqs.iter().any(|eq| eq.joint && !eq.angular && eq.shift.abs() > JOINT_SETTLED) {
-            for &id in &local.id {
-                let m = &mut bodies.meta[id];
-                let phase = m.rate_change.map_or(0, |change| change.tick) & 3;
-                let target = tick + 5;
-                m.rate_change = Some(super::rows::RateChange { tick: target + (phase.wrapping_sub(target) & 3), before: 1 });
-            }
         }
         // Write back.
         for (l, &id) in local.id.iter().enumerate() {
@@ -781,12 +794,17 @@ impl NextGen {
                     let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
                     let y = eq.mu - eq.k * c;
                     if eq.kind == Kind::Normal {
-                        // An active row is a full quadratic term; the pass loop drops the ones that come out separating.
-                        if eq.active { eq.p = y; eq.h = [eq.k, 0.0, 0.0]; } else { eq.p = 0.0; eq.h = [0.0; 3]; }
+                        eq.p = y.max(0.0);
+                        eq.h = [eq.k, 0.0, 0.0];
                     } else if y > eq.lo && y < eq.hi {
                         eq.p = y; eq.h = [eq.k, 0.0, 0.0];
                     } else {
-                        eq.p = y.clamp(eq.lo, eq.hi); eq.h = [0.0; 3];
+                        // A saturated bound enters the Newton step as a quadratic of stiffness k·|bound|/|y|, re-weighted
+                        // every iteration (NEXTGEN-MEASURE §13: friction, MaxForce movers, hinge motors).
+                        let bound = y.clamp(eq.lo, eq.hi);
+                        eq.p = bound;
+                        let weight = if bound != 0.0 && bound.signum() == y.signum() { eq.k * bound.abs() / y.abs() } else { 0.0 };
+                        eq.h = [weight, 0.0, 0.0];
                     }
                     e += 1;
                 }
@@ -794,7 +812,7 @@ impl NextGen {
                     // Isotropic friction disc of radius μ·λn·(1 + c): a box sliding at 30 stud/s loses exactly
                     // μ·g·dt per step in its own direction (solver-probes/friction).
                     let normal = if e > 0 && eqs[e - 1].kind == Kind::Normal { Some(eqs[e - 1]) } else { None };
-                    let bound = normal.filter(|n| n.active).map_or(0.0, |n| n.friction * (1.0 + CONTACT_COMPLIANCE) * n.mu.max(0.0));
+                    let bound = normal.map_or(0.0, |n| n.friction * (1.0 + CONTACT_COMPLIANCE) * n.mu.max(0.0));
                     let (c1, c2) = (Self::jv(local, &eqs[e], &local.v) - eqs[e].target + eqs[e].alpha * eqs[e].mu,
                         Self::jv(local, &eqs[e + 1], &local.v) - eqs[e + 1].target + eqs[e + 1].alpha * eqs[e + 1].mu);
                     let k = eqs[e].k;
@@ -815,6 +833,19 @@ impl NextGen {
                     }
                     eqs[e + 1].h = [0.0; 3];
                     e += 2;
+                }
+                Kind::Force => {
+                    let eq = &mut eqs[e];
+                    let free = -(eq.alpha + eq.k * (Self::jv(local, eq, &local.v) - eq.target));
+                    if free.abs() <= eq.hi { eq.p = free; eq.h = [eq.k, 0.0, 0.0]; }
+                    else { eq.p = free.signum() * eq.hi; eq.h = [eq.k * eq.hi / free.abs(), 0.0, 0.0]; }
+                    e += 1;
+                }
+                Kind::Prescribed => {
+                    let eq = &mut eqs[e];
+                    eq.p = eq.lo;
+                    eq.h = [0.0; 3];
+                    e += 1;
                 }
                 Kind::TangentSecond => e += 1,
             }
@@ -948,6 +979,15 @@ impl NextGen {
                     eqs[e + 1].mu = y[1] * s;
                     e += 2;
                 }
+                Kind::Force => {
+                    let eq = &mut eqs[e];
+                    eq.mu = (-(eq.alpha + eq.k * (Self::jv(local, eq, &local.v) - eq.target))).clamp(eq.lo, eq.hi);
+                    e += 1;
+                }
+                Kind::Prescribed => {
+                    eqs[e].mu = eqs[e].lo;
+                    e += 1;
+                }
                 Kind::TangentSecond => e += 1,
             }
         }
@@ -1017,14 +1057,17 @@ impl NextGen {
         // Rows: each position target as a bilateral (joints) or pushing (contacts) row with no multiplier.
         let mut rows: Vec<Eq> = Vec::new();
         for eq in eqs.iter() {
-            if eq.shift == 0.0 { continue; }
+            // Every contact normal stays in the matrix, inside the 0.05 allowance with a zero target and no force
+            // (NEXTGEN-MEASURE round 5: the 5-stack's sink to 8.8e-6 stud with the island's PCR).
+            if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
             let w = Self::inverse_mass(&weights, eq);
             let mut row = *eq;
             row.mu = 0.0;
             row.alpha = 0.0;
-            row.target = eq.shift;
+            // In velocity units u = Δx/dt, as Roblox's PCR stop rule measures it.
+            row.target = eq.shift / dt;
             row.k = if eq.joint {
-                1.0 / (1.0 / (JOINT_PENALTY * eq.mass).max(1e-12) + JOINT_COMPLIANCE * w)
+                0.0
             } else {
                 // 1/K = 1/ρ + c_pos·w with ρ = Penalty·max(m·g, |λ|)/240², λ this step's contact force: the ball and
                 // face-down cube at rest to 4 digits (spec §5.4, §12.5) and the 15.5 stud/s bounce of solver-probes/bounce,
@@ -1032,18 +1075,33 @@ impl NextGen {
                 let force = (eq.mass * g).max(eq.mu.abs() / dt);
                 1.0 / (1.0 / (PENALTY * force / (FINE * FINE)).max(1e-12) + CONTACT_POSITION_COMPLIANCE * w)
             };
-            row.kind = if eq.joint { Kind::Bounded } else { Kind::Normal };
+            row.rho = w;
+            row.kind = if eq.joint && eq.kind != Kind::Normal { Kind::Bounded } else { Kind::Normal };
             row.lo = f64::NEG_INFINITY;
             row.hi = f64::INFINITY;
             row.active = true;
             rows.push(row);
+        }
+        // Joint rows: PenaltyScaling·μ̄ of their block on the position stage's weights (NEXTGEN-MEASURE round 4: the
+        // unit-cube share 0.99582 against 0.9958 measured).
+        let mut e = 0;
+        while e < rows.len() {
+            let mut end = e + 1;
+            if rows[e].joint {
+                while end < rows.len() && rows[end].joint && rows[end].owner == rows[e].owner && rows[end].body == rows[e].body && rows[end].block == rows[e].block { end += 1; }
+                let trace: f64 = rows[e..end].iter().map(|row| row.rho).sum();
+                let block = if trace > 0.0 { (end - e) as f64 / trace } else { 0.0 };
+                let compliance = if block > 0.0 { JOINT_COMPLIANCE / block } else { 0.0 };
+                for row in &mut rows[e..end] { row.k = 1.0 / (1.0 / (row.scale * block).max(1e-12) + compliance); }
+            }
+            e = end;
         }
         if n > 2 {
             blocks.structure(&rows);
             blocks.prepare(&weights, &rows, n);
         }
         let _ = Self::newton(&weights, &mut rows, grad, delta, dense, diag, pcr, blocks, n, cap);
-        (0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c])).collect()
+        (0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect()
     }
 
     /// Bring the island's speed band and contact islands to one rate (spec §3): each body near a contact or row takes the
@@ -1062,8 +1120,16 @@ impl NextGen {
             let dynamic = [i, j].map(|id| bodies.inv_mass[id] > 0.0 && bodies.meta[id].prepared && !bodies.meta[id].held);
             for (side, id) in [i, j].into_iter().enumerate() {
                 if !dynamic[side] { continue; }
-                let speed = bodies.velocity.linear[id].length();
-                let band = super::box_stride(speed, super::linear_speed_cut(bodies.meta[id].min_edge));
+                // L is the body's extent along its velocity (NEXTGEN-MEASURE round 4: slabs at 60 stud/s, 4 studs long in
+                // X 60 Hz, 1 stud 120 Hz; 240 Hz from 144 and 234 stud/s for L = 1 and 2).
+                let velocity = bodies.velocity.linear[id];
+                let speed = velocity.length();
+                let along = velocity.normalize_or_zero();
+                let extent = bodies.shapes[bodies.meta[id].shapes.clone()].iter()
+                    .map(|c| 2.0 * (c.pose.rot.x_axis.dot(along).abs() * c.half.x + c.pose.rot.y_axis.dot(along).abs() * c.half.y + c.pose.rot.z_axis.dot(along).abs() * c.half.z))
+                    .fold(0.0f32, f32::max);
+                let extent = if extent > 0.0 { extent } else { bodies.meta[id].min_edge };
+                let band = super::box_stride(speed, super::linear_speed_cut(extent));
                 // An island steps up when it would turn more than 0.7741 rad in a step (spec §12.3, both bands).
                 let spin = f64::from(bodies.velocity.spin[id].length());
                 let turn = if spin * 4.0 / FINE <= ROTATION_STEP { 4 } else if spin * 2.0 / FINE <= ROTATION_STEP { 2 } else { 1 };

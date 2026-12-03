@@ -49,7 +49,7 @@ fn json(x: f64) -> serde_json::Value {
 
 impl Step {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(frame: u64, island: usize, dt: f64, bodies: usize, eqs: &[Eq], masses: &[f64], al: usize, linear: usize) -> Self {
+    pub fn new(frame: u64, phase: u8, island: usize, dt: f64, bodies: usize, eqs: &[Eq], masses: &[f64], al: usize, linear: usize) -> Self {
         let mut rows = [0usize; 3];
         let mut constraints = 0;
         for eq in eqs {
@@ -59,7 +59,7 @@ impl Step {
         constraints += eqs.iter().filter(|eq| eq.joint).count();
         let total: f64 = masses.iter().sum();
         let value = serde_json::json!({
-            "f": frame, "island": island, "dt": dt, "bodies": bodies, "constraints": constraints,
+            "solver": "nextgen", "phase": phase, "f": frame, "island": island, "dt": dt, "bodies": bodies, "constraints": constraints,
             "rows": { "linear": rows[0], "angular": rows[1], "unilateral": rows[2] },
             "mass": { "total": total, "min": masses.iter().copied().fold(f64::INFINITY, f64::min), "max": masses.iter().copied().fold(0.0, f64::max) },
             "stages": { "velocity": { "budgets": { "al": al, "newton": 1, "linear": linear } } },

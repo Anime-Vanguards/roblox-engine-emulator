@@ -379,6 +379,36 @@ pub struct Row {
     pub impulse: f32,
     /// One for scalar rows, two or three on the first row of a vector limit, zero on its remaining rows.
     pub(super) magnitude_axes: u8,
+    /// Next Generation solver: the row's signed position error C at the start pose, in studs or radians, such that
+    /// moving the ends by Δx with J·Δx = −C closes it. The position stage corrects it (at most 0.3 stud a step for a
+    /// linear row). `None` falls back to `position_target`.
+    pub error: Option<f32>,
+    /// Next Generation solver: the penalty block. Consecutive rows with the same `mechanism`, bodies and block share one
+    /// penalty, PenaltyScaling · rows / trace(J M⁻¹ Jᵀ) (NEXTGEN-MEASURE: a ball socket's three point rows, a hinge's
+    /// two alignment rows, a motor row alone).
+    pub block: u16,
+    /// Next Generation solver: the block's PenaltyScaling, `None` for 250 (DebugSimPrimalPenaltyScaling); a rope row
+    /// uses 20 (DebugSimPrimalPenaltyScalingRope; CONSTRAINTS-B: ρh² = 20·μ).
+    pub penalty_scale: Option<f32>,
+    /// Next Generation solver: the most of `error` the position stage corrects in one step. `None` caps a linear row at
+    /// 0.3 stud and leaves an angular row uncapped; a PlaneConstraint's rows are uncapped (CONSTRAINTS-B: a 4-stud
+    /// offset left 4/251 after one solve).
+    pub position_cap: Option<f32>,
+    /// Next Generation solver: an implicit finite force instead of a constraint (SpringConstraint, a slack rope's
+    /// tension, a torsion spring). Integrated by backward Euler; `target`, the impulse bounds and `error` are unused.
+    pub force: Option<ImplicitForce>,
+}
+
+/// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved
+/// implicitly in the Next Generation solver's velocity stage (its Hessian is dt·(damping + dt·stiffness)). Springs of
+/// stiffness 100 to 1e6 match backward Euler with the true stiffness to 1e-5 stud (spec §4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImplicitForce {
+    /// Signed extension along the row at the start pose (studs or radians).
+    pub extension: f32,
+    pub stiffness: f32,
+    pub damping: f32,
+    pub max_force: f32,
 }
 
 impl Row {
@@ -390,14 +420,15 @@ impl Row {
     /// Constrain one body against the inertial world, including a pure torque row.
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
-            position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1 }
+            position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
+            error: None, block: 0, penalty_scale: None, position_cap: None, force: None }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
-            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1 }
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_cap: None, force: None }
     }
 
     /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.
@@ -422,6 +453,8 @@ pub struct Step<'a> {
     pub state: &'a State,
     pub dt: f32,
     pub frame_dt: f32,
+    /// The world steps with the Next Generation solver: emit its rows (`Row::error`, `Row::block`, `Row::force`).
+    pub next_generation: bool,
     schedule: Schedule,
     bodies: &'a Bodies,
     world_clock: &'a WorldClock,
@@ -585,6 +618,7 @@ pub(super) struct Sources {
     pub point_starts: Vec<usize>,
     pub connections: Vec<Connection>,
     pub invalid_rotations: RefCell<Vec<BodyId>>,
+    pub next_generation: bool,
 }
 
 impl Sources {
@@ -597,7 +631,7 @@ impl Sources {
         if bodies.changes.iter().any(|e| matches!(e.kind, BodyChangeKind::Removed | BodyChangeKind::Changed)) {
             self.clear_rows();
         }
-        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0 };
+        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, next_generation: self.next_generation };
         if !bodies.changes.is_empty() {
             for source in &mut self.list[..self.initialized] { source.bodies_changed(&step, &bodies.changes); }
         }
@@ -619,7 +653,7 @@ impl Sources {
     pub fn pending(&self) -> bool { self.initialized < self.list.len() }
     pub fn connect(&mut self, state: &State, bodies: &Bodies, schedule: Schedule) {
         self.connections.clear();
-        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0 };
+        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, next_generation: self.next_generation };
         for source in &mut self.list {
             if source.active() { source.connections(&step, &mut self.connections); }
         }
@@ -633,7 +667,7 @@ impl Sources {
     pub fn emit(&mut self, state: &State, bodies: &Bodies, schedule: Schedule) {
         self.clear_rows();
         self.ends.clear();
-        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0 };
+        let step = Step { state, bodies, world_clock: &self.world_clock, invalid_rotations: &self.invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, next_generation: self.next_generation };
         for source in &mut self.list {
             if source.active() { source.emit(&step, &mut self.rows); }
             self.ends.push(self.rows.len());

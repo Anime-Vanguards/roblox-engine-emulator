@@ -382,6 +382,7 @@ impl Physics {
             "birthTicks": if fixed { Some(4) } else { self.clock.measured_birth },
             "source": if fixed { "fixed" } else if self.clock.measured_birth.is_some() { "override" } else { "default" },
             "phaseVersion": 2, "worldPhase": self.clock.origin, "phaseSource": phase_source,
+            "solver": if self.next_generation() { "nextgen" } else { "legacy" },
             "firstFrameFineTicks": self.clock.first_slots })
     }
 
@@ -1185,7 +1186,9 @@ impl Physics {
         }
         let stream = gravity::reach(state, &engine.reflection, setup, engine, &mut self.foci);
         let next_generation = self.next_generation();
+        self.sources.next_generation = next_generation;
         self.nextgen.frame = state.sched.frame;
+        self.nextgen.world_phase = self.clock.origin;
         let h: f32 = 1.0 / 240.0;
         let fixed = self.fixed(state, workspace);
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule };
