@@ -197,12 +197,7 @@ impl Registry {
             if entry.binding.parts() == binding.parts() {
                 match (&entry.drive, &mut next) {
                     (Drive::Gyro(previous), Drive::Gyro(current)) => current.first_start = previous.first_start,
-                    (Drive::Alignment(previous), Drive::Alignment(current)) => {
-                        if previous.rigid == current.rigid
-                            && let (Some(last), Some(impulse)) = (previous.twist_impulse, &mut current.twist_impulse) {
-                            *impulse = last;
-                        }
-                    }
+                    (Drive::Alignment(previous), Drive::Alignment(current)) => current.retain_history(previous),
                     _ => {}
                 }
             }

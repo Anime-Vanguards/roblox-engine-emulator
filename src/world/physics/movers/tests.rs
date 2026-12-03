@@ -106,6 +106,28 @@ fn nextgen_primary_parallel_tracks_both_transverse_speeds() {
 }
 
 #[test]
+fn nextgen_all_axes_stops_spin_transverse_to_the_goal() {
+    // Both 0.749 AllAxes traces stop the transverse component as soon as the
+    // two independent torque limits permit it.
+    play_with_solver(r#"
+        local p, first = body(V(0,100,0))
+        p.Size = Vector3.one
+        local c = Instance.new("AlignOrientation")
+        c.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        c.Attachment0 = first
+        c.CFrame = CFrame.Angles(0,0,0.4)
+        c.MaxTorque, c.MaxAngularVelocity, c.Responsiveness = 1e5,100,20
+        c.Parent = p
+        p.AssemblyAngularVelocity = V(2,1,-0.4)
+        step:Wait()
+        step:Wait()
+        local w = p.AssemblyAngularVelocity
+        assert(w.Z > 0.01, tostring(w))
+        near(V(w.X, w.Y, 0), Vector3.zero)
+    "#, false, Some(crate::PhysicsSolver::NextGeneration));
+}
+
+#[test]
 fn nextgen_rigid_primary_closes_the_full_angular_error() {
     // In Studio 0.749 the rigid Parallel arm closed a 0.4-radian error in one
     // fine start while the rigid AllAxes arm advanced about 0.052 radians.

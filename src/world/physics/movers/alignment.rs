@@ -22,6 +22,7 @@ pub(super) struct Alignment {
     reaction: bool,
     pub(super) rigid: bool,
     pub twist_impulse: Option<f32>,
+    all_axes_tangent: Vec3,
 }
 
 impl Alignment {
@@ -55,11 +56,21 @@ impl Alignment {
         let primary = matches!(goal, Goal::Orientation { kind: AlignType::Parallel, .. });
         Self { goal, two: !old && props.choice(k.mode) == "TwoAttachment", force_frame, limit, p, d, rigid,
             twist_impulse: primary.then_some(0.0),
+            all_axes_tangent: Vec3::ZERO,
             speed: if old || rigid { f32::INFINITY } else { props.number(if angular { k.max_spin } else { k.max_velocity }).max(0.0) },
             reaction: !old && props.boolean(if angular { k.reaction_torque } else { k.reaction_force }) }
     }
 
-    pub fn emit(&self, step: &Step<'_>, rows: &mut Vec<Row>, pair: Pair, dt: f32) {
+    pub fn retain_history(&mut self, previous: &Self) {
+        if self.rigid != previous.rigid { return; }
+        if let (Some(last), Some(impulse)) = (previous.twist_impulse, &mut self.twist_impulse) { *impulse = last; }
+        if matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. })
+            && matches!(previous.goal, Goal::Orientation { kind: AlignType::All, .. }) {
+            self.all_axes_tangent = previous.all_axes_tangent;
+        }
+    }
+
+    pub fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>, pair: Pair, dt: f32) {
         let mut a = pair.driven;
         let target = pair.reference.filter(|_| self.two);
         let (error, at, mut basis, dimensions, sign) = match self.goal {
@@ -171,6 +182,17 @@ impl Alignment {
             Limit::PerAxis(Vec3::splat(force)).drive(step, rows, motion, &axes, Vec3::X * speed, dt);
             return;
         }
+        if step.next_generation && matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. })
+            && let Some(n) = error.try_normalize() && let Limit::Magnitude(torque) = self.limit {
+            // Studio 0.749 AllAxes: one row follows the shortest rotation. The
+            // other two stop transverse spin. Their separate caps retain a tangent
+            // projected from the previous physical start (alignment weak/heavy).
+            let tangent = transported_tangent(n, self.all_axes_tangent);
+            self.all_axes_tangent = tangent;
+            let speed = wanted.dot(n).clamp(-self.speed, self.speed);
+            Limit::PerAxis(Vec3::splat(torque)).drive(step, rows, motion, &[n, tangent, n.cross(tangent)], Vec3::X * speed, dt);
+            return;
+        }
         let command = if matches!(at, At::Angular) && dimensions == 2 && !step.next_generation {
             Vec3::X * basis.x_axis.dot(wanted).clamp(-self.speed, self.speed)
         } else if matches!(at, At::Angular) && dimensions == 2 {
@@ -208,6 +230,14 @@ impl Alignment {
             rows.push(row);
         }
     }
+}
+
+fn transported_tangent(normal: Vec3, previous: Vec3) -> Vec3 {
+    let projected = normal.cross(previous).cross(normal);
+    if projected.length_squared() > 1e-12 { return projected.normalize(); }
+    let a = normal.abs();
+    let seed = if a.y <= a.x && a.y <= a.z { Vec3::Y } else if a.x <= a.z { Vec3::X } else { Vec3::Z };
+    (seed - normal * seed.dot(normal)).normalize()
 }
 
 fn position_axes(radial: Vec3) -> [Vec3; 3] {
