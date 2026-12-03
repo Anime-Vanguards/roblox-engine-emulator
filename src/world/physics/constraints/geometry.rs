@@ -204,9 +204,14 @@ impl Pair {
     pub fn rail(&self, rows: &mut Rows<'_>) {
         let reference = self.frames[0].rot;
         if self.next_generation {
-            let transverse = self.gap().reject_from_normalized(reference.x_axis).clamp_length_max(72.0 * self.dt);
+            // Studio 0.749 driven-joints, PH145: the passive prismatic and cylindrical
+            // rails both recover 0.996017 stud of a one-stud edit on a single coarse start.
+            let cap = 72.0 * self.dt;
+            let transverse = self.gap().reject_from_normalized(reference.x_axis).clamp_length_max(cap);
             for axis in [reference.y_axis, reference.z_axis] {
-                rows.lock_error(self.rail_row(axis), POINT, transverse.dot(axis));
+                let mut row = self.rail_row(axis);
+                row.position_cap = Some(cap);
+                rows.lock_error(row, POINT, transverse.dot(axis));
             }
             return;
         }
@@ -394,16 +399,24 @@ mod tests {
     }
 
     #[test]
-    fn nextgen_pivot_cap_follows_the_old_physical_step() {
+    fn nextgen_pivot_and_rail_caps_follow_the_physical_step() {
         let mut pair = pair();
-        pair.frames[1].pos = Vec3::X * 2.0;
         for (dt, cap) in [(1.0 / 240.0, 0.3), (1.0 / 60.0, 1.2)] {
             pair.dt = dt;
             let mut output = Vec::new();
+            pair.frames[1].pos = Vec3::X * 2.0;
             pair.pin(&mut Rows { output: &mut output, warm: &mut Warm::default() });
             assert_eq!(output.len(), 3);
             assert!(output.iter().all(|row| row.position_cap == Some(cap)));
             assert_eq!(output[0].error, Some(cap));
+
+            output.clear();
+            pair.frames[1].pos = Vec3::new(4.0, -0.6, 0.8);
+            pair.rail(&mut Rows { output: &mut output, warm: &mut Warm::default() });
+            assert_eq!(output.len(), 2);
+            assert!(output.iter().all(|row| row.position_cap == Some(cap)));
+            let transverse = Vec3::new(0.0, output[0].error.unwrap(), output[1].error.unwrap());
+            assert!((transverse - Vec3::new(0.0, -0.6, 0.8) * cap.min(1.0)).length() < 1e-6);
         }
     }
 
