@@ -52,7 +52,7 @@ function defaultPackages(row) {
 function measurements(row) {
 	const peak = row.max?.position, first = row.first?.frame;
 	return {
-		peak: measured.has(row.status) && Number.isFinite(peak) && peak >= 0 ? peak : null,
+		peak: (row.timeCoverage ?? row.coverage) !== "partial" && measured.has(row.status) && Number.isFinite(peak) && peak >= 0 ? peak : null,
 		first: row.status === "diverged" && Number.isInteger(first) && first >= 0 ? first : null,
 	};
 }
@@ -117,7 +117,7 @@ export function scoreDistributions(rows, reference, {fromV2=false} = {}) {
 		const point = measurements(row);
 		if (fromV2) {
 			const d = row.fromV2;
-			if (d?.sameGrid) point.prior = measurements({status:d.prior,max:{position:d.priorPeak},first:{frame:d.priorFirstPH}});
+			if (d?.sameGrid) point.prior = measurements({timeCoverage:row.timeCoverage ?? row.coverage,status:d.prior,max:{position:d.priorPeak},first:{frame:d.priorFirstPH}});
 		} else if (old && row.source && row.fixture && row.source === old.source &&
 			(row.fixture === old.fixture || row.fixtureLF === old.fixture) && JSON.stringify(grid(row)) === JSON.stringify(grid(old))) {
 			point.prior = measurements(old);
@@ -143,7 +143,7 @@ export function distributionMarkdown(distribution) {
 	};
 	const comparison = distribution.previousSource ? "Parentheses show changes against "+distribution.previousSource.slice(0,8)+" on identical sources, references and measured time grids." : "This checkout has no prior diagnostic for comparison.";
 	const out = ["## Error distribution","",
-		"Peak position counts are cumulative and use strict cutoffs in studs. The PH median and late share use cases with a measured first divergence. Partial traces contribute their observed peaks. "+comparison+" Package scopes can overlap.","",
+		"Peak position counts are cumulative and use strict cutoffs in studs. The PH median and late share use cases with a measured first divergence. Peak statistics exclude partial time comparisons. "+comparison+" Package scopes can overlap.","",
 		"| Corpus or package | Measured peaks | <0.001 | <0.01 | <0.1 | <1 | Median peak (studs) | First PH measured | Median first PH | First after PH60 | Paired cases |",
 		"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"];
 	for (const row of distribution.groups) {

@@ -10,6 +10,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { partialMotionSummary } from '../physics/partial-motion.mjs';
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PARITY = 'tools/parity';
 const PHYSICS = 'tools/physics';
@@ -86,7 +88,7 @@ const SOLVERS = {
 	nextgen: { id: 'physics-nextgen', name: 'Physics, new solver', roblox: 'Next Generation solver' },
 };
 
-function physicsCategory(report, solver) {
+export function physicsCategory(report, solver) {
 	if (report.solver !== solver) throw new Error(`collect: the ${solver} scoreboard scores the ${report.solver} solver`);
 	const byGroup = new Map();
 	for (const row of report.rows) {
@@ -96,8 +98,8 @@ function physicsCategory(report, solver) {
 		if (!byGroup.has(group)) byGroup.set(group, { name: group, total: 0, match: 0, failing: [] });
 		const g = byGroup.get(group);
 		g.total++;
-		if (row.status === 'exact' || row.status === 'within-spread') g.match++;
-		else g.failing.push({ name: row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, note: row.status === 'error' ? 'did not finish' : 'diverged' });
+		if (row.timeCoverage !== 'partial' && (row.status === 'exact' || row.status === 'within-spread')) g.match++;
+		else g.failing.push({ name: row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, note: [row.error ?? row.status, partialMotionSummary(row)].filter(Boolean).join(' — ') });
 	}
 	if (byGroup.size === 0) throw new Error(`collect: the ${solver} scoreboard has no scenario with its Roblox takes in the repository`);
 	const { id, name, roblox } = SOLVERS[solver];

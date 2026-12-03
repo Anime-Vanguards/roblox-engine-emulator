@@ -10,6 +10,7 @@ import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./bran
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
 import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
@@ -663,8 +664,9 @@ function scoreSummary(totals, rows) {
 	const phase = rows.filter(r => r.error === "incomplete birth-phase coverage").length;
 	const unavailable = rows.filter(r => r.reference?.coverage === "unavailable").length;
 	const unconfirmed = rows.filter(r => r.error === "branch unconfirmed").length;
+	const divergedPartial = rows.filter(r => r.status === "diverged" && r.timeCoverage === "partial").length;
 	const other = totals.error - missing - partial - phase - unavailable - unconfirmed;
-	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} incomplete time comparison${partial === 1 ? "" : "s"}` +
+	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged${divergedPartial ? ` (${divergedPartial} with incomplete time coverage)` : ""}, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} unresolved time comparison${partial === 1 ? "" : "s"}` +
 		(unconfirmed ? `, ${unconfirmed} branch unconfirmed` : "") + (phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
 }
 
@@ -676,7 +678,7 @@ export function markdown(report) {
 	const unknown = report.rows.filter(r => r.perf && !r.perf.error && (!r.perf.host || r.perf.host.status === "unrecorded")).length;
 	const slowest = timings.reduce((m, r) => !m || r.perf.ratio > m.perf.ratio ? r : m, null);
 	const summary = [
-		largest && `The largest position error among divergent scenes was ${fmt(largest.max.position)} studs in \`${largest.name}\`.`,
+		largest && `The largest observed position error among divergent scenes was ${fmt(largest.max.position)} studs in \`${largest.name}\`${largest.timeCoverage === "partial" ? " over the aligned window only" : ""}.`,
 		slowest && `Of ${timings.length} comparable single-worker timings, ${timings.filter(r => r.perf.ratio > 1 / 3).length} exceeded one third of Roblox’s time. The highest ratio was ${fmt(slowest.perf.ratio)}× in \`${slowest.name}\`.`,
 		heavy && `High host load affected ${heavy} of the timed scenarios.`,
 		unknown && `Host conditions were unavailable for ${unknown} of the timed scenarios.`,
@@ -688,20 +690,22 @@ export function markdown(report) {
 		report.scoreVersion >= 2 ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
 		`${report.scoreVersion >= 2 ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
-		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
+		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Aligned max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
 		const detail = r.error ? ` (${r.error.replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
+		const partial = partialMotionSummary(r).replace(/[\r\n|]/g, " ");
 		const events = r.events;
 		const takes = r.takes == null ? "—" : String(r.takes) + (r.reference?.storage === "local archive" ? " (archive)" : "");
 		const sampling = r.sampling ? outcomeCounts(r) + (r.sampling.needsMoreTakes ? ". Needs more takes. `" + r.sampling.command + "`" : "") : "—";
-		out.push(`| ${r.name} | ${r.status}${detail} | ${r.matchesBranchB == null ? "—" : r.matchesBranchB ? "yes" : "no"} | ${takes} | ${timeLabel(r) || "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
+		out.push(`| ${r.name} | ${r.status}${detail}${partial ? " — " + partial : ""} | ${r.matchesBranchB == null ? "—" : r.matchesBranchB ? "yes" : "no"} | ${takes} | ${timeLabel(r) || "—"} | ${r.first?.frame ?? "—"} | ${fmt(r.max?.position)} / ${fmt(r.final?.position)} | ${fmt(r.max?.rotation)} | ${fmt(r.max?.linear)} / ${fmt(r.max?.angular)} | ${fmt(r.spread?.position)} | ${events ? [events.matched, events.missing, events.extra].join(" / ") : "—"} | ${timingFlag(r.perf) ?? fmt(r.perf?.ratio)} | ${sampling} |`);
 	}
 	return out.join("\n") + "\n";
 }
 
 function explain(r) {
 	if (r.sides) console.log("Alignment: " + timeLabel(r));
+	if (r.timeCoverage === "partial") console.log(partialMotionSummary(r));
 	for (const [side, data] of Object.entries(r.sides ?? {})) {
 		const phase = data.birthPhase;
 		if (!phase) continue;
@@ -933,7 +937,8 @@ export async function main(argv) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
 			const flagged = timedRows.filter(r => timingFlag(r.perf)).length;
 			console.log(`${timedRows.length} timed with one ree worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
-		} else console.log(`${rows.length} scenarios: ${scoreSummary(totals, rows)}. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" : ""}.`);
+		} else console.log(`${rows.length} scenarios: ${scoreSummary(totals, rows)}. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" + (worst.timeCoverage === "partial" ? " over the aligned window only" : "") : ""}.`);
+		if (worst?.timeCoverage === "partial" && !opts.explain) console.log(partialMotionSummary(worst));
 		console.log(referenceSummary(rows));
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");

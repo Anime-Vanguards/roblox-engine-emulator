@@ -68,6 +68,22 @@ test("the 16 round-2 denominators retain their source, pin and two timing window
 	}
 });
 
+test("a partial trajectory shows off-grid checkpoint differences without counting a full-run peak", () => {
+	const note = gap => ({frame:240, label:"max-hinge-gap", scope:"authored checkpoint outside shared time",
+		ree:[gap], roblox:[["0.00037"]]});
+	const row = {name:"chaos/test-chain", context:"server", status:"diverged", timeCoverage:"partial",
+		first:{frame:1}, max:{position:.975}, sides:{server:{alignment:{coverage:"partial",lastGridFrame:11,requestedFrames:240},
+			birthPhase:{groups:[{result:{notes:[note("208")]}},{result:{notes:[note("241")]}}]}}}};
+	const out = markdown({rows:[row],totals:{exact:0,diverged:1,"within-spread":0,error:0}});
+	assert.match(out, /1 diverged \(1 with incomplete time coverage\)/);
+	assert.match(out, /diverged — incomplete time coverage; server shared through PH11\/240/);
+	assert.match(out, /PH240 max-hinge-gap outside shared time \(ree 208 to 241, Studio 0\.00037\)/);
+	const total = scoreDistributions([row],{rows:[]}).groups[0];
+	assert.equal(total.firstDivergences,1);
+	assert.equal(total.measuredPeaks,0);
+	assert.deepEqual(total.under,[0,0,0,0]);
+});
+
 test("score distributions use strict cutoffs, measured first PHs and the same recorded inputs", () => {
 	const peaks = [0,.001,.01,.1,1,1];
 	const rows = peaks.map((position,i) => ({
