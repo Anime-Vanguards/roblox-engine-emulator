@@ -496,7 +496,7 @@ async function capture(file) {
 
 async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
-	if (!exe) throw new Error("Set REE_PHYSICS_SIM to the simulator executable and retry capture");
+	if (!exe) throw new Error("Simulator executable unavailable. Check the simulator installation and retry capture.");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
 	attestStudio(studioExe);
 	// Every role reads the pinned flag file in place of the shared cache, then these overrides.
@@ -522,7 +522,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const lockstep = Boolean(help && help.status === 0 && /(?:^|\s)--frame-clock(?:\s|$)/m.test(help.stdout + help.stderr));
 	if (!timing && !lockstep) {
 		const detail = help?.error?.message || help?.stderr?.trim() || "session --help did not advertise --frame-clock";
-		throw new Error("Frame clock unavailable: " + detail.replace(/\s+/g," ").slice(0,180) + ". Set REE_PHYSICS_SIM to a simulator with --frame-clock, then retry capture.");
+		throw new Error("Frame clock unavailable: " + detail.replace(/\s+/g," ").slice(0,180) + ". Update the simulator to a build with --frame-clock, then retry capture.");
 	}
 	const serverOnly = !timing && !calibration && items.length > 0 && items.every(s => s.context === "server");
 	const clients = serverOnly ? 0 : 1;

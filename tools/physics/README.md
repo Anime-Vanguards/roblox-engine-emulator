@@ -66,7 +66,7 @@ PH.note("end-height", brick.Position.Y)
 
 ## Capture and compare
 
-The reference build is Studio 0.747.0.7471481. The runner checks its executable version before launch and verifies the native session result after shutdown. On another machine, set `REE_PHYSICS_QUEUE`, `REE_PHYSICS_SIM` and `REE_PHYSICS_STUDIO` to the queue script, session CLI and Studio executable.
+Legacy truth uses Studio 0.747.0.7471481. NextGen truth uses Studio 0.749.0.7491426 and its pinned flag file. The runner checks its executable version before launch and verifies the native session result after shutdown. The runner finds the shared simulator checkout automatically. Use `REE_PHYSICS_QUEUE` and `REE_PHYSICS_STUDIO` to select the queue script and Studio executable.
 
 Motion captures use a shared session on the acknowledged 60 Hz frame clock. A server-only batch starts without clients. In a mixed session the first client leads and the server acknowledges every tick. A moving test part checks 13 fixed physics intervals on each role before the first scene runs. A rejected request or failed displacement check stops the capture and writes the reason to `clock.json`. The runner checks the leader’s frame log and the following server’s acknowledgment at shutdown. If the leader records `lockstep_late` or `clock_overrun` during capture, the worker stops its simulator, keeps the failed session under `lost-sessions/`, and relaunches in the same queue slot. It reuses takes already attested by healthy sessions and stops after three launches without progress.
 
