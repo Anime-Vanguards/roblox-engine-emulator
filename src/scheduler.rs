@@ -1777,7 +1777,7 @@ enum ResumeError {
     LogError(String, Option<InstanceId>),
     /// A value that is no string (a table, nil, a datatype), raised in the script's frames
     NonString(Option<InstanceId>),
-    Exhaustion,
+    Exhaustion(Option<InstanceId>),
     Other(LuaError),
 }
 
@@ -1876,7 +1876,7 @@ fn extract_resume_error(lua: &Lua, thread: &LuaThread, status: std::ffi::c_int, 
                         };
                         ffi::lua_pop(state, 2);
                         if super::lua::refs::is_exhaustion_text(&raw) {
-                            ResumeError::Exhaustion
+                            ResumeError::Exhaustion(script)
                         } else {
                             let stripped = match raw.rfind("\nstack traceback:\n") {
                                 Some(index) => &raw[..index],
@@ -2194,7 +2194,13 @@ fn resume_core(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, args: LuaMult
         // mlua's reference stack ran full under this thread (lua/refs.rs): its error, and the run goes on
         Err(panic) if super::lua::refs::is_exhaustion(&*panic) => {
             let trace = super::lua::traceback(lua, thread);
-            engine.output("error", super::lua::refs::message(), trace);
+            // SAFETY: `thread` is a live thread of `lua`'s VM; check stack headroom before inspecting frames.
+            let script = unsafe {
+                let ts = thread.state();
+                (mlua::ffi::lua_checkstack(ts, 4) != 0).then(|| super::lua::script_of_thread(ts)).flatten()
+            }
+            .or_else(|| engine.state.borrow().sched.thread_script(thread));
+            engine.output_error_with_script(super::lua::refs::message(), trace, script, true);
             Ran::Raised(LuaValue::Nil)
         }
         Err(panic) => std::panic::resume_unwind(panic),
@@ -2285,7 +2291,7 @@ fn report_uncaught(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, err: Resu
         }
         ResumeError::String(message, script) => {
             if super::lua::refs::is_stack_error_text(&message) && super::lua::refs::at_capacity(engine) {
-                engine.output("error", super::lua::refs::message(), trace);
+                engine.output_error_with_script(super::lua::refs::message(), trace, script.or(fallback_script), true);
             } else {
                 engine.output_error_with_script(message, trace, script.or(fallback_script), true);
             }
@@ -2300,8 +2306,8 @@ fn report_uncaught(lua: &Lua, engine: &Rc<Engine>, thread: &LuaThread, err: Resu
             // engine_threads.luau).
             engine.output_error_with_script(NO_OUTPUT.into(), trace, script.or(fallback_script), true);
         }
-        ResumeError::Exhaustion => {
-            engine.output("error", super::lua::refs::message(), trace);
+        ResumeError::Exhaustion(script) => {
+            engine.output_error_with_script(super::lua::refs::message(), trace, script.or(fallback_script), true);
         }
         ResumeError::Other(error) => {
             let message = error_message(&error);

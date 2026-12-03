@@ -12855,7 +12855,7 @@ fn a_runaway_of_waiting_coroutines_is_refused_at_its_wait() {
 }
 
 /// What still runs mlua's reference stack full (a call with a million string arguments: mlua makes a slot of each before
-/// the engine sees them) errors in the thread that made the call, with its traceback, and its spawner goes on.
+/// the engine sees them) errors in the thread that made the call, with its traceback and ScriptContext.Error, and its spawner goes on.
 #[test]
 fn a_full_reference_stack_is_the_resumed_threads_error() {
     let (lua, engine) = start();
@@ -12863,6 +12863,10 @@ fn a_full_reference_stack_is_the_resumed_threads_error() {
         &lua,
         &engine,
         r#"
+        local Seen = {}
+        game:GetService("ScriptContext").Error:Connect(function(Message, Trace, Script)
+            table.insert(Seen, { Message = Message, Trace = Trace, HasScript = typeof(Script) == "Instance" })
+        end)
         local Strings = table.create(999950, "")
         for Index = 1, #Strings do
             Strings[Index] = tostring(Index)
@@ -12871,16 +12875,22 @@ fn a_full_reference_stack_is_the_resumed_threads_error() {
             task.cancel(table.unpack(Strings))
             print("never")
         end)
+        task.wait()
         print("spawner goes on")
+        print("sc", #Seen, Seen[1] and Seen[1].Message, Seen[1] and string.find(Seen[1].Trace, "Test, line 11", 1, true) ~= nil, Seen[1] and Seen[1].HasScript)
         "#,
     );
     let entries = engine.state.borrow().output.entries.clone();
     let refused: Vec<_> = entries.iter().filter(|entry| entry.kind == "error").collect();
     assert_eq!(refused.len(), 1, "{entries:?}");
     assert_eq!(refused[0].message, "too many threads and values held for scripts (ree holds at most 1000000)");
-    assert!(refused[0].trace.as_deref().is_some_and(|trace| trace.contains("Test:7")), "{entries:?}");
+    assert!(refused[0].trace.as_deref().is_some_and(|trace| trace.contains("Test:11")), "{entries:?}");
     let output = lines(&engine);
     assert!(output.contains(&"print: spawner goes on".to_string()), "{output:?}");
+    assert!(
+        output.contains(&"print: sc 1 too many threads and values held for scripts (ree holds at most 1000000) true true".to_string()),
+        "{output:?}"
+    );
     assert!(!output.contains(&"print: never".to_string()), "{output:?}");
 }
 

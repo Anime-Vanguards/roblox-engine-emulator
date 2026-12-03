@@ -858,7 +858,10 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                             }
                             Err(panic) if super::refs::is_exhaustion(&*panic) => {
                                 let trace = super::script_traceback_on(thread_state);
-                                engine.output("error", super::refs::message(), (!trace.is_empty()).then_some(trace));
+                                let script = (ffi::lua_checkstack(thread_state, 4) != 0)
+                                    .then(|| super::script_of_thread(thread_state))
+                                    .flatten();
+                                engine.output_error_with_script(super::refs::message(), (!trace.is_empty()).then_some(trace), script, true);
                                 ffi::lua_settop(thread_state, 0);
                                 ffi::lua_pushboolean(state, 1);
                                 ffi::lua_pushnil(state);
