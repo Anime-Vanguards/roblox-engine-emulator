@@ -66,6 +66,25 @@ fn two_taut_ropes_keep_a_light_link_between_its_pin_and_load() {
 }
 
 #[test]
+fn torsion_stop_retains_the_impact_multiplier_for_its_release_step() {
+    let (vm, engine) = scene(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        local p, joint = shared.fixture("TorsionSpringConstraint", 0, 0)
+        joint.Stiffness, joint.Damping, joint.MaxTorque = 0, 0, 10000
+        joint.MaxAngle, joint.LimitsEnabled, joint.Restitution = 25, true, 0
+        p.AssemblyAngularVelocity = 3 * Vector3.xAxis
+        shared.tip = p
+    "#);
+    for _ in 0..10 { frame(&vm, &engine); }
+    run(&vm, &engine, "assert(math.abs(shared.tip.AssemblyAngularVelocity.X) < 0.00001)");
+    frame(&vm, &engine);
+    run(&vm, &engine, r#"
+        local speed = shared.tip.AssemblyAngularVelocity.X
+        assert(math.abs(speed + 0.0106327) < 0.00001, tostring(speed))
+    "#);
+}
+
+#[test]
 fn torsion_limit_spellings_follow_the_selected_solver() {
     let (vm, engine) = scene(None);
     run(&vm, &engine, r#"

@@ -42,6 +42,9 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, gains: Gains, stop: Option<
     if let Some((limit, restitution)) = stop && angle >= limit {
         let mut stop = row;
         stop.block = 1;
+        // The 25-degree stop keeps its impact impulse on the following solve.
+        // In springs-and-lengths this yields -0.010633 rad/s at PH11.
+        stop.warm_start_normal = true;
         let target = -restitution * pair.velocity(&stop).max(0.0);
         rows.push(upper_stop(stop, torsion_correction(angle, limit, pair.dt), target));
     }
