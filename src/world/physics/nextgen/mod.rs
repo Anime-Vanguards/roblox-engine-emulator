@@ -178,7 +178,7 @@ impl Blocks {
 
     /// Build the nominal Hessian of the step's rows (their penalties are fixed for the step).
     fn prepare(&mut self, local: &Local, eqs: &[Eq], n: usize) {
-        self.assemble_with(local, eqs, n, |eq| Self::nominal(eq));
+        self.assemble_with(local, eqs, n, Self::nominal);
         std::mem::swap(&mut self.diag, &mut self.base_diag);
         std::mem::swap(&mut self.off, &mut self.base_off);
     }
@@ -621,10 +621,9 @@ impl NextGen {
             e = end;
         }
         // Start penalty and compliance per row (fixed for the step).
-        for e in 0..eqs.len() {
-            let w = Self::inverse_mass(local, &eqs[e]);
+        for eq in eqs.iter_mut() {
+            let w = Self::inverse_mass(local, eq);
             let effective = if w > 0.0 { 1.0 / w } else { 0.0 };
-            let eq = &mut eqs[e];
             if eq.joint {
                 // ρ = max(PenaltyScaling·μ̄, Penalty·|λ_prev|/240²); the multiplier starts at zero (NEXTGEN-MEASURE: hanging
                 // chains of 2 to 8 bodies, mass ratios 0.01 to 100, 240 and 60 Hz).
@@ -681,8 +680,8 @@ impl NextGen {
                 }
                 if !changed { break; }
             }
-            for (l, v) in local.v.iter_mut().enumerate() {
-                for c in 0..6 { v[c] += self.delta[6 * l + c]; }
+            for (v, delta) in local.v.iter_mut().zip(self.delta.chunks_exact(6)) {
+                for (x, d) in v.iter_mut().zip(delta) { *x += d; }
             }
             Self::dual_update(local, eqs);
             if let (Some(log), Some(before), Some(stats)) = (log.as_mut(), before, stats) {
@@ -731,7 +730,7 @@ impl NextGen {
                 Write::None => {}
             }
         }
-        if let Some(log) = log { if let Some(trace) = &mut self.trace { trace.write(log.finish(local, &position, dt), self.solves); } }
+        if let Some(log) = log && let Some(trace) = &mut self.trace { trace.write(log.finish(local, &position, dt), self.solves); }
         self.solves += 1;
     }
 
@@ -897,7 +896,8 @@ impl NextGen {
                 diag[6 * l + c] = if d > 0.0 { 1.0 / d } else { 0.0 };
             }
         }
-        let result = pcr.solve(dof, rhs, diag, delta, LINEAR_RELATIVE, LINEAR_ABSOLUTE, cap, |x, y| blocks.product(n, x, y));
+        let stop = linear::Stop { relative: LINEAR_RELATIVE, absolute: LINEAR_ABSOLUTE, cap };
+        let result = pcr.solve(dof, rhs, diag, delta, stop, |x, y| blocks.product(n, x, y));
         (result.iterations, result.residual, gradient)
     }
 
@@ -912,7 +912,7 @@ impl NextGen {
                     let x = a.j[sa][r] * weight;
                     if x == 0.0 { continue; }
                     let row = &mut dense[(6 * la + r) * dof + 6 * lb..(6 * la + r) * dof + 6 * lb + 6];
-                    for c in 0..6 { row[c] += x * b.j[sb][c]; }
+                    for (cell, j) in row.iter_mut().zip(&b.j[sb]) { *cell += x * j; }
                 }
             }
         }
@@ -956,8 +956,8 @@ impl NextGen {
     /// Roblox's logged objective terms: `½ Σ m|v − ṽ|²` and `Σ k·c·(c/2 − μ/ρ)` over the counted rows (NEXTGEN-MEASURE).
     fn objective(local: &Local, eqs: &[Eq], v: &[[f64; 6]], _dt: f64) -> (f64, f64) {
         let mut inertial = 0.0;
-        for l in 0..local.id.len() {
-            let d: [f64; 6] = std::array::from_fn(|c| v[l][c] - local.vt[l][c]);
+        for (l, (v, vt)) in v.iter().zip(&local.vt).enumerate().take(local.id.len()) {
+            let d: [f64; 6] = std::array::from_fn(|c| v[c] - vt[c]);
             inertial += 0.5 * local.m[l] * (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             let iw = mul3(&local.inertia[l], [d[3], d[4], d[5]]);
             inertial += 0.5 * (iw[0] * d[3] + iw[1] * d[4] + iw[2] * d[5]);
@@ -988,10 +988,10 @@ impl NextGen {
             feasibility = feasibility.max(c.abs() * dt);
         }
         let mut stationarity = 0.0f64;
-        for l in 0..n {
-            for c in 0..3 { stationarity = stationarity.max((local.v[l][c] - local.vt[l][c] - force[l][c] * local.inv_m[l]).abs()); }
-            let a = mul3(&local.inv_inertia[l], [force[l][3], force[l][4], force[l][5]]);
-            for c in 0..3 { stationarity = stationarity.max((local.v[l][3 + c] - local.vt[l][3 + c] - a[c]).abs()); }
+        for (l, f) in force.iter().enumerate().take(n) {
+            let a = mul3(&local.inv_inertia[l], [f[3], f[4], f[5]]);
+            let response = [f[0] * local.inv_m[l], f[1] * local.inv_m[l], f[2] * local.inv_m[l], a[0], a[1], a[2]];
+            for ((v, vt), r) in local.v[l].iter().zip(&local.vt[l]).zip(response) { stationarity = stationarity.max((v - vt - r).abs()); }
         }
         (stationarity, feasibility)
     }

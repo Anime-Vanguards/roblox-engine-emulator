@@ -10,7 +10,7 @@ pub(super) fn cholesky(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
     for j in 0..n {
         let mut d = a[j * n + j];
         for k in 0..j { d -= a[j * n + k] * a[j * n + k]; }
-        if !(d > 0.0) || !d.is_finite() { return false; }
+        if d <= 0.0 || !d.is_finite() { return false; }
         let d = d.sqrt();
         a[j * n + j] = d;
         for i in j + 1..n {
@@ -43,6 +43,14 @@ pub(super) struct Pcr {
     mz: Vec<f64>,
 }
 
+/// When PCR stops: the preconditioned residual at `relative` of its start or `absolute`, or after `cap` iterations.
+#[derive(Clone, Copy)]
+pub(super) struct Stop {
+    pub relative: f64,
+    pub absolute: f64,
+    pub cap: usize,
+}
+
 pub(super) struct PcrResult {
     pub iterations: usize,
     pub residual: f64,
@@ -52,15 +60,15 @@ impl Pcr {
     /// Solve A x = b with x starting at zero, A given by `apply(x, y)` (y = A x) and its inverse diagonal `inv_diag`.
     /// Stops when the preconditioned residual norm falls to `relative` of its start or to `absolute`, or after `cap`
     /// iterations, with at least one.
-    pub fn solve(&mut self, n: usize, b: &[f64], inv_diag: &[f64], x: &mut [f64], relative: f64, absolute: f64, cap: usize,
-        mut apply: impl FnMut(&[f64], &mut [f64])) -> PcrResult {
+    pub fn solve(&mut self, n: usize, b: &[f64], inv_diag: &[f64], x: &mut [f64], stop: Stop, mut apply: impl FnMut(&[f64], &mut [f64])) -> PcrResult {
+        let Stop { relative, absolute, cap } = stop;
         for v in [&mut self.r, &mut self.z, &mut self.p, &mut self.ap, &mut self.az, &mut self.mz] {
             v.clear();
             v.resize(n, 0.0);
         }
         x[..n].fill(0.0);
         self.r.copy_from_slice(&b[..n]);
-        for i in 0..n { self.z[i] = self.r[i] * inv_diag[i]; }
+        for ((z, r), d) in self.z.iter_mut().zip(&self.r).zip(inv_diag) { *z = r * d; }
         // Roblox's stop rule (NEXTGEN-MEASURE, all 2,114 logged Newton solves of six chains): the preconditioned residual
         // ‖D⁻¹r‖₂ at 0.01 of its start or 0.001, after at least one iteration.
         let norm = |z: &[f64]| z.iter().map(|a| a * a).sum::<f64>().sqrt();
@@ -75,20 +83,20 @@ impl Pcr {
         let mut iterations = 0;
         while iterations < cap {
             iterations += 1;
-            for i in 0..n { self.mz[i] = self.ap[i] * inv_diag[i]; }
+            for ((m, a), d) in self.mz.iter_mut().zip(&self.ap).zip(inv_diag) { *m = a * d; }
             let denominator = dot(&self.ap, &self.mz);
-            if !(denominator > 0.0) || !denominator.is_finite() { break; }
+            if denominator <= 0.0 || !denominator.is_finite() { break; }
             let alpha = rz / denominator;
-            for i in 0..n {
-                x[i] += alpha * self.p[i];
-                self.r[i] -= alpha * self.ap[i];
-                self.z[i] -= alpha * self.mz[i];
+            for (((x, r), z), ((p, ap), mz)) in x.iter_mut().zip(&mut self.r).zip(&mut self.z).zip(self.p.iter().zip(&self.ap).zip(&self.mz)) {
+                *x += alpha * p;
+                *r -= alpha * ap;
+                *z -= alpha * mz;
             }
             residual = norm(&self.z);
             if residual <= goal { break; }
             apply(&self.z, &mut self.az);
             let next = dot(&self.z, &self.az);
-            if !(rz != 0.0) { break; }
+            if rz == 0.0 || rz.is_nan() { break; }
             let beta = next / rz;
             rz = next;
             for i in 0..n {
@@ -131,7 +139,7 @@ mod tests {
         assert!(cholesky(&mut dense, &mut x, n));
         let inv_diag: Vec<f64> = (0..n).map(|i| 1.0 / a[i * n + i]).collect();
         let mut y = vec![0.0; n];
-        let result = Pcr::default().solve(n, &b, &inv_diag, &mut y, 1e-12, 0.0, 200, |v, out| {
+        let result = Pcr::default().solve(n, &b, &inv_diag, &mut y, Stop { relative: 1e-12, absolute: 0.0, cap: 200 }, |v, out| {
             for i in 0..n { out[i] = (0..n).map(|k| a[i * n + k] * v[k]).sum(); }
         });
         assert!(result.iterations <= n + 1, "{} iterations", result.iterations);
