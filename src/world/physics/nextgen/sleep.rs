@@ -10,7 +10,7 @@ const ACCELERATION: f32 = 0.24;
 struct History {
     root: Option<crate::InstanceId>,
     next_tick: Option<usize>,
-    age: usize,
+    admitted_at: usize,
     next_check: usize,
     drift: Vec3,
     turn: Vec3,
@@ -31,16 +31,23 @@ impl SleepChecks {
             let id = bodies.awake[index];
             let m = &bodies.meta[id];
             let history = &mut self.bodies[id];
-            if m.first || m.held || history.root != Some(m.root) || history.next_tick != Some(frame.first) { *history = History::default(); }
+            if m.first || m.held || history.root != Some(m.root) || history.next_tick != Some(frame.first) {
+                *history = History { admitted_at: frame.first, ..History::default() };
+            }
             if m.held { continue; }
             history.root = Some(m.root);
             history.next_tick = Some(frame.first.wrapping_add(frame.count));
-            let intervals = m.clock().intervals(frame.first, frame.count);
-            let Some((last_stride, _)) = intervals.into_iter().rev().find(|&(_, count)| count != 0) else { continue; };
+            let clock = m.clock();
+            let Some((last_tick, last_stride)) = (0..frame.count).rev().find_map(|offset| {
+                let tick = frame.first.wrapping_add(offset);
+                clock.starting(tick).map(|stride| (tick, stride))
+            }) else { continue; };
+            let intervals = clock.intervals(frame.first, frame.count);
             let ticks: usize = intervals.into_iter().map(|(stride, count)| stride * count).sum();
             let starts: usize = intervals.into_iter().map(|(_, count)| count).sum();
-            history.age = history.age.saturating_add(ticks);
-            let last_start = history.age - last_stride;
+            // In s06/stack10 the coarse gravity impulse on frame 8 overlaps three new fine
+            // starts. They all update motion history, while the world clock advances four ticks.
+            let last_start = last_tick.wrapping_sub(history.admitted_at);
             let dt = ticks as f32 / 240.0;
             let multiplier = (ticks as f32) * 0.25;
             // Studio 0.749, solver-probes/stack-sleep: the 100:1 box sleeps with 0.661 stud/s
@@ -214,6 +221,41 @@ mod tests {
             assert(workspace.UpperLoad.Position.Y < 3.2, "the upper load stayed suspended")
             assert(workspace.Control.CFrame == workspace.Control:GetAttribute("Rest"))
         "#);
+    }
+
+    #[test]
+    fn nextgen_sleep_ages_the_ten_box_stack_on_world_starts_after_contact_promotion() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(200,2,200), Vector3.new(0,-1,0), workspace
+            for i = 1, 10 do
+                local box = Instance.new("Part")
+                box.Name, box.Size, box.Position = "S"..i, Vector3.one*2, Vector3.yAxis*(2*i-1)
+                box.CustomPhysicalProperties = PhysicalProperties.new(1,.5,0,1,1)
+                box.Parent = workspace
+            end
+        "#);
+        for frame in 1..=32 {
+            let ticks = match frame { 10 => 3, 11 => 5, _ => 4 };
+            scheduler::step(&vm, &engine, Some(ticks as f64 / 240.0)).unwrap();
+            if frame == 30 {
+                run(&vm, &engine, r#"
+                    for _, p in {workspace.S1,workspace.S2} do p:SetAttribute("Before",p.CFrame) end
+                "#);
+            } else if frame == 31 {
+                run(&vm, &engine, r#"
+                    for _, p in {workspace.S1,workspace.S2} do
+                        assert(p.CFrame ~= p:GetAttribute("Before"), p.Name .. " slept before its frame-31 start")
+                        p:SetAttribute("Rest",p.CFrame)
+                    end
+                "#);
+            } else if frame == 32 {
+                run(&vm, &engine, r#"
+                    for _, p in {workspace.S1,workspace.S2} do assert(p.CFrame == p:GetAttribute("Rest")) end
+                "#);
+            }
+        }
     }
 
     #[test]
