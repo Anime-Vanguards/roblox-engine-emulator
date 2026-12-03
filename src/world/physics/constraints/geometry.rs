@@ -167,8 +167,13 @@ impl Pair {
             // the midpoint of the gap predicts the first equal-mass endpoint
             // at 0.59682181 stud (face pivots) and 0.59730969 (centred pivots).
             let midpoint = [offsets[0] + 0.5 * error, offsets[1] - 0.5 * error];
-            let error = error.clamp_length_max(72.0 * self.dt);
-            for (row, distance) in Row::pivot(self.bodies, midpoint).into_iter().zip(error.to_array()) {
+            // Studio 0.749 pivot-rate-gap, phase 1 mature edits: one 1/60 s solve
+            // moves each equal end 0.37346 stud for a 0.75 gap and 0.59713 for a
+            // two-stud gap. The relative cap is 1.2 studs on this step, 0.3 at 240 Hz.
+            let cap = 72.0 * self.dt;
+            let error = error.clamp_length_max(cap);
+            for (mut row, distance) in Row::pivot(self.bodies, midpoint).into_iter().zip(error.to_array()) {
+                row.position_cap = Some(cap);
                 rows.lock_error(row, POINT, distance);
             }
             return;
@@ -386,6 +391,20 @@ mod tests {
         assert!((output[4].error.unwrap() - 0.4_f32.sin()).abs() < 1e-7);
         assert_eq!(output[0].jacobian[0].angular, (0.5 * pair.gap()).cross(-Vec3::X));
         assert_eq!(output[0].jacobian[1].angular, (0.5 * pair.gap()).cross(Vec3::X));
+    }
+
+    #[test]
+    fn nextgen_pivot_cap_follows_the_old_physical_step() {
+        let mut pair = pair();
+        pair.frames[1].pos = Vec3::X * 2.0;
+        for (dt, cap) in [(1.0 / 240.0, 0.3), (1.0 / 60.0, 1.2)] {
+            pair.dt = dt;
+            let mut output = Vec::new();
+            pair.pin(&mut Rows { output: &mut output, warm: &mut Warm::default() });
+            assert_eq!(output.len(), 3);
+            assert!(output.iter().all(|row| row.position_cap == Some(cap)));
+            assert_eq!(output[0].error, Some(cap));
+        }
     }
 
     #[test]
