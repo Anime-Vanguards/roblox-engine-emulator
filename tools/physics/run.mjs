@@ -12,6 +12,7 @@ import { attestedSession, throughQueue } from "./capture.mjs";
 import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
+import { explainedRegressions, regressionLines, regressions, regressionThresholds } from "./regressions.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { gatedMembers } from "./security.mjs";
@@ -61,7 +62,7 @@ export function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -765,6 +766,9 @@ export function markdown(report) {
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
 		...(report.distributions ? distributionMarkdown(report.distributions) : []),
+		...(report.regressions ? report.regressions.rows.length
+			? [`${report.regressions.rows.length} regressions against the previous board (\`${String(report.regressions.base).slice(0, 12)}\`): a lost match, an earlier first divergence, or a peak position or rotation error that at least doubled and grew by 0.05 stud or 3°.`, "", ...regressionLines(report.regressions.rows).map(line => "- " + line), ""]
+			: ["No regressions against the previous board.", ""] : []),
 		report.scoreVersion >= 2 ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
 		`${report.scoreVersion >= 2 ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
@@ -1043,8 +1047,21 @@ export async function main(argv) {
 				if ((prior.scoreVersion ?? 1) !== report.scoreVersion || (prior.solver ?? "legacy") !== opts.solver || prior.studio !== studio || !Array.isArray(prior.rows))
 					throw new Error("The previous scoreboard must use the same solver and Studio pin.");
 				reference = {source: prior.build, rows: prior.rows};
+				// (a scene can get much worse and stay diverged: regressions.mjs)
+				report.regressions = { base: prior.build, thresholds: regressionThresholds, rows: regressions(rows, prior.rows) };
+				if (opts.explained) report.regressions.explained = explainedRegressions(report.regressions.rows, fs.readFileSync(path.resolve(opts.explained), "utf8"));
 			} else if (opts.solver === "legacy") reference = latestDiagnostic();
 			report.distributions = scoreDistributions(rows, reference);
+		}
+		if (report.regressions?.rows.length) {
+			const lines = regressionLines(report.regressions.rows);
+			console.log(`${lines.length} regression${lines.length === 1 ? "" : "s"} against the previous board:\n  ${lines.slice(0, 20).join("\n  ")}${lines.length > 20 ? `\n  and ${lines.length - 20} more (scoreboard.json regressions)` : ""}`);
+		} else if (report.regressions) console.log("No regressions against the previous board.");
+		// A gate fails on a regression the package has not explained (--explained <file>, one "scene" or "scene: kind" per line).
+		const unexplained = (report.regressions?.rows ?? []).filter(r => !report.regressions.explained?.includes(r.name + ": " + r.kind));
+		if (unexplained.length) {
+			console.error(`${unexplained.length} unexplained regression${unexplained.length === 1 ? "" : "s"}; list each scene, or "scene: kind", in a file passed with --explained.`);
+			process.exitCode = 1;
 		}
 		const worst = rows.find(r => r.status === "diverged") ?? rows[0];
 		const timedRows = rows.filter(r => r.perf && !r.perf.error);

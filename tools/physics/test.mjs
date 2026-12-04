@@ -9,9 +9,10 @@ import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepM
 import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
-import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
+import { base32, fromBase32, bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
 import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
+import { explainedRegressions, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
@@ -1563,4 +1564,55 @@ test("a long birth witness's sample strings come back in pages and join exactly"
 	assert.equal(info.birthPaged, undefined);
 	await assert.rejects(joinBirthPages({ birth: {}, birthPaged: [{ field: "samples", first: 1, count: 2 }] }, async i => i === 1 ? "x" : null), /page 2/);
 	await assert.rejects(joinBirthPages({ birth: { samples: "kept" }, birthPaged: [{ field: "samples", first: 1, count: 1 }] }, async () => "x"), /target/);
+});
+
+test("packed fixture fields are lowercase base32 text that round-trips every byte", () => {
+	for (const length of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31, 32, 33, 1000]) {
+		const bytes = Buffer.from(Array.from({ length }, (_, i) => (i * 151 + 7) & 255));
+		const text = base32(bytes);
+		assert.match(text, /^[a-z2-7]*$/);
+		assert.equal(text.length, Math.ceil(length * 8 / 5));
+		assert.deepEqual(fromBase32(text), bytes);
+	}
+	assert.throws(() => fromBase32("A"), /invalid base32/);
+	assert.throws(() => fromBase32("ab"), /invalid base32/);
+	const raw = { format: 1, columns: [[1.5, 2.5, 3.5]], takes: [] };
+	const stored = JSON.parse(serializeFixture(raw));
+	assert.equal(stored.textEncoding, "base32");
+	assert.match(stored.floatColumns, /^[a-z2-7]+$/);
+	assert.deepEqual(expandFixture(stored), expandFixture(JSON.parse(serializeFixture(raw))));
+	assert.throws(() => expandFixture({ ...stored, textEncoding: "base91" }), /text encoding base91/);
+});
+
+test("a scene that stays diverged regresses when its peak error doubles past a floor or it diverges earlier", () => {
+	const row = (name, status, frame, position, rotation, extra = {}) => ({ name, status, first: frame == null ? null : { frame }, max: { position, rotation }, ...extra });
+	const base = [row("a/jump", "diverged", 10, 0.047, 1), row("a/noise", "diverged", 10, 0.01, 1), row("a/tail", "diverged", 10, 1, 1),
+		row("a/turn", "diverged", 10, 0.2, 2), row("a/match", "exact", null, 0, 0), row("a/short", "diverged", 10, 0.1, 1, { timeCoverage: "partial" }),
+		row("a/gone", "diverged", 10, 0.1, 1)];
+	const candidate = [row("a/jump", "diverged", 10, 1.71, 1), row("a/noise", "diverged", 10, 0.05, 1), row("a/tail", "diverged", 12, 1.9, 1),
+		row("a/turn", "diverged", 8, 0.2, 6), row("a/match", "diverged", 3, 0.2, 1), row("a/short", "diverged", 10, 0.9, 1),
+		row("a/new", "diverged", 1, 9, 9)];
+	assert.deepEqual(regressions(candidate, base).map(r => [r.name, r.kind]), [
+		["a/jump", "peak position"], ["a/match", "lost match"], ["a/turn", "earlier divergence"], ["a/turn", "peak rotation"]]);
+	assert.deepEqual(regressionLines(regressions(candidate, base)).slice(0, 2), ["a/jump: peak position 0.0470 → 1.71", "a/match: lost match exact → diverged"]);
+	// (the same coverage on both sides, so a peak over a shorter window is never compared)
+	assert.equal(regressions([row("a/short", "diverged", 10, 0.9, 1, { timeCoverage: "partial" })], base)[0].kind, "peak position");
+});
+
+test("a package explains a regression by scene or by scene and kind", () => {
+	const found = [{ name: "a/jump", kind: "peak position" }, { name: "a/jump", kind: "peak rotation" }, { name: "a/turn", kind: "earlier divergence" }, { name: "a/walk", kind: "lost match" }];
+	assert.deepEqual(explainedRegressions(found, "# CORE: the turn rate\r\na/turn\na/jump: peak rotation  # the yaw\n\n"), ["a/jump: peak rotation", "a/turn: earlier divergence"]);
+});
+
+test("a peak over a shorter window than the base's still regresses; one over a longer window is not compared", () => {
+	const row = (coverage, position) => ({ name: "a/x", status: "diverged", first: { frame: 5 }, max: { position, rotation: 0 }, ...(coverage ? { timeCoverage: coverage } : {}) });
+	assert.equal(regressions([row("partial", 1)], [row(null, 0.1)]).length, 1);
+	assert.equal(regressions([row(null, 1)], [row("partial", 0.1)]).length, 0);
+});
+
+test("a scene whose truth or source changed between the boards is not compared", () => {
+	const row = (sha, source, position) => ({ name: "a/x", status: "diverged", source, reference: { sha256: sha }, first: { frame: 5 }, max: { position, rotation: 0 } });
+	assert.equal(regressions([row("t1", "s", 1)], [row("t1", "s", 0.1)]).length, 1);
+	assert.equal(regressions([row("t2", "s", 1)], [row("t1", "s", 0.1)]).length, 0);
+	assert.equal(regressions([row("t1", "s2", 1)], [row("t1", "s", 0.1)]).length, 0);
 });
