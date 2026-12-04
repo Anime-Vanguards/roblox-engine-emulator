@@ -208,7 +208,6 @@ fn nextgen_sleeping_mobile_boundary_uses_the_awake_clock() {
 }
 
 #[test]
-#[allow(clippy::excessive_precision)] // (the numbers as Studio prints them)
 fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
     use super::super::{Substep, broad::Pair, contact::Contacts, island::Islands};
     use glam::Vec3;
@@ -229,7 +228,7 @@ fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
     let dt = 1.0 / 60.0;
     let gravity = -196.2 * Vec3::Y;
     // Recorded PH31 end poses and velocities of S4 and S5 in s06/stack5.
-    for (id, y, vy) in [(base, 6.91703749, -0.0752854347), (load, 8.86277485, -0.0818319321)] {
+    for (id, y, vy) in [(base, 6.917_037_5, -0.075_285_435), (load, 8.862_775, -0.081_831_93)] {
         bodies.pos[id] = Vec3::Y * y;
         bodies.velocity.linear[id] = Vec3::Y * vy;
         bodies.before_contact_forces.linear[id] = bodies.velocity.linear[id];
@@ -243,7 +242,7 @@ fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
     // load takes a coarse start. Both rates must give the same contact target.
     let support_dt = 1.0 / 240.0;
     bodies.meta[base].last_pose_dt = support_dt;
-    bodies.correction.linear[base] = Vec3::Y * (-0.000093262755 / support_dt);
+    bodies.correction.linear[base] = Vec3::Y * (-0.000_093_262_75 / support_dt);
     bodies.apply_gravity(load, gravity, dt);
     let mut contacts = Contacts::default();
     let mut islands = Islands::default();
@@ -252,9 +251,9 @@ fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
     let tick = Substep { index: 124, dt: 1.0 / 240.0, gravity };
     super::NextGen::default().step(bodies, &mut contacts, &mut islands, &mut [], tick);
     let correction = bodies.correction.linear[load].y * dt;
-    assert!((correction - 0.000316221442).abs() < 0.0000006, "{correction}");
-    assert!((bodies.velocity.linear[load].y + 0.0818319321).abs() < 0.000002);
-    assert_eq!(bodies.pos[base].y, 6.91703749);
+    assert!((correction - 0.000_316_221_44).abs() < 0.0000006, "{correction}");
+    assert!((bodies.velocity.linear[load].y + 0.081_831_93).abs() < 0.000002);
+    assert_eq!(bodies.pos[base].y, 6.917_037_5);
 }
 
 #[test]
