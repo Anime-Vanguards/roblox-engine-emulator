@@ -62,6 +62,14 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, target: f32, cones: Option<
     // Both 0.749 rod-length-step takes close up to 1.2 * 250/251
     // studs on one coarse step in either direction at PH10.
     row.position_cap = Some(72.0 * pair.dt);
+    // Studio 0.749 adds the rod's curvature k·|C|·∇²|p1 − p0| to the position stage, lumped onto world-axis diagonals
+    // (CONSTRAINTS-B-O zz-probe/rod-xy-*, rod-born-*, rod-arm-y03*: a rod born off its length corrects up to 10.7° off its
+    // line; with the term, rod-born-violated and rod-xy-30 go from .195 and .310 studs to 1e-6, rod-recovery .276 to 3e-5).
+    // The row gives the kernel both arms and the span from end 0's attachment to end 1's.
+    if pair.next_generation {
+        row.position_arm = Some(pair.arms());
+        row.position_span = Some(length * axis);
+    }
     rows.push(row);
     for (i, limit) in cones.into_iter().flatten().enumerate() {
         if limit >= std::f32::consts::PI { continue; }

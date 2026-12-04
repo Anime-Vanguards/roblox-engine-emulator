@@ -160,8 +160,13 @@ impl Pair {
         row
     }
 
+    /// Each end's world arm from its centre of mass to its attachment point.
+    pub fn arms(&self) -> [Vec3; 2] {
+        [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]]
+    }
+
     pub fn point(&self, axis: Vec3) -> Row {
-        let offsets = [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]];
+        let offsets = self.arms();
         Row::point(self.bodies, offsets, axis, 0.0, FREE)
     }
 
