@@ -426,7 +426,7 @@ pub(crate) fn set_place_solver(state: &mut State, value: u32) {
 impl Physics {
     /// Whether this world steps with the Next Generation solver: the host's override, else the place's setting, with
     /// `Default` resolved through `nextgen::DEFAULT_IS_NEXTGEN`.
-    fn next_generation(&self) -> bool {
+    pub(super) fn next_generation(&self) -> bool {
         self.solver_override.unwrap_or(match self.place_solver { 2 => true, 1 => false, _ => nextgen::DEFAULT_IS_NEXTGEN })
     }
 

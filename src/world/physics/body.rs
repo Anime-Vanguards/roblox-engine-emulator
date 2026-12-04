@@ -188,14 +188,18 @@ fn cross_matrix(v: Vec3) -> Mat3 {
 
 /// Solve v = dt * (spin + end_spin(v)) / 2 at fixed world angular momentum.
 /// In the two seed-108 wedge takes this removed most of the orientation error on all 29 held-out steps.
-fn trapezoidal_turn(spin: Vec3, momentum: Vec3, inverse: Mat3, dt: f32, explicit: Quat) -> Quat {
+/// The legacy solver keeps two Newton corrections. The Next Generation solver converges the root: in both Studio 0.749
+/// fuzz/torque-spin-844 takes (a 1 x 0.2 x 0.2 cylinder under Torque (2, 0, -10), about 300 rad/s after four fine
+/// steps) two corrections left the first frame 0.00122 off in the quaternion and 1.97 rad/s in spin; the converged root
+/// is within 0.000039 and 0.054 rad/s.
+fn trapezoidal_turn(spin: Vec3, momentum: Vec3, inverse: Mat3, dt: f32, explicit: Quat, corrections: usize) -> Quat {
     let half_dt = 0.5 * dt;
     let end_spin = explicit * (inverse * (explicit.conjugate() * momentum));
     let mut v = (spin + end_spin) * half_dt;
     let mut best = explicit;
     let mut best_error = (v - spin * dt).length_squared();
     let momentum_cross = cross_matrix(momentum);
-    for iteration in 0..=2 {
+    for iteration in 0..=corrections {
         let turn = Quat::from_scaled_axis(v);
         let rotation = Mat3::from_quat(turn);
         let end_inverse = rotation * inverse * rotation.transpose();
@@ -207,7 +211,7 @@ fn trapezoidal_turn(spin: Vec3, momentum: Vec3, inverse: Mat3, dt: f32, explicit
             best_error = error;
         }
         let angle2 = v.length_squared();
-        if iteration == 2 || !error.is_finite() || error <= 1e-12 * (1.0 + angle2) { break; }
+        if iteration == corrections || !error.is_finite() || error <= 1e-12 * (1.0 + angle2) { break; }
 
         // The left Jacobian of exp(v) converts an increment of v to a world-space infinitesimal rotation.
         let (a, b) = if angle2 < 0.0001 {
@@ -227,6 +231,19 @@ fn trapezoidal_turn(spin: Vec3, momentum: Vec3, inverse: Mat3, dt: f32, explicit
         v = next;
     }
     best
+}
+
+/// Studio 0.749 Next Generation turns a step below 0.01 rad by atan(angle) about the same axis, the first-order rotation
+/// (R + h[w]R, orthonormalised), and a larger step by the angle itself. angular-velocity-limits `world` (60 Hz, spin along
+/// (1, 1, 1)) fits atan to 5e-10 on frames 2-6 (step 0.00397-0.00972 rad) and the exact angle to 8e-10 from frame 7
+/// (0.01115); r1037-min (an AngularVelocity block, 0.00834 rad) fits atan on all 29 coarse frames, where the exact angle
+/// gained 1.9e-7 rad a frame; velocity-first-steps angular.fast (1/240 s, 0.00417 rad) fits atan and angular.unit
+/// (1/60 s, 0.0167 rad) the exact angle.
+fn small_turn(turn: Quat) -> Quat {
+    let vector = turn.xyz();
+    let sine = vector.length();
+    let angle = 2.0 * sine.atan2(turn.w);
+    if sine > 0.0 && angle < 0.01 { Quat::from_axis_angle(vector / sine, angle.atan()) } else { turn }
 }
 
 #[derive(Default)]
@@ -271,7 +288,8 @@ pub(super) struct Bodies {
     part_space: Ranges,
     shape_space: Ranges,
     pub by_part: Vec<Option<(InstanceId, BodyId, usize)>>,
-    /// The world steps with the Next Generation solver: a pose-corrected link turns by the settled turn.
+    /// The world steps with the Next Generation solver: a pose-corrected link turns by the settled turn, and
+    /// [`trapezoidal_turn`] converges its root.
     pub next_generation: bool,
 }
 
@@ -525,11 +543,13 @@ impl Bodies {
         let mut turn = Quat::from_scaled_axis((spin + self.correction.spin[id]) * dt);
         if turn != Quat::IDENTITY {
             let mut momentum = self.momentum(id);
+            // A settled turn already takes the small-turn branch inside the trapezoid.
+            let mut settled_turn = false;
             if self.meta[id].constrained && !self.meta[id].contact {
                 if self.correction.spin[id] == Vec3::ZERO {
                     let deflection = self.inv_inertia[id] * spin.cross(momentum) * (0.5 * dt * dt);
                     if deflection.length_squared() > 1e-12 {
-                        turn = trapezoidal_turn(spin, momentum, self.inv_inertia[id], dt, turn);
+                        turn = trapezoidal_turn(spin, momentum, self.inv_inertia[id], dt, turn, if self.next_generation { 8 } else { 2 });
                     }
                 } else {
                     // In articulation-frames the pose correction rotates the already projected spin.
@@ -546,9 +566,11 @@ impl Bodies {
                         && let Some(settled) = crate::world::gravity::settled_turn(self.rot_mat[id], local, spin, dt)
                     {
                         turn = correction * settled;
+                        settled_turn = true;
                     }
                 }
             }
+            if self.next_generation && !settled_turn { turn = small_turn(turn); }
             self.rotate(id, turn);
             self.velocity.spin[id] = self.inv_inertia[id] * momentum;
         }
