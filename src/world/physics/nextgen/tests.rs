@@ -208,6 +208,7 @@ fn nextgen_sleeping_mobile_boundary_uses_the_awake_clock() {
 }
 
 #[test]
+#[allow(clippy::excessive_precision)] // (the numbers as Studio prints them)
 fn nextgen_sleeping_support_keeps_its_position_stage_correction() {
     use super::super::{Substep, broad::Pair, contact::Contacts, island::Islands};
     use glam::Vec3;
