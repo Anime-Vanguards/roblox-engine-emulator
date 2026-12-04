@@ -877,6 +877,19 @@ impl Physics {
             self.broad.wake_neighbours(b, id);
         }
         for &id in &self.broad.wake { self.sleep_changed |= self.sleep.wake(b, id, &mut self.events); }
+        // Studio 0.749 probe-core-o/sleep-map: a load touching an anchored part CFramed before this frame skips this
+        // frame's sleep check (quasi-games/moving-platform-oneway's rider tips on f32 instead of sleeping on f31).
+        if next_generation && !self.reframed.is_empty() {
+            for (pair, cache) in &self.contacts.current {
+                let (Some(a), Some(c)) = (b.shapes.get(pair.0), b.shapes.get(pair.1)) else { continue };
+                if cache.len == 0 || !b.live(a.body) || !b.live(c.body) { continue; }
+                for (support, load) in [(a.body, c.body), (c.body, a.body)] {
+                    if b.meta[support].reframe && b.inv_mass[support] == 0.0 && b.inv_mass[load] > 0.0 {
+                        self.nextgen_sleep.hold_moved_support(load);
+                    }
+                }
+            }
+        }
         self.contacts.finish_edits();
         self.contacts.discard_reframed(b);
         for &id in &self.reframed { b.meta[id].reframe = false; }

@@ -16,6 +16,7 @@ struct History {
     turn: Vec3,
     linear_change: Vec3,
     spin_change: Vec3,
+    support_moved: bool,
 }
 
 #[derive(Default)]
@@ -24,6 +25,14 @@ pub(in super::super) struct SleepChecks {
 }
 
 impl SleepChecks {
+    /// Studio 0.749 probe-core-o/sleep-map, both takes: a box whose anchored platform is CFramed every frame stays
+    /// awake through every check and sleeps on its next check once the platform stops. The move holds only the check
+    /// of the frame it was written before; the body's age and history carry on.
+    pub fn hold_moved_support(&mut self, id: super::super::body::BodyId) {
+        if self.bodies.len() <= id { self.bodies.resize(id + 1, History::default()); }
+        self.bodies[id].support_moved = true;
+    }
+
     pub fn finish(&mut self, sleep: &mut Sleep, bodies: &mut Bodies, frame: Schedule, gravity: f32) -> bool {
         if self.bodies.len() < bodies.meta.len() { self.bodies.resize(bodies.meta.len(), History::default()); }
         let mut changed = false;
@@ -34,6 +43,7 @@ impl SleepChecks {
             if m.first || m.held || history.root != Some(m.root) || history.next_tick != Some(frame.first) {
                 *history = History { admitted_at: frame.first, ..History::default() };
             }
+            let support_moved = std::mem::take(&mut history.support_moved);
             if m.held { continue; }
             history.root = Some(m.root);
             history.next_tick = Some(frame.first.wrapping_add(frame.count));
@@ -99,7 +109,7 @@ impl SleepChecks {
             // contact or constraint was in zero gravity (spinning cubes, impulse glides, the
             // 32-stud gap box), and sleep/remove-support's box falls once its floor moves away.
             let free_fall = gravity != 0.0 && !m.contact && !m.constrained;
-            if !free_fall && history.drift.length_squared() <= GLIDE * GLIDE
+            if !free_fall && !support_moved && history.drift.length_squared() <= GLIDE * GLIDE
                 && history.turn.length_squared() * m.radius.powi(2) <= turn_limit_sq
                 && history.linear_change.length_squared() <= change_limit * change_limit
                 && history.spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit {
@@ -512,6 +522,28 @@ mod tests {
                 checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, gravity);
             }
             assert_eq!(membership.sleeping(id), sleeps, "gravity {gravity} contact {contact} constrained {constrained}");
+        }
+    }
+
+    #[test]
+    fn nextgen_sleep_moved_support_holds_only_that_check() {
+        // probe-core-o/sleep-map: a platform CFramed before every frame keeps its box awake. Once it stops, the box
+        // sleeps on its next check (frame 32 here, after the held frame-30 check) without starting its age again.
+        let mut bodies = Bodies::default();
+        let mut membership = Sleep::default();
+        let mut checks = SleepChecks::default();
+        let part = InstanceId { index: 1, generation: 1 };
+        let body = Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(16.0 / 3.0)) };
+        let id = bodies.add(InstanceId { index: 0, generation: 1 }, &[part], body, false);
+        bodies.meta[id].stride = 4;
+        bodies.meta[id].first = false;
+        membership.reserve(1);
+        for frame in 0..33 {
+            if frame <= 30 { checks.hold_moved_support(id); }
+            bodies.meta[id].contact = true;
+            bodies.meta[id].start = bodies.pos[id];
+            checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, 196.2);
+            assert_eq!(membership.sleeping(id), frame == 32, "frame {frame}");
         }
     }
 }
