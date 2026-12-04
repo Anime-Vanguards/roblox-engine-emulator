@@ -326,16 +326,23 @@ impl BoxEdge {
         let normal = out.normal.as_dvec3();
         let face = if had_edge { usize::from(self.0 - 1) } else { a.best_face(normal) };
         let n = a.normal(face);
-        let b_normal = b.normal(b.best_face(-n));
-        if !had_edge && n.dot(normal) < 1.0 - f64::from(f32::EPSILON)
-            || b_normal.dot(-n) < 0.99995 {
+        let incident = b.best_face(-n);
+        if (!had_edge && n.dot(normal) < 1.0 - f64::from(f32::EPSILON)) || b.normal(incident).dot(-n) < 0.99995 {
             self.clear();
             return;
         }
-        let depth = a.interval(n).1 - b.interval(n).0;
         let mut clipped = Manifold::default();
-        if depth >= 0.0 && depth <= f64::from(max_depth)
-            && super::sat::flat_patch(a, b, n, depth, 0.0, pa.pos, &mut clipped) && clipped.len == 2 {
+        let depth = a.interval(n).1 - b.interval(n).0;
+        let hit = if had_edge {
+            // The incident box can tilt into the opening. Its lowest corner then lies
+            // beyond the support. Measure depth at the two points that still touch.
+            let eps = (a.radius() + b.radius()) * f64::from(f32::EPSILON);
+            super::contacts::clip(super::contacts::Patch::Face(a, face), super::contacts::Patch::Face(b, incident),
+                n, pa.pos, 0.0, eps, &mut clipped)
+        } else {
+            super::sat::flat_patch(a, b, n, depth, 0.0, pa.pos, &mut clipped)
+        };
+        if hit && clipped.len == 2 && clipped.points[..2].iter().all(|p| p.depth >= 0.0 && p.depth <= max_depth) {
             self.0 = 1 + face as u8;
             *out = clipped;
         } else {
