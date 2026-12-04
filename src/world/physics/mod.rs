@@ -323,7 +323,11 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }
     let velocity: Vec<_> = ["Velocity", "RotVelocity", "AssemblyLinearVelocity", "AssemblyAngularVelocity"].into_iter().filter_map(|s| r.name_id(s)).collect();
     hooks.add_property_hook_for(&velocity, Box::new(|state, id, _| {
+        let stepping = state.gravity.is_stepping();
         if let Some(scene) = &mut state.physics && let Some(body) = scene.bodies.find(id) {
+            // (a script's velocity write after the body's first step: NextGen checks its sensor touches on a substep, events.rs
+            // sample; publication writes these too, with `stepping` set)
+            if !stepping && !scene.bodies.meta[body].first { let root = scene.bodies.meta[body].root; scene.events.scripted.insert(root); }
             scene.bodies.drive_samples.discard(body);
             scene.note_rate_write(body);
             scene.refresh_motion(body);
@@ -339,6 +343,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
             scene.events.freed(&state.dom, id);
             scene.fallen.stepped.remove(&id);
             scene.fallen.departed.remove(&id);
+            scene.events.scripted.remove(&id);
             if exclusion == Some(state.dom.at(id).class) { scene.exclusions_changed = true; }
             scene.bodies.endpoints.mark(id);
             scene.bodies.endpoints.mark_root(id);
@@ -1377,6 +1382,10 @@ impl Physics {
         self.bodies.drive_samples.expire(schedule.first);
         if !self.fallen.invalid_mass.items.is_empty() { self.fallen.retire_invalid_mass(engine, state, setup, &self.bodies); }
         self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
+        self.events.next_generation = self.next_generation();
+        self.events.touch_offset = [0, 3, 2, 3][usize::from(self.clock.origin & 3)];
+        self.events.substep = 0;
+        self.events.glimpsed.clear();
         if !self.events.changed_parts.is_empty() {
             self.broad.changed_touches(&self.bodies, &self.sleep, &self.events.changed_parts, self.events.touch_groups(state, workspace));
             self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None);
@@ -1491,6 +1500,7 @@ impl Physics {
                 }
                 if !self.broad.touch_pairs.is_empty() {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
+                    self.events.substep = substep;
                     self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick));
                 }
                 if next_generation {
@@ -1571,6 +1581,7 @@ impl Physics {
             b.place_shapes(id);
         }
         if !self.broad.touch_pairs.is_empty() {
+            self.events.substep = usize::MAX;
             self.events.sample(b, &self.broad, state.sched.frame, events::TouchSample::Published, None);
         }
         for id in self.sources.invalid_rotations.get_mut().drain(..) {
