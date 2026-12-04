@@ -961,19 +961,19 @@
 | `fuzz-reduce-c1/r1025-nospring` | Reduction of FUZZ round-005 seed 1025: spring removed. | `fuzz`, `reduction`, `springconstraint` |
 | `fuzz-reduce-c1/r1025-nothrust-nolimits` | Reduction of FUZZ round-005 seed 1025: thrust removed, limits removed. | `fuzz`, `reduction`, `springconstraint` |
 | `fuzz-reduce-c1/r1025-nothrust-origin` | Reduction of FUZZ round-005 seed 1025: thrust removed, attachment at the centre. | `fuzz`, `reduction`, `springconstraint` |
-| `fuzz-reduce-c1/r1025-nothrust-plain` | Reduction of FUZZ round-005 seed 1025: thrust removed, default physical properties, no rotations. | `fuzz`, `reduction`, `springconstraint` |
+| `fuzz-reduce-c1/r1025-nothrust-plain` | Reduction of FUZZ round-005 seed 1025: thrust removed, plain shape and properties, no rotations. | `fuzz`, `reduction`, `springconstraint` |
 | `fuzz-reduce-c1/r1025-nothrust` | Reduction of FUZZ round-005 seed 1025: thrust removed. | `fuzz`, `reduction`, `springconstraint` |
 | `fuzz-reduce-c1/r1037-block` | Reduction of FUZZ round-005 seed 1037: block instead of the original shape. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1037-min-rest` | Reduction of fuzz seed 1037: an upright CanCollide-false Ice 1.5x5x5 block in zero gravity, an AngularVelocity (World, 0,0,24, MaxTorque 4) on an attachment at its centre, at rest. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1037-min` | Reduction of fuzz seed 1037: an upright CanCollide-false Ice 1.5x5x5 block in zero gravity, an AngularVelocity (World, 0,0,24, MaxTorque 4) on an attachment at its centre, spinning at 0.5 rad/s about Z from the start. | `fuzz`, `reduction`, `angularvelocity` |
-| `fuzz-reduce-c1/r1037-oneaxis` | Reduction of FUZZ round-005 seed 1037: target spin on one axis. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1037-oneaxis` | Reduction of FUZZ round-005 seed 1037: target on one axis. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1037-upright` | Reduction of FUZZ round-005 seed 1037: rotations removed. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1037-world` | Reduction of FUZZ round-005 seed 1037: RelativeTo World. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1038-com` | Reduction of FUZZ round-005 seed 1038: ApplyAtCenterOfMass with an offset attachment. | `fuzz`, `reduction`, `alignposition` |
 | `fuzz-reduce-c1/r1038-nogravity` | Reduction of FUZZ round-005 seed 1038: zero gravity. | `fuzz`, `reduction`, `alignposition` |
 | `fuzz-reduce-c1/r1038-norigid` | Reduction of FUZZ round-005 seed 1038: RigidityEnabled false. | `fuzz`, `reduction`, `alignposition` |
 | `fuzz-reduce-c1/r1038-origin` | Reduction of FUZZ round-005 seed 1038: attachment at the centre. | `fuzz`, `reduction`, `alignposition` |
-| `fuzz-reduce-c1/r1038-plain` | Reduction of FUZZ round-005 seed 1038: default physical properties, no rotations. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1038-plain` | Reduction of FUZZ round-005 seed 1038: plain shape and properties, no rotations. | `fuzz`, `reduction`, `alignposition` |
 | `fuzz-reduce-c1/r1046-block` | Reduction of FUZZ round-005 seed 1046: block instead of the original shape. | `fuzz`, `reduction`, `rocketpropulsion` |
 | `fuzz-reduce-c1/r1046-min` | Reduction of fuzz seed 1046: an upright 2x2x2 block in zero gravity fires a RocketPropulsion (MaxThrust 16, MaxSpeed 12, ThrustP 1, ThrustD 0, MaxTorque 0) at an anchored target 4 studs along X and 1 up. | `fuzz`, `reduction`, `rocketpropulsion` |
 | `fuzz-reduce-c1/r1046-nod` | Reduction of FUZZ round-005 seed 1046: ThrustD 0. | `fuzz`, `reduction`, `rocketpropulsion` |
@@ -1022,6 +1022,26 @@
 | `fuzz-reduce-c1/r1138-origin` | Reduction of FUZZ round-005 seed 1138: attachment at the centre. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1138-upright` | Reduction of FUZZ round-005 seed 1138: rotations removed. | `fuzz`, `reduction`, `angularvelocity` |
 | `fuzz-reduce-c1/r1138-world` | Reduction of FUZZ round-005 seed 1138: RelativeTo World. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1142-anchoredpivot` | Reduction of FUZZ round-005 seed 1142: anchored pivot. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1142-block` | Reduction of FUZZ round-005 seed 1142: block instead of the original shape. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1142-server` | Reduction of FUZZ round-005 seed 1142: server context. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1142-upright` | Reduction of FUZZ round-005 seed 1142: rotations removed. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1148-noweld` | Reduction of FUZZ round-005 seed 1148: weld removed. | `fuzz`, `reduction`, `bodyforce` |
+| `fuzz-reduce-c1/r1148-vel-noweld` | Reduction of FUZZ round-005 seed 1148: BodyForce replaced by a velocity write, weld removed. | `fuzz`, `reduction`, `bodyforce` |
+| `fuzz-reduce-c1/r1148-vel` | Reduction of FUZZ round-005 seed 1148: BodyForce replaced by a velocity write. | `fuzz`, `reduction`, `bodyforce` |
+| `fuzz-reduce-c1/r1167-nobp` | Reduction of FUZZ round-005 seed 1167: BodyPosition removed. | `fuzz`, `reduction`, `bodyposition` |
+| `fuzz-reduce-c1/r1167-novel` | Reduction of FUZZ round-005 seed 1167: starting velocity write removed. | `fuzz`, `reduction`, `bodyposition` |
+| `fuzz-reduce-c1/r1167-novf` | Reduction of FUZZ round-005 seed 1167: VectorForce removed. | `fuzz`, `reduction`, `bodyposition` |
+| `fuzz-reduce-c1/r1167-noweld` | Reduction of FUZZ round-005 seed 1167: weld removed. | `fuzz`, `reduction`, `bodyposition` |
+| `fuzz-reduce-c1/r1168-block` | Reduction of FUZZ round-005 seed 1168: block instead of the original shape. | `fuzz`, `reduction`, `bodygyro` |
+| `fuzz-reduce-c1/r1168-nocpp` | Reduction of FUZZ round-005 seed 1168: default physical properties. | `fuzz`, `reduction`, `bodygyro` |
+| `fuzz-reduce-c1/r1168-oneaxis` | Reduction of FUZZ round-005 seed 1168: target on one axis. | `fuzz`, `reduction`, `bodygyro` |
+| `fuzz-reduce-c1/r1168-server` | Reduction of FUZZ round-005 seed 1168: server context. | `fuzz`, `reduction`, `bodygyro` |
+| `fuzz-reduce-c1/r1168-upright` | Reduction of FUZZ round-005 seed 1168: rotations removed. | `fuzz`, `reduction`, `bodygyro` |
+| `fuzz-reduce-c1/r1172-block` | Reduction of FUZZ round-005 seed 1172: block instead of the original shape. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1172-nogravity` | Reduction of FUZZ round-005 seed 1172: zero gravity. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1172-plain` | Reduction of FUZZ round-005 seed 1172: plain shape and properties, no rotations. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1172-upright` | Reduction of FUZZ round-005 seed 1172: rotations removed. | `fuzz`, `reduction`, `rocketpropulsion` |
 
 ## Minimized fuzz regressions
 
