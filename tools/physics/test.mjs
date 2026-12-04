@@ -15,7 +15,7 @@ import { compareBoards } from "./solver-boards.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
-import { session, attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison } from "./capture.mjs";
+import { session, attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison, joinBirthPages } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
 import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
@@ -1535,4 +1535,18 @@ test("setup frames spent in part-making Async calls are attributed to each call 
 	assert.match(replay, /local a = __PhysicsYielding\(AssetService\.CreateMeshPartAsync\)\(AssetService, Content\.fromObject\(m\)/);
 	assert.match(replay, /pcall\(__PhysicsYielding\(plate\.SubtractAsync\), plate, \{ cutter \}\)/);
 	assert.match(replay, /local u = __PhysicsYielding\(x\.y\.UnionAsync\)\(x\.y\)/);
+});
+
+test("a long birth witness's sample strings come back in pages and join exactly", async () => {
+	const samples = "1.25,2,3 ".repeat(20000), control = "4,5 ".repeat(30000);
+	const pages = [...samples.match(/[^]{1,65536}/g), ...control.match(/[^]{1,65536}/g)];
+	const first = samples.match(/[^]{1,65536}/g).length;
+	const info = { birth: { version: 2, controlReadings: { ph0: {} } },
+		birthPaged: [{ field: "samples", first: 1, count: first }, { field: "controlReadings.samples", first: first + 1, count: pages.length - first }] };
+	await joinBirthPages(info, async i => pages[i - 1]);
+	assert.equal(info.birth.samples, samples);
+	assert.equal(info.birth.controlReadings.samples, control);
+	assert.equal(info.birthPaged, undefined);
+	await assert.rejects(joinBirthPages({ birth: {}, birthPaged: [{ field: "samples", first: 1, count: 2 }] }, async i => i === 1 ? "x" : null), /page 2/);
+	await assert.rejects(joinBirthPages({ birth: { samples: "kept" }, birthPaged: [{ field: "samples", first: 1, count: 1 }] }, async () => "x"), /target/);
 });

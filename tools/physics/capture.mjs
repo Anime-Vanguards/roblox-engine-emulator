@@ -181,6 +181,24 @@ function percentIdle(before) {
 // The quantum accumulated by PostSimulation and elapsed host time are separate measurements.
 // The PH callback identifies its last frame even if the scenario yields during setup or teardown.
 const observe = `${birthScript}
+-- A long scene's birth witness outgrows one job result (256 KiB): its per-frame sample strings go back in
+-- 64 KiB pages, cut from the string as is, and the capture joins them before reading the witness.
+local function pageBirth(birth)
+	local pages, paged = {}, {}
+	local function cut(holder, key, field)
+		local text = holder and holder[key]
+		if type(text) ~= "string" or #text <= 65536 then return end
+		holder[key] = nil
+		local first = #pages + 1
+		for i = 1, #text, 65536 do table.insert(pages, string.sub(text, i, i + 65535)) end
+		table.insert(paged, { field = field, first = first, count = #pages - first + 1 })
+	end
+	if birth then
+		cut(birth, "samples", "samples")
+		cut(birth.controlReadings, "samples", "controlReadings.samples")
+	end
+	return (if #paged > 0 then paged else nil), pages
+end
 local function observeCase(scenario, write, timed, frames, wantBirth)
 	local rs = game:GetService("RunService")
 	local index, last, previous = 0, nil, nil
@@ -253,7 +271,10 @@ remote.OnServerInvoke = function(player, action, arg)
 		active = record
 		task.spawn(function()
 			local ok, result, birth = pcall(observeCase, scenario[1], function(chunk) table.insert(record.chunks, chunk) end, scenario[2], scenario[3], ${JSON.stringify(wantBirth || false)})
-			if ok then record.cadence, record.birth = result, birth else record.error = tostring(result) end
+			if ok then
+				record.cadence, record.birth = result, birth
+				record.birthPaged, record.birthPages = pageBirth(birth)
+			else record.error = tostring(result) end
 			record.done = true
 		end)
 		return true
@@ -263,7 +284,9 @@ remote.OnServerInvoke = function(player, action, arg)
 	if action == "finish" then
 		while not record.done do task.wait() end
 		return { count = #record.chunks, problem = record.error, studio = version(), cadence = record.cadence, birth = record.birth,
-			head = table.concat(record.chunks, "\\n", 1, math.min(12, #record.chunks)) }
+			birthPaged = record.birthPaged, head = table.concat(record.chunks, "\\n", 1, math.min(12, #record.chunks)) }
+	elseif action == "birthPage" then
+		return record.birthPages[arg]
 	elseif action == "page" then
 		return table.concat(record.chunks, "\\n", arg, math.min(arg + 11, #record.chunks))
 	elseif action == "close" then
@@ -294,10 +317,13 @@ local scenario = ${caseFunction(s, side)}
 ${traceOn}local ok, result, birth = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames}, ${JSON.stringify(wantBirth || false)})
 ${traceOff}clean()
 if not ok then error(result, 0) end
-return { count = #chunks, studio = version(), cadence = result, birth = birth, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;
+local birthPaged, birthPages = pageBirth(birth)
+shared.__PhysicsBirthPages = birthPages
+return { count = #chunks, studio = version(), cadence = result, birth = birth, birthPaged = birthPaged, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;
 }
 
 const serverCall = (action, arg) => `return game:GetService("ReplicatedStorage"):WaitForChild("${remoteName}", 20):InvokeServer("${action}", ${arg == null ? "nil" : literal(arg)})`;
+const birthPage = index => `return shared.__PhysicsBirthPages[${index}]`;
 const page = start => `local a = shared.__PhysicsChunks\nreturn table.concat(a, "\\n", ${start}, math.min(${start + 11}, #a))`;
 
 function deferred() {
@@ -379,6 +405,24 @@ export function session(exe, args, sharedDirectory) {
 	};
 }
 
+// Puts a long birth witness's paged sample strings back where the Lua side cut them from.
+export async function joinBirthPages(info, fetchPage) {
+	if (!info.birth || !Array.isArray(info.birthPaged)) throw new Error("paged birth witness without a witness");
+	for (const { field, first, count } of info.birthPaged) {
+		const parts = [];
+		for (let i = first; i < first + count; i++) {
+			const part = await fetchPage(i);
+			if (typeof part !== "string") throw new Error(`missing birth witness page ${i}`);
+			parts.push(part);
+		}
+		const keys = field.split("."), last = keys.pop();
+		const holder = keys.reduce((o, k) => o?.[k], info.birth);
+		if (!holder || typeof holder !== "object" || last in holder) throw new Error(`birth witness page target ${field}`);
+		holder[last] = parts.join("");
+	}
+	delete info.birthPaged;
+}
+
 // Include rejected attempts in process history: they warmed the same Studio session.
 const sessionSources = new WeakMap();
 async function take(sim, client, s, timing, wantBirth = false, serverOnly = false, traceTag = null) {
@@ -405,6 +449,7 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 			if (typeof info.head !== "string") throw new Error("missing first trace page");
 			if (order[side]) session[side][order[side].ordinal] = s.hash;
 			cadence[side] = frameCadence(info.cadence, s.frames);
+			if (wantBirth && info.birthPaged) await joinBirthPages(info, index => sim.run(client, remote ? serverCall("birthPage", index) : birthPage(index)));
 			if (wantBirth) {
 				birthMeasurement(info.birth);
 				stepMeasurement(info.birth, s.frames, cadence[side].dt);
