@@ -1,0 +1,142 @@
+# Scores the whole Next Generation physics corpus (every scene's Roblox takes in tools/physics/expected/nextgen) after
+# a push to main and puts the result on the parity page as its Physics category. It takes longer than CI's tests, so it
+# runs on its own, apart from CI: CI's regression gate scores only the scenes it guards (run.mjs --ci), and the release
+# command reads CI's run alone, so a slow or failed corpus run never holds a release. A scene that diverges, is
+# unconfirmed or has no takes is a score: the job fails only when the scorer crashes or writes no scoreboard, and the
+# page then keeps the category it has. The repository variable PHYSICS_CORPUS=off turns this off, and PARITY_PAGE=off
+# keeps it from publishing.
+name: Physics corpus
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '8'
+
+permissions: {}
+
+# (a newer push to main replaces a corpus run that has not finished: only the newest scores are worth publishing)
+concurrency:
+  group: physics-corpus
+  cancel-in-progress: true
+
+jobs:
+  score:
+    if: ${{ !github.event.repository.private && vars.PHYSICS_CORPUS != 'off' }}
+    name: Score the NextGen physics corpus (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, 2026-10-16
+        with:
+          toolchain: "1.90.0"
+      # (CI's caches, read only: CI's test job on main stores them)
+      - name: Set up the compile cache
+        id: compile-cache
+        run: node tools/ci/compile-cache.mjs start --tools "${{ runner.temp }}/sccache" --cache "${{ runner.temp }}/compile-cache"
+      - name: Restore the compile cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/compile-cache
+          key: ${{ steps.compile-cache.outputs.key }}
+          restore-keys: compile-cache-
+      - name: Remove the runner image's other Rust toolchains
+        shell: bash
+        run: |
+          set -euo pipefail
+          for toolchain in $(rustup toolchain list --quiet | cut -d' ' -f1); do
+            case "$toolchain" in
+              1.90.0-*) ;;
+              *) rustup toolchain uninstall "$toolchain" ;;
+            esac
+          done
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: test
+          save-if: false
+          env-vars: INCLUDE
+      - name: Build ree
+        run: cargo build --release --locked --bin ree
+      - name: Compile cache statistics
+        if: ${{ !cancelled() }}
+        run: node tools/ci/compile-cache.mjs stop
+      # (a score is never this step's failure: only a scoreboard that is missing fails it, and the page's collector
+      # refuses a malformed one)
+      - name: Score the corpus
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          node tools/physics/run.mjs run --solver nextgen --ree target/release/ree.exe --out "${{ runner.temp }}/physics-corpus"
+          if (-not (Test-Path "${{ runner.temp }}/physics-corpus/scoreboard.json")) { Write-Error "the scorer wrote no scoreboard"; exit 1 }
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: physics-corpus
+          path: |
+            ${{ runner.temp }}/physics-corpus/scoreboard.json
+            ${{ runner.temp }}/physics-corpus/scoreboard.md
+          retention-days: 30
+          if-no-files-found: error
+
+  # The published page with the corpus's Physics category in place of its own (tools/parity-page/collect.mjs
+  # --nextgen), rebuilt with read access only; the pages job checks out nothing.
+  build:
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' && vars.PARITY_PAGE != 'off' }}
+    needs: score
+    name: Build the parity page with the corpus's scores
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/parity-page
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: physics-corpus
+          path: ${{ runner.temp }}/physics-corpus
+      - name: Build the parity page
+        env:
+          SITE: https://${{ github.repository_owner }}.github.io
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          curl -fsSL --retry 3 "$SITE/$REPO/parity.json" -o "$RUNNER_TEMP/published.json"
+          results=()
+          if curl -fsSL --retry 3 "$SITE/$REPO/results.json.gz" -o "$RUNNER_TEMP/results.json.gz"; then results=(--results "$RUNNER_TEMP/results.json.gz"); fi
+          node tools/parity-page/collect.mjs --nextgen "$RUNNER_TEMP/physics-corpus/scoreboard.json" --published "$RUNNER_TEMP/published.json" --out "$RUNNER_TEMP/parity.json"
+          node tools/parity-page/build.mjs --data "$RUNNER_TEMP/parity.json" --out "$RUNNER_TEMP/parity-page" "${results[@]}"
+      # (named by attempt, as deploy-pages refuses a run with two artifacts of one name: a rerun)
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/parity-page
+          name: github-pages-${{ github.run_attempt }}
+
+  pages:
+    needs: build
+    name: Publish the parity page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
