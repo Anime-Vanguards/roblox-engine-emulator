@@ -196,10 +196,15 @@ impl Alignment {
         // A soft AlignPosition's rows hold their point in the position stage (Studio 0.749 zz-probe/plane-mv-alignpos);
         // a soft AlignOrientation's do not (plane-mv-alignori), nor a legacy BodyPosition's: in measure-contact/
         // mover-deep-overlap-holds a default BodyPosition 2.05 studs into the floor climbs 0.5659 at PH20, as with no mover.
+        // Only near its goal: measure-contact/align-hold-release (2.05 deep at PH20) holds on PH20 at zero error, then
+        // climbs 0.558 on PH21 from 0.0274 above the goal like the free lane, whatever MaxForce (2000 or 200000),
+        // Responsiveness (10 or 200), MaxVelocity or ForceLimitMode; GoalBelow (0.029 from its goal) never holds. The
+        // 0.5-deep lane holds at 0.0048 (PH21) and is part-held at 0.0095 (PH22). TEMP: REE_ALIGN_HOLD_T tunes the 0.01 gate.
         // TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
         let hold_first = rows.len();
+        let gate = std::env::var("REE_ALIGN_HOLD_T").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.01);
         let hold = step.next_generation && matches!(self.goal, Goal::Position { parent: false, .. }) && !matches!(at, At::Angular)
-            && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none();
+            && error.length() <= gate && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none();
         let mut relative = motion.relative_speed();
         // 0.749 align-incoming-speed: the radial controller kept +3 studs/s toward
         // the goal and started from zero at −3, including on an already running drive.
