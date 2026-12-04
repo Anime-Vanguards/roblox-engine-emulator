@@ -97,6 +97,20 @@ impl Velocity {
             && matches!(self.target, Target::Vector(_) | Target::Plane { .. })
             && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
             for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
+            // mover-awake-rules NoForce: MaxForce 0 holds exactly like MaxForce 1 (1.594e-2 on PH1) though it drives nothing.
+            // Its rows get the smallest nonzero bounds: zero bounds would also pin them in the position stage.
+            if rows.len() == first {
+                let held = match self.target {
+                    Target::Vector(_) => columns(basis),
+                    Target::Plane { axes, .. } => [basis * axes[0], basis * axes[1], Vec3::ZERO],
+                    Target::Line { .. } => [Vec3::ZERO; 3],
+                };
+                for axis in held.into_iter().filter(|axis| axis.is_finite() && *axis != Vec3::ZERO) {
+                    let mut row = motion.row(axis, 0.0, [-f32::MIN_POSITIVE, f32::MIN_POSITIVE]);
+                    row.position_target = Some(0.0);
+                    rows.push(row);
+                }
+            }
         }
         // 0.747 control-edge-cases: after a nominal start from rest at 60 Hz, both legacy
         // drives reached 3.999974–3.999976 for a target of 4, then 4 at the next physical step.

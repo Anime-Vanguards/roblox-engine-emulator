@@ -275,10 +275,12 @@ impl Alignment {
     /// 0.8187 against a floor, identical at Responsiveness 5-100 and MaxVelocity 0.001. MaxForce 1 against gravity never
     /// moves (its rows keep the force cap). At zero error it holds its point against contact push-out: 0.027387 on PH20
     /// 2.05 deep, where a free block climbs 0.566. A legacy BodyPosition does not (mover-deep-overlap-holds).
-    /// TEMP: REE_ALIGN_NEAR_RATE overrides the 12/s rate; REE_HOLD_MOVERS_OFF restores the plain drive (strip both).
+    /// The share is per physical step, not per second: align-near-goal-free's Side006 birth frame (four 1/240 starts)
+    /// closed 0.5656, against 0.59 for 0.2 a start and 0.185 for 12/s; coarse frames close 0.1992.
+    /// TEMP: REE_ALIGN_NEAR_RATE=<per second> restores a rate law for A/B; REE_HOLD_MOVERS_OFF the plain drive (strip both).
     fn near_goal(&self, step: &Step<'_>, rows: &mut Vec<Row>, motion: Axes, axes: &[Vec3; 3], error: Vec3, dt: f32) {
-        let rate = std::env::var("REE_ALIGN_NEAR_RATE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(12.0);
-        let shift = error * (rate * dt).min(1.0);
+        let share = std::env::var("REE_ALIGN_NEAR_RATE").ok().and_then(|v| v.parse::<f32>().ok()).map_or(0.2, |rate| (rate * dt).min(1.0));
+        let shift = error * share;
         let caps = match self.limit {
             Limit::Magnitude(force) => Vec3::splat(force),
             Limit::PerAxis(force) => force,
