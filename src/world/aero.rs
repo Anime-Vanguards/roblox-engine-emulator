@@ -267,4 +267,34 @@ mod tests {
         let (_, t) = cube.evaluate(Mat3::IDENTITY, Vec3::ZERO, Vec3::new(0.0, 10.0, 0.0), Vec3::ZERO, 0.0012);
         assert!((t.y / (0.0012 * 100.0) + 29.983079).abs() < 1e-3, "{t}");
     }
+
+    #[test]
+    fn a_tumbling_rod_stays_on_its_spin_axis() {
+        // fluid-forces/rod-spin: a 0.4x12x0.4 rod of density 0.1 thrown at 20 studs/s along x, spinning 10 rad/s about z,
+        // stepped at 240 Hz. Carrying world momentum blew its tiny long-axis inertia up to 850 rad/s by frame 9; Studio's
+        // wx, wy stay below 0.25. Expected: the AERO-O model (rod-run.mjs, 1/240 steps) at frame 12.
+        use crate::world::gravity::{Body, FlightDrift, Input, SinglePartFlight, flight_steps};
+        let size = Vec3::new(0.4, 12.0, 0.4);
+        let mass = 0.1 * size.x * size.y * size.z;
+        let inertia = Mat3::from_diagonal(Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z,
+            size.x * size.x + size.y * size.y) * (mass / 12.0));
+        let mut rod = AeroBody::default();
+        rod.add_box(Vec3::ZERO, Mat3::IDENTITY, size * 0.5, true, 1.0);
+        let air = Air { density: 0.0012, wind: Vec3::ZERO };
+        let (mut centre, mut rot) = (Vec3::new(0.0, 100.0, 0.0), Mat3::IDENTITY);
+        let (mut linear, mut spin) = (Vec3::new(20.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 10.0));
+        for _ in 0..12 {
+            let flight = Flight { body: &rod, air, start_rot: rot, start_centre: centre, mass };
+            let body = Body { mass, centre, inertia: rot * inertia * rot.transpose() };
+            let single = SinglePartFlight { centre, mass, isotropic: false, centred: true };
+            let mut ticks = std::iter::repeat_n(1.0f32 / 240.0, 4);
+            let (motion, _, _) = flight_steps::<true>(Input { linear, spin, ..Input::default() }, Some(body), || Vec3::new(0.0, -196.2, 0.0),
+                Some(single), &mut FlightDrift::default(), true, Some(flight), |_, _| ticks.next().map(|dt| (dt, 0.0)));
+            centre += motion.moved;
+            rot = Mat3::from_quat(motion.turn) * rot;
+            (linear, spin) = (motion.linear, motion.omega);
+        }
+        assert!((spin - Vec3::new(-0.1681, 0.1408, 9.1395)).length() < 5e-3, "{spin}");
+        assert!((linear - Vec3::new(18.6608, -35.6010, -0.0204)).length() < 5e-3, "{linear}");
+    }
 }

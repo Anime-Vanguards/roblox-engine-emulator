@@ -1579,7 +1579,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     // axis directly. Its angular velocity and momentum stay parallel.
     let principal = next_generation && twist == Vec3::ZERO && blast_twist == Vec3::ZERO && aero.is_none()
         && spin.cross(momentum) == Vec3::ZERO;
-    let scalar_spin = part.is_some_and(|p| p.isotropic || principal) && turning.is_some();
+    // A fluid-forced body carries its angular velocity from step to step and takes the aero torque through the world
+    // inverse inertia, as Studio 0.749 does (rod-spin and ball-spin replay to 1e-6 so). Carrying the world momentum
+    // instead turns any torque along a thin rod into spin about its tiny long-axis inertia: 0.4x12x0.4 rod-spin
+    // reached 850 rad/s by frame 9.
+    let scalar_spin = (aero.is_some() || part.is_some_and(|p| p.isotropic || principal)) && turning.is_some();
     let mut free_spin = spin;
     let initial_linear = linear;
     let mut angular_kick = if scalar_spin && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
