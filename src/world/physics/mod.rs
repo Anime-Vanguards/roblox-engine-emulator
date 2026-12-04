@@ -784,7 +784,11 @@ impl Physics {
         for (world, parts, reuse) in next.drain(..) {
             let retained = reuse.filter(|&id| self.bodies.meta[id].keep_resize_asleep && self.sleep.sleeping(id))
                 .map(|id| (self.bodies.velocity.linear[id], self.bodies.velocity.spin[id]));
+            let slept = reuse.is_some_and(|id| self.sleep.sleeping(id));
             let id = self.assemble(engine, state, setup, world, &parts, reuse);
+            // Studio 0.749 nextgen-edge/shrink-above-support (FUZZ 1830): a sleeper carries no gravity force from its old
+            // mass, so a cube flattened while asleep keeps still instead of taking 40 times its weight on the next step.
+            if slept { self.bodies.meta[id].mass_before = self.bodies.meta[id].mass; }
             if let Some((linear, spin)) = retained {
                 self.bodies.velocity.linear[id] = linear;
                 self.bodies.velocity.spin[id] = spin;

@@ -592,6 +592,35 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_a_cube_flattened_while_asleep_does_not_take_its_old_weight() {
+        // Studio 0.749 nextgen-edge/shrink-above-support: the sleeping cube keeps its place after the PH70 resize.
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored, floor.Parent = Vector3.new(48, 2, 48), Vector3.new(0, -1, 0), true, workspace
+            local body = Instance.new("Part")
+            body.Name, body.Size, body.Position, body.Parent = "Body", Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), workspace
+        "#);
+        let step = || crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        for _ in 0..70 { step(); }
+        run(&vm, &engine, r#"
+            local body = workspace.Body
+            assert(workspace:GetNumAwakeParts() == 0, "the cube was still awake")
+            body:SetAttribute("Rest", body.Position)
+            body.Size = Vector3.new(2, 0.05, 2)
+        "#);
+        for _ in 0..5 { step(); }
+        run(&vm, &engine, r#"
+            local body = workspace.Body
+            assert((body.Position - body:GetAttribute("Rest")).Magnitude < .01, body.Position)
+        "#);
+    }
+
+    #[test]
     fn nextgen_contact_correction_promotes_the_ten_box_stack_on_its_eighth_frame() {
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
             mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
