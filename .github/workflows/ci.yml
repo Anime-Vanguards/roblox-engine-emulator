@@ -31,9 +31,10 @@ env:
 permissions:
   contents: read
 
+# (a newer push to a pull request replaces its running checks; on main every run finishes, so each one publishes)
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The two parts split the build where it is widest: the engine's library is compiled twice, as the library the rest

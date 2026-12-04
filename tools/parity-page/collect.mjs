@@ -41,7 +41,9 @@ function probeGroup(set, name, rows) {
 	const failing = scored.filter((row) => row.missing > 0).map((row) => ({
 		name: row.name,
 		path: `${probes}/${row.name}.luau`,
-		note: `${row.missing} of ${row.total} results differ`,
+		// (the page draws the probe's share of matching results as a small bar)
+		match: row.total - row.missing,
+		total: row.total,
 	}));
 	return {
 		group: { name, total: scored.length, match: scored.length - failing.length, failing },
