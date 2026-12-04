@@ -784,6 +784,134 @@
 | `vehicles/sail-cart` | A steady game force on a mast moves an unpowered four-wheel cart through a checkpoint. | `vehicle`, `vector-force`, `rolling`, `chaotic` |
 | `vehicles/sprung-buggy` | Four guided spring-mounted wheels carry a buggy over four crosswise bumps. | `suspension`, `spring`, `bumps`, `chaotic` |
 | `vehicles/towed-trailer` | A powered chassis straightens a trailer that starts angled across the road. | `vehicle`, `trailer`, `hinge`, `chaotic` |
+| `assembly-apis/angular-impulse-tip` | In zero gravity, ApplyAngularImpulse on the non-root tip of a welded pair with a dense tip spins the whole assembly about its centre of mass. | `impulse`, `angular`, `assemblies` |
+| `assembly-apis/bulkmoveto-falling` | Three falling parts are moved by Workspace:BulkMoveTo, first with FireCFrameChanged at PH15 and then with FireAllEvents at PH30. | `bulk-move`, `cframe`, `edit` |
+| `assembly-apis/impulse-at-position-tip` | In zero gravity, ApplyImpulseAtPosition on the non-root tip of a welded pair, at a point off its centre, sets the assembly moving and spinning. | `impulse`, `assemblies`, `weld` |
+| `assembly-apis/legacy-velocity-tip` | Two welded pairs in zero gravity: one gets the deprecated Velocity written on its tip, the other the deprecated RotVelocity. | `velocity`, `legacy`, `assemblies` |
+| `assembly-apis/massless-root` | A falling welded pair with Massless set on its root part takes an impulse at the tip; the root's mass still counts. | `massless`, `assemblies`, `weld` |
+| `assembly-apis/pivot-offset-rotate` | A falling bar with a PivotOffset at one end is turned 90 degrees about that pivot with PivotTo during flight. | `pivot`, `edit`, `free-flight` |
+| `assembly-apis/resize-resting` | A resting box grows 2 studs upward with BasePart:Resize(Top, 2) at PH30, then shrinks 1 stud on its right face at PH60. | `resize`, `size`, `edit` |
+| `assembly-apis/shape-change-incline` | A box resting on a 15-degree Plastic incline becomes a ball (Shape = Ball) at PH40 and rolls away. | `shape`, `edit`, `rolling` |
+| `assembly-apis/translateby-model` | A falling, spinning welded model is moved 6 studs up with Model:TranslateBy at PH15 and with the deprecated SetPrimaryPartCFrame at PH30. | `model`, `translate`, `edit` |
+| `assembly-apis/velocity-at-position` | A spinning, flying welded pair reports GetVelocityAtPosition at its tip, its root and a far point. | `velocity`, `assemblies`, `spin` |
+| `assembly-apis/velocity-writes-tip` | Two welded pairs in zero gravity: one gets AssemblyLinearVelocity written through its tip, the other AssemblyAngularVelocity written through its tip. | `velocity`, `assemblies`, `weld` |
+| `client-roles/incline-material-local` | A playing client's local Plastic box sleeps on a 10-degree incline and becomes Ice at PH75. | `client`, `sleep`, `wake` |
+| `client-roles/linearvelocity-local` | A playing client's local box is driven across a local floor by a Plane-mode LinearVelocity with a 300 force limit. | `client`, `linear-velocity`, `movers` |
+| `client-roles/mesh-drop-local` | A playing client builds a cube mesh and drops it corner-first onto a local plate as Hull and as Box fidelity. | `client`, `mesh`, `editable-mesh` |
+| `client-roles/servo-local` | A playing client's local vertical-axis hinge servo turns an arm to 90 degrees with AngularResponsiveness 15. | `client`, `hinge`, `servo` |
+| `client-roles/shard-burst-local` | A playing client spawns twelve local shards on a 2-stud ring that fly out radially, land and settle on a local floor. | `client`, `debris`, `collision-groups` |
+| `client-roles/weld-destroy-local` | A playing client's local beam, welded by one end to a local post and loaded by a block, loses its Weld at PH30. | `client`, `weld`, `joints` |
+| `constraint-props/ballsocket-friction-torque` | Two ball-socket pendulums released from 60 degrees, with MaxFrictionTorque 0 and 40. | `ball-socket`, `friction-torque`, `constraint-props` |
+| `constraint-props/ballsocket-twist-restitution` | A hanging bar on a ball socket with twist limits of -20..20 degrees (Restitution 0.6) is spun about its twist axis and rebounds off the stops. | `ball-socket`, `twist`, `limits` |
+| `constraint-props/constraint-active-reads` | A hinge's Active flag is read as its parts go from both anchored, to one free, to Enabled false, to a missing Attachment1. | `hinge`, `constraint`, `active` |
+| `constraint-props/cylindrical-angular-limits` | A horizontal-axis cylindrical constraint's angular motor drives a paddle into its 60-degree angular limit (AngularRestitution 0.5) while the paddle slides freely along the axis. | `cylindrical`, `limits`, `restitution` |
+| `constraint-props/cylindrical-angular-softlock-accel` | Two vertical-axis cylindrical joints: an angular servo with SoftlockAngularServoUponReachingTarget (knocked at PH90) and an angular motor with MotorMaxAngularAcceleration 2. | `cylindrical`, `servo`, `softlock` |
+| `constraint-props/cylindrical-dual-servo` | A vertical-axis cylindrical constraint runs an angular servo to 90 degrees and a linear servo to 3 studs at the same time. | `cylindrical`, `servo`, `responsiveness` |
+| `constraint-props/cylindrical-inclination` | A cylindrical constraint with InclinationAngle 30 spins a wheel through its angular motor; the rotation axis is tilted from the sliding axis. | `cylindrical`, `inclination`, `motor` |
+| `constraint-props/hinge-limit-restitution` | Two arms fall from horizontal on hinges limited to -30..30 degrees, with limit Restitution 0.8 and 0. | `hinge`, `limits`, `restitution` |
+| `constraint-props/hinge-motor-acceleration` | Two wheels on hinge motors spin up toward 6 rad/s, one with MotorMaxAcceleration 2 rad/s^2 and one unlimited. | `hinge`, `motor`, `acceleration` |
+| `constraint-props/hinge-motor-stall` | Two horizontal arms try to rise on hinge motors at 2 rad/s: one motor's MaxTorque is half the arm's gravity torque, the other's is double. | `hinge`, `motor`, `torque` |
+| `constraint-props/hinge-servo-responsiveness` | Two arms on vertical-axis hinge servos turn to 90 degrees, one with AngularResponsiveness 5 and one with 45. | `hinge`, `servo`, `responsiveness` |
+| `constraint-props/hinge-servo-softlock` | Two vertical-axis hinge servos reach 45 degrees, one with SoftlockServoUponReachingTarget; both arms then take the same angular impulse. | `hinge`, `servo`, `softlock` |
+| `constraint-props/legacy-motor-desired-angle` | A legacy Motor joint turns a free arm toward DesiredAngle 1.5 rad at MaxVelocity 0.05 per step, then SetDesiredAngle sends it back to -0.5. | `motor`, `legacy`, `joints` |
+| `constraint-props/prismatic-limit-restitution` | Two blocks fall along vertical prismatic rails onto their LowerLimit stop, with limit Restitution 0.7 and 0. | `prismatic`, `limits`, `restitution` |
+| `constraint-props/prismatic-servo-responsiveness` | Two horizontal prismatic servos drive sliders to 4 studs, with LinearResponsiveness 5 and 45. | `prismatic`, `servo`, `responsiveness` |
+| `constraint-props/prismatic-softlock-acceleration` | Three horizontal sliders: a Servo with SoftlockServoUponReachingTarget, a plain Servo (both knocked at PH90) and a Motor with MotorMaxAcceleration 3. | `prismatic`, `servo`, `softlock` |
+| `constraint-props/rod-limit-angles` | A rod with LimitsEnabled (LimitAngle0 15, LimitAngle1 30) holds a bob released 60 degrees off vertical from a fixed hook. | `rod`, `limits`, `constraint-props` |
+| `constraint-props/rope-restitution` | Two weights drop 6 studs before their 4-stud ropes go taut, with rope Restitution 0.6 and 0. | `rope`, `restitution`, `constraint-props` |
+| `constraint-props/spring-length-limits` | A weight hangs from a soft spring with LimitsEnabled (MinLength 2, MaxLength 5); dropped from the hook, it is caught by the length stop. | `spring`, `limits`, `constraint-props` |
+| `constraint-props/torsion-limit-restitution` | Two hinged arms on soft vertical-axis torsion springs are flicked at 6 rad/s into a 30-degree MaxAngle stop, with Restitution 0.7 and 0. | `torsion`, `limits`, `restitution` |
+| `constraint-props/universal-maxangle` | Two pendulums on universal joints limited to MaxAngle 30, with limit Restitution 0.5 and 0, released from 70 degrees. | `universal`, `limits`, `restitution` |
+| `constraint-props/vehicleseat-throttle` | An unoccupied car with a VehicleSeat and four motor hinges gets ThrottleFloat 1 and SteerFloat 0.5 written at PH30; the trace shows whether the seat drives the hinges. | `vehicle-seat`, `hinge`, `motor` |
+| `game-moves/accessory-add` | A heavy 2-stud accessory is added to a standing R6 rig with Humanoid:AddAccessory at PH30, welding its handle to the head. | `humanoid`, `accessory`, `weld` |
+| `game-moves/alignorientation-gyro-walk` | An R6 rig with AutoRotate off walks along x while a OneAttachment AlignOrientation on its root holds it facing 90 degrees to the side. | `humanoid`, `align-orientation`, `walk` |
+| `game-moves/bodyvelocity-knockback` | A legacy BodyVelocity with unlimited MaxForce pushes a standing R6 rig at (30, 20, 0) for 10 frames and is then destroyed. | `humanoid`, `body-velocity`, `legacy` |
+| `game-moves/dash-linearvelocity-air` | A standing R6 rig is launched by a World-relative Vector LinearVelocity (25, 35, 0) with unlimited force for 10 frames, then falls and lands. | `humanoid`, `linear-velocity`, `dash` |
+| `game-moves/dash-linearvelocity` | A standing R6 rig dashes: a World-relative Vector LinearVelocity with unlimited force drives its root at 40 studs/s for 15 frames, then is destroyed. | `humanoid`, `linear-velocity`, `dash` |
+| `game-moves/hipheight-change` | A standing R6 rig's HipHeight is raised from 0 to 2 at PH30 and returned to 0 at PH90. | `humanoid`, `hip-height`, `r6` |
+| `game-moves/jump-height-mode` | An R6 rig with UseJumpPower false and JumpHeight 10 jumps from standing at PH30. | `humanoid`, `jump`, `jump-height` |
+| `game-moves/knockback-platformstand` | A standing R6 rig is set PlatformStand and knocked with a (30, 20, 0) velocity write; PlatformStand ends 60 frames later. | `humanoid`, `velocity`, `knockback` |
+| `game-moves/knockback-velocity-write` | A standing R6 rig's root receives an AssemblyLinearVelocity write of (40, 30, 0), flies, lands and recovers. | `humanoid`, `velocity`, `knockback` |
+| `game-moves/massless-vfx-walk` | Two R6 rigs walk 30 studs with four heavy non-colliding effect parts welded to their torsos, Massless on one rig and not on the other. | `humanoid`, `massless`, `weld` |
+| `game-moves/motor6d-transform-free` | A free body and a heavy arm joined by a Motor6D fall onto a floor; from PH20 to PH80 the script swings the arm with Motor6D.Transform every frame, moving the assembly's centre of mass while the body rests and slides. | `motor6d`, `transform`, `animation` |
+| `game-moves/pivotto-character` | A standing R6 rig is teleported with Model:PivotTo to a spot 2 studs above the floor and turned 90 degrees at PH30. | `humanoid`, `pivot`, `teleport` |
+| `game-moves/ragdoll-physics-state` | A standing R6 rig is switched to the Physics state and pushed by an impulse at the torso; GettingUp is requested 70 frames later. | `humanoid`, `ragdoll`, `state` |
+| `game-moves/root-anchor-release` | An R6 rig held anchored 2 studs above the floor (as in a cutscene) is released at PH30 and lands. | `humanoid`, `anchored`, `landing` |
+| `game-moves/scaleto-falling-welded` | A spinning three-part welded model is doubled in size with Model:ScaleTo in mid-air and lands on the floor. | `scale`, `model`, `weld` |
+| `game-moves/scaleto-mechanisms` | A model holding a motor-driven hinge wheel and a rope pendulum on an anchored frame is scaled to 2 with Model:ScaleTo at PH60 and to 0.75 at PH120; attachment offsets, rope length and the parts all scale. | `scale`, `model`, `hinge` |
+| `game-moves/scaleto-standing-rig` | A standing R6 rig is scaled to 1.5 with Model:ScaleTo at PH40 and back to 1 at PH100. | `humanoid`, `scale`, `model` |
+| `game-moves/seat-sit-cart` | An R6 rig is seated with Seat:Sit on an unanchored cart, which is then pushed at 10 studs/s and slides to rest. | `humanoid`, `seat`, `sit` |
+| `game-moves/shard-burst` | Twelve small shards spawned at one point fly out radially in a self-ignoring collision group, land and settle on the floor. | `debris`, `collision-groups`, `velocity` |
+| `joint-breaks/ballsocket-part-destroyed-load` | A beam hangs level from two struts with a ball socket at each end; destroying one strut drops that end while the other end swings. | `ball-socket`, `joints`, `break` |
+| `joint-breaks/breakjoints-model` | BasePart:BreakJoints on the centre of a falling, spinning welded cross frees all four arms at once. | `weld`, `joints`, `break` |
+| `joint-breaks/cantilever-weld-destroy` | A beam welded by one end to an anchored post loses its Weld while a block rests on its free end; beam and block fall together. | `weld`, `joints`, `break` |
+| `joint-breaks/hinge-attachment-destroyed` | A swinging hinge pendulum loses its arm-side Attachment at mid-swing and flies off on its own. | `hinge`, `joints`, `break` |
+| `joint-breaks/hinge-attachment-reparent` | A swinging hinge pendulum's arm-side Attachment moves to a second free part at mid-swing; the hinge then drives the new part. | `hinge`, `joints`, `edit` |
+| `joint-breaks/hinge-chain-middle-destroyed` | A three-link hinge chain hanging from a fixed pivot swings; its middle link is destroyed mid-swing and the last link falls free. | `hinge`, `chain`, `joints` |
+| `joint-breaks/motor6d-part1-swap` | A Motor6D's Part1 moves from one free part to another during flight; the released part keeps its velocity and the new one joins the root. | `motor6d`, `joints`, `edit` |
+| `joint-breaks/rigid-constraint-toggle` | A RigidConstraint joins two parts through offset attachments during a spinning flight; it is disabled, then re-enabled after the parts drift. | `rigid-constraint`, `joints`, `edit` |
+| `joint-breaks/rope-disable-swing` | A taut rope pendulum is switched off (Enabled = false) at the bottom of its swing and the bob flies off tangentially. | `rope`, `joints`, `break` |
+| `joint-breaks/snap-compound` | A two-part compound held by a Snap joint drops onto a plate, then the Snap is disabled and the parts settle separately. | `snap`, `joints`, `assemblies` |
+| `joint-breaks/spring-destroy-compressed` | A block pressed onto a stiff spring settles, then the spring is destroyed and the block drops to the floor. | `spring`, `joints`, `break` |
+| `joint-breaks/weld-break-overlap` | Two collidable boxes welded half inside each other rest on a plate; destroying the weld leaves them overlapping and the solver pushes them apart. | `weld`, `joints`, `break` |
+| `joint-breaks/weld-reenable-apart` | A Weld is disabled, the two parts drift apart, and re-enabling it pulls them back to the weld's C0/C1 offset as one assembly. | `weld`, `joints`, `edit` |
+| `joint-breaks/weldconstraint-part1-nil` | A spinning two-part WeldConstraint assembly loses its joint when Part1 is set to nil mid-flight; both halves fly apart. | `weld`, `joints`, `break` |
+| `material-pairs/bounce-mixed` | Balls drop 10 studs onto floors of a different material: Rubber on Ice, Ice on Rubber, Plastic on Rubber, Rubber on Plastic, Glass on Wood, Wood on Glass. | `bounce`, `restitution`, `material` |
+| `material-pairs/custom-one-side` | Custom physical properties on one side only: a fully elastic ball drops on default Plastic, and a frictionless box slides on default Plastic. | `custom-properties`, `friction`, `restitution` |
+| `material-pairs/density-material-impact` | A Metal ball rolls into a resting Plastic ball of the same size, and in a second lane a Plastic ball rolls into a resting Metal ball. | `impact`, `material`, `density` |
+| `material-pairs/material-variant-physics` | A MaterialVariant with zero-friction custom physical properties is applied to one sliding Plastic box; a plain Plastic box slides beside it. | `material-variant`, `custom-properties`, `friction` |
+| `material-pairs/properties-from-material` | A Plastic box carrying PhysicalProperties.new(Enum.Material.Ice) slides beside a box whose Material is Ice. | `custom-properties`, `material`, `friction` |
+| `material-pairs/slide-mixed-a` | Boxes slide at 15 studs/s across floors of a different material: Ice on Rubber, Rubber on Ice, Plastic on Ice, Ice on Plastic, Metal on Wood, Wood on Metal. | `friction`, `material`, `pairs` |
+| `material-pairs/slide-mixed-b` | Boxes slide at 15 studs/s across floors of a different material: Glass on Sand, Sand on Glass, Concrete on Fabric, Fabric on Concrete, Snow on Brick, Brick on Snow. | `friction`, `material`, `pairs` |
+| `mesh-shapes/concave-l-ball` | An anchored L-shaped mesh trough, as Hull and as PreciseConvexDecomposition, catches a ball dropped into its inner corner. | `mesh`, `editable-mesh`, `concave` |
+| `mesh-shapes/cube-fidelity-lanes` | A code-built 2-stud cube mesh drops corner-first onto a plate once per CollisionFidelity: Box, Hull, Default and PreciseConvexDecomposition. | `mesh`, `editable-mesh`, `collision-fidelity` |
+| `mesh-shapes/mesh-ramp-roll` | A ball rolls down an anchored wedge-shaped mesh ramp (Default fidelity) and onto the floor. | `mesh`, `editable-mesh`, `rolling` |
+| `mesh-shapes/mesh-slide` | A Hull cube mesh and an equal Part block are set sliding across a plate at 12 studs/s and come to rest. | `mesh`, `editable-mesh`, `friction` |
+| `mesh-shapes/mesh-stack` | Two Hull cube meshes stack on a plate: the lower settles and the upper lands offset by a quarter of its width. | `mesh`, `editable-mesh`, `stack` |
+| `mesh-shapes/mesh-welded-compound` | A tetrahedron mesh welded on top of a Part block drops as one assembly and topples on landing. | `mesh`, `editable-mesh`, `weld` |
+| `mesh-shapes/scaled-nonuniform-edge` | A cube mesh stretched to 6 x 1 x 2 studs (unlike its 2-stud mesh bounds) lands on its long edge beside an equal Part block. | `mesh`, `editable-mesh`, `scale` |
+| `mesh-shapes/sheet-floor` | An anchored two-triangle sheet mesh, 0.05 stud thick, is the only floor under a falling block and a falling ball. | `mesh`, `editable-mesh`, `sheet` |
+| `mesh-shapes/subtract-hole` | A plate with a 3-stud round hole cut by SubtractAsync (PreciseConvexDecomposition): one ball falls through the hole, one lands on the rim. | `union`, `solid-modeling`, `subtract` |
+| `mesh-shapes/tetra-tumble` | A code-built tetrahedron mesh (Hull fidelity) lands on one vertex and tumbles onto a face. | `mesh`, `editable-mesh`, `hull` |
+| `mesh-shapes/union-drop` | A runtime UnionAsync of a bar and a post drops tilted onto a plate and settles. | `union`, `solid-modeling`, `drop` |
+| `mesh-shapes/union-fidelity-box` | The same L-shaped runtime union drops twice, once with Box collision fidelity and once with Hull. | `union`, `solid-modeling`, `collision-fidelity` |
+| `mover-props/alignorientation-primary-axis` | Three floating bars turn under OneAttachment AlignOrientation: AlignType PrimaryAxisParallel, PrimaryAxisPerpendicular and AllAxes with PrimaryAxis/SecondaryAxis goals. | `align-orientation`, `movers`, `primary-axis` |
+| `mover-props/alignposition-per-axis` | Two boxes chase a goal 6 studs away along x and y under AlignPosition ForceLimitMode PerAxis: one with forces relative to World, one to its tilted Attachment0. | `align-position`, `movers`, `per-axis` |
+| `mover-props/angularvelocity-relative-attachment` | Two floating tilted bars spin under AngularVelocity (1, 2, 0) rad/s, one relative to World and one to its Attachment0. | `angular-velocity`, `movers`, `relative-to` |
+| `mover-props/bodyposition-reached-target` | A floating box under a legacy BodyPosition moves to a goal 8 studs away; ReachedTarget firings and GetLastForce are recorded. | `body-position`, `legacy`, `movers` |
+| `mover-props/linearvelocity-plane-per-axis` | A box on a floor is driven in the horizontal plane by LinearVelocity Plane mode with PerAxis MaxPlanarAxesForce (60 on one tangent, unlimited on the other). | `linear-velocity`, `movers`, `plane` |
+| `mover-props/linearvelocity-vector-attachment` | A spinning floating box keeps a LinearVelocity relative to its own Attachment0 (Vector mode, PerAxis MaxAxesForce), so its world velocity turns with it. | `linear-velocity`, `movers`, `relative-to` |
+| `mover-props/lineforce-inverse-square` | Two floating balls are pulled toward anchored targets by LineForce with InverseSquareLaw, one capped by MaxForce 30 and one uncapped. | `line-force`, `movers`, `inverse-square` |
+| `mover-props/vectorforce-relative-attachment1` | A floating box carries a VectorForce relative to Attachment1 on a turning anchored part, and a Torque relative to its own Attachment0. | `vector-force`, `movers`, `relative-to` |
+| `perf-baseline/client/debris-100` | The game's client hit-effect debris at scale: five local bursts of 20 shards (CanTouch and CanQuery off) start on a 3-stud ring, fly out every 10 frames and settle on a local floor; Debris removes all but the traced shards after two seconds. | `perf`, `debris`, `velocity` |
+| `perf-baseline/debris-100` | The game's hit-effect debris at scale: five bursts of 20 shards (CanTouch and CanQuery off, a self-ignoring collision group) fly out every 10 frames and settle on a floor; Debris removes all but the traced shards after two seconds. | `perf`, `debris`, `collision-groups` |
+| `shape-sizes/ball-nonuniform-size` | Balls with non-uniform Size (2 x 4 x 6 and 6 x 2 x 4) drop onto a plate beside a uniform 2-stud ball; the ball uses its smallest dimension. | `ball`, `size`, `shapes` |
+| `shape-sizes/cylinder-nonuniform-size` | Cylinders with unequal Y and Z sizes (4 x 2 x 6 and 4 x 6 x 2) drop onto a 10-degree incline beside a 4 x 4 x 4 cylinder and roll. | `cylinder`, `size`, `shapes` |
+| `shape-sizes/thin-plate-stack` | Five 0.1-stud plates drop one above another onto a floor and settle into a stack. | `block`, `thin`, `stack` |
+| `shape-sizes/truss-styles` | Three TrussParts with Style AlternatingSupports, BridgeStyleSupports and NoSupports drop edge-first onto a plate. | `truss`, `shapes`, `drop` |
+| `shape-sizes/wedge-on-ramp-face` | A WedgePart lies on its sloped face on a 30-degree Ice ramp and slides; a CornerWedgePart released beside it tumbles. | `wedge`, `cornerwedge`, `shapes` |
+| `terrain/ball-roll-wedge` | A ball rolls down a Rock terrain slope made with FillWedge onto a terrain floor. | `terrain`, `rolling`, `slope` |
+| `terrain/box-drop-grass` | A box and a ball drop onto a Grass terrain slab filled with FillBlock and settle. | `terrain`, `drop`, `contact` |
+| `terrain/ice-vs-grass-slide` | Two boxes are pushed at 15 studs/s, one across an Ice terrain strip and one across a Grass terrain strip. | `terrain`, `friction`, `slide` |
+| `terrain/water-float-sink` | A light box (density 0.3) and a heavy box (density 3) are dropped into a terrain water pool; one floats, one sinks. | `terrain`, `water`, `buoyancy` |
+| `wake-triggers/alignposition-target` | A sleeping box held by a OneAttachment AlignPosition at its own position gets a target 4 studs away at PH75. | `sleep`, `wake`, `align-position` |
+| `wake-triggers/anchor-attachment-move` | A bob hangs at rest on a taut rope; at PH75 the anchor-side Attachment moves 2 studs sideways and the bob swings if woken. | `sleep`, `wake`, `rope` |
+| `wake-triggers/anchor-self-cycle` | A sleeping box is anchored at PH75 and unanchored at PH76; the awake count is read around both writes. | `sleep`, `wake`, `anchored` |
+| `wake-triggers/explosion-weak` | Two sleeping boxes sit inside explosions at PH75: one with zero blast pressure, one with a pressure too weak to lift it far. | `sleep`, `wake`, `explosion` |
+| `wake-triggers/hinge-motor-start` | A wheel on a hinge motor holding zero speed comes to rest; at PH75 its AngularVelocity becomes 3 rad/s. | `sleep`, `wake`, `hinge` |
+| `wake-triggers/incline-material-write` | Three Plastic boxes fall asleep on a 10-degree incline held by friction; at PH75 one becomes Ice, one gets zero custom friction and one only changes colour. | `sleep`, `wake`, `material` |
+| `wake-triggers/lift-transform-writes` | Four sleeping boxes are written at PH75: CFrame to its own value, CFrame raised 0.5 stud, Position raised 0.5 stud and PivotTo raised 0.5 stud. | `sleep`, `wake`, `cframe` |
+| `wake-triggers/linearvelocity-enable` | A disabled LinearVelocity on a sleeping box is enabled at PH75 with a 5 stud/s target and a force limit. | `sleep`, `wake`, `linear-velocity` |
+| `wake-triggers/massless-shift-com` | A sleeping welded pair (a heavy root tip past the edge, balanced by a long base) tips over when the base turns Massless at PH75. | `sleep`, `wake`, `massless` |
+| `wake-triggers/neighbour-anchor-toggle` | Two touching boxes sleep side by side; one is anchored at PH75 and unanchored at PH95 while the awake count is read around each write. | `sleep`, `wake`, `anchored` |
+| `wake-triggers/parent-cycle` | A sleeping box is removed from Workspace at PH75 and returned at PH76; the awake count is read around both writes. | `sleep`, `wake`, `parenting` |
+| `wake-triggers/rootpriority-asleep` | A sleeping welded pair changes its root at PH75 when the smaller part's RootPriority rises; the awake count and both poses are read. | `sleep`, `wake`, `root-priority` |
+| `wake-triggers/shrink-asleep` | A sleeping 2-stud box shrinks to 1 stud about its centre at PH75, leaving it half a stud above the floor. | `sleep`, `wake`, `size` |
+| `wake-triggers/spring-enable` | A sleeping box is tied to an anchored hook above by a disabled stretched spring; enabling it at PH75 lifts the box. | `sleep`, `wake`, `spring` |
+| `wake-triggers/vectorforce-write` | A sleeping box carries a zero VectorForce; at PH75 the force becomes half the box's weight sideways, above Plastic's friction limit. | `sleep`, `wake`, `vector-force` |
+| `wake-triggers/weld-destroy-overhang` | A sleeping box carries a welded tip hanging past the floor's edge; destroying the weld at PH75 drops the tip and leaves the box. | `sleep`, `wake`, `weld` |
+| `wake-triggers/weld-heavy-arm` | At PH75 a heavy non-colliding arm is welded to a sleeping box so the assembly's centre of mass lies past the box's edge; it tips if woken. | `sleep`, `wake`, `weld` |
+| `wake-triggers/zero-writes` | One sleeping box receives a zero AssemblyLinearVelocity write at PH75, a zero AssemblyAngularVelocity write at PH90 and a zero ApplyImpulse at PH105. | `sleep`, `wake`, `velocity` |
 
 ## Minimized fuzz regressions
 
