@@ -17,7 +17,11 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, tr
         stop.position_cap = Some(f32::INFINITY);
         if length <= lower {
             stop.block = 1;
-            stop.min_impulse = if std::env::var_os("REE_B_EXP_STICKY_STOP").is_some() { f32::NEG_INFINITY } else { 0.0 };
+            // TEMP candidate (REE_B_EXP_STICKY_AT_BOUND): COVERAGE-O's constraint-props/spring-stop-* (Studio 0.749): a weight born at
+            // exactly MinLength is held for 150 frames although gravity and the spring pull it away; born at 1.99 it creeps out
+            // and falls, born at 2.01 it falls at once. So the stop pulls only when the length sits on the bound.
+            let at_bound = std::env::var_os("REE_B_EXP_STICKY_AT_BOUND").is_some() && length == lower;
+            stop.min_impulse = if at_bound || std::env::var_os("REE_B_EXP_STICKY_STOP").is_some() { f32::NEG_INFINITY } else { 0.0 };
             stop.error = Some(0.7 * (length - lower + 0.05).min(0.0));
         } else if length >= upper {
             stop.block = 2;
