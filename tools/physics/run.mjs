@@ -4,6 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
@@ -659,6 +660,46 @@ function reePath(opts) {
 	return path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
 }
 
+// Main's board, published once per landing by the team's merge train: a plain full board (`run [--solver …] --ree <exe>
+// --out <dir>`) of an executable and a clean tools/physics tree that already have one is copied, not scored again.
+// The executable is matched by its SHA-256, the tree by its git id; any other option or a REE_* switch scores as usual.
+// AV_REUSE_MAIN_BOARD=0 always scores; REE_PHYSICS_MAIN_BOARDS names the published boards' folder.
+const PLAIN_RUN = new Set(["--ree", "--out", "--solver", "--workers"]);
+const NEUTRAL_ENV = new Set(["REE_BIN", "REE_PHYSICS_TRUTH_CACHE", "REE_PHYSICS_MAIN_BOARDS"]);
+
+function publishedBoardsRoot(env) {
+	if (env.REE_PHYSICS_MAIN_BOARDS) return env.REE_PHYSICS_MAIN_BOARDS;
+	return null;
+}
+
+export function reusePublishedBoard(argv, opts, env = process.env) {
+	if (env.AV_REUSE_MAIN_BOARD === "0" || !opts.ree || !opts.out) return null;
+	for (let i = 0; i < argv.length; i += 1) {
+		if (argv[i] === "run") continue;
+		if (!PLAIN_RUN.has(argv[i])) return null;
+		i += 1;
+	}
+	if (Object.keys(env).some(key => key.startsWith("REE_") && !NEUTRAL_ENV.has(key))) return null;
+	const root = publishedBoardsRoot(env);
+	const out = path.resolve(opts.out);
+	if (!root || !fs.existsSync(root) || out === here || out.startsWith(here + path.sep)) return null;
+	const git = args => spawnSync("git", args, { cwd: here, encoding: "utf8", windowsHide: true });
+	if (git(["status", "--porcelain", "--", "."]).stdout.trim()) return null;
+	const tree = git(["rev-parse", "HEAD:tools/physics"]).stdout.trim().slice(0, 12);
+	if (!/^[0-9a-f]{12}$/.test(tree)) return null;
+	const boards = fs.readdirSync(root).filter(name => name.endsWith(`-${tree}`)).map(name => path.join(root, name));
+	const metas = boards.map(dir => { try { return { dir, ...JSON.parse(fs.readFileSync(path.join(dir, "board.json"), "utf8")) }; } catch { return null; } }).filter(meta => meta?.exeSha256);
+	if (!metas.length || !fs.existsSync(opts.ree)) return null;
+	const exe = createHash("sha256").update(fs.readFileSync(opts.ree)).digest("hex");
+	const hit = metas.find(meta => meta.exeSha256 === exe);
+	const source = hit && (opts.solver === "both" ? hit.dir : path.join(hit.dir, opts.solver));
+	if (!source || !fs.existsSync(path.join(source, "scoreboard.json"))) return null;
+	fs.mkdirSync(out, { recursive: true });
+	fs.cpSync(source, out, { recursive: true, filter: file => path.basename(file) !== "board.json" });
+	console.log(`[run.mjs] reused published main board ${source} (main ${hit.sha12}, ree ${exe.slice(0, 12)}, tools/physics ${tree}; AV_REUSE_MAIN_BOARD=0 scores it again)`);
+	return source;
+}
+
 function supportsNextgen(ree) {
 	const probe = spawnSync(ree, ["run", "--physics-solver", "detect"], { encoding: "utf8", windowsHide: true });
 	if (probe.error) throw probe.error;
@@ -828,6 +869,7 @@ function explain(r) {
 
 export async function main(argv) {
 	const opts = options(argv);
+	if (reusePublishedBoard(argv, opts)) return;
 	if (opts.solver === "both") return pairedBoards(argv, opts);
 	useSolver(opts.solver, opts.startup);
 	const key = solver.key ?? solver.name;
