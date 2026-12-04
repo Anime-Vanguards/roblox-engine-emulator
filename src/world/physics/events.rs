@@ -151,6 +151,23 @@ impl Events {
         }
     }
 
+    /// Studio 0.749 NextGen, fuzz-nextgen-r1621/seed-1626 (events/touch-inline-mutations with a part welded to the sensor wall by
+    /// a WeldConstraint the wall carries): the wall's open touches end and begin again when the wall is reparented inside the
+    /// Workspace (PH19) and when its Position is written (PH29), as a changed assembly's do (`rigid_links_changed`); the scene
+    /// without the weld fires nothing at either.
+    pub fn rewelded(&mut self, bodies: &Bodies, parts: &[InstanceId]) {
+        if !self.next_generation || self.touches.edges.len() == self.touches.free.len() { return; }
+        for &part in parts {
+            let Some(id) = bodies.find(part) else { continue };
+            for &member in &bodies.parts[bodies.meta[id].parts.clone()] {
+                if self.touches.has_open(member) {
+                    self.reset_part(member);
+                    self.changed_parts.push(member);
+                }
+            }
+        }
+    }
+
     pub fn mask_written(&mut self, bodies: &Bodies, affects: impl Fn(InstanceId, InstanceId) -> bool, wake: &mut Vec<super::body::BodyId>) {
         if !self.listening() || self.touches.edges.len() == self.touches.free.len() { return; }
         // Studio 0.747 events/filter-mask-contacts: either named singleton end restarts

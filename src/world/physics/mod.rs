@@ -596,6 +596,10 @@ impl Physics {
         let workspace = engine.world().workspace;
         let flags = self.names.participation;
         joints::ready(state, r);
+        if !state.joints.rewelded.is_empty() {
+            let parts = std::mem::take(&mut state.joints.rewelded);
+            self.events.rewelded(&self.bodies, &parts);
+        }
         if let Some(mut ends) = state.joints.physics_links.take() {
             self.events.rigid_links_changed(state, r, &self.bodies, &ends);
             for id in ends.drain(..) {
@@ -1894,11 +1898,14 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
     if !delta.is_finite() || delta <= 0.0 { return (true, false); }
     let mut state = engine.state.borrow_mut();
     let links = state.joints.physics_links.as_ref().is_some_and(|ends| !ends.is_empty());
+    // (re-formed welds restart touches under NextGen alone: a legacy scene drops them unread)
+    let rewelded = !state.joints.rewelded.is_empty() && state.physics.as_ref().is_some_and(|scene| scene.next_generation());
+    if !rewelded { state.joints.rewelded.clear(); }
     let Some(scene) = &state.physics else { return (true, false) };
     let fixed = scene.clock.first_slots.is_none() && scene.clock.measured_birth.is_some() && scene.fixed(&state, engine.world().workspace);
     let scene = state.physics.as_mut().expect("installed physics state");
     let schedule = scene.clock.increment(delta, fixed);
-    let topology = scene.dirty || !scene.candidates.items.is_empty() || !scene.reanchored.items.is_empty() || links;
+    let topology = scene.dirty || !scene.candidates.items.is_empty() || !scene.reanchored.items.is_empty() || links || rewelded;
     if !topology && !scene.has_work() { return (true, false); }
     let Some(setup) = state.gravity.setup.clone() else { return (true, false) };
     // Property hooks from the single write-back see no scene to dirty or wake.
