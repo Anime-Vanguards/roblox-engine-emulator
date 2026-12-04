@@ -1074,6 +1074,8 @@
 | `material-pairs/sample-slide-c` | Material-pair sample c of 4 (24 pairs spread over the table, each material once as the box): boxes slide at 15 studs/s from PH10 across floors of another material: CorrodedMetal on Ice, DiamondPlate on Plastic, Foil on Marble, Metal on Pebble, Grass on Metal, Sand on Glacier. | `friction`, `material`, `pairs` |
 | `material-pairs/sample-slide-d` | Material-pair sample d of 4 (24 pairs spread over the table, each material once as the box): boxes slide at 15 studs/s from PH10 across floors of another material: Fabric on SmoothPlastic, Ice on Slate, Glacier on Cobblestone, Snow on Grass, Glass on Snow, Rubber on Neon. | `friction`, `material`, `pairs` |
 | `tool-grips/npc-equip-swing-drop` | A code-built R6 NPC (Humanoid, no player) standing on a floor equips a Tool with a 1x4x1 Handle at PH10 through Humanoid:EquipTool, swings the right arm through Motor6D.Transform from PH30 to PH60, and drops the tool at PH90 by parenting it to workspace, so the RightGrip goes and the handle falls. | `tool`, `grip`, `humanoid` |
+| `fuzz-reduce-c1/r1199-rod-block` | Reduction of FUZZ round-005 seed 1199: the same lone spinning rod as a Part. | `fuzz`, `reduction`, `nocollisionconstraint` |
+| `fuzz-reduce-c1/r1199-rod` | Reduction of FUZZ round-005 seed 1199: the 2x200x2 truss alone, spinning in free flight (no ballast, NoCollision, floor or thrust). | `fuzz`, `reduction`, `nocollisionconstraint` |
 
 ## Minimized fuzz regressions
 
