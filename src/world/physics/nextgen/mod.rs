@@ -809,6 +809,8 @@ impl NextGen {
                 let _ = effective;
                 eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
                 eq.alpha = if eq.mass > 0.0 { JOINT_COMPLIANCE / eq.mass } else { JOINT_COMPLIANCE * w };
+                // A pivot's point rows keep the multiplier their emitter started them from.
+                if let Write::Row(i) = eq.write { if rows[i as usize].warm { eq.mu = (eq.sign * f64::from(rows[i as usize].impulse)).clamp(eq.lo, eq.hi); } }
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
                 // within the step, plus its weight (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an

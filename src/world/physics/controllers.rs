@@ -15,6 +15,11 @@ use super::collide::{Pose, Shape};
 use super::contact::Material;
 use super::rows::{self, BodyId, Connection, Jacobian, Row, Step};
 
+/// PenaltyScaling of every controller row, each its own block, in both stages. c09turn's first unsaturated turn frame: a
+/// yaw row of k = 999·I reproduces Studio's 28 dual iterations to 1.5e-6 and its −7.998162 rad/s; 1000 is 5 times
+/// further off. The stand's pose lift is the same 999/1000 (c02high: 0.041625 a 1/240 s tick).
+const CONTROLLER_PENALTY: f32 = 999.0;
+
 /// Runtime switches, read once. Each candidate rule can be scored on and off with one exe.
 #[derive(Clone, Copy)]
 struct Switches {
@@ -82,6 +87,10 @@ struct Memory {
     ladder_sensed: Option<u64>,
     ladder: Option<Floor>,
     publish_ladder: Option<InstanceId>,
+    /// The rows' solved force and torque in the last step, and that step's length: the next step's warm start.
+    force: Vec3,
+    torque: Vec3,
+    dt: f32,
 }
 
 pub(super) struct Controllers {
@@ -292,6 +301,8 @@ impl Controllers {
             let first = rows.len();
             let mut drive = Drive { step, body, rows: &mut *rows };
             let memory = self.memory.entry(id).or_default();
+            let (carried_force, carried_torque) = (std::mem::take(&mut memory.force), std::mem::take(&mut memory.torque));
+            memory.dt = dt;
             if ground {
                 let offset = Self::number(state, controller, n.ground_offset);
                 if memory.sensed != Some(frame) {
@@ -411,7 +422,27 @@ impl Controllers {
                     for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.angular(axis, axis.dot(target), f32::INFINITY); }
                 }
             }
-            for row in &mut rows[first..] { row.mechanism = Some(id); }
+            // Each row is its own penalty block and starts from the force it carried in the previous step (c09turn: the turn
+            // row enters its first unsaturated frame at its bound and stops 0.0018 rad/s short of the clamp; the stand row
+            // starts each step holding the root's weight).
+            for (slot, row) in rows[first..].iter_mut().enumerate() {
+                row.mechanism = Some(id);
+                row.block = slot as u16 + 1;
+                row.penalty_scale = Some(CONTROLLER_PENALTY);
+                row.warm = true;
+                row.impulse = (row.jacobian[0].linear.dot(carried_force) + row.jacobian[0].angular.dot(carried_torque)) * dt;
+            }
+        }
+    }
+
+    /// Keep each manager's solved row force for the next step's warm start.
+    fn solved(&mut self, rows: &[Row]) {
+        for row in rows {
+            let Some(memory) = row.mechanism.and_then(|id| self.memory.get_mut(&id)) else { continue };
+            if memory.dt <= 0.0 || !row.impulse.is_finite() { continue; }
+            let force = row.impulse / memory.dt;
+            memory.force += row.jacobian[0].linear * force;
+            memory.torque += row.jacobian[0].angular * force;
         }
     }
 
@@ -528,6 +559,10 @@ impl rows::Source for Source {
 
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
         self.0.borrow_mut().emit(step, rows);
+    }
+
+    fn solved(&mut self, rows: &[Row]) {
+        self.0.borrow_mut().solved(rows);
     }
 
     fn end_frame(&mut self, state: &mut State) {

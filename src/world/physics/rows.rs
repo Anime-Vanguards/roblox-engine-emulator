@@ -575,6 +575,10 @@ pub struct Row {
     /// Next Generation solver: for a distance row (a rod), the world span from end 0's attachment point to end 1's, with
     /// `position_arm` set too: the position stage adds the distance's curvature. `None` for a point block.
     pub position_span: Option<Vec3>,
+    /// Next Generation solver: the row's multiplier starts at `impulse` instead of zero. A ControllerManager carries its
+    /// rows' force over from the previous step (CONTROLLER-O c09turn: Studio's turn row starts the first unsaturated
+    /// frame at its bound).
+    pub warm: bool,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved
@@ -599,14 +603,14 @@ impl Row {
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
             position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
-            impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None }
+            impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
-            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None }
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false }
     }
 
     /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.
