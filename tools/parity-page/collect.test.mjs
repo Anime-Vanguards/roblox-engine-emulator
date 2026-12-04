@@ -128,6 +128,47 @@ test('a matched scenario is listed by name among the matching ones', () => {
 	assert.deepEqual(category.groups[0].passing, [{ name: 'cube', path: 'tools/physics/scenarios/drop/cube.luau' }]);
 });
 
+test('the coverage matrix counts the scenarios the category shows, exact only when scored exact', () => {
+	const reference = { storage: 'repository', coverage: 'full' };
+	const scene = (name, body) => ({ name, text: `-- physics: frames=10 context=server tags=t\n-- ${name}.\n${body}\nPH.run()\n` });
+	const rope = 'local r = Instance.new("RopeConstraint")';
+	const scenes = [
+		scene('drop/rope-a', rope), scene('drop/rope-b', rope), scene('drop/rope-c', rope), scene('drop/rope-d', rope),
+		scene('drop/rope-far', rope), scene('drop/rope-new', rope), scene('fuzz/rope-1', rope),
+		scene('drop/hinge', 'local h = Instance.new("HingeConstraint")'),
+	];
+	const rows = [
+		{ name: 'drop/rope-a', reference, status: 'exact' },
+		{ name: 'drop/rope-b', reference, status: 'within-spread' },
+		{ name: 'drop/rope-c', reference, status: 'within-spread', timeCoverage: 'partial' },
+		{ name: 'drop/rope-d', reference, status: 'error', error: 'branch unconfirmed' },
+		// (left out like the category leaves them out: takes only in a local archive, no takes yet)
+		{ name: 'drop/rope-far', reference: { storage: 'local archive', coverage: 'full' }, status: 'exact' },
+		{ name: 'drop/rope-new', status: 'error', error: 'missing truth' },
+		{ name: 'fuzz/rope-1', reference, status: 'exact' },
+		{ name: 'drop/hinge', reference, status: 'diverged' },
+	];
+	const reflection = { classes: [
+		{ name: 'Instance' }, { name: 'Constraint', superclass: 'Instance' },
+		{ name: 'RopeConstraint', superclass: 'Constraint' }, { name: 'HingeConstraint', superclass: 'Constraint' }, { name: 'PlaneConstraint', superclass: 'Constraint' },
+	] };
+	const { coverage } = physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen', { scenes: [...scenes].reverse(), reflection });
+	assert.deepEqual(coverage.scenes, ['drop/hinge', 'drop/rope-a', 'drop/rope-b', 'drop/rope-c', 'drop/rope-d', 'fuzz/rope-1']);
+	const cell = (name) => coverage.cells.find((c) => c.cell === name);
+	// (fuzz counts as a scene but not toward the level; exact is status exact alone; matched also needs a full run)
+	assert.deepEqual(cell('RopeConstraint'), { group: 'Constraints', cell: 'RopeConstraint', level: 'covered', legacy: false, scenes: [1, 2, 3, 4, 5], targeted: 4, exact: 2, matched: 3 });
+	assert.deepEqual([cell('HingeConstraint').level, cell('HingeConstraint').scenes], ['thin', [0]]);
+	assert.deepEqual([cell('PlaneConstraint').level, cell('PlaneConstraint').scenes], ['0', []]);
+	// (cells in the matrix's group order, then by name; the same inputs give the same bytes)
+	const constraints = coverage.cells.filter((c) => c.group === 'Constraints').map((c) => c.cell);
+	assert.deepEqual(constraints, [...constraints].sort());
+	assert.deepEqual([...new Set(coverage.cells.map((c) => c.group))], ['Constraints', 'Controllers', 'Shapes', 'Part properties', 'Runtime writes', 'Joints', 'Scale', 'Environment', 'Game idioms']);
+	const again = physicsCategory({ solver: 'nextgen', studio: '0.749', rows: [...rows].reverse() }, 'nextgen', { scenes, reflection }).coverage;
+	assert.equal(JSON.stringify(again), JSON.stringify(coverage));
+	// (without coverage inputs, as for the old solver, the category carries none)
+	assert.equal(physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen').coverage, undefined);
+});
+
 // (real probes, as probeGroup reads each one's file for the rendered directive)
 const probe = (name, lines, differ) => ({ name, total: lines.length, missing: differ.length, lines, differ });
 

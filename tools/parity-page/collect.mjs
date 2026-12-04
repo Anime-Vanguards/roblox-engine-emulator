@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coverageMatrix, readReflection, readScenes } from '../physics/coverage-matrix.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PARITY = 'tools/parity';
@@ -206,20 +207,29 @@ export function physicsCategories(dir) {
 	const board = (...parts) => join(dir, ...parts, 'scoreboard.json');
 	const paired = ['legacy', 'nextgen'].filter((solver) => existsSync(board(solver)));
 	if (paired.length === 1) throw new Error(`collect: ${dir} has a ${paired[0]} scoreboard without the other solver's`);
-	if (paired.length === 2) return Object.keys(SOLVERS).map((solver) => physicsCategory(read(board(solver)), solver));
+	if (paired.length === 2) return Object.keys(SOLVERS).map((solver) => physicsCategory(read(board(solver)), solver, solver === 'nextgen' ? coverageInputs() : undefined));
 	if (!existsSync(board())) throw new Error(`collect: no physics scoreboard in ${dir}: run tests/physics.rs with REE_PARITY_RECORDS set`);
 	return [physicsCategory(read(board()), 'legacy')];
 }
 
-export function physicsCategory(report, solver) {
+// What the Next Generation category's coverage matrix reads: the scene files and the reflection data in this checkout.
+export function coverageInputs(root = ROOT) {
+	return { scenes: readScenes(root), reflection: readReflection(root) };
+}
+
+// A solver's category. Given coverage inputs ({ scenes, reflection }), it also carries the coverage matrix
+// (tools/physics/coverage-matrix.mjs) of the scenarios it shows, from the same rows, so its counts agree with the groups'.
+export function physicsCategory(report, solver, coverage) {
 	if (report.solver !== solver) throw new Error(`collect: the ${solver} scoreboard scores the ${report.solver} solver`);
 	const byGroup = new Map();
+	const shown = [];
 	for (const row of report.rows) {
 		// (an outcome this page does not know might be a match or a miss: refuse it rather than guess)
 		if (!['exact', 'within-spread', 'diverged', 'error'].includes(row.status)) throw new Error(`collect: ${row.name} has the unknown ${solver} outcome ${row.status}`);
 		// (a scenario with no Roblox takes yet counts as missing; one whose takes are elsewhere than the repository cannot
 		// be scored on a CI runner and is left out)
 		if (physicsClass(row) !== 'missing' && (row.reference?.storage !== 'repository' || row.reference?.coverage !== 'full')) continue;
+		if (physicsClass(row) !== 'missing') shown.push(row);
 		const group = row.name.split('/')[0];
 		if (!byGroup.has(group)) byGroup.set(group, { name: group, total: 0, match: 0, failing: [], passing: [] });
 		const g = byGroup.get(group);
@@ -231,7 +241,7 @@ export function physicsCategory(report, solver) {
 	if (byGroup.size === 0) throw new Error(`collect: the ${solver} scoreboard has no scenario with its Roblox takes in the repository`);
 	const { id, name, roblox } = SOLVERS[solver];
 	const studio = `Roblox Studio ${report.studio.split('.').slice(0, 2).join('.')}`;
-	return {
+	const category = {
 		id,
 		name,
 		match: 'A scenario matches when every frame stays within Roblox\'s own run-to-run spread.',
@@ -239,6 +249,8 @@ export function physicsCategory(report, solver) {
 		// (the groups with most matching first, then by name)
 		groups: [...byGroup.values()].sort((a, b) => b.match / b.total - a.match / a.total || a.name.localeCompare(b.name)),
 	};
+	if (coverage) category.coverage = coverageMatrix(coverage.scenes, shown, coverage.reflection);
+	return category;
 }
 
 // The scorer's class of a scenario: exact, within-spread or diverged as scored, and for a scenario it could not score,
@@ -291,7 +303,7 @@ function main(argv) {
 	const published = opts.published ? read(opts.published) : null;
 	if (opts.nextgen && !opts.records) {
 		if (!published || !opts.out) throw new Error('usage: collect.mjs --nextgen <scoreboard.json> --published <parity.json> --out <parity.json>');
-		writeFileSync(opts.out, `${JSON.stringify(withNextgen(published, physicsCategory(read(opts.nextgen), 'nextgen')), null, '\t')}\n`);
+		writeFileSync(opts.out, `${JSON.stringify(withNextgen(published, physicsCategory(read(opts.nextgen), 'nextgen', coverageInputs())), null, '\t')}\n`);
 		return;
 	}
 	if (!opts.records || !opts.out || !opts.repo || !opts.commit) throw new Error('usage: collect.mjs --records <dir> --out <parity.json> [--results <results.json>] [--published <parity.json>] [--repo <owner/name>] [--commit <sha>]');
