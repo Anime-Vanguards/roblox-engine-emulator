@@ -1297,7 +1297,10 @@ impl NextGen {
             weights.id.push(local.id[l]);
             weights.m.push(a);
             weights.inv_m.push(1.0 / a);
-            let scale = a * POSITION_ANGULAR / m;
+            // TEMP (REE_B_EXP_POS_ANGULAR=<factor>): CONSTRAINTS-B-O measures the angular weight on fuzz seed 1320's Plane snap,
+            // where Studio turns the body 42° in one frame and ree 12°.
+            let angular = std::env::var("REE_B_EXP_POS_ANGULAR").ok().and_then(|f| f.parse::<f64>().ok()).unwrap_or(POSITION_ANGULAR);
+            let scale = a * angular / m;
             weights.inertia.push(local.inertia[l].map(|x| x * scale));
             weights.inv_inertia.push(local.inv_inertia[l].map(|x| x / scale));
             weights.vt.push([0.0; 6]);
