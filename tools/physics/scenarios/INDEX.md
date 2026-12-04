@@ -1124,6 +1124,8 @@
 | `fuzz-reduce-c1/r1337-nocontact-nothrust` | Reduction of FUZZ round-006 seed 1337: floor and debris removed, thrust removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1337-nocontact` | Reduction of FUZZ round-006 seed 1337: floor and debris removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1337-nothrust` | Reduction of FUZZ round-006 seed 1337: thrust removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1199-rod-late` | The lone r1199 rod (2x200x2 TrussPart, gravity 24) born at rest; its velocity (4, 0.5, -2) and spin (0.5, 0.5, -2) are written by script at PH10, after birth, to separate the steady free-spin step from the birth frame. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-nullrow` | The lone r1199 rod (2x200x2 TrussPart, gravity 24, velocity (4, 0.5, -2), spin (0.5, 0.5, -2)) with an AngularVelocity of MaxTorque 0 attached, so Studio's solver trace has an island to log; it should move exactly like r1199-rod. | `fuzz`, `reduction`, `spin` |
 
 ## Minimized fuzz regressions
 
