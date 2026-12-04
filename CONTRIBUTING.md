@@ -61,7 +61,6 @@ Never copy code, shaders, tables, or data from Roblox binaries or install direct
 ## AI-assisted contributions
 
 AI coding tools are welcome—the maintainers use them heavily as well—under these rules:
-- **You own every line.** Read, understand, and verify your changes before opening a PR.
 - **Disclose AI use** in the PR template.
 - **No unattended bulk PRs.** Drive-by batch PRs without a backing issue will be closed without review.
 - **Point agents at [AGENTS.md](AGENTS.md).**
