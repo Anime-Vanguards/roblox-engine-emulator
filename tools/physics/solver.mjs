@@ -29,8 +29,11 @@ export const solvers = {
 		// 02:28 local time. Studio refreshes the shared cache often, and flags outside the solver family moved
 		// nextgen bits on one build, so the capture reads this file instead and checks each role's read of it.
 		flagFile: "bd28d8f7e943666f16a9020731cc1541e288950639096a660cac1e1f05d2f335",
-		// Game scripts cannot read the property (PluginOrOpenCloud); session identity 8 can.
-		identity: 8,
+		// Scenario scripts run at the ordinary game identity, as the 0.747 captures did: identity 8 accepts writes
+		// a game script cannot make (Workspace.FallenPartsDestroyHeight). A game script cannot read the solver
+		// property or StreamingTargetRadius (PluginOrOpenCloud), so the witness reports them as unreadable and
+		// the capture relies on the place file and the spring's behaviour.
+		identity: 2,
 	},
 };
 
@@ -156,8 +159,9 @@ export const solverWitness = `local function solverWitness()
 	for _ = 1, 10 do rs.PostSimulation:Wait() end
 	local y = ball.Position.Y
 	folder:Destroy()
+	local okRadius, radius = pcall(function() return workspace.StreamingTargetRadius end)
 	return { property = if okRead then value.Name else "unreadable", springY = string.format("%.9g", y),
-		streaming = workspace.StreamingEnabled, radius = workspace.StreamingTargetRadius }
+		streaming = workspace.StreamingEnabled, radius = if okRadius then radius else "unreadable" }
 end`;
 
 export function checkWitness(role, result, profile) {
@@ -165,10 +169,14 @@ export function checkWitness(role, result, profile) {
 	const held = Math.abs(y - 295) < 0.01;
 	const property = result?.property;
 	const setting = profile.startup?.setting ?? "Enabled";
-	if (profile.name === "nextgen" ? property !== setting || !Number.isFinite(y) || (setting === "Enabled" && !held) : held)
+	// A game-identity witness cannot read the property: Enabled must then hold the spring and Disabled drop it.
+	const unread = property === "unreadable" && profile.identity === 2;
+	const behaves = setting === "Enabled" ? held : setting === "Disabled" && unread ? !held : true;
+	if (profile.name === "nextgen" ? (property !== setting && !unread) || !Number.isFinite(y) || !behaves : held)
 		throw new Error(`${role} solver witness: property ${property}, spring at ${result?.springY} (nextgen holds 295)`);
+	const radiusUnread = result?.radius === "unreadable" && profile.identity === 2;
 	if (profile.name === "nextgen" && (result.streaming !== (profile.startup?.radius != null) ||
-		(result.streaming && result.radius !== profile.startup.radius)))
+		(result.streaming && !radiusUnread && result.radius !== profile.startup.radius)))
 		throw new Error(`${role} startup witness: streaming=${result.streaming}, target radius=${result.radius}`);
 	return { property, springY: result.springY, solver: held ? "nextgen" : "legacy",
 		streaming: result.streaming, radius: result.radius };

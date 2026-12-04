@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, useSolver } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence, clockDivergence } from "./trace.mjs";
-import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
+import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas, useRateIncreaseRule } from "./birth.mjs";
 import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
@@ -1072,6 +1072,10 @@ test("the free witness times a NextGen rate increase whose first step keeps the 
 		return {version:2,sampleFormat:2,signal:"Heartbeat",sceneDgt:"0",born:initial,ph0:initial,ph1:first,
 			preGravity:240,setupPosts:0,dt:Math.fround(1/60),samples:samples.join(" ")};
 	};
+	// The legacy solver has no such step: its clocks still disagree there.
+	assert.deepEqual(stepMeasurement(witness(0), frames.length).unknown, [3,5]);
+	useRateIncreaseRule(true);
+	try {
 	const measured = stepMeasurement(witness(0), frames.length);
 	assert.deepEqual(measured.ticks, [4,4,4,4,4,4]);
 	assert.deepEqual(measured.rateIncreases, [3,5]);
@@ -1080,6 +1084,7 @@ test("the free witness times a NextGen rate increase whose first step keeps the 
 	const odd = stepMeasurement(witness(1), frames.length);
 	assert.deepEqual(odd.unknown, [5]);
 	assert.equal(odd.frameReasons[4], "gravity and translation clocks disagree");
+	} finally { useRateIncreaseRule(false); }
 });
 
 test("the free witness distinguishes fine, half and coarse integrations at equal callback deltas", () => {
@@ -1273,6 +1278,16 @@ test("an independent free body must corroborate a disputed primary interval", as
 	assert.deepEqual(conflict.ticks,[4]); assert.deepEqual(conflict.horizontalOnly,[1]);
 	assert.deepEqual(conflict.independent.differentAdvances,[{frame:1,primary:4,control:6}]);
 	assert.throws(()=>measuredPhysicalClock(base,1),/samples are missing/);
+	// A NextGen rate-increase reading (one half step that keeps the coarse step's
+	// gravity) yields to an independent body that counts a different advance.
+	useRateIncreaseRule(true);
+	try {
+		const lagged={...base,samples:[tick(.25,-1/15,-4),tick(.375,-2/15,-8)].join(" ")};
+		const two=(a,b)=>({ph0:start(64),samples:[tick(.25,1,60),tick(a,1,b)].join(" ")});
+		assert.deepEqual(measuredPhysicalClock({...lagged,controlReadings:two(.375,58)},2).ticks,[4,2]);
+		const contradicted=measuredPhysicalClock({...lagged,controlReadings:two(.5,56)},2);
+		assert.deepEqual(contradicted.ticks,[4,4]); assert.deepEqual(contradicted.independent.recovered,[2]);
+	} finally { useRateIncreaseRule(false); }
 });
 
 test("the solver flag hashes are provenance with the pinned overrides applied", async () => {
@@ -1345,6 +1360,21 @@ test("the nextgen place carries the solver property and the witness rejects the 
 	assert.throws(() => checkWitness("server", { property: "Enabled", springY: "-3.51399158e+10" }, solvers.nextgen), /server solver witness/);
 	assert.throws(() => checkWitness("client 1", { property: "Disabled", springY: "295" }, solvers.nextgen), /client 1 solver witness/);
 	assert.throws(() => checkWitness("server", { property: "unreadable", springY: "295" }, solvers.legacy), /solver witness/);
+	assert.equal(solvers.nextgen.identity, 2);
+	assert.equal(checkWitness("server", { property: "unreadable", springY: "295", streaming: false }, solvers.nextgen).solver, "nextgen");
+	assert.throws(() => checkWitness("server", { property: "unreadable", springY: "-3.51399158e+10", streaming: false }, solvers.nextgen), /solver witness/);
+});
+
+test("a scene's security-gated members come from ree's reflection data on the classes physics scenes reach", async () => {
+	const { gatedMembers } = await import("./security.mjs");
+	assert.deepEqual(gatedMembers("local ok = pcall(function() workspace.FallenPartsDestroyHeight = -40 end)"), ["Workspace.FallenPartsDestroyHeight Write"]);
+	// Reading it is open to game scripts; File.Size and SurfaceGui.Shape share names with part members.
+	assert.deepEqual(gatedMembers(`PH.note('h', workspace.FallenPartsDestroyHeight)
+part.Size = Vector3.one
+ball.Shape = Enum.PartType.Ball`), []);
+	assert.deepEqual(gatedMembers(`-- workspace.FallenPartsDestroyHeight = 1
+--[[ part:GetPhysicsCost() ]]`), []);
+	assert.deepEqual(gatedMembers("local cost = part:GetPhysicsCost()"), ["BasePart.GetPhysicsCost Call"]);
 });
 
 test("another solver's truth has its own identity and folder", async () => {
@@ -1387,6 +1417,11 @@ test("Studio 0.749 startup profiles isolate truth and verify the streaming radiu
 				assert.equal(checkWitness("server", observed, profile).property, setting);
 				assert.throws(() => checkWitness("client", { ...observed, streaming: !observed.streaming }, profile), /startup witness/);
 				if (radius !== null) assert.throws(() => checkWitness("client", { ...observed, radius:64 }, profile), /target radius/);
+				// A game-identity witness reads neither the property nor the radius; the spring must still behave.
+				const unread = { ...observed, property: "unreadable", radius: radius === null ? null : "unreadable" };
+				assert.equal(checkWitness("server", unread, profile).property, "unreadable");
+				if (setting !== "Default") assert.throws(() => checkWitness("server", { ...unread, springY: setting === "Enabled" ? "-1e9" : "295" }, profile), /solver witness/);
+				assert.throws(() => checkWitness("server", unread, { ...profile, identity: 8 }), /solver witness/);
 			}
 		}
 		assert.equal(startupProfile("nextgen").key, "nextgen");

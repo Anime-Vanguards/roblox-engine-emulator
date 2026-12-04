@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { heartbeatWait } from "./birth.mjs";
+import { heartbeatWait, useRateIncreaseRule } from "./birth.mjs";
 import { solvers, startupProfile, solverPlace } from "./solver.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
@@ -17,6 +17,7 @@ export let solver = solvers.legacy;
 export function useSolver(name = "legacy", startup) {
 	solver = startupProfile(name, startup);
 	studioBuild = solver.build;
+	useRateIncreaseRule(solver.name === "nextgen");
 	studio = solver.flagFile ? `${studioBuild}+${solver.key}.${solver.flagFile.slice(0, 12)}` : studioBuild;
 	return solver;
 }

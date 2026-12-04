@@ -114,8 +114,13 @@ export function measuredPhysicalClock(witness, frames, callbackDt, horizontalClo
 	let prev=witness.ph0;
 	for (let i=0;i<frames;i++) {
 		const values=samples[i].split(",").map(Number), p=values.slice(0,3),v=values.slice(3,6),g=values[7];
-		const a=ticks[i], b=control.ticks[i];
-		let reason=primary.frameReasons[i];
+		let a=ticks[i], reason=primary.frameReasons[i];
+		const b=control.ticks[i];
+		// A rate-increase reading that the independent body contradicts is the
+		// clock disagreement it was before that rule: the control's count wins.
+		if (b!=null && a!==b && primary.rateIncreases?.includes(i+1)) {
+			a=ticks[i]=integrations[i]=null; reason="gravity and translation clocks disagree";
+		}
 		if (a!=null && b!=null && a!==b) {
 			// Each free assembly can have a different adaptive stride. Keep the
 			// primary body’s independently measured time and record both advances.

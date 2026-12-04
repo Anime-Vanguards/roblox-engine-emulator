@@ -14,6 +14,7 @@ import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
+import { gatedMembers } from "./security.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
@@ -101,7 +102,7 @@ function options(argv) {
 	}
 	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
-	if (opts.solver !== "legacy" && (opts.compact || opts.restore)) throw new Error("--solver " + opts.solver + " supports capture, clock, run, explain and perf.");
+	if (opts.solver !== "legacy" && opts.restore) throw new Error("--solver " + opts.solver + " supports capture, clock, compact, run, explain and perf.");
 	return opts;
 }
 
@@ -912,6 +913,13 @@ export async function main(argv) {
 					else if (previousTiming?.key === key) row.perf = previousTiming;
 				}
 			} catch (err) { row.perf = { error: err.message }; }
+			if (solver.flagFile && row.status !== "error") {
+				const gated = gatedMembers(s.text);
+				const identities = gated.length ? [...new Set(readTruth(s).takes.flatMap(t => Object.values(t).map(v => v.identity ?? null)))] : [];
+				// Takes from a session at another identity than a game script's may have made a change the game cannot.
+				if (identities.some(id => id !== 2)) row = { ...row, status: "error", error: "branch unconfirmed", scoredAs: row.status,
+					unconfirmed: { reason: "taken at script identity " + identities.map(id => id ?? "8 (unrecorded)").join(", ") + "; uses " + gated.join(", "), gated } };
+			}
 			const ref = prefetched.get(s.name);
 			rows.push({ ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
 				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) });

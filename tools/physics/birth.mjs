@@ -136,6 +136,9 @@ export function classifyIntegrations(ticks, y0, y1, v0, v1, gravity) {
 // translation needs no stride model, so it gives the elapsed time. The previous
 // PH must have a measured step count. When its stride is unresolved (a far-away
 // witness's float32 height), the excess alone must fit one such change.
+// The rule is the NextGen solver's; scenario.mjs's useSolver sets it.
+let nextgenRateRule = false;
+export function useRateIncreaseRule(on) { nextgenRateRule = on; }
 const strideTicks = s => !s?.count ? null : s.fine === s.count ? 1 : s.half === s.count ? 2 : s.coarse === s.count ? 4 : null;
 function rateIncrease(n, vertical, tolerance, previousStride) {
 	const m = Math.round(vertical);
@@ -199,7 +202,7 @@ export function stepMeasurement(witness, frames, callbackDt, horizontalClock = t
 			// A sequence of rounded float32 velocity updates accumulates up to
 			// half an ULP per addition. The translating witness supplies n independently.
 			const vTolerance = Math.max(.00005, (n + 2) * Math.max(ulp32(previous.v[1]),ulp32(vy)) * 120 / g);
-			if (vTolerance < .25 && Math.abs(vertical - n) > vTolerance && ticks.at(-1) != null) lag = rateIncrease(n, vertical, vTolerance, integrations.at(-1));
+			if (vTolerance < .25 && Math.abs(vertical - n) > vTolerance && ticks.at(-1) != null && nextgenRateRule) lag = rateIncrease(n, vertical, vTolerance, integrations.at(-1));
 			if (lag) { count = n; rateIncreases.push(ph); }
 			else if (vTolerance >= .25 || Math.abs(vertical - n) > vTolerance) reason = "gravity and translation clocks disagree";
 			else if (n === 0 && (x !== previous.p[0] || y !== previous.p[1] || z !== previous.p[2] ||

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 import { packColumns, unpackColumns } from "./columns.mjs";
 import { packRecords, unpackRecords } from "./records.mjs";
-import { archiveFormat, ArchiveUnavailable, atomic, descriptor, objectPath, parseArchivedData, readArchived, repositoryTarget, storeArchived } from "./archive.mjs";
+import { archiveFormat, ArchiveUnavailable, atomic, descriptor, nextgenRepositoryTarget, objectPath, parseArchivedData, readArchived, repositoryTarget, storeArchived } from "./archive.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { here, studio, solver, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
@@ -48,6 +48,16 @@ export function bytes(dir = expectedRoot) {
 		return sum + (e.isDirectory() ? bytes(file) : fs.statSync(file).size);
 	}, 0);
 }
+
+// Each solver's checked-in selection has its own target: legacy fixtures sit at the root of expected/ (including
+// legacy groups named nextgen-edge2 and the like), every other solver's in its own folder.
+const solverFolder = name => name === "nextgen" || /^nextgen-(enabled|default|disabled)-streaming-/.test(name);
+export function solverBytes() {
+	if (expected !== expectedRoot) return bytes(expected);
+	if (!fs.existsSync(expectedRoot)) return 0;
+	return fs.readdirSync(expectedRoot).filter(solverFolder).reduce((sum, name) => sum - bytes(path.join(expectedRoot, name)), bytes(expectedRoot));
+}
+const selectionTarget = () => expected === expectedRoot ? repositoryTarget : nextgenRepositoryTarget;
 
 export async function bytesAsync(dir = expectedRoot, concurrency = 32) {
 	const files = [];
@@ -184,7 +194,7 @@ export function fixture(s, captures, horizontalClock = true) {
 					coarseColumn:column(measured.integrations.map(v=>v?.coarse ?? -1)), unresolvedStrides:measured.integrations.filter(v=>!v).length };
 			}
 			const creation = creationInventory(witness?.creations,s.frames);
-			return [side, { trace: encode(t), ...(raw.order?.[side] ? { order: {...raw.order[side], session:raw.nativeSession, clockId:raw.clockId} } : {}), ...(raw.solver?.startup ? { startupWitness: raw.solver.roles[side === "server" ? "server" : "client 1"] } : {}), ...(timing ? { timing } : {}),
+			return [side, { trace: encode(t), ...(raw.order?.[side] ? { order: {...raw.order[side], session:raw.nativeSession, clockId:raw.clockId} } : {}), ...(raw.solver?.startup ? { startupWitness: raw.solver.roles[side === "server" ? "server" : "client 1"] } : {}), ...(raw.solver?.identity ? { identity: raw.solver.identity } : {}), ...(timing ? { timing } : {}),
 				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
 				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side], horizontalClock), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
 				...(stepClock ? { stepClock } : {}),
@@ -656,7 +666,7 @@ function writeFixture(s, truth) {
 	const file = truthPath(s);
 	const prior = fs.existsSync(file) && read(file);
 	const entry = prepareFixture(s, truth, prior?.wireStorage === "decimal");
-	const remaining = repositoryTarget - bytes() + (prior ? fs.statSync(file).size : 0);
+	const remaining = selectionTarget() - solverBytes() + (prior ? fs.statSync(file).size : 0);
 	const inline = entry.required || ((entry.extra <= 12_000 || (prior && prior.format !== archiveFormat)) && Buffer.byteLength(entry.inline) <= remaining);
 	writeBudgeted(file, inline ? entry.inline : entry.external);
 }
@@ -669,8 +679,8 @@ export function protectFixture(s) {
 }
 
 export function compactCorpus(items, decimalNames = new Set()) {
-	const before = bytes(), entries = [];
-	let projected = before;
+	const before = bytes(), entries = [], target = selectionTarget();
+	let projected = solverBytes();
 	for (const s of items) {
 		const file = truthPath(s);
 		if (!fs.existsSync(file)) continue;
@@ -683,14 +693,33 @@ export function compactCorpus(items, decimalNames = new Set()) {
 	const selected = new Set(), groups = new Set();
 	const smaller = [...entries].sort((a,b) => a.extra - b.extra || a.s.name.localeCompare(b.s.name, "en"));
 	function include(entry, required = false) {
-		if (selected.has(entry) || (!required && projected + entry.extra > repositoryTarget)) return;
+		if (selected.has(entry) || (!required && projected + entry.extra > target)) return;
 		selected.add(entry); projected += entry.extra; groups.add(entry.s.name.split("/")[0]);
 	}
 	for (const entry of smaller.filter(e => e.required)) include(entry, true);
 	for (const entry of smaller) if (!groups.has(entry.s.name.split("/")[0])) include(entry);
 	for (const entry of smaller.filter(e => e.timed)) include(entry);
+	// The NextGen selection takes each group's next smallest scene in turn, so every group's bar on the parity page
+	// counts several scenes. (The legacy selection keeps its smallest-first order, so its checked-in set stays put.)
+	if (expected !== expectedRoot) {
+		const queues = new Map();
+		for (const entry of smaller) {
+			const group = entry.s.name.split("/")[0];
+			if (!queues.has(group)) queues.set(group, []);
+			queues.get(group).push(entry);
+		}
+		for (let added = true; added;) {
+			added = false;
+			for (const queue of queues.values()) {
+				while (queue.length && selected.has(queue[0])) queue.shift();
+				if (!queue.length || projected + queue[0].extra > target) continue;
+				include(queue.shift());
+				added = true;
+			}
+		}
+	}
 	for (const entry of smaller) include(entry);
-	if (projected > budget) throw new Error("Protected reference fixtures exceed the repository budget");
+	if (before - solverBytes() + projected > budget) throw new Error("Protected reference fixtures exceed the repository budget");
 	for (const entry of entries) if (digest(fs.readFileSync(truthPath(entry.s))) !== entry.original) throw new Error(entry.s.name + " changed during compaction. Run compact again.");
 	for (const entry of entries) entry.output = selected.has(entry) ? entry.inline : entry.external;
 	// Shrink first so an interrupted conversion never temporarily doubles the repository budget.
