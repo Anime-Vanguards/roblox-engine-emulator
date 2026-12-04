@@ -1191,6 +1191,9 @@
 | `quasi-games/rock-burst-ghost-player` | Seven 0.6x0.8x0.4 rocks get Velocity writes forward and up from in front of a placed unit, fly through a player rig whose collision group ignores theirs, land, shrink to nothing from PH58 and are removed at PH88. | `quasi-games`, `debris`, `collision-groups` |
 | `quasi-games/shockwave-impulse-debris` | Eight 2-3 stud blocks spawn overlapping at one point on the client and are launched with ApplyImpulse (mass x (reach / 0.5 s + half the airtime's gravity)) and ApplyAngularImpulse, land, and shrink away after 2-3 s. | `quasi-games`, `debris`, `impulse` |
 | `quasi-games/start-grid-pin` | A walking R6 rig is pinned at PH20 (root Anchored, both velocities zeroed, PivotTo a grid slot turned 90 degrees and half a stud up) and released at PH60; its MoveTo target is not reissued. | `quasi-games`, `humanoid`, `anchored` |
+| `fuzz-reduce-c1/r1523-nofloor-up` | Reduction of FUZZ round-007 seed 1523: floor removed, teleport target raised to y 4. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1523-nofloor` | Reduction of FUZZ round-007 seed 1523: floor removed. | `fuzz`, `reduction`, `composite` |
+| `measure-contact/mover-deep-overlap-holds` | Deep overlap under holding movers (MOVERS-O, follow-up to mover-deep-overlap): ten 2-stud concrete blocks rest on a rubber floor (gravity 96), each alone in its lane. At PH20 each is resized taller about its centre, pushing its bottom 2.05 studs (deep lanes) or 0.5 stud (shallow lanes) into the floor. Lanes per depth: LinearVelocity (-3, -3, 0.5) at MaxForce 1 and at MaxForce 100000; rigid AlignPosition holding the start position; BodyPosition holding the start position (default MaxForce, P and D); a zero VectorForce as the control. | `contact`, `overlap`, `penetration` |
 
 ## Minimized fuzz regressions
 
