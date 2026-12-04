@@ -56,9 +56,12 @@ const JOINT_COMPLIANCE: f64 = 1e-7;
 /// 10 % of the excess (solver-probes/penetration, spec §5.4).
 const ALLOWANCE: f64 = 0.05;
 const RESOLUTION: f64 = 0.1;
-/// The contact allowance's shrink per stud/s of slip and its floor (0.0025 stud of clearance).
+/// The contact allowance's shrink per stud/s of slip and its floor (0.0025 stud of clearance). The floor holds against
+/// the overlap at the start of the step: Roblox's trace of a 3x1x2 box written to 30 stud/s gave -0.0025262 at 60 Hz
+/// and at 240 Hz alike (shares 0.95025 to 0.95029, residuals under 1e-8 stud), and the 240 Hz slide-plastic takes need
+/// -0.0025265 (FRICTION-O). The earlier -0.002472 was fitted to the overlap after the velocity stage's creep.
 const SLIDE_ALLOWANCE: f64 = 0.0026264;
-const SLIDE_ALLOWANCE_FLOOR: f64 = -0.002472;
+const SLIDE_ALLOWANCE_FLOOR: f64 = -0.0025262;
 /// A joint's position error is corrected at most 0.3 stud per step (solver-probes/joint-offset).
 const JOINT_STEP: f64 = 0.3;
 /// Position-stage weights: `m^0.3` for translation (spec §5.4, measured from `inertial_term_after` for masses 0.8 to
@@ -474,7 +477,7 @@ impl NextGen {
                 let warm = cache.points[point];
                 let depth = f64::from(p.depth);
                 // A sliding contact's allowance shrinks with its start-of-step slip speed: 0.05 − 0.0026264·(v_t − 1),
-                // floored at −0.002472 (NEXTGEN-MEASURE round 5: slides of 5 to 30 stud/s, any μ, size or yaw).
+                // floored at −0.0025262 (NEXTGEN-MEASURE round 5: slides of 5 to 30 stud/s, any μ, size or yaw).
                 let relative = start(1) - start(0);
                 let slip = f64::from((relative - normal * relative.dot(normal)).length());
                 let allowance = (ALLOWANCE - SLIDE_ALLOWANCE * (slip - 1.0).max(0.0)).max(SLIDE_ALLOWANCE_FLOOR);
