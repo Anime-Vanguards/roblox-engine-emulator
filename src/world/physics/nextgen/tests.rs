@@ -543,6 +543,34 @@ fn nextgen_a_resting_cube_absorbs_an_angular_impulse() {
 }
 
 #[test]
+fn nextgen_spin_damping_comes_before_an_angular_impulse() {
+    // CONTACT-O measure-contact/impulse-start take 1 (solves 229, 233): Studio damps the written spin and then adds I⁻¹L,
+    // so the impulse itself is not damped on the step that consumes it. A cube spinning at 3 rad/s about the vertical on
+    // a frictionless floor, given 3 rad/s more by ApplyAngularImpulse, keeps 3·(1 − e^(−0.0513·dt)) more than 6·e^(−0.0513/60)
+    // after one frame: 6.4e-4 at 240 Hz to 2.6e-3 at 60 Hz. Damping both gives exactly 6·e^(−0.0513/60).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local material = PhysicalProperties.new(1, 0, 0, 1, 1)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.CustomPhysicalProperties, floor.Parent = true, Vector3.new(48, 2, 48), Vector3.new(0, -1, 0), material, workspace
+        local cube = Instance.new("Part")
+        cube.Name, cube.Size, cube.Position, cube.CustomPhysicalProperties, cube.Parent = "Cube", Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), material, workspace
+    "#);
+    frames(&vm, &engine, 3);
+    run(&vm, &engine, r#"
+        local cube = workspace.Cube
+        cube.AssemblyAngularVelocity = Vector3.new(0, 3, 0)
+        cube:ApplyAngularImpulse(Vector3.new(0, 3 * cube.AssemblyMass * 8 / 12, 0))
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local extra = workspace.Cube.AssemblyAngularVelocity.Y - 6 * math.exp(-0.051295 / 60)
+        assert(extra > 4e-4 and extra < 3e-3, "the impulse was damped with the spin: " .. tostring(extra))
+    "#);
+}
+
+#[test]
 fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
     // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt of speed per 60 Hz step (within 0.2 %).
     let script = r#"

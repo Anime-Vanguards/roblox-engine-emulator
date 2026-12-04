@@ -790,14 +790,28 @@ impl NextGen {
             local.inv_m.push(f64::from(bodies.inv_mass[id]));
             local.inertia.push(mat(bodies.world_body(id).inertia));
             local.inv_inertia.push(mat(bodies.inv_inertia[id]));
-            let (linear, spin) = (bodies.velocity.linear[id], bodies.velocity.spin[id]);
-            local.vt.push(row6(linear, spin));
-            let usual = if bodies.meta[id].near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
+            let (linear, mut spin) = (bodies.velocity.linear[id], bodies.velocity.spin[id]);
+            let near = bodies.meta[id].near;
+            // The first iterate is the velocity before this step's gravity and spin damping; ṽ, the target, has both
+            // (MOVERS-O r1138-birth-aniso: Studio's dual-0 inertial term is ½ Δωᵀ I Δω with Δω = ω·(1 − e^(−0.0512949·dt)),
+            // once per solve at its own dt, to 4-5 digits on solves 2 and 5-7). The substep loop snapshots a near body's
+            // spin before it damps it.
+            let undamped = if near { bodies.before_contact_forces.spin[id] } else { spin / (-0.051295 * dt32).exp() };
+            let usual = if near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
             let (start, spin0) = match bodies.meta[id].unkicked {
                 // The solve starts without the frame's script impulses, which only its unconstrained velocity carries.
-                Some((start, unkicked_spin)) => (start.unwrap_or(usual), unkicked_spin.unwrap_or(spin)),
-                None => (usual, spin),
+                Some((start, Some(written))) => {
+                    // Studio damps the written spin and then adds the angular impulse I⁻¹L; ree damped both. CONTACT-O
+                    // measure-contact/impulse-start take 1: solve 229 (240 Hz, ω 3, I⁻¹L 3) logs 17.992313 against
+                    // 17.99231 damp-then-add and 17.98462 add-then-damp; solve 233 (120 Hz, ω −4, I⁻¹L 9) 198.428126
+                    // against 198.42808 and 198.2666.
+                    spin += (undamped - written) * (1.0 - (-0.051295 * dt32).exp());
+                    (start.unwrap_or(usual), written)
+                }
+                Some((start, None)) => (start.unwrap_or(usual), undamped),
+                None => (usual, undamped),
             };
+            local.vt.push(row6(linear, spin));
             local.v0.push(row6(start, spin0));
         }
         local.v.extend_from_slice(&local.v0);
