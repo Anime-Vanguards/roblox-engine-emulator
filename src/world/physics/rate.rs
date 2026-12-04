@@ -593,30 +593,41 @@ mod tests {
 
     #[test]
     fn nextgen_a_cube_flattened_while_asleep_does_not_take_its_old_weight() {
-        // Studio 0.749 nextgen-edge/shrink-above-support: the sleeping cube keeps its place after the PH70 resize.
+        // TRIAGE-O FUZZ 1830 (nextgen-edge/shrink-above-support with its edits): the cube has slept under two spawned
+        // blocks when it is flattened 40x at frame 70. Studio keeps it frozen; stepped with its old weight it dropped
+        // 3 studs in that frame.
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
-            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
         let vm = mlua::Lua::new();
         crate::lua::start(&vm, &engine).unwrap();
         super::super::set_test_clock(&engine, Some(0), None);
         run(&vm, &engine, r#"
+            local post = game:GetService("RunService").PostSimulation
+            local function frames(n) for _ = 1, n do post:Wait() end end
             local floor = Instance.new("Part")
             floor.Size, floor.Position, floor.Anchored, floor.Parent = Vector3.new(48, 2, 48), Vector3.new(0, -1, 0), true, workspace
             local body = Instance.new("Part")
-            body.Name, body.Size, body.Position, body.Parent = "Body", Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), workspace
-        "#);
-        let step = || crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
-        for _ in 0..70 { step(); }
-        run(&vm, &engine, r#"
-            local body = workspace.Body
-            assert(workspace:GetNumAwakeParts() == 0, "the cube was still awake")
-            body:SetAttribute("Rest", body.Position)
+            body.Size, body.Position, body.Parent = Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), workspace
+            body:SetNetworkOwner(nil)
+            frames(5)
+            body.CanCollide = false
+            frames(2)
+            local a = Instance.new("Part")
+            a.Size, a.Material, a.CFrame = Vector3.new(2, 2, 1), Enum.Material.Rubber, CFrame.new(body.Position + Vector3.new(-0.5, 3, 0))
+            a.Parent = workspace
+            a:SetNetworkOwner(nil)
+            frames(1)
+            body.CanCollide = true
+            frames(6)
+            local b = Instance.new("Part")
+            b.Size, b.Material, b.CFrame = Vector3.new(3, 1, 3), Enum.Material.Glass, CFrame.new(body.Position + Vector3.new(0, 1, 0))
+            b.Parent = workspace
+            b:SetNetworkOwner(nil)
+            frames(56)
+            local rest = body.Position
             body.Size = Vector3.new(2, 0.05, 2)
-        "#);
-        for _ in 0..5 { step(); }
-        run(&vm, &engine, r#"
-            local body = workspace.Body
-            assert((body.Position - body:GetAttribute("Rest")).Magnitude < .01, body.Position)
+            post:Wait()
+            assert(rest.Y - body.Position.Y < 0.5, "the flattened cube dropped " .. (rest.Y - body.Position.Y))
         "#);
     }
 

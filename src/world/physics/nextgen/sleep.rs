@@ -531,7 +531,8 @@ mod tests {
     #[test]
     fn nextgen_sleep_moved_support_holds_only_that_check() {
         // probe-core-o/sleep-map: a platform CFramed before every frame keeps its box awake. Once it stops, the box
-        // sleeps on its next check (frame 32 here, after the held frame-30 check) without starting its age again.
+        // sleeps on its next check without starting its age again: frame 31 here, since a 60 Hz body is checked every
+        // frame, right after the held frame-30 check.
         let mut bodies = Bodies::default();
         let mut membership = Sleep::default();
         let mut checks = SleepChecks::default();
@@ -546,7 +547,7 @@ mod tests {
             bodies.meta[id].contact = true;
             bodies.meta[id].start = bodies.pos[id];
             checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, 196.2);
-            assert_eq!(membership.sleeping(id), frame == 32, "frame {frame}");
+            assert_eq!(membership.sleeping(id), frame >= 31, "frame {frame}");
         }
     }
 
