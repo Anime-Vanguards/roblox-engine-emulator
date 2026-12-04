@@ -65,10 +65,14 @@ impl Velocity {
         Self { frame, target, limit, at: At::Points, reaction: frame == Frame::Second && p.boolean(k.reaction_force), legacy: false }
     }
 
-    /// A LinearVelocity with a nonzero Vector target keeps its bodies awake (measure-contact/mover-deep-overlap-sleep).
-    /// Line and Plane drives and AngularVelocity are unmeasured.
+    /// Studio 0.749 measure-contact/mover-awake-rules (blocks born 0.5 stud into the floor): a LinearVelocity with a
+    /// nonzero Vector or Plane target and MaxForce above zero keeps its body awake to PH120, even blocked at (0, −3, 0).
+    /// MaxForce 0, Enabled false and a Line drive sleep with the VectorForce control on PH32. A drive relative to
+    /// Attachment1 and an AngularVelocity sleep on PH53 instead (open: one extra window, not modelled).
     pub fn keeps_awake(&self) -> bool {
-        !self.legacy && matches!(self.at, At::Points) && matches!(self.target, Target::Vector(v) if v != Vec3::ZERO)
+        let force = match self.limit { Limit::Unlimited => true, Limit::Magnitude(f) => f > 0.0, Limit::PerAxis(f) => f != Vec3::ZERO };
+        let moving = match self.target { Target::Vector(v) => v != Vec3::ZERO, Target::Plane { speed, .. } => speed != Vec2::ZERO, Target::Line { .. } => false };
+        !self.legacy && matches!(self.at, At::Points) && self.frame != Frame::Second && force && moving
     }
 
     pub fn emit(&self, step: &Step<'_>, rows: &mut Vec<Row>, pair: Pair, dt: f32) {
@@ -85,9 +89,12 @@ impl Velocity {
         // VectorVelocity 0 or 6; BodyVelocity and AngularVelocity leave the snap alone. The point rows hold in the position stage.
         // measure-contact/mover-deep-overlap-holds: held 2.05 studs into the floor at MaxForce 1, the block climbs 0.02741,
         // 0.02703, 0.02666 on PH20-22 where a free one climbs 0.5665. A Line drive does not hold: fuzz-reduce-c1/r1279-nocontact's
-        // Plane birth snap matches Studio to 3.6e-4 stud free and misses by 1.4 studs held. Plane drives are unmeasured.
+        // Plane birth snap matches Studio to 3.6e-4 stud free and misses by 1.4 studs held. mover-awake-rules: Vector (also
+        // blocked, also MaxForce 0) and Plane drives hold, push-out 1.594e-2 on PH1 where Line, Enabled false and a
+        // drive relative to Attachment1 climb 0.1496 like the VectorForce control.
         // TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
-        if step.next_generation && matches!(self.at, At::Points) && matches!(self.target, Target::Vector(_))
+        if step.next_generation && matches!(self.at, At::Points) && self.frame != Frame::Second
+            && matches!(self.target, Target::Vector(_) | Target::Plane { .. })
             && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
             for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
         }
