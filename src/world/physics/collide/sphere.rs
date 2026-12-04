@@ -30,7 +30,11 @@ pub(super) fn ball_box(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin
 ///   out as 0.99999994. A ball at exactly 1 stud/s then approaches at 0.99999994 and does not bounce (measure-contact/
 ///   rebound-depth: all 21 lanes at 1 stud/s, 16 meeting the floor on a 60 Hz step and 5 born in it, bounce exactly when
 ///   this product is 1).
-/// The depth and contact point stay measured from the world face.
+/// - Its depth is the radius less that float32 local gap. drop/ball-scale-corner SmallLow (residue 1, frame 5) lands
+///   with its velocity exact but 1 ulp low in y (0.112674482 against 0.11267449) when the depth is measured from the
+///   world face: the position correction is 2e-6 relative too small. The local gap moves it by 2.06e-6, inside the
+///   1.5e-6 to 7.1e-6 window that gives Studio's y, and frames 5 to 7 match exactly.
+/// The legacy contact measures the depth and contact point from the world face.
 pub(super) fn ball_box_with(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin: f32, framed: bool, out: &mut Manifold) -> bool {
     let local = box_pose.rot.transpose() * (centre - box_pose.pos);
     let gaps = local.abs() - half;
@@ -38,11 +42,11 @@ pub(super) fn ball_box_with(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, m
         let axis = if gaps.x >= gaps.y && gaps.x >= gaps.z { 0 } else if gaps.y >= gaps.z { 1 } else { 2 };
         let positive = local[axis] >= 0.0;
         let outward = box_pose.rot.col(axis) * if positive { 1.0 } else { -1.0 };
-        // Measuring from the world face preserves the sphere's low bits on a thick slab.
+        // Legacy: measuring from the world face preserves the sphere's low bits on a thick slab.
         // Studio 0.747 overlap keeps them while correcting a 0.25-stud initial penetration.
         let plane = box_pose.pos + outward * half[axis];
-        let depth = r - (centre - plane).dot(outward);
-        if (if framed { r - gaps[axis] } else { depth }) < -margin { return false; }
+        let depth = if framed { r - gaps[axis] } else { r - (centre - plane).dot(outward) };
+        if depth < -margin { return false; }
         let feature = [1, 3, 9][axis] * if positive { 2 } else { 1 };
         let normal = if framed && gaps[axis] > 0.0 {
             let towards = local - local.clamp(-half, half);
@@ -109,6 +113,22 @@ mod tests {
             assert!(ball_box(Vec3::new(44.0, y, -16.0), 1.0, &floor, half, 0.0, &mut m));
             assert_eq!(m.normal.y, -1.0, "legacy, y {y}");
         }
+    }
+
+    #[test]
+    fn nextgen_ball_face_depth_is_the_radius_less_the_float32_local_gap() {
+        // drop/ball-scale-corner SmallLow: a 0.2-stud ball over a 2-stud floor at y = -1. The local y, centre + 1,
+        // drops the centre's low bits, and Studio's depth keeps that rounding.
+        let floor = Pose { pos: Vec3::new(0.0, -1.0, 0.0), rot: Mat3::IDENTITY };
+        let half = Vec3::new(225.0, 1.0, 225.0);
+        let y = 0.08732514f32;
+        let mut m = Manifold::default();
+        assert!(ball_box_with(Vec3::new(224.93, y, 224.93), 0.1, &floor, half, 0.0, true, &mut m));
+        let framed = m.points[0].depth;
+        assert_eq!(framed.to_bits(), (0.1 - ((y + 1.0) - 1.0)).to_bits());
+        assert!(ball_box(Vec3::new(224.93, y, 224.93), 0.1, &floor, half, 0.0, &mut m));
+        assert_eq!(m.points[0].depth.to_bits(), (0.1 - y).to_bits(), "legacy");
+        assert_ne!(framed, m.points[0].depth);
     }
 
     #[test]
