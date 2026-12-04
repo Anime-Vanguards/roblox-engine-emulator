@@ -36,8 +36,9 @@ export function compareBoards(legacy, nextgen) {
 		}
 	}
 	const rows = [...cases.values()].sort((a,b) => a.name.localeCompare(b.name, "en"));
-	if (rows.some(row => names.some(name => !row[name]))) throw new Error("The solver boards cover different scenario lists.");
-	return { build: legacy.build, solvers, rows };
+	// (under --ci the NextGen board scores only the scenes the regression gate guards; the corpus workflow scores the rest)
+	if (rows.some(row => !row.legacy || (!row.nextgen && nextgen.scope !== "regression gate"))) throw new Error("The solver boards cover different scenario lists.");
+	return { build: legacy.build, ...(nextgen.scope ? { nextgenScope: nextgen.scope } : {}), solvers, rows };
 }
 
 export function pairedBoards(argv, opts) {
@@ -71,7 +72,7 @@ export function pairedBoards(argv, opts) {
 		if (out) {
 			lines.push("", "[Full legacy results](legacy/scoreboard.md) · [Full NextGen results](nextgen/scoreboard.md)", "",
 				"| Scenario | Legacy | NextGen | Matches branch B |", "| --- | --- | --- | --- |");
-			for (const row of board.rows) lines.push("| " + [row.name, ...names.map(name => (row[name].reason ?? row[name].status).split("\n")[0].replaceAll("|","\\|")),row.nextgen.matchesBranchB == null ? "—" : row.nextgen.matchesBranchB ? "yes" : "no"].join(" | ") + " |");
+			for (const row of board.rows) lines.push("| " + [row.name, ...names.map(name => row[name] ? (row[name].reason ?? row[name].status).split("\n")[0].replaceAll("|","\\|") : "—"),row.nextgen?.matchesBranchB == null ? "—" : row.nextgen.matchesBranchB ? "yes" : "no"].join(" | ") + " |");
 			atomic(path.join(out, "scoreboard.md"), lines.join("\n") + "\n");
 			atomic(path.join(out, "scoreboard.json"), JSON.stringify(board) + "\n");
 		}

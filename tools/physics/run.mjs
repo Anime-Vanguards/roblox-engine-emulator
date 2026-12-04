@@ -871,6 +871,16 @@ export async function main(argv) {
 		all = await scenariosAsync();
 		items = selected(all, requested);
 	}
+	// The whole NextGen corpus is checked in for the parity page, and scoring it takes longer than CI's tests. --ci scores
+	// the scenes the regression gate guards (known matches and gaps, and the ones the committed board matched); the corpus
+	// workflow (.github/workflows/physics-corpus.yml) scores them all and never fails on a score.
+	const gateScope = Boolean(opts.ci && opts.solver === "nextgen" && !requested.length);
+	if (gateScope) {
+		const known = readKnown(), board = path.join(boardRoot, "scoreboard.json");
+		const matched = fs.existsSync(board) ? read(board).rows.filter(r => passes(r.status) && r.timeCoverage !== "partial").map(r => r.name) : [];
+		const guarded = new Set([...known.matched, ...Object.keys(known.gaps ?? {}), ...matched]);
+		items = items.filter(s => guarded.has(s.name));
+	}
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-"));
 	let keep = false;
 	try {
@@ -1025,7 +1035,7 @@ export async function main(argv) {
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
 		const report = { scoreVersion: solver.name === "nextgen" ? 3 : 1, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
 			...(roundTwo ? {timingReference: "round-2"} : {}),
-			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), totals, rows };
+			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), ...(gateScope ? { scope: "regression gate" } : {}), totals, rows };
 		if (writeScoreboard || opts.json) {
 			let reference = previous?.studio === studio && (previous.scoreVersion ?? 1) === report.scoreVersion ? {source: previous.build, rows: previous.rows} : {};
 			if (opts.previous) {

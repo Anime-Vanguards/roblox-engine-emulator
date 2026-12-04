@@ -181,6 +181,39 @@ test('the command writes parity.json and, with --results, the results that go wi
 	}
 });
 
+test('CI keeps the published Next Generation category, and the corpus workflow puts a fresh one into the published page', () => {
+	const records = layout({
+		'probes-client.json': [probe('arg_checks', ['x'], [])],
+		'probes-server.json': [probe('animation_clips', ['a'], [])],
+		'probes-loopback.json': [probe('character_placement', ['a'], [])],
+		'physics/legacy/scoreboard.json': board('legacy', '0.747.0.1'),
+		// (the regression gate's few scenes: never the page's Next Generation category when the page is published)
+		'physics/nextgen/scoreboard.json': { solver: 'nextgen', studio: '0.749.0.1', rows: [row('seed/one', 'exact')] },
+		'corpus.json': { solver: 'nextgen', studio: '0.749.0.1', rows: [row('drop/cube', 'exact'), row('drop/ball', 'diverged'), row('chaos/pile', 'exact')] },
+	});
+	const collectCli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./collect.mjs', import.meta.url)), ...args], { encoding: 'utf8' });
+	try {
+		const ids = (file) => JSON.parse(readFileSync(file, 'utf8')).categories.map((c) => [c.id, c.groups.map((g) => g.name).join()]);
+		const first = join(records, 'first.json');
+		assert.equal(collectCli('--records', records, '--out', first, '--repo', 'o/r', '--commit', 'c').status, 0);
+		assert.deepEqual(ids(first), [['scripts', 'Client,Server,Client and server'], ['physics-nextgen', 'seed'], ['physics', 'drop']]);
+		// (the corpus workflow: the published page with the whole corpus's category)
+		const corpus = join(records, 'corpus-page.json');
+		const run = collectCli('--nextgen', join(records, 'corpus.json'), '--published', first, '--out', corpus);
+		assert.equal(run.status, 0, run.stderr);
+		assert.deepEqual(ids(corpus), [['scripts', 'Client,Server,Client and server'], ['physics-nextgen', 'chaos,drop'], ['physics', 'drop']]);
+		assert.deepEqual(validate(JSON.parse(readFileSync(corpus, 'utf8'))), []);
+		// (CI's next page keeps it)
+		const next = join(records, 'next.json');
+		assert.equal(collectCli('--records', records, '--out', next, '--published', corpus, '--repo', 'o/r', '--commit', 'd').status, 0);
+		assert.deepEqual(ids(next), ids(corpus));
+		assert.equal(JSON.parse(readFileSync(next, 'utf8')).commit, 'd');
+		assert.notEqual(collectCli('--nextgen', join(records, 'corpus.json'), '--out', next).status, 0);
+	} finally {
+		rmSync(records, { recursive: true, force: true });
+	}
+});
+
 test('records without lines give counts alone, and records whose lines disagree with their counts fail', () => {
 	const made = probeGroup('server', 'Server', [{ name: 'animation_clips', total: 3, missing: 1 }]);
 	assert.equal(made.group.failing[0].match, 2);

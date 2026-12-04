@@ -269,14 +269,37 @@ export function physicsMiss(row) {
 	return { note: row.timeCoverage === 'partial' ? 'partial run' : row.status };
 }
 
+// The page with this Next Generation category in place of its own (or without one, given null), ahead of the old
+// solver's category.
+export function withNextgen(data, category) {
+	const categories = data.categories.filter((c) => c.id !== SOLVERS.nextgen.id);
+	if (category) {
+		const at = categories.findIndex((c) => c.id === SOLVERS.legacy.id);
+		categories.splice(at < 0 ? categories.length : at, 0, category);
+	}
+	return { ...data, categories };
+}
+
+// The whole Next Generation corpus takes longer to score than CI's tests, so its own workflow (physics-corpus.yml)
+// scores it and publishes the category; CI's regression gate scores only the scenes it guards. So CI's page takes
+// the Next Generation category from the published page (--published), and the corpus workflow puts its fresh one into
+// the published page (--nextgen <scoreboard.json> --published <parity.json>, without --records).
 function main(argv) {
 	const opts = { repo: process.env.GITHUB_REPOSITORY, commit: process.env.GITHUB_SHA };
 	for (let i = 0; i < argv.length; i += 2) opts[argv[i].replace(/^--/, '')] = argv[i + 1];
-	if (!opts.records || !opts.out || !opts.repo || !opts.commit) throw new Error('usage: collect.mjs --records <dir> --out <parity.json> [--results <results.json>] [--repo <owner/name>] [--commit <sha>]');
-	const { data, results } = collect(opts.records, opts);
+	const published = opts.published ? read(opts.published) : null;
+	if (opts.nextgen && !opts.records) {
+		if (!published || !opts.out) throw new Error('usage: collect.mjs --nextgen <scoreboard.json> --published <parity.json> --out <parity.json>');
+		writeFileSync(opts.out, `${JSON.stringify(withNextgen(published, physicsCategory(read(opts.nextgen), 'nextgen')), null, '\t')}\n`);
+		return;
+	}
+	if (!opts.records || !opts.out || !opts.repo || !opts.commit) throw new Error('usage: collect.mjs --records <dir> --out <parity.json> [--results <results.json>] [--published <parity.json>] [--repo <owner/name>] [--commit <sha>]');
+	const collected = collect(opts.records, opts);
+	const kept = published?.categories?.find((c) => c.id === SOLVERS.nextgen.id);
+	const data = kept ? withNextgen(collected.data, kept) : collected.data;
 	writeFileSync(opts.out, `${JSON.stringify(data, null, '\t')}\n`);
 	// (compact: the probes' lines are most of a run's output)
-	if (opts.results) writeFileSync(opts.results, `${JSON.stringify(results)}\n`);
+	if (opts.results) writeFileSync(opts.results, `${JSON.stringify(collected.results)}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

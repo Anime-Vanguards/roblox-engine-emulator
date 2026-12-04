@@ -35,6 +35,10 @@ test("paired boards require the same binary and source and keep solver-specific 
 	assert.equal(paired.nextgen.reason,"missing truth");
 	assert.throws(() => compareBoards(legacy,{...nextgen,build:"other"}), /same ree binary/);
 	assert.throws(() => compareBoards(legacy,{...nextgen,rows:[]}), /different scenario lists/);
+	// (--ci scores only the regression gate's NextGen scenes; the corpus workflow scores the rest)
+	const gated = compareBoards(legacy,{...nextgen,scope:"regression gate",rows:[]});
+	assert.equal(gated.nextgenScope, "regression gate"); assert.equal(gated.rows[0].nextgen, undefined);
+	assert.throws(() => compareBoards({...legacy,rows:[]},{...nextgen,scope:"regression gate"}), /different scenario lists/);
 	assert.throws(() => compareBoards(legacy,{...nextgen,rows:[{...row,source:"changed"}]}), /scenario source/);
 });
 
