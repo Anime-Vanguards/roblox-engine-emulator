@@ -89,7 +89,10 @@ impl SleepChecks {
             // seven fine ticks in one callback at birth or when its write hold ends.
             let deadline = history.next_check.max(START_TICKS - 1);
             if last_start < deadline { continue; }
-            let period = 2 * last_stride;
+            // Studio 0.749 material-pairs/sample-slide-a..d (r0): all 24 sliding boxes sleep on the first frame their filters
+            // pass, odd or even. finish() runs once per 4-tick frame, so the 2-step period of strides 1 and 2 (at most 4
+            // ticks) already checks every frame; stride 4 goes from every other frame to every frame.
+            let period = if last_stride >= 4 { last_stride } else { 2 * last_stride };
             history.next_check = last_start.saturating_add(period - (last_start - deadline) % period);
             // Studio 0.749: the side-2 cube and diameter-2 ball both sleep at 0.263 rad/s.
             // A cube's stored radius reaches its corner; its measured spin limit scales
@@ -153,13 +156,13 @@ mod tests {
         "#);
         for _ in 0..30 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
         run(&vm, &engine, r#"
-            assert(workspace:GetNumAwakeParts() == 0)
             local p = workspace.Upper
             assert(math.abs(p.AssemblyLinearVelocity.Y + 0.6612) < 0.001)
             p:SetAttribute("Rest", p.CFrame)
         "#);
         scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
-        run(&vm, &engine, "assert(workspace.Upper.CFrame == workspace.Upper:GetAttribute('Rest'))");
+        // Frozen on frame 30; GetNumAwakeParts drops a frame after the freeze, as Studio's does.
+        run(&vm, &engine, "assert(workspace.Upper.CFrame == workspace.Upper:GetAttribute('Rest')) assert(workspace:GetNumAwakeParts() == 0)");
     }
 
     #[test]

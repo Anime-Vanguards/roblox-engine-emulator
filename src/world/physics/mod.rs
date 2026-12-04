@@ -162,6 +162,8 @@ pub(crate) struct Physics {
     prepared: usize,
     driven_bodies: Vec<body::BodyId>,
     awake_parts: usize,
+    /// NextGen bodies that froze last frame and still count in GetNumAwakeParts until this frame starts.
+    awake_lag: Vec<(body::BodyId, InstanceId)>,
     gravity: f32,
     clock: rows::FineClock,
     bodies: Bodies,
@@ -214,7 +216,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
             align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
-        hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, gravity: 196.2, clock,
+        hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
         bodies: Bodies::default(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
@@ -1392,6 +1394,13 @@ impl Physics {
         if let Some(value) = state.dom.number(workspace, self.names.gravity).map(|g| g as f32).filter(|g| g.is_finite()) { self.gravity = value; }
         let g = Vec3::NEG_Y * self.gravity;
         self.prepared = 0;
+        // Studio 0.749 events/awake-visual-members (6 cases at 4 residues): GetNumAwakeParts drops a NextGen body one
+        // frame after the frame it freezes on.
+        for (id, root) in std::mem::take(&mut self.awake_lag) {
+            if self.bodies.live(id) && self.bodies.meta[id].root == root && self.sleep.sleeping(id) {
+                self.bodies.meta[id].publish_awake(&mut self.awake_parts, 0);
+            }
+        }
         self.bodies.drive_samples.expire(schedule.first);
         if !self.fallen.invalid_mass.items.is_empty() { self.fallen.retire_invalid_mass(engine, state, setup, &self.bodies); }
         self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
@@ -1615,7 +1624,11 @@ impl Physics {
             let id = b.awake[index];
             let m = &mut b.meta[id];
             let count = if m.world == workspace && !m.held && !self.sleep.sleeping(id) { m.member_count() } else { 0 };
-            m.publish_awake(&mut self.awake_parts, count);
+            if next_generation && count == 0 && m.published_awake != 0 && self.sleep.sleeping(id) {
+                self.awake_lag.push((id, m.root));
+            } else {
+                m.publish_awake(&mut self.awake_parts, count);
+            }
             if std::mem::take(&mut b.meta[id].recheck) && self.sleep.sleeping(id) {
                 let m = &mut b.meta[id];
                 m.prepared = false;
