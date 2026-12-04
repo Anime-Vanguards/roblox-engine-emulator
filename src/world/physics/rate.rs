@@ -115,6 +115,8 @@ impl super::Physics {
         // phase of the frame grid, so it leaves alone a body whose rate change is still pending or off that phase.
         let springs = &self.sources.correction_rates.inputs.springs;
         if springs.is_empty() || !super::core_o_on("spring-birth") { return; }
+        // `spring-birth-a` also selects NEXTGEN-MEASURE's variant A for residues 1 and 2 (no straddling step).
+        let straddle = !super::core_o_on("spring-birth-a");
         let mut births: Vec<(super::body::BodyId, usize)> = Vec::new();
         for &[a, c] in springs {
             for id in [a, c] {
@@ -128,7 +130,7 @@ impl super::Physics {
             let Some(born) = births.iter().filter(|&&(r, _)| r == root).map(|&(_, born)| born).min() else { continue };
             let m = &mut bodies.meta[id];
             if m.rate_change.is_some_and(|change| change.tick > frame.schedule.first || change.tick & 3 != 0) { continue; }
-            let Some((stride, source_change)) = super::rows::spring_birth(born, frame.schedule.first) else { continue };
+            let Some((stride, source_change)) = super::rows::spring_birth(born, frame.schedule.first, straddle) else { continue };
             m.stride = stride;
             m.source_change = source_change;
         }
