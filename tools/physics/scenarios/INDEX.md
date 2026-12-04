@@ -1173,6 +1173,15 @@
 | `fuzz-reduce-c1/r1404-noweld` | Reduction of FUZZ round-006 seed 1404: weld removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1406-nocontact` | Reduction of FUZZ round-006 seed 1406: floor and debris removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1406-nodebris` | Reduction of FUZZ round-006 seed 1406: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1454-d2only` | Reduction of FUZZ round-007 seed 1454: floor and the d2 cylinder only. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1462-releaseonly` | Reduction of FUZZ round-007 seed 1462: only the PH3 release kept. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1462-teleportonly` | Reduction of FUZZ round-007 seed 1462: only the PH3 teleport kept. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1471-density3` | Reduction of FUZZ round-007 seed 1471: density tripled through CustomPhysicalProperties instead of the resize. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1471-halfy` | Reduction of FUZZ round-007 seed 1471: resized by (1, 0.5, 1) instead. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1471-samesize` | Reduction of FUZZ round-007 seed 1471: the resize rewrites the same Size. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1471-x2size` | Reduction of FUZZ round-007 seed 1471: resized by (2, 1, 1) instead. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1485-resizeonly` | Reduction of FUZZ round-007 seed 1485: only the PH5 resize kept. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1485-teleportonly` | Reduction of FUZZ round-007 seed 1485: only the PH3 teleport kept. | `fuzz`, `reduction`, `composite` |
 
 ## Minimized fuzz regressions
 
