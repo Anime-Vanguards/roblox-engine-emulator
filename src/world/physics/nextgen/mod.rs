@@ -1149,7 +1149,7 @@ impl NextGen {
         for l in 0..n {
             let block = &blocks.diag[l];
             // TEMP (CONSTRAINTS-B-O scoring exe): block-Jacobi only with REE_B_EXP_BLOCK_PCR, else the scalar diagonal.
-            let inverse = if block_pcr { linear::invert6(block) } else { None }.unwrap_or_else(|| {
+            let inverse = (if block_pcr { linear::invert6(block) } else { None }).unwrap_or_else(|| {
                 let mut scalar = [0.0; 36];
                 for c in 0..6 { let d = block[c * 7]; scalar[c * 7] = if d > 0.0 { 1.0 / d } else { 0.0 }; }
                 scalar
