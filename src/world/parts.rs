@@ -21,7 +21,7 @@
 //!
 //! The work clock charges what a client spends on each call (cost.rs method, CONNECTED_PART, JOINT_LISTED).
 
-use std::{cell::RefCell, rc::Rc};
+use std::rc::Rc;
 
 use glam::{Affine3A, Vec3};
 use mlua::prelude::*;
@@ -381,13 +381,6 @@ fn held_apart(state: &mut State, reflection: &Reflection, a: InstanceId, b: Inst
     })
 }
 
-/// The network owner a server keeps for each assembly, by its root: the player, and whether ownership is automatic (each root's
-/// entry made by its first SetNetworkOwner or SetNetworkOwnershipAuto; until then the server owns it, automatically).
-#[derive(Default)]
-struct Owners {
-    by_root: RefCell<FxHashMap<InstanceId, (Option<InstanceId>, bool)>>,
-}
-
 /// The checks every Network Ownership call makes, in a client's order: a part outside the Workspace, a client, an anchored assembly.
 fn ownership_refused(engine: &Engine, part: InstanceId) -> Option<&'static str> {
     let workspace = engine.world().workspace;
@@ -634,28 +627,24 @@ pub fn install(engine: &Rc<Engine>) {
     add(base_part, "Resize", resize.clone());
     add(base_part, "resize", resize);
 
-    let owners = Rc::new(Owners::default());
-    let shared = owners.clone();
     add(base_part, "GetNetworkOwner", method(move |lua, engine, id, _| {
         if let Some(refused) = ownership_refused(engine, id) {
             return raise(refused);
         }
         let root = owner_root(engine, id);
-        let owner = shared.by_root.borrow().get(&root).and_then(|(owner, _)| *owner);
+        let owner = engine.state.borrow().ownership.owner(root);
         Ok(values([match owner {
             Some(owner) if engine.state.borrow().dom.get(owner).is_some() => instance_value(lua, engine, owner)?,
             _ => LuaValue::Nil,
         }]))
     }));
-    let shared = owners.clone();
     add(base_part, "GetNetworkOwnershipAuto", method(move |_, engine, id, _| {
         if let Some(refused) = ownership_refused(engine, id) {
             return raise(refused);
         }
         let root = owner_root(engine, id);
-        Ok(values([LuaValue::Boolean(shared.by_root.borrow().get(&root).is_none_or(|(_, auto)| *auto))]))
+        Ok(values([LuaValue::Boolean(engine.state.borrow().ownership.automatic(root))]))
     }));
-    let shared = owners.clone();
     let player = class("Player");
     add(base_part, "SetNetworkOwner", method(move |_, engine, id, args| {
         let owner = object_argument(args, 1)?;
@@ -665,16 +654,17 @@ pub fn install(engine: &Rc<Engine>) {
         let root = owner_root(engine, id);
         // (an instance that is no Player sets no player: a server takes a Folder without an error)
         let owner = owner.filter(|&owner| player.is_some_and(|player| engine.reflection.class(engine.state.borrow().dom.at(owner).class).is_a(player)));
-        shared.by_root.borrow_mut().insert(root, (owner, false));
+        engine.state.borrow_mut().ownership.set(root, Some(owner));
+        if engine.options.physics { super::ownership::update(engine); }
         Ok(none())
     }));
-    let shared = owners;
     add(base_part, "SetNetworkOwnershipAuto", method(move |_, engine, id, _| {
         if let Some(refused) = ownership_refused(engine, id) {
             return raise(refused);
         }
         let root = owner_root(engine, id);
-        shared.by_root.borrow_mut().insert(root, (None, true));
+        engine.state.borrow_mut().ownership.set(root, None);
+        if engine.options.physics { super::ownership::update(engine); }
         Ok(none())
     }));
     add(base_part, "CanSetNetworkOwnership", method(|lua, engine, id, _| match ownership_refused(engine, id) {

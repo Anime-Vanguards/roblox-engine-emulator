@@ -1172,3 +1172,144 @@ return {
         assert!(has(&lines, marker), "{lines:?}");
     }
 }
+
+/// The server senses support for a client-driven rider and creates the seat weld when it touches.
+#[test]
+fn the_server_senses_the_local_characters_floor_and_seats_it() {
+    let summary = run_pair(
+        "character-owner-seat",
+        r##"
+local Players = game:GetService("Players")
+return {
+    Server = function()
+        local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+        Players.CharacterAutoLoads = false
+        local floor = Instance.new("Part")
+        floor.Anchored = true
+        floor.Size = Vector3.new(128, 1, 128)
+        floor.Position = Vector3.new(0, -.5, 0)
+        floor.Material = Enum.Material.Concrete
+        floor.Parent = workspace
+        player:LoadCharacter()
+        local model = player.Character
+        local root = model.HumanoidRootPart
+        local h = model.Humanoid
+        task.wait(1.5)
+        assert(root:GetNetworkOwner() == player and h.FloorMaterial == Enum.Material.Concrete, "server did not sense the owner's floor")
+        local chair = Instance.new("Seat")
+        chair.Anchored = true
+        chair.Size = Vector3.new(8, 1, 8)
+        chair.Position = Vector3.new(root.Position.X, -.5, root.Position.Z)
+        chair.Parent = workspace
+        floor:Destroy()
+        task.wait(.5)
+        assert(chair.Occupant == h and h.SeatPart == chair and chair:FindFirstChild("SeatWeld"), "owner reached seat without a server weld")
+        h.Sit = false
+        chair:Destroy()
+        h.BreakJointsOnDeath = false
+        local deaths = 0
+        h.Died:Connect(function() deaths += 1 end)
+        h.Health = 0
+        task.wait(.5)
+        assert(h:GetState() == Enum.HumanoidStateType.Dead and deaths == 1, "late movement changed the dead character's state")
+        print("verified floor, seat and death")
+    end,
+    Client = function() end,
+}
+"##,
+        None, &["--physics", "on", "--seconds", "6", "--latency", "3"],
+    );
+    let lines = lines(&summary);
+    assert!(has(&lines, "server print: verified floor, seat and death"), "{lines:?}");
+}
+
+/// A local character can send motion upstream. The other client's write to the same copy must stay local.
+#[test]
+fn the_characters_owner_drives_its_server_and_observer_copies() {
+    let summary = run_pair(
+        "character-owner",
+        r##"
+local Players = game:GetService("Players")
+local function moving(Root)
+    return Root.Position.X > 1 and math.abs(Root.AssemblyLinearVelocity.X - 8) < .01
+end
+return {
+    Server = function()
+        workspace.Gravity = 0
+        Players.CharacterAutoLoads = false
+        local Owner = Players:GetPlayerByUserId(41) or Players.PlayerAdded:Wait()
+        local Model = Instance.new("Model")
+        Model.Name = "OwnedTest"
+        local Root = Instance.new("Part")
+        Root.Name = "HumanoidRootPart"
+        Root.CanCollide = false
+        Root.Position = Vector3.new(0, 100, 0)
+        Root.Parent = Model
+        Model.PrimaryPart = Root
+        local Carrier = Instance.new("Part")
+        Carrier.Name = "Carrier"
+        Carrier.Size = Root.Size
+        Carrier.CFrame = Root.CFrame
+        Carrier.CanCollide = false
+        Carrier.RootPriority = 127
+        Carrier.Parent = Model
+        local Weld = Instance.new("WeldConstraint")
+        Weld.Part0 = Carrier
+        Weld.Part1 = Root
+        Weld.Parent = Model
+        local H = Instance.new("Humanoid")
+        H.RequiresNeck = false
+        H.EvaluateStateMachine = false
+        H.Parent = Model
+        Model.Parent = workspace
+        Owner.Character = Model
+        task.wait(.25)
+        assert(Root.AssemblyRootPart == Carrier and Root:GetNetworkOwnershipAuto() and Root:GetNetworkOwner() == Owner)
+        task.wait(1)
+        assert(moving(Root), "server did not receive the owner's motion")
+        assert(H.MoveDirection.Z == -1, "server did not receive the owner's last move")
+        Carrier.CFrame += Vector3.new(0, 0, 24)
+        task.wait(.5)
+        assert(math.abs(Root.Position.Z - 24) < .01, "a queued owner pose undid the server teleport")
+        Root:SetNetworkOwner(nil)
+        Root.AssemblyLinearVelocity = Vector3.zero
+        local X = Root.Position.X
+        task.wait(.5)
+        assert(math.abs(Root.Position.X - X) < .01 and Root.AssemblyLinearVelocity.X == 0, "former owner overwrote the handoff")
+        print("verified server")
+    end,
+    Client = function()
+        local Root = workspace:WaitForChild("OwnedTest"):WaitForChild("HumanoidRootPart")
+        task.wait(.35)
+        local Mine = Players.LocalPlayer.UserId == 41
+        Root.AssemblyLinearVelocity = Vector3.new(if Mine then 8 else -60, 0, 0)
+        if Mine then
+            local H = Root.Parent.Humanoid
+            H:Move(Vector3.xAxis)
+            game:GetService("RunService").Heartbeat:Wait()
+            H:Move(-Vector3.zAxis)
+            for _ = 1, 10 do
+                game:GetService("RunService").Heartbeat:Wait()
+                assert(H.MoveDirection.Z == -1, "the owner received its earlier move as a new command")
+            end
+        end
+        task.wait(if Mine then .5 else .7)
+        assert(moving(Root), "observer or owner disagrees with the moving root")
+        task.wait(.55)
+        assert(math.abs(Root.Position.Z - 24) < .01, "server teleport was lost in pose replication")
+        task.wait(.45)
+        Root.AssemblyLinearVelocity = Vector3.new(-40, 0, 0)
+        task.wait(.4)
+        assert(math.abs(Root.AssemblyLinearVelocity.X) < .01, "server ownership did not restore the replica velocity")
+        print("verified client")
+    end,
+}
+"##,
+        None,
+        &["--physics", "on", "--seconds", "4", "--latency", "4", "--client-profile", r#"[{"identity":{"userId":41}},{"identity":{"userId":93}}]"#],
+    );
+    let lines = lines(&summary);
+    for marker in ["server print: verified server", "client[41] print: verified client", "client[93] print: verified client"] {
+        assert!(has(&lines, marker), "{lines:?}");
+    }
+}

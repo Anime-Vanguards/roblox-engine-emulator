@@ -1146,6 +1146,7 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
             }
         }
     }));
+    let physics_reflection = server.reflection.clone();
     hooks.property_changed.push(Box::new(move |state, id, name| {
         // (a styled value the style pass changed is no write: each side resolves its own, styles/resolve.rs; nor is a part placed
         // where its joints put it: each side places its assemblies from what replicates of them, world/joints.rs settle)
@@ -1153,6 +1154,7 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
             return;
         }
         let quiet = state.quiet_write;
+        crate::world::ownership::Ownership::server_write(state, &physics_reflection, id, name);
         if let Some(player) = state.ownership.from_player {
             state.ownership.owner_writes.insert((id, name), (Some(player), quiet));
         } else if !state.ownership.owner_writes.is_empty()
@@ -2614,6 +2616,7 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
 /// Applies one property write with `state` and `hooks` already held
 #[inline]
 fn write_prop(state: &mut State, reflection: &Reflection, hooks: &crate::Hooks, copy: InstanceId, name: NameId, value: Value, quiet: bool) {
+    state.ownership.writing_replica_property = true;
     if quiet {
         core::raw_set_unsignalled(state, reflection, hooks, copy, name, value);
     } else if crate::services::players::is_character(state, copy, name) {
@@ -2621,6 +2624,7 @@ fn write_prop(state: &mut State, reflection: &Reflection, hooks: &crate::Hooks, 
     } else {
         core::raw_set(state, reflection, hooks, copy, name, value);
     }
+    state.ownership.writing_replica_property = false;
 }
 
 /// Applies a contiguous run of owned `Msg::Prop` messages from a slice while holding `bridge.ids`, `client.hooks` and `client.state` once

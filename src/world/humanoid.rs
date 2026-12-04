@@ -485,8 +485,8 @@ pub(crate) fn state_now(state: &State, reflection: &Reflection, id: InstanceId) 
 struct Frame {
     root: Option<InstanceId>,
     physical: Option<super::physics::humanoid::Feedback>,
-    /// A loopback run's client: the Humanoid is its server's
-    copied: bool,
+    /// The Humanoid follows the state replicated by its current simulation owner.
+    remote: bool,
     server: bool,
 }
 
@@ -494,6 +494,7 @@ struct Frame {
 /// (a client's own order changes from session to session).
 pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
     if engine.options.physics {
+        super::ownership::update(engine);
         super::physics::humanoid::scale::apply(lua, engine)?;
         super::physics::humanoid::ragdoll::restore_heads(engine);
         if engine.options.server() { super::physics::humanoid::seat::advance(engine); }
@@ -530,7 +531,7 @@ pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> 
 fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> bool {
     let reflection = &engine.reflection;
     let copied = crate::loopback::is_copy(engine, id);
-    let frame = {
+    let (frame, chair) = {
         let mut state = engine.state.borrow_mut();
         let state = &mut *state;
         if state.dom.get(id).is_none() || !in_workspace(state, reflection, names, id) {
@@ -542,15 +543,24 @@ fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> b
         }
         let root = stepped_root(state, reflection, names, id);
         let physical = state.humanoids.control.as_ref().and_then(|control| control.borrow_mut().feedback(id, delta as f32));
-        let frame = Frame { root, copied, server: engine.options.server(), physical };
+        let remote = if engine.options.physics && engine.loopback.borrow().is_some() && let Some(part) = root {
+            let body = super::joints::grid_root(state, reflection, part);
+            super::ownership::remote(engine, state, body)
+        } else { copied };
+        if remote && engine.options.physics { release_controller(state, id); }
+        let frame = Frame { root, remote, server: engine.options.server(), physical: if remote { None } else { physical } };
         walk(state, reflection, names, id, root, delta);
         if state.dom.boolean(id, names.evaluate) == Some(false) {
             release_controller(state, id);
             return true;
         }
-        frame
+        let chair = if engine.options.physics && remote && let Some(root) = root {
+            let (r15, legs) = rig_parts(state, reflection, names, id);
+            super::physics::humanoid::observe_replica(engine, state, id, root, r15, legs)
+        } else { frame.physical.and_then(|f| f.seat) };
+        (frame, chair)
     };
-    if frame.server && let Some(chair) = frame.physical.and_then(|f| f.seat) {
+    if frame.server && let Some(chair) = chair {
         super::physics::humanoid::seat::attach(engine, chair, id, true);
     }
     let next = decide(&mut engine.state.borrow_mut(), reflection, names, id, &frame);
@@ -560,7 +570,7 @@ fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> b
         }
         Next::Stay => {}
         Next::Start => {
-            if !frame.copied {
+            if !frame.remote {
                 jump_taken(engine, names, id);
             }
             let mut state = engine.state.borrow_mut();
@@ -577,7 +587,7 @@ fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> b
             if !engine.options.physics { engine.missing(None, "Humanoid", "Jump (the jump)"); }
         }
     }
-    if engine.options.physics && !frame.copied {
+    if engine.options.physics && !frame.remote {
         sync_controller(engine, names, id, frame.root);
     }
     // (a server's dead Humanoid: its Health goes back to 0)
@@ -602,15 +612,26 @@ enum Next {
 /// What a Humanoid's step does next, one move a step (module documentation).
 fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId, frame: &Frame) -> Next {
     let health = state.dom.number(id, K::Health as NameId).unwrap_or(100.0);
-    if frame.copied {
-        // (a client's copy of a server's Humanoid: the state the server's is in)
-        let sent = state.dom.raw_get(id, names.network_state).and_then(Value::as_enum).map(|item| reflection.enum_item_info(item).value as u8);
+    if frame.remote {
+        // The simulation owner supplies movement states. The server still owns health and respawning.
+        // A newly granted character can step before its first movement-state packet.
+        // The reflection default (FallingDown) was never published by either owner.
+        let published = if state.humanoids.control.is_some() { state.dom.at(id).stored(names.network_state) } else { state.dom.raw_get(id, names.network_state) };
+        let sent = published.and_then(Value::as_enum).map(|item| reflection.enum_item_info(item).value as u8);
         let Some(kept) = state.humanoids.kept.get_mut(&id) else { return Next::Stay };
         let fresh = std::mem::take(&mut kept.fresh) && frame.root.is_some();
         kept.asked = None;
+        if frame.server {
+            kept.owned |= frame.root.is_some();
+            kept.healthy = [frame.root.is_some() && health > 0.0, kept.healthy[0]];
+            kept.lived |= kept.healthy[0];
+            if kept.lived && health <= 0.0 && kept.enabled(DEAD) {
+                return if kept.state == DEAD { Next::Stay } else { Next::Go(DEAD) };
+            }
+        }
         return match sent {
             Some(sent) if sent != kept.state && frame.root.is_some() && kept.enabled(sent) => Next::Go(sent),
-            Some(RUNNING) if fresh => Next::Start,
+            Some(RUNNING) | None if fresh && kept.state == RUNNING => Next::Start,
             _ => Next::Stay,
         };
     }
@@ -702,13 +723,15 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
         let Some(kept) = state.humanoids.kept.get_mut(&id) else { return };
         (std::mem::replace(&mut kept.state, to), kept.owned && kept.healthy[1])
     };
-    if !frame.copied {
+    if !frame.remote {
         for (left, switch) in [(SEATED, names.sit), (PLATFORM_STANDING, names.platform_stand)] {
             if from == left {
                 crate::lua::instance::set_property(engine, id, switch, Value::Bool(false));
             }
         }
         jump_taken(engine, names, id);
+    }
+    if frame.server || !frame.remote {
         if to == DEAD {
             let holder = {
                 let state = engine.state.borrow();
@@ -729,13 +752,13 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
         }
     }
     let mut state = engine.state.borrow_mut();
-    if !frame.copied && engine.options.physics && (to == DEAD || from == DEAD && to == RUNNING) {
+    if !frame.remote && engine.options.physics && (to == DEAD || from == DEAD && to == RUNNING) {
         super::physics::humanoid::death_floor(&mut state, &engine.reflection, id, to == DEAD);
     }
     state_events(&mut state, names, id, from, to);
     send(engine, &mut state, names, id, to);
     // (a player's character dead on a server loads again RespawnTime on: services/players.rs)
-    if to == DEAD && frame.server && !frame.copied {
+    if to == DEAD && frame.server {
         crate::services::players::humanoid_died(&mut state, id);
     }
 }
@@ -767,6 +790,14 @@ fn send(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, to: u
     }
 }
 
+/// A movement state from the character's owning client, on the server (world/ownership.rs); a dead Humanoid stays dead.
+pub(super) fn receive_state(engine: &Engine, state: &mut State, id: InstanceId, to: u8) {
+    if to >= NONE { return; }
+    if to != DEAD && state.dom.number(id, K::Health as NameId).is_some_and(|h| h <= 0.0)
+        && state.humanoids.kept.get(&id).is_some_and(|k| k.lived && k.enabled(DEAD)) { return; }
+    if let Some(names) = state.humanoids.names.clone() { send(engine, state, &names, id, to); }
+}
+
 /// A loopback client's movement command for its own character, on the server (world/ownership.rs): what Move sets, after the
 /// direction was made a unit and turned on the client.
 pub(super) fn receive_walk(engine: &Engine, state: &mut State, id: InstanceId, direction: Vec3, strength: f32) {
@@ -786,6 +817,14 @@ fn release_controller(state: &mut State, id: InstanceId) {
 
 pub(super) fn root_part(state: &State, reflection: &Reflection, id: InstanceId) -> Option<InstanceId> {
     root_of(state, reflection, state.humanoids.names.as_ref()?, id)
+}
+
+fn rig_parts(state: &State, reflection: &Reflection, names: &Names, id: InstanceId) -> (bool, [Option<InstanceId>; 2]) {
+    let is_r15 = state.dom.raw_get(id, names.rig_type).and_then(Value::as_enum).is_some_and(|rig| Some(rig) == names.r15);
+    let legs = if is_r15 { [None; 2] } else {
+        [b"Left Leg".as_slice(), b"Right Leg".as_slice()].map(|name| state.dom.at(id).parent.and_then(|m| part_named(state, reflection, names, m, name)))
+    };
+    (is_r15, legs)
 }
 
 fn sync_controller(engine: &Engine, names: &Names, id: InstanceId, root: Option<InstanceId>) {
@@ -810,10 +849,7 @@ fn sync_controller(engine: &Engine, names: &Names, id: InstanceId, root: Option<
     };
     let walk = if direction == Vec3::ZERO { WalkInput::default() } else { WalkInput { direction, strength } };
     if control.borrow_mut().update_input(state, id, root, machine, walk, can_support) { return; }
-    let is_r15 = state.dom.raw_get(id, names.rig_type).and_then(Value::as_enum).is_some_and(|rig| Some(rig) == names.r15);
-    let legs = if is_r15 { [None; 2] } else {
-        [b"Left Leg".as_slice(), b"Right Leg".as_slice()].map(|name| state.dom.at(id).parent.and_then(|m| part_named(state, &engine.reflection, names, m, name)))
-    };
+    let (is_r15, legs) = rig_parts(state, &engine.reflection, names, id);
     let input = super::physics::humanoid::Input { id, root, state: machine, can_support, walk, legs, is_r15,
         power_mode: state.dom.boolean(id, names.use_jump_power) != Some(false), jump: jump_power(state, names, id) as f32 };
     control.borrow_mut().sync(engine, state, input);

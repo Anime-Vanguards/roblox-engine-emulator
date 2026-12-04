@@ -460,6 +460,8 @@ impl Physics {
         self.bodies.find(part).is_none() && !self.names.participation.enabled(dom, part)
     }
 
+    pub(crate) fn ownership_changed(&mut self, root: InstanceId) { self.pending.add(root); }
+
     pub(crate) fn motion_changed(&mut self, part: InstanceId) {
         self.bodies.endpoints.mark(part);
         self.bodies.endpoints.mark_root(part);
@@ -542,7 +544,8 @@ impl Physics {
             p.ranges.push(start..p.colliders.len());
         }
         let b = &mut self.bodies;
-        let id = b.install(reuse, world, parts, mass, anchored.then_some(root), p);
+        let fixed = anchored || super::ownership::remote(engine, state, root);
+        let id = b.install(reuse, world, parts, mass, fixed.then_some(root), p);
         b.visual_count(id, assembly.len() - parts.len());
         if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
         let readmitted = self.next_generation() && self.fallen.departed.contains(&self.bodies.meta[id].root);
@@ -557,7 +560,7 @@ impl Physics {
             FlightShape::WeldedBoxes { launch_cut: (hi - lo + Vec3::splat(0.6)) * 30.0 }
         } else { flight_shape };
         b.meta[id].min_edge = min_edge;
-        if anchored {
+        if fixed {
             let input = motion_input(gravity::take_motion::<true>(state, setup, parts, root));
             b.velocity.linear[id] = input.linear;
             b.velocity.spin[id] = input.spin;
@@ -622,7 +625,7 @@ impl Physics {
                 let old = previous.or_else(|| assembly.iter().find_map(|&p| self.bodies.find(p)));
                 if let Some(body) = old {
                     let meta = &self.bodies.meta[body];
-                    if meta.root == root && meta.anchored == anchored
+                    if meta.root == root && meta.anchored == (anchored || super::ownership::remote(engine, state, root))
                         && (anchored || meta.member_count() == assembly.len())
                         && active.eq(self.bodies.parts[meta.parts.clone()].iter().copied()) {
                         self.bodies.visual_count(body, assembly.len() - meta.parts.len());
@@ -1808,8 +1811,10 @@ impl FlightShape {
 
 pub(crate) fn step(engine: &Engine, delta: f64) -> bool {
     let start = engine.state.borrow().physics.as_ref().filter(|scene| scene.timings.is_some()).map(|scene| (Instant::now(), scene.clock.next));
+    super::ownership::restore_velocities(&mut engine.state.borrow_mut(), &engine.reflection);
     let (skipped, signals_pending) = simulate(engine, delta);
     humanoid::publish(engine);
+    super::ownership::finish_step(engine);
     if let Some((start, first_fine_tick)) = start {
         let wall_ns = start.elapsed().as_nanos() as u64;
         let mut state = engine.state.borrow_mut();

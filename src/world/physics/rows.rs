@@ -591,7 +591,7 @@ pub struct Step<'a> {
 }
 
 impl<'a> Step<'a> {
-    fn new(state: &'a State, bodies: &'a Bodies, broad: &'a Broad, world_clock: &'a WorldClock, invalid_rotations: &'a RefCell<Vec<BodyId>>, schedule: Schedule, next_generation: bool) -> Self {
+    pub(super) fn new(state: &'a State, bodies: &'a Bodies, broad: &'a Broad, world_clock: &'a WorldClock, invalid_rotations: &'a RefCell<Vec<BodyId>>, schedule: Schedule, next_generation: bool) -> Self {
         Self { state, bodies, broad, world_clock, invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, geometry_ready: OnceCell::new(), sole_source: false, next_generation }
     }
 

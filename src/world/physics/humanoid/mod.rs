@@ -73,16 +73,20 @@ impl Drive {
     fn driven(self) -> bool { !matches!(self.state, DEAD | PHYSICS | SEATED | PLATFORM_STANDING | RAGDOLL | FALLING_DOWN) }
 
     fn material_reach(self, tracking: bool) -> f32 {
-        // vertical-reach and reach-dimensions: acquisition and retention differed
-        // on both rigs. These fits include short and tall roots and changed R6 legs.
-        let (target, root) = match (self.is_r15, tracking) {
-            (false, false) => (1.4, -0.05),
-            (false, true) => (1.8, -0.25),
-            (true, false) => (1.4, 0.6),
-            (true, true) => (1.8, 0.4),
-        };
-        target * self.clearance + root * self.size.y
+        material_reach(self.is_r15, tracking, self.clearance, self.size.y)
     }
+}
+
+fn material_reach(is_r15: bool, tracking: bool, clearance: f32, root_height: f32) -> f32 {
+    // vertical-reach and reach-dimensions: acquisition and retention differed
+    // on both rigs. These fits include short and tall roots and changed R6 legs.
+    let (target, root) = match (is_r15, tracking) {
+        (false, false) => (1.4, -0.05),
+        (false, true) => (1.8, -0.25),
+        (true, false) => (1.4, 0.6),
+        (true, true) => (1.8, 0.4),
+    };
+    target * clearance + root * root_height
 }
 
 #[derive(Clone, Copy, Default)]
@@ -867,6 +871,36 @@ pub(in crate::world) fn speed_event(state: &mut State, id: InstanceId, report: S
         instance::fire_event(state, id, reading.0, vec![Value::Number(reading.1 as f64)]);
     }
     true
+}
+
+/// FloorMaterial is sensed in each world. The server also owns contact seating for remote riders.
+pub(in crate::world) fn observe_replica(engine: &Engine, state: &mut State, id: InstanceId, root: InstanceId,
+    is_r15: bool, legs: [Option<InstanceId>; 2]) -> Option<InstanceId> {
+    let control = state.humanoids.control.clone()?;
+    let control = control.borrow();
+    let names = &control.names;
+    let scene = state.physics.as_deref()?;
+    let schedule = rows::Schedule { first: scene.clock.next, count: 0, slice: 0, frame_dt: 0.0 };
+    let step = Step::new(state, &scene.bodies, &scene.broad, &scene.sources.world_clock, &scene.sources.invalid_rotations, schedule, scene.next_generation());
+    let body = step.body(root)?;
+    let pose = frame::affine_of(state.dom.raw_get(root, scene.names.shape.cframe));
+    let pose = Pose { pos: pose.translation.into(), rot: pose.matrix3.into() };
+    let size = |part| state.dom.raw_get(part, names.size).and_then(frame::vector_of).unwrap_or(Vec3::ZERO);
+    let root_size = size(root);
+    let clearance = motion::clearance(root_size.y, state.dom.number(id, names.hip).unwrap_or(0.0) as f32, legs.map(|p| p.map_or(0.0, |p| size(p).y)));
+    let tracking = state.dom.raw_get(id, names.floor).and_then(Value::as_enum).is_some_and(|m| m != names.air);
+    let reach = material_reach(is_r15, tracking, clearance, root_size.y);
+    let sensor = Sensor { pair_margin: false, group: super::group_index(state, root, names.group).map_or(0, |g| 1 << g),
+        material_name: names.material, truss: names.truss };
+    let footprint = Footprint::from_pose(pose, root_size, reach, 0.0);
+    let floor = footprint.sense(&step, body, sensor, Vec3::ZERO, false, false).floor;
+    let machine = state_machine::state_now(state, &engine.reflection, id);
+    let material = floor.filter(|_| machine != Some(DEAD)).and_then(|s| s.material).unwrap_or(names.air);
+    let seat = floor.filter(|s| pose.pos.y - s.height <= clearance + 0.00001
+        && matches!(machine, Some(RUNNING | LANDED | FREEFALL))
+        && [names.seat, names.vehicle_seat].contains(&state.dom.at(s.part).class)).map(|s| s.part);
+    set_floor_material(state, &engine.reflection, id, names.floor, material);
+    seat
 }
 
 fn set_floor_material(state: &mut State, reflection: &Reflection, id: InstanceId, name: NameId, material: EnumItemId) {

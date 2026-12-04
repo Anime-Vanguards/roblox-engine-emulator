@@ -366,6 +366,7 @@ pub fn install(engine: &Rc<Engine>) {
         }
     }));
     hooks.instance_freed.push(Box::new(|state, id| {
+        state.ownership.forget(id);
         let gravity = &mut state.gravity;
         if gravity.listed.remove(&id) {
             gravity.loose.retain(|&part| part != id);
@@ -947,8 +948,37 @@ fn assign(state: &mut State, reflection: &Reflection, setup: &Setup, id: Instanc
         let before = vector(state, id, setup.rot_velocity);
         (vector(state, root, Some(setup.velocity)) + (before - value).cross(offset), value)
     };
+    if !joints::is_anchored(state, root) {
+        let before = state.gravity.bodies.get(&root).copied().unwrap_or((Vec3::ZERO, Vec3::ZERO));
+        state.ownership.velocity_written(root, before);
+    }
     set_body(state, root, at_root, spin);
     write_motion(state, setup, &parts, offset, flying);
+}
+
+pub(super) fn restore_replica_velocity(state: &mut State, reflection: &Reflection, root: InstanceId, linear: Vec3, spin: Vec3) {
+    let Some(setup) = state.gravity.setup.clone() else { return };
+    let (parts, offset) = joints::assembly_frame(state, reflection, root, |s, p| part_point(s, &setup, p));
+    if parts.first() != Some(&root) { return; }
+    let offset = from_root(state, &setup, root, offset);
+    set_body(state, root, linear, spin);
+    write_motion(state, &setup, &parts, offset, false);
+}
+
+/// Apply an authoritative root frame to every rigid member using the ordinary physics writeback.
+pub(super) fn receive_motion(engine: &Engine, state: &mut State, root: InstanceId, target: Affine3A, linear: Vec3, omega: Vec3) {
+    let Some(setup) = state.gravity.setup.clone() else { return };
+    let (parts, offset) = joints::assembly_frame(state, &engine.reflection, root, |s, p| part_point(s, &setup, p));
+    let before = frame::affine_of(state.dom.raw_get(root, setup.cframe));
+    let turn = if target.matrix3 == before.matrix3 { Quat::IDENTITY } else {
+        Quat::from_mat3a(&target.matrix3) * Quat::from_mat3a(&before.matrix3).inverse()
+    };
+    let offset = from_root(state, &setup, root, offset);
+    let centre = Vec3::from(before.translation) + offset;
+    let moved = Vec3::from(target.translation - before.translation) + (turn * offset - offset);
+    publish(state, &engine.reflection, &engine.hooks.borrow(), &setup, &parts, root,
+        Motion { linear, omega, moved, single_position: None, turn, centre: (turn != Quat::IDENTITY || omega != Vec3::ZERO).then_some(centre) });
+    if let Some(scene) = &mut state.physics { scene.motion_changed(root); }
 }
 
 /// Motion at a point on a fixed assembly, relative to its authored root position.
