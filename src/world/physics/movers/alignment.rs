@@ -11,6 +11,9 @@ enum Goal {
     Orientation { world: Mat3, kind: AlignType, look_at: Vec3 },
 }
 
+/// Studio 0.749 align-near-goal: the soft AlignPosition's position mode starts at this goal distance, in studs.
+const NEAR_GOAL: f32 = 0.010;
+
 pub(super) struct Alignment {
     goal: Goal,
     pub two: bool,
@@ -193,18 +196,11 @@ impl Alignment {
             }
             return;
         }
-        // A soft AlignPosition's rows hold their point in the position stage (Studio 0.749 zz-probe/plane-mv-alignpos);
-        // a soft AlignOrientation's do not (plane-mv-alignori), nor a legacy BodyPosition's: in measure-contact/
-        // mover-deep-overlap-holds a default BodyPosition 2.05 studs into the floor climbs 0.5659 at PH20, as with no mover.
-        // Only near its goal: measure-contact/align-hold-release (2.05 deep at PH20) holds on PH20 at zero error, then
-        // climbs 0.558 on PH21 from 0.0274 above the goal like the free lane, whatever MaxForce (2000 or 200000),
-        // Responsiveness (10 or 200), MaxVelocity or ForceLimitMode; GoalBelow (0.029 from its goal) never holds. The
-        // 0.5-deep lane holds at 0.0048 (PH21) and is part-held at 0.0095 (PH22). TEMP: REE_ALIGN_HOLD_T tunes the 0.01 gate.
-        // TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
-        let hold_first = rows.len();
-        let gate = std::env::var("REE_ALIGN_HOLD_T").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.01);
-        let hold = step.next_generation && matches!(self.goal, Goal::Position { parent: false, .. }) && !matches!(at, At::Angular)
-            && error.length() <= gate && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none();
+        if step.next_generation && matches!(self.goal, Goal::Position { parent: false, .. }) && error.is_finite()
+            && error.length() <= NEAR_GOAL && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
+            self.near_goal(step, rows, motion, &axes, error, dt);
+            return;
+        }
         let mut relative = motion.relative_speed();
         // 0.749 align-incoming-speed: the radial controller kept +3 studs/s toward
         // the goal and started from zero at −3, including on an already running drive.
@@ -232,7 +228,6 @@ impl Alignment {
             let axes = if radial == Vec3::ZERO { axes } else { position_axes(radial) };
             let speed = radial.dot(wanted).clamp(-self.speed, self.speed);
             Limit::PerAxis(Vec3::splat(force)).drive(step, rows, motion, &axes, Vec3::X * speed, dt);
-            if hold { for row in &mut rows[hold_first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } } }
             return;
         }
         if step.next_generation && matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. })
@@ -272,7 +267,34 @@ impl Alignment {
             };
             limit.drive(step, rows, motion, &axes[..dimensions], command, dt);
         }
-        if hold { for row in &mut rows[hold_first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } } }
+    }
+
+    /// Studio 0.749 measure-contact/align-near-goal(-free), align-hold-gate and align-hold-release: within 0.010 stud of
+    /// its goal (0.009985 switched, 0.010006 did not) a soft AlignPosition stops driving velocity (free Side006 vx exactly
+    /// 0) and closes a fixed share of the error in the position stage: x error ratio 0.8008 per 1/60 frame in free space,
+    /// 0.8187 against a floor, identical at Responsiveness 5-100 and MaxVelocity 0.001. MaxForce 1 against gravity never
+    /// moves (its rows keep the force cap). At zero error it holds its point against contact push-out: 0.027387 on PH20
+    /// 2.05 deep, where a free block climbs 0.566. A legacy BodyPosition does not (mover-deep-overlap-holds).
+    /// TEMP: REE_ALIGN_NEAR_RATE overrides the 12/s rate; REE_HOLD_MOVERS_OFF restores the plain drive (strip both).
+    fn near_goal(&self, step: &Step<'_>, rows: &mut Vec<Row>, motion: Axes, axes: &[Vec3; 3], error: Vec3, dt: f32) {
+        let rate = std::env::var("REE_ALIGN_NEAR_RATE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(12.0);
+        let shift = error * (rate * dt).min(1.0);
+        let caps = match self.limit {
+            Limit::Magnitude(force) => Vec3::splat(force),
+            Limit::PerAxis(force) => force,
+            Limit::Unlimited => Vec3::splat(f32::INFINITY),
+        };
+        let start = rows.len();
+        for (i, &axis) in axes.iter().enumerate() {
+            let cap = caps[i].max(0.0) * dt;
+            if !(cap > 0.0) || !axis.is_finite() || axis == Vec3::ZERO { continue; }
+            let mut row = motion.row(axis, 0.0, [-cap, cap]);
+            row.error = Some(-shift.dot(axis));
+            rows.push(row);
+        }
+        if let Limit::Magnitude(force) = self.limit && force.is_finite() && rows.len() - start > 1 {
+            step.limit_magnitude(rows, start, force * dt);
+        }
     }
 
     fn emit_twist(&self, rows: &mut Vec<Row>, motion: Axes, axis: Vec3) {
