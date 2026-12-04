@@ -1104,6 +1104,46 @@ fn cframe_operations_run_natively_and_keep_their_work_clock_charge() {
     assert_eq!(hundred_ops - none_ops, 0, "a CFrame operation ran engine Luau");
 }
 
+/// ColorSequence, Axes and PathWaypoint as a playing client makes and compares them (roblox-sim 0.747;
+/// tools/parity/probes/loopback/remote_datatypes.luau sends each): two colours are kept within 0 to 1 (NaN as it is), a
+/// keypoint's colour outside them is refused after the count and order checks and before the end times'; an Axes given a face
+/// holds its axis and both of the axis's faces; two PathWaypoints are equal when their Position and Action are, whatever their
+/// Labels.
+#[test]
+fn colour_sequences_axes_and_waypoints_are_a_playing_clients() {
+    assert_script(
+        r#"
+        local Keys = ColorSequence.new(Color3.new(0 / 0, 2, -3), Color3.new(math.huge, -math.huge, 0.5)).Keypoints
+        local First, Last = Keys[1].Value, Keys[2].Value
+        assert(First.R ~= First.R and First.G == 1 and First.B == 0, tostring(First))
+        assert(Last == Color3.new(1, 0, 0.5), tostring(Last))
+        local CK = ColorSequenceKeypoint.new
+        local function Fails(Message, Keypoints)
+            local Ok, Problem = pcall(ColorSequence.new, Keypoints)
+            assert(not Ok and string.find(tostring(Problem), Message, 1, true), tostring(Problem))
+        end
+        local Over, White = Color3.new(2, 0, 0), Color3.new(1, 1, 1)
+        Fails("ColorSequence: color value out of range", { CK(0, Color3.new(-0.5, 0, 0)), CK(1, White) })
+        Fails("ColorSequence: color value out of range", { CK(0.5, Over), CK(1, White) })
+        Fails("ColorSequence: all keypoints must be ordered by time", { CK(0, White), CK(0.5, Over), CK(0.4, White), CK(1, White) })
+        Fails("ColorSequence: requires at least 2 keypoints", { CK(0, Over) })
+        local Turned = Axes.new(Enum.Axis.X, Enum.NormalId.Top)
+        local On = {}
+        for _, Name in { "X", "Y", "Z", "Top", "Bottom", "Left", "Right", "Back", "Front" } do
+            if Turned[Name] then
+                table.insert(On, Name)
+            end
+        end
+        assert(table.concat(On, ",") == "X,Y,Top,Bottom,Left,Right", table.concat(On, ","))
+        local Jump, Walk = Enum.PathWaypointAction.Jump, Enum.PathWaypointAction.Walk
+        local Waypoint = PathWaypoint.new(Vector3.new(1, 2, 3), Jump, "l")
+        assert(Waypoint == PathWaypoint.new(Vector3.new(1, 2, 3), Jump, "m"), "the label is not compared")
+        assert(Waypoint ~= PathWaypoint.new(Vector3.new(1, 2, 3), Walk, "l") and Waypoint ~= PathWaypoint.new(Vector3.new(1, 2, 4), Jump, "l"))
+        assert(Waypoint ~= PathWaypoint.new() and PathWaypoint.new() == PathWaypoint.new())
+        "#,
+    );
+}
+
 /// tostring of each datatype, Color3's hex and arithmetic, and the constructors whose results it shows, as a playing client
 /// prints them (Studio 0.744, tools/parity/probes/tostring.luau): 9 significant digits for UDim, Vector2, CFrame, Rect, Ray,
 /// Region3 and PhysicalProperties, 6 for Color3, NumberRange, the sequences and TweenInfo's times, Faces by NormalId value,

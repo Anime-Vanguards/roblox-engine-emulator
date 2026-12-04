@@ -123,18 +123,18 @@ local ToLune, ToNative, In, Out, VectorLibraries, VectorLibrary = R.Vector3(R, D
 local UDim = Datatypes.UDim
 local UDim2 = Datatypes.UDim2
 
--- Lune's two-value sequence constructors reuse the first value for the end keypoint
+-- Lune's two-value sequence constructors reuse the first value for the end keypoint (this block keeps its 12 lines: traces name the lines below)
 do
-	local LuneColorSequence = Datatypes.ColorSequence
-	local LuneNumberSequence = Datatypes.NumberSequence
+	local LuneColorSequence, LuneNumberSequence = Datatypes.ColorSequence, Datatypes.NumberSequence
+	local function Within(C) -- (from colours a client keeps each component within 0 to 1, NaN as it is: roblox-sim 0.747)
+		local R, G, B = C.R, C.G, C.B
+		return if R >= 0 and R <= 1 and G >= 0 and G <= 1 and B >= 0 and B <= 1 then C else Color3.new(math.clamp(R, 0, 1), math.clamp(G, 0, 1), math.clamp(B, 0, 1))
+	end
 	Datatypes.ColorSequence = setmetatable({
 		new = function(First, Second)
 			if NativeTypeof(First) == "Color3" then
 				local Last = if NativeTypeof(Second) == "Color3" then Second else First
-				return LuneColorSequence.new({
-					Datatypes.ColorSequenceKeypoint.new(0, First),
-					Datatypes.ColorSequenceKeypoint.new(1, Last),
-				})
+				return LuneColorSequence.new({ Datatypes.ColorSequenceKeypoint.new(0, Within(First)), Datatypes.ColorSequenceKeypoint.new(1, Within(Last)) })
 			end
 			return LuneColorSequence.new(First)
 		end,
@@ -432,7 +432,7 @@ local Axes = FlagSet("Axes", { "X", "Y", "Z", "Top", "Bottom", "Left", "Right", 
 	elseif TypeName == "NormalId" and Name then
 		for Axis, List in AxisFaces do
 			if table.find(List, Name) then
-				return { Name, Axis }
+				return { Axis, table.unpack(List) } -- (three axes: a face sets its axis, so both its faces read true, as a client's do)
 			end
 		end
 	end
@@ -1056,8 +1056,12 @@ local CatalogSearchParamsLibrary = {
 }
 -- PathWaypoint.new(Position, Action, Label): tostring "{0.333333343, 2, 3}, Jump, label" (Studio 0.744); its three members
 -- are read-only ("Label member of PathWaypoint is read-only and cannot be assigned to": a 0.747 client and server,
--- tools/parity/probes/proxy_values.luau). Made at the first call, once the enums exist.
+-- tools/parity/probes/proxy_values.luau). Made at the first call, once the enums exist. Two are equal when their Position and
+-- Action are, whatever their Labels (a 0.747 client's ==; one function for all, as Luau calls __eq only when both hold it).
 local PathWaypointType
+local function PathWaypointEq(A, B)
+	return A.Position == B.Position and A.Action == B.Action
+end
 local PathWaypointLibrary = {
 	new = function(Position, Action, Label)
 		if not PathWaypointType then
@@ -1067,6 +1071,7 @@ local PathWaypointLibrary = {
 						local Position = Data.Position
 						return `\{{string.format("%.9g", Position.X)}, {string.format("%.9g", Position.Y)}, {string.format("%.9g", Position.Z)}\}, {EnumItemName(Data.Action) or tostring(Data.Action)}, {Data.Label}`
 					end,
+					__eq = PathWaypointEq,
 				}
 			end)
 		end

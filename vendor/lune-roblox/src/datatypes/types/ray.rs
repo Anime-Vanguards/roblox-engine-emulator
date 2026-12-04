@@ -137,6 +137,15 @@ impl fmt::Display for Ray {
     }
 }
 
+impl Ray {
+    /// The ray as the floats the script made: `From<Ray> for DomRay` rounds each fractional part to 1/65536 (for files),
+    /// and a playing client keeps them, -0 included
+    pub fn exact(&self) -> DomRay {
+        let vector = |v: Vec3| rbx_dom_weak::types::Vector3::new(v.x, v.y, v.z);
+        DomRay::new(vector(self.origin), vector(self.direction))
+    }
+}
+
 impl From<DomRay> for Ray {
     fn from(v: DomRay) -> Self {
         Ray {

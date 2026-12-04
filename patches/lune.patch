@@ -2652,7 +2652,7 @@ index 51b6a43..e579b1c 100644
  }
  
 diff --git a/crates/lune-roblox/src/datatypes/types/color_sequence.rs b/crates/lune-roblox/src/datatypes/types/color_sequence.rs
-index 030be16..349f96d 100644
+index 030be16..d8c791f 100644
 --- a/crates/lune-roblox/src/datatypes/types/color_sequence.rs
 +++ b/crates/lune-roblox/src/datatypes/types/color_sequence.rs
 @@ -9,7 +9,11 @@ use lune_utils::TableBuilder;
@@ -2663,12 +2663,12 @@ index 030be16..349f96d 100644
 +use super::{
 +    super::*,
 +    Color3, ColorSequenceKeypoint,
-+    number_sequence::{check_sequence_times, sequence_keypoints},
++    number_sequence::{check_sequence_times_then, sequence_keypoints},
 +};
  
  /**
      An implementation of the [ColorSequence](https://create.roblox.com/docs/reference/engine/datatypes/ColorSequence) Roblox datatype.
-@@ -27,43 +31,57 @@ impl LuaExportsTable for ColorSequence {
+@@ -27,43 +31,65 @@ impl LuaExportsTable for ColorSequence {
      fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
          type ArgsColor = LuaUserDataRef<Color3>;
          type ArgsColors = (LuaUserDataRef<Color3>, LuaUserDataRef<Color3>);
@@ -2724,7 +2724,15 @@ index 030be16..349f96d 100644
 +                    super::datatype_price::COLOR_SEQUENCE_TABLE + super::datatype_price::COLOR_SEQUENCE_TABLE_KEYPOINT * count,
 +                );
 +                let times: Vec<f32> = keypoints.iter().map(|k| k.time).collect();
-+                check_sequence_times("ColorSequence", &times)?;
++                // (a colour outside 0 to 1 is refused, NaN let through: a client's, roblox-sim 0.747; prelude.luau keeps a colour
++                // given alone within them)
++                let outside = |c: f32| !(0.0..=1.0).contains(&c) && !c.is_nan();
++                check_sequence_times_then("ColorSequence", &times, || {
++                    if keypoints.iter().any(|k| outside(k.color.r) || outside(k.color.g) || outside(k.color.b)) {
++                        return Err(LuaError::RuntimeError("ColorSequence: color value out of range".to_string()));
++                    }
++                    Ok(())
++                })?;
 +                let last = keypoints.len() - 1;
 +                keypoints[0].time = 0.0;
 +                keypoints[last].time = 1.0;
@@ -2739,7 +2747,7 @@ index 030be16..349f96d 100644
                  ))
              }
          };
-@@ -76,7 +94,15 @@ impl LuaExportsTable for ColorSequence {
+@@ -76,7 +102,15 @@ impl LuaExportsTable for ColorSequence {
  
  impl LuaUserData for ColorSequence {
      fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
@@ -2756,7 +2764,7 @@ index 030be16..349f96d 100644
      }
  
      fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-@@ -87,12 +113,9 @@ impl LuaUserData for ColorSequence {
+@@ -87,12 +121,9 @@ impl LuaUserData for ColorSequence {
  
  impl fmt::Display for ColorSequence {
      fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -3441,10 +3449,10 @@ index dad586f..dd9a5de 100644
  }
  
 diff --git a/crates/lune-roblox/src/datatypes/types/number_sequence.rs b/crates/lune-roblox/src/datatypes/types/number_sequence.rs
-index d817d06..3f21342 100644
+index d817d06..79f148c 100644
 --- a/crates/lune-roblox/src/datatypes/types/number_sequence.rs
 +++ b/crates/lune-roblox/src/datatypes/types/number_sequence.rs
-@@ -21,53 +21,120 @@ pub struct NumberSequence {
+@@ -21,53 +21,128 @@ pub struct NumberSequence {
      pub(crate) keypoints: Vec<NumberSequenceKeypoint>,
  }
  
@@ -3491,6 +3499,13 @@ index d817d06..3f21342 100644
 +/// keypoints", "...: all keypoints must be ordered by time", "ColorSequence must start at time=0.0", "... must end at
 +/// time=1.0"); with both ends wrong the start is named (Studio 0.747, datatype_edges.luau).
 +pub(crate) fn check_sequence_times(kind: &str, times: &[f32]) -> LuaResult<()> {
++    check_sequence_times_then(kind, times, || Ok(()))
++}
++
++/// [`check_sequence_times`] with `between` checked after the count and the order and before the ends (a ColorSequence's
++/// colours: a client's `ColorSequence: color value out of range` comes after `all keypoints must be ordered by time` and
++/// before `must start at time=0.0`; roblox-sim 0.747)
++pub(crate) fn check_sequence_times_then(kind: &str, times: &[f32], between: impl FnOnce() -> LuaResult<()>) -> LuaResult<()> {
 +    let fail = |message: String| Err(LuaError::RuntimeError(message));
 +    if times.len() < 2 {
 +        return fail(format!("{kind}: requires at least 2 keypoints"));
@@ -3498,6 +3513,7 @@ index d817d06..3f21342 100644
 +    if times.windows(2).any(|pair| pair[1] < pair[0]) {
 +        return fail(format!("{kind}: all keypoints must be ordered by time"));
 +    }
++    between()?;
 +    if times[0].abs() > SEQUENCE_END_TOLERANCE {
 +        return fail(format!("{kind} must start at time=0.0"));
 +    }
@@ -3578,7 +3594,7 @@ index d817d06..3f21342 100644
                  ))
              }
          };
-@@ -80,7 +147,15 @@ impl LuaExportsTable for NumberSequence {
+@@ -80,7 +155,15 @@ impl LuaExportsTable for NumberSequence {
  
  impl LuaUserData for NumberSequence {
      fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
@@ -3595,7 +3611,7 @@ index d817d06..3f21342 100644
      }
  
      fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-@@ -91,12 +166,9 @@ impl LuaUserData for NumberSequence {
+@@ -91,12 +174,9 @@ impl LuaUserData for NumberSequence {
  
  impl fmt::Display for NumberSequence {
      fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -3945,7 +3961,7 @@ index 90a0bd3..8b7a358 100644
 +    ("Rubber",           1.3,    1.5,   0.95,    3.0,    2.0,    0.5),
  ];
 diff --git a/crates/lune-roblox/src/datatypes/types/ray.rs b/crates/lune-roblox/src/datatypes/types/ray.rs
-index 5d172af..6982a3f 100644
+index 5d172af..5e50cec 100644
 --- a/crates/lune-roblox/src/datatypes/types/ray.rs
 +++ b/crates/lune-roblox/src/datatypes/types/ray.rs
 @@ -8,7 +8,10 @@ use lune_utils::TableBuilder;
@@ -4084,7 +4100,7 @@ index 5d172af..6982a3f 100644
          });
          // Metamethods
          methods.add_meta_method(LuaMetaMethod::Eq, userdata_impl_eq);
-@@ -79,7 +130,10 @@ impl LuaUserData for Ray {
+@@ -79,7 +130,19 @@ impl LuaUserData for Ray {
  
  impl fmt::Display for Ray {
      fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -4093,6 +4109,15 @@ index 5d172af..6982a3f 100644
 +        let g = |value: f32| super::format_g(f64::from(value), 9);
 +        let (o, d) = (self.origin, self.direction);
 +        write!(f, "{{{}, {}, {}}}, {{{}, {}, {}}}", g(o.x), g(o.y), g(o.z), g(d.x), g(d.y), g(d.z))
++    }
++}
++
++impl Ray {
++    /// The ray as the floats the script made: `From<Ray> for DomRay` rounds each fractional part to 1/65536 (for files),
++    /// and a playing client keeps them, -0 included
++    pub fn exact(&self) -> DomRay {
++        let vector = |v: Vec3| rbx_dom_weak::types::Vector3::new(v.x, v.y, v.z);
++        DomRay::new(vector(self.origin), vector(self.direction))
      }
  }
  
@@ -4186,7 +4211,7 @@ index e6d2b8b..51afc91 100644
  }
  
 diff --git a/crates/lune-roblox/src/datatypes/types/region3.rs b/crates/lune-roblox/src/datatypes/types/region3.rs
-index ec843ac..a54b96f 100644
+index ec843ac..b1f2986 100644
 --- a/crates/lune-roblox/src/datatypes/types/region3.rs
 +++ b/crates/lune-roblox/src/datatypes/types/region3.rs
 @@ -8,7 +8,8 @@ use lune_utils::TableBuilder;
@@ -4255,7 +4280,7 @@ index ec843ac..a54b96f 100644
              Ok(Region3 {
                  min: (this.min / resolution).floor() * resolution,
                  max: (this.max / resolution).ceil() * resolution,
-@@ -64,7 +83,12 @@ impl LuaUserData for Region3 {
+@@ -64,7 +83,25 @@ impl LuaUserData for Region3 {
  
  impl fmt::Display for Region3 {
      fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -4266,6 +4291,19 @@ index ec843ac..a54b96f 100644
 +        let g = |value: f32| super::format_g(f64::from(value), 9);
 +        let (center, size) = ((self.min + self.max) * 0.5, self.max - self.min);
 +        write!(f, "{}, {}, {}, 1, 0, 0, 0, 1, 0, 0, 0, 1; {}, {}, {}", g(center.x), g(center.y), g(center.z), g(size.x), g(size.y), g(size.z))
++    }
++}
++
++impl Region3 {
++    /// The region's corners as a remote carries them: a client holds a region as its centre and size and sends the
++    /// corners centre -/+ half the size, in float32, which the receiver makes its region of (Region3.new(Vector3.new(-1, 0,
++    /// 0), Vector3.new(1.1, 1, 1)) arrives centred at x 0.049999982, not 0.050000012, and unequal to the one made there:
++    /// roblox-sim 0.747, ree's tools/parity/probes/loopback/remote_datatypes.luau). `From<Region3> for DomRegion3`
++    /// rounds each fractional part to 1/65536 instead (for files).
++    pub fn sent(&self) -> DomRegion3 {
++        let (center, half) = ((self.min + self.max) * 0.5, (self.max - self.min) * 0.5);
++        let vector = |v: Vec3| rbx_dom_weak::types::Vector3::new(v.x, v.y, v.z);
++        DomRegion3::new(vector(center - half), vector(center + half))
      }
  }
  

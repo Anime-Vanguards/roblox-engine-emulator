@@ -1758,7 +1758,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                     }
                     (ScriptType::Boolean, ffi::LUA_TBOOLEAN) => Value::Bool(ffi::lua_toboolean(state, 3) != 0),
                     (ScriptType::Boolean, ffi::LUA_TNIL) => Value::Bool(false),
-                    (ScriptType::String, ffi::LUA_TSTRING) => Value::String(Str::new(arg_bytes(state, 3).unwrap_or_default())),
+                    (ScriptType::String, ffi::LUA_TSTRING) => Value::String(super::convert::property_text(arg_bytes(state, 3).unwrap_or_default())),
                     (ScriptType::Instance, ffi::LUA_TNIL) => Value::Nil,
                     (ScriptType::Instance, ffi::LUA_TUSERDATA) => match arg_instance(state, 3) {
                         // (an Instance of a class the property does not take: the fallback raises, convert.rs cast_instance)
@@ -1835,7 +1835,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
                     ffi::lua_tolstring(state, 3, std::ptr::null_mut());
                 }
                 let Some(bytes) = arg_bytes(state, 3) else { return Out::Slow };
-                linstance::script_set_property_planned(engine, id, K::Name as NameId, Value::String(Str::new(bytes)), &member.write_plan);
+                linstance::script_set_property_planned(engine, id, K::Name as NameId, Value::String(super::convert::property_text(bytes)), &member.write_plan);
                 Out::Ret(0)
             }
             Write::Slow => Out::Slow,

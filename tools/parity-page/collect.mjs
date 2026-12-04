@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ree's parity data for the parity page (README.md here), from what CI's parity tests wrote with REE_PARITY_RECORDS
 // set: probes-client.json, probes-server.json and probes-loopback.json (tests/parity.rs) and the physics scoreboards
-// in physics/ (tests/physics.rs: tools/physics/run.mjs --ci --out).
+// in physics/ (tests/physics.rs: tools/physics/run.mjs --ci --out). The probes' records make Script API and Networking.
 //
 //   node tools/parity-page/collect.mjs --records <dir> --out <parity.json> [--results <results.json>]
 //     [--repo <owner/name>] [--commit <sha>]
@@ -34,9 +34,12 @@ function rendered(rel) {
 	return /^-- parity:.*\brendered\b/m.test(text(rel));
 }
 
+const probesDir = (set) => set === 'loopback' ? `${PARITY}/probes/loopback` : `${PARITY}/probes`;
+const expectedDir = (set) => set === 'client' ? `${PARITY}/expected` : `${PARITY}/expected/${set}`;
+
 export function probeGroup(set, name, rows) {
-	const probes = set === 'loopback' ? `${PARITY}/probes/loopback` : `${PARITY}/probes`;
-	const expected = set === 'client' ? `${PARITY}/expected` : `${PARITY}/expected/${set}`;
+	const probes = probesDir(set);
+	const expected = expectedDir(set);
 	const scored = rows.filter((row) => !rendered(`${probes}/${row.name}.luau`));
 	const path = (row) => `${probes}/${row.name}.luau`;
 	const failing = scored.filter((row) => row.missing > 0).map((row) => ({
@@ -65,11 +68,12 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	const categories = [];
 
 	const sets = [['client', 'Client'], ['server', 'Server'], ['loopback', 'Client and server']];
-	const groups = [], files = [], scripts = {};
+	const groups = [], files = [], scripts = {}, rows = {};
 	for (const [set, name] of sets) {
 		const file = join(records, `probes-${set}.json`);
 		if (!existsSync(file)) throw new Error(`collect: no ${file}: run tests/parity.rs with REE_PARITY_RECORDS set`);
-		const made = probeGroup(set, name, read(file));
+		rows[set] = read(file);
+		const made = probeGroup(set, name, rows[set]);
 		groups.push(made.group);
 		files.push(...made.files);
 		if (Object.keys(made.results).length) scripts[name] = made.results;
@@ -81,6 +85,8 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 		roblox: `Roblox Studio ${versions(files).join(' and ')}`,
 		groups,
 	});
+	const networking = networkingCategory(rows);
+	categories.push(networking.category);
 
 	// tools/physics/run.mjs --ci --out physics/ writes physics/scoreboard.json while ree has Roblox's default (legacy)
 	// solver alone, and physics/legacy/ and physics/nextgen/ once CI scores both. Each solver is its own category, never
@@ -89,7 +95,102 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 
 	// (the results file goes with this commit's data alone: build.mjs refuses any other)
 	const data = { schema: 1, engine: 'ree', repo, commit, version, measured, categories };
-	return { data, results: { schema: 1, engine: 'ree', commit, categories: Object.keys(scripts).length ? { scripts } : {} } };
+	const results = {};
+	if (Object.keys(scripts).length) results.scripts = scripts;
+	if (Object.keys(networking.results).length) results.networking = networking.results;
+	return { data, results: { schema: 1, engine: 'ree', commit, categories: results } };
+}
+
+// The Networking category: the probes whose results are what crosses between a server and its clients (a remote's values,
+// calls and order, what replicates and when, the clocks the two sides share) or how a value is packed to cross (JSON,
+// EncodingService's buffers, the buffer library, attributes). They are listed here by group, never picked by name at run
+// time, so the set changes only by an edit someone reviews; collect.test.mjs fails when a remote_*, replicat* or clients_*
+// probe is left out. A name is the probe's path under tools/parity/probes without `.luau`.
+//
+// Left out on purpose: encoding_hash (a hash carries nothing across), table_breadth, table_depth and table_keys (copies inside
+// one process: Bindables, JSONEncode, the stores; remote_breadth, remote_depth and remote_keys are their remote cases), and
+// the paired probes of what a server builds or decides for a player (character_*, team_*, player_*, query_collision_groups).
+//
+// These probes also stay in Script API: that category is every probe, and this one shows part of it on its own. The page
+// adds no categories together, so no figure counts a probe twice. In this category a probe is one case: a probes/ probe's
+// client and server runs together (its results the client's lines, then the server's, each named by its side), a paired
+// probe's one session (its lines name their side already).
+export const NETWORKING = [
+	{ name: 'Remote arguments', probes: [
+		'loopback/remote_values', 'loopback/remote_datatypes', 'loopback/remote_tables', 'loopback/remote_keys',
+		'loopback/remote_depth', 'loopback/remote_nesting', 'loopback/remote_breadth', 'loopback/remote_instance_handles',
+		'loopback/remote_limits', 'loopback/buffer_sizes', 'loopback/cframe_wire', 'loopback/user_remotes',
+	] },
+	{ name: 'Remote calls and timing', probes: [
+		'remote_call_order', 'loopback/remote_call_order', 'loopback/remote_wrong_side', 'loopback/remote_missing',
+		'loopback/remote_function', 'loopback/remote_callback_errors', 'loopback/remote_callback_threads',
+		'loopback/remote_queue', 'loopback/remote_unreliable', 'loopback/remote_return_order', 'loopback/remote_phase',
+		'loopback/remote_time', 'loopback/remote_latency', 'loopback/clients_relay', 'loopback/clients_leave',
+		'loopback/server_time', 'loopback/distributed_game_time', 'loopback/long_frame_clocks',
+	] },
+	{ name: 'Replication', probes: [
+		'loopback/replicated_properties', 'loopback/replicated_values', 'loopback/replicated_attributes',
+		'loopback/replicated_services', 'loopback/replication_order', 'loopback/replication_batching',
+		'loopback/replication_hierarchy', 'loopback/replication_same_frame_moves', 'loopback/replication_reentry_tree',
+		'loopback/child_order', 'loopback/constrained_values', 'loopback/starting_replicators', 'loopback/clients_join',
+		'loopback/clients_join_lists', 'loopback/clients_order', 'loopback/clients_private', 'loopback/clients_same_frame',
+		'loopback/clients_wire', 'loopback/humanoid_replication', 'loopback/animation_replication',
+		'loopback/animation_replication_owner', 'loopback/sound_replication', 'loopback/style_replication',
+		'loopback/collision_groups', 'loopback/world_model_groups', 'replicated_write_price', 'replicated_dearer_price',
+	] },
+	{ name: 'Encoding', probes: [
+		'json', 'json_more', 'json_numbers', 'json_limits', 'encoding', 'buffer_vector_f32', 'buffer_vector_time',
+		'instance_attributes',
+	] },
+];
+
+// The Networking category and its probes' results (by group, then probe, when the records carry lines) from the three
+// sets' records ({ client, server, loopback }: tests/parity.rs's rows). A listed probe with no record fails, as does one
+// listed twice or one CI cannot score (rendered), rather than shrink the count.
+export function networkingCategory(rows) {
+	const bySet = Object.fromEntries(Object.entries(rows).map(([set, list]) => [set, new Map(list.map((row) => [row.name, row]))]));
+	const seen = new Set(), files = [], results = Object.create(null);
+	const groups = NETWORKING.map(({ name, probes }) => {
+		const group = { name, total: 0, match: 0, failing: [], passing: [] };
+		for (const probe of probes) {
+			if (seen.has(probe)) throw new Error(`collect: ${probe} is listed twice in Networking`);
+			seen.add(probe);
+			const paired = probe.startsWith('loopback/');
+			const base = paired ? probe.slice('loopback/'.length) : probe;
+			const path = `${PARITY}/probes/${probe}.luau`;
+			if (rendered(path)) throw new Error(`collect: the Networking probe ${probe} draws through rur, which CI cannot score`);
+			const runs = (paired ? ['loopback'] : ['client', 'server']).map((set) => [set, bySet[set]?.get(base)]).filter(([, row]) => row);
+			if (runs.length === 0) throw new Error(`collect: the Networking probe ${probe} has no record: renamed, removed or not captured?`);
+			group.total++;
+			// (a probe that differs is drawn as the share of its results that match, a client's and a server's run together)
+			const total = runs.reduce((sum, [, row]) => sum + row.total, 0);
+			const missing = runs.reduce((sum, [, row]) => sum + row.missing, 0);
+			if (missing === 0) {
+				group.match++;
+				group.passing.push({ name: probe, path });
+			} else group.failing.push({ name: probe, path, match: total - missing, total });
+			if (runs.every(([, row]) => Array.isArray(row.lines))) {
+				const lines = [], differ = [];
+				for (const [set, row] of runs) {
+					if (row.lines.length !== row.total || row.differ?.length !== row.missing) throw new Error(`collect: the ${set} record of ${row.name} counts ${row.missing} / ${row.total} but lists ${row.differ?.length} / ${row.lines.length}`);
+					const side = (line) => (paired || line === null ? line : `${set}: ${line}`);
+					for (const [index, line] of row.differ) differ.push([lines.length + index, side(line)]);
+					lines.push(...row.lines.map(side));
+				}
+				(results[name] ??= Object.create(null))[probe] = { lines, differ };
+			}
+			for (const [set] of runs) files.push(`${expectedDir(set)}/${base}.txt`);
+		}
+		return group;
+	});
+	const category = {
+		id: 'networking',
+		name: 'Networking',
+		match: 'A probe matches when all its printed results equal Roblox\'s, on each side it runs on.',
+		roblox: `Roblox Studio ${versions(files).join(' and ')}`,
+		groups,
+	};
+	return { category, results };
 }
 
 const SOLVERS = {

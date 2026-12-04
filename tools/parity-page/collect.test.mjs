@@ -1,15 +1,18 @@
 // node --test tools/parity-page/collect.test.mjs: ree's collect.mjs reads the probe records tests/parity.rs writes, with
 // each probe's results, and the physics scoreboards as run.mjs --ci --out writes them, for one solver or both, and
-// refuses anything else.
+// refuses anything else; its Networking category counts each listed probe once and leaves no remote or replication
+// probe out.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import test from 'node:test';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { physicsCategories, physicsCategory, probeGroup } from './collect.mjs';
+import test from 'node:test';
+import { NETWORKING, networkingCategory, physicsCategories, physicsCategory, probeGroup } from './collect.mjs';
 import { renderSite, validate, validateResults } from './render.mjs';
+
+const PARITY = join(dirname(fileURLToPath(import.meta.url)), '..', 'parity');
 
 const row = (name, status, storage = 'repository') => ({ name, status, reference: { storage, coverage: 'full' } });
 const board = (solver, studio) => ({ solver, studio, rows: [row('drop/cube', 'exact'), row('drop/ball', 'diverged'), row('drop/big', 'exact', 'local archive')] });
@@ -133,10 +136,12 @@ test('every probe is a case with its results: the ones that differ with their co
 });
 
 test('the command writes parity.json and, with --results, the results that go with it', () => {
+	// (the probes Networking lists have records too: it fails on a listed probe without one)
+	const net = networkingRows({ 'loopback:remote_values': 1 });
 	const records = layout({
-		'probes-client.json': [probe('animation_clips', ['a', 'b', 'c'], [[1, 'B']]), probe('arg_checks', ['x'], [])],
-		'probes-server.json': [probe('animation_clips', ['a'], [])],
-		'probes-loopback.json': [probe('character_placement', ['a'], [[0, null]])],
+		'probes-client.json': [probe('animation_clips', ['a', 'b', 'c'], [[1, 'B']]), probe('arg_checks', ['x'], []), ...net.client],
+		'probes-server.json': [probe('animation_clips', ['a'], []), ...net.server],
+		'probes-loopback.json': [probe('character_placement', ['a'], [[0, null]]), ...net.loopback],
 		'physics/scoreboard.json': board('legacy', '0.747.0.1'),
 	});
 	try {
@@ -146,7 +151,8 @@ test('the command writes parity.json and, with --results, the results that go wi
 		const data = JSON.parse(readFileSync(out, 'utf8')), written = JSON.parse(readFileSync(results, 'utf8'));
 		assert.deepEqual(validate(data), []);
 		assert.deepEqual(validateResults(data, written), []);
-		assert.deepEqual(data.categories.map((c) => c.id), ['scripts', 'physics']);
+		assert.deepEqual(data.categories.map((c) => c.id), ['scripts', 'networking', 'physics']);
+		assert.deepEqual(written.categories.networking['Remote arguments']['loopback/remote_values'].differ, [[0, null]]);
 		assert.deepEqual(Object.keys(written.categories.scripts), ['Client', 'Server', 'Client and server']);
 		assert.deepEqual(written.categories.scripts.Client.animation_clips, { lines: ['a', 'b', 'c'], differ: [[1, 'B']] });
 	} finally {
@@ -159,4 +165,77 @@ test('records without lines give counts alone, and records whose lines disagree 
 	assert.equal(made.group.failing[0].match, 2);
 	assert.deepEqual(Object.keys(made.results), []);
 	assert.throws(() => probeGroup('server', 'Server', [{ ...probe('animation_clips', ['a', 'b'], [[1, null]]), missing: 2 }]), /counts 2 \/ 2 but lists 1 \/ 2/);
+});
+
+// Records as tests/parity.rs writes them for every probe Networking lists (a probes/ probe in the client and server sets, a
+// paired one in the loopback set), ten lines each, all matching unless `missing` gives how many of the first differ (the
+// first printed by neither engine, the others printed differently)
+function networkingRows(missing = {}) {
+	const rows = { client: [], server: [], loopback: [] };
+	for (const { probes } of NETWORKING) {
+		for (const probe of probes) {
+			const paired = probe.startsWith('loopback/');
+			const name = paired ? probe.slice('loopback/'.length) : probe;
+			for (const set of paired ? ['loopback'] : ['client', 'server']) {
+				const differ = Array.from({ length: missing[`${set}:${name}`] ?? 0 }, (_, index) => [index, index === 0 ? null : `${name} ${index} ree`]);
+				const lines = Array.from({ length: 10 }, (_, index) => `${name} ${index}`);
+				rows[set].push({ name, total: lines.length, missing: differ.length, lines, differ });
+			}
+		}
+	}
+	return rows;
+}
+
+test('every probe Networking lists exists and has a capture', () => {
+	for (const { probes } of NETWORKING) {
+		for (const probe of probes) {
+			assert.ok(existsSync(join(PARITY, 'probes', `${probe}.luau`)), `${probe}: no probe file`);
+			const captures = probe.startsWith('loopback/') ? [join(PARITY, 'expected', `${probe}.txt`)] : [join(PARITY, 'expected', `${probe}.txt`), join(PARITY, 'expected', 'server', `${probe}.txt`)];
+			assert.ok(captures.some(existsSync), `${probe}: no capture`);
+		}
+	}
+});
+
+test('no remote, replication or several-client probe is left out of Networking', () => {
+	const listed = new Set(NETWORKING.flatMap((group) => group.probes));
+	const named = /^(remote_|replicat|clients_)/;
+	const left = [
+		...readdirSync(join(PARITY, 'probes')).filter((file) => named.test(file)).map((file) => file.replace(/\.luau$/, '')),
+		...readdirSync(join(PARITY, 'probes', 'loopback')).filter((file) => named.test(file)).map((file) => `loopback/${file.replace(/\.luau$/, '')}`),
+	].filter((probe) => !listed.has(probe));
+	assert.deepEqual(left, []);
+});
+
+test('Networking: one case a probe, in the listed groups, a side that differs failing its probe', () => {
+	const all = networkingCategory(networkingRows()).category;
+	assert.deepEqual(all.groups.map((g) => g.name), NETWORKING.map((g) => g.name));
+	for (const [index, g] of all.groups.entries()) {
+		assert.deepEqual([g.match, g.total, g.failing], [NETWORKING[index].probes.length, NETWORKING[index].probes.length, []]);
+		assert.deepEqual(g.passing.map((p) => p.name), NETWORKING[index].probes);
+	}
+	assert.match(all.roblox, /^Roblox Studio \d+\.\d+/);
+	const made = networkingCategory(networkingRows({ 'server:json': 2, 'loopback:remote_values': 3, 'client:remote_call_order': 1, 'server:remote_call_order': 4 }));
+	const some = made.category;
+	const failing = some.groups.flatMap((g) => g.failing.map((f) => [g.name, f.name, f.match, f.total]));
+	assert.deepEqual(failing, [
+		['Remote arguments', 'loopback/remote_values', 7, 10],
+		['Remote calls and timing', 'remote_call_order', 15, 20],
+		['Encoding', 'json', 18, 20],
+	]);
+	assert.equal(some.groups.find((g) => g.name === 'Remote calls and timing').failing[0].path, 'tools/parity/probes/remote_call_order.luau');
+	const data = { schema: 1, engine: 'ree', repo: 'owner/roblox-engine-emulator', commit: '0'.repeat(40), version: null, measured: '2026-12-04T00:00:00Z', categories: [some] };
+	assert.deepEqual(validate(data), []);
+	// (results: a probes/ probe's client lines, then its server lines, each named by its side; a paired probe's as they are)
+	const calls = made.results['Remote calls and timing'].remote_call_order;
+	assert.equal(calls.lines.length, 20);
+	assert.deepEqual([calls.lines[0], calls.lines[10]], ['client: remote_call_order 0', 'server: remote_call_order 0']);
+	assert.deepEqual(calls.differ, [[0, null], [10, null], [11, 'server: remote_call_order 1 ree'], [12, 'server: remote_call_order 2 ree'], [13, 'server: remote_call_order 3 ree']]);
+	assert.deepEqual(made.results['Remote arguments']['loopback/remote_values'].differ, [[0, null], [1, 'remote_values 1 ree'], [2, 'remote_values 2 ree']]);
+	assert.deepEqual(validateResults(data, { schema: 1, engine: 'ree', commit: data.commit, categories: { networking: made.results } }), []);
+});
+
+test('Networking fails on a listed probe with no record', () => {
+	const rows = networkingRows();
+	rows.loopback = rows.loopback.filter((row) => row.name !== 'remote_values');
+	assert.throws(() => networkingCategory(rows), /loopback\/remote_values has no record/);
 });

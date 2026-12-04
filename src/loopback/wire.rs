@@ -3,8 +3,10 @@
 //! VM, a table and a buffer anew for each handler. Measured in a playing session's two sides, each way alike (Studio
 //! 0.747, tools/parity/probes/loopback/remote_values.luau, remote_tables.luau, remote_depth.luau, remote_nesting.luau):
 //!
-//! - The count of arguments, trailing nils included, arrives. Numbers arrive as they are, NaN, infinities and -0 too, but a
-//!   subnormal double arrives as 0; strings and buffers byte for byte; a vector as a Vector3 (floats).
+//! - The count of arguments, trailing nils included, arrives. Numbers arrive as they are, NaN (its sign and payload),
+//!   infinities, -0 and subnormals too (a subnormal compares equal to the one sent; a client's string.format prints it as 0:
+//!   tools/parity/probes/float_flush.luau, loopback/remote_datatypes.luau); strings and buffers byte for byte; a vector as
+//!   a Vector3 (floats).
 //! - A function, a thread, a newproxy userdata, an Enum, a RaycastParams and a SharedTable arrive as nil (a SharedTable alike over
 //!   every remote, each way, at any size and without a warning: Studio 0.748, a play session's server and client, two runs; in a
 //!   table it leaves a hole in an array, its dictionary entry is dropped, and as a key it is named `<SharedTable> (SharedTable:
@@ -13,8 +15,10 @@
 //!   tools/parity/probes/loopback/remote_keys.luau). Color3, UDim, UDim2, Vector2, BrickColor, NumberRange,
 //!   NumberSequence, ColorSequence, Rect, Ray, Font, DateTime, PhysicalProperties, Random, TweenInfo and EnumItems arrive
 //!   equal, a CFrame with its rotation as the network carries it (an orientation id or a 15-bit quaternion:
-//!   project::received::replicated; tools/parity/probes/loopback/cframe_wire.luau), and Region3, Region3int16, Vector2int16, Vector3int16, Content, ColorSequenceKeypoint, NumberSequenceKeypoint, Axes,
-//!   Faces, PathWaypoint and SecurityCapabilities with the same text (remote_keys.luau, alone and in a table); the last four
+//!   project::received::replicated; tools/parity/probes/loopback/cframe_wire.luau), a Region3 rebuilt from its centre and
+//!   size (lune::Region3::sent), and Region3int16, Vector2int16, Vector3int16, Content, ColorSequenceKeypoint,
+//!   NumberSequenceKeypoint, Axes, Faces, PathWaypoint and SecurityCapabilities with the same text (remote_keys.luau, alone
+//!   and in a table); the last four
 //!   are the prelude's proxies, sent as their fields ([`Wire::Proxy`]). A User arrives as a User of the same text and user id
 //!   (lua/users.rs; user_remotes.luau).
 //! - An Instance arrives as the receiver's own when it has it (mapped at delivery, after the batch's earlier creations), else
@@ -151,7 +155,7 @@ pub fn capture(lua: &Lua, engine: &Engine, value: &LuaValue, ancestors: &mut Vec
         LuaValue::Nil => Wire::Nil,
         LuaValue::Boolean(flag) => Wire::Bool(*flag),
         LuaValue::Integer(number) => Wire::Number(*number as f64),
-        LuaValue::Number(number) => Wire::Number(number_sent(*number)),
+        LuaValue::Number(number) => Wire::Number(*number),
         LuaValue::String(text) => Wire::String(Str::new(&text.as_bytes())),
         LuaValue::Buffer(buffer) => Wire::Buffer(Rc::from(buffer.to_vec())),
         LuaValue::Vector(vector) => Wire::Vector([vector.x(), vector.y(), vector.z()]),
@@ -176,12 +180,6 @@ fn capture_proxy(lua: &Lua, engine: &Engine, userdata: &LuaAnyUserData) -> Resul
         captured.push(capture(lua, engine, &field.map_err(failed)?, &mut Vec::new(), 0, &mut Tally::default())?);
     }
     Ok(Wire::Proxy { kind: kind.into(), fields: captured.into_boxed_slice() })
-}
-
-/// A number as it arrives: a subnormal one as 0 (measured), the rest as they are
-#[inline]
-fn number_sent(number: f64) -> f64 {
-    if number != 0.0 && number.is_finite() && number.abs() < f64::MIN_POSITIVE { 0.0 } else { number }
 }
 
 /// A stored property value as it reaches the other VM: a datatype a script made (kept by the engine as its VM's userdata: a
@@ -268,8 +266,11 @@ fn capture_userdata(userdata: &LuaAnyUserData) -> Wire {
         return Wire::NumberKeypoint(*keypoint);
     }
     let dom = |variant: Variant| Wire::Value(Value::Dom(Rc::new(variant)));
+    // (a Ray's floats as the script made them, and a Region3's corners from its centre and size: lune's conversion rounds
+    // each fraction to 1/65536, for files; a client gets the floats, -0 too: loopback/remote_datatypes.luau,
+    // replicated_values.luau)
     if let Ok(v) = userdata.borrow::<lune::Ray>() {
-        return dom(Variant::Ray(dom::Ray::from(*v)));
+        return dom(Variant::Ray(v.exact()));
     }
     if let Ok(v) = userdata.borrow::<lune::PhysicalProperties>() {
         return dom(Variant::PhysicalProperties(dom::PhysicalProperties::Custom(dom::CustomPhysicalProperties::from(*v))));
@@ -281,7 +282,7 @@ fn capture_userdata(userdata: &LuaAnyUserData) -> Wire {
         return dom(Variant::Axes(dom::Axes::from(*v)));
     }
     if let Ok(v) = userdata.borrow::<lune::Region3>() {
-        return dom(Variant::Region3(dom::Region3::from(*v)));
+        return dom(Variant::Region3(v.sent()));
     }
     if let Ok(v) = userdata.borrow::<lune::Region3int16>() {
         return dom(Variant::Region3int16(dom::Region3int16::from(*v)));

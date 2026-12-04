@@ -20,8 +20,12 @@
 //!   dropped)` logged at 1, 2, 4, ... dropped.
 //! - UnreliableRemoteEvent: arguments over 1000 encoded bytes (wire.rs `encoded_size`) are dropped with the sender's
 //!   warning `Unreliable Event dropped as its payload is too large. Consider reducing the total size of the arguments.
-//!   Payload went over by: N bytes`; its events arrive after the frame's reliable messages. ree delivers every one, in
-//!   order (no loss is simulated).
+//!   Payload went over by: N bytes`; its events arrive after the frame's reliable messages. An event reaching one nothing
+//!   listens to is not kept: it is discarded, with the error `Remote event invocation discarded event for <full name>; did
+//!   you forget to implement OnClientEvent? (N events dropped)` logged at 1, 2, 4, ... discarded, each remote its own count
+//!   (so one a handler connects to as it arrives, in a deferred ChildAdded say, gets nothing). Measured, Studio 0.747, each
+//!   way, three captures alike: loopback/remote_unreliable.luau. ree delivers every other one, in order (no loss is
+//!   simulated).
 //! - RemoteFunction: the caller yields; the callback runs when the call arrives (called, not deferred: before the legacy
 //!   wait() resumptions), or once it is set, as a BindableFunction's does (lua/bindable.rs run_own): at the bottom of a thread
 //!   of its own, the thread of its last run on that remote when that run returned, with the memory category of the thread that
@@ -71,6 +75,8 @@ pub struct Remotes {
     free: RefCell<Vec<u32>>,
     /// Events waiting for a first connection, by the remote's event signal
     queued: RefCell<FxHashMap<SignalId, Queue>>,
+    /// Unreliable events discarded as nothing listened, by the remote's event signal
+    discarded: RefCell<FxHashMap<SignalId, u64>>,
     /// Invokes waiting for the callback to be set, by remote
     waiting: RefCell<FxHashMap<InstanceId, Vec<WaitingInvoke>>>,
     /// Cached NameId for OnServerEvent / OnClientEvent and OnServerInvoke / OnClientInvoke
@@ -84,6 +90,7 @@ impl Remotes {
         self.calls.borrow_mut().clear();
         self.free.borrow_mut().clear();
         self.queued.borrow_mut().clear();
+        self.discarded.borrow_mut().clear();
         self.waiting.borrow_mut().clear();
     }
 
@@ -442,7 +449,26 @@ fn dispatch_event(engine: &Rc<Engine>, endpoint: &Rc<Endpoint>, remote: Instance
         crate::instance::fire_signal_measured(&mut state, signal, values, crate::cost::SignalKind::Remote);
         return Ok(());
     }
+    let unreliable = engine.reflection.is_a(state.dom.at(remote).class, "UnreliableRemoteEvent");
     drop(state);
+    // nothing listens: an unreliable event is discarded
+    if unreliable {
+        let discarded = {
+            let mut counts = endpoint.remotes.discarded.borrow_mut();
+            let count = counts.entry(signal).or_default();
+            *count += 1;
+            *count
+        };
+        if discarded.is_power_of_two() {
+            let full_name = engine.state.borrow().dom.full_name(&engine.reflection, remote);
+            engine.output(
+                "error",
+                format!("Remote event invocation discarded event for {full_name}; did you forget to implement {}? ({discarded} events dropped)", event_name(endpoint.side)),
+                None,
+            );
+        }
+        return Ok(());
+    }
     // nothing listens: the remote keeps it for its first connection (256 at most)
     let mut queued = endpoint.remotes.queued.borrow_mut();
     let queue = queued.entry(signal).or_default();

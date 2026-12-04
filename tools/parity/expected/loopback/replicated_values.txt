@@ -1,0 +1,118 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-04
+# repeated: 3 captures, the same lines
+server: server joined StrEmpty string 0 
+server: server joined StrNul string 1 61
+server: server joined StrBad string 5 fffeeda080
+server: server joined StrLong string 100000 78797879787978797879787978797879
+server: server joined NumNaN number nanfff8000000000000
+server: server joined NumNegNaN number nan7ff8000000000000
+server: server joined NumPayloadNaN number nan7ff8000000000001
+server: server joined NumNegZero number 0
+server: server joined NumInf number -inf
+server: server joined NumSub number 0
+server: server joined NumBig number 9007199254740994
+server: server joined NumThird number 0.33333333333333331
+server: server joined IntBig number 9007199254740992
+server: server joined IntNeg number -4.6116860184273879e+18
+server: server joined IntOver number -9.2233720368547758e+18
+server: server joined IntFraction number -3
+server: server joined Vector3 Vector3 0.10000000149011612 nanfff8000000000000 -0
+server: server joined CFrameScaled CFrame 1 2 3 2 0 0 0 1 0 0 0 1
+server: server joined CFrameNaN CFrame nanfff8000000000000 1.0000000150474662e+30 -0 1 0 0 0 1 0 0 0 1
+server: server joined Color3 Color3 2 -1 nanfff8000000000000
+server: server joined BrickColor BrickColor 1032 Hot pink
+server: server joined Ray Ray 0.10000000149011612 0 0 / nanfff8000000000000 1 -0
+server: server joined PartColor Color3 0.098039217293262482 0.20000000298023224 0.29803922772407532
+server: server joined PartTransparency number 0.3333333432674408
+server: server joined PartSizeSmall Vector3 0.0010000000474974513 0.3333333432674408 2048
+server: server joined PartName string 1 61
+server: server joined LabelText string 1 61
+server: server joined ObjShared Instance Shared in Workspace
+server: server joined ObjServerOnly Instance ServerOnly in ServerStorage
+server: server joined ObjLoose Instance Folder in nil
+server: server joined ObjSelf Instance 31 in Joined
+server: server joined ObjDoomed Instance Doomed in ReplicatedStorage
+server: server rewrites heard 4 changes: NumNaNx1 Vector3x1 Color3x1 ObjServerOnlyx1
+server: server rewritten StrEmpty string 0 
+server: server rewritten NumNaN number nanfff8000000000000
+server: server rewritten NumNegZero number 0
+server: server rewritten Vector3 Vector3 0.10000000149011612 nanfff8000000000000 -0
+server: server rewritten Color3 Color3 2 -1 nanfff8000000000000
+server: server rewritten PartColor Color3 0.098039217293262482 0.20000000298023224 0.29803922772407532
+server: server rewritten ObjServerOnly Instance Shared in Workspace
+server: server rewritten ObjDoomed Instance Doomed in nil
+client: joined StrEmpty string 0 
+client: joined StrNul string 1 61
+client: joined StrBad string 5 fffeeda080
+client: joined StrLong string 100000 78797879787978797879787978797879
+client: joined NumNaN number nanfff8000000000000
+client: joined NumNegNaN number nan7ff8000000000000
+client: joined NumPayloadNaN number nan7ff8000000000001
+client: joined NumNegZero number 0
+client: joined NumInf number -inf
+client: joined NumSub number 0
+client: joined NumBig number 9007199254740994
+client: joined NumThird number 0.33333333333333331
+client: joined IntBig number 9007199254740992
+client: joined IntNeg number -4.6116860184273879e+18
+client: joined IntOver number -9.2233720368547758e+18
+client: joined IntFraction number -3
+client: joined Vector3 Vector3 0.10000000149011612 nanfff8000000000000 -0
+client: joined CFrameScaled CFrame 1 2 3 1 0 0 0 1 0 0 0 1
+client: joined CFrameNaN CFrame nanfff8000000000000 1.0000000150474662e+30 -0 1 0 0 0 1 0 0 0 1
+client: joined Color3 Color3 2 -1 nanfff8000000000000
+client: joined BrickColor BrickColor 1032 Hot pink
+client: joined Ray Ray 0.10000000149011612 0 0 / nanfff8000000000000 1 -0
+client: joined PartColor Color3 0.098039217293262482 0.20000000298023224 0.29803922772407532
+client: joined PartTransparency number 0.3333333432674408
+client: joined PartSizeSmall Vector3 0.0010000000474974513 0.3333333432674408 2048
+client: joined PartName string 1 61
+client: joined LabelText string 1 61
+client: joined ObjShared Instance Shared in Workspace
+client: joined ObjServerOnly nil
+client: joined ObjLoose nil
+client: joined ObjSelf Instance 31 in Joined
+client: joined ObjDoomed Instance Doomed in ReplicatedStorage
+client: existing StrEmpty string 0 
+client: existing StrNul string 1 61
+client: existing StrBad string 5 fffeeda080
+client: existing StrLong string 100000 78797879787978797879787978797879
+client: existing NumNaN number nanfff8000000000000
+client: existing NumNegNaN number nan7ff8000000000000
+client: existing NumPayloadNaN number nan7ff8000000000001
+client: existing NumNegZero number 0
+client: existing NumInf number -inf
+client: existing NumSub number 0
+client: existing NumBig number 9007199254740994
+client: existing NumThird number 0.33333333333333331
+client: existing IntBig number 9007199254740992
+client: existing IntNeg number -4.6116860184273879e+18
+client: existing IntOver number -9.2233720368547758e+18
+client: existing IntFraction number -3
+client: existing Vector3 Vector3 0.10000000149011612 nanfff8000000000000 -0
+client: existing CFrameScaled CFrame 1 2 3 1 0 0 0 1 0 0 0 1
+client: existing CFrameNaN CFrame nanfff8000000000000 1.0000000150474662e+30 -0 1 0 0 0 1 0 0 0 1
+client: existing Color3 Color3 2 -1 nanfff8000000000000
+client: existing BrickColor BrickColor 1032 Hot pink
+client: existing Ray Ray 0.10000000149011612 0 0 / nanfff8000000000000 1 -0
+client: existing PartColor Color3 0.098039217293262482 0.20000000298023224 0.29803922772407532
+client: existing PartTransparency number 0.3333333432674408
+client: existing PartSizeSmall Vector3 0.0010000000474974513 0.3333333432674408 2048
+client: existing PartName string 1 61
+client: existing LabelText string 1 61
+client: existing ObjShared Instance Shared in Workspace
+client: existing ObjServerOnly nil
+client: existing ObjLoose nil
+client: existing ObjSelf Instance 31 in Existing
+client: existing ObjDoomed Instance Doomed in ReplicatedStorage
+client: existing heard 28 changes: StrNulx1 StrBadx1 StrLongx1 NumNaNx1 NumNegNaNx1 NumPayloadNaNx1 NumInfx1 NumSubx1 NumBigx1 NumThirdx1 IntBigx1 IntNegx1 IntOverx1 IntFractionx1 Vector3x1 CFrameScaledx1 CFrameNaNx1 Color3x1 BrickColorx1 Rayx1 PartColorx1 PartTransparencyx1 PartSizeSmallx1 PartNamex1 LabelTextx1 ObjSharedx1 ObjSelfx1 ObjDoomedx1
+client: rewrites heard 4 changes: NumNaNx1 Vector3x1 Color3x1 ObjServerOnlyx1
+client: rewritten StrEmpty string 0 
+client: rewritten NumNaN number nanfff8000000000000
+client: rewritten NumNegZero number 0
+client: rewritten Vector3 Vector3 0.10000000149011612 nanfff8000000000000 -0
+client: rewritten Color3 Color3 2 -1 nanfff8000000000000
+client: rewritten PartColor Color3 0.098039217293262482 0.20000000298023224 0.29803922772407532
+client: rewritten ObjServerOnly Instance Shared in Workspace
+client: rewritten ObjDoomed nil

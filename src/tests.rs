@@ -1177,6 +1177,36 @@ fn writing_nan_over_nan_fires_changed_again() {
 }
 
 #[test]
+fn a_string_property_keeps_what_comes_before_a_nul() {
+    // Measured in a playing client (roblox-sim 0.747, tools/parity/probes/loopback/replicated_values.luau): StringValue.Value,
+    // Name, TextLabel.Text and Decal.Texture keep the bytes before the first NUL, at the first write and every later one
+    // (lua/raw.rs's fast path), so "a\0c" written over "a" changes nothing; an attribute keeps every byte
+    let (lua, engine) = start();
+    run(
+        &lua,
+        &engine,
+        r#"
+        local Value = Instance.new("StringValue")
+        local Fired = 0
+        Value.Changed:Connect(function() Fired += 1 end)
+        Value.Value = "a\0b"
+        local First = #Value.Value
+        Value.Value = "a\0c"
+        local Label = Instance.new("TextLabel")
+        for _ = 1, 2 do
+            Label.Text = "x\0y"
+            Label.Name = "n\0m"
+        end
+        local Decal = Instance.new("Decal")
+        Decal.Texture = "rbxassetid://1\0x"
+        Value:SetAttribute("A", "a\0b")
+        task.defer(function() print(First, #Value.Value, Fired, Label.Text, Label.Name, #Decal.Texture, #Value:GetAttribute("A")) end)
+        "#,
+    );
+    assert_eq!(lines(&engine), vec!["print: 1 1 1 x n 14 3"]);
+}
+
+#[test]
 fn random_draws_unit_vectors_shuffles_and_bounds_as_measured() {
     // Measured in a playing client (Studio 0.744, tools/parity/probes/random.luau, seed 0 and Random.new(9))
     let (lua, engine) = start();

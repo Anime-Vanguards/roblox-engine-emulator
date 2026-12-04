@@ -64,6 +64,13 @@ pub(crate) fn sequence_keypoints<T: LuaUserData + Copy + 'static>(
 /// keypoints", "...: all keypoints must be ordered by time", "ColorSequence must start at time=0.0", "... must end at
 /// time=1.0"); with both ends wrong the start is named (Studio 0.747, datatype_edges.luau).
 pub(crate) fn check_sequence_times(kind: &str, times: &[f32]) -> LuaResult<()> {
+    check_sequence_times_then(kind, times, || Ok(()))
+}
+
+/// [`check_sequence_times`] with `between` checked after the count and the order and before the ends (a ColorSequence's
+/// colours: a client's `ColorSequence: color value out of range` comes after `all keypoints must be ordered by time` and
+/// before `must start at time=0.0`; roblox-sim 0.747)
+pub(crate) fn check_sequence_times_then(kind: &str, times: &[f32], between: impl FnOnce() -> LuaResult<()>) -> LuaResult<()> {
     let fail = |message: String| Err(LuaError::RuntimeError(message));
     if times.len() < 2 {
         return fail(format!("{kind}: requires at least 2 keypoints"));
@@ -71,6 +78,7 @@ pub(crate) fn check_sequence_times(kind: &str, times: &[f32]) -> LuaResult<()> {
     if times.windows(2).any(|pair| pair[1] < pair[0]) {
         return fail(format!("{kind}: all keypoints must be ordered by time"));
     }
+    between()?;
     if times[0].abs() > SEQUENCE_END_TOLERANCE {
         return fail(format!("{kind} must start at time=0.0"));
     }

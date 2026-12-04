@@ -12,7 +12,7 @@ use crate::exports::LuaExportsTable;
 use super::{
     super::*,
     Color3, ColorSequenceKeypoint,
-    number_sequence::{check_sequence_times, sequence_keypoints},
+    number_sequence::{check_sequence_times_then, sequence_keypoints},
 };
 
 /**
@@ -72,7 +72,15 @@ impl LuaExportsTable for ColorSequence {
                     super::datatype_price::COLOR_SEQUENCE_TABLE + super::datatype_price::COLOR_SEQUENCE_TABLE_KEYPOINT * count,
                 );
                 let times: Vec<f32> = keypoints.iter().map(|k| k.time).collect();
-                check_sequence_times("ColorSequence", &times)?;
+                // (a colour outside 0 to 1 is refused, NaN let through: a client's, roblox-sim 0.747; prelude.luau keeps a colour
+                // given alone within them)
+                let outside = |c: f32| !(0.0..=1.0).contains(&c) && !c.is_nan();
+                check_sequence_times_then("ColorSequence", &times, || {
+                    if keypoints.iter().any(|k| outside(k.color.r) || outside(k.color.g) || outside(k.color.b)) {
+                        return Err(LuaError::RuntimeError("ColorSequence: color value out of range".to_string()));
+                    }
+                    Ok(())
+                })?;
                 let last = keypoints.len() - 1;
                 keypoints[0].time = 0.0;
                 keypoints[last].time = 1.0;

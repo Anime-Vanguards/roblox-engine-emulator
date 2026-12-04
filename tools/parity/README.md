@@ -61,6 +61,7 @@ A probe that plays an animation names a real asset, which the real engine fetche
   - `-- parity: device=desktop rendered` — capture on a rendered 1920x1080 desktop client (58 px top-bar inset). Plain `ree` lacks GUI layout, so these lines sit in `known.json` and must match 100% when run with `--rur <checkout>` (`RUR_NATIVE_ENGINE` overrides the `rur-native` binary).
   - `device=phone` — capture on the sim's phone, a headless 844 x 390 touch-screen client (58 px top-bar inset); `ree` runs it with the client profile preset `phone` (that screen, touch input), and not on a server.
 - Capture new probes twice and verify identical output before checking them in.
+- A probe of what crosses between a server and its clients (remotes, replication, shared clocks) or how a value is packed to cross (JSON, buffers, attributes) goes into a group of `NETWORKING` in `tools/parity-page/collect.mjs`, the parity page's Networking category. `collect.test.mjs` fails when a `remote_*`, `replicat*` or `clients_*` probe is left out.
 
 ## Capture harness contract
 

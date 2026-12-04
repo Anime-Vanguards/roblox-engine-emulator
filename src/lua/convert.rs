@@ -362,6 +362,14 @@ fn conversion_failed(engine: &Engine) -> f64 {
     0.0
 }
 
+/// What a string property stores of a script's string: what comes before its first NUL (a client's StringValue.Value, Name,
+/// TextLabel.Text and Decal.Texture read "a" for "a\0b", and writing "a\0c" over it changes nothing); an attribute and a
+/// remote's argument keep every byte. Measured, roblox-sim 0.747: tools/parity/probes/loopback/replicated_values.luau.
+#[inline]
+pub fn property_text(bytes: &[u8]) -> Str {
+    Str::new(bytes.split(|&byte| byte == 0).next().unwrap_or_default())
+}
+
 /// Coerce: converts an assigned value to what the property stores, or the assignment error.
 pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue) -> Result<Value, Flow> {
     let name = engine.reflection.name(info.name);
@@ -392,7 +400,7 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
             Ok(Value::Number(number))
         }
         ScriptType::String => match value {
-            LuaValue::String(s) => Ok(Value::String(Str::new(&s.as_bytes()))),
+            LuaValue::String(s) => Ok(Value::String(property_text(&s.as_bytes()))),
             LuaValue::Number(_) | LuaValue::Integer(_) => {
                 let text = lua.coerce_string(value.clone())?.map(|s| Str::new(&s.as_bytes())).unwrap_or_default();
                 Ok(Value::String(text))

@@ -1,0 +1,76 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-04
+# repeated: 3 captures, the same lines
+server: refused Vector3int16: error Vector3int16 is not a supported attribute type
+server: refused Ray: error Ray is not a supported attribute type
+server: refused Table: error Array is not a supported attribute type
+server: refused Region3: error Region3 is not a supported attribute type
+server: server rewrites heard 7 changes: Color3 NumInf NumNaN NumThird Passing Passing Vector3
+client: joined has 27 attributes
+client: joined Bool boolean true equal
+client: joined BrickColor BrickColor 1032 Hot pink equal
+client: joined CFrameScaled CFrame 1 2 3 2 0 0 0 1 0 0 0 1 equal
+client: joined CFrameTurned CFrame 0.10000000149011612 1.0000000150474662e+30 0 0.93629342317581177 -0.2896294891834259 0.19866932928562164 0.31299182772636414 0.94470256567001343 -0.09784340113401413 -0.15934507548809052 0.15379199385643005 0.97517037391662598 equal
+client: joined Color3 Color3 2 -1 nanfff8000000000000 differs
+client: joined ColorSequence ColorSequence [0 0.10000000149011612 0.20000000298023224 0.30000001192092896, 0.3333333432674408 1 0.3333333432674408 0, 1 0 0 1] equal
+client: joined EnumItem EnumItem Material.Wood equal
+client: joined Font Font rbxasset://fonts/families/Arial.json Heavy Italic equal
+client: joined NumBig number 9007199254740994 equal
+client: joined NumInf number -inf equal
+client: joined NumNaN number nanfff8000000000000 differs
+client: joined NumNegNaN number nan7ff8000000000000 differs
+client: joined NumNegZero number -0 equal
+client: joined NumPayloadNaN number nan7ff8000000000001 differs
+client: joined NumSub number 0 equal
+client: joined NumThird number 0.33333333333333331 equal
+client: joined NumberRange NumberRange 0.3333333432674408 0.66666668653488159 equal
+client: joined NumberSequence NumberSequence [0 0.3333333432674408 0.10000000149011612, 1 -2 0] equal
+client: joined Rect Rect 0.10000000149011612 -1.0000000150474662e+30 1.0000000150474662e+30 -0 equal
+client: joined StrBad string 5 fffeeda080 equal
+client: joined StrEmpty string 0  equal
+client: joined StrLong string 20000 61626162616261626162616261626162 equal
+client: joined StrNul string 4 61006200 equal
+client: joined UDim UDim 0.3333333432674408 2147483647 equal
+client: joined UDim2 UDim2 0.10000000149011612 -2147483648 -0 5 equal
+client: joined Vector2 Vector2 0.10000000149011612 -0 equal
+client: joined Vector3 Vector3 nanfff8000000000000 -0 0 differs
+client: existing has 27 attributes
+client: existing Bool boolean true equal
+client: existing BrickColor BrickColor 1032 Hot pink equal
+client: existing CFrameScaled CFrame 1 2 3 2 0 0 0 1 0 0 0 1 equal
+client: existing CFrameTurned CFrame 0.10000000149011612 1.0000000150474662e+30 0 0.93629342317581177 -0.2896294891834259 0.19866932928562164 0.31299182772636414 0.94470256567001343 -0.09784340113401413 -0.15934507548809052 0.15379199385643005 0.97517037391662598 equal
+client: existing Color3 Color3 2 -1 nanfff8000000000000 differs
+client: existing ColorSequence ColorSequence [0 0.10000000149011612 0.20000000298023224 0.30000001192092896, 0.3333333432674408 1 0.3333333432674408 0, 1 0 0 1] equal
+client: existing EnumItem EnumItem Material.Wood equal
+client: existing Font Font rbxasset://fonts/families/Arial.json Heavy Italic equal
+client: existing NumBig number 9007199254740994 equal
+client: existing NumInf number -inf equal
+client: existing NumNaN number nanfff8000000000000 differs
+client: existing NumNegNaN number nan7ff8000000000000 differs
+client: existing NumNegZero number -0 equal
+client: existing NumPayloadNaN number nan7ff8000000000001 differs
+client: existing NumSub number 0 equal
+client: existing NumThird number 0.33333333333333331 equal
+client: existing NumberRange NumberRange 0.3333333432674408 0.66666668653488159 equal
+client: existing NumberSequence NumberSequence [0 0.3333333432674408 0.10000000149011612, 1 -2 0] equal
+client: existing Rect Rect 0.10000000149011612 -1.0000000150474662e+30 1.0000000150474662e+30 -0 equal
+client: existing StrBad string 5 fffeeda080 equal
+client: existing StrEmpty string 0  equal
+client: existing StrLong string 20000 61626162616261626162616261626162 equal
+client: existing StrNul string 4 61006200 equal
+client: existing UDim UDim 0.3333333432674408 2147483647 equal
+client: existing UDim2 UDim2 0.10000000149011612 -2147483648 -0 5 equal
+client: existing Vector2 Vector2 0.10000000149011612 -0 equal
+client: existing Vector3 Vector3 nanfff8000000000000 -0 0 differs
+client: existing heard 27 changes: Bool BrickColor CFrameScaled CFrameTurned Color3 ColorSequence EnumItem Font NumBig NumInf NumNaN NumNegNaN NumNegZero NumPayloadNaN NumSub NumThird NumberRange NumberSequence Rect StrBad StrEmpty StrLong StrNul UDim UDim2 Vector2 Vector3
+client: rewrites heard 5 changes: Color3 NumInf NumNaN NumThird Vector3
+client: rewrites order NumNaN Vector3 Color3 NumThird NumInf
+client: rewritten NumNaN number nanfff8000000000000
+client: rewritten NumNegZero number -0
+client: rewritten StrEmpty string 0 
+client: rewritten Vector3 Vector3 nanfff8000000000000 -0 0
+client: rewritten Color3 Color3 2 -1 nanfff8000000000000
+client: rewritten NumThird nil
+client: rewritten Passing nil
+client: rewritten NumInf string 12 6120737472696e67206e6f77
+client: rewritten Absent nil

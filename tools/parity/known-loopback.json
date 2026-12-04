@@ -126,5 +126,21 @@
 			"line": "client: a dropped tool picked up: unequip: ",
 			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		}
+	],
+	"remote_unreliable": [
+		{
+			"line": "server: order ",
+			"why": "of 40 unreliable and 40 reliable events fired in turn in one frame, a real client and server deliver the first 26 unreliable ones, then the 40 reliable ones, then the other 14 (each way, three captures alike; what sets the 26 is not measured, a packet's size is likely); ree's UnreliableRemoteEvent arrives after the frame's reliable events, in call order (backlog NET-UNRELIABLE-BATCH)"
+		},
+		{
+			"line": "client: order ",
+			"why": "of 40 unreliable and 40 reliable events fired in turn in one frame, a real client and server deliver the first 26 unreliable ones, then the 40 reliable ones, then the other 14 (each way, three captures alike; what sets the 26 is not measured, a packet's size is likely); ree's UnreliableRemoteEvent arrives after the frame's reliable events, in call order (backlog NET-UNRELIABLE-BATCH)"
+		}
+	],
+	"replicated_values": [
+		{
+			"line": "client: rewritten ObjDoomed",
+			"why": "a client's ObjectValue reads nil once the server destroys the instance it points at, with no Changed (the server's own keeps the destroyed instance, Parent nil); ree's client keeps its copy of the instance as the value (backlog NET-REF-DESTROYED)"
+		}
 	]
 }

@@ -92,6 +92,19 @@ impl fmt::Display for Region3 {
     }
 }
 
+impl Region3 {
+    /// The region's corners as a remote carries them: a client holds a region as its centre and size and sends the
+    /// corners centre -/+ half the size, in float32, which the receiver makes its region of (Region3.new(Vector3.new(-1, 0,
+    /// 0), Vector3.new(1.1, 1, 1)) arrives centred at x 0.049999982, not 0.050000012, and unequal to the one made there:
+    /// roblox-sim 0.747, ree's tools/parity/probes/loopback/remote_datatypes.luau). `From<Region3> for DomRegion3`
+    /// rounds each fractional part to 1/65536 instead (for files).
+    pub fn sent(&self) -> DomRegion3 {
+        let (center, half) = ((self.min + self.max) * 0.5, (self.max - self.min) * 0.5);
+        let vector = |v: Vec3| rbx_dom_weak::types::Vector3::new(v.x, v.y, v.z);
+        DomRegion3::new(vector(center - half), vector(center + half))
+    }
+}
+
 impl From<DomRegion3> for Region3 {
     fn from(v: DomRegion3) -> Self {
         Region3 {

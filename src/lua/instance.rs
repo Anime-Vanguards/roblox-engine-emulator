@@ -2183,7 +2183,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     })));
     behaviors.add_setter(base, K::Name as NameId, Rc::new(|lua, engine, id, value| {
         let text = match &value {
-            LuaValue::String(s) => Str::new(&s.as_bytes()),
+            LuaValue::String(s) => super::convert::property_text(&s.as_bytes()),
             LuaValue::Number(_) | LuaValue::Integer(_) => {
                 Str::new(&lua.coerce_string(value.clone())?.map(|s| s.as_bytes().to_vec()).unwrap_or_default())
             }
