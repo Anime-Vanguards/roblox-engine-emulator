@@ -8,14 +8,18 @@ for i, fidelity in { Enum.CollisionFidelity.Box, Enum.CollisionFidelity.Hull } d
 	local x = -10 + 20 * (i - 1)
 	local foot = PH.part({ Name = "Foot", Size = V(4, 1, 2), Position = V(x, 6, 0), Anchored = true })
 	local leg = PH.part({ Name = "Leg", Size = V(1, 4, 2), Position = V(x - 1.5, 8.5, 0), Anchored = true })
-	local union = foot:UnionAsync({ leg }, fidelity)
+	local ok, union = pcall(foot.UnionAsync, foot, { leg }, fidelity)
 	foot:Destroy()
 	leg:Destroy()
-	union.Name = "L" .. fidelity.Name
-	union.CFrame = union.CFrame * CFrame.Angles(0, 0, 0.3)
-	union.Anchored = false
-	union.Parent = workspace
-	PH.trace(union)
+	if ok and union then
+		union.Name = "L" .. fidelity.Name
+		union.CFrame = union.CFrame * CFrame.Angles(0, 0, 0.3)
+		union.Anchored = false
+		union.Parent = workspace
+		PH.trace(union)
+	else
+		PH.note("union-" .. fidelity.Name, "unavailable")
+	end
 end
 
 PH.run()

@@ -912,6 +912,12 @@
 | `wake-triggers/weld-destroy-overhang` | A sleeping box carries a welded tip hanging past the floor's edge; destroying the weld at PH75 drops the tip and leaves the box. | `sleep`, `wake`, `weld` |
 | `wake-triggers/weld-heavy-arm` | At PH75 a heavy non-colliding arm is welded to a sleeping box so the assembly's centre of mass lies past the box's edge; it tips if woken. | `sleep`, `wake`, `weld` |
 | `wake-triggers/zero-writes` | One sleeping box receives a zero AssemblyLinearVelocity write at PH75, a zero AssemblyAngularVelocity write at PH90 and a zero ApplyImpulse at PH105. | `sleep`, `wake`, `velocity` |
+| `workspace-settings/stepping-fast-ball` | Small balls at 150, 300 and 600 studs/s fly at a 0.2-stud anchored wall in zero gravity; capture with --stepping Fixed and Adaptive to see which pass through. | `stepping`, `ccd`, `thin` |
+| `workspace-settings/stepping-mass-ratio-stack` | A 1-density block carries a 1,000-density block on a floor beside a three-high stack of equal blocks; capture with --stepping Fixed and Adaptive to compare settling. | `stepping`, `stack`, `mass-ratio` |
+| `workspace-settings/stepping-motor-chain` | A fast hinge motor (30 rad/s) spins a crank that swings a three-link ball-socket chain; capture with --stepping Fixed and Adaptive to compare the chain. | `stepping`, `hinge`, `motor` |
+| `workspace-settings/stepping-stiff-spring` | A light block hangs from a very stiff, undamped spring and a soft damped one beside it; capture with --stepping Fixed and Adaptive to see whether the step rate changes the oscillation. | `stepping`, `spring`, `stiff` |
+| `workspace-settings/touchgroups-debris-self` | The game's debris idiom: shards in a self-ignoring group are spawned overlapping and fly through each other while a sensor part in the same group counts Touched and GetTouchingParts. Capture with --touches-use-collision-groups on and off. | `touch`, `collision-groups`, `touches-use-collision-groups` |
+| `workspace-settings/touchgroups-pass-through` | Blocks in a group that does not collide with the slab's group fall through it; a CanCollide-off block falls through beside them as a control. Capture with --touches-use-collision-groups on and off to see which Touched events fire. | `touch`, `collision-groups`, `touches-use-collision-groups` |
 
 ## Minimized fuzz regressions
 
