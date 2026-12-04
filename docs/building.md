@@ -20,13 +20,13 @@ Maintainers develop and test on Windows. CI builds and smoke-tests every archive
 
 ### Runtime requirements and supported commands
 
-- **Zero runtime dependencies for offline runs:** The patched Luau VM, Studio API reflection dump, and stubs are compiled in. Offline harnesses and recordings need no Rust, C++, Roblox Studio, GPU, or network. (Rendering a recording requires `ror`; optional manifest bundles require `REE_ASSET_WORKER`—plus `REE_ASSET_WORKER_ARGS` with absolute paths if the worker takes a subcommand or file arguments, since standalone workers run in `<state dir>`—implementing the protocol in [engine.md](engine.md#asset-bundles-srcprojectmodel_assetsrs-feature-bundles); Windows hardware counters require the separate `ree-hw-counters` service.)
+- **Zero runtime dependencies for offline runs:** The patched Luau VM, Studio API reflection dump, and stubs are compiled in. Offline harnesses and recordings need no Rust, C++, Roblox Studio, GPU, or network. (Rendering a recording requires `ror`; optional manifest bundles require a `REE_ASSET_WORKER` that implements the protocol in [engine.md](engine.md#asset-bundles-srcprojectmodel_assetsrs-feature-bundles), plus `REE_ASSET_WORKER_ARGS` with absolute paths if the worker takes a subcommand or file arguments, since standalone workers run in `<state dir>`; Windows hardware counters require the separate `ree-hw-counters` service.)
 - **Included CLI commands:** `run`, `record`, `serve`, `--profile`, `profile report`, `profile diff`, and `profile try`.
 - **Source-build-only commands:** `profile view` and `profile render` require the separate `ree-profile-view` binary from a workspace source build (release archives contain only one executable so tool managers like Rokit can install cleanly). Repository examples and `tools/` scripts also require a checkout.
 
 ### State paths and standalone behavior
 
-Installed release binaries run strictly in standalone mode—never implicitly loading `.env`, checkout snapshots, or local place content:
+Installed release binaries run strictly in standalone mode and never implicitly load `.env`, checkout snapshots, or local place content:
 
 - **Default cache directory:**
   - Windows: `%LOCALAPPDATA%\ree`
@@ -46,7 +46,7 @@ Windows sets two build flags:
 - `RUSTFLAGS="-C target-feature=+crt-static"` — statically links the C/C++ runtime so no VC++ redistributable is required.
 - `CXXFLAGS_x86_64_pc_windows_msvc="-DMI_WIN_INIT_USE_FLS=1"` — makes `mimalloc` v2 initialize via FLS rather than an early TLS hook that runs before static CRT initialization (use `-D`, not `/D`, so Git Bash does not rewrite it as a path).
 
-Windows verifies `--version` immediately after compiling. Main-branch pushes touching shipping paths (`src/**`, `vendor/**`, `data/**`, manifests, patches, release scripts) and manual runs perform dry runs uploading artifacts; tag pushes publish the passing main-branch dry-run zips (or build and test from scratch if none exist). Scheduled runs sweep `main` every 2 hours (skipping in seconds when nothing that ships changed since the newest passing run), and the `canary` tag publishes the latest passing zips.
+Windows verifies `--version` immediately after compiling. Pushes to the main branch that touch shipping paths (`src/**`, `vendor/**`, `data/**`, manifests, patches, release scripts) and manual runs perform dry runs that upload artifacts; tag pushes publish the zips of the passing dry run on the main branch (or build and test from scratch if none exist). Scheduled runs sweep `main` every 2 hours (skipping in seconds when nothing that ships changed since the newest passing run), and the `canary` tag publishes the latest passing zips.
 
 ### Verifying a release
 
@@ -73,7 +73,7 @@ cargo test --release         # Runs engine, VM, and process-guard tests
 cargo test --profile iter <name>  # Fast incremental test iteration (root opt-level 0, deps opt-level 2)
 ```
 
-The patched Luau VM (`vendor/luau0-src`), `vendor/mlua-sys`, and Lune's Roblox datatypes (`vendor/lune-roblox`, `vendor/lune-utils`) are vendored in-tree from pinned upstream archives plus `patches/`. Never edit `vendor/` directly—edit `patches/` and run `node tools/vendor.mjs` (verify with `node tools/vendor.mjs --check`). The archives are downloaded into `.cache/vendor/` and checked against their SHA-256; a download that fails on the network or with HTTP 5xx or 429 is tried again after 2, 4 and 8 s, while any other HTTP error and a checksum mismatch fail at once.
+The patched Luau VM (`vendor/luau0-src`), `vendor/mlua-sys`, and Lune's Roblox datatypes (`vendor/lune-roblox`, `vendor/lune-utils`) are vendored in-tree from pinned upstream archives plus `patches/`. Never edit `vendor/` directly; edit `patches/` and run `node tools/vendor.mjs` (verify with `node tools/vendor.mjs --check`). The archives are downloaded into `.cache/vendor/` and checked against their SHA-256; a download that fails on the network or with HTTP 5xx or 429 is tried again after 2, 4 and 8 s, while any other HTTP error and a checksum mismatch fail at once.
 
 **Release profile & Cargo features:**
 - `--release` uses `rust-lld` and Cargo's default ThinLTO across crate codegen units (`lto = false`) for cross-module inlining (~7 s vs. ~12 s incremental rebuilds, 5–25% faster property access; identical floating-point results).
@@ -94,7 +94,7 @@ node tools/vendor.mjs edit              # Edit a mid-series topic in .cache/vend
 
 Useful `bump` flags: `--crate <version>` (switch `luau0-src` crate version if upstream file layout changed) and `--verify` (build, test, and run parity probes afterward).
 
-**Post-bump checklist** (clean rebases don't guarantee new upstream code paths are covered by topic hooks):
+**Post-bump checklist** (clean rebases don't guarantee that new upstream code paths are covered by topic hooks):
 1. Audit upstream diffs touching any file patched by a topic (new call opcodes, allocations, table lookups, or free paths often need corresponding counters/hooks; every new non-opcode `lua_WorkCounters` write must set its bit in `global_State::workdirty`, `27-profile-dirty-mask`; a new entry into the interpreter or a new place that catches errors needs the float mode's set and restore, `19-float-mode`).
 2. If Luau's C API or type tags changed (e.g., Luau 0.747 removing the integer type tag), update `mlua` and `mlua-sys` pins in `Cargo.toml` / `tools/vendor.mjs` (or temporarily bridge with `patches/mlua-sys.patch`).
 3. Refresh live Roblox client Luau FFlags (`data/luau-flags.json`) and re-vendor: `node tools/luau-flags.mjs`.
@@ -104,4 +104,4 @@ Useful `bump` flags: `--crate <version>` (switch `luau0-src` crate version if up
 7. Update downstream pins (`roblox-engine-emulator`, `luau0-src`, `mlua-sys`) in dependent crates (`rur`) and run their checks.
 8. Update version entries in `THIRD_PARTY_NOTICES.md`.
 
-A daily GitHub Actions workflow (`.github/workflows/luau-upstream.yml` → `node tools/luau-release.mjs`) tracks upstream Luau and live Roblox client releases, keeping one open tracking issue with conflict diagnostics and this checklist (test locally with `node tools/luau-release.mjs --dry-run`).
+A daily GitHub Actions workflow (`.github/workflows/luau-upstream.yml` → `node tools/luau-release.mjs`) tracks upstream Luau and live Roblox client releases and keeps one open tracking issue with conflict diagnostics and this checklist (test locally with `node tools/luau-release.mjs --dry-run`).
