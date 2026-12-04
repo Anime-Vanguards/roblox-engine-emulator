@@ -22,6 +22,7 @@ mod boxes;
 mod contacts;
 mod cylinder;
 mod cooked;
+mod framed;
 mod poly;
 mod proximity;
 pub(crate) use proximity::{closest_features, point_cast, point_cast_axis, proximity, query_primitive, Proximity};
@@ -34,6 +35,7 @@ mod differential;
 #[cfg(test)]
 mod tests;
 
+pub use framed::round_to_faces;
 pub use poly::Hull;
 pub(super) use boxes::BoxEdge;
 
