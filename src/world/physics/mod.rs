@@ -1057,6 +1057,17 @@ impl Physics {
         self.driven_bodies.clear();
         self.islands.begin(self.bodies.meta.len(), &self.bodies.awake);
         if self.next_generation() {
+            // The Humanoid rules of the legacy path below hold here too: in both moving-jump captures the active
+            // controller updated every fine tick, and impulse transfer holds its delta for two fine ticks on an
+            // anchored support. On 60 Hz steps a walking HumanoidRootPart gained a quarter of its drive per frame.
+            for connection in &self.sources.connections {
+                if state.dom.get(connection.owner).is_none_or(|obj| Some(obj.class) != self.names.humanoid) { continue; }
+                let [body, partner] = connection.bodies;
+                if !frame.fixed && body != partner && self.bodies.live(partner) && self.bodies.inv_mass[partner] == 0.0 {
+                    self.bodies.drive_samples.anchored_support(body, frame.schedule.first);
+                }
+                self.sources.requested_rates.push((connection.bodies, 1));
+            }
             self.nextgen_rates(frame);
             self.bodies.drive_samples.select(&self.bodies.meta, frame.schedule.first);
             return;
