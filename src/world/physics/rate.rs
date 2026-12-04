@@ -111,13 +111,11 @@ impl super::Physics {
                 } else { clock.rejoin_after(frame.schedule.first, previous) };
         }
         // CONSTRAINTS-B-O stiff-spring births, candidate (`REE_CORE_O_ON=spring-birth`): a spring's island takes the
-        // birth schedule of its earliest-born mobile end until it is back on the frame grid. It assumes the 4-tick
-        // phase of the frame grid, so it leaves alone a body whose rate change is still pending or off that phase,
-        // other than the one its own third frame set.
+        // birth schedule of its earliest-born mobile end until it is on the four-tick grid. The schedule replaces the
+        // body's own birth hold (single ticks to the grid) and leaves alone any other rate change that is still pending
+        // or off the grid.
         let springs = &self.sources.correction_rates.inputs.springs;
         if springs.is_empty() || !super::core_o_on("spring-birth") { return; }
-        // `spring-birth-a` also selects NEXTGEN-MEASURE's variant A for residues 1 and 2 (no deferred step).
-        let deferred = !super::core_o_on("spring-birth-a");
         let mut births: Vec<(super::body::BodyId, usize)> = Vec::new();
         for &[a, c] in springs {
             for id in [a, c] {
@@ -130,9 +128,10 @@ impl super::Physics {
             let root = islands.root(id);
             let Some(born) = births.iter().filter(|&&(r, _)| r == root).map(|&(_, born)| born).min() else { continue };
             let m = &mut bodies.meta[id];
-            let (first, own) = (frame.schedule.first, super::rows::spring_birth_change(born));
-            if m.rate_change.is_some_and(|change| (change.tick > first || change.tick & 3 != 0) && !(change == own && change.tick <= first)) { continue; }
-            let Some(clock) = super::rows::spring_birth(born, frame.schedule.first, deferred) else { continue };
+            let first = frame.schedule.first;
+            let (birth, own) = (super::rows::RateChange { tick: (born & !3) + 4, before: 1 }, super::rows::spring_birth_change(born));
+            if m.rate_change.is_some_and(|change| change != birth && change != own && (change.tick > first || change.tick & 3 != 0)) { continue; }
+            let Some(clock) = super::rows::spring_birth(born, first) else { continue };
             m.stride = clock.stride;
             m.rate_change = clock.rate_change;
             m.source_change = clock.source_change;
