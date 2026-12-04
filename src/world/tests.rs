@@ -4866,8 +4866,8 @@ fn link_changes_pay_for_their_assembly_once_a_frame() {
 /// Link changes in a large assembly walk none of it: 500 rounds of disabling and enabling a leaf's weld (each a different leaf),
 /// anchoring and unanchoring it and reading the hub's and the leaf's AssemblyRootPart, on an anchored hub welded to 5,000 parts
 /// and the weld toggles and reads on an unanchored one, take about the host time they take on a hub welded to one part, as a
-/// playing client's later changes in a frame cost the same at any size. Each change used to walk the whole assembly again (1 to
-/// 2.5 ms at 5,000).
+/// playing client's later changes in a frame cost the same at any size (each hub's fastest of 9 rounds, taken in turn). Each change
+/// used to walk the whole assembly again (1 to 2.5 ms at 5,000).
 #[test]
 fn link_changes_in_a_large_assembly_walk_none_of_it() {
     let (lua, engine) = start_play();
@@ -4919,14 +4919,17 @@ fn link_changes_in_a_large_assembly_walk_none_of_it() {
     for (big, small) in [("Big", "Small"), ("BigFree", "SmallFree")] {
         call(&lua, &engine, &changes, (big, 20usize));
         call(&lua, &engine, &changes, (small, 20usize));
-        let (mut large, mut lone) = (0.0, 0.0);
-        for _ in 0..3 {
-            (large, lone) = (time(big, 500), time(small, 500));
-            if large < 2.0 * lone + 0.05 {
-                break;
-            }
+        // (the two hubs' rounds in turn, each hub's fastest kept: a busy machine stretches rounds of either hub, and 3 to 5 builds
+        // beside it stretched one big round to 0.139 s against a 0.13 s bound; a walk of the whole assembly costs every round, the
+        // fastest too)
+        let (mut large, mut lone) = (f64::INFINITY, f64::INFINITY);
+        for _ in 0..9 {
+            large = large.min(time(big, 500));
+            lone = lone.min(time(small, 500));
         }
-        assert!(large < 2.0 * lone + 0.05, "{big}: 500 rounds of link changes took {large:.3} s of host time with 5,001 parts, {lone:.3} s with 2");
+        // (the big hub's own extra work is about 3.1 to 3.2 times the lone one's even in its fastest round: 10.9 ms against 3.5;
+        // kept components dropped at every change took 14,849 ms)
+        assert!(large < 4.0 * lone + 0.02, "{big}: 500 rounds of link changes took {:.1} ms of host time (the fastest of 9 rounds) with 5,001 parts, {:.1} ms with 2", large * 1000.0, lone * 1000.0);
     }
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
@@ -6451,8 +6454,8 @@ fn a_mass_read_after_a_leaf_rejoins_its_walks_middle_walks_nothing() {
 /// AssemblyMass reads after link changes add up nothing again: 500 rounds of a leaf's weld disabled and enabled (each a different
 /// leaf, all over the hub's list), each change followed by the hub's and another leaf's AssemblyMass, on an anchored hub welded to
 /// 5,000 parts take about the host time they take on a hub welded to 2, as a playing client's mass read after a link change of an
-/// anchored assembly costs the same at any size (0.3 to 1.1 us at 1,000 to 10,000 parts), the big hub's rounds and the small hub's
-/// in turn (up to three tries). Each read after a change worked the mass out from every part (0.6 ms at 10,000).
+/// anchored assembly costs the same at any size (0.3 to 1.1 us at 1,000 to 10,000 parts), each hub's fastest of 9 rounds, taken in
+/// turn. Each read after a change worked the mass out from every part (0.6 ms at 10,000).
 #[test]
 fn mass_reads_after_link_changes_add_up_nothing_again() {
     let (lua, engine) = start_play();
@@ -6494,7 +6497,6 @@ fn mass_reads_after_link_changes_add_up_nothing_again() {
         "#,
     );
     let changes = compile(&lua, &engine, "local Name, Rounds = ...; shared.Changes(Name, Rounds)");
-    // (the big hub's rounds and the small hub's in turn, so whatever else the host does weighs on both alike; up to three tries)
     let time = |name: &str, rounds: usize| {
         let start = std::time::Instant::now();
         call(&lua, &engine, &changes, (name, rounds));
@@ -6502,14 +6504,17 @@ fn mass_reads_after_link_changes_add_up_nothing_again() {
     };
     call(&lua, &engine, &changes, ("Big", 20usize));
     call(&lua, &engine, &changes, ("Small", 20usize));
-    let (mut large, mut small) = (0.0, 0.0);
-    for _ in 0..3 {
-        (large, small) = (time("Big", 500), time("Small", 500));
-        if large < 2.0 * small + 0.05 {
-            break;
-        }
+    // (the two hubs' rounds in turn, each hub's fastest kept: a busy machine stretches rounds of either hub, and three builds beside
+    // it stretched one big round to 0.172 s where the small one took 0.059; a mass worked out from every part costs every round, the
+    // fastest too)
+    let (mut large, mut small) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..9 {
+        large = large.min(time("Big", 500));
+        small = small.min(time("Small", 500));
     }
-    assert!(large < 2.0 * small + 0.05, "500 rounds of link changes and mass reads took {large:.3} s of host time with 5,001 parts, {small:.3} s with 3");
+    // (the big hub's own extra work is about 3.4 times the small one's even in its fastest round: 9.8 ms against 2.8; masses
+    // worked out from every part took 6,390 ms)
+    assert!(large < 4.0 * small + 0.02, "500 rounds of link changes and mass reads took {:.1} ms of host time (the fastest of 9 rounds) with 5,001 parts, {:.1} ms with 3", large * 1000.0, small * 1000.0);
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
 
