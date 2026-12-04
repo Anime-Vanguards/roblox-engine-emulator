@@ -489,7 +489,14 @@ impl NextGen {
             if solved[0] && solved[1] { islands.join(i, j); }
         }
         contacts.retained.retain(|entry| !entry.used);
+        let mut pivot = 0u8;
         for (index, row) in rows.iter_mut().enumerate() {
+            // A pivot's three world-axis point rows (Row::pivot) start from the multiplier they carried: Studio 0.749's
+            // hundred-link chain matches its PCR counts on starts 2–4 only with the previous force (NEXTGEN-MEASURE,
+            // CONSTRAINTS-A); the emitter rescales the impulse when the step's width changes.
+            if row.pivot_start { pivot = 3; }
+            let in_pivot = pivot > 0;
+            pivot = pivot.saturating_sub(1);
             let [a, b] = row.bodies;
             if !row.valid() || !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world || bodies.meta[a].held || bodies.meta[b].held
                 || !bodies.meta[a].prepared && !bodies.meta[b].prepared || (bodies.inv_mass[a] == 0.0 && bodies.inv_mass[b] == 0.0) {
@@ -568,6 +575,7 @@ impl NextGen {
                 eq.target = -eq.target;
                 for x in eq.j.iter_mut().flatten() { *x = -*x; }
             }
+            if in_pivot && row.error.is_some() && eq.kind == Kind::Bounded { eq.mu = f64::from(row.impulse); }
             if solved[0] && solved[1] { islands.join(a, b); }
             self.eqs.push(eq);
         }
@@ -759,12 +767,11 @@ impl NextGen {
             let w = Self::inverse_mass(local, eq);
             let effective = if w > 0.0 { 1.0 / w } else { 0.0 };
             if eq.joint {
-                // ρ = max(PenaltyScaling·μ̄, Penalty·|λ_prev|/240²); the multiplier starts at zero (NEXTGEN-MEASURE: hanging
-                // chains of 2 to 8 bodies, mass ratios 0.01 to 100, 240 and 60 Hz).
+                // ρ = max(PenaltyScaling·μ̄, Penalty·|λ_prev|/240²) (NEXTGEN-MEASURE: hanging chains of 2 to 8 bodies, mass
+                // ratios 0.01 to 100, 240 and 60 Hz). The multiplier starts at zero except on a pivot's point rows.
                 let _ = effective;
                 eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
                 eq.alpha = if eq.mass > 0.0 { JOINT_COMPLIANCE / eq.mass } else { JOINT_COMPLIANCE * w };
-                eq.mu = 0.0;
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
                 // within the step, plus its weight (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an

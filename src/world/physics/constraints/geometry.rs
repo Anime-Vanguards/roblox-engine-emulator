@@ -30,6 +30,8 @@ pub(super) struct Warm {
     previous_scalars: u16,
     scalars: u16,
     scalar_impulses: [f32; Scalar::Friction as usize + 1],
+    /// The step width the pivot's point impulses were solved over (Next Generation solver).
+    pub point_dt: f32,
 }
 
 impl Warm {
@@ -172,6 +174,14 @@ impl Pair {
             // two-stud gap. The relative cap is 1.2 studs on this step, 0.3 at 240 Hz.
             let cap = 72.0 * self.dt;
             let error = error.clamp_length_max(cap);
+            // The point rows carry force across physical starts: rescale the impulse when the width changes (Studio
+            // 0.749 horizontal chain, the first 1/240 to 1/60 start: 20/28 PCR counts with force, 5/28 with impulse).
+            let previous = std::mem::replace(&mut rows.warm.point_dt, self.dt);
+            if previous != self.dt {
+                let scale = if previous > 0.0 { self.dt / previous } else { 0.0 };
+                let first = rows.warm.count;
+                for impulse in rows.warm.impulses.iter_mut().skip(first).take(3) { *impulse *= scale; }
+            }
             for (mut row, distance) in Row::pivot(self.bodies, midpoint).into_iter().zip(error.to_array()) {
                 row.position_cap = Some(cap);
                 rows.lock_error(row, POINT, distance);
