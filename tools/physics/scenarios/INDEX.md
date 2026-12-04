@@ -920,6 +920,9 @@
 | `workspace-settings/touchgroups-pass-through` | Blocks in a group that does not collide with the slab's group fall through it; a CanCollide-off block falls through beside them as a control. Capture with --touches-use-collision-groups on and off to see which Touched events fire. | `touch`, `collision-groups`, `touches-use-collision-groups` |
 | `joint-breaks/weld-c0-write-flight` | Joint frames rewritten under motion: a spinning Weld pair in flight has C0 moved at PH20 and C1 turned at PH40, and a Motor6D-held arm on a resting body has its C0 swung at PH60 while it carries a block. | `weld`, `motor6d`, `joints` |
 | `mesh-shapes/mesh-on-mesh-precise` | Two free L-shaped meshes fall onto each other, as PreciseConvexDecomposition in one lane and as Hull in the other, so the upper L lands in the lower L's inner corner and both settle. | `mesh`, `editable-mesh`, `concave` |
+| `constraint-props/rope-light-carrier-anchored` | As rope-light-carrier, but the 0.45-stud cable cube is anchored, so one exactly taut rope carries the 2.47-mass deck alone; all non-colliding. | `rope`, `bridge`, `cable` |
+| `constraint-props/rope-light-carrier-hinged` | Two rope-light-carrier rigs side by side whose decks are joined by a hinge along their shared edge, as neighbouring bridge decks are, so the cable cubes share an island with a hinge; all non-colliding. | `rope`, `bridge`, `cable` |
+| `constraint-props/rope-light-carrier` | An anchored hook holds a 0.45-stud cable cube on an exactly taut rope, and the cube holds a 1.96x0.45x4 deck on a second exactly taut rope; all non-colliding. Probes how hard a light carrier catches a heavy load in the first steps. | `rope`, `bridge`, `cable` |
 
 ## Minimized fuzz regressions
 
