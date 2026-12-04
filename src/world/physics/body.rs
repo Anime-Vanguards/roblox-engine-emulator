@@ -233,6 +233,14 @@ fn trapezoidal_turn(spin: Vec3, momentum: Vec3, inverse: Mat3, dt: f32, explicit
     best
 }
 
+/// The same axis, the angle times `fraction`. Reads the angle with atan2: acos(w) loses the small turns.
+fn scale_turn(turn: Quat, fraction: f32) -> Quat {
+    let vector = turn.xyz();
+    let sine = vector.length();
+    if sine == 0.0 { return turn; }
+    Quat::from_axis_angle(vector / sine, 2.0 * sine.atan2(turn.w) * fraction)
+}
+
 /// Studio 0.749 Next Generation turns a step below 0.01 rad by atan(angle) about the same axis, the first-order rotation
 /// (R + h[w]R, orthonormalised), and a larger step by the angle itself. angular-velocity-limits `world` (60 Hz, spin along
 /// (1, 1, 1)) fits atan to 5e-10 on frames 2-6 (step 0.00397-0.00972 rad) and the exact angle to 8e-10 from frame 7
@@ -291,6 +299,8 @@ pub(super) struct Bodies {
     /// The world steps with the Next Generation solver: a pose-corrected link turns by the settled turn, and
     /// [`trapezoidal_turn`] converges its root.
     pub next_generation: bool,
+    /// While set above the pose step, the whole step a trimmed turn is integrated over ([`Bodies::integrate_trimmed_pose`]).
+    turn_dt: f32,
 }
 
 #[inline(always)]
@@ -534,6 +544,17 @@ impl Bodies {
         self.integrate_pose_from(id, self.pos[id], dt, dt);
     }
 
+    /// A step that a faster start in the same callback cuts to `dt` of its `step_dt`. Studio 0.749 turns a free
+    /// trapezoid body over the whole old step and keeps the fraction dt / step_dt of that turn. r1126-block f4-f5 (a
+    /// Torque spin-up promoted from 60 to 120 Hz, with 1.5 old impulses) fits that to 1.0e-3 of the rotation matrix, where
+    /// a half-width trapezoid is 1.5e-2 off. The fraction is sharp (0.49 and 0.51 are 1.0e-2 and 7.9e-3 off).
+    pub fn integrate_trimmed_pose(&mut self, id: BodyId, dt: f32, step_dt: f32) {
+        let whole = self.next_generation && step_dt > dt && std::env::var_os("REE_TRIM_TURN_OFF").is_none();
+        self.turn_dt = if whole { step_dt } else { 0.0 };
+        self.integrate_pose_from(id, self.pos[id], dt, dt);
+        self.turn_dt = 0.0;
+    }
+
     /// Under NextGen the physical part of a pose-corrected turn is the implicit trapezoid of a free part
     /// ([`crate::world::gravity::settled_turn`]).
     pub fn integrate_pose_from(&mut self, id: BodyId, origin: Vec3, position_dt: f32, dt: f32) {
@@ -549,7 +570,11 @@ impl Bodies {
                 if self.correction.spin[id] == Vec3::ZERO {
                     let deflection = self.inv_inertia[id] * spin.cross(momentum) * (0.5 * dt * dt);
                     if deflection.length_squared() > 1e-12 {
-                        turn = trapezoidal_turn(spin, momentum, self.inv_inertia[id], dt, turn, if self.next_generation { 8 } else { 2 });
+                        let corrections = if self.next_generation { 8 } else { 2 };
+                        turn = if self.turn_dt > dt {
+                            let whole = Quat::from_scaled_axis(spin * self.turn_dt);
+                            scale_turn(trapezoidal_turn(spin, momentum, self.inv_inertia[id], self.turn_dt, whole, corrections), dt / self.turn_dt)
+                        } else { trapezoidal_turn(spin, momentum, self.inv_inertia[id], dt, turn, corrections) };
                     }
                 } else {
                     // In articulation-frames the pose correction rotates the already projected spin.

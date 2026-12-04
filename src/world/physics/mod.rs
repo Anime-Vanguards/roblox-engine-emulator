@@ -1599,7 +1599,7 @@ impl Physics {
                     if pair_translations && stride == 1 && b.meta[id].pair_epoch != b.pair_epoch
                         && let Some(origin) = humanoid::translation::completed(state, id, tick.index) {
                         b.integrate_pose_from(id, origin, 2.0 * pose_dt, pose_dt);
-                    } else { b.integrate_pose(id, pose_dt); }
+                    } else { b.integrate_trimmed_pose(id, pose_dt, dt); }
                     b.meta[id].through = substep + pose_width;
                     if !escaped && substep + pose_width < steps && (b.meta[id].contact || b.meta[id].constrained) {
                         escaped = self.broad.escaped(b, id, pose_dt, g);
