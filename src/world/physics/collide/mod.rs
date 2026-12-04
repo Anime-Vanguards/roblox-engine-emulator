@@ -20,6 +20,7 @@ use glam::{Mat3, Vec3};
 mod sphere;
 mod boxes;
 mod contacts;
+mod cores;
 mod cylinder;
 mod cooked;
 mod framed;
@@ -35,6 +36,7 @@ mod differential;
 #[cfg(test)]
 mod tests;
 
+pub use cores::collide_rounded;
 pub use framed::round_to_faces;
 pub use poly::Hull;
 pub(super) use boxes::BoxEdge;

@@ -1,5 +1,5 @@
 use glam::Vec3;
-use super::{body::Bodies, broad::Pair, collide::{BoxEdge, Manifold, Pose, Shape, collide_nextgen}, solver::{MARGIN, SLOP}};
+use super::{body::Bodies, broad::Pair, collide::{BoxEdge, Manifold, Pose, Shape, collide_rounded}, solver::{MARGIN, SLOP}};
 
 #[derive(Clone, Copy)]
 pub(super) struct Material {
@@ -52,7 +52,7 @@ impl Cache {
 
     /// `nextgen_manifold` at a given margin (a held contact's `HELD_MARGIN`).
     pub fn nextgen_manifold_with(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
-        if !collide_nextgen(a, pa, b, pb, margin, out) {
+        if !collide_rounded(a, pa, b, pb, margin, out) {
             self.nextgen_edge = Default::default();
             return false;
         }
