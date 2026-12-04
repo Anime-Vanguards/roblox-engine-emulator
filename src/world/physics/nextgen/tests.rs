@@ -517,7 +517,7 @@ fn nextgen_direct_two_body_matches_roblox_plane_pair_bits() {
         }
         (a, b)
     };
-    assert_eq!(solve(4), (-0.999_998_868f32, -0.999_998_927f32));
+    assert_eq!(solve(4), (-0.99999887f32, -0.9999989f32));
     assert_eq!(solve(6), solve(4));
-    assert_eq!(solve(3), (-0.999_998_808f32, -0.999_998_987f32));
+    assert_eq!(solve(3), (-0.9999988f32, -0.999999f32));
 }

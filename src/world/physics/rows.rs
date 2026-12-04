@@ -1212,7 +1212,8 @@ mod clock_tests {
         // Studio 0.749 stepping-stiff-spring, creation residues 0-3: the body is born at the world phase, frames start
         // there every four ticks, and each frame runs the steps that start in it.
         // (tick, width) of each start, then the widths each frame runs.
-        let expected: [(&[(usize, usize)], &[&[usize]]); 4] = [
+        type Birth = (&'static [(usize, usize)], &'static [&'static [usize]]);
+        let expected: [Birth; 4] = [
             (&[(0, 1), (1, 1), (2, 2), (4, 4), (8, 4), (12, 4)], &[&[1, 1, 2], &[4], &[4], &[4]]),
             (&[(1, 1), (2, 2), (4, 2), (6, 2), (8, 4), (12, 4), (16, 4)], &[&[1, 2, 2], &[2, 4], &[4], &[4]]),
             (&[(2, 1), (3, 1), (4, 2), (6, 2), (8, 4), (12, 4), (16, 4)], &[&[1, 1, 2], &[2, 4], &[4], &[4]]),
