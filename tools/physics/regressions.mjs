@@ -152,18 +152,27 @@ export function regressionLines(found) {
 	return found.map(r => `${r.name}: ${r.kind} ${shown(r.base)} → ${shown(r.candidate)}`);
 }
 
-// node tools/physics/regressions.mjs <base board dir or scoreboard.json> <candidate board> [--explained <file>]
-// Lists the candidate's regressions against the base and exits 1 on any its file does not explain.
+// node tools/physics/regressions.mjs <base board dir or scoreboard.json> <candidate board> [--explained <file>]...
+// Lists the candidate's regressions against the base. Exits 1 on any the files (one per package, so a batch passes
+// each entry's) do not explain, and 2 when it cannot compare: boards from another solver, Studio pin or score version
+// (a scorer change starts a new baseline), or a missing or broken file. Only 1 means the candidate regressed.
 if (process.argv[1] && (await import("node:path")).resolve(process.argv[1]) === (await import("node:url")).fileURLToPath(import.meta.url)) {
 	const fs = await import("node:fs"), path = await import("node:path");
-	const args = process.argv.slice(2), at = args.indexOf("--explained");
-	const explainedFile = at < 0 ? null : args.splice(at, 2)[1];
-	if (args.length !== 2) throw new Error("Usage: node tools/physics/regressions.mjs <base board> <candidate board> [--explained <file>]");
-	const [base, candidate] = args.map(p => JSON.parse(fs.readFileSync(fs.statSync(p).isDirectory() ? path.join(p, "scoreboard.json") : p, "utf8")));
-	if ((base.solver ?? "legacy") !== (candidate.solver ?? "legacy") || base.studio !== candidate.studio || (base.scoreVersion ?? 1) !== (candidate.scoreVersion ?? 1))
-		throw new Error("The boards must use the same solver, Studio pin and score version.");
+	const args = process.argv.slice(2), explainedFiles = [];
+	for (let at; (at = args.indexOf("--explained")) >= 0;) explainedFiles.push(args.splice(at, 2)[1]);
+	let base, candidate, explainedText;
+	try {
+		if (args.length !== 2 || explainedFiles.some(f => !f)) throw new Error("Usage: node tools/physics/regressions.mjs <base board> <candidate board> [--explained <file>]...");
+		[base, candidate] = args.map(p => JSON.parse(fs.readFileSync(fs.statSync(p).isDirectory() ? path.join(p, "scoreboard.json") : p, "utf8")));
+		if ((base.solver ?? "legacy") !== (candidate.solver ?? "legacy") || base.studio !== candidate.studio || (base.scoreVersion ?? 1) !== (candidate.scoreVersion ?? 1))
+			throw new Error("The boards must use the same solver, Studio pin and score version.");
+		explainedText = explainedFiles.map(f => fs.readFileSync(f, "utf8")).join("\n");
+	} catch (error) {
+		console.error(`regressions.mjs: not compared: ${error.message}`);
+		process.exit(2);
+	}
 	const found = regressions(candidate.rows, base.rows);
-	const explained = explainedFile ? explainedRegressions(found, fs.readFileSync(explainedFile, "utf8")) : [];
+	const explained = explainedRegressions(found, explainedText);
 	const open = found.filter(r => !explained.includes(r.name + ": " + r.kind));
 	regressionLines(found).forEach((line, j) => console.log((explained.includes(found[j].name + ": " + found[j].kind) ? "  explained: " : "  ") + line));
 	const skipped = reason => new Set(found.notComparable.filter(r => r.reason === reason).map(r => r.name)).size;

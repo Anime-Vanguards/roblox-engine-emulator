@@ -1645,6 +1645,33 @@ test("a package explains a regression by scene or by scene and kind", () => {
 	assert.deepEqual(explainedRegressions(found, "# CORE: the turn rate\r\na/turn\na/jump: peak rotation  # the yaw\n\n"), ["a/jump: peak rotation", "a/turn: earlier divergence"]);
 });
 
+test("regressions.mjs exits 1 only for an unexplained regression, takes a batch's explained files, and exits 2 when it cannot compare", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "regressions-cli-"));
+	try {
+		const row = (name, position) => ({ name, status: "diverged", first: { frame: 10 }, max: { position, rotation: 1 } });
+		const board = (file, rows, extra = {}) => { const p = path.join(dir, file); fs.writeFileSync(p, JSON.stringify({ solver: "nextgen", studio: "0.749", scoreVersion: 3, rows, ...extra })); return p; };
+		const base = board("base.json", [row("a/one", 0.05), row("a/two", 0.05)]);
+		const candidate = board("candidate.json", [row("a/one", 2), row("a/two", 2)]);
+		const why = (file, text) => { const p = path.join(dir, file); fs.writeFileSync(p, text); return p; };
+		const cli = (...args) => spawnSync(process.execPath, [path.join(here, "regressions.mjs"), ...args], { encoding: "utf8" });
+		assert.equal(cli(base, base).status, 0);
+		assert.equal(cli(base, candidate).status, 1);
+		assert.equal(cli(base, candidate, "--explained", why("one.txt", "a/one\n")).status, 1);
+		const both = cli(base, candidate, "--explained", why("one.txt", "a/one\n"), "--explained", why("two.txt", "a/two: peak position\n"));
+		assert.equal(both.status, 0, both.stdout + both.stderr);
+		assert.match(both.stdout, /2 regressions, 0 unexplained/);
+		// A scorer change, another solver or a missing file is no regression: the train must not revert on it.
+		for (const args of [[base, board("v4.json", [row("a/one", 2)], { scoreVersion: 4 })], [base, board("legacy.json", [], { solver: "legacy" })],
+			[base, path.join(dir, "missing.json")], [base, candidate, "--explained", path.join(dir, "missing.txt")], [base, candidate, "--explained"]]) {
+			const run = cli(...args);
+			assert.equal(run.status, 2, run.stderr);
+			assert.match(run.stderr, /not compared/);
+		}
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("a peak over a shorter window than the base's still regresses; one over a longer window is not compared", () => {
 	const row = (coverage, position) => ({ name: "a/x", status: "diverged", first: { frame: 5 }, max: { position, rotation: 0 }, ...(coverage ? { timeCoverage: coverage } : {}) });
 	assert.equal(regressions([row("partial", 1)], [row(null, 0.1)]).length, 1);
