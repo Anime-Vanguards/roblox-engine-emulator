@@ -24,9 +24,9 @@ Additional demo: [second cutscene from the same game](docs/media/cutscene-2.mp4)
 - **UI renderer foundation:** [roblox-ui-renderer](https://github.com/Anime-Vanguards/roblox-ui-renderer) (`rur`) builds on `ree`, layering GUI layout, text shaping, input, and scene export on top via the engine's extension hooks ([docs/engine.md](docs/engine.md)). (`ree` was extracted from `rur` on 2026-10-10.)
 - **Headless 3D recording (`ree record`):** Runs a Luau harness against a project and writes a deterministic scene + timeline recording that `ror` renders as stills or video.
 - **Paired client + server (`ree run --run-context loopback`):** Runs a server and its client in a single process with live instance replication and remotes between them ([docs/engine.md](docs/engine.md#loopback-run-context---run-context-loopback-srcloopback)).
-- **Roblox API metadata for tools:** The crate's `reflection` module reads Studio's classes, members and enums on their own: each property's Properties-panel category, deprecation messages, permits and security capabilities, parameters with their types and defaults, return types, and rbx-dom's tags and serialization, with members listed in a stable order, for editors, documentation generators and linters ([docs/api.md](docs/api.md#class-member-and-enum-metadata)).
+- **Roblox API metadata for tools:** Editors, documentation generators and linters can read Studio's classes, members and enums through the crate's `reflection` module, with no `Engine` needed: each property's Properties-panel category, deprecation messages, permits and security capabilities, parameters with their types and defaults, return types, and rbx-dom's tags and serialization, with members listed in a stable order ([docs/api.md](docs/api.md#class-member-and-enum-metadata)).
 
-Every script-visible behavior is calibrated against Roblox Studio (or follows official Roblox documentation where not yet measured); [docs/engine.md](docs/engine.md) serves as the engine contract.
+Every script-visible behavior is calibrated against Roblox Studio (or follows official Roblox documentation where not yet measured); [docs/engine.md](docs/engine.md) is the engine contract.
 
 ## Quick start
 
@@ -40,7 +40,7 @@ ree = "Anime-Vanguards/roblox-engine-emulator@0.1.0"
 
 > Use Rokit 1.0+ on Linux and macOS. Rokit 0.2.x cannot locate `ree` there because the binary name differs from the repository name.
 
-Need bleeding-edge `main` between releases? Grab `ree-canary-<os>-<arch>.zip` from the nightly [canary](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases/tag/canary) prerelease (untested as a release and may break).
+For a build of `main` between releases, download `ree-canary-<os>-<arch>.zip` from the nightly [canary](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases/tag/canary) prerelease. It is not tested as a release and may break.
 
 Release binaries run standalone: caches go to `RUR_STATE_DIR`, else `RUR_CACHE_DIR`, else your per-user `ree` cache directory, and `--repo` refers only to input data. `--version`, `--help`, and stateless commands work without a cache folder. See [docs/building.md](docs/building.md#release-binaries) for state paths, requirements, and provenance verification.
 
@@ -88,7 +88,7 @@ To run against a Rojo-structured project (`<root>/<Service>/...`), pass `--roots
 ree run --harness Probe.luau --roots "game/shared;game/src"
 ```
 
-Or mount the place a Rojo project file describes (a `DataModel` tree whose `$path`s map folders into services, as roblox-ts and Rojo games have) with `--rojo` ([docs/cli.md](docs/cli.md#engine-options)):
+Or pass a Rojo project file to `--rojo` to mount the place it describes, a `DataModel` tree whose `$path`s map folders into services, as roblox-ts and Rojo games have ([docs/cli.md](docs/cli.md#engine-options)):
 
 ```sh
 ree run --harness Probe.luau --rojo default.project.json
@@ -122,7 +122,7 @@ ree profile view what-if/nested-keys
 
 <img src="docs/media/profile-view-compare.webp" width="100%" alt="The profile viewer's Compare view: two table layouts' cost by input size on a log-log plot, the second over the first by size, and every measured figure of one against the other">
 
-Export any viewer tab headlessly to PNG, SVG, or plain text (deterministic across machines—useful for PRs and agents):
+Export any viewer tab headlessly to PNG, SVG, or plain text. The output is deterministic across machines, which makes it useful in PRs and for agents:
 
 ```sh
 ree profile render out/leaderboard --out view.png
@@ -132,15 +132,15 @@ See [docs/cli.md](docs/cli.md#the-profile-viewer) for all views, keybindings, an
 
 ## Documentation
 
-- [Building](docs/building.md) — Release binaries, build requirements, Cargo features, mimalloc, and updating Luau.
-- [Command line](docs/cli.md) — `run`, `record`, `serve`, harnesses and `Context`, engine flags, guards, animations, profiling, what-if comparisons, and environment variables.
-- [Rust API](docs/api.md) — Embedding `roblox_engine_emulator`, writing custom layers/extensions, reading class and member metadata, and Cargo git dependencies.
-- [Engine contract](docs/engine.md) — Internal architecture, Studio-measured rules, recording formats, and known limitations.
-- [Verification](docs/verification.md) & [Source layout](docs/layout.md) — Test suites, parity probes, and repository structure.
+- [Building](docs/building.md): release binaries, build requirements, Cargo features, mimalloc, and updating Luau.
+- [Command line](docs/cli.md): `run`, `record`, `serve`, harnesses and `Context`, engine flags, guards, animations, profiling, what-if comparisons, and environment variables.
+- [Rust API](docs/api.md): embedding `roblox_engine_emulator`, writing custom layers/extensions, reading class and member metadata, and Cargo git dependencies.
+- [Engine contract](docs/engine.md): internal architecture, Studio-measured rules, recording formats, and known limitations.
+- [Verification](docs/verification.md) & [Source layout](docs/layout.md): test suites, parity probes, and repository structure.
 
 ## Status
 
-Used daily by its maintainers to run UI and VFX code offline, with Windows as the primary development platform. Prebuilt releases are compiled and smoke-tested on Windows `x86_64`, Linux `x86_64`, and macOS `arm64` before publishing. The Rust library API is not yet stable—pin to a release tag or commit.
+Its maintainers use `ree` daily to run UI and VFX code offline, and Windows is the primary development platform. Prebuilt releases are compiled and smoke-tested on Windows `x86_64`, Linux `x86_64`, and macOS `arm64` before publishing. The Rust library API is not yet stable, so pin a release tag or commit.
 
 For gaps and unemulated features (for example, physics beyond free fall and the default `Animate` script), see [docs/engine.md](docs/engine.md#known-limitations) and [docs/cli.md](docs/cli.md#what-is-not-simulated).
 

@@ -6,14 +6,14 @@ Thanks for contributing. This guide covers how pull requests are merged, how to 
 
 This public repository is published from an internal repository via an automated sync tool, so `main` only advances through sync commits.
 
-Open pull requests here as usual. Once approved, a maintainer imports your diff internally; the next sync pushes it back to public `main` with you preserved as the author and closes your PR with a `"Landed in ..."` link.
+Open pull requests here as usual. Once your PR is approved, a maintainer imports your diff internally; the next sync pushes it back to public `main` with you preserved as the author and closes your PR with a `"Landed in ..."` link.
 
 ## Before you open a PR
 
 - **Small fixes** (typos, clear bugs with a test): open a PR directly.
 - **Larger changes** (new features, CLI flags, behavior changes, refactors): open an issue first to agree on the approach. Unsolicited large PRs may be closed to avoid wasted work.
 - **Differences from Roblox Studio:** use the "Looks different from Studio" issue template with side-by-side Studio output ([Measuring against Studio](#measuring-against-studio)).
-- **Security problems:** never report publicly—follow [SECURITY.md](SECURITY.md).
+- **Security problems:** never report them publicly; follow [SECURITY.md](SECURITY.md).
 
 Search open issues before filing a duplicate.
 
@@ -37,7 +37,7 @@ Read the relevant section of [docs/engine.md](docs/engine.md) before changing en
 
 - **One focused change per PR.** Split unrelated changes into separate PRs.
 - **Add tests for behavior changes.** Run `cargo test --release` before pushing and note what you ran in the PR.
-- **Match existing style.** Rust uses 4 spaces and long lines with no `rustfmt` config—do **not** run `cargo fmt` across the tree. Luau, JavaScript, and JSON use tabs. Cite the Studio measurement or Roblox doc page in comments explaining engine rules.
+- **Match existing style.** Rust uses 4 spaces and long lines with no `rustfmt` config, so do **not** run `cargo fmt` across the tree. Luau, JavaScript, and JSON use tabs. Cite the Studio measurement or Roblox doc page in comments explaining engine rules.
 - **Update documentation.** Keep `README.md` and `docs/` in sync when flags, outputs, or engine rules change.
 - **Plain commit and PR titles.** One clear sentence describing the change.
 - **Keep the tree clean.** Never commit build outputs, renders, logs, or generated scratch files.
@@ -60,7 +60,7 @@ Never copy code, shaders, tables, or data from Roblox binaries or install direct
 
 ## AI-assisted contributions
 
-AI coding tools are welcome—the maintainers use them heavily as well—under these rules:
+AI coding tools are welcome (the maintainers use them heavily as well) under these rules:
 - **Disclose AI use** in the PR template.
 - **No unattended bulk PRs.** Drive-by batch PRs without a backing issue will be closed without review.
 - **Point agents at [AGENTS.md](AGENTS.md).**
@@ -68,7 +68,7 @@ AI coding tools are welcome—the maintainers use them heavily as well—under t
 
 ## Review process
 
-Issues and PRs receive an initial automated triage/review (usually within an hour), escalating to a maintainer when needed. For bugs or feature requests filed as issues, maintainers handle fixes directly—you don't need to submit a PR.
+Issues and PRs receive an initial automated triage/review (usually within an hour), which escalates to a maintainer when needed. For bugs or feature requests filed as issues, maintainers handle fixes directly, so you don't need to submit a PR.
 
 PRs are screened for security first, then reviewed for quality and fit. Push requested edits to the same PR branch for re-review. Edits to build scripts, CI workflows, dependencies, or agent instructions always require maintainer sign-off.
 
