@@ -521,7 +521,7 @@ fn disjoint_union_contacts_reach_the_measured_support_planes() {
     for (size, direction, support) in [
         (original, Vec3::new(0.4506206, 0.8921187, 0.03263768), 2.720228),
         (Vec3::new(0.72, 0.51, 0.84), Vec3::new(0.4321156, 0.9018164, 0.001813004), 0.3694991),
-        (Vec3::new(2.1, 4.5, 0.9), Vec3::new(0.4548594, 0.8898550, 0.03551047), 2.476745),
+        (Vec3::new(2.1, 4.5, 0.9), Vec3::new(0.4548594, 0.889855, 0.03551047), 2.476745),
     ] {
         let n = direction.normalize();
         let rot = Mat3::from_quat(glam::Quat::from_rotation_arc(Vec3::Y, -n));
