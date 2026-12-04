@@ -104,9 +104,11 @@ impl Rocket {
         let turn = (self.turn_p * forward.cross(aim) - self.turn_d * steering_spin) / 19.0;
         // Studio 0.749 NextGen rocket-wedge: steering alone spun the CornerWedge (0.42, -2.27, 1.96) rad/s
         // on frame 1. The full inertia gives (0.54, -2.16, -0.004); the diagonal of its body-frame
-        // inertia gives (0.45, -2.26, 1.97), error 1.97 -> 0.033 rad/s. A block has no products.
+        // inertia gives (0.45, -2.26, 1.97), error 1.97 -> 0.033 rad/s. The diagonal is read in the
+        // part's own axes: in the body's creation frame a block born turned (FUZZ r1214-block) has
+        // products, and dropping those moved it 0.006 -> 0.066 stud from Studio.
         let impulse = if step.next_generation && std::env::var_os("REE_ROCKET_DIAG_OFF").is_none() {
-            step.diagonal_angular_impulse(a.body, turn * dt)
+            step.diagonal_angular_impulse(a.body, a.pose.rot, turn * dt)
         } else { step.angular_impulse(a.body, turn * dt) };
         Axes { at: At::Angular, ..motion }.apply(rows, impulse);
         let entered = !flight.reached && delta.length_squared() <= self.radius * self.radius;

@@ -501,12 +501,13 @@ impl Bodies {
         r * (self.local_inertia[id] * (r.transpose() * delta_world_spin))
     }
 
-    /// Like `angular_impulse`, but through the diagonal of the body-frame inertia, products dropped.
-    pub fn diagonal_angular_impulse(&self, id: BodyId, delta_world_spin: Vec3) -> Vec3 {
-        let r = self.rot_mat[id];
-        let local = self.local_inertia[id];
+    /// Like `angular_impulse`, but through the diagonal of the inertia read in `frame` (a part's
+    /// world axes), products of inertia dropped.
+    pub fn diagonal_angular_impulse(&self, id: BodyId, frame: Mat3, delta_world_spin: Vec3) -> Vec3 {
+        let r = frame.transpose() * self.rot_mat[id];
+        let local = r * self.local_inertia[id] * r.transpose();
         let diagonal = Mat3::from_diagonal(Vec3::new(local.x_axis.x, local.y_axis.y, local.z_axis.z));
-        r * (diagonal * (r.transpose() * delta_world_spin))
+        frame * (diagonal * (frame.transpose() * delta_world_spin))
     }
 
     pub fn world_body(&self, id: BodyId) -> Body {

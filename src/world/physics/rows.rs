@@ -642,10 +642,10 @@ impl<'a> Step<'a> {
         } else { Vec3::ZERO }
     }
 
-    /// Angular impulse through the diagonal of the body-frame inertia, products of inertia dropped.
-    pub fn diagonal_angular_impulse(&self, body: BodyId, delta_world_spin: Vec3) -> Vec3 {
+    /// Angular impulse through the diagonal of the inertia in `frame`, products of inertia dropped.
+    pub fn diagonal_angular_impulse(&self, body: BodyId, frame: Mat3, delta_world_spin: Vec3) -> Vec3 {
         if self.bodies.live(body) && self.bodies.inv_mass[body] > 0.0 && delta_world_spin.is_finite() {
-            self.bodies.diagonal_angular_impulse(body, delta_world_spin)
+            self.bodies.diagonal_angular_impulse(body, frame, delta_world_spin)
         } else { Vec3::ZERO }
     }
 
