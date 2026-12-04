@@ -1616,3 +1616,25 @@ test("a scene whose truth or source changed between the boards is not compared",
 	assert.equal(regressions([row("t2", "s", 1)], [row("t1", "s", 0.1)]).length, 0);
 	assert.equal(regressions([row("t1", "s2", 1)], [row("t1", "s", 0.1)]).length, 0);
 });
+
+test("two partial rows compare peaks only when the candidate scored no more of the run than the base", () => {
+	const row = (seconds, position) => ({ name: "drop/x", status: "diverged", timeCoverage: "partial", first: { frame: 5 }, max: { position, rotation: 0 }, sides: { server: { alignment: { coverage: "partial", commonSeconds: seconds } } } });
+	const longer = regressions([row(0.7083, 0.904)], [row(0.2083, 0.062)]);
+	assert.equal(longer.length, 0);
+	assert.deepEqual(longer.notComparable.map(r => r.kind), ["peak position"]);
+	assert.equal(regressions([row(0.1833, 1.71)], [row(0.1833, 0.047)]).length, 1);
+	assert.equal(regressions([row(0.1, 1.71)], [row(0.1833, 0.047)]).length, 1);
+});
+
+test("peaks compare group by group over the spans both boards scored", () => {
+	const group = (key, seconds, position) => ({ scheduleKey: "s", worldPhase: key, ticks: 4, result: { alignment: { commonSeconds: seconds }, max: { position, rotation: 0 } } });
+	const row = (groups, position) => ({ name: "drop/y", status: "diverged", timeCoverage: "partial", first: { frame: 8 }, max: { position, rotation: 0 },
+		sides: { server: { alignment: { commonSeconds: groups[0].result.alignment.commonSeconds }, max: { position, rotation: 0 }, birthPhase: { groups } } } });
+	// (two groups scored to frame 42 instead of 12: their 8.5-stud peaks lie where the base never scored)
+	const base = row([group("a", 0.183, 0.0545), group("b", 0.212, 0.0579), group("c", 0.208, 0.0613)], 0.0613);
+	const longer = regressions([row([group("a", 0.183, 0.0545), group("b", 0.713, 8.26), group("c", 0.708, 8.52)], 8.52)], [base]);
+	assert.equal(longer.length, 0);
+	assert.equal(longer.notComparable.length, 1);
+	// (the same spans: a real rise)
+	assert.equal(regressions([row([group("a", 0.183, 0.9), group("b", 0.212, 0.0579), group("c", 0.208, 0.0613)], 0.9)], [base])[0].kind, "peak position");
+});

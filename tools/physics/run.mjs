@@ -1044,7 +1044,8 @@ export async function main(argv) {
 					throw new Error("The previous scoreboard must use the same solver and Studio pin.");
 				reference = {source: prior.build, rows: prior.rows};
 				// (a scene can get much worse and stay diverged: regressions.mjs)
-				report.regressions = { base: prior.build, thresholds: regressionThresholds, rows: regressions(rows, prior.rows) };
+				const found = regressions(rows, prior.rows);
+				report.regressions = { base: prior.build, thresholds: regressionThresholds, rows: found, notComparable: found.notComparable };
 				if (opts.explained) report.regressions.explained = explainedRegressions(report.regressions.rows, fs.readFileSync(path.resolve(opts.explained), "utf8"));
 			} else if (opts.solver === "legacy") reference = latestDiagnostic();
 			report.distributions = scoreDistributions(rows, reference);
