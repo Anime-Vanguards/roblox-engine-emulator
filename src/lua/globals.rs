@@ -932,7 +932,13 @@ fn missing_child_in(lua: &Lua, engine: &Rc<Engine>, parent: InstanceId, name: &[
         // A playing client's PlayerGui holds StarterGui's copies (Roblox copies them when the local
         // player spawns): copied when first looked up, as the edit-mode PlayerGui below. What the
         // client's own boot builds there (rur.json clientGui) is not mounted: that is the whole client.
+        // A loopback client has a server, whose spawn copies them (services/players.rs reset_player_gui) and sends the
+        // copies over, as a client gets them: before the spawn a lookup finds none (WaitForChild waits for the spawn's), and
+        // a copy made here would come twice.
         let Some(player) = engine.world().local_player else { return Ok(None) };
+        if engine.loopback().is_some() {
+            return Ok(None);
+        }
         let is_player_gui = {
             let state = engine.state.borrow();
             let instance = state.dom.at(parent);
