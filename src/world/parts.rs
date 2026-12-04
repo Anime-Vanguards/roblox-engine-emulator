@@ -718,7 +718,6 @@ pub fn install(engine: &Rc<Engine>) {
             Ok(none())
         }));
     }
-    drop(add);
 
     if let Some(active_name) = name("Active") {
         let animation = class("AnimationConstraint");

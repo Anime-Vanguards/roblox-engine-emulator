@@ -1009,7 +1009,7 @@ fn set_attribute_ref(state: &mut State, copy: InstanceId, name: &Str, target: Op
 #[allow(clippy::too_many_arguments)]
 fn copy_values(
     server: &State, client: &mut State, reflection: &Reflection, filter: &Filter, from: InstanceId, to: InstanceId, fresh: bool,
-    (refs, attribute_refs): (&mut Vec<(InstanceId, NameId, InstanceId)>, &mut Vec<(InstanceId, Str, InstanceId)>), tag: fn(&mut State, InstanceId, &Str),
+    (refs, attribute_refs): RefLists<'_>, tag: fn(&mut State, InstanceId, &Str),
 ) {
     let source = server.dom.at(from);
     let class = source.class;
@@ -1994,6 +1994,8 @@ fn flush_move(server: &Engine, state: &mut State, reflection: &Reflection, filte
 
 /// How many moves of each instance the batch holds after the one being sealed
 type Pending = FxHashMap<InstanceId, u32>;
+/// Object-valued properties and attributes whose referents are resolved once every copy exists.
+type RefLists<'a> = (&'a mut Vec<(InstanceId, NameId, InstanceId)>, &'a mut Vec<(InstanceId, Str, InstanceId)>);
 
 /// Whether `node` (below an instance entering the containers) goes with it: not when a later move of the batch is its own (it
 /// came under it after this move, and that move sends it); else its flag says so while the instance is still in the
@@ -2207,7 +2209,7 @@ fn take_deferred(client: &Engine, bridge: &Bridge, copy: InstanceId, deferred: s
 }
 
 /// [`fill_copy`] from a shared `&Node` (avoids cloning `node.props` and empty attributes/tags per client of a session)
-fn fill_copy_ref(state: &mut State, copy: InstanceId, node: &Node, (refs, attribute_refs): (&mut Vec<(InstanceId, NameId, InstanceId)>, &mut Vec<(InstanceId, Str, InstanceId)>)) {
+fn fill_copy_ref(state: &mut State, copy: InstanceId, node: &Node, (refs, attribute_refs): RefLists<'_>) {
     if let Some(mesh) = &node.mesh { crate::meshes_collision::receive(state, copy, mesh.clone()); }
     let mut props: Vec<(NameId, Value)> = Vec::with_capacity(node.props.len());
     for (name, value) in &node.props {
@@ -2241,7 +2243,7 @@ fn fill_copy_ref(state: &mut State, copy: InstanceId, node: &Node, (refs, attrib
 
 /// A client copy takes a node's values (instance values noted in `refs`, set once every copy is made): its properties as one
 /// vector in the server's name order, its attributes, tags, source and flags
-fn fill_copy(state: &mut State, copy: InstanceId, node: &mut Node, (refs, attribute_refs): (&mut Vec<(InstanceId, NameId, InstanceId)>, &mut Vec<(InstanceId, Str, InstanceId)>)) {
+fn fill_copy(state: &mut State, copy: InstanceId, node: &mut Node, (refs, attribute_refs): RefLists<'_>) {
     if let Some(mesh) = node.mesh.take() { crate::meshes_collision::receive(state, copy, mesh); }
     let mut props = std::mem::take(&mut node.props);
     props.retain(|(name, value)| match value.as_instance() {

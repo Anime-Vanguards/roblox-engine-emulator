@@ -296,12 +296,11 @@ fn percent_decode(text: &str) -> String {
     let mut index = 0;
     while index < bytes.len() {
         let hex = |byte: u8| (byte as char).to_digit(16);
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2])) {
-                out.push((high * 16 + low) as u8);
-                index += 3;
-                continue;
-            }
+        if bytes[index] == b'%' && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2])) {
+            out.push((high * 16 + low) as u8);
+            index += 3;
+            continue;
         }
         out.push(bytes[index]);
         index += 1;
@@ -580,12 +579,7 @@ fn unresolved_exe_from(arg0: Option<&std::ffi::OsStr>, current_exe: &Path, path_
                 candidates.push(PathBuf::from(with_exe));
             }
         }
-        for path in candidates {
-            if std::fs::canonicalize(&path).ok().as_ref() == Some(&real) {
-                return Some(path);
-            }
-        }
-        None
+        candidates.into_iter().find(|path| std::fs::canonicalize(path).ok().as_ref() == Some(&real))
     };
     let is_bare_name = arg0.components().count() == 1 && !arg0.is_absolute();
     if !is_bare_name {
@@ -990,11 +984,18 @@ const NAMED_PROPERTY_SLOTS: usize = 128;
 const NAMED_PROPERTY_MASK: usize = NAMED_PROPERTY_SLOTS - 1;
 const EMPTY_PROPERTY_NAME: u32 = u32::MAX;
 
+type PropertyHook = Box<dyn Fn(&mut State, InstanceId, NameId)>;
+type AttributeHook = Box<dyn Fn(&mut State, InstanceId, &str)>;
+type ChildAddedHook = Box<dyn Fn(&mut State, &Hooks, InstanceId, Option<InstanceId>, InstanceId)>;
+type ParentHook = Box<dyn Fn(&mut State, InstanceId, Option<InstanceId>, Option<InstanceId>)>;
+type InstanceHook = Box<dyn Fn(&mut State, InstanceId)>;
+type WorldEventHook = Box<dyn Fn(&mut State, &world::WorldEvent)>;
+
 /// Rust-side hooks (the Luau runtime's InstanceModule.Hooks that engine subsystems install).
 pub struct Hooks {
     /// Built-in hooks watching fixed property names (registered via [`Self::add_property_hook_for`]),
     /// dispatched in registration order before [`Self::property_changed`].
-    property_named: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
+    property_named: Vec<PropertyHook>,
     property_keys: [u32; NAMED_PROPERTY_SLOTS],
     property_masks: [u32; NAMED_PROPERTY_SLOTS],
     property_used: u8,
@@ -1010,28 +1011,26 @@ pub struct Hooks {
     quiet_cframe_bit: u32,
     cframe_name: NameId,
     /// A property of an instance changed (layout invalidation; after signals are queued)
-    pub property_changed: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
+    pub property_changed: Vec<PropertyHook>,
     /// A write (instance::raw_set) stored the value the property already held: no Changed fires and
     /// `property_changed` does not run (the recorder keeps a run's writes to Lighting, whose values
     /// before the run stand in for a place's it does not have)
-    pub property_unchanged: Vec<Box<dyn Fn(&mut State, InstanceId, NameId)>>,
+    pub property_unchanged: Vec<PropertyHook>,
     /// A script's SetAttribute changed an attribute (set, changed or removed): (instance, attribute name)
-    pub attribute_changed: Vec<Box<dyn Fn(&mut State, InstanceId, &str)>>,
+    pub attribute_changed: Vec<AttributeHook>,
     /// Fired after an instance is attached to `new_parent` and `DescendantAdded` is queued, right before `ChildAdded`
     /// (used by Players so team assignment and `PlayerAdded` precede `ChildAdded`, matching Roblox): (instance, old parent, new parent)
-    pub before_child_added:
-        Vec<Box<dyn Fn(&mut State, &Hooks, InstanceId, Option<InstanceId>, InstanceId)>>,
+    pub before_child_added: Vec<ChildAddedHook>,
     /// An instance's parent changed: (instance, old parent, new parent)
-    pub hierarchy_changed:
-        Vec<Box<dyn Fn(&mut State, InstanceId, Option<InstanceId>, Option<InstanceId>)>>,
+    pub hierarchy_changed: Vec<ParentHook>,
     /// An unreachable instance is about to be freed (lua::raw::collect): its id becomes stale
     /// and its slot index is reused, so caches keyed by id or slot index drop it here
-    pub instance_freed: Vec<Box<dyn Fn(&mut State, InstanceId)>>,
+    pub instance_freed: Vec<InstanceHook>,
     /// Derived property views (engine::derived)
     pub derived: derived::DerivedViews,
     /// What the 3D world did that no property records (ParticleEmitter:Emit / Clear, Trail:Clear,
     /// Sound plays and stops), reported by engine::world after the call (engine::record observes it)
-    pub world_events: Vec<Box<dyn Fn(&mut State, &world::WorldEvent)>>,
+    pub world_events: Vec<WorldEventHook>,
 }
 
 impl Default for Hooks {
@@ -1558,10 +1557,8 @@ impl Engine {
             self.fire_script_error(&mut state, &message, trace.as_deref(), script);
         }
         state.output.add(kind, message, trace, now);
-        if state.output.cap_exceeded {
-            if let Some(timeout) = state.sched.timeout.as_ref() {
-                timeout.stop_for_output_cap();
-            }
+        if state.output.cap_exceeded && let Some(timeout) = state.sched.timeout.as_ref() {
+            timeout.stop_for_output_cap();
         }
     }
 

@@ -433,10 +433,9 @@ fn held(state: &State, reflection: &Reflection, setup: &Setup, part: InstanceId,
     if state.dom.boolean(part, setup.can_collide) != Some(false) {
         return true;
     }
-    if let (Some(humanoid), Some(parent)) = (setup.humanoid, state.dom.parent_of(part)) {
-        if *beside_humanoid.entry(parent).or_insert_with(|| state.dom.find_child_of_class(parent, humanoid).is_some()) {
-            return true;
-        }
+    if let (Some(humanoid), Some(parent)) = (setup.humanoid, state.dom.parent_of(part))
+        && *beside_humanoid.entry(parent).or_insert_with(|| state.dom.find_child_of_class(parent, humanoid).is_some()) {
+        return true;
     }
     let mover = |id: InstanceId| {
         let class = reflection.class(state.dom.at(id).class);
@@ -1119,7 +1118,7 @@ pub(crate) fn cloned(engine: &Engine, pairs: &[(InstanceId, InstanceId)]) {
 pub(crate) fn placed_member(engine: &Engine, class: ClassId, name: NameId) -> bool {
     let reflection = &engine.reflection;
     reflection.class_id("BasePart").is_some_and(|base_part| reflection.class(class).is_a(base_part))
-        && matches!(&*reflection.name(name), "CFrame" | "Position" | "Orientation" | "Rotation" | "Velocity" | "RotVelocity" | "AssemblyAngularVelocity")
+        && matches!(reflection.name(name), "CFrame" | "Position" | "Orientation" | "Rotation" | "Velocity" | "RotVelocity" | "AssemblyAngularVelocity")
 }
 
 /// GetPivot's placed read ([`placed_read`]): a part's own, a Model's PrimaryPart's (measured likewise; what a Model without one reads
