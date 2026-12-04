@@ -10,7 +10,7 @@ import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-compari
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { markdown, options, regression, timingSamplesKey, timingSelection, updateKnown } from "./run.mjs";
+import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
@@ -1503,6 +1503,14 @@ test("capture --solver-trace records server scenes at one residue and never publ
 		["capture", "x", "--solver-trace", "out", "--creation-residue", "0,1"], ["run", "x", "--solver-trace", "out"],
 		["capture", "x", "--solver-trace", "out", "--no-birth-witness"]])
 		assert.throws(() => options(argv), /solver-trace/);
+	// A traced take records the world tick its scene joined, relative to PH1, from the birth witness.
+	const g = 196.2, state = (x, vy) => ({ g, p: [x, 100, 16384], v: [15, vy, 0] });
+	const witness = { version: 2, signal: "Heartbeat", born: state(0, 0), ph0: state(0, 0), ph1: state(2 / 16, -2 * g / 240),
+		setupPosts: 0, preGravity: g, dt: 1 / 120, sceneDgt: "0.31666668225079775" };
+	const birth = traceBirth(witness);
+	assert.equal(birth.ticks, 2); assert.equal(birth.worldPhase, 0); assert.equal(birth.ph1Dt, 1 / 120);
+	assert.equal(traceBirth(null), null);
+	assert.equal(traceBirth({ version: 2 }).ticks, null);
 });
 
 test("setup frames spent in part-making Async calls are attributed to each call and replayed after it", () => {

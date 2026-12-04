@@ -186,9 +186,14 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 	local index, last, previous = 0, nil, nil
 	local dt, wall = {}, {}
 	local before = rs.PreSimulation:Connect(function() index += 1 end)
+	local pendingPost
 	local after = rs.PostSimulation:Connect(function(delta)
 		local now = os.clock()
 		dt[index] = delta
+		if pendingPost and pendingPost[1] == index then
+			print(string.format("%s %.9g", pendingPost[2], delta))
+			pendingPost = nil
+		end
 		wall[index] = if previous then now - previous else 0
 		previous = now
 	end)
@@ -198,9 +203,16 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 		return constructors
 	end
 	local ok, problem = pcall(scenario, write, timed, function(on, frame)
-		-- capture --solver-trace: frame markers in the same log as Studio's solver trace.
+		-- capture --solver-trace: frame markers in the same log as Studio's solver trace, with the game time and
+		-- (POST) that step's PostSimulation delta. Whichever of this callback and the PostSimulation listener runs
+		-- second prints the POST line, so the delta is always the one of this PH.
 		local tag = shared.__PhysicsTraceTag
-		if tag then print(string.format("PHX %s %s %d", tag, if on then "PRE" else "POST", frame)) end
+		if tag then
+			local marker = string.format("PHX %s %s %d %.17g", tag, if on then "PRE" else "POST", frame, workspace.DistributedGameTime)
+			if on then print(marker)
+			elseif dt[index] then print(string.format("%s %.9g", marker, dt[index]))
+			else pendingPost = { index, marker } end
+		end
 		if not on and sampleBodies then sampleBodies(frame) end
 		if not on and frame == frames then last = index end
 	end, if wantBirth then setup else nil)

@@ -205,6 +205,18 @@ function capture(items, opts, scratch) {
 // published as truth (the trace slows Studio's physics, so a traced take may keep an irregular cadence).
 // One file per take holds the trace lines between its BEGIN and END markers, with PHX <scene> take <n> attempt
 // <a> PRE|POST <frame> markers for every PH; the raw take beside it carries the clock, cadence and birth witness.
+// The world tick a traced scene joined, relative to PH1: the witness body made with the scene integrates `ticks`
+// fine (1/240 s) steps of gravity from its PH0 state to the end of PH1, so it joined that many fine ticks before
+// PH1's last solve ended. That anchors each island's per-solve start ticks to the take's clock.
+export function traceBirth(witness) {
+	if (!witness) return null;
+	let measured;
+	try { measured = birthMeasurement(witness); } catch (error) { return { ticks: null, reason: error.message }; }
+	return { ticks: measured.ticks, ...(measured.reason ? { reason: measured.reason, verticalTicks: measured.verticalTicks } : {}),
+		worldPhase: measured.worldPhase ?? null, sceneDgt: witness.sceneDgt ?? null, ph1Dt: witness.dt, setupPosts: witness.setupPosts,
+		meaning: "fine 1/240 s ticks the scene's free witness body integrated from PH0 to the end of PH1: it joined the world that many ticks before PH1's last solve ended" };
+}
+
 function traceCapture(items, opts, scratch) {
 	if (!items.length || items.some(s => s.context !== "server")) throw new Error("capture --solver-trace records server scenes.");
 	const out = path.resolve(opts["solver-trace"]);
@@ -233,7 +245,8 @@ function traceCapture(items, opts, scratch) {
 		// Studio's FLog output slows its physics (NEXTGEN-MEASURE, 2026-12-04: both primal flags fall to one step every
 		// 3-4 frames), so a solve's PH and anything counted in frames belong to this traced take only.
 		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceTiming: { frameLocked: false,
-			note: "Studio's own clock with FLog on: per-solve data (dt, rows, iterations, objective) holds; the PH a solve lands in, rate holds and edits at PH n are not the frame-locked behaviour of a scored take." } }));
+			note: "Studio's own clock with FLog on: per-solve data (dt, rows, iterations, objective) holds; the PH a solve lands in, rate holds and edits at PH n are not the frame-locked behaviour of a scored take." },
+			traceBirth: traceBirth(raw.birth?.server) }));
 		written.push(`${s.name} take ${n + 1}: ${body.length} lines, not frame-locked${raw.traceCadence ? `, irregular cadence at ${raw.traceCadence.side} frame ${raw.traceCadence.frame}` : ""}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
 	}
 	for (const line of written) console.log(line);
