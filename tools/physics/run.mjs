@@ -244,7 +244,8 @@ function traceCapture(items, opts, scratch) {
 		fs.mkdirSync(target, { recursive: true });
 		atomic(path.join(target, n + ".flog"), body.join("\n") + "\n");
 		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server) }));
-		written.push(`${s.name} take ${n + 1}: ${body.length} lines, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
+		// (the clock the take's session ran: "frame" once its witness passed and its frames were held)
+		written.push(`${s.name} take ${n + 1}: ${body.length} lines, ${raw.clock === "frame" ? "frame-locked" : `${raw.clock ?? "unknown"} clock, not frame-locked`}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
 	}
 	for (const line of written) console.log(line);
 	console.log(`Solver traces in ${out}; nothing was published as truth.`);
