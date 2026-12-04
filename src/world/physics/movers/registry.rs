@@ -164,7 +164,19 @@ impl Registry {
             let index = if self.entries.get(index).is_some_and(|entry| entry.id == id) { index }
                 else if let Some(&moved) = self.by_id.get(&id) { moved } else { continue };
             let entry = &mut self.entries[index];
-            if let Drive::Rocket(r) = &entry.drive && !entry.flight.reached && r.reached_after_step(state, entry.binding.first.part) {
+            let part = entry.binding.first.part;
+            let hit = match &entry.drive {
+                Drive::Rocket(r) => r.reached_after_step(state, part),
+                // Studio 0.749 mover-props/bodyposition-reached-target, both takes: the box fired at frame 79, the
+                // first published pose within 0.1 stud of its goal (0.0984; frame 78 was 0.1060), and once at
+                // frame 0 for a mover created on its goal. A goal edit re-arms it.
+                Drive::Alignment(align) => align.body_position_goal().is_some_and(|goal| state.dom.get(part).is_some() && {
+                    let frame = frame::affine_of(state.dom.raw_get(part, self.layout.keys.cframe));
+                    frame.matrix3.is_finite() && goal.distance_squared(frame.translation.into()) <= 0.1 * 0.1
+                }),
+                _ => false,
+            };
+            if !entry.flight.reached && hit {
                 entry.flight.reached = true;
                 self.reached.push(entry.id);
             }
@@ -251,6 +263,7 @@ impl Registry {
             && self.feedback_rows.capacity() < self.entries.len() {
             self.feedback_rows.reserve(self.entries.len() - self.feedback_rows.len());
         }
+        if kind == Kind::BodyPosition { self.launches.entry(id).or_default(); }
         let bodies = self.activity.resolve(state, &self.layout.r, binding);
         self.activity.assign(&mut self.entries, index, bodies);
         binding.wake(state);
@@ -337,7 +350,8 @@ pub(super) fn install(engine: &Rc<Engine>) -> Option<Movers> {
         let layout = &registry.layout;
         if let Some(kind) = layout.by_class[obj.class as usize] {
             if watched.binary_search(&name).is_err() { return; }
-            let new_target = kind == Kind::RocketPropulsion && (name == layout.keys.target || name == layout.keys.target_offset);
+            let new_target = (kind == Kind::RocketPropulsion && (name == layout.keys.target || name == layout.keys.target_offset))
+                || (kind == Kind::BodyPosition && name == layout.keys.position);
             if new_target && let Some(launch) = registry.launches.get_mut(&id) { launch.reached = false; }
             registry.sync(state, id, kind, true);
             if new_target && let Some(&index) = registry.by_id.get(&id) { registry.entries[index].flight.reset(false); }

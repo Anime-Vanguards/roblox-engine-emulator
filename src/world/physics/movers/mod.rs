@@ -110,7 +110,13 @@ impl Source for Movers {
             let cadence = step.cadence(if step.awake(a) { a } else { b.unwrap_or(a) });
             if !cadence.first_slice { continue; }
             let Some(pair) = entry.binding.resolve(step, entry.membership.bodies) else { continue };
-            if matches!(entry.drive, Drive::Rocket(_)) && !entry.flight.reached && entry.flight.check_after_frame(step.state.sched.frame) {
+            // BodyPosition's ReachedTarget is measured on Studio 0.749 NextGen only (mover-props/bodyposition-reached-target).
+            let watched = match &entry.drive {
+                Drive::Rocket(_) => true,
+                Drive::Alignment(align) => step.next_generation && align.body_position_goal().is_some(),
+                _ => false,
+            };
+            if watched && !entry.flight.reached && entry.flight.check_after_frame(step.state.sched.frame) {
                 check_reached.push((index, entry.id));
             }
             let first = rows.len();
