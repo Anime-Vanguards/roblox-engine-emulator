@@ -121,6 +121,15 @@ export function seedClockComparison(frames, normal, fixed) {
 	return { distinctTimes: common.size, sameFrame, differences };
 }
 
+// A starved engine that is more than four frames of physics behind when SCALE -1 is served catches up with one
+// capped step and then steps 5, 3, 4 times a frame (the same total) for up to 21 frames (measured
+// 2026-12-04). Nothing is measured until the frame clock has run this many frames after the reply.
+export const settleFrames = 24;
+export const settleScript = `local rs = game:GetService("RunService")
+local start = workspace.DistributedGameTime
+while workspace.DistributedGameTime - start < ${settleFrames} / 60 - 1e-6 do rs.Heartbeat:Wait() end
+return string.format("%.17g", workspace.DistributedGameTime - start)`;
+
 export async function selectClock(sim, clients, scratch, calibration) {
 	const evidence = { clock: "unselected", lockstep: true };
 	const seed = calibration && scenarios().find(s => s.name === "seed/spinning-cube");
@@ -137,6 +146,8 @@ export async function selectClock(sim, clients, scratch, calibration) {
 		}
 		evidence.reply = await sim.run(1, requestScale(-1), 15);
 		if (!String(evidence.reply).startsWith("DONE\t")) throw new Error("SCALE returned " + evidence.reply);
+		evidence.settledSeconds = Number(await sim.run(1, settleScript, 30));
+		if (!(evidence.settledSeconds >= settleFrames / 60 - 1e-6)) throw new Error("the frame clock did not run " + settleFrames + " frames after SCALE");
 		const fixedStart = calibration && cpuTimes();
 		evidence.clients = await probe();
 		evidence.server = await serverProbe();
@@ -353,19 +364,20 @@ export function session(exe, args, sharedDirectory) {
 		clearInterval(monitor);
 		fail(new Error(`sim ended (${code}): ${JSON.stringify(stopped ?? {})}`));
 	});
-	if (sharedDirectory) {
-		const check = followFrameClock(path.join(sharedDirectory, "frames.csv"));
-		monitor = setInterval(() => {
-			let failure;
-			try { failure = check(); } catch (error) { failure = error; }
-			if (!failure) return;
-			clearInterval(monitor);
-			if (failure.clockLost) clockLoss = failure;
-			fail(failure);
-			// Native STOP cancels the running job; EOF by itself waits for that job.
-			if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.write('{"stop":true}\n');
-		}, 1000).unref();
+	const check = sharedDirectory ? followFrameClock(path.join(sharedDirectory, "frames.csv")) : null;
+	function clockFailure() {
+		if (!check || failed) return failed ?? null;
+		let failure;
+		try { failure = check(); } catch (error) { failure = error; }
+		if (!failure) return null;
+		clearInterval(monitor);
+		if (failure.clockLost) clockLoss = failure;
+		fail(failure);
+		// Native STOP cancels the running job; EOF by itself waits for that job.
+		if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.write('{"stop":true}\n');
+		return failure;
 	}
+	if (check) monitor = setInterval(clockFailure, 1000).unref();
 	const lines = createInterface({ input: child.stdout });
 	lines.on("line", line => {
 		let event;
@@ -387,6 +399,12 @@ export function session(exe, args, sharedDirectory) {
 	return {
 		ready: ready.promise,
 		get transportLoss() { return transportLoss; },
+		// Reads the leader's frame log to its end now: a lockstep_late or clock_overrun line means the frames of
+		// whatever ran were not held, so the caller drops it (the 1 s monitor alone could let a take finish first).
+		checkClock() {
+			const failure = clockFailure();
+			if (failure) throw failure;
+		},
 		async run(client, job, seconds = 90) {
 			if (failed) throw failed;
 			if (jobs.has(client)) throw new Error("client already busy");
@@ -660,6 +678,7 @@ return solverWitness()`;
 			for (let attempt = 1; attempt <= attempts; attempt++) {
 				await selectResidue();
 				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, trace ? `${s.name} take ${n} attempt ${attempt}` : null);
+				sim.checkClock();
 				if (trace) result.traceTag = `${s.name} take ${n} attempt ${attempt}`;
 				if (creationResidue != null && timeResidue(result.birth?.[s.context]?.sceneDgt)!==creationResidue) {
 					if (attempt===attempts) throw new Error(`Native scene creation missed the requested residue on all ${attempts} attempts.`);

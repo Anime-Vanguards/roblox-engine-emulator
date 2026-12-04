@@ -16,7 +16,7 @@ import { explainedRegressions, regressions, regressionLines } from "./regression
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
-import { session, attestStudio, selectClock, witnessSteps, sameGravitySteps, seedClockComparison, joinBirthPages } from "./capture.mjs";
+import { session, attestStudio, selectClock, settleFrames, settleScript, witnessSteps, sameGravitySteps, seedClockComparison, joinBirthPages } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
 import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
@@ -1637,4 +1637,52 @@ test("peaks compare group by group over the spans both boards scored", () => {
 	assert.equal(longer.notComparable.length, 1);
 	// (the same spans: a real rise)
 	assert.equal(regressions([row([group("a", 0.183, 0.9), group("b", 0.212, 0.0579), group("c", 0.208, 0.0613)], 0.9)], [base])[0].kind, "peak position");
+});
+
+test("nothing is measured on the frame clock until it has run 24 frames after the SCALE reply", async t => {
+	t.mock.method(fs, "writeFileSync", () => {});
+	const calls = [];
+	const sim = { async run(_role, program) {
+		if (/request\.Name = "SCALE/.test(program)) { calls.push("scale"); return "DONE\tok"; }
+		if (program === settleScript) { calls.push("settle"); return String(settleFrames / 60); }
+		calls.push("probe");
+		return { frames: [] };
+	} };
+	await assert.rejects(selectClock(sim, 0, "unused", false), /Frame clock rejected/);
+	assert.deepEqual(calls.slice(0, 3), ["scale", "settle", "probe"]);
+	// (a settle that returns early stops the selection before any probe)
+	calls.length = 0;
+	const short = { async run(role, program) { return program === settleScript ? "0.25" : sim.run(role, program); } };
+	await assert.rejects(selectClock(short, 0, "unused", false), /did not run 24 frames after SCALE/);
+	assert.deepEqual(calls, ["scale"]);
+});
+
+test("a take is checked against the leader's frame log as soon as it finishes", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-take-clock-"));
+	const file = path.join(root, "frames.csv");
+	try {
+		fs.writeFileSync(file, "scale,arm,-1\n");
+		const peer = [
+			'const lines = require("node:readline").createInterface({input:process.stdin});',
+			'console.log(JSON.stringify({type:"ready"}));',
+			'lines.on("line", line => { const r = JSON.parse(line);',
+			' if (r.stop) { console.log(JSON.stringify({type:"stopped",success:true})); lines.close(); process.stdin.destroy(); return; }',
+			' console.log(JSON.stringify({type:"completed",client:1,value:"take"})); });',
+		].join("\n");
+		const sim = session(process.execPath, ["-e", peer], root);
+		try {
+			await sim.ready;
+			assert.equal(await sim.run(1, "first"), "take");
+			sim.checkClock();
+			// (the leader waited out a frame during the next take; the 1 s monitor has not looked yet)
+			const pending = sim.run(1, "second");
+			fs.appendFileSync(file, "lockstep_late,143,30000,0\n");
+			assert.equal(await pending, "take");
+			assert.throws(() => sim.checkClock(), e => e.clockLost === "lockstep_late,143,30000,0" && e.sessionLost === true);
+		} finally {
+			await assert.rejects(sim.close(), e => e.clockLost === "lockstep_late,143,30000,0");
+		}
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
 });
