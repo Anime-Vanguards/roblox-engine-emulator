@@ -4820,19 +4820,24 @@ pub fn convert_model(engine: &Engine, dom: &WeakDom, parent: Option<InstanceId>)
     convert_instances(engine, dom, dom.root().children(), parent)
 }
 
-/// The saved Workspace's PhysicsSteppingMethod and its NextGenerationPhysicsSolver RolloutState value (0 Default,
-/// 1 Disabled, 2 Enabled), which the engine's reflection has no member for: Studio 0.749 saves it as an enum token.
-fn workspace_stepping(reflection: &Reflection, source: &rbx_dom_weak::Instance) -> (Option<EnumItemId>, Option<u32>) {
-    if source.class.as_str() != "Workspace" { return (None, None); }
+/// The saved Workspace's PhysicsSteppingMethod, its NextGenerationPhysicsSolver RolloutState value (0 Default,
+/// 1 Disabled, 2 Enabled), which the engine's reflection has no member for: Studio 0.749 saves it as an enum token,
+/// and its TouchesUseCollisionGroups, which no game script can read (identity 2 in Studio 0.749).
+fn workspace_stepping(reflection: &Reflection, source: &rbx_dom_weak::Instance) -> (Option<EnumItemId>, Option<u32>, Option<bool>) {
+    if source.class.as_str() != "Workspace" { return (None, None, None); }
     let item = |property: &str| match source.properties.get(&rbx_dom_weak::ustr(property)) {
         Some(rbx_dom_weak::types::Variant::Enum(item)) => Some(item.to_u32()),
         _ => None,
     };
     let stepping = item("PhysicsSteppingMethod").and_then(|item| dom_enum_value(reflection, "Workspace", "PhysicsSteppingMethod", item)?.as_enum());
-    (stepping, item("NextGenerationPhysicsSolver"))
+    let touch_groups = match source.properties.get(&rbx_dom_weak::ustr("TouchesUseCollisionGroups")) {
+        Some(rbx_dom_weak::types::Variant::Bool(on)) => Some(*on),
+        _ => None,
+    };
+    (stepping, item("NextGenerationPhysicsSolver"), touch_groups)
 }
 
-fn mount_stepping(engine: &Engine, target: InstanceId, (method, solver): (Option<EnumItemId>, Option<u32>)) {
+fn mount_stepping(engine: &Engine, target: InstanceId, (method, solver, touch_groups): (Option<EnumItemId>, Option<u32>, Option<bool>)) {
     if engine.options.physics && target == engine.world().workspace && let Some(method) = method
         && let Some(name) = engine.reflection.name_id("PhysicsSteppingMethod") {
         core::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, target, name, Value::EnumItem(method));
@@ -4840,11 +4845,17 @@ fn mount_stepping(engine: &Engine, target: InstanceId, (method, solver): (Option
     if engine.options.physics && target == engine.world().workspace && let Some(solver) = solver {
         crate::world::physics::set_place_solver(&mut engine.state.borrow_mut(), solver);
     }
+    // Studio 0.749 workspace-settings/touchgroups-pass-through: saved On, group-filtered parts fall through the slab with no
+    // Touched or TouchEnded. The engine knows the member (not scriptable), so its default would hide the saved value.
+    if engine.options.physics && target == engine.world().workspace && let Some(on) = touch_groups
+        && let Some(name) = engine.reflection.name_id("TouchesUseCollisionGroups") {
+        core::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, target, name, Value::Bool(on));
+    }
 }
 
 struct SnapshotRoot {
     name: String,
-    stepping: (Option<EnumItemId>, Option<u32>),
+    stepping: (Option<EnumItemId>, Option<u32>, Option<bool>),
     class: String,
     as_root: ModelPlan,
     as_children: Option<ModelPlan>,

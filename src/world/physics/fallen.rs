@@ -6,6 +6,11 @@ pub(super) struct FallenParts {
     pub invalid_mass: super::Parts,
     plane: Option<(NameId, NameId)>,
     pub parts: Vec<InstanceId>,
+    /// Roots that were already published as moving bodies. Studio 0.749 NextGen events/fall-readmission
+    /// and fall-readmission-late (phase 1 and 3 takes): a part that fell or left Workspace and came back
+    /// moved one whole frame (60 studs/s -> 1 stud) in its first frame, while a stored, cloned, new or
+    /// newly unanchored part took the birth interval (1.25 studs).
+    pub stepped: rustc_hash::FxHashSet<InstanceId>,
 }
 
 impl FallenParts {
@@ -14,6 +19,7 @@ impl FallenParts {
             invalid_mass: super::Parts::default(),
             plane: reflection.name_id("FallHeightEnabled").zip(reflection.name_id("FallenPartsDestroyHeight")),
             parts: Vec::new(),
+            stepped: rustc_hash::FxHashSet::default(),
         }
     }
 

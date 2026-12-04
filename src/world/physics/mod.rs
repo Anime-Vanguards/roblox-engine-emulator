@@ -329,6 +329,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     hooks.instance_freed.push(Box::new(move |state, id| {
         if let Some(scene) = &mut state.physics {
             scene.events.freed(&state.dom, id);
+            scene.fallen.stepped.remove(&id);
             if exclusion == Some(state.dom.at(id).class) { scene.exclusions_changed = true; }
             scene.bodies.endpoints.mark(id);
             scene.bodies.endpoints.mark_root(id);
@@ -533,7 +534,9 @@ impl Physics {
         let id = b.install(reuse, world, parts, mass, anchored.then_some(root), p);
         b.visual_count(id, assembly.len() - parts.len());
         if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
-        if !anchored && b.meta[id].first && b.meta[id].rate_change.is_none() {
+        let readmitted = self.next_generation() && self.fallen.stepped.contains(&self.bodies.meta[id].root);
+        let b = &mut self.bodies;
+        if !anchored && b.meta[id].first && b.meta[id].rate_change.is_none() && !readmitted {
             let start = self.clock.frame_first;
             let prefix = rows::FineClock::birth_prefix(state.sched.game_time, start);
             b.meta[id].rate_change = Some(rows::RateChange { tick: start + prefix, before: 1 });
@@ -1593,6 +1596,7 @@ impl Physics {
             } else {
                 gravity::publish(state, &engine.reflection, &hooks, setup, parts, m.root, motion);
             }
+            if m.first && !m.anchored { self.fallen.stepped.insert(m.root); }
             m.first = false;
         }
         if self.sleep_changed { b.compact_awake(&self.sleep); }

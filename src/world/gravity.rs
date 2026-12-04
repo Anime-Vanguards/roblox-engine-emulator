@@ -986,6 +986,12 @@ fn write_motion(state: &mut State, setup: &Setup, parts: &[InstanceId], offset: 
         let own = at_root + spin.cross(position(state, part) - root_at);
         for (target, written) in [(Some(setup.velocity), own), (setup.assembly_linear, linear), (setup.assembly_angular, spin), (setup.rot_velocity, spin)] {
             if let Some(target) = target {
+                // (the client works the motion out from the body at each read, so a held -0 does not survive an equal +0: Studio
+                // 0.747 and 0.749 events/fall-readmission-late, Stored and Fresh read X as 0 after writing -Vector3.yAxis * 60)
+                if state.dom.raw_get(part, target).and_then(frame::vector_of)
+                    .is_some_and(|held| held == written && held.to_array().map(f32::to_bits) != written.to_array().map(f32::to_bits)) {
+                    state.dom.exchange(part, target, Value::Nil);
+                }
                 state.dom.exchange(part, target, frame::vector_value(written));
             }
         }

@@ -744,8 +744,11 @@ fn install_explosions(engine: &std::rc::Rc<Engine>) {
     let owner = std::rc::Rc::downgrade(engine);
     // Both client explosion-lifetime takes expired 162 frames after placement and
     // fired Hit again after reparenting. The two explosion-entry server intervals
-    // crossed 2.75 seconds (2.76667 and 2.77083 seconds at the removal sample).
-    let lifetime = if engine.options.server() { 2.75 } else { 2.7 };
+    // crossed 2.75 seconds (2.76667 and 2.77083 seconds at the removal sample). Six of
+    // the eight Studio 0.749 explosion-entry server takes removed every explosion 166
+    // frames after it entered the game (the other two 167 and 170, one explosion each),
+    // so the server removes at the first frame past 2.75 seconds, not on it.
+    let lifetime = if engine.options.server() { 2.75 + 0.5 / 60.0 } else { 2.7 };
     engine.hooks.borrow_mut().hierarchy_changed.push(Box::new(move |state, id, old, new| {
         if state.dom.tracked_count(names.class) == 0 { return; }
         let Some(scene) = &mut state.physics else { return };
