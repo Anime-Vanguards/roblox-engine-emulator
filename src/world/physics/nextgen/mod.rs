@@ -1314,7 +1314,7 @@ impl NextGen {
             // TEMP (REE_B_EXP_HOLD_ROWS): Studio 0.749 zz-probe/plane-lv-* (CONSTRAINTS-B-O): with a still LinearVelocity on the
             // body, the Plane birth snap turns the body about the LinearVelocity's attachment, bit-identical at MaxForce 10, 1000
             // and unlimited. So the mover's rows hold their point in the position stage whatever their force limit.
-            let hold = eq.joint && eq.kind != Kind::Force && std::env::var_os("REE_B_EXP_HOLD_ROWS").is_some();
+            let hold = eq.joint && !matches!(eq.kind, Kind::Force | Kind::Prescribed) && std::env::var_os("REE_B_EXP_HOLD_ROWS").is_some();
             if !hold && eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
             let w = Self::inverse_mass(&weights, eq) + eq.boundary_pose;
             let mut row = *eq;
