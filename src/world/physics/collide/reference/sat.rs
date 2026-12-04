@@ -49,13 +49,12 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
         _ => None,
     };
     // Studio 0.747 overlap-exit: both wedge types leave a centered box by its negative local face in either order.
-    let centered_wedge_box = if a.center == b.center {
-        match (a.shape, b.shape) {
-            (Shape::Box { .. }, Shape::Wedge { .. } | Shape::CornerWedge { .. }) => Some(true),
-            (Shape::Wedge { .. } | Shape::CornerWedge { .. }, Shape::Box { .. }) => Some(false),
-            _ => None,
-        }
-    } else { None };
+    let wedge_box = match (a.shape, b.shape) {
+        (Shape::Box { .. }, Shape::Wedge { .. } | Shape::CornerWedge { .. }) => Some(true),
+        (Shape::Wedge { .. } | Shape::CornerWedge { .. }, Shape::Box { .. }) => Some(false),
+        _ => None,
+    };
+    let centered_wedge_box = if a.center == b.center { wedge_box } else { None };
     let wedge_face_rank = |axis| match (centered_wedge_box, axis) {
         (Some(true), Axis::A(i)) | (Some(false), Axis::B(i)) => i + 1,
         _ => 0,
@@ -85,7 +84,16 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
             }
         });
         let centered_wedge_tie = centered_wedge_box.is_some() && (d - best.0).abs() <= eps && wedge_face_rank(axis) > wedge_face_rank(best.2);
-        if d < best.0 - tie || (d < -eps && best.0 >= -eps) || centered_box_tie || centered_wedge_tie {
+        // A wedge centred on a box along one axis only leaves by the box's negative face on that axis too. Studio 0.749,
+        // fuzz round 008 seeds 1801, 1805 and 1711 (a wedge spawned at a floor's centre height, 8 or 0.5 studs along it):
+        // the solver trace's contact rows point out of the floor's bottom and carry no force, so the wedge falls, where
+        // the floor's top face held it up and slid it (217 studs at seed 1801).
+        // The box's faces outrank the wedge's, and its negative face its positive one, as for a centred wedge.
+        let plane_wedge_tie = wedge_box.is_some_and(|box_first| {
+            let rank = |axis: Axis| match (box_first, axis) { (true, Axis::A(i)) | (false, Axis::B(i)) => i + 1, _ => 0 };
+            (d - best.0).abs() <= eps && n.dot(best.1).abs() >= 1.0 - 1e-12 && n.dot(b.center) == 0.0 && rank(axis) > rank(best.2)
+        });
+        if d < best.0 - tie || (d < -eps && best.0 >= -eps) || centered_box_tie || centered_wedge_tie || plane_wedge_tie {
             best = (d, n, axis);
         }
         true

@@ -758,6 +758,29 @@ fn nearly_parallel_curved_support_requires_a_separating_plane_to_reject_the_marg
 }
 
 #[test]
+fn a_wedge_centred_on_a_floor_along_its_height_leaves_by_the_bottom() {
+    // Fuzz round 008: a wedge spawned at a 2-stud floor's centre height, 8 or 0.5 studs along it, ties its depth up and
+    // down. Studio's contact rows point out of the floor's bottom (seed 1801's solver trace: no force, the wedge falls).
+    let floor = Shape::Box { half: Vec3::new(24.0, 1.0, 24.0) };
+    let floor_pose = pose(Vec3::new(0.0, -1.0, 0.0));
+    for (half, at) in [(Vec3::new(1.0, 1.5, 1.5), Vec3::new(-8.0, -1.0, 0.0)), (Vec3::new(0.5, 1.0, 1.5), Vec3::new(0.5, -1.0, 0.0))] {
+        for wedge in [Shape::Wedge { half }, Shape::CornerWedge { half }] {
+            for before in [false, true] {
+                let mut out = Manifold::default();
+                let hit = if before { collide(&wedge, &pose(at), &floor, &floor_pose, 0.0, &mut out) }
+                    else { collide(&floor, &floor_pose, &wedge, &pose(at), 0.0, &mut out) };
+                let exit = if before { -out.normal } else { out.normal };
+                assert!(hit && out.len > 0 && exit.dot(Vec3::NEG_Y) > 0.99999, "{wedge:?} at {at} before={before}: exit {exit:?}");
+            }
+        }
+    }
+    // Off the centre plane the shallower face still wins: 0.1 above it the wedge leaves by the top.
+    let mut out = Manifold::default();
+    assert!(collide(&floor, &floor_pose, &Shape::Wedge { half: Vec3::new(1.0, 1.5, 1.5) }, &pose(Vec3::new(-8.0, -0.9, 0.0)), 0.0, &mut out));
+    assert!(out.normal.dot(Vec3::Y) > 0.99999, "{:?}", out.normal);
+}
+
+#[test]
 fn centered_primitives_follow_all_server_containment_lanes() {
     let quarter = Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X);
     let half_turn = Mat3::from_cols(Vec3::NEG_X, Vec3::Y, Vec3::NEG_Z);
