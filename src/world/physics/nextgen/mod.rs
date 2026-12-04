@@ -1013,11 +1013,18 @@ impl NextGen {
             (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
             if let Some(log) = log.as_mut() { log.position(local, eqs, &position, dt); }
         }
-        // Write back.
+        // Write back. A solved velocity is the inertial velocity ṽ (gravity included) plus the solve's change, each in
+        // float32: v = f32(ṽ) + f32(v − ṽ), so the change is rounded at ṽ's scale. Studio's lanes fit to the last digit
+        // where f32(v) misses: bounce/custom-inelastic f21 −0.0686722 (f32(v) −0.0686699), solver-probes/bounce e0-h5
+        // f14 −0.0482330 (−0.0482325), measure-contact/rebound-grid e1_1_1 f4 −0.0319996 (−0.0320000), rebound-cutoff
+        // e = 0.01 and 0.1 at 32 to 128 stud/s (1.1507263, not 1.1507201), and the resting creep: −0.00327324867 at
+        // 60 Hz (−0.00327326996), −0.000818312168 on a 240 Hz step from rest. The base must be ṽ: the step's start
+        // velocity gives the same impacts but not the creep (CONTACT-O rule 1).
         for (l, &id) in local.id.iter().enumerate() {
-            let v = local.v[l];
-            bodies.velocity.linear[id] = Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
-            bodies.velocity.spin[id] = Vec3::new(v[3] as f32, v[4] as f32, v[5] as f32);
+            let (v, vt) = (local.v[l], local.vt[l]);
+            let v: [f32; 6] = std::array::from_fn(|c| vt[c] as f32 + (v[c] - vt[c]) as f32);
+            bodies.velocity.linear[id] = Vec3::new(v[0], v[1], v[2]);
+            bodies.velocity.spin[id] = Vec3::new(v[3], v[4], v[5]);
             if let Some(c) = correction32.as_ref().and_then(|c: &Vec<[f32; 6]>| c.get(l)) {
                 bodies.correction.linear[id] = Vec3::new(c[0], c[1], c[2]);
                 bodies.correction.spin[id] = Vec3::new(c[3], c[4], c[5]);

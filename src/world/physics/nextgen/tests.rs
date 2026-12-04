@@ -1090,7 +1090,9 @@ fn nextgen_controller_rows_hold_a_standing_root_without_compliance() {
 
 #[test]
 fn nextgen_joint_rows_keep_their_compliance() {
-    // A ball socket at the body's centre: block mass m, α = 1e-7/m, so the held body settles at −α·λ = −1e-7·g·dt.
+    // A ball socket at the body's centre: block mass m, α = 1e-7/m, so the held body settles at −α·λ = −1e-7·g·dt. The
+    // write-back adds the solve's change to the inertial velocity in float32, whose step at g·dt (3.27) is 2^-22: the held
+    // body shows that compliance as one such step below 0, where a rigid row writes exactly 0.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         local anchor = Instance.new("Part")
@@ -1109,7 +1111,7 @@ fn nextgen_joint_rows_keep_their_compliance() {
     run(&vm, &engine, r#"
         local vy = workspace.Body.AssemblyLinearVelocity.Y
         local want = -1e-7 * workspace.Gravity / 60
-        assert(math.abs(vy - want) < 1e-9, vy)
+        assert(vy < 0 and math.abs(vy - want) <= 2^-22, vy)
     "#);
 }
 
