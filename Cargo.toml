@@ -150,13 +150,18 @@ debug = "line-tables-only"
 opt-level = 2
 debug = 2
 
-# Fast local unit-test iteration (`cargo test --profile iter <filter>`): unoptimized root crate with no debuginfo
-# and no LTO so a one-line edit compiles and links in seconds, while dependencies stay optimized so Luau execution
-# and reflection stay fast. CI and release builds are untouched.
+# Iteration (`cargo test --profile iter <filter>`): release semantics at a lower opt-level. It inherits release, so
+# debug assertions and overflow checks stay off and the panic strategy is the same: tests take release's code paths,
+# and code under `cfg(debug_assertions)` stays out. This workspace's crates build at opt-level 1, incrementally and
+# without ThinLTO; dependencies at opt-level 2 with 16 codegen units. No release build uses this profile, so it can't
+# change release output. Float results don't depend on the opt-level (no fast-math), but parity evidence, goldens,
+# benchmarks, timings and the checks before a push stay on `--release`.
 [profile.iter]
-inherits = "dev"
-opt-level = 0
+inherits = "release"
+opt-level = 1
 debug = 0
+debug-assertions = false
+overflow-checks = false
 lto = "off"
 incremental = true
 codegen-units = 256

@@ -23,7 +23,7 @@ interface or rule changes.
 cargo build --release                 # target/release/ree(.exe); Rust 1.90+, a C++ toolchain for Luau
 cargo test --release                  # every test: the engine's, the patched VM's, the process guards
 cargo test --release <name>           # one test, by (part of) its name
-cargo test --profile iter <name>      # fast incremental test iteration (root opt-level 0, deps opt-level 2)
+cargo test --profile iter <name>      # quicker test iteration: release semantics, own crates at opt-level 1
 cargo clippy --release --all-targets  # lints (no project-wide clippy config)
 cargo test --release --manifest-path tools/hw-counters/Cargo.toml   # the counter service --profile hw reads through
 node tools/vendor.mjs                 # rebuild vendor/ after changing a file in patches/ (downloads the pinned archives)
