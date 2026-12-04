@@ -10,8 +10,6 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { partialMotionSummary } from '../physics/partial-motion.mjs';
-
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PARITY = 'tools/parity';
 const PHYSICS = 'tools/physics';
@@ -110,7 +108,7 @@ export function physicsCategory(report, solver) {
 		const g = byGroup.get(group);
 		g.total++;
 		if (row.timeCoverage !== 'partial' && (row.status === 'exact' || row.status === 'within-spread')) g.match++;
-		else g.failing.push({ name: row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, note: [row.error ?? row.status, partialMotionSummary(row)].filter(Boolean).join('; ') });
+		else g.failing.push({ name: row.name.split('/').slice(1).join('/') || row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, ...physicsMiss(row) });
 	}
 	if (byGroup.size === 0) throw new Error(`collect: the ${solver} scoreboard has no scenario with its Roblox takes in the repository`);
 	const { id, name, roblox } = SOLVERS[solver];
@@ -122,6 +120,22 @@ export function physicsCategory(report, solver) {
 		// (the groups with most matching first, then by name)
 		groups: [...byGroup.values()].sort((a, b) => b.match / b.total - a.match / a.total || a.name.localeCompare(b.name)),
 	};
+}
+
+// How far a scenario that misses gets, for its small bar on the page: the frames before its first divergence, or the
+// frames its run shared with Roblox's when it matched over a partial run. A scenario with neither (an error) gets a
+// one-word note. The full detail stays in the scoreboard CI writes.
+export function physicsMiss(row) {
+	const frames = Number.isInteger(row.frames) && row.frames > 0 ? row.frames : null;
+	if (row.status === 'error') return { note: 'error' };
+	if (frames && Number.isInteger(row.first?.frame) && row.first.frame >= 0) return { match: Math.min(row.first.frame, frames - 1), total: frames, unit: 'frames' };
+	const shared = Object.values(row.sides ?? {}).map((side) => side.alignment).filter((a) => a?.coverage === 'partial' && Number.isInteger(a.lastGridFrame) && Number.isInteger(a.requestedFrames));
+	if (shared.length) {
+		const total = Math.max(...shared.map((a) => a.requestedFrames));
+		const match = Math.min(...shared.map((a) => a.lastGridFrame));
+		if (total > 0 && match >= 0 && match < total) return { match, total, unit: 'frames' };
+	}
+	return { note: row.timeCoverage === 'partial' ? 'partial run' : row.status };
 }
 
 function main(argv) {

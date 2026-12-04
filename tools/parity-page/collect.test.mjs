@@ -62,16 +62,30 @@ test('a missing, half or mislabelled set of scoreboards fails', () => {
 	}
 });
 
-test('a partial physics comparison stays a failure and shows its authored checkpoint', () => {
-	const row = { name:'chaos/chain', reference:{storage:'repository', coverage:'full'}, status:'diverged', timeCoverage:'partial',
-		sides:{server:{alignment:{coverage:'partial',lastGridFrame:11,requestedFrames:240},
-			notes:[{frame:240,label:'gap',scope:'authored checkpoint outside shared time',ree:['241'],roblox:[['0.00037']]}]}} };
-	const category = physicsCategory({ solver:'nextgen', studio:'0.749', rows:[row] }, 'nextgen');
+test('a missed scenario is a small bar of its frames before it diverges, or that its run shared, or a one-word note', () => {
+	const reference = { storage: 'repository', coverage: 'full' };
+	const sides = { server: { alignment: { coverage: 'partial', lastGridFrame: 11, requestedFrames: 240 } } };
+	const rows = [
+		{ name: 'chaos/chain', reference, status: 'diverged', timeCoverage: 'partial', frames: 142, first: { frame: 7 }, sides },
+		{ name: 'chaos/late', reference, status: 'diverged', frames: 50, first: { frame: 80 } },
+		{ name: 'chaos/short', reference, status: 'exact', timeCoverage: 'partial', frames: 240, sides },
+		{ name: 'chaos/broken', reference, status: 'error', error: 'a long message with numbers 0.00037 241', frames: 240 },
+		{ name: 'chaos/bare', reference, status: 'diverged' },
+	];
+	const category = physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen');
 	assert.equal(category.groups[0].match, 0);
+	assert.deepEqual(category.groups[0].failing.map(({ path, ...f }) => f), [
+		{ name: 'chain', match: 7, total: 142, unit: 'frames' },
+		{ name: 'late', match: 49, total: 50, unit: 'frames' },
+		{ name: 'short', match: 11, total: 240, unit: 'frames' },
+		{ name: 'broken', note: 'error' },
+		{ name: 'bare', note: 'diverged' },
+	]);
+	assert.equal(category.groups[0].failing[0].path, 'tools/physics/scenarios/chaos/chain.luau');
 	const data = { schema: 1, engine: 'ree', repo: 'owner/roblox-engine-emulator', commit: '0'.repeat(40), version: null, measured: '2026-12-03T00:00:00Z', categories: [category] };
-	const html = renderEngine(ENGINES[0], data, null);
-	assert.match(html, /diverged; incomplete time coverage/);
-	assert.match(html, /PH240 gap outside shared time \(ree 241, Studio 0\.00037\)/);
+	const html = renderEngine(ENGINES[0], data);
+	assert.match(html, /<li title="7 of 142 frames match">/);
+	assert.doesNotMatch(html, /0\.00037|incomplete time coverage/);
 });
 
 test('an outcome the page does not know fails', () => {
