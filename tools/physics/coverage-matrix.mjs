@@ -66,7 +66,8 @@ function cells(reflection) {
 	const word = (n) => (n === 'MeshPart' ? /"MeshPart"|CreateMeshPartAsync/
 		: ambiguous.has(n) ? new RegExp(`Instance\\.new\\("${n}"\\)|ClassName\\s*=\\s*"${n}"`)
 			: new RegExp(`(?<!(?:^|[^A-Za-z])Name\\s*=\\s*)"${n}"`));
-	const flags = (n) => ({ parked: parked.has(n), legacy: legacy.has(n) });
+	// (legacy: on the list above or deprecated in the API, as Plane is for PlaneConstraint)
+	const flags = (n) => ({ parked: parked.has(n), legacy: legacy.has(n) || byName.get(n)?.display?.DeprecationMessage !== undefined });
 	for (const n of family('BasePart').filter((n) => n !== 'Part' && !abstract.has(n))) cell('Part classes', n, has(word(n)), flags(n));
 	for (const n of [...family('Constraint').filter((n) => !abstract.has(n)), 'WeldConstraint', 'NoCollisionConstraint']) cell('Constraints', n, has(word(n)), flags(n));
 	for (const n of family('BodyMover')) cell('Legacy movers', n, has(word(n)), flags(n));
