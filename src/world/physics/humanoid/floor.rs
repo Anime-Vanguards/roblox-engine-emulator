@@ -76,6 +76,8 @@ impl Footprint {
         let hi = ((self.centre + extent).max(face) + Vec3::Y * self.half.y).max(body_hi);
         let mut hits = [None; SAMPLES.len()];
         let mut flat: Option<Surface> = None;
+        let mut flat_level = u8::MAX;
+        let mut hit_levels = [u8::MAX; SAMPLES.len()];
         let mut flat_margin = 0.0;
         let mut tread: Option<Surface> = None;
         let mut possible_ladder = false;
@@ -91,6 +93,7 @@ impl Footprint {
             }
             if !sensor.allows(piece) { return; }
             let Some((pose, surface)) = FloorRay::for_piece(step, piece) else { return };
+            let level = tie_level(step, piece);
             if sample_walk && (!matches!(surface, FloorRay::Primitive(Shape::Box { .. })) || pose.rot.y_axis.y.abs() != 1.0) {
                 possible_slope = true;
             }
@@ -106,7 +109,8 @@ impl Footprint {
                     && depth >= min_depth - f32::EPSILON && depth < self.reach {
                     // All samples meet the same plane. Resolve a wide floor once per rig.
                     let point = self.centre - Vec3::Y * depth;
-                    if flat.is_none_or(|s| s.height < point.y) {
+                    if flat.is_none_or(|s| s.height < point.y || s.height == point.y && level < flat_level) {
+                        flat_level = level;
                         if sensor.pair_margin {
                             let radius = (self.half.x + self.half.z).max(1.6 * self.half.z);
                             flat_margin = (half.x - local.x.abs()).min(half.z - local.z.abs()) - radius;
@@ -134,14 +138,15 @@ impl Footprint {
                         material: step.state.dom.raw_get(piece.part, sensor.material_name).and_then(crate::value::Value::as_enum) });
                 }
             }
-            for (hit, (rx, rz)) in hits.iter_mut().zip(SAMPLES) {
+            for ((hit, hit_level), (rx, rz)) in hits.iter_mut().zip(hit_levels.iter_mut()).zip(SAMPLES) {
                 let Some((t, n)) = surface.cast(step.state, local + x * rx + z * rz, d) else { continue };
                 let normal = pose.rot * n;
                 if normal.y <= 0.0 { continue; }
                 let offset = self.right * (self.half.x * rx) + self.back * (self.half.z * rz);
                 let point = self.centre + offset - Vec3::Y * (t * self.reach);
                 if point.y > self.centre.y - min_depth + f32::EPSILON { continue; }
-                if hit.as_ref().is_some_and(|s: &Surface| s.point.y >= point.y) { continue; }
+                if hit.as_ref().is_some_and(|s: &Surface| s.point.y > point.y || s.point.y == point.y && *hit_level <= level) { continue; }
+                *hit_level = level;
                 // On an incline, extend the sampled face to the root's centre. A centred
                 // 25-degree slab gave the same three-stud clearance as the flat floor.
                 let height = point.y + normal.dot(offset) / normal.y;
@@ -217,6 +222,15 @@ pub(super) struct Sensor {
     pub group: u32,
     pub material_name: crate::NameId,
     pub truss: crate::ClassId,
+}
+
+/// The spatial grid level of a floor piece's filed box (world/grid.rs). Where two pieces meet a sample at the same height, the
+/// one on the lower level wins: floor-coplanar-tie (Studio 0.749, two takes): a 3-stud pad flush in a 256-stud floor gave the
+/// pad's FloorMaterial from PH1 in all eight lanes, whichever was made first, Part or SpawnLocation, whichever material each
+/// held. A Raycast takes the first of exact ties in the same order (world/query.rs raycast, grid_order "ties").
+fn tie_level(step: &Step<'_>, piece: &Collider) -> u8 {
+    let (lo, hi) = step.collider_bounds(piece);
+    crate::world::grid::part_level(hi - lo + Vec3::splat(2.0 * crate::world::grid::MARGIN))
 }
 
 fn walking_friction(floor: Material) -> f32 {
