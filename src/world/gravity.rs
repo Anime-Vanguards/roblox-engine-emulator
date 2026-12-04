@@ -1479,9 +1479,10 @@ fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h
     } else { mm64(&exp64(v), rotation) };
 }
 
-/// State of a NextGen anisotropic part's free turn: its rotation at the flight's start and now
-/// (float64, orthonormal), its body-frame inverse inertia and its world angular momentum.
-struct Trapezoid { start: M64, rotation: M64, local_inverse: M64, momentum: [f64; 3] }
+/// State of a NextGen free turn with unequal inertia: its rotation at the flight's start and now (float64, orthonormal),
+/// its inverse inertia in that start frame, its world angular momentum, and whether the rotation is the part's stored
+/// frame (a single part) or the turn from the identity (an assembly).
+struct Trapezoid { start: M64, rotation: M64, local_inverse: M64, momentum: [f64; 3], stored: bool }
 
 impl Trapezoid {
     /// The turn since the flight's start, as the float32 quaternion a [`Motion`] carries.
@@ -1524,17 +1525,20 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
         else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
     let mut prior_spin = initial_spin;
-    // A NextGen anisotropic part's free turn is the implicit trapezoid at its damped world momentum, carried in float64
-    // from its stored frame (trapezoid_step).
-    let mut trapezoid = part.and_then(|p| p.frame)
-        .filter(|_| next_generation && !scalar_spin && turning.is_some() && twist == Vec3::ZERO && blast_twist == Vec3::ZERO)
-        .and_then(|(stored, local)| {
+    // A NextGen free turn with unequal inertia is the implicit trapezoid at its damped world momentum, carried in float64
+    // (trapezoid_step): a single part's from its stored frame and body-frame inertia, an assembly's from the identity at
+    // its world inertia (Studio 0.749 fuzz-nextgen-r1621 seed-1638, a welded pair spun at (8, 0, -4): within 2e-6 for
+    // six frames where the explicit turn ends 7e-4 off).
+    let mut trapezoid = turning
+        .filter(|_| next_generation && !scalar_spin && twist == Vec3::ZERO && blast_twist == Vec3::ZERO)
+        .and_then(|body| {
+            let (stored, local) = match part { Some(p) => p.frame?, None => (Mat3::IDENTITY, body.inertia) };
             let rotation = rotation64(stored);
             let local_inverse = inverse64(local)?;
             let c = local.to_cols_array_2d();
             let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
             let momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), [spin.x, spin.y, spin.z].map(f64::from))));
-            Some(Trapezoid { start: rotation, rotation, local_inverse, momentum })
+            Some(Trapezoid { start: rotation, rotation, local_inverse, momentum, stored: part.is_some() })
         });
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
@@ -1598,7 +1602,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let centre = turning.map(|body| body.centre);
     let moved = if part.is_some() { position - origin } else { position };
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
-    let rotation = trapezoid.as_ref().map(|t| super::physics::orthonormal_step64(t.rotation));
+    let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| super::physics::orthonormal_step64(t.rotation));
     (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
 }
 
@@ -1916,5 +1920,30 @@ mod trapezoid_tests {
         let m = mm64(&mt64(&rotation), &studio);
         let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
         assert!(angle < 2e-7, "{angle}");
+    }
+
+    #[test]
+    fn a_nextgen_welded_pair_turns_by_the_trapezoid_at_its_world_inertia() {
+        // Studio 0.749 fuzz-nextgen-r1621 seed-1638: a 2 x 2 x 2 part welded to a 1 x 2 x 4 part 1.5 studs along x (5.6
+        // each), gravity 0, at rest at the identity, its assembly spun at (8, 0, -4); frames 16-18 are one 1/60 step each.
+        // From the identity at the assembly's world inertia about its mass centre the trapezoid ends frame 18 within 1.1e-6
+        // of Studio's spin and 1.8e-6 rad of its rotation, where the explicit turn is 2.8e-4 and 5.2e-4 rad off.
+        let world = Mat3::from_diagonal(Vec3::new(5.6 * 28.0 / 12.0, 5.6 * 25.0 / 12.0 + 6.3, 5.6 * 13.0 / 12.0 + 6.3));
+        let inverse = inverse64(world).unwrap();
+        let c = world.to_cols_array_2d();
+        let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+        let mut rotation = rotation64(Mat3::IDENTITY);
+        let mut momentum = mul64(&inertia, [8.0, 0.0, -4.0]);
+        for _ in 0..3 {
+            momentum = momentum.map(|c| c * (-0.051295f64 / 60.0).exp());
+            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 60.0);
+        }
+        let w = mul64(&rotation, mul64(&inverse, mul64(&mt64(&rotation), momentum)));
+        let studio_spin = [7.98308182, 0.0617216267, -3.98220396];
+        assert!((0..3).all(|i| (w[i] - studio_spin[i]).abs() < 2e-6), "{w:?}");
+        let studio = rotation64(Mat3::from_quat(Quat::from_xyzw(0.198011945, 0.00077489272, -0.0989815353, 0.975188869).normalize()));
+        let m = mm64(&mt64(&rotation), &studio);
+        let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
+        assert!(angle < 2.5e-6, "{angle}");
     }
 }
