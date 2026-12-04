@@ -225,11 +225,12 @@ impl Blocks {
         }
     }
 
-    /// The nominal weights of a row (or of a tangent pair, on its first row).
-    fn nominal(eq: &Eq) -> [f64; 3] {
+    /// The nominal weights of a row (or of a tangent pair, on its first row: each tangent row at its own stiffness).
+    fn nominal(eqs: &[Eq], e: usize) -> [f64; 3] {
+        let eq = &eqs[e];
         if eq.curved || matches!(eq.write, Write::Distance { .. }) { return [0.0; 3]; }
         match eq.kind {
-            Kind::Tangent => [eq.k, 0.0, eq.k],
+            Kind::Tangent => [eq.k, 0.0, eqs[e + 1].k],
             Kind::TangentSecond => [0.0; 3],
             Kind::Normal | Kind::Bounded | Kind::Force => [eq.k, 0.0, 0.0],
             Kind::Prescribed => [0.0; 3],
@@ -250,7 +251,7 @@ impl Blocks {
         let mut e = 0;
         while e < eqs.len() {
             let eq = &eqs[e];
-            let nominal = Self::nominal(eq);
+            let nominal = Self::nominal(eqs, e);
             let h = [eq.h[0] - nominal[0], eq.h[1] - nominal[1], eq.h[2] - nominal[2]];
             if eq.kind == Kind::Tangent {
                 if h != [0.0; 3] {
@@ -268,7 +269,7 @@ impl Blocks {
         }
     }
 
-    fn assemble_with(&mut self, local: &Local, eqs: &[Eq], n: usize, weight: impl Fn(&Eq) -> [f64; 3]) {
+    fn assemble_with(&mut self, local: &Local, eqs: &[Eq], n: usize, weight: impl Fn(&[Eq], usize) -> [f64; 3]) {
         self.diag.clear();
         for l in 0..n {
             let mut block = [0.0; 36];
@@ -282,7 +283,7 @@ impl Blocks {
         while e < eqs.len() {
             let eq = &eqs[e];
             if eq.kind == Kind::Tangent {
-                let h = weight(eq);
+                let h = weight(eqs, e);
                 if h != [0.0; 3] {
                     let (a, b) = (&eqs[e], &eqs[e + 1]);
                     let block = self.eq_block[e];
@@ -293,7 +294,7 @@ impl Blocks {
                 e += 2;
                 continue;
             }
-            let h = weight(eq);
+            let h = weight(eqs, e);
             if h[0] != 0.0 { self.add(self.eq_block[e], eq, eq, h[0]); }
             e += 1;
         }
@@ -1005,13 +1006,21 @@ impl NextGen {
         }).sum()
     }
 
-    /// A contact point's two tangent rows take its normal's penalty so the friction disc stays isotropic. Only a contact
-    /// normal followed by its own tangent pair shares: a one-sided joint row is a `Normal` too.
+    /// A contact point's two tangent rows take its normal's penalty ρ, and each its stiffness from it with its own
+    /// compliance: k_t = 1/(1/ρ + α_t). FRICTION-O t7b b02 (ball r 1, μ 0.2, written to 20 stud/s): the first sliding
+    /// step's AL term before the Newton step is ½·k_t·c² = 2121.226 with α_t = 1.001e-3·(1/m + r²/I), not ½·k_n·c² =
+    /// 2134.75; every later iteration's AL term matches to 3e-7. FRICTION-O t8 (a resting 3x1x2 box written to 0.5
+    /// stud/s, sticking): the four corners' AL term gives k = 15.24157 along x and 15.18550 along z, each row's own
+    /// 15.24148 and 15.18534 (the normal's would be 15.09269). Only a contact normal followed by its own tangent pair
+    /// shares: a one-sided joint row is a `Normal` too.
     fn share_tangent_penalties(eqs: &mut [Eq]) {
         for e in 0..eqs.len() {
             if eqs[e].kind == Kind::Normal && !eqs[e].joint && e + 2 < eqs.len() && eqs[e + 1].kind == Kind::Tangent && eqs[e + 2].kind == Kind::TangentSecond {
-                let (k, rho) = (eqs[e].k, eqs[e].rho);
-                for row in &mut eqs[e + 1..e + 3] { row.k = k; row.rho = rho; }
+                let rho = eqs[e].rho;
+                for row in &mut eqs[e + 1..e + 3] {
+                    row.k = 1.0 / (1.0 / rho + row.alpha);
+                    row.rho = rho;
+                }
             }
         }
     }
@@ -1103,27 +1112,30 @@ impl NextGen {
                     e += 1;
                 }
                 Kind::Tangent => {
-                    // Isotropic friction disc of radius μ·λn (spec §12.2; a belt parcel's first impact gives vx/(Jn/m) =
-                    // 0.5500001 for μ 0.55). Steady slides lose 0.1 % more in Roblox (open).
+                    // Isotropic friction disc of radius μ·p_n (spec §12.2; a belt parcel's first impact gives vx/(Jn/m) =
+                    // 0.5500001 for μ 0.55), with p_n the normal's impulse at the current velocities, just evaluated, not
+                    // its multiplier from the last dual update. FRICTION-O t7b: a ball written to 20 stud/s on μ 0.5 at
+                    // 240 Hz (7 iterations) leaves its first step at speed 19.5916595 and spin 1.02070749 against Roblox's
+                    // 19.5916596 and 1.02070761; the multiplier's disc gives 19.5916576 and 1.02070916.
                     let normal = if e > 0 && eqs[e - 1].kind == Kind::Normal { Some(eqs[e - 1]) } else { None };
-                    let bound = normal.map_or(0.0, |n| n.friction * n.mu.max(0.0));
+                    let bound = normal.map_or(0.0, |n| n.friction * n.p);
                     let (c1, c2) = (Self::jv(local, &eqs[e], &local.v) - eqs[e].target + eqs[e].alpha * eqs[e].mu,
                         Self::jv(local, &eqs[e + 1], &local.v) - eqs[e + 1].target + eqs[e + 1].alpha * eqs[e + 1].mu);
-                    let k = eqs[e].k;
-                    let y = [eqs[e].mu - k * c1, eqs[e + 1].mu - k * c2];
+                    let k = [eqs[e].k, eqs[e + 1].k];
+                    let y = [eqs[e].mu - k[0] * c1, eqs[e + 1].mu - k[1] * c2];
                     let size = y[0].hypot(y[1]);
                     if bound <= 0.0 {
                         eqs[e].p = 0.0; eqs[e + 1].p = 0.0; eqs[e].h = [0.0; 3];
                     } else if size <= bound {
-                        eqs[e].p = y[0]; eqs[e + 1].p = y[1]; eqs[e].h = [k, 0.0, k];
+                        eqs[e].p = y[0]; eqs[e + 1].p = y[1]; eqs[e].h = [k[0], 0.0, k[1]];
                     } else {
-                        // Sliding: the impulse is the bound along y, with an isotropic curvature k·bound/|y| (not the
+                        // Sliding: the impulse is the bound along y, with each row's curvature k·bound/|y| (not the
                         // projection's exact Jacobian, whose zero curvature along the slip makes a box on a 20° incline
                         // tip back and forth between iterations). This converges to Roblox's incline creep (-0.00104,
                         // -0.00365) stud/s and spin 0.00112 rad/s and to the sliding box's spin -0.000654 rad/s.
                         let s = bound / size;
                         eqs[e].p = y[0] * s; eqs[e + 1].p = y[1] * s;
-                        eqs[e].h = [k * s, 0.0, k * s];
+                        eqs[e].h = [k[0] * s, 0.0, k[1] * s];
                     }
                     eqs[e + 1].h = [0.0; 3];
                     e += 2;
@@ -1320,10 +1332,9 @@ impl NextGen {
                 }
                 Kind::Tangent => {
                     let bound = if e > 0 && eqs[e - 1].kind == Kind::Normal { eqs[e - 1].friction * eqs[e - 1].mu.max(0.0) } else { 0.0 };
-                    let k = eqs[e].k;
                     let c1 = Self::jv(local, &eqs[e], &local.v) - eqs[e].target + eqs[e].alpha * eqs[e].mu;
                     let c2 = Self::jv(local, &eqs[e + 1], &local.v) - eqs[e + 1].target + eqs[e + 1].alpha * eqs[e + 1].mu;
-                    let y = [eqs[e].mu - k * c1, eqs[e + 1].mu - k * c2];
+                    let y = [eqs[e].mu - eqs[e].k * c1, eqs[e + 1].mu - eqs[e + 1].k * c2];
                     let size = y[0].hypot(y[1]);
                     let s = if size > bound && size > 0.0 { bound / size } else { 1.0 };
                     eqs[e].mu = y[0] * s;
