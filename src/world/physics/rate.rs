@@ -110,32 +110,6 @@ impl super::Physics {
                     Some(clock.promote_after_start(frame.schedule.first, previous.min(current)))
                 } else { clock.rejoin_after(frame.schedule.first, previous) };
         }
-        // CONSTRAINTS-B-O stiff-spring births, candidate (`REE_CORE_O_ON=spring-birth`): a spring's island takes the
-        // birth schedule of its earliest-born mobile end until it is on the four-tick grid. The schedule replaces the
-        // body's own birth hold (single ticks to the grid) and leaves alone any other rate change that is still pending
-        // or off the grid.
-        let springs = &self.sources.correction_rates.inputs.springs;
-        if springs.is_empty() || !super::core_o_on("spring-birth") { return; }
-        let mut births: Vec<(super::body::BodyId, usize)> = Vec::new();
-        for &[a, c] in springs {
-            for id in [a, c] {
-                if bodies.live(id) && bodies.inv_mass[id] > 0.0 && bodies.meta[id].born != usize::MAX {
-                    births.push((islands.root(id), bodies.meta[id].born));
-                }
-            }
-        }
-        for &id in &self.rate_members {
-            let root = islands.root(id);
-            let Some(born) = births.iter().filter(|&&(r, _)| r == root).map(|&(_, born)| born).min() else { continue };
-            let m = &mut bodies.meta[id];
-            let first = frame.schedule.first;
-            let (birth, own) = (super::rows::RateChange { tick: (born & !3) + 4, before: 1 }, super::rows::spring_birth_change(born));
-            if m.rate_change.is_some_and(|change| change != birth && change != own && (change.tick > first || change.tick & 3 != 0)) { continue; }
-            let Some(clock) = super::rows::spring_birth(born, first) else { continue };
-            m.stride = clock.stride;
-            m.rate_change = clock.rate_change;
-            m.source_change = clock.source_change;
-        }
     }
 }
 

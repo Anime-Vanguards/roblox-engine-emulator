@@ -54,30 +54,6 @@ pub struct CorrectionRateInputs {
     pub initially_fine: Vec<BodyId>,
     /// Bodies a drive keeps awake through this frame's sleep check.
     pub awake: Vec<BodyId>,
-    /// CORE-O candidate (`REE_CORE_O_ON=spring-birth`): ends of a spring whose island takes the stiff-spring birth
-    /// schedule (`spring_birth`).
-    pub springs: Vec<[BodyId; 2]>,
-}
-
-/// CONSTRAINTS-B-O stiff-spring births (Studio 0.749 stepping-stiff-spring, creation residues 0-3). A spring island
-/// takes single ticks up to the next even tick, two-tick steps up to the first four-tick boundary at least four ticks
-/// after its birth, then four-tick steps. Frames start at the world phase and run every step that starts in them, so
-/// a step can end after its frame. Steps per frame: r0 1,1,2|4, r1 1,2,2|2,4, r2 1,1,2|2,4, r3 1,2,2|4. That is
-/// NEXTGEN-MEASURE's frame-locked solve order and fits both takes' poses and velocities at every residue. Returns the
-/// island's clock for a frame that starts before that boundary, or `None` once the island is on the grid.
-pub(super) fn spring_birth(born: usize, first: usize) -> Option<Clock> {
-    let change = spring_birth_change(born);
-    (first < change.tick).then(|| Clock {
-        stride: 4,
-        rate_change: Some(change),
-        source_change: Some(SourceChange::Rejoin(RateChange { tick: (born + 2) & !1, before: 1 })),
-    })
-}
-
-/// The two-tick hold of a spring island's birth: it ends on the first four-tick boundary at least four ticks after
-/// the birth.
-pub(super) fn spring_birth_change(born: usize) -> RateChange {
-    RateChange { tick: (born + 7) & !3, before: 2 }
 }
 
 impl CorrectionRateInputs {
@@ -913,7 +889,6 @@ impl Sources {
         self.correction_rates.inputs.angular.clear();
         self.correction_rates.inputs.initially_fine.clear();
         self.correction_rates.inputs.awake.clear();
-        self.correction_rates.inputs.springs.clear();
         let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if !source.active() { continue; }
@@ -1204,35 +1179,6 @@ mod clock_tests {
             assert_eq!(starts, mixed);
             let next = RateChange::hold_fine(first + 80, Some(change));
             assert_eq!(next.tick - change.tick, 80);
-        }
-    }
-
-    #[test]
-    fn stiff_spring_births_rejoin_the_frame_grid() {
-        // Studio 0.749 stepping-stiff-spring, creation residues 0-3: the body is born at the world phase, frames start
-        // there every four ticks, and each frame runs the steps that start in it.
-        // (tick, width) of each start, then the widths each frame runs.
-        let expected: [(&[(usize, usize)], &[&[usize]]); 4] = [
-            (&[(0, 1), (1, 1), (2, 2), (4, 4), (8, 4), (12, 4)], &[&[1, 1, 2], &[4], &[4], &[4]]),
-            (&[(1, 1), (2, 2), (4, 2), (6, 2), (8, 4), (12, 4), (16, 4)], &[&[1, 2, 2], &[2, 4], &[4], &[4]]),
-            (&[(2, 1), (3, 1), (4, 2), (6, 2), (8, 4), (12, 4), (16, 4)], &[&[1, 1, 2], &[2, 4], &[4], &[4]]),
-            (&[(3, 1), (4, 2), (6, 2), (8, 4), (12, 4), (16, 4)], &[&[1, 2, 2], &[4], &[4], &[4]]),
-        ];
-        for (born, (starts, frames)) in expected.into_iter().enumerate() {
-            let mut seen = Vec::new();
-            for (k, &widths) in frames.iter().enumerate() {
-                let first = born + 4 * k;
-                let clock = super::spring_birth(born, first).unwrap_or(Clock::new(4, Some(super::spring_birth_change(born))));
-                let frame: Vec<_> = (first..first + 4).filter_map(|tick| clock.starting(tick).map(|width| (tick, width))).collect();
-                let intervals: Vec<_> = clock.intervals(first, 4).into_iter().flat_map(|(width, n)| std::iter::repeat_n(width, n)).collect();
-                assert_eq!(frame.iter().map(|&(_, width)| width).collect::<Vec<_>>(), widths, "born {born} frame {first}");
-                assert_eq!(intervals, widths, "born {born} frame {first} intervals");
-                seen.extend(frame);
-            }
-            assert_eq!(seen, starts, "born {born}");
-            // The hold ends on the four-tick grid, so the island needs no clock of its own after it.
-            assert_eq!(super::spring_birth_change(born).tick & 3, 0);
-            assert!(super::spring_birth(born, born + 4 * frames.len()).is_none());
         }
     }
 

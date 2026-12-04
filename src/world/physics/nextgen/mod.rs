@@ -1145,11 +1145,9 @@ impl NextGen {
         // can't tell the two apart (spec §12.4).
         diag.clear();
         diag.resize(36 * n, 0.0);
-        let block_pcr = std::env::var_os("REE_B_EXP_BLOCK_PCR").is_some();
         for l in 0..n {
             let block = &blocks.diag[l];
-            // TEMP (CONSTRAINTS-B-O scoring exe): block-Jacobi only with REE_B_EXP_BLOCK_PCR, else the scalar diagonal.
-            let inverse = (if block_pcr { linear::invert6(block) } else { None }).unwrap_or_else(|| {
+            let inverse = linear::invert6(block).unwrap_or_else(|| {
                 let mut scalar = [0.0; 36];
                 for c in 0..6 { let d = block[c * 7]; scalar[c * 7] = if d > 0.0 { 1.0 / d } else { 0.0 }; }
                 scalar
@@ -1297,10 +1295,7 @@ impl NextGen {
             weights.id.push(local.id[l]);
             weights.m.push(a);
             weights.inv_m.push(1.0 / a);
-            // TEMP (REE_B_EXP_POS_ANGULAR=<factor>): CONSTRAINTS-B-O measures the angular weight on fuzz seed 1320's Plane snap,
-            // where Studio turns the body 42° in one frame and ree 12°.
-            let angular = std::env::var("REE_B_EXP_POS_ANGULAR").ok().and_then(|f| f.parse::<f64>().ok()).unwrap_or(POSITION_ANGULAR);
-            let scale = a * angular / m;
+            let scale = a * POSITION_ANGULAR / m;
             weights.inertia.push(local.inertia[l].map(|x| x * scale));
             weights.inv_inertia.push(local.inv_inertia[l].map(|x| x / scale));
             weights.vt.push([0.0; 6]);
@@ -1311,11 +1306,7 @@ impl NextGen {
         for eq in eqs.iter() {
             // Every contact normal stays in the matrix, inside the 0.05 allowance with a zero target and no force
             // (NEXTGEN-MEASURE round 5: the 5-stack's sink to 8.8e-6 stud with the island's PCR).
-            // TEMP (REE_B_EXP_HOLD_ROWS): Studio 0.749 zz-probe/plane-lv-* (CONSTRAINTS-B-O): with a still LinearVelocity on the
-            // body, the Plane birth snap turns the body about the LinearVelocity's attachment, bit-identical at MaxForce 10, 1000
-            // and unlimited. So the mover's rows hold their point in the position stage whatever their force limit.
-            let hold = eq.joint && !matches!(eq.kind, Kind::Force | Kind::Prescribed) && std::env::var_os("REE_B_EXP_HOLD_ROWS").is_some();
-            if !hold && eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
+            if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
             let w = Self::inverse_mass(&weights, eq) + eq.boundary_pose;
             let mut row = *eq;
             row.magnitude_axes = 1;
@@ -1363,7 +1354,7 @@ impl NextGen {
             e = end;
         }
         // Exact arithmetic is unchanged: the same solution as the f64 solve of u = Δx/dt, scaled; only the rounding moves.
-        if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint) && std::env::var_os("REE_B_EXP_NO_DTB").is_none()
+        if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint)
             && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, dt) {
             let shift = correction.iter().map(|c| std::array::from_fn(|i| f64::from(c[i]) * dt)).collect();
             return (shift, Some(correction));

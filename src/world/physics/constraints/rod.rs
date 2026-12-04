@@ -51,9 +51,7 @@ impl Pair {
         let error = (stop.cos() - cosine).clamp(0.0, cap) / cross.length();
         row.block = 1 + end as u16;
         row.position_cap = Some(f32::INFINITY);
-        let mut row = upper_stop(row, error, 0.0);
-        if std::env::var_os("REE_B_EXP_STICKY_CONE").is_some() { row.min_impulse = f32::NEG_INFINITY; }
-        Some(row)
+        Some(upper_stop(row, error, 0.0))
     }
 }
 

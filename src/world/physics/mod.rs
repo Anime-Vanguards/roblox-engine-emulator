@@ -449,12 +449,6 @@ pub(crate) fn set_place_solver(state: &mut State, value: u32) {
     if before != scene.next_generation() && let Some(links) = scene.mechanical_links.clone() { links.solver_changed(state); }
 }
 
-/// CORE-O candidate rules, off unless named in `REE_CORE_O_ON` (measurement only, removed before landing).
-pub(crate) fn core_o_on(rule: &str) -> bool {
-    static ON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    ON.get_or_init(|| std::env::var("REE_CORE_O_ON").unwrap_or_default()).split(',').any(|on| on == rule)
-}
-
 impl Physics {
     /// Whether this world steps with the Next Generation solver: the host's override, else the place's setting, with
     /// `Default` resolved through `nextgen::DEFAULT_IS_NEXTGEN`.
@@ -1034,7 +1028,6 @@ impl Physics {
             m.stride = 1;
             m.driven_rate.ceiling = None;
             m.through = schedule.slice;
-            if m.first { m.born = schedule.first + schedule.slice; }
             m.contact = false;
             m.constrained = false;
             m.humanoid = false;
@@ -1668,13 +1661,13 @@ impl Physics {
                     self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, &self.sources.point_starts, tick);
                 }
                 if emit || substep == 0 { self.sources.solved(); }
-                // TEMP (REE_B_EXP_ISLAND): Studio 0.749 fuzz-reduce-c1/r1382-nocontact (CONSTRAINTS-B-O): a TorsionSpring
-                // joins two free cubes. In f15 the 1-stud pivot passes its 120 Hz cut and both bodies take a half step
-                // over the old step's last half: vy is off by exactly g/120 on both and y by 1.635/120. r1314, r1279 and
-                // r1326 show the same with an anchored pivot. A constraint island re-selects its linear rate after each step,
-                // as an independent drive does.
+                // Studio 0.749 fuzz-reduce-c1/r1382-nocontact (CONSTRAINTS-B-O): a TorsionSpring joins two free cubes. In
+                // f15 the 1-stud pivot passes its 120 Hz cut and both bodies take a half step over the old step's last half:
+                // vy is off by exactly g/120 on both and y by 1.635/120 (1.21 studs by f54, exact with this rule). The same
+                // holds for a Plane between free bodies (r1411-nocontact) and to an anchor (r1279, r1326). A constraint
+                // island re-selects its linear rate after each step, as an independent drive does.
                 let mut island_next: Vec<(body::BodyId, usize)> = Vec::new();
-                if next_generation && !fixed && std::env::var_os("REE_B_EXP_ISLAND").is_some() {
+                if next_generation && !fixed {
                     for i in 0..b.awake.len() {
                         let id = b.awake[i];
                         let m = &b.meta[id];

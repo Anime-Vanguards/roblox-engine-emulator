@@ -46,8 +46,6 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, gains: Gains, stop: Option<
         // In springs-and-lengths this yields -0.010633 rad/s at PH11.
         stop.warm_start_normal = true;
         let target = -restitution * pair.velocity(&stop).max(0.0);
-        let mut stop = upper_stop(stop, torsion_correction(angle, limit, pair.dt), target);
-        if std::env::var_os("REE_B_EXP_STICKY_TORSION").is_some() { stop.min_impulse = f32::NEG_INFINITY; }
-        rows.push(stop);
+        rows.push(upper_stop(stop, torsion_correction(angle, limit, pair.dt), target));
     }
 }

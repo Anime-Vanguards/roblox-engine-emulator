@@ -43,8 +43,6 @@ pub(super) struct Assembly {
     pub rate_change: Option<super::rows::RateChange>,
     pub min_edge: f32,
     pub through: usize,
-    /// World tick of the first prepared step (CORE-O candidate spring births); `usize::MAX` before it.
-    pub born: usize,
     pub flight_end: usize,
     pub early_half_step: bool,
     pub flight_drift: crate::world::gravity::FlightDrift,
@@ -363,13 +361,12 @@ impl Bodies {
         let rate_change = previous.and_then(|m| m.rate_change);
         let early_half_step = previous.is_some_and(|m| m.early_half_step);
         let mass_before = previous.filter(|_| same_members).map_or(body.mass, |m| m.mass_before);
-        let born = previous.map_or(usize::MAX, |m| m.born);
         put(&mut self.meta, id, Assembly {
             published_awake: 0, woke_since_prepare, filter_wake,
             support: None,
             root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
-            first, anchored, refresh: true, prepared: false, near: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
+            first, anchored, refresh: true, prepared: false, near: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO,
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None },
         });
