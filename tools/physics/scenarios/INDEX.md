@@ -1194,6 +1194,9 @@
 | `fuzz-reduce-c1/r1523-nofloor-up` | Reduction of FUZZ round-007 seed 1523: floor removed, teleport target raised to y 4. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1523-nofloor` | Reduction of FUZZ round-007 seed 1523: floor removed. | `fuzz`, `reduction`, `composite` |
 | `measure-contact/mover-deep-overlap-holds` | Deep overlap under holding movers (MOVERS-O, follow-up to mover-deep-overlap): ten 2-stud concrete blocks rest on a rubber floor (gravity 96), each alone in its lane. At PH20 each is resized taller about its centre, pushing its bottom 2.05 studs (deep lanes) or 0.5 stud (shallow lanes) into the floor. Lanes per depth: LinearVelocity (-3, -3, 0.5) at MaxForce 1 and at MaxForce 100000; rigid AlignPosition holding the start position; BodyPosition holding the start position (default MaxForce, P and D); a zero VectorForce as the control. | `contact`, `overlap`, `penetration` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l200-s075` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 0.75 = (0.375, 0.375, -1.5) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l200-s11` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 1.1 = (0.55, 0.55, -2.2) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l200-s12` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 1.2 = (0.6, 0.6, -2.4) rad/s from birth. | `fuzz`, `reduction`, `spin` |
 
 ## Minimized fuzz regressions
 
