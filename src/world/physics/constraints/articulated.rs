@@ -576,6 +576,19 @@ impl Source for Articulations {
             torsion.push(matches!(joint.settings, Settings::Distance(DistanceJoint::Torsion { .. })));
             let rod = matches!(joint.settings, Settings::Distance(DistanceJoint::Rod { .. }));
             let cable = matches!(joint.settings, Settings::Distance(DistanceJoint::Rope { winch: None, .. }));
+            // CORE-O's spring birth schedule (Studio 0.749 workspace-settings/stepping-stiff-spring, exact at all four
+            // world residues). It applies to a spring born off its FreeLength: every arm of spring-rate-transition, -sweep,
+            // -boundary and -brackets is born at FreeLength (k 0 to 4096, damping 0 to 144) and takes the ordinary birth,
+            // while stepping-stiff-spring's Block1 (stretched 1.0) and vehicles/sprung-buggy (compressed 1.6 against 1.9)
+            // take this one. Stiffness 200 or less keeps the ordinary birth too (Block2, stretched 1.0 at k 200); Studio's
+            // split there fits k/mass > 2587 as well, but the step-rate choice has no mass at this point. The hook reads
+            // `springs` only during the birth frames, so the length is tested every step.
+            if let Settings::Distance(DistanceJoint::Spring { rest, gains, .. }) = &joint.settings
+                && gains.stiffness() > 200.0
+                && let [Some(p0), Some(p1)] = joint.ends.map(|end| step.part_pose(end.part).map(|pose| pose.compose(end.local).pos))
+                && ((p1 - p0).length() - rest).abs() > 1e-3 {
+                corrections.springs.push(bodies);
+            }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
             // Both rope-shorten takes use the whole coarse catch impulse, then

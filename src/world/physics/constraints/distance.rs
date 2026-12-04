@@ -62,6 +62,10 @@ impl DistanceKeys {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Gains { stiffness: f32, damping: f32, cap: f32 }
 
+impl Gains {
+    pub(super) fn stiffness(&self) -> f32 { self.stiffness }
+}
+
 impl Pair {
     pub(super) fn length_axis(&self) -> Option<(f32, Vec3)> {
         let gap = self.gap();

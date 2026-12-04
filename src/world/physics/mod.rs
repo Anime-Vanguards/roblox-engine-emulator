@@ -1028,6 +1028,7 @@ impl Physics {
             m.stride = 1;
             m.driven_rate.ceiling = None;
             m.through = schedule.slice;
+            if m.first { m.born = schedule.first + schedule.slice; }
             m.contact = false;
             m.constrained = false;
             m.humanoid = false;
