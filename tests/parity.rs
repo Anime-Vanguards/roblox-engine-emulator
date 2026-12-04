@@ -55,13 +55,49 @@ fn scratch_dir(label: &str) -> PathBuf {
     dir
 }
 
+/// The wall-clock cap of a probe's second run, alone, after it hit its 60 s cap in the batch ([`run_batch`])
+const RETRY_WALL_SECONDS: &str = "600";
+
 /// Runs a batch of `ree run` jobs in one process so probes share compiled caches and run across worker threads.
+///
+/// A probe that hit its wall-clock cap (exit 124) ran out of the host's time, not its run's clock: on a loaded machine (8
+/// CPUs shared with other builds while every probe of the batch runs at once) a busy probe such as `timeout_points` got so
+/// little of a CPU that its 60 s of wall time ran out at its frame 119. Such a probe runs once more, alone, under a cap of
+/// [`RETRY_WALL_SECONDS`]; one that hangs still fails, on that run.
 fn run_batch(scratch: &Path, jobs: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let mut results = run_batch_once(scratch, jobs, None);
+    let capped: Vec<usize> = (0..results.len()).filter(|&index| results[index]["code"].as_i64() == Some(124)).collect();
+    if capped.is_empty() || results.len() != jobs.len() {
+        return results;
+    }
+    let retry: Vec<serde_json::Value> = capped
+        .iter()
+        .map(|&index| {
+            let mut job = jobs[index].clone();
+            let args = job["args"].as_array_mut().expect("a job's args");
+            let cap = args.iter().position(|arg| arg == "--max-wall-seconds").expect("a probe job sets its wall-clock cap");
+            args[cap + 1] = RETRY_WALL_SECONDS.into();
+            eprintln!("{}: hit its wall-clock cap in the batch; running it again alone", job["id"]);
+            job
+        })
+        .collect();
+    for (index, result) in capped.into_iter().zip(run_batch_once(scratch, &retry, Some(1))) {
+        assert_eq!(result["id"], jobs[index]["id"], "the retry's results come in its jobs' order");
+        results[index] = result;
+    }
+    results
+}
+
+/// One `ree run --batch` of `jobs` on `workers` worker threads (`None`: the batch's default, one per CPU up to the number of jobs)
+fn run_batch_once(scratch: &Path, jobs: &[serde_json::Value], workers: Option<usize>) -> Vec<serde_json::Value> {
     if jobs.is_empty() {
         return Vec::new();
     }
     let batch_file = scratch.join("batch.json");
-    let spec = serde_json::json!({ "jobs": jobs });
+    let spec = match workers {
+        Some(workers) => serde_json::json!({ "workers": workers, "jobs": jobs }),
+        None => serde_json::json!({ "jobs": jobs }),
+    };
     std::fs::write(&batch_file, serde_json::to_string(&spec).unwrap()).unwrap();
     let done = Command::new(env!("CARGO_BIN_EXE_ree"))
         .args(["run", "--batch"])
