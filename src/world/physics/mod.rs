@@ -652,7 +652,11 @@ impl Physics {
                 self.events.invalidate(part);
                 if let Some(id) = self.bodies.find(part) {
                     self.contacts.invalidate(self.bodies.meta[id].shapes.clone());
-                    if self.bodies.inv_mass[id] > 0.0 { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
+                    if self.bodies.inv_mass[id] > 0.0 {
+                        let from = self.bodies.awake.len();
+                        self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
+                        for &woken in &self.bodies.awake[from..] { self.bodies.meta[woken].filter_wake = true; }
+                    }
                 }
             });
             self.contacts.finish_edits();
@@ -918,10 +922,14 @@ impl Physics {
             let parts = &b.parts[m.parts.clone()];
             m.held = m.world == workspace && !gravity::within_reach(state, setup, parts, m.root, stream, &self.foci, &mut self.spheres);
             if m.held { continue; }
+            let filter_wake = std::mem::take(&mut m.filter_wake);
             if std::mem::take(&mut m.woke_since_prepare) && next_generation {
                 // Removing a support aligns the release to the edit tick. An
-                // approaching body already has a clock for the contact solve.
-                if !contact_wake {
+                // approaching body already has a clock for the contact solve,
+                // and so does a sleeping body that a NoCollisionConstraint edit
+                // lets into a part it overlaps (Studio 0.749
+                // events/filter-switch-causes, TogetherStill, residues 1-3).
+                if !contact_wake && !filter_wake {
                     let at = schedule.first + schedule.slice;
                     m.rate_change = rows::RateChange::aligned_hold(at, None);
                 }

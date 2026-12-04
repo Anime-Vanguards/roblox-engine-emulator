@@ -22,6 +22,8 @@ pub(super) struct Assembly {
     pub refresh: bool,
     /// Set when sleep membership is released; the rate selector consumes it on the next prepared step.
     pub woke_since_prepare: bool,
+    /// The release came from a NoCollisionConstraint edit; it keeps the body's clock instead of the release hold.
+    pub filter_wake: bool,
     pub first: bool,
     pub anchored: bool,
     pub visual_parts: usize,
@@ -319,10 +321,11 @@ impl Bodies {
         let previous = reuse.map(|id| &self.meta[id]).filter(|m| m.root == root && m.anchored == anchored);
         let first = previous.is_none_or(|m| m.first);
         let woke_since_prepare = previous.is_some_and(|m| m.world == world && m.woke_since_prepare);
+        let filter_wake = woke_since_prepare && previous.is_some_and(|m| m.filter_wake);
         let rate_change = previous.and_then(|m| m.rate_change);
         let early_half_step = previous.is_some_and(|m| m.early_half_step);
         put(&mut self.meta, id, Assembly {
-            published_awake: 0, woke_since_prepare,
+            published_awake: 0, woke_since_prepare, filter_wake,
             support: None,
             root, mass: body.mass, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),

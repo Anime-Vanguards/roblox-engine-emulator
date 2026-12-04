@@ -414,6 +414,36 @@ mod tests {
     use crate::{Engine, Options, PhysicsSolver, RunContext, world::tests::run};
 
     #[test]
+    fn nextgen_exclusion_wake_keeps_the_frame_clock() {
+        // Studio 0.749 events/filter-switch-causes, TogetherStill: disabling the NoCollisionConstraint that let a
+        // sleeping ball rest inside a wall wakes it into one depenetration step per frame at every residue
+        // (−1.5 → −1.52192307), not the residue-1 release hold's four (−1.58148968).
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(1), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            local post = game:GetService("RunService").PostSimulation
+            local wall = Instance.new("Part")
+            wall.Size, wall.Position, wall.Anchored, wall.Parent = Vector3.new(2, 8, 8), Vector3.new(0, 100, 0), true, workspace
+            local ball = Instance.new("Part")
+            ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(-1.5, 100, 0)
+            ball.Parent = workspace
+            ball:SetNetworkOwner(nil)
+            local exclusion = Instance.new("NoCollisionConstraint")
+            exclusion.Part0, exclusion.Part1, exclusion.Parent = wall, ball, wall
+            local frames = 0
+            repeat post:Wait(); frames += 1 until workspace:GetNumAwakeParts() == 0 or frames == 90
+            assert(workspace:GetNumAwakeParts() == 0, "the overlapped ball never slept")
+            exclusion.Enabled = false
+            post:Wait()
+            assert(math.abs(ball.Position.X + 1.52192307) < 1e-5, string.format("%.9g", ball.Position.X))
+        "#);
+    }
+
+    #[test]
     fn nextgen_contact_wakes_follow_the_domino_component_clock() {
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
             mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
