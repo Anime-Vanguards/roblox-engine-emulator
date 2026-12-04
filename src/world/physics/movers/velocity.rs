@@ -78,8 +78,11 @@ impl Velocity {
         // snap turns the body about a LinearVelocity's attachment, bit-identical at MaxForce 10, 1000 and unlimited and at
         // VectorVelocity 0 or 6; BodyVelocity and AngularVelocity leave the snap alone. The point rows hold in the position stage.
         // measure-contact/mover-deep-overlap-holds: held 2.05 studs into the floor at MaxForce 1, the block climbs 0.02741,
-        // 0.02703, 0.02666 on PH20-22 where a free one climbs 0.5665. TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
-        if step.next_generation && matches!(self.at, At::Points) && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
+        // 0.02703, 0.02666 on PH20-22 where a free one climbs 0.5665. A Line drive does not hold: fuzz-reduce-c1/r1279-nocontact's
+        // Plane birth snap matches Studio to 3.6e-4 stud free and misses by 1.4 studs held. Plane drives are unmeasured.
+        // TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
+        if step.next_generation && matches!(self.at, At::Points) && matches!(self.target, Target::Vector(_))
+            && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
             for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
         }
         // 0.747 control-edge-cases: after a nominal start from rest at 60 Hz, both legacy
